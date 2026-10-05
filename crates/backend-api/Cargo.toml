@@ -1,0 +1,12 @@
+[package]
+name = "leleka-backend-api"
+version = "0.1.0"
+description = "Versioned backend contract for the Leleka inference runtime"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
