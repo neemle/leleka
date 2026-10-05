@@ -14,16 +14,7 @@ use crate::gguf;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-// Kept byte-for-byte equivalent to the upstream qwen35 oracle pattern.
-pub(crate) const QWEN35_PATTERN: &str = concat!(
-    r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])",
-    r"|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+",
-    r"|\p{N}",
-    r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*",
-    r"|\s*[\r\n]+",
-    r"|\s+(?!\S)",
-    r"|\s+",
-);
+pub(crate) use leleka_tokenizer::QWEN35_PATTERN;
 
 pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
     let metadata = gguf::tokenizer_metadata(gguf_path)?;

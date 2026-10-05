@@ -43,7 +43,7 @@ pub mod service_install;
 pub mod service_unit;
 pub mod stream_parts;
 pub mod tensor_export;
-pub mod tokenizer;
+pub use leleka_tokenizer as tokenizer;
 pub mod tokenizer_assets;
 pub mod tool_output;
 pub mod wire;

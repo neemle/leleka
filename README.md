@@ -16,6 +16,8 @@ performance gain is claimed for Leleka until its real-model gates pass.
 ## Repository layout
 
 - `crates/backend-api/` — Leleka's versioned Rust backend contract.
+- `crates/tokenizer/` — the Qwen35 byte-level BPE tokenizer extracted as a
+  backend-independent Rust crate.
 - `desktop/`, `desktop-core/` — current desktop application and its Rust core.
 - `control-plane/` — current Rust API, Responses handling, and worker supervisor.
 - `engine/strata/` — pinned upstream Strata reference; retained during migration.
@@ -30,12 +32,13 @@ artifacts remain outside Git or under ignored paths.
 
 ## Current Leleka scope
 
-The Leleka implementation currently defines a backend contract for model
-identity, capability declarations, loading, generation, cancellation, unloading,
-typed output events, and exactly-one terminal stream behavior. It has no
-inference backend or CUDA integration yet. The repository also contains the
-existing Strata Next desktop and control-plane implementations as migration
-source; their presence does not mean Leleka can serve a model independently.
+Leleka currently has a versioned backend contract and a standalone Qwen35 BPE
+tokenizer crate. The existing Rust control plane now consumes that shared
+tokenizer crate instead of maintaining a second copy; its oracle-parity tests
+remain in the workspace. Leleka still has no independent inference backend or
+CUDA integration, so this does not yet serve a model independently. The
+desktop app and the rest of the control plane remain available as migration
+source in this repository.
 
 ## Development
 

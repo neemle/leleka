@@ -12,7 +12,16 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use fancy_regex::Regex;
 use serde::Deserialize;
 
-use crate::tokenizer_assets::QWEN35_PATTERN;
+/// Pre-tokenization expression pinned to the Qwen35 GGUF vocabulary oracle.
+pub const QWEN35_PATTERN: &str = concat!(
+    r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])",
+    r"|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+",
+    r"|\p{N}",
+    r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*",
+    r"|\s*[\r\n]+",
+    r"|\s+(?!\S)",
+    r"|\s+",
+);
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -336,7 +345,8 @@ fn literal_matcher(
     Ok(Some(LiteralMatcher { search, ids }))
 }
 
-pub(crate) fn byte_alphabet() -> ([char; 256], HashMap<char, u8>) {
+#[doc(hidden)]
+pub fn byte_alphabet() -> ([char; 256], HashMap<char, u8>) {
     let mut chars = ['\0'; 256];
     for byte in (0x21..=0x7e).chain(0xa1..=0xac).chain(0xae..=0xff) {
         chars[byte] = char::from_u32(byte as u32).expect("byte code point");

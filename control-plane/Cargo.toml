@@ -10,11 +10,10 @@ name = "strata-next"
 path = "src/main.rs"
 
 [dependencies]
-aho-corasick = "1.1"
 axum = "0.8"
-fancy-regex = "0.19"
 futures-core = "0.3"
 hex = "0.4"
+leleka-tokenizer = { path = "../crates/tokenizer" }
 http-body = "1"
 jsonschema = { version = "0.58.4", default-features = false }
 libc = "0.2"
