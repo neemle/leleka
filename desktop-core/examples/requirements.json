@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "model": "Example only: synthetic 10 GiB runtime weights",
+  "context_tokens": 8192,
+  "concurrent_requests": 1,
+  "weights_bytes": 10737418240,
+  "kv_bytes_per_token_per_request": 131072,
+  "workspace_bytes": 1073741824,
+  "load_scratch_bytes": 1073741824,
+  "host_overhead_bytes": 1073741824,
+  "host_reserve_bytes": 2147483648,
+  "device_reserve_bytes": 1073741824,
+  "retains_host_weights": false,
+  "allow_weight_offload": true
+}

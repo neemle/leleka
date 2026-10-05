@@ -1,0 +1,63 @@
+{
+  "release": "13.0.1",
+  "manifest_url": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.0.1.json",
+  "manifest_sha256": "9c494bc13b34e8fbcad083a6486d185b0906068b821722502edf9d0e3bd14096",
+  "components": [
+    {
+      "component": "cuda_nvcc",
+      "version": "13.0.88",
+      "relative_path": "cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.0.88-archive.tar.xz",
+      "sha256": "48e35be3cfbf4b4fbc16828eaec8a7048ee789403049dc409f7b643d6259cf7a",
+      "md5": "e3e925c644055b9306aec9c9b84d1975",
+      "size": "26657716"
+    },
+    {
+      "component": "cuda_crt",
+      "version": "13.0.88",
+      "relative_path": "cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.0.88-archive.tar.xz",
+      "sha256": "5a3279a049ffc1cdb951c44cb95206acfdde9e9ae5e87825fc18d7e4a6878bb0",
+      "md5": "f90b38d702a29668d97e8f94a399ea31",
+      "size": "79800"
+    },
+    {
+      "component": "cuda_cudart",
+      "version": "13.0.88",
+      "relative_path": "cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.0.88-archive.tar.xz",
+      "sha256": "bc44226f069402ab327bcf9e754660621aa6bc61fb7fc6afe03b794dfaaab658",
+      "md5": "4ec0cce22fdbeeacb4bb406a800e27bc",
+      "size": "1491604"
+    },
+    {
+      "component": "cuda_cccl",
+      "version": "13.0.85",
+      "relative_path": "cuda_cccl/linux-x86_64/cuda_cccl-linux-x86_64-13.0.85-archive.tar.xz",
+      "sha256": "ed845eae8c1767706b6ee91e40c608a03f6f633551a849b63f7346d32d73ee60",
+      "md5": "c0dd26e0c41dc35bd73435a4799c7508",
+      "size": "991284"
+    },
+    {
+      "component": "cuda_culibos",
+      "version": "13.0.85",
+      "relative_path": "cuda_culibos/linux-x86_64/cuda_culibos-linux-x86_64-13.0.85-archive.tar.xz",
+      "sha256": "98fca11f9ab89be61385a67eee686c1ebf76fad9c7269d0cf9090edfcdb8a8ac",
+      "md5": "4b61b30864c47e1292f6d132653140d1",
+      "size": "21412"
+    },
+    {
+      "component": "libnvvm",
+      "version": "13.0.88",
+      "relative_path": "libnvvm/linux-x86_64/libnvvm-linux-x86_64-13.0.88-archive.tar.xz",
+      "sha256": "17ef1665b63670887eeba7d908da5669fa8c66bb73b5b4c1367f49929c086353",
+      "md5": "816927093ffbdc10fddd751f045396b1",
+      "size": "43645408"
+    },
+    {
+      "component": "libcublas",
+      "version": "13.0.2.14",
+      "relative_path": "libcublas/linux-x86_64/libcublas-linux-x86_64-13.0.2.14-archive.tar.xz",
+      "sha256": "158c1d7e862282d5218ed82f173ba14679c0f8afa1fe8cb4a3a34a4c0a9a5ff9",
+      "md5": "f17607125167fbb269fdb40b6991b543",
+      "size": "800056524"
+    }
+  ]
+}

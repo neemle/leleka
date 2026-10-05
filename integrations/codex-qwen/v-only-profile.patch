@@ -1,0 +1,34 @@
+--- qwen_local.py
++++ qwen_local.py
+@@ -32,0 +33,2 @@
++    dict(id='strata-next-v-only', label='Flash-Next IQ3_S · V-only experimental · quality gate not passed',
++         backend='strata-agent', maxContext=262144, bytes=84525205664, kvMode='without-key'),
+@@ -102 +104 @@
+-        raise RuntimeError('Strata V-only is not implemented or quality-gated in this engine')
++        raise RuntimeError('Для V-only вибери strata-next-v-only --kv-mode without-key; якість експериментальна')
+@@ -136,2 +138,4 @@
+-    if args.kv_mode != 'with-key':
+-        raise RuntimeError('V-only is not implemented in Strata or quality-gated; no experimental server was switched')
++    expected_mode = model.get('kvMode', 'with-key')
++    if args.kv_mode != expected_mode:
++        raise RuntimeError('This profile requires --kv-mode ' + expected_mode)
++    cache_label = 'V-only (quality gate not passed)' if expected_mode == 'without-key' else 'K+V'
+@@ -153 +157 @@
+-            print(model['label'] + ' готова · 1 × 256К · INT8 K+V. Запускай codex-qwen.')
++            print(model['label'] + ' запущена · 1 × 256К · INT8 ' + cache_label + '. Запускай qwen-codex.')
+@@ -287 +291 @@
+-        if model.get('backend') == 'strata-agent': modes = '1x256 · INT8 K+V · експериментальний порт 18081'
++        if model.get('backend') == 'strata-agent': modes = '1x256 · INT8 ' + ('V-only; quality gate not passed' if model.get('kvMode') == 'without-key' else 'K+V') + ' · експериментальний порт 18081'
+@@ -291 +295 @@
+-    print('Strata Next: --kv-mode without-key і --layout 2x256 очікують реалізації в рушії та quality gate.')
++    print('V-only: start strata-next-v-only --kv-mode without-key; експериментальний, якість ще не підтверджена. 2x256 потребує окремого engine-профілю.')
+@@ -355 +359,2 @@
+-            print(connection()['profile'] + f": {live['model']} · 1 × 256К · INT8 K+V · " +
++            cache_label = 'V-only (quality gate not passed)' if observed.get('kv_mode') == 'without-key' else 'K+V'
++            print(connection()['profile'] + f": {live['model']} · 1 × 256К · INT8 {cache_label} · " +
+@@ -377 +382 @@
+-                   help='Strata Next: with-key; V-only without-key потребує окремого ядра та quality gate')
++                   help='V-only: strata-next-v-only --kv-mode without-key; experimental, quality gate not passed')
+@@ -437 +442 @@
+-            raise RuntimeError('--kv-mode without-key стосується лише майбутнього Strata V-only профілю')
++            raise RuntimeError('--kv-mode without-key доступний лише для strata-next-v-only')

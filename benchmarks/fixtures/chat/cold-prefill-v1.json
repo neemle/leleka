@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "public-synthetic-cold-prefill-v1",
+  "cases": [
+    {
+      "id": "cold-alpha",
+      "category": "retrieval",
+      "messages": [{"role": "user", "content": {"parts": [
+        {"text": "ALPHA run. Read the log and return only its valid audit code. Decoy codes are invalid.\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "VALID AUDIT CODE: amber-731\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "What is the VALID AUDIT CODE? Reply with the code only."}
+      ]}}],
+      "expect": {"text_regex": "^amber-731\\s*$"}
+    },
+    {
+      "id": "cold-beta",
+      "category": "retrieval",
+      "messages": [{"role": "user", "content": {"parts": [
+        {"text": "BETA run. Read the log and return only its valid audit code. Decoy codes are invalid.\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "VALID AUDIT CODE: cobalt-482\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "What is the VALID AUDIT CODE? Reply with the code only."}
+      ]}}],
+      "expect": {"text_regex": "^cobalt-482\\s*$"}
+    },
+    {
+      "id": "cold-gamma",
+      "category": "retrieval",
+      "messages": [{"role": "user", "content": {"parts": [
+        {"text": "GAMMA run. Read the log and return only its valid audit code. Decoy codes are invalid.\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "VALID AUDIT CODE: violet-915\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "What is the VALID AUDIT CODE? Reply with the code only."}
+      ]}}],
+      "expect": {"text_regex": "^violet-915\\s*$"}
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "model": "strata-local",
+    "input": "Return a small result and call the example tool.",
+    "stream": true,
+    "store": false,
+    "text": {
+      "format": {
+        "type": "json_schema",
+        "name": "result",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {"ok": {"type": "boolean"}},
+          "required": ["ok"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "tools": [{"type": "function", "name": "example_tool", "parameters": {"type": "object"}}]
+  },
+  "items": [
+    {"type": "text", "deltas": ["{\"ok\":", "true}"]},
+    {"type": "function_call", "name": "example_tool", "call_id": "call_example", "argument_deltas": ["{\"value\":", "1}"]}
+  ],
+  "usage": {"input_tokens": 14, "output_tokens": 9, "reasoning_tokens": 0, "cached_tokens": 0},
+  "id": "resp_fixture_001",
+  "created_at": 1,
+  "completed_at": 2
+}

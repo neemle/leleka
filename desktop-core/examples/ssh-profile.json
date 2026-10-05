@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "server-a",
+  "host": "your-ssh-config-alias",
+  "user": null,
+  "port": null,
+  "identity_file": null
+}

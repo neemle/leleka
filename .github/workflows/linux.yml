@@ -1,0 +1,358 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      keyless_gpu:
+        description: Run synthetic Keyless CUDA tests on the private GPU runner
+        type: boolean
+        default: false
+      hosted_cuda_package:
+        description: Build actual CUDA package on isolated hosted CPU (no GPU, private artifact)
+        type: boolean
+        default: false
+      static_cuda_package:
+        description: Build and audit static CUDA toolkit linkage on the private Linux runner (no inference)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ python3-numpy
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+      - name: Local checks
+        run: scripts/check-local.sh
+
+  keyless-cuda:
+    if: github.event_name == 'workflow_dispatch' && inputs.keyless_gpu
+    runs-on: [self-hosted, linux, x64, strata-gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query-routing, streaming and snapshot GPU tests
+        run: scripts/check-keyless-gpu.sh
+      - name: Bounded KAR expert component GPU tests
+        run: scripts/check-kar-expert-gpu.sh
+
+  static-cuda-package:
+    if: github.event_name == 'workflow_dispatch' && inputs.static_cuda_package && github.event.repository.private
+    needs: verify
+    runs-on: [self-hosted, linux, x64, strata-gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and audit engine without GPU inference
+        env:
+          CUDA_VISIBLE_DEVICES: ''
+          BUILD_JOBS: '2'
+          STRATA_BUILD_DIR: ${{ runner.temp }}/strata-static-cuda-${{ github.run_id }}
+        run: nice -n 10 scripts/build-static-cuda.sh
+      - name: Install pinned Rust and musl target
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+          command -v musl-gcc
+      - name: Assemble combined private package
+        run: |
+          engine="${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}/strata"
+          python3 scripts/build-linux-package.py --engine "$engine" \
+            --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
+            --cargo-target-dir "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}" \
+            --output "${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
+      - name: Build compatible private runtime image without GPU inference
+        run: |
+          package="${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
+          python3 scripts/build-runtime-image.py --package "$package" \
+            --receipt-sha256 "$(sha256sum "$package/SHA256SUMS" | cut -d ' ' -f 1)" \
+            > "${RUNNER_TEMP}/strata-image-${GITHUB_RUN_ID}.json"
+          image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "${RUNNER_TEMP}/strata-image-${GITHUB_RUN_ID}.json")"
+          docker save --output "$package/runtime-image.tar" "$image"
+          cp "${RUNNER_TEMP}/strata-image-${GITHUB_RUN_ID}.json" "$package/IMAGE-PROVENANCE.json"
+          (cd "$package" && sha256sum runtime-image.tar IMAGE-PROVENANCE.json > IMAGE-SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-next-static-cuda-preview
+          path: ${{ runner.temp }}/strata-package-${{ github.run_id }}/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove uploaded package copy
+        run: rm -rf -- "${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
+      - name: Remove owned runtime image
+        if: always()
+        run: |
+          receipt="${RUNNER_TEMP}/strata-image-${GITHUB_RUN_ID}.json"
+          if test -s "$receipt"; then
+            image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$receipt")"
+            docker image rm "$image"
+            rm "$receipt"
+          fi
+      - name: Remove private build intermediates
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}" "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}"
+
+  hosted-cuda-package:
+    if: github.event_name == 'workflow_dispatch' && inputs.hosted_cuda_package && github.event.repository.private
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      BUILD_JOBS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CUDA_ARCHITECTURES: '120'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compatible host tools (no drivers)
+        run: |
+          echo "CUDACXX=$RUNNER_TEMP/strata-cuda-toolkit/bin/nvcc" >> "$GITHUB_ENV"
+          echo "CUDAToolkit_ROOT=$RUNNER_TEMP/strata-cuda-toolkit" >> "$GITHUB_ENV"
+          echo "STRATA_BUILD_DIR=$RUNNER_TEMP/strata-hosted-cuda-engine" >> "$GITHUB_ENV"
+          sudo apt-get update && sudo apt-get install -y gcc-13 g++-13 cmake ninja-build musl-tools binutils
+      - name: Assemble pinned build-only CUDA components
+        run: python3 scripts/bootstrap-cuda-toolkit.py --output "$CUDAToolkit_ROOT"
+      - name: Record actual toolchain
+        run: |
+          "$CUDACXX" --version
+          g++-13 --version
+          df -h "$RUNNER_TEMP"
+          free -h
+          python3 - <<'PYTOOL'
+          import json, os, platform, subprocess
+          from pathlib import Path
+          info=json.loads((Path(os.environ['CUDAToolkit_ROOT'])/'TOOLKIT-PROVENANCE.json').read_text())
+          info.update(source=os.environ['GITHUB_SHA'], runner_os=platform.platform(),
+              gcc=subprocess.check_output(['g++-13','--version'],text=True),
+              nvcc=subprocess.check_output([os.environ['CUDACXX'],'--version'],text=True),
+              cuda_architectures=os.environ['CUDA_ARCHITECTURES'], driver_tested=False, model_tested=False)
+          (Path(os.environ['RUNNER_TEMP'])/'CUDA-TOOLCHAIN.json').write_text(json.dumps(info,indent=2)+'\n')
+          PYTOOL
+      - name: Build actual static CUDA engine and audit without GPU
+        env:
+          CC: gcc-13
+          CXX: g++-13
+          CUDAHOSTCXX: g++-13
+        run: scripts/build-static-cuda.sh
+      - name: Install pinned Rust and musl target
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+      - name: Assemble actual combined executable and runtime image
+        run: |
+          # Keep resource evidence even if the hosted runner terminates this job.
+          (while sleep 20; do
+            date -u
+            free -m
+            df -m "$RUNNER_TEMP"
+            test ! -r /sys/fs/cgroup/memory.events || cat /sys/fs/cgroup/memory.events
+          done) &
+          resource_sampler=$!
+          trap 'kill "$resource_sampler" 2>/dev/null || true; wait "$resource_sampler" 2>/dev/null || true' EXIT
+          engine="$STRATA_BUILD_DIR/strata"
+          package="$RUNNER_TEMP/strata-hosted-cuda-package"
+          /usr/bin/time -v python3 scripts/build-linux-package.py --engine "$engine" \
+            --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
+            --cargo-target-dir "$RUNNER_TEMP/strata-hosted-package-build" --output "$package"
+          python3 scripts/build-runtime-image.py --package "$package" \
+            --receipt-sha256 "$(sha256sum "$package/SHA256SUMS" | cut -d ' ' -f 1)" \
+            > "$RUNNER_TEMP/strata-hosted-image.json"
+          image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$RUNNER_TEMP/strata-hosted-image.json")"
+          docker save --output "$package/runtime-image.tar" "$image"
+          cp "$RUNNER_TEMP/strata-hosted-image.json" "$package/IMAGE-PROVENANCE.json"
+          cp "$RUNNER_TEMP/CUDA-TOOLCHAIN.json" "$package/CUDA-TOOLCHAIN.json"
+          tar -C "$CUDAToolkit_ROOT" -cf "$package/CUDA-LICENSES.tar" licenses
+          (cd "$package" && sha256sum runtime-image.tar IMAGE-PROVENANCE.json CUDA-TOOLCHAIN.json CUDA-LICENSES.tar > IMAGE-SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-next-hosted-cuda-preview
+          path: ${{ runner.temp }}/strata-hosted-cuda-package/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove uploaded package copy
+        run: rm -rf -- "$RUNNER_TEMP/strata-hosted-cuda-package"
+      - name: Remove owned intermediate image and build files
+        if: always()
+        run: |
+          receipt="$RUNNER_TEMP/strata-hosted-image.json"
+          if test -s "$receipt"; then
+            image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$receipt")"
+            docker image rm "$image"
+          fi
+          rm -rf -- "$RUNNER_TEMP/strata-cuda-toolkit" "$RUNNER_TEMP/strata-hosted-cuda-engine" "$RUNNER_TEMP/strata-hosted-package-build"
+
+  linux-static-cli:
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl toolchain
+        run: sudo apt-get update && sudo apt-get install -y musl-tools cmake binutils python3-numpy
+      - name: Install pinned Rust and target
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+      - name: Build static CLI
+        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin strata-next
+      - name: Verify ELF and checksum
+        run: |
+          binary=control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          if readelf -l "$binary" | grep -q INTERP; then
+            echo 'ELF has a dynamic interpreter' >&2
+            exit 1
+          fi
+          if readelf -d "$binary" | grep -q NEEDED; then
+            echo 'ELF has a dynamic library dependency' >&2
+            exit 1
+          fi
+          "$binary" --version
+          mkdir -p dist
+          cp "$binary" dist/strata-next-linux-x86_64-musl
+          {
+            echo "Commit: $GITHUB_SHA"
+            echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            rustc --version
+            cargo --version
+            musl-gcc --version
+            readelf --version
+          } > dist/BUILD-PROVENANCE.txt
+          {
+            readelf -h "$binary"
+            readelf -l "$binary"
+            readelf -d "$binary"
+          } > dist/ELF-AUDIT.txt
+          cd dist
+          sha256sum strata-next-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
+      - name: Static CLI model smoke
+        run: python3 scripts/smoke-static-cli.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Engine loader probe before model acquisition
+        run: python3 scripts/smoke-engine-probe.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Explicit GPU profile driver policy without GPU
+        run: python3 scripts/smoke-gpu-requirement.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Declared GPU memory admission and child UUID pin without GPU
+        run: python3 scripts/smoke-cuda-memory.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Atomic pinned assets before native serving
+        run: python3 scripts/smoke-asset-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native GGUF pack preparation against upstream oracle
+        run: python3 scripts/smoke-native-pack.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native fetch prepare serve and verified offline reuse
+        run: python3 scripts/smoke-native-bootstrap.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Pinned MTP structural preflight and native bootstrap
+        run: python3 scripts/smoke-mtp-pack.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native runtime profile metadata admission
+        run: python3 scripts/smoke-runtime-profile.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native systemd unit syntax and path safety
+        run: python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native installer with actual isolated systemd user service
+        run: |
+          uid=$(id -u)
+          sudo systemctl start "user@$uid.service"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --lifecycle
+          python3 scripts/smoke-native-switch.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native deployment configuration without worker launch
+        run: python3 scripts/smoke-config-check.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native deployment readiness deadline without GPU
+        run: python3 scripts/smoke-wait-ready.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native API authentication without GPU
+        run: python3 scripts/smoke-native-auth.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native custom text and regex tools without GPU
+        run: python3 scripts/smoke-custom-tools.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native auto/none/required/forced tool policy without GPU
+        run: python3 scripts/smoke-tool-policy.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Live Responses replay and corrupt SSE evidence without GPU
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-live-responses-replay.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Input token count exact GEN wire parity without inference
+        run: python3 scripts/smoke-input-tokens.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Chat Completions live protocol and wire parity
+        run: python3 scripts/smoke-chat-completions.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Messages named SSE and tool protocol without GPU
+        run: python3 scripts/smoke-messages.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: SSE idle keep-alive, terminal parity and disconnect without GPU
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/smoke-sse-keepalive.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Stored Responses retrieval and deletion without GPU
+        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Durable Responses restart and disk failure gate
+        run: python3 scripts/smoke-response-history.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --durable
+      - name: Native drain and resume without GPU
+        run: python3 scripts/smoke-native-drain.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native signal shutdown grace without GPU
+        run: python3 scripts/smoke-signal-drain.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native generation deadline and recovery without GPU
+        run: python3 scripts/smoke-generation-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Native queue deadline without expiring active work
+        run: python3 scripts/smoke-queue-deadline.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Static CLI HTTP cancellation failure isolation
+        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+      - name: Static CLI HTTP crash recovery without request replay
+        run: python3 scripts/smoke-worker-cancel.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --restart
+      - name: Embedded CPU worker packaging without GPU
+        run: |
+          musl-gcc -O2 -static scripts/fixtures/embedded-worker.c -o "$RUNNER_TEMP/embedded-worker"
+          python3 scripts/build-linux-package.py --cpu-fixture --engine "$RUNNER_TEMP/embedded-worker" \
+            --sha256 "$(sha256sum "$RUNNER_TEMP/embedded-worker" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
+            --cargo-target-dir control-plane/target --output "$RUNNER_TEMP/combined-fixture"
+          cd "$RUNNER_TEMP/combined-fixture"
+          sha256sum -c SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/smoke-embedded-engine.py "$RUNNER_TEMP/combined-fixture/strata-next-linux-x86_64-musl" "$RUNNER_TEMP/embedded-worker"
+          python3 scripts/smoke-controller-deployment.py "$RUNNER_TEMP/combined-fixture/strata-next-linux-x86_64-musl"
+          python3 scripts/build-runtime-image.py --cpu-fixture --package "$RUNNER_TEMP/combined-fixture" \
+            --receipt-sha256 "$(sha256sum "$RUNNER_TEMP/combined-fixture/SHA256SUMS" | cut -d ' ' -f 1)" \
+            > "$RUNNER_TEMP/combined-image.json"
+          python3 scripts/smoke-runtime-image.py "$RUNNER_TEMP/combined-image.json"
+          rm "$RUNNER_TEMP/embedded-worker"
+      - name: Remove owned CPU fixture image
+        if: always()
+        run: |
+          receipt="$RUNNER_TEMP/combined-image.json"
+          if test -s "$receipt"; then
+            image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$receipt")"
+            docker image rm "$image"
+            rm "$receipt"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-next-linux-x86_64-musl
+          path: dist/
+
+  linux-cli-container:
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build actual CLI-only scratch image
+        run: docker build --file deploy/Dockerfile.static-cli --tag strata-cli-check .
+      - name: Check isolated CLI container startup and shutdown
+        run: python3 scripts/smoke-cli-container.py strata-cli-check
+      - name: Remove test image
+        if: always()
+        run: docker image rm strata-cli-check || true
+
+  release-cli:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-static-cli, linux-cli-container]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-next-linux-x86_64-musl
+          path: dist/
+      - name: Publish CLI preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/strata-next-linux-x86_64-musl dist/SHA256SUMS dist/BUILD-PROVENANCE.txt dist/ELF-AUDIT.txt \
+            --repo "${GITHUB_REPOSITORY}" --title "Strata Next ${GITHUB_REF_NAME}" \
+            --notes 'CLI/control-plane preview. CUDA engine and model files are not included.' --prerelease

@@ -1,0 +1,486 @@
+//! Native qwen35 byte-level BPE, matching the pinned Strata tokenizer oracle.
+
+use std::{
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+    error::Error,
+    fs,
+    path::Path,
+};
+
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
+use fancy_regex::Regex;
+use serde::Deserialize;
+
+use crate::tokenizer_assets::QWEN35_PATTERN;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+#[derive(Deserialize)]
+struct Config {
+    model: String,
+    pre: String,
+    vocab_size: usize,
+    n_merges: usize,
+    pre_pattern: String,
+    special_ids: HashMap<String, u32>,
+}
+
+struct LiteralMatcher {
+    search: AhoCorasick,
+    ids: Vec<u32>,
+}
+
+pub struct Tokenizer {
+    tokens: Vec<String>,
+    vocab: HashMap<String, u32>,
+    ranks: HashMap<String, usize>,
+    pattern: Regex,
+    always: Option<LiteralMatcher>,
+    special: Option<LiteralMatcher>,
+    byte_chars: [char; 256],
+    char_bytes: HashMap<char, u8>,
+}
+
+impl Tokenizer {
+    pub fn from_assets(path: &Path) -> Result<Self> {
+        let config: Config = serde_json::from_slice(&fs::read(path.join("tokenizer.json"))?)?;
+        if config.model != "gpt2" || config.pre != "qwen35" || config.pre_pattern != QWEN35_PATTERN
+        {
+            return Err("unsupported tokenizer model, pre-tokenizer, or pattern".into());
+        }
+        let vocab: HashMap<String, u32> =
+            serde_json::from_slice(&fs::read(path.join("vocab.json"))?)?;
+        if vocab.len() != config.vocab_size || vocab.is_empty() {
+            return Err("tokenizer vocabulary size mismatch".into());
+        }
+        let mut ordered = vec![None; vocab.len()];
+        for (token, &id) in &vocab {
+            let slot = ordered
+                .get_mut(id as usize)
+                .ok_or("tokenizer ID exceeds vocabulary length")?;
+            if slot.replace(token.clone()).is_some() {
+                return Err("duplicate tokenizer ID".into());
+            }
+        }
+        let tokens = ordered
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or("tokenizer IDs are not contiguous")?;
+        if tokens.iter().any(|token| token.contains('\0')) {
+            return Err("tokenizer vocabulary contains a NUL character".into());
+        }
+        let merge_text = fs::read_to_string(path.join("merges.txt"))?;
+        let merges: Vec<&str> = if merge_text.is_empty() {
+            Vec::new()
+        } else {
+            merge_text.split('\n').collect()
+        };
+        if merges.len() != config.n_merges {
+            return Err("tokenizer merge count mismatch".into());
+        }
+        let token_types: Option<Vec<u32>> =
+            serde_json::from_slice(&fs::read(path.join("token_type.json"))?)?;
+        if token_types
+            .as_ref()
+            .is_some_and(|types| types.len() != tokens.len())
+        {
+            return Err("token type count mismatch".into());
+        }
+        let mut ranks = HashMap::with_capacity(merges.len());
+        for (rank, merge) in merges.iter().enumerate() {
+            let Some((left, right)) = merge.split_once(' ') else {
+                return Err("BPE merge is not a pair".into());
+            };
+            if left.is_empty()
+                || right.is_empty()
+                || right.contains(' ')
+                || !vocab.contains_key(left)
+                || !vocab.contains_key(right)
+                || ranks.insert(pair_key(left, right), rank).is_some()
+            {
+                return Err("BPE merge is invalid or duplicated".into());
+            }
+        }
+        for &id in config.special_ids.values() {
+            if id as usize >= tokens.len() {
+                return Err("special token ID exceeds vocabulary".into());
+            }
+        }
+        let types = token_types.unwrap_or_default();
+        let always = literal_matcher(&tokens, &types, false)?;
+        let special = literal_matcher(&tokens, &types, true)?;
+        let pattern = Regex::new(QWEN35_PATTERN)?;
+        let (byte_chars, char_bytes) = byte_alphabet();
+        Ok(Self {
+            tokens,
+            vocab,
+            ranks,
+            pattern,
+            always,
+            special,
+            byte_chars,
+            char_bytes,
+        })
+    }
+
+    pub fn special_id(&self, token: &str) -> Option<u32> {
+        self.vocab.get(token).copied()
+    }
+
+    pub fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
+        let matcher = if parse_special {
+            &self.special
+        } else {
+            &self.always
+        };
+        let Some(matcher) = matcher else {
+            return self.encode_plain(text);
+        };
+        let mut ids = Vec::new();
+        let mut offset = 0;
+        for found in matcher.search.find_iter(text) {
+            ids.extend(self.encode_plain(&text[offset..found.start()])?);
+            ids.push(matcher.ids[found.pattern().as_usize()]);
+            offset = found.end();
+        }
+        ids.extend(self.encode_plain(&text[offset..])?);
+        Ok(ids)
+    }
+
+    pub fn decode(&self, ids: &[u32]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.decode_bytes(ids)?).into_owned())
+    }
+
+    pub fn decode_bytes(&self, ids: &[u32]) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for &id in ids {
+            let token = self
+                .tokens
+                .get(id as usize)
+                .ok_or("token ID exceeds vocabulary")?;
+            for ch in token.chars() {
+                bytes.push(
+                    *self
+                        .char_bytes
+                        .get(&ch)
+                        .ok_or("token is outside byte alphabet")?,
+                );
+            }
+        }
+        Ok(bytes)
+    }
+
+    fn encode_plain(&self, text: &str) -> Result<Vec<u32>> {
+        let mut ids = Vec::new();
+        let mut offset = 0;
+        for found in self.pattern.find_iter(text) {
+            let piece = found?;
+            if piece.start() != offset || piece.end() == offset {
+                return Err("qwen35 pre-tokenizer left an unmatched text span".into());
+            }
+            let mapped: String = piece
+                .as_str()
+                .as_bytes()
+                .iter()
+                .map(|byte| self.byte_chars[*byte as usize])
+                .collect();
+            let parts = if mapped.chars().count() > 64 {
+                self.bpe_heap(&mapped)
+            } else {
+                self.bpe_scan(&mapped)
+            };
+            for token in parts {
+                ids.push(
+                    *self
+                        .vocab
+                        .get(&token)
+                        .ok_or("BPE produced a token outside the vocabulary")?,
+                );
+            }
+            offset = piece.end();
+        }
+        if offset != text.len() {
+            return Err("qwen35 pre-tokenizer left an unmatched text suffix".into());
+        }
+        Ok(ids)
+    }
+
+    fn rank(&self, left: &str, right: &str) -> Option<usize> {
+        self.ranks.get(&pair_key(left, right)).copied()
+    }
+
+    fn bpe_scan(&self, word: &str) -> Vec<String> {
+        let mut parts: Vec<String> = word.chars().map(|ch| ch.to_string()).collect();
+        while parts.len() > 1 {
+            let mut best = None;
+            for index in 0..parts.len() - 1 {
+                if let Some(rank) = self.rank(&parts[index], &parts[index + 1])
+                    && best.is_none_or(|(_, current)| rank < current)
+                {
+                    best = Some((index, rank));
+                }
+            }
+            let Some((index, _)) = best else { break };
+            let right = parts.remove(index + 1);
+            parts[index].push_str(&right);
+        }
+        parts
+    }
+
+    fn bpe_heap(&self, word: &str) -> Vec<String> {
+        let mut nodes: Vec<Node> = word
+            .chars()
+            .enumerate()
+            .map(|(index, ch)| Node {
+                text: ch.to_string(),
+                prev: index.checked_sub(1),
+                next: Some(index + 1),
+                version: 0,
+                alive: true,
+            })
+            .collect();
+        if let Some(last) = nodes.last_mut() {
+            last.next = None;
+        }
+        let mut heap = BinaryHeap::new();
+        for left in 0..nodes.len().saturating_sub(1) {
+            self.push_pair(&nodes, left, &mut heap);
+        }
+        while let Some(Reverse((_, left, right, left_version, right_version))) = heap.pop() {
+            if !nodes[left].alive
+                || !nodes[right].alive
+                || nodes[left].next != Some(right)
+                || nodes[left].version != left_version
+                || nodes[right].version != right_version
+            {
+                continue;
+            }
+            let successor = nodes[right].next;
+            let merged = std::mem::take(&mut nodes[right].text);
+            nodes[left].text.push_str(&merged);
+            nodes[left].next = successor;
+            nodes[left].version += 1;
+            nodes[right].alive = false;
+            if let Some(next) = successor {
+                nodes[next].prev = Some(left);
+            }
+            self.push_pair(&nodes, left, &mut heap);
+            if let Some(prev) = nodes[left].prev {
+                self.push_pair(&nodes, prev, &mut heap);
+            }
+        }
+        let mut parts = Vec::new();
+        let mut current = (!nodes.is_empty()).then_some(0);
+        while let Some(index) = current {
+            parts.push(std::mem::take(&mut nodes[index].text));
+            current = nodes[index].next;
+        }
+        parts
+    }
+
+    fn push_pair(&self, nodes: &[Node], left: usize, heap: &mut BinaryHeap<Reverse<HeapEntry>>) {
+        if let Some(right) = nodes[left].next
+            && let Some(rank) = self.rank(&nodes[left].text, &nodes[right].text)
+        {
+            heap.push(Reverse((
+                rank,
+                left,
+                right,
+                nodes[left].version,
+                nodes[right].version,
+            )));
+        }
+    }
+}
+
+type HeapEntry = (usize, usize, usize, u64, u64);
+
+struct Node {
+    text: String,
+    prev: Option<usize>,
+    next: Option<usize>,
+    version: u64,
+    alive: bool,
+}
+
+fn pair_key(left: &str, right: &str) -> String {
+    let mut key = String::with_capacity(left.len() + right.len() + 1);
+    key.push_str(left);
+    key.push('\0');
+    key.push_str(right);
+    key
+}
+
+fn literal_matcher(
+    tokens: &[String],
+    types: &[u32],
+    include_control: bool,
+) -> Result<Option<LiteralMatcher>> {
+    let selected: Vec<(u32, &str)> = types
+        .iter()
+        .enumerate()
+        .filter(|(_, kind)| **kind == 4 || (include_control && **kind == 3))
+        .map(|(id, _)| (id as u32, tokens[id].as_str()))
+        .collect();
+    if selected.iter().any(|(_, token)| token.is_empty()) {
+        return Err("empty special token literal".into());
+    }
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    let ids = selected.iter().map(|(id, _)| *id).collect();
+    let search = AhoCorasickBuilder::new()
+        .match_kind(MatchKind::LeftmostLongest)
+        .build(selected.iter().map(|(_, token)| *token))?;
+    Ok(Some(LiteralMatcher { search, ids }))
+}
+
+pub(crate) fn byte_alphabet() -> ([char; 256], HashMap<char, u8>) {
+    let mut chars = ['\0'; 256];
+    for byte in (0x21..=0x7e).chain(0xa1..=0xac).chain(0xae..=0xff) {
+        chars[byte] = char::from_u32(byte as u32).expect("byte code point");
+    }
+    let mut next = 0;
+    for mapped in &mut chars {
+        if *mapped == '\0' {
+            *mapped = char::from_u32(256 + next).expect("shifted byte code point");
+            next += 1;
+        }
+    }
+    let reverse = chars
+        .iter()
+        .enumerate()
+        .map(|(byte, &ch)| (ch, byte as u8))
+        .collect();
+    (chars, reverse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn byte_alphabet_is_bijective() {
+        let (forward, reverse) = byte_alphabet();
+        assert_eq!(reverse.len(), 256);
+        for (byte, ch) in forward.iter().enumerate() {
+            assert_eq!(reverse[ch], byte as u8);
+        }
+        assert_eq!(forward[b' ' as usize], 'Ġ');
+    }
+
+    #[test]
+    fn heap_and_scan_choose_the_same_rank_order() {
+        let mut ranks = HashMap::new();
+        ranks.insert(pair_key("a", "b"), 1);
+        ranks.insert(pair_key("b", "a"), 2);
+        ranks.insert(pair_key("ab", "a"), 3);
+        let (byte_chars, char_bytes) = byte_alphabet();
+        let tokenizer = Tokenizer {
+            tokens: vec![],
+            vocab: HashMap::new(),
+            ranks,
+            pattern: Regex::new(QWEN35_PATTERN).unwrap(),
+            always: None,
+            special: None,
+            byte_chars,
+            char_bytes,
+        };
+        for word in [
+            "aba",
+            "ababa",
+            "aaabbb",
+            "abababab",
+            "ab".repeat(100).as_str(),
+        ] {
+            assert_eq!(tokenizer.bpe_scan(word), tokenizer.bpe_heap(word));
+        }
+    }
+
+    #[test]
+    fn qwen35_matches_oracle_ids_for_merges_unicode_and_specials() {
+        let root = std::env::temp_dir().join(format!("strata-bpe-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir(&root).unwrap();
+        let (alphabet, _) = byte_alphabet();
+        let mut tokens: Vec<String> = alphabet.iter().map(char::to_string).collect();
+        tokens.extend(
+            [
+                "He",
+                "Hel",
+                "ll",
+                "llo",
+                "xx",
+                "xxxx",
+                "<|im_end|>",
+                "<tool_response>",
+            ]
+            .map(str::to_owned),
+        );
+        let vocab: HashMap<_, _> = tokens
+            .iter()
+            .enumerate()
+            .map(|(id, token)| (token, id as u32))
+            .collect();
+        let mut types = vec![1; tokens.len()];
+        types[262] = 3;
+        types[263] = 4;
+        fs::write(root.join("vocab.json"), serde_json::to_vec(&vocab).unwrap()).unwrap();
+        fs::write(root.join("merges.txt"), "H e\nHe l\nl l\nll o\nx x\nxx xx").unwrap();
+        fs::write(
+            root.join("token_type.json"),
+            serde_json::to_vec(&types).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("tokenizer.json"),
+            serde_json::to_vec(&json!({
+                "model": "gpt2", "pre": "qwen35", "vocab_size": tokens.len(),
+                "n_merges": 6, "pre_pattern": QWEN35_PATTERN,
+                "special_ids": {"tokenizer.ggml.eos_token_id": 262},
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let tokenizer = Tokenizer::from_assets(&root).unwrap();
+        assert_eq!(
+            tokenizer.encode("Hello, world!", false).unwrap(),
+            vec![257, 108, 111, 44, 32, 119, 111, 114, 108, 100, 33]
+        );
+        assert_eq!(
+            tokenizer
+                .encode("e\u{301}\u{301} combining", false)
+                .unwrap(),
+            vec![
+                101, 204, 129, 204, 129, 32, 99, 111, 109, 98, 105, 110, 105, 110, 103
+            ]
+        );
+        assert_eq!(
+            tokenizer.encode("<|im_end|>", false).unwrap(),
+            vec![60, 124, 105, 109, 95, 101, 110, 100, 124, 62]
+        );
+        assert_eq!(tokenizer.encode("<|im_end|>", true).unwrap(), vec![262]);
+        assert_eq!(
+            tokenizer.encode("<tool_response>", false).unwrap(),
+            vec![263]
+        );
+        assert_eq!(tokenizer.decode(&[226]).unwrap(), "�");
+        assert_eq!(tokenizer.decode_bytes(&[226]).unwrap(), vec![226]);
+        assert_eq!(
+            tokenizer.encode(&"x".repeat(65), false).unwrap(),
+            [vec![261; 16], vec![120]].concat()
+        );
+        for sample in [
+            "你好，世界",
+            "😀🚀🇺🇸",
+            "\0\x01\x7f",
+            "x".repeat(5000).as_str(),
+        ] {
+            let ids = tokenizer.encode(sample, false).unwrap();
+            assert_eq!(tokenizer.decode(&ids).unwrap(), sample);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+}

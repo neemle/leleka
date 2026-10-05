@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "target": {
+    "ssh": {
+      "schema_version": 1,
+      "id": "private-linux",
+      "host": "my-inference-host",
+      "user": null,
+      "port": null,
+      "identity_file": null
+    },
+    "slot": "default",
+    "os": "linux",
+    "arch": "x86_64"
+  },
+  "runtime": "/absolute/path/to/linux/strata-desktop",
+  "runtime_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "worker_profile": "/absolute/path/to/remote-worker.json"
+}

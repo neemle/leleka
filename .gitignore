@@ -1,5 +1,40 @@
-/target/
+.DS_Store
+.idea/
+.vscode/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Builds and caches
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+target/
+desktop/**/bin/
+desktop/**/obj/
+.cache/
+__pycache__/
+.pytest_cache/
+.venv/
+*.o
+*.so
+*.dylib
+
+# Local data, models, captures, logs and generated results
+/dist/
+artifacts/
+models/
+captures/
+logs/
+*.log
 *.gguf
+*.kar
+*.kar2
 *.safetensors
 *.bin
-.env*

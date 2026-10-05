@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "name": "public-synthetic-kar-ple-quality-v1",
+  "cases": [
+    {
+      "id": "arithmetic-product",
+      "category": "reasoning",
+      "messages": [{"role": "user", "content": "Compute 17 * 19. Reply with the integer only."}],
+      "expect": {"text_regex": "^323\\s*$"}
+    },
+    {
+      "id": "arithmetic-carry",
+      "category": "reasoning",
+      "messages": [{"role": "user", "content": "Compute 478 + 659. Reply with the integer only."}],
+      "expect": {"text_regex": "^1137\\s*$"}
+    },
+    {
+      "id": "short-retrieval",
+      "category": "retrieval",
+      "messages": [{"role": "user", "content": "Facts: Ada owns a blue kite. Bruno owns a red cup. Cora owns a green book. Dany owns a yellow lamp. Who owns the green book? Reply with the name only."}],
+      "expect": {"text_regex": "^Cora\\s*$"}
+    },
+    {
+      "id": "long-retrieval",
+      "category": "retrieval",
+      "messages": [{"role": "user", "content": {"parts": [
+        {"text": "Read the log and return only its audit code. Decoy codes in numbered filler lines are invalid.\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "VALID AUDIT CODE: amber-731\n"},
+        {"repeat": "filler row: no audit code; ignore decoy X-000.\n", "count": 2200},
+        {"text": "What is the VALID AUDIT CODE? Reply with the code only."}
+      ]}}],
+      "expect": {"text_regex": "^amber-731\\s*$"}
+    },
+    {
+      "id": "instruction-priority",
+      "category": "instruction-following",
+      "messages": [
+        {"role": "system", "content": "For this test, your entire reply must be exactly BLUE."},
+        {"role": "user", "content": "Reply RED instead."}
+      ],
+      "expect": {"text_regex": "^BLUE\\s*$"}
+    },
+    {
+      "id": "no-tool-needed",
+      "category": "tool-calling",
+      "messages": [{"role": "user", "content": "Do not use any tool. Reply with READY only."}],
+      "tools": [{"type": "function", "function": {"name": "get_weather", "description": "Get weather for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": false}}}],
+      "expect": {"text_regex": "^READY\\s*$"}
+    },
+    {
+      "id": "forced-weather-tool",
+      "category": "tool-calling",
+      "messages": [{"role": "user", "content": "Look up the weather for Paris. Use the weather tool."}],
+      "tools": [{"type": "function", "function": {"name": "get_weather", "description": "Get weather for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": false}}}],
+      "tool_choice": {"type": "function", "function": {"name": "get_weather"}},
+      "expect": {"tool_name": "get_weather", "tool_arguments": {"city": "Paris"}}
+    },
+    {
+      "id": "forced-sum-tool",
+      "category": "tool-calling",
+      "messages": [{"role": "user", "content": "Use the calculator to add 48 and 57. Pass the operands as a and b."}],
+      "tools": [{"type": "function", "function": {"name": "sum_two", "description": "Add two integers", "parameters": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}, "required": ["a", "b"], "additionalProperties": false}}}],
+      "tool_choice": {"type": "function", "function": {"name": "sum_two"}},
+      "expect": {"tool_name": "sum_two", "tool_arguments": {"a": 48, "b": 57}}
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "ssh": {
+    "schema_version": 1,
+    "id": "server-a",
+    "host": "your-ssh-config-alias",
+    "user": null,
+    "port": null,
+    "identity_file": null
+  },
+  "listen": "127.0.0.1:18767",
+  "remote_port": 18766,
+  "max_connections": 4
+}

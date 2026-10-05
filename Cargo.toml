@@ -1,11 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/backend-api"]
+members = ["crates/backend-api", "control-plane", "desktop-core"]
+default-members = ["crates/backend-api", "control-plane", "desktop-core"]
 
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.85"
+rust-version = "1.99"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

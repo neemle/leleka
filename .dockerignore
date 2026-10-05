@@ -1,0 +1,12 @@
+.git/
+artifacts/
+models/
+captures/
+logs/
+control-plane/target/
+engine/*
+!engine/strata/
+engine/strata/*
+!engine/strata/LICENSE
+benchmarks/
+docs/

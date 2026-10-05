@@ -1,0 +1,40 @@
+{
+  "provenance": "Pinned engine/strata/serve/chat_template.jinja rendered with Jinja2 3.1.6; sanitized fixture",
+  "request": {
+    "model": "strata-local",
+    "reasoning": {
+      "effort": "none"
+    },
+    "input": [
+      {
+        "role": "user",
+        "content": "Weather in Oslo?"
+      },
+      {
+        "type": "reasoning",
+        "content": [
+          {
+            "type": "reasoning_text",
+            "text": "Use the lookup."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "content": "Checking.  \n"
+      },
+      {
+        "type": "function_call",
+        "call_id": "call_fixture",
+        "name": "lookup",
+        "arguments": "{\"city\":\"Oslo\"}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call_fixture",
+        "output": "3°C"
+      }
+    ]
+  },
+  "rendered": "<|im_start|>user\nWeather in Oslo?<|im_end|>\n<|im_start|>assistant\n<think>\nUse the lookup.\n</think>\n\nChecking.\n\n<tool_call>\n<function=lookup>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n3°C\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+}

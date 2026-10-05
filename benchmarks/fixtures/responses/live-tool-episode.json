@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "sanitized": true,
+  "provenance": {"class": "synthetic episode; supply actual model/build/hardware identities for qualification"},
+  "steps": [
+    {
+      "request": {
+        "model": "strata-local", "input": "Call lookup with key value. Do not output any other text.",
+        "max_output_tokens": 256, "temperature": 0, "reasoning": {"effort": "none"},
+        "tools": [{"type": "function", "name": "lookup", "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"], "additionalProperties": false}}],
+        "tool_choice": {"type": "function", "name": "lookup"}
+      },
+      "expect": [{"type": "function_call", "name": "lookup", "arguments": {"key": "value"}}]
+    },
+    {
+      "request": {
+        "model": "strata-local", "input": "Reply with exactly CONFIRMED-731 and nothing else.",
+        "max_output_tokens": 64, "temperature": 0, "reasoning": {"effort": "none"},
+        "tools": [{"type": "function", "name": "lookup", "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"], "additionalProperties": false}}],
+        "tool_choice": "none"
+      },
+      "tool_results": ["CONFIRMED-731"],
+      "expect": [{"type": "text", "text": "CONFIRMED-731"}]
+    }
+  ]
+}

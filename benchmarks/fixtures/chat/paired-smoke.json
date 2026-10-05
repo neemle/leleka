@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "name": "public-synthetic-chat-smoke",
+  "cases": [
+    {
+      "id": "arithmetic",
+      "category": "reasoning",
+      "messages": [
+        {"role": "user", "content": "Compute 17 * 19. Reply with the integer only."}
+      ],
+      "expect": {"text_regex": "^323\\s*$"}
+    },
+    {
+      "id": "retrieval",
+      "category": "retrieval",
+      "messages": [
+        {"role": "user", "content": "Facts: Ada owns a blue kite. Bruno owns a red cup. Cora owns a green book. Dany owns a yellow lamp. Who owns the green book? Reply with the name only."}
+      ],
+      "expect": {"text_regex": "^Cora\\s*$"}
+    },
+    {
+      "id": "tool-call",
+      "category": "tool-calling",
+      "messages": [
+        {"role": "user", "content": "Look up the weather for Paris. Use the weather tool."}
+      ],
+      "tools": [
+        {"type": "function", "function": {"name": "get_weather", "description": "Get weather for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"], "additionalProperties": false}}}
+      ],
+      "tool_choice": {"type": "function", "function": {"name": "get_weather"}},
+      "expect": {"tool_name": "get_weather", "tool_arguments": {"city": "Paris"}}
+    }
+  ]
+}
