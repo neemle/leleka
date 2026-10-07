@@ -11,7 +11,7 @@ import re
 import ssl
 import stat
 import sys
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 PACKAGE_BINARY = 'strata-next-linux-x86_64-musl'
 PACKAGE_ASSETS = {PACKAGE_BINARY, 'PROVENANCE.json'}
@@ -206,7 +206,7 @@ def request_json(parts, prefix, path, token, payload, method='POST', expected_st
         conn.close()
 
 
-def upload_asset(parts, prefix, path, token, asset, expected):
+def upload_asset(parts, prefix, path, token, asset, expected, repository, tag):
     name = asset.name
     route = prefix + path + '/assets?' + urlencode({'name': name})
     fd = os.open(asset, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
@@ -249,7 +249,7 @@ def upload_asset(parts, prefix, path, token, asset, expected):
             raise ValueError('Gitea asset response must be a JSON object')
         if metadata.get('name') != name or metadata.get('size') != size:
             raise ValueError(f'Gitea returned mismatched asset metadata: {name}')
-        verify_uploaded_asset(parts, token, metadata, expected)
+        verify_uploaded_asset(parts, token, metadata, expected, repository, tag)
         return {'name': name, 'size': size}
     finally:
         if fd >= 0:
@@ -258,35 +258,64 @@ def upload_asset(parts, prefix, path, token, asset, expected):
             conn.close()
 
 
-def verify_uploaded_asset(parts, token, metadata, expected):
-    # Never forward a scoped token to a redirect or to an asset's foreign URL.
-    url = metadata.get('browser_download_url')
+def validate_download_url(parts, url, allowed_paths):
     if not isinstance(url, str):
         raise ValueError('Gitea asset lacks its download URL')
     asset_url = urlsplit(url)
     if (asset_url.scheme != parts.scheme or asset_url.hostname != parts.hostname or
             (asset_url.port or (443 if asset_url.scheme == 'https' else 80)) !=
-            (parts.port or (443 if parts.scheme == 'https' else 80)) or asset_url.username or asset_url.password or
-            asset_url.query or asset_url.fragment or
-            not re.fullmatch(r'/attachments/[A-Za-z0-9-]+', asset_url.path)):
-        raise ValueError('Gitea asset download URL must be a same-origin attachment')
-    conn = connection(parts)
-    try:
-        conn.request('GET', asset_url.path, headers={'Authorization': f'token {token}'})
-        response = conn.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f'Gitea asset verification returned HTTP {response.status}')
-        digest = hashlib.sha256()
-        total = 0
-        while block := response.read(min(CHUNK_SIZE, expected['size'] - total + 1)):
-            total += len(block)
-            if total > expected['size']:
-                raise ValueError('Gitea uploaded asset exceeds its verified size')
-            digest.update(block)
-        if total != expected['size'] or digest.hexdigest() != expected['sha256']:
-            raise ValueError('Gitea uploaded asset checksum mismatch')
-    finally:
-        conn.close()
+            (parts.port or (443 if parts.scheme == 'https' else 80)) or
+            asset_url.username or asset_url.password or asset_url.query or asset_url.fragment or
+            asset_url.path not in allowed_paths):
+        raise ValueError('Gitea asset URL must match its same-origin release or attachment route')
+    return asset_url
+
+
+def verify_uploaded_asset(parts, token, metadata, expected, repository, tag):
+    # Gitea returns a release route, which can redirect to the same asset UUID.
+    # Validate every hop before sending a scoped token; never follow foreign URLs.
+    base_path = parts.path.rstrip('/').removesuffix('/api/v1')
+    repo_path = base_path + '/' + repository
+    release_path = f"{repo_path}/releases/download/{tag}/{metadata['name']}"
+    url = metadata.get('browser_download_url')
+    validate_download_url(parts, url, {release_path})
+    attachment = metadata.get('uuid')
+    if not isinstance(attachment, str) or not re.fullmatch(
+            r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', attachment):
+        raise ValueError('Gitea asset lacks a valid attachment UUID')
+    attachment_paths = {f'{base_path}/attachments/{attachment}',
+                        f'{repo_path}/attachments/{attachment}',
+                        f'{repo_path}/releases/attachments/{attachment}'}
+    for hop in range(3):
+        asset_url = validate_download_url(parts, url, {release_path} if hop == 0 else attachment_paths)
+        conn = connection(parts)
+        try:
+            conn.request('GET', asset_url.path, headers={'Authorization': f'token {token}'})
+            response = conn.getresponse()
+            if response.status in {301, 302, 303, 307, 308}:
+                if hop == 2:
+                    raise ValueError('Gitea asset verification exceeds two redirects')
+                location = response.getheader('Location')
+                if not location:
+                    raise ValueError('Gitea asset redirect lacks its location')
+                candidate = urljoin(url, location)
+                validate_download_url(parts, candidate, attachment_paths)
+                url = candidate
+                continue
+            if response.status != 200:
+                raise RuntimeError(f'Gitea asset verification returned HTTP {response.status}')
+            digest = hashlib.sha256()
+            total = 0
+            while block := response.read(min(CHUNK_SIZE, expected['size'] - total + 1)):
+                total += len(block)
+                if total > expected['size']:
+                    raise ValueError('Gitea uploaded asset exceeds its verified size')
+                digest.update(block)
+            if total != expected['size'] or digest.hexdigest() != expected['sha256']:
+                raise ValueError('Gitea uploaded asset checksum mismatch')
+            return
+        finally:
+            conn.close()
 
 
 def publish(api_url, repository, token, tag, target, title, notes, directory, profile='cuda'):
@@ -319,7 +348,7 @@ def publish(api_url, repository, token, tag, target, title, notes, directory, pr
     asset_route = f'/repos/{owner}/{repo}/releases/{release_id}'
     uploaded = []
     for name in sorted(hashes):
-        uploaded.append(upload_asset(parts, prefix, asset_route, token, directory / name, hashes[name]))
+        uploaded.append(upload_asset(parts, prefix, asset_route, token, directory / name, hashes[name], repository, tag))
     finalized = request_json(parts, prefix, asset_route, token, {'draft': False},
                              method='PATCH', expected_status=200)
     if finalized.get('id') != release_id or finalized.get('draft') is not False:

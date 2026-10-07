@@ -9,6 +9,7 @@ import tempfile
 import threading
 from urllib.parse import parse_qs, urlsplit
 import unittest
+import uuid
 
 spec = importlib.util.spec_from_file_location('publisher', Path(__file__).with_name('publish-gitea-release.py'))
 publisher = importlib.util.module_from_spec(spec)
@@ -37,6 +38,9 @@ class FakeGitea(BaseHTTPRequestHandler):
         if self.path == '/api/v1/repos/owner/repo/releases':
             body = self.rfile.read(int(self.headers['Content-Length']))
             self.server.release_payload = json.loads(body)
+            self.server.current_draft = self.server.release_payload['draft']
+            self.server.tag_exists = False
+            self.server.finalize_payload = None
             if self.server.fail_create:
                 return self.send_json(403, {'message': TOKEN})
             return self.send_json(201, dict(self.server.release_payload, id=73, html_url='http://gitea.invalid/owner/repo/releases/tag/x'))
@@ -57,19 +61,55 @@ class FakeGitea(BaseHTTPRequestHandler):
             self.server.assets.append({'name': name, 'size': size, 'sha256': digest.hexdigest()})
             if self.server.fail_asset:
                 return self.send_json(500, {'message': TOKEN})
-            attachment = hashlib.sha256(name.encode()).hexdigest()
+            attachment = str(uuid.UUID(hashlib.sha256(name.encode()).hexdigest()[:32]))
             self.server.downloads[attachment] = bytes(content)
-            download = f'http://127.0.0.1:{self.server.server_port}/attachments/{attachment}'
+            tag = self.server.release_payload['tag_name']
+            release_path = f'/owner/repo/releases/download/{tag}/{name}'
+            self.server.release_paths[release_path] = attachment
+            if self.server.wrong_download:
+                release_path = release_path.replace(*self.server.wrong_download)
+            download = f'http://127.0.0.1:{self.server.server_port}{release_path}'
             if self.server.foreign_download:
                 download = 'https://foreign.invalid/attachments/id'
-            return self.send_json(201, {'name': name, 'size': size, 'browser_download_url': download})
+            return self.send_json(201, {'name': name, 'size': size, 'browser_download_url': download, 'uuid': attachment})
         self.send_json(404, {'message': 'unexpected route'})
 
     def do_GET(self):
+        self.server.gets.append((self.path, self.headers.get('Authorization')))
+        self.server.get_states.append((self.server.current_draft, self.server.tag_exists))
         if self.headers.get('Authorization') != f'token {TOKEN}':
             return self.send_json(401, {'message': 'bad token'})
-        name = self.path.removeprefix('/attachments/')
-        content = self.server.downloads.get(name)
+        attachment = self.server.release_paths.get(self.path)
+        if attachment is not None and self.server.redirect_mode:
+            location = f'/attachments/{attachment}'
+            if self.server.redirect_mode == 'repo-attachment':
+                location = f'/owner/repo/releases/attachments/{attachment}'
+            elif self.server.redirect_mode == 'foreign':
+                location = self.server.foreign_url + location
+            elif self.server.redirect_mode == 'query':
+                location += '?token=synthetic'
+            elif self.server.redirect_mode == 'credentials':
+                location = f'http://user:password@127.0.0.1:{self.server.server_port}{location}'
+            elif self.server.redirect_mode == 'wrong-uuid':
+                location = '/attachments/00000000-0000-0000-0000-000000000000'
+            elif self.server.redirect_mode == 'wrong-route':
+                location = '/owner/other/releases/download/tag/asset'
+            self.send_response(302)
+            self.send_header('Location', location)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if attachment is None:
+            attachment = self.path.rsplit('/', 1)[-1]
+        if self.server.redirect_mode in {'loop', 'two-hops'} and '/attachments/' in self.path:
+            if self.server.redirect_mode == 'loop' or self.path.startswith('/attachments/'):
+                self.send_response(302)
+                location = f'/owner/repo/releases/attachments/{attachment}'
+                self.send_header('Location', location)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+        content = self.server.downloads.get(attachment)
         if content is None:
             return self.send_json(404, {})
         if self.server.corrupt_download:
@@ -85,6 +125,8 @@ class FakeGitea(BaseHTTPRequestHandler):
         if self.path != '/api/v1/repos/owner/repo/releases/73':
             return self.send_json(404, {'message': 'unexpected route'})
         self.server.finalize_payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.server.current_draft = self.server.finalize_payload['draft']
+        self.server.tag_exists = not self.server.current_draft
         self.send_json(200, {'id': 73, 'draft': self.server.finalize_payload['draft']})
 
 
@@ -100,6 +142,14 @@ class PublisherTests(unittest.TestCase):
         self.server.fail_create = False
         self.server.fail_asset = False
         self.server.downloads = {}
+        self.server.release_paths = {}
+        self.server.gets = []
+        self.server.get_states = []
+        self.server.current_draft = True
+        self.server.tag_exists = False
+        self.server.wrong_download = None
+        self.server.redirect_mode = None
+        self.server.foreign_url = 'http://foreign.invalid'
         self.server.foreign_download = False
         self.server.corrupt_download = False
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -414,6 +464,71 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(OSError):
             publisher.verify_artifacts(self.directory, REVISION)
         self.assertIsNone(self.server.release_payload)
+
+    def test_release_download_route_and_same_origin_redirects_verify_before_publish(self):
+        for mode in (None, 'attachment', 'repo-attachment', 'two-hops'):
+            with self.subTest(mode=mode):
+                self.server.redirect_mode = mode
+                self.server.gets = []
+                self.server.get_states = []
+                self.server.assets = []
+                result = publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                           'title', 'notes', self.directory)
+                self.assertEqual(len(result['assets']), 8)
+                self.assertEqual(self.server.finalize_payload, {'draft': False})
+                self.assertTrue(any('/owner/repo/releases/download/cuda-preview-42-1/' in path
+                                    for path, _auth in self.server.gets))
+                self.assertTrue(all(auth == f'token {TOKEN}' for _path, auth in self.server.gets))
+                expected_gets = 8 * ({None: 1, 'two-hops': 3}.get(mode, 2))
+                self.assertEqual(len(self.server.gets), expected_gets)
+                self.assertEqual(self.server.get_states, [(True, False)] * expected_gets)
+                self.assertFalse(self.server.current_draft)
+                self.assertTrue(self.server.tag_exists)
+
+    def test_foreign_redirect_is_rejected_without_forwarding_token(self):
+        foreign = ThreadingHTTPServer(('127.0.0.1', 0), FakeGitea)
+        foreign.gets = []
+        foreign.get_states = []
+        foreign.current_draft = True
+        foreign.tag_exists = False
+        thread = threading.Thread(target=foreign.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(foreign.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(foreign.shutdown)
+        self.server.foreign_url = f'http://127.0.0.1:{foreign.server_port}'
+        self.server.redirect_mode = 'foreign'
+        with self.assertRaisesRegex(ValueError, 'same-origin'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertEqual(foreign.gets, [])
+        self.assertEqual(len(self.server.gets), 1)
+        self.assertIsNone(self.server.finalize_payload)
+
+    def test_redirect_limit_and_untrusted_destinations_leave_draft(self):
+        for mode in ('loop', 'query', 'credentials', 'wrong-uuid', 'wrong-route'):
+            with self.subTest(mode=mode):
+                self.server.redirect_mode = mode
+                self.server.gets = []
+                with self.assertRaises(ValueError):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertLessEqual(len(self.server.gets), 3)
+                self.assertTrue(self.server.release_payload['draft'])
+                self.assertIsNone(self.server.finalize_payload)
+
+    def test_initial_download_url_requires_exact_repository_tag_and_asset(self):
+        for substitution in (('/owner/repo/', '/owner/other/'),
+                             ('cuda-preview-42-1', 'cuda-preview-43-1'),
+                             ('CUDA-LICENSES.tar', 'OTHER.tar')):
+            with self.subTest(substitution=substitution):
+                self.server.wrong_download = substitution
+                self.server.gets = []
+                with self.assertRaisesRegex(ValueError, 'same-origin release'):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertEqual(self.server.gets, [])
+                self.assertIsNone(self.server.finalize_payload)
 
 
 if __name__ == '__main__':
