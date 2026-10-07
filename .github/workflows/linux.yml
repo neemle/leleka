@@ -85,7 +85,7 @@ jobs:
       - name: Assemble combined private package
         run: |
           engine="${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}/strata"
-          python3 scripts/build-linux-package.py --engine "$engine" \
+          python3 scripts/build-linux-package.py --engine "$engine" --probe-in-runtime-image \
             --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
             --build-features "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}/BUILD-FEATURES.json" \
             --cargo-target-dir "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}" \
@@ -141,6 +141,8 @@ jobs:
           echo "CUDAToolkit_ROOT=$RUNNER_TEMP/strata-cuda-toolkit" >> "$GITHUB_ENV"
           echo "STRATA_BUILD_DIR=$RUNNER_TEMP/strata-hosted-cuda-engine" >> "$GITHUB_ENV"
           apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates musl-tools binutils docker.io python3 time
+      - name: Actual runtime-image loader boundary without GPU
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-package-loader-container.py
       - name: Assemble pinned build-only CUDA components
         run: python3 scripts/bootstrap-cuda-toolkit.py --output "$CUDAToolkit_ROOT"
       - name: Build pinned GPU-hidden compiler image
@@ -259,7 +261,7 @@ jobs:
           trap 'kill "$resource_sampler" 2>/dev/null || true; wait "$resource_sampler" 2>/dev/null || true' EXIT
           engine="$STRATA_BUILD_DIR/strata"
           package="$RUNNER_TEMP/strata-hosted-cuda-package"
-          /usr/bin/time -v python3 scripts/build-linux-package.py --engine "$engine" \
+          /usr/bin/time -v python3 scripts/build-linux-package.py --engine "$engine" --probe-in-runtime-image \
             --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
             --build-features "$STRATA_BUILD_DIR/BUILD-FEATURES.json" \
             --cargo-target-dir "$RUNNER_TEMP/strata-hosted-package-build" --output "$package"
@@ -357,12 +359,7 @@ jobs:
         run: python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
       - name: Native installer with actual isolated systemd user service
         run: |
-          uid=$(id -u)
-          sudo systemctl start "user@$uid.service"
-          export XDG_RUNTIME_DIR="/run/user/$uid"
-          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          python3 scripts/smoke-service-unit.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next --lifecycle
-          python3 scripts/smoke-native-switch.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          python3 scripts/smoke-systemd-manager.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
       - name: Native deployment configuration without worker launch
         run: python3 scripts/smoke-config-check.py control-plane/target/x86_64-unknown-linux-musl/release/strata-next
       - name: Native deployment readiness deadline without GPU

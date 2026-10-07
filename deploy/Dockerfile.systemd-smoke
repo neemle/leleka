@@ -1,0 +1,13 @@
+FROM ubuntu@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    systemd=255.4-1ubuntu8.17 dbus=1.14.10-4ubuntu4.1 \
+    dbus-user-session=1.14.10-4ubuntu4.1 python3=3.12.3-0ubuntu2.1 \
+    util-linux=2.39.3-9ubuntu6.6 ca-certificates=20260601~24.04.1 && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 10001 fixture && \
+    mkdir -p /run/systemd/system /run/user/10001 /home/fixture/.config && \
+    chown fixture:fixture /run/user/10001 /home/fixture/.config && \
+    chmod 0700 /run/user/10001 /home/fixture /home/fixture/.config
+# Empty disposable boot-context directory; the fixture starts a real user manager.
+# No system manager, host bus, host unit directory, or host cgroup is mounted.
+ENV XDG_RUNTIME_DIR=/run/user/10001
+WORKDIR /work
