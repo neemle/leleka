@@ -481,12 +481,41 @@ jobs:
           command -v docker >/dev/null 2>&1 || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io; }
           docker version
       - name: Build actual CLI-only scratch image
-        run: docker build --file deploy/Dockerfile.static-cli --tag strata-cli-check .
+        run: |
+          set -euo pipefail
+          owned_dir="$(mktemp -d "$RUNNER_TEMP/leleka-cli-check-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-XXXXXX")"
+          image_tag="leleka-cli-check:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${owned_dir##*-}"
+          printf '%s\n' "CLI_CHECK_DIR=$owned_dir" "CLI_CHECK_TAG=$image_tag" >> "$GITHUB_ENV"
+          # The nonce label makes identical builds distinct image configs on the shared daemon.
+          docker build --file deploy/Dockerfile.static-cli --tag "$image_tag" \
+            --label "io.leleka.ci.cli-check-owner=$image_tag" --iidfile "$owned_dir/image.iid" .
+          image="$(cat "$owned_dir/image.iid")"
+          [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{ index .Config.Labels "io.leleka.ci.cli-check-owner" }}' "$image")" = "$image_tag"
       - name: Check isolated CLI container startup and shutdown
-        run: python3 scripts/smoke-cli-container.py strata-cli-check
+        run: |
+          set -euo pipefail
+          image="$(cat "$CLI_CHECK_DIR/image.iid")"
+          [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{ index .Config.Labels "io.leleka.ci.cli-check-owner" }}' "$image")" = "$CLI_CHECK_TAG"
+          python3 scripts/smoke-cli-container.py "$image"
       - name: Remove test image
         if: always()
-        run: docker image rm strata-cli-check || true
+        run: |
+          set -euo pipefail
+          test -n "${CLI_CHECK_DIR:-}" || exit 0
+          trap 'rm -f -- "$CLI_CHECK_DIR/image.iid"; rmdir -- "$CLI_CHECK_DIR"' EXIT
+          if test -s "$CLI_CHECK_DIR/image.iid"; then
+            image="$(cat "$CLI_CHECK_DIR/image.iid")"
+          else
+            # A failed build may leave the owned tag without writing an IID receipt.
+            image="$(docker image inspect --format '{{.Id}}' "$CLI_CHECK_TAG" 2>/dev/null || true)"
+          fi
+          test -n "$image" || exit 0
+          [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{ index .Config.Labels "io.leleka.ci.cli-check-owner" }}' "$image")" = "$CLI_CHECK_TAG"
+          # No force or parent pruning: cleanup cannot remove other jobs' references or cache.
+          docker image rm --no-prune "$image"
 
   release-cli:
     permissions:
