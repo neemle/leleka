@@ -7,8 +7,11 @@ RUN apt-get update \
 RUN rustup target add "${RUST_TARGET}"
 
 WORKDIR /src
-COPY rust-toolchain.toml ./
+ENV CARGO_TARGET_DIR=/src/control-plane/target
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates/ ./crates/
 COPY manifests/ ./manifests/
+COPY desktop-core/ ./desktop-core/
 COPY control-plane/ ./control-plane/
 COPY engine/strata/LICENSE ./engine/strata/LICENSE
 RUN cargo build --manifest-path control-plane/Cargo.toml --locked --release \

@@ -188,25 +188,48 @@ jobs:
           STRATA_KAR_PLE: ${{ inputs.hosted_cuda_ple && '1' || '0' }}
         run: |
           mkdir -p "$STRATA_BUILD_DIR"
-          docker run --rm --platform linux/amd64 --network bridge --read-only \
-            --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-            --tmpfs /tmp:rw,nosuid,size=2g \
+          container="leleka-cuda-build-${GITHUB_RUN_ID}"
+          volume="leleka-cuda-build-${GITHUB_RUN_ID}"
+          source_archive="$RUNNER_TEMP/strata-cuda-source.tar"
+          cleanup() {
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            docker volume rm "$volume" >/dev/null 2>&1 || true
+            rm -f -- "$source_archive"
+          }
+          trap cleanup EXIT
+          git -C "$GITHUB_WORKSPACE" archive --format=tar "$GITHUB_SHA" > "$source_archive"
+          docker volume create "$volume" >/dev/null
+          docker create --name "$container" --platform linux/amd64 --network bridge --read-only \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,size=2g --mount "type=volume,src=$volume,dst=/work" \
             -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
-            -e CUDACXX=/toolkit/bin/nvcc -e CUDAToolkit_ROOT=/toolkit \
+            "$CUDA_BUILDER_IMAGE" /bin/bash -euc 'sleep infinity' >/dev/null
+          docker start "$container" >/dev/null
+          docker exec "$container" mkdir -p /work/workspace /work/toolkit /work/build
+          docker exec "$container" chmod 0777 /work/build
+          # Stage tracked source only. docker cp streams the archive from the
+          # runner container; bind mounts cannot use its path on the daemon host.
+          docker cp "$source_archive" "$container:/work/source.tar"
+          docker exec "$container" tar -xf /work/source.tar -C /work/workspace
+          docker exec "$container" rm /work/source.tar
+          docker cp "$CUDAToolkit_ROOT/." "$container:/work/toolkit/"
+          docker exec --user "$(id -u):$(id -g)" \
+            -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
+            -e CUDACXX=/work/toolkit/bin/nvcc -e CUDAToolkit_ROOT=/work/toolkit \
             -e CC=/usr/bin/gcc-13 -e CXX=/usr/bin/g++-13 -e CUDAHOSTCXX=/usr/bin/g++-13 \
-            -e BUILD_JOBS=1 -e CUDA_ARCHITECTURES -e STRATA_KAR_PLE \
-            -e STRATA_BUILD_DIR=/build \
-            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
-            --mount "type=bind,src=$CUDAToolkit_ROOT,dst=/toolkit,readonly" \
-            --mount "type=bind,src=$STRATA_BUILD_DIR,dst=/build" \
-            "$CUDA_BUILDER_IMAGE" /bin/bash -euo pipefail -c '
+            -e BUILD_JOBS="$BUILD_JOBS" -e CUDA_ARCHITECTURES="$CUDA_ARCHITECTURES" \
+            -e STRATA_KAR_PLE="$STRATA_KAR_PLE" -e STRATA_BUILD_DIR=/work/build \
+            -e SOURCE_REVISION="$GITHUB_SHA" \
+            "$container" /bin/bash -euo pipefail -c '
               if compgen -G "/dev/nvidia*" >/dev/null; then
                 echo "NVIDIA devices unexpectedly visible in build container" >&2
                 exit 1
               fi
-              cd /workspace
+              cd /work/workspace
               scripts/build-static-cuda.sh
             '
+          docker cp "$container:/work/build/strata" "$STRATA_BUILD_DIR/strata"
+          docker cp "$container:/work/build/BUILD-FEATURES.json" "$STRATA_BUILD_DIR/BUILD-FEATURES.json"
       - name: Bind compile capability to CUDA toolchain provenance
         run: |
           python3 - <<'PYFEATURES'
@@ -272,6 +295,8 @@ jobs:
   linux-static-cli:
     needs: verify
     runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
       - uses: actions/checkout@v4
       - name: Install musl toolchain

@@ -14,9 +14,18 @@
 - The manual keyless-GPU path is now preceded by a CPU-side input gate and depends
   on `verify`; a false selection must be resolved as skipped before any GPU runner
   is eligible. This gate does not execute GPU checks or imply GPU availability.
-- Run `2700` itself remains a failed historical run, and its unmatched keyless
-  job is still queued; this change is not validated until one exact-head Gitea
-  run proves the keyless job skipped and the hosted PLE package completes.
+- Exact-head Gitea run `2703` (`712de0f6bc4f16686d52c3c98bed2643147178cc`)
+  passed `verify` and the CPU gate; both keyless GPU jobs were skipped. The hosted
+  PLE job exposed that the Docker daemon cannot bind-mount the runner container's
+  `$GITHUB_WORKSPACE`; the build now streams a tracked-source archive into a
+  private Docker volume and supplies the exact source SHA as provenance. The same
+  run found the static CLI target path mismatch and an incomplete scratch-image
+  workspace (missing the root lockfile and local tokenizer workspace crate); the
+  workflow and Dockerfile now use one explicit target directory and include the
+  complete Cargo workspace manifests/sources.
+- Run `2703` produced no hosted package artifact. The new fixes require one fresh
+  exact-head Gitea run; no GPU inference, model-quality or rollback claim follows
+  from these CPU/build checks.
 
 ## 2026-10-03 — experimental PLE quality arm
 

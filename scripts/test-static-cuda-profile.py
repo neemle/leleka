@@ -42,14 +42,17 @@ class StaticCudaProfileTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.repo), '-c', 'user.email=fixture@example.invalid',
                         '-c', 'user.name=Fixture', 'commit', '-qm', 'mock toolchain fixture'], check=True)
 
-    def run_profile(self, value='unset'):
+    def run_profile(self, value='unset', source_revision=None):
         env = dict(os.environ)
         env.update(PATH=f'{self.bin}{os.pathsep}{env["PATH"]}',
                    STRATA_BUILD_DIR=str(self.build), CMAKE_CAPTURE=str(self.capture),
                    CUDA_ARCHITECTURES='120')
         env.pop('STRATA_KAR_PLE', None)
+        env.pop('SOURCE_REVISION', None)
         if value != 'unset':
             env['STRATA_KAR_PLE'] = value
+        if source_revision is not None:
+            env['SOURCE_REVISION'] = source_revision
         return subprocess.run(['bash', str(self.repo / 'scripts/build-static-cuda.sh')],
                               env=env, text=True, capture_output=True)
 
@@ -97,6 +100,20 @@ class StaticCudaProfileTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('exactly 0 or 1', result.stderr)
                 self.assertFalse(self.capture.exists())
+
+    def test_archive_checkout_records_explicit_exact_source_revision(self):
+        revision = 'a1' * 20
+        (self.repo / '.git').rename(self.repo / '.git-hidden')
+        result = self.run_profile('1', source_revision=revision)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        features = json.loads((self.build / 'BUILD-FEATURES.json').read_text())
+        self.assertEqual(features['source_revision'], revision)
+
+    def test_invalid_source_revision_fails_before_cmake(self):
+        result = self.run_profile('1', source_revision='not-a-commit')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('SOURCE_REVISION must be an exact lowercase 40-character Git commit', result.stderr)
+        self.assertFalse(self.capture.exists())
 
 
 if __name__ == '__main__':

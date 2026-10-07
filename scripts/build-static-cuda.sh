@@ -17,6 +17,16 @@ case "${kar_ple}" in
   *) echo 'STRATA_KAR_PLE must be exactly 0 or 1.' >&2; exit 2 ;;
 esac
 
+if [[ ${SOURCE_REVISION+x} ]]; then
+  source_revision="${SOURCE_REVISION}"
+else
+  source_revision="$(git -C "${repo_root}" rev-parse HEAD)"
+fi
+if [[ ! "${source_revision}" =~ ^[0-9a-f]{40}$ ]]; then
+  echo 'SOURCE_REVISION must be an exact lowercase 40-character Git commit.' >&2
+  exit 2
+fi
+
 # CUDACXX/CUDAToolkit_ROOT select an existing toolkit; STRATA_GGML_DIR avoids fetching GGML.
 cmake_args=(
   -S "${repo_root}/engine/strata" -B "${build_dir}"
@@ -40,18 +50,14 @@ env -u LD_LIBRARY_PATH CUDA_VISIBLE_DEVICES= "${build_dir}/strata" --help
 
 # This records compile capability only. The runtime still requires an explicit
 # model/profile selection; PLE is experimental and defaults off at serving time.
-python3 - "${repo_root}" "${build_dir}/BUILD-FEATURES.json" "${kar_ple}" "${CUDA_ARCHITECTURES:-120}" <<'PYFEATURES'
+python3 - "${build_dir}/BUILD-FEATURES.json" "${kar_ple}" "${CUDA_ARCHITECTURES:-120}" "${source_revision}" <<'PYFEATURES'
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
-repo, destination, ple, architectures = sys.argv[1:]
-revision = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD'], text=True).strip()
-if len(revision) != 40 or any(ch not in '0123456789abcdef' for ch in revision):
-    raise SystemExit('could not record an exact source revision')
+destination, ple, architectures, revision = sys.argv[1:]
 record = {
     'schema_version': 1,
     'source_revision': revision,
