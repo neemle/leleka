@@ -1,7 +1,9 @@
 //! Backend-independent model-container inspection and indexing.
 //!
 //! This foundation exposes bounded GGUF metadata and byte geometry. It does
-//! not implement dequantization, model loading, device allocation or inference.
+//! not implement dequantization, complete model loading, device allocation or inference.
+//! The owned GGUF reader binds digest verification and indexing to one open file;
+//! callers must keep that file's contents stable throughout its lifetime.
 //! Its only direct dependency is the Rust SHA-256 implementation in `sha2`.
 
 pub mod gguf;
