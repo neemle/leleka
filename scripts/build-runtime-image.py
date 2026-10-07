@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -17,6 +18,9 @@ NAME = 'strata-next-linux-x86_64-musl'
 FILES = {NAME, 'PROVENANCE.json', 'SHA256SUMS'}
 # Official Ubuntu 26.04 linux/amd64 manifest, observed 2026-10-04; glibc is probed.
 BASE = 'ubuntu@sha256:88a381d5b5eeb2b35d3ad70925a362c37ce569daf43ede89ff818ec20e4d3794'
+PROBE_INFRA_TIMEOUT = 120
+PROBE_APP_TIMEOUT = 30
+PROBE_OUTPUT_LIMIT = 64 * 1024
 
 
 def digest(path):
@@ -124,18 +128,107 @@ def docker(*args, timeout=30, check=True):
                           check=check, timeout=timeout)
 
 
+def _bounded_output(value, stream):
+    if not isinstance(value, str) or len(value.encode('utf-8')) > PROBE_OUTPUT_LIMIT:
+        raise ValueError(f'isolated CLI {stream} exceeds {PROBE_OUTPUT_LIMIT}-byte limit')
+    return value
+
+
+def _report_best_effort(message):
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except BaseException:
+        pass
+
+
+def _safe_report(message):
+    try:
+        _report_best_effort(message)
+    except BaseException:
+        pass
+
+
+def _diagnose_owned_container(name):
+    for label, args in (
+        ('inspect', ('inspect', '--format', '{{json .State}}', name)),
+        ('logs', ('logs', '--tail', '40', name)),
+    ):
+        try:
+            result = docker(*args, timeout=8, check=False)
+            output = (result.stdout or '') + (result.stderr or '')
+            if len(output.encode('utf-8')) > PROBE_OUTPUT_LIMIT:
+                output = '[earlier output truncated]\n' + output[-PROBE_OUTPUT_LIMIT:]
+            _safe_report(
+                f'Owned runtime-image probe {label} (exit {result.returncode}):\n{output}')
+        except BaseException as error:
+            _safe_report(
+                f'Owned runtime-image probe {label} unavailable: {type(error).__name__}')
+
+
 def isolated_run(image, arguments, *, entrypoint=None):
     name = 'strata-image-probe-' + uuid.uuid4().hex
-    args = ['run', '--name', name, '--rm', '--platform', 'linux/amd64', '--network', 'none',
+    args = ['create', '--name', name, '--platform', 'linux/amd64', '--network', 'none',
             '--read-only', '--user', '65532:65532', '--cap-drop', 'ALL',
             '--security-opt', 'no-new-privileges', '-e', 'CUDA_VISIBLE_DEVICES=',
             '-e', 'NVIDIA_VISIBLE_DEVICES=void']
     if entrypoint:
         args += ['--entrypoint', entrypoint]
+    primary_error = None
     try:
-        return docker(*args, image, *arguments).stdout
+        created = docker(*args, image, *arguments, timeout=PROBE_INFRA_TIMEOUT)
+        _bounded_output(created.stdout, 'create output')
+        docker('start', name, timeout=PROBE_INFRA_TIMEOUT)
+
+        waited = docker('wait', name, timeout=PROBE_APP_TIMEOUT, check=False)
+        _bounded_output(waited.stdout, 'wait status')
+        _bounded_output(waited.stderr, 'wait stderr')
+        if waited.returncode:
+            raise subprocess.CalledProcessError(
+                waited.returncode, ['docker', 'wait', name],
+                output=waited.stdout, stderr=waited.stderr)
+        if not re.fullmatch(r'(?:0|[1-9][0-9]{0,2})\n?', waited.stdout):
+            raise ValueError('docker wait returned a malformed CLI exit status')
+        exit_status = int(waited.stdout.rstrip('\n'))
+        if exit_status > 255:
+            raise ValueError('docker wait returned a CLI exit status outside 0..255')
+
+        logs = docker('logs', name, timeout=30, check=False)
+        stdout = _bounded_output(logs.stdout, 'stdout')
+        stderr = _bounded_output(logs.stderr, 'stderr')
+        if logs.returncode:
+            raise subprocess.CalledProcessError(
+                logs.returncode, ['docker', 'logs', name], output=stdout, stderr=stderr)
+        if exit_status:
+            raise subprocess.CalledProcessError(
+                exit_status, ['docker', 'container', 'probe', name],
+                output=stdout, stderr=stderr)
+        if stderr:
+            _report_best_effort(f'Runtime-image probe stderr:\n{stderr}')
+        return stdout
+    except BaseException as error:
+        primary_error = error
+        try:
+            _diagnose_owned_container(name)
+        except BaseException as diagnostic_error:
+            _safe_report(
+                f'Owned runtime-image probe diagnostics failed: {type(diagnostic_error).__name__}')
+        raise
     finally:
-        docker('rm', '-f', name, check=False)
+        cleanup_error = None
+        try:
+            result = docker('rm', '-f', name, timeout=10, check=False)
+            if result.returncode:
+                cleanup_error = subprocess.CalledProcessError(
+                    result.returncode, ['docker', 'rm', '-f', name],
+                    output=result.stdout, stderr=result.stderr)
+        except BaseException as error:
+            cleanup_error = error
+        if cleanup_error is not None:
+            if primary_error is None:
+                raise cleanup_error
+            _safe_report(
+                f'Owned runtime-image probe cleanup failed after '
+                f'{type(primary_error).__name__}: {type(cleanup_error).__name__}')
 
 
 def assemble(args):

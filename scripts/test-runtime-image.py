@@ -3,6 +3,7 @@
 import importlib.util
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 import shutil
 import tempfile
@@ -154,6 +155,144 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as stage:
             with self.assertRaisesRegex(ValueError, 'size limit'):
                 b.frozen_file(self.pkg/b.NAME, Path(stage)/'out', 1)
+
+
+class IsolatedProbeTests(unittest.TestCase):
+    def setUp(self):
+        reporter = patch.object(b, '_report_best_effort')
+        reporter.start()
+        self.addCleanup(reporter.stop)
+
+    def fake_docker(self, calls, *, wait_stdout='0\n', wait_stderr='', wait_rc=0,
+                    logs_stdout='probe output\n', logs_stderr='', logs_rc=0,
+                    start_error=None, wait_error=None, cleanup_error=None, logs_size=None):
+        container = None
+
+        def invoke(*args, timeout=30, check=True):
+            nonlocal container
+            calls.append((args, timeout, check))
+            if args[0] == 'create':
+                container = args[args.index('--name') + 1]
+                return SimpleNamespace(stdout='a' * 64 + '\n', stderr='', returncode=0)
+            if args[0] == 'start':
+                self.assertEqual(args[1], container)
+                if start_error is not None:
+                    raise start_error
+                return SimpleNamespace(stdout=container + '\n', stderr='', returncode=0)
+            if args[0] == 'wait':
+                self.assertEqual(args[1], container)
+                if wait_error is not None:
+                    raise wait_error
+                return SimpleNamespace(stdout=wait_stdout, stderr=wait_stderr, returncode=wait_rc)
+            if args[0] == 'logs':
+                self.assertEqual(args[-1], container)
+                stdout = logs_stdout if logs_size is None else 'x' * logs_size
+                return SimpleNamespace(stdout=stdout, stderr=logs_stderr, returncode=logs_rc)
+            if args[:2] == ('inspect', '--format'):
+                self.assertEqual(args[-1], container)
+                raise OSError('synthetic inspect unavailable')
+            if args[0] == 'inspect':
+                self.assertEqual(args[-1], container)
+                raise OSError('synthetic inspect unavailable')
+            if args[:2] == ('rm', '-f'):
+                self.assertEqual(args[-1], container)
+                if cleanup_error is not None:
+                    raise cleanup_error
+                return SimpleNamespace(stdout='', stderr='', returncode=0)
+            raise AssertionError(f'unexpected Docker call: {args!r}')
+
+        return invoke
+
+    def test_probe_uses_long_infrastructure_deadline_and_original_cli_deadline(self):
+        calls = []
+        with patch.object(b, 'docker', side_effect=self.fake_docker(calls)):
+            output = b.isolated_run('sha256:' + 'a' * 64, ['engine-info'], entrypoint='strata-next')
+        self.assertEqual(output, 'probe output\n')
+        operations = [call[0][0] for call in calls]
+        self.assertEqual(operations, ['create', 'start', 'wait', 'logs', 'rm'])
+        create, start, wait, logs, remove = calls
+        self.assertEqual(create[1], 120)
+        self.assertEqual(start[1], 120)
+        self.assertEqual(wait[1], 30)
+        self.assertEqual(logs[1], 30)
+        self.assertEqual(remove[1], 10)
+        self.assertNotIn('--rm', create[0])
+        self.assertEqual(create[0][create[0].index('--network') + 1], 'none')
+        self.assertIn('--read-only', create[0])
+        self.assertIn('--cap-drop', create[0])
+        self.assertIn('65532:65532', create[0])
+        self.assertIn('strata-next', create[0])
+        self.assertEqual(start[0][1], create[0][create[0].index('--name') + 1])
+        self.assertEqual(wait[0][1], start[0][1])
+        self.assertEqual(logs[0][-1], start[0][1])
+        self.assertEqual(remove[0][-1], start[0][1])
+
+    def test_probe_rejects_malformed_wait_status_and_bounds_both_streams(self):
+        for status in ('', '0\n1\n', '-1\n', '256\n'):
+            with self.subTest(status=status):
+                calls = []
+                with patch.object(b, 'docker', side_effect=self.fake_docker(calls, wait_stdout=status)):
+                    with self.assertRaisesRegex(ValueError, 'malformed CLI exit status|outside 0..255'):
+                        b.isolated_run('image', ['engine-help'])
+                self.assertEqual([x[0][0] for x in calls[:3]], ['create', 'start', 'wait'])
+                self.assertEqual(calls[-1][0][0:2], ('rm', '-f'))
+
+        for stream in ('stdout', 'stderr'):
+            with self.subTest(stream=stream):
+                calls = []
+                kwargs = {'logs_size': b.PROBE_OUTPUT_LIMIT + 1} if stream == 'stdout' else {
+                    'logs_stderr': 'x' * (b.PROBE_OUTPUT_LIMIT + 1)}
+                with patch.object(b, 'docker', side_effect=self.fake_docker(calls, **kwargs)):
+                    with self.assertRaisesRegex(ValueError, f'CLI {stream} exceeds'):
+                        b.isolated_run('image', ['engine-help'])
+                self.assertEqual(calls[-1][0][0:2], ('rm', '-f'))
+
+    def test_nonzero_cli_exit_preserves_both_streams(self):
+        calls = []
+        with patch.object(b, 'docker', side_effect=self.fake_docker(
+                calls, wait_stdout='17\n', logs_stdout='help stdout', logs_stderr='help stderr')):
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                b.isolated_run('image', ['engine-help'])
+        self.assertEqual(raised.exception.returncode, 17)
+        self.assertEqual(raised.exception.output, 'help stdout')
+        self.assertEqual(raised.exception.stderr, 'help stderr')
+        self.assertEqual([x[0][0] for x in calls[:4]], ['create', 'start', 'wait', 'logs'])
+        self.assertEqual(calls[-1][0][0:2], ('rm', '-f'))
+
+    def test_infrastructure_timeout_keeps_original_across_broken_reporting_and_cleanup(self):
+        calls = []
+        timeout = subprocess.TimeoutExpired(['docker', 'start'], 120)
+        with patch.object(b, 'docker', side_effect=self.fake_docker(
+                calls, start_error=timeout,
+                cleanup_error=subprocess.TimeoutExpired(['docker', 'rm'], 10))), \
+             patch.object(b, '_report_best_effort', side_effect=BrokenPipeError('closed stderr')):
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                b.isolated_run('image', ['engine-info'])
+        self.assertIs(raised.exception, timeout)
+        operations = [x[0][0] for x in calls]
+        self.assertEqual(operations, ['create', 'start', 'inspect', 'logs', 'rm'])
+        container = calls[0][0][calls[0][0].index('--name') + 1]
+        self.assertTrue(all(call[0][-1] == container for call in calls[2:]))
+        self.assertTrue(all(call[1] <= 10 for call in calls[2:]))
+
+    def test_application_timeout_is_not_extended_by_infrastructure_deadlines(self):
+        calls = []
+        timeout = subprocess.TimeoutExpired(['docker', 'wait'], 30)
+        with patch.object(b, 'docker', side_effect=self.fake_docker(calls, wait_error=timeout)):
+            with self.assertRaises(subprocess.TimeoutExpired) as raised:
+                b.isolated_run('image', ['engine-help'])
+        self.assertIs(raised.exception, timeout)
+        self.assertEqual([x[1] for x in calls[:3]], [120, 120, 30])
+        self.assertEqual(calls[-1][0][:2], ('rm', '-f'))
+
+    def test_cleanup_failure_after_success_is_not_silently_ignored(self):
+        calls = []
+        with patch.object(b, 'docker', side_effect=self.fake_docker(
+                calls, cleanup_error=OSError('synthetic cleanup failure'))):
+            with self.assertRaisesRegex(OSError, 'synthetic cleanup failure'):
+                b.isolated_run('image', ['engine-info'])
+        self.assertEqual(calls[-1][0][0:2], ('rm', '-f'))
+        self.assertEqual(calls[-1][1], 10)
 
 
 if __name__ == '__main__':
