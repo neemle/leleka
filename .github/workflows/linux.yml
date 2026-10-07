@@ -67,6 +67,9 @@ jobs:
         run: scripts/check-kar-expert-gpu.sh
 
   static-cuda-package:
+    permissions:
+      contents: read
+      releases: write
     if: gitea.event_name == 'workflow_dispatch' && gitea.event.inputs.static_cuda_package == 'true' && gitea.event.repository.private
     needs: verify
     runs-on: [self-hosted, linux, x64, strata-gpu]
@@ -127,6 +130,9 @@ jobs:
         run: rm -rf -- "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}" "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}"
 
   hosted-cuda-package:
+    permissions:
+      contents: read
+      releases: write
     if: gitea.event_name == 'workflow_dispatch' && (gitea.event.inputs.hosted_cuda_package == 'true' || gitea.event.inputs.hosted_cuda_ple == 'true') && gitea.event.repository.private
     needs: verify
     runs-on: ubuntu-latest
@@ -324,6 +330,9 @@ jobs:
           rm -rf -- "$RUNNER_TEMP/strata-cuda-builder-context" "$RUNNER_TEMP/CUDA-BUILDER-IMAGE-ID"
 
   linux-static-cli:
+    permissions:
+      contents: read
+      releases: write
     needs: verify
     runs-on: ubuntu-latest
     env:
@@ -478,6 +487,9 @@ jobs:
         run: docker image rm strata-cli-check || true
 
   release-cli:
+    permissions:
+      contents: read
+      releases: write
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux-static-cli, linux-cli-container]
     runs-on: ubuntu-latest
