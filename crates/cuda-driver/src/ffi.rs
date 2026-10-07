@@ -11,19 +11,58 @@ use crate::{Error, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ContextHandle(usize);
-#[derive(Clone, Copy)]
-#[cfg_attr(
-    not(all(
-        feature = "cuda-driver",
-        target_os = "linux",
-        target_pointer_width = "64"
-    )),
-    expect(
-        dead_code,
-        reason = "No device handle is constructed on unavailable configurations"
-    )
-)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BufferHandle(u64);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ModuleHandle(usize);
+#[derive(Clone, Copy)]
+pub(crate) struct FunctionHandle(usize);
+
+struct ArgumentStorage {
+    addresses: [u64; 3],
+    count: u32,
+    parameters: [*mut std::ffi::c_void; 4],
+}
+// Convert the allocation to raw ownership BEFORE forming field pointers.
+// A later move or mutable borrow of a Box must not retag/invalidate pointers
+// derived from it (std::boxed unsafe-code considerations). This owner moves
+// only a NonNull value; it never creates a reference to the pointed-to storage.
+// Drop reconstructs the Box once, after completion or before any launch attempt.
+pub(crate) struct LaunchArguments {
+    storage: std::ptr::NonNull<ArgumentStorage>,
+}
+impl LaunchArguments {
+    pub(crate) fn new(a: BufferHandle, b: BufferHandle, output: BufferHandle, count: u32) -> Self {
+        let storage = Box::into_raw(Box::new(ArgumentStorage {
+            addresses: [a.0, b.0, output.0],
+            count,
+            parameters: [std::ptr::null_mut(); 4],
+        }));
+        // SAFETY: the non-null allocation is now uniquely raw-owned and stable.
+        // Initialize all self-referential pointers without borrowing/moving a
+        // Box or creating new references to the entire allocation.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).count).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for LaunchArguments {
+    fn drop(&mut self) {
+        // SAFETY: exactly one owner reconstructs this Box. The caller only
+        // permits Drop before a launch or after successful synchronization;
+        // ambiguous completion forgets this owner and retains the allocation.
+        unsafe {
+            drop(Box::from_raw(self.storage.as_ptr()));
+        }
+    }
+}
 
 #[cfg(all(
     feature = "cuda-driver",
@@ -49,6 +88,24 @@ mod enabled {
     type MemAllocV2 = unsafe extern "C" fn(*mut CuDevicePtr, usize) -> CuResult;
     type MemFreeV2 = unsafe extern "C" fn(CuDevicePtr) -> CuResult;
     type MemcpyHtoDV2 = unsafe extern "C" fn(CuDevicePtr, *const c_void, usize) -> CuResult;
+    type ModuleLoadData = unsafe extern "C" fn(*mut *mut c_void, *const c_void) -> CuResult;
+    type ModuleGetFunction =
+        unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *const libc::c_char) -> CuResult;
+    type ModuleUnload = unsafe extern "C" fn(*mut c_void) -> CuResult;
+    type LaunchKernel = unsafe extern "C" fn(
+        *mut c_void,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        c_uint,
+        *mut c_void,
+        *mut *mut c_void,
+        *mut *mut c_void,
+    ) -> CuResult;
+    static FIXED_PTX: &[u8] = concat!(include_str!("vector_add.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 
     struct Library(*mut c_void);
@@ -77,6 +134,10 @@ mod enabled {
         free: MemFreeV2,
         copy_from: MemcpyHtoDV2,
         copy_to: MemcpyDtoHV2,
+        load_module: ModuleLoadData,
+        get_function: ModuleGetFunction,
+        unload_module: ModuleUnload,
+        launch_kernel: LaunchKernel,
     }
     fn check(operation: &'static str, code: CuResult) -> Result<()> {
         if code == 0 {
@@ -123,6 +184,10 @@ mod enabled {
             let free = symbol!(c"cuMemFree_v2", MemFreeV2);
             let copy_from = symbol!(c"cuMemcpyHtoD_v2", MemcpyHtoDV2);
             let copy_to = symbol!(c"cuMemcpyDtoH_v2", MemcpyDtoHV2);
+            let load_module = symbol!(c"cuModuleLoadData", ModuleLoadData);
+            let get_function = symbol!(c"cuModuleGetFunction", ModuleGetFunction);
+            let unload_module = symbol!(c"cuModuleUnload", ModuleUnload);
+            let launch_kernel = symbol!(c"cuLaunchKernel", LaunchKernel);
             Ok(Self {
                 _library: library,
                 init,
@@ -137,6 +202,74 @@ mod enabled {
                 free,
                 copy_from,
                 copy_to,
+                load_module,
+                get_function,
+                unload_module,
+                launch_kernel,
+            })
+        }
+        pub(crate) fn load_fixed_module(&self) -> Result<ModuleHandle> {
+            let mut module = std::ptr::null_mut();
+            // SAFETY: current owned context, writable module out pointer, and
+            // static trusted NUL-terminated PTX remains live indefinitely.
+            check("cuModuleLoadData", unsafe {
+                (self.load_module)(&mut module, FIXED_PTX.as_ptr().cast())
+            })?;
+            if module.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleLoadData"));
+            }
+            Ok(ModuleHandle(module as usize))
+        }
+        pub(crate) fn fixed_function(&self, module: ModuleHandle) -> Result<FunctionHandle> {
+            let mut function = std::ptr::null_mut();
+            // SAFETY: live private module in current owner context; fixed C
+            // entry name; valid writable opaque function output.
+            check("cuModuleGetFunction", unsafe {
+                (self.get_function)(
+                    &mut function,
+                    module.0 as *mut c_void,
+                    c"leleka_vector_add_f32".as_ptr(),
+                )
+            })?;
+            if function.is_null() {
+                return Err(Error::InvalidDriverValue("cuModuleGetFunction"));
+            }
+            Ok(FunctionHandle(function as usize))
+        }
+        pub(crate) fn unload(&self, module: ModuleHandle) -> Result<()> {
+            // SAFETY: usable handle was consumed before this single attempt,
+            // current context owns it, and all prior work completed. It is
+            // never retried or reused even when unload reports failure.
+            check("cuModuleUnload", unsafe {
+                (self.unload_module)(module.0 as *mut c_void)
+            })
+        }
+        pub(crate) fn launch(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut LaunchArguments,
+        ) -> Result<()> {
+            // SAFETY: fixed live function/owner context; checked exact shapes,
+            // nonaliasing output and grid; six fixed dimensions + sharedBytes;
+            // null stream/extra. Four pointer entries address initialized typed
+            // boxed values, NOT device addresses interpreted as host pointers.
+            // Caller keeps the entire box/table alive through mandatory sync,
+            // and retains it permanently on ambiguous completion.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    128,
+                    1,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
             })
         }
         pub(crate) fn init(&self) -> Result<()> {
@@ -251,6 +384,26 @@ impl Api {
         } else {
             Err(Error::Disabled)
         }
+    }
+    pub(crate) fn load_fixed_module(&self) -> Result<ModuleHandle> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn fixed_function(&self, module: ModuleHandle) -> Result<FunctionHandle> {
+        let _ = module.0;
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn unload(&self, module: ModuleHandle) -> Result<()> {
+        let _ = module.0;
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut LaunchArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
     }
     // These methods cannot be reached through the safe API: load always fails.
     pub(crate) fn init(&self) -> Result<()> {

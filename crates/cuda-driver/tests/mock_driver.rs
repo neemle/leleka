@@ -103,6 +103,34 @@ fn isolated_cpu_elf_matrix() {
         "dtoh_sync",
         "free",
         "destroy",
+        "missing_cuModuleLoadData",
+        "missing_cuModuleGetFunction",
+        "missing_cuModuleUnload",
+        "missing_cuLaunchKernel",
+        "vector_1",
+        "vector_127",
+        "vector_128",
+        "vector_129",
+        "vector_1025",
+        "vector_cache",
+        "vector_contexts",
+        "vector_bounds",
+        "vector_same_input",
+        "vector_load",
+        "vector_lookup",
+        "vector_null_load",
+        "vector_null_function",
+        "vector_launch",
+        "vector_sync",
+        "vector_launch_sync",
+        "vector_launch_sync_pop",
+        "vector_pop",
+        "vector_wrong_pop",
+        "vector_unload",
+        "vector_lookup_unload",
+        "vector_close_pop",
+        "vector_close_destroy",
+        "vector_push",
     ];
     for scenario in scenarios {
         let path = root.join(format!("trace-{scenario}"));
@@ -112,7 +140,13 @@ fn isolated_cpu_elf_matrix() {
             .env("LELEKA_CUDA_CASE", scenario)
             .env("MOCK_CUDA_TRACE", &path)
             .env_remove("MOCK_CUDA_FAIL")
-            .env_remove("MOCK_CUDA_WRONG_POP");
+            .env_remove("MOCK_CUDA_WRONG_POP")
+            .env_remove("MOCK_CUDA_NULL_LOAD")
+            .env_remove("MOCK_CUDA_NULL_FUNCTION")
+            .env_remove("MOCK_CUDA_VECTOR");
+        if scenario.starts_with("vector_") {
+            command.env("MOCK_CUDA_VECTOR", "1");
+        }
         command.env(
             "LD_LIBRARY_PATH",
             root.join(if scenario.starts_with("missing") {
@@ -122,6 +156,19 @@ fn isolated_cpu_elf_matrix() {
             }),
         );
         let failure = match scenario {
+            "vector_load" => Some("load"),
+            "vector_lookup" => Some("lookup"),
+            "vector_launch" => Some("launch"),
+            "vector_sync" => Some("sync:3"),
+            "vector_launch_sync" => Some("launch,sync:3"),
+            "vector_launch_sync_pop" => Some("launch,sync:3,pop:7"),
+            "vector_pop" => Some("pop:7"),
+            "vector_unload" => Some("unload"),
+            "vector_lookup_unload" => Some("lookup,unload"),
+            "vector_close_pop" => Some("pop:14"),
+            "vector_close_destroy" => Some("destroy"),
+            "vector_push" => Some("push:6"),
+            other if other.starts_with("vector_") => None,
             "create_pop" => Some("pop"),
             "pop" => Some("pop:2"),
             "sync_htod" => Some("sync"),
@@ -141,6 +188,15 @@ fn isolated_cpu_elf_matrix() {
                 if scenario == "wrong_pop" { "1" } else { "2" },
             );
         }
+        if scenario == "vector_wrong_pop" {
+            command.env("MOCK_CUDA_WRONG_POP", "7");
+        }
+        if scenario == "vector_null_load" {
+            command.env("MOCK_CUDA_NULL_LOAD", "1");
+        }
+        if scenario == "vector_null_function" {
+            command.env("MOCK_CUDA_NULL_FUNCTION", "1");
+        }
         let output = command.output().unwrap();
         assert!(
             output.status.success(),
@@ -157,6 +213,10 @@ fn isolated_cpu_elf_matrix() {
 fn fixture_child() {
     assert_eq!(std::env::var("LELEKA_CUDA_MOCK_HARNESS").unwrap(), "1");
     let case = std::env::var("LELEKA_CUDA_CASE").unwrap();
+    if case.starts_with("vector_") {
+        vector_child(&case);
+        return;
+    }
     if case.starts_with("missing") || ["init", "version"].contains(&case.as_str()) {
         let error = Driver::load()
             .err()
@@ -377,5 +437,281 @@ fn fixture_child() {
         assert_eq!(destroyed.live, 0);
         assert_eq!(destroyed.charged, 0);
         assert_eq!(destroyed.current, 0x11);
+    }
+}
+
+// Expected values and geometry are derived from FR-VADD-1..5 and the NVIDIA
+// launch ABI, independent of the wrapper/PTX implementation. CPU mock results
+// are host dataflow/ownership evidence only.
+fn vector_child(case: &str) {
+    use leleka_cuda_driver::Error;
+    let driver = Driver::load().unwrap();
+    let device = driver.device(0).unwrap();
+    let count = case
+        .strip_prefix("vector_")
+        .unwrap()
+        .parse::<usize>()
+        .unwrap_or(129);
+    let bytes = count * 4;
+    let context = device.create_context(bytes * 4 + 16).unwrap();
+    let mut a = context.allocate(bytes).unwrap();
+    let mut b = context.allocate(bytes).unwrap();
+    let mut out = context.allocate(bytes).unwrap();
+    let av: Vec<f32> = (0..count)
+        .map(|i| (i as i32 % 31 - 15) as f32 * 0.5)
+        .collect();
+    let bv: Vec<f32> = (0..count)
+        .map(|i| (i as i32 % 23 - 11) as f32 * 0.25)
+        .collect();
+    let encode = |v: &[f32]| {
+        v.iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect::<Vec<u8>>()
+    };
+    a.copy_from(&encode(&av)).unwrap();
+    b.copy_from(&encode(&bv)).unwrap();
+    if case == "vector_bounds" {
+        let foreign = device.create_context(bytes * 3).unwrap();
+        let foreign_input = foreign.allocate(bytes).unwrap();
+        let short = context.allocate(4).unwrap();
+        let odd = context.allocate(3).unwrap();
+        let mut odd_out = context.allocate(3).unwrap();
+        let before = trace().len();
+        assert!(matches!(
+            context.vector_add_f32(&foreign_input, &b, &mut out),
+            Err(Error::ContextMismatch)
+        ));
+        assert!(context.vector_add_f32(&a, &short, &mut out).is_err());
+        assert!(context.vector_add_f32(&odd, &odd, &mut odd_out).is_err());
+        assert_eq!(trace().len(), before, "validation before ABI mutation");
+        drop((foreign_input, short, odd, odd_out));
+        foreign.close().unwrap();
+    }
+    let result = if case == "vector_same_input" {
+        context.vector_add_f32(&a, &a, &mut out)
+    } else {
+        context.vector_add_f32(&a, &b, &mut out)
+    };
+    let execution_failure = [
+        "vector_load",
+        "vector_lookup",
+        "vector_null_load",
+        "vector_null_function",
+        "vector_launch",
+        "vector_sync",
+        "vector_launch_sync",
+        "vector_launch_sync_pop",
+        "vector_pop",
+        "vector_wrong_pop",
+        "vector_lookup_unload",
+        "vector_push",
+    ]
+    .contains(&case);
+    if execution_failure {
+        let error = result.unwrap_err();
+        let expected = match case {
+            "vector_load" => vec![("cuModuleLoadData", 700)],
+            "vector_lookup" => vec![("cuModuleGetFunction", 700)],
+            "vector_lookup_unload" => vec![("cuModuleGetFunction", 700), ("cuModuleUnload", 700)],
+            "vector_launch" => vec![("cuLaunchKernel", 700)],
+            "vector_sync" => vec![("cuCtxSynchronize", 700)],
+            "vector_launch_sync" => vec![("cuLaunchKernel", 700), ("cuCtxSynchronize", 700)],
+            "vector_launch_sync_pop" => vec![
+                ("cuLaunchKernel", 700),
+                ("cuCtxSynchronize", 700),
+                ("cuCtxPopCurrent_v2", 700),
+            ],
+            "vector_pop" => vec![("cuCtxPopCurrent_v2", 700)],
+            "vector_push" => vec![("cuCtxPushCurrent_v2", 700)],
+            _ => vec![],
+        };
+        assert_eq!(cuda_errors(&error), expected);
+        if case == "vector_null_load" {
+            assert!(matches!(
+                error,
+                Error::InvalidDriverValue("cuModuleLoadData")
+            ));
+        }
+        if case == "vector_null_function" {
+            assert!(matches!(
+                error,
+                Error::InvalidDriverValue("cuModuleGetFunction")
+            ));
+        }
+        if case == "vector_wrong_pop" {
+            assert_eq!(error, Error::UnexpectedContext);
+        }
+        if [
+            "vector_sync",
+            "vector_launch_sync",
+            "vector_launch_sync_pop",
+            "vector_pop",
+            "vector_wrong_pop",
+            "vector_lookup_unload",
+        ]
+        .contains(&case)
+        {
+            let before = trace().len();
+            assert!(context.vector_add_f32(&a, &b, &mut out).is_err());
+            assert!(context.allocate(4).is_err());
+            assert!(a.copy_from(&encode(&av)).is_err());
+            assert!(context.synchronize().is_err());
+            assert_eq!(trace().len(), before, "poison admits zero native work");
+            // Encourage allocator reuse before containment reads pending args.
+            let churn: Vec<_> = (0..1024).map(|_| Box::new([0xdeadbeefu64; 8])).collect();
+            std::hint::black_box(churn);
+        }
+    } else {
+        result.unwrap();
+        if case == "vector_cache" {
+            context.vector_add_f32(&a, &b, &mut out).unwrap();
+        }
+        let mut output = vec![0; bytes];
+        out.copy_to(&mut output).unwrap();
+        let expected: Vec<_> = av
+            .iter()
+            .zip(if case == "vector_same_input" {
+                &av
+            } else {
+                &bv
+            })
+            .map(|(a, b)| (a + b).to_bits())
+            .collect();
+        let actual: Vec<_> = output
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|v| u32::from_ne_bytes(*v))
+            .collect();
+        assert_eq!(actual, expected, "independent exact finite f32 reference");
+        let mut unchanged = vec![0; bytes];
+        a.copy_to(&mut unchanged).unwrap();
+        assert_eq!(unchanged, encode(&av));
+        b.copy_to(&mut unchanged).unwrap();
+        assert_eq!(unchanged, encode(&bv));
+        if case == "vector_contexts" {
+            let second = device.create_context(bytes * 3).unwrap();
+            let mut x = second.allocate(bytes).unwrap();
+            let mut y = second.allocate(bytes).unwrap();
+            let mut z = second.allocate(bytes).unwrap();
+            x.copy_from(&encode(&av)).unwrap();
+            y.copy_from(&encode(&bv)).unwrap();
+            second.vector_add_f32(&x, &y, &mut z).unwrap();
+            z.copy_to(&mut output).unwrap();
+            assert_eq!(
+                output,
+                encode(&av.iter().zip(&bv).map(|(a, b)| a + b).collect::<Vec<_>>())
+            );
+            drop((x, y, z));
+            second.close().unwrap();
+        }
+    }
+    drop((a, b, out));
+    let closed = context.close();
+    match case {
+        "vector_unload" => assert_eq!(
+            cuda_errors(&closed.unwrap_err()),
+            vec![("cuModuleUnload", 700)]
+        ),
+        "vector_close_pop" => assert_eq!(
+            cuda_errors(&closed.unwrap_err()),
+            vec![("cuCtxPopCurrent_v2", 700)]
+        ),
+        "vector_close_destroy" => assert_eq!(
+            cuda_errors(&closed.unwrap_err()),
+            vec![("cuCtxDestroy_v2", 700)]
+        ),
+        _ => closed.unwrap(),
+    }
+    let rows = trace();
+    assert!(!rows.iter().any(|r| {
+        [
+            "unsafe_pending_free",
+            "unsafe_pending_unload",
+            "stack_arguments",
+        ]
+        .contains(&r.stage.as_str())
+    }));
+    let expected_modules = if case == "vector_contexts" { 2 } else { 1 };
+    if !["vector_load", "vector_null_load", "vector_push"].contains(&case) {
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.stage == "load" && r.code == 0)
+                .count(),
+            expected_modules
+        );
+    }
+    if !execution_failure {
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.stage == "lookup" && r.code == 0)
+                .count(),
+            expected_modules
+        );
+        let launches = if ["vector_cache", "vector_contexts"].contains(&case) {
+            2
+        } else {
+            1
+        };
+        assert_eq!(
+            rows.iter().filter(|r| r.stage == "launch").count(),
+            launches
+        );
+        assert!(
+            rows.iter()
+                .filter(|r| r.stage == "geometry")
+                .all(|r| r.bytes == count.div_ceil(128))
+        );
+        assert!(
+            rows.iter()
+                .filter(|r| r.stage == "arguments")
+                .all(|r| r.bytes == count)
+        );
+    }
+    for (i, row) in rows.iter().enumerate().filter(|(_, r)| r.stage == "launch") {
+        assert!(
+            rows[i + 1..]
+                .iter()
+                .take_while(|r| r.stage != "pop")
+                .any(|r| r.stage == "sync"),
+            "mandatory sync after any launch attempt"
+        );
+        assert!([0, 700].contains(&row.code));
+    }
+    if [
+        "vector_sync",
+        "vector_launch_sync",
+        "vector_launch_sync_pop",
+    ]
+    .contains(&case)
+    {
+        assert_eq!(rows.iter().filter(|r| r.stage == "unload").count(), 0);
+        assert!(
+            rows.iter()
+                .any(|r| r.stage == "pending_launch" && r.bytes == count)
+        );
+    }
+    if ["vector_unload", "vector_lookup_unload"].contains(&case) {
+        assert_eq!(
+            rows.iter().filter(|r| r.stage == "unload").count(),
+            1,
+            "failed handle consumed once"
+        );
+    }
+    for stage in ["load", "lookup", "unload", "launch"] {
+        for row in rows.iter().filter(|r| r.stage == stage && r.code == 0) {
+            assert!([0x22, 0x23].contains(&row.current));
+            assert_eq!(row.depth, 1);
+        }
+    }
+    if case != "vector_close_destroy" {
+        let last = rows
+            .iter()
+            .rev()
+            .find(|r| r.stage == "destroy" && r.code == 0)
+            .unwrap();
+        assert_eq!(last.current, 0x11);
+        assert_eq!(last.live, 0);
+        assert_eq!(last.charged, 0);
     }
 }

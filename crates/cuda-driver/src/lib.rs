@@ -26,6 +26,9 @@ pub enum Error {
         operation: &'static str,
         code: i32,
     },
+    ContextMismatch,
+    InvalidVectorShape,
+    OutputAliasesInput,
     InvalidOrdinal,
     InvalidSize,
     BudgetExceeded,
@@ -57,6 +60,13 @@ impl fmt::Display for Error {
             Self::Driver { operation, code } => {
                 write!(f, "{operation} failed with CUDA code {code}")
             }
+            Self::ContextMismatch => {
+                f.write_str("vector buffers must belong to this exact context")
+            }
+            Self::InvalidVectorShape => {
+                f.write_str("vector shape must be nonempty f32 bytes with a bounded u32 count/grid")
+            }
+            Self::OutputAliasesInput => f.write_str("vector output must not alias an input"),
             Self::InvalidOrdinal => f.write_str("device ordinal must be nonnegative"),
             Self::InvalidSize => f.write_str("byte size must be nonzero and fit isize"),
             Self::BudgetExceeded => f.write_str("allocation exceeds context byte budget"),
@@ -153,6 +163,7 @@ impl<'driver> Device<'driver> {
             budget: byte_budget,
             allocated: Cell::new(0),
             poisoned: Cell::new(false),
+            kernel: Cell::new(None),
         })
     }
 }
@@ -164,6 +175,31 @@ pub struct Context<'driver> {
     budget: usize,
     allocated: Cell<usize>,
     poisoned: Cell<bool>,
+    kernel: Cell<Option<FixedKernel>>,
+}
+#[derive(Clone, Copy)]
+struct FixedKernel {
+    module: ffi::ModuleHandle,
+    function: ffi::FunctionHandle,
+}
+
+// Wider integer arithmetic also covers the final partial block at u32::MAX.
+fn vector_shape(bytes: usize) -> Result<(u32, u32)> {
+    if valid_size(bytes).is_err() || !bytes.is_multiple_of(4) {
+        return Err(Error::InvalidVectorShape);
+    }
+    let count = u32::try_from(bytes / 4).map_err(|_| Error::InvalidVectorShape)?;
+    let grid = u64::from(count)
+        .checked_add(127)
+        .ok_or(Error::InvalidVectorShape)?
+        / 128;
+    if grid == 0 || grid > i32::MAX as u64 {
+        return Err(Error::InvalidVectorShape);
+    }
+    Ok((
+        count,
+        u32::try_from(grid).map_err(|_| Error::InvalidVectorShape)?,
+    ))
 }
 impl Context<'_> {
     pub fn budget_bytes(&self) -> usize {
@@ -217,12 +253,106 @@ impl Context<'_> {
         }
         combine(sync, guard.finish())
     }
+    /// Add two exact f32 byte vectors with the fixed trusted kernel. The
+    /// output is usable as a computed vector only after a successful return.
+    pub fn vector_add_f32(
+        &self,
+        a: &DeviceBuffer<'_>,
+        b: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        if self.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, a.context)
+            || !std::ptr::eq(self, b.context)
+            || !std::ptr::eq(self, output.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        let (count, grid) = vector_shape(a.bytes)?;
+        if a.bytes != b.bytes || a.bytes != output.bytes {
+            return Err(Error::InvalidVectorShape);
+        }
+        let a_handle = a.handle.ok_or(Error::ContextPoisoned)?;
+        let b_handle = b.handle.ok_or(Error::ContextPoisoned)?;
+        let out_handle = output.handle.ok_or(Error::ContextPoisoned)?;
+        if a_handle == out_handle || b_handle == out_handle {
+            return Err(Error::OutputAliasesInput);
+        }
+        // Establish the owned parameter addresses after their stable heap
+        // placement, before any native mutation. No caller host data is used.
+        let mut arguments = ffi::LaunchArguments::new(a_handle, b_handle, out_handle, count);
+        let guard = self.enter()?;
+        let kernel = match self.fixed_kernel() {
+            Ok(kernel) => kernel,
+            Err(error) => return combine(Err(error), guard.finish()),
+        };
+        let launch = self
+            .driver
+            .api
+            .launch(kernel.function, grid, &mut arguments);
+        // A launch error can describe earlier asynchronous work. Synchronize
+        // after EVERY attempted launch; preserve launch/sync/pop error order.
+        let sync = self.driver.api.synchronize();
+        if sync.is_err() {
+            self.poisoned.set(true);
+            // Both boxed scalars and their pointer table may still be read.
+            // One poisoned context admits no further launch or explicit frees.
+            std::mem::forget(arguments);
+        }
+        combine(combine(launch, sync), guard.finish())
+    }
+    fn fixed_kernel(&self) -> Result<FixedKernel> {
+        if let Some(kernel) = self.kernel.get() {
+            return Ok(kernel);
+        }
+        let module = self.driver.api.load_fixed_module()?;
+        match self.driver.api.fixed_function(module) {
+            Ok(function) => {
+                let kernel = FixedKernel { module, function };
+                self.kernel.set(Some(kernel));
+                Ok(kernel)
+            }
+            Err(error) => {
+                // Local usable handle consumed by this single unload attempt;
+                // no cache publishes a partial module or retries failed unload.
+                let cleanup = self.driver.api.unload(module);
+                if cleanup.is_err() {
+                    self.poisoned.set(true);
+                }
+                combine(Err(error), cleanup)
+            }
+        }
+    }
+    fn unload_kernel(&self) -> Result<()> {
+        // Consume BEFORE attempting unload; even an error can invalidate it.
+        let Some(kernel) = self.kernel.take() else {
+            return Ok(());
+        };
+        if self.poisoned.get() {
+            return Ok(());
+        }
+        let guard = match self.enter() {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.poisoned.set(true);
+                return Err(error);
+            }
+        };
+        let unload = self.driver.api.unload(kernel.module);
+        if unload.is_err() {
+            self.poisoned.set(true);
+        }
+        combine(unload, guard.finish())
+    }
     /// Consume the context and report destruction failure. Borrows prevent
     /// closing a context while a device buffer can still be used.
     pub fn close(mut self) -> Result<()> {
         self.destroy()
     }
     fn destroy(&mut self) -> Result<()> {
+        let unload = self.unload_kernel();
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -233,9 +363,9 @@ impl Context<'_> {
             if result.is_ok() {
                 self.allocated.set(0);
             }
-            result
+            combine(unload, result)
         } else {
-            Ok(())
+            unload
         }
     }
 }
@@ -380,6 +510,20 @@ mod tests {
                 secondary: Box::new(Error::UnexpectedContext)
             })
         );
+    }
+    #[test]
+    fn vector_count_geometry_boundaries() {
+        for bytes in [0, 1, 3, 5, usize::MAX] {
+            assert!(vector_shape(bytes).is_err());
+        }
+        for n in [1u32, 127, 128, 129, 1025, u32::MAX] {
+            let bytes = usize::try_from(u64::from(n) * 4).unwrap();
+            assert_eq!(
+                vector_shape(bytes),
+                Ok((n, u32::try_from(u64::from(n).div_ceil(128)).unwrap()))
+            );
+        }
+        assert!(vector_shape((u32::MAX as usize + 1) * 4).is_err());
     }
     #[cfg(not(feature = "cuda-driver"))]
     #[test]

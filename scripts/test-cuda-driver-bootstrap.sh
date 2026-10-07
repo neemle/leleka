@@ -25,7 +25,7 @@ if [[ "${1:-}" == --inside ]]; then
   cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -shared -fPIC -DMOCK_MISSING_DTOH \
     "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" -o "$work/missing/libcuda.so.1"
   for symbol in cuInit cuDriverGetVersion cuDeviceGet cuCtxCreate_v2 cuCtxDestroy_v2 \
-    cuCtxPushCurrent_v2 cuCtxPopCurrent_v2 cuCtxSynchronize cuMemAlloc_v2 cuMemFree_v2 cuMemcpyHtoD_v2; do
+    cuCtxPushCurrent_v2 cuCtxPopCurrent_v2 cuCtxSynchronize cuMemAlloc_v2 cuMemFree_v2 cuMemcpyHtoD_v2 cuModuleLoadData cuModuleGetFunction cuModuleUnload cuLaunchKernel; do
     mkdir "$work/missing_$symbol"
     cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -shared -fPIC \
       "-D${symbol}=mock_replaced_${symbol}" "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" \
@@ -35,6 +35,7 @@ if [[ "${1:-}" == --inside ]]; then
   sha256sum "$work/complete/libcuda.so.1" "$work/missing/libcuda.so.1"
   sha256sum "${repo_root}/crates/cuda-driver/Cargo.toml" \
     "${repo_root}/crates/cuda-driver/src/lib.rs" "${repo_root}/crates/cuda-driver/src/ffi.rs" \
+    "${repo_root}/crates/cuda-driver/src/vector_add.ptx" \
     "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" "${repo_root}/crates/cuda-driver/tests/mock_driver.rs"
   rustup component list --installed
   rustc --version
@@ -77,6 +78,14 @@ RS
     "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'context lifetime escaped' >&2; exit 1; fi
   grep -q 'cannot move out of.*context.*because it is borrowed' "$work/reject.log"
   echo 'two lifetime compile refusals: PASS'
+  cat > "$work/reject.rs" <<'RS'
+use leleka_cuda_driver::Driver;
+fn main(){let driver=Driver::load().unwrap();let context=driver.device(0).unwrap().create_context(16).unwrap();let mut buffer=context.allocate(4).unwrap();context.vector_add_f32(&buffer,&buffer,&mut buffer).unwrap();}
+RS
+  if rustc --edition=2024 --extern "leleka_cuda_driver=$rlib" -L "dependency=$work/target/debug/deps" \
+    "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'output alias escaped' >&2; exit 1; fi
+  grep -q 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' "$work/reject.log"
+  echo 'vector output alias compile refusal: PASS'
   cargo tree --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver --edges normal
   exit 0
 fi
@@ -148,7 +157,7 @@ docker start -a "$setup_container"
 fixture_image="$(docker commit "$setup_container")"
 docker rm "$setup_container" >/dev/null
 setup_container=''
-docker image inspect "$fixture_image" --format 'Actual CPU fixture image {{.Id}} architecture={{.Architecture}}' 
+docker image inspect "$fixture_image" --format 'Actual CPU fixture image {{.Id}} architecture={{.Architecture}}'
 container="$(docker create --runtime runc --user 65532:65532 --cap-drop ALL \
   --security-opt no-new-privileges --network none --memory 1536m --cpus 2 --pids-limit 128 \
   --tmpfs /tmp:rw,nosuid,exec,size=768m "$fixture_image" sleep 900)"

@@ -38,6 +38,8 @@ jobs:
         run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Local checks
         run: scripts/check-local.sh
+      - name: GPU-hidden fixed PTX assembly
+        run: scripts/test-cuda-fixed-ptx.sh
 
   keyless-cuda-gate:
     if: gitea.event_name == 'workflow_dispatch'

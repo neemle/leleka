@@ -11,16 +11,24 @@ typedef int CUresult;
 static CUcontext current=(void *)(uintptr_t)0x11;
 static CUcontext stack[64];
 static size_t depth;
-static const CUcontext owned=(void *)(uintptr_t)0x22;
+static CUcontext contexts[16];
+static size_t next_context;
+static int context_live(CUcontext ctx){for(size_t i=0;i<16;i++)if(contexts[i]==ctx&&ctx)return 1;return 0;}
 static int live_context;
 static unsigned failed_mask;
-static struct {void *ptr;size_t size;} buffers[16];
+static struct {void *raw,*ptr;size_t size;CUcontext owner;} buffers[16];
+static struct {void *handle,*function;CUcontext owner;} modules[16];
+static size_t next_module;
+static void **pending_args;
+static uint64_t pending_values[3];
+static uint32_t pending_n;
+static CUcontext pending_owner;
 static const void *pending_host;
 static void *pending_device;
 static size_t pending_bytes;
 static void *pending_destination;
 static unsigned calls[16];
-static const char *names[]={"init","version","device","create","destroy","push","pop","sync","alloc","free","htod","dtoh"};
+static const char *names[]={"init","version","device","create","destroy","push","pop","sync","alloc","free","htod","dtoh","load","lookup","unload","launch"};
 static size_t charged(void) {size_t result=0;for(size_t i=0;i<16;i++)result+=buffers[i].size;return result;}
 static void trace(const char *stage,int code,size_t bytes) {
     const char *path=getenv("MOCK_CUDA_TRACE");if(!path)abort();
@@ -41,19 +49,33 @@ static int fault(int op) {
     }
     return 0;
 }
+static void check_canary(size_t i) {
+    unsigned char *raw=buffers[i].raw;
+    if(!raw)return;
+    for(size_t j=0;j<8;j++)if(raw[j]!=0xa5||raw[8+buffers[i].size+j]!=0xa5){trace("canary",1,i);abort();}
+}
 static void complete_pending(void) {
+    if(pending_args){
+        for(size_t i=0;i<3;i++)if(*(uint64_t *)pending_args[i]!=pending_values[i])abort();
+        if(*(uint32_t *)pending_args[3]!=pending_n)abort();
+        float *a=(float *)(uintptr_t)pending_values[0],*b=(float *)(uintptr_t)pending_values[1],*out=(float *)(uintptr_t)pending_values[2];
+        for(uint32_t i=0;i<pending_n;i++)out[i]=a[i]+b[i];
+        trace("pending_launch",0,pending_n);
+        pending_args=NULL;pending_n=0;
+    }
+    for(size_t i=0;i<16;i++)check_canary(i);
     if(pending_host&&pending_device){
         size_t sum=0;for(size_t i=0;i<pending_bytes;i++)sum+=((const unsigned char *)pending_host)[i];
         const unsigned char expected[8]={0,1,2,3,255,128,85,170};
         int exact=pending_bytes==sizeof(expected)&&memcmp(pending_host,expected,sizeof(expected))==0;
-        trace("pending_htod",exact?0:1,sum);memcpy(pending_device,pending_host,pending_bytes);
+        trace("pending_htod",exact||getenv("MOCK_CUDA_VECTOR")?0:1,sum);memcpy(pending_device,pending_host,pending_bytes);
     }
     if(pending_destination&&pending_device){trace("pending_dtoh",0,pending_bytes);memcpy(pending_destination,pending_device,pending_bytes);}
     pending_host=NULL;pending_device=NULL;pending_destination=NULL;pending_bytes=0;
 }
-static int require_context(void) {return current==owned&&live_context?0:201;}
+static int require_context(void) {return context_live(current)?0:201;}
 static void *lookup(CUdeviceptr ptr,size_t count) {
-    for(size_t i=0;i<16;i++)if((CUdeviceptr)(uintptr_t)buffers[i].ptr==ptr&&count==buffers[i].size)return buffers[i].ptr;
+    for(size_t i=0;i<16;i++)if((CUdeviceptr)(uintptr_t)buffers[i].ptr==ptr&&count==buffers[i].size&&buffers[i].owner==current)return buffers[i].ptr;
     return NULL;
 }
 CUresult cuInit(unsigned flags) {if(flags)return 1;if(fault(0))return 700;trace("init",0,0);return 0;}
@@ -61,18 +83,22 @@ CUresult cuDriverGetVersion(int *version) {if(fault(1))return 700;*version=13000
 CUresult cuDeviceGet(int *device,int ordinal) {if(fault(2))return 700;if(ordinal!=0)return 101;*device=0;trace("device",0,0);return 0;}
 CUresult cuCtxCreate_v2(CUcontext *result,unsigned flags,int device) {
     if(flags||device)return 1;if(fault(3))return 700;
-    stack[depth++]=current;current=owned;live_context=1;*result=owned;trace("create",0,0);return 0;
+    if(next_context>=16)return 2;
+    CUcontext owned=(void *)(uintptr_t)(0x22+next_context);contexts[next_context++]=owned;
+    stack[depth++]=current;current=owned;live_context++;*result=owned;trace("create",0,0);return 0;
 }
 CUresult cuCtxDestroy_v2(CUcontext ctx) {
-    if(fault(4))return 700;if(ctx!=owned||!live_context)return 201;
+    if(fault(4))return 700;if(!context_live(ctx))return 201;
     /* Read retained pending source before disposing it: a delayed HtoD host borrow. */
-    complete_pending();
-    for(size_t i=0;i<16;i++){free(buffers[i].ptr);buffers[i].ptr=NULL;buffers[i].size=0;}
-    live_context=0;if(current==owned)current=(void *)(uintptr_t)0x11;
+    if(pending_args&&pending_owner!=ctx)abort();complete_pending();
+    for(size_t i=0;i<16;i++)if(buffers[i].owner==ctx){free(buffers[i].raw);memset(&buffers[i],0,sizeof(buffers[i]));}
+    for(size_t i=0;i<16;i++)if(modules[i].owner==ctx)memset(&modules[i],0,sizeof(modules[i]));
+    for(size_t i=0;i<16;i++)if(contexts[i]==ctx)contexts[i]=NULL;
+    live_context--;if(current==ctx)current=depth?stack[--depth]:(void *)(uintptr_t)0x11;
     trace("destroy",0,0);return 0;
 }
 CUresult cuCtxPushCurrent_v2(CUcontext ctx) {
-    if(fault(5))return 700;if(ctx!=owned||!live_context||depth>=64)return 201;
+    if(fault(5))return 700;if(!context_live(ctx)||depth>=64)return 201;
     stack[depth++]=current;current=ctx;trace("push",0,0);return 0;
 }
 CUresult cuCtxPopCurrent_v2(CUcontext *result) {
@@ -87,13 +113,13 @@ CUresult cuCtxSynchronize(void) {
     complete_pending();trace("sync",0,0);return 0;
 }
 CUresult cuMemAlloc_v2(CUdeviceptr *ptr,size_t bytes) {
-    if(fault(8))return 700;if(require_context()||!bytes||bytes>1024)return 201;
-    for(size_t i=0;i<16;i++)if(!buffers[i].ptr){buffers[i].ptr=calloc(1,bytes);buffers[i].size=bytes;*ptr=(CUdeviceptr)(uintptr_t)buffers[i].ptr;trace("alloc",0,bytes);return 0;}
+    if(fault(8))return 700;if(require_context()||!bytes||bytes>16384)return 201;
+    for(size_t i=0;i<16;i++)if(!buffers[i].ptr){buffers[i].raw=calloc(1,bytes+16);if(!buffers[i].raw)return 2;memset(buffers[i].raw,0xa5,8);memset((unsigned char*)buffers[i].raw+8+bytes,0xa5,8);buffers[i].ptr=(unsigned char*)buffers[i].raw+8;buffers[i].size=bytes;buffers[i].owner=current;*ptr=(CUdeviceptr)(uintptr_t)buffers[i].ptr;trace("alloc",0,bytes);return 0;}
     return 2;
 }
 CUresult cuMemFree_v2(CUdeviceptr ptr) {
     if(fault(9))return 700;if(require_context())return 201;
-    for(size_t i=0;i<16;i++)if((CUdeviceptr)(uintptr_t)buffers[i].ptr==ptr){if(pending_device==buffers[i].ptr){trace("unsafe_pending_free",0,0);pending_device=NULL;pending_host=NULL;pending_destination=NULL;pending_bytes=0;}free(buffers[i].ptr);buffers[i].ptr=NULL;buffers[i].size=0;trace("free",0,0);return 0;}
+    for(size_t i=0;i<16;i++)if((CUdeviceptr)(uintptr_t)buffers[i].ptr==ptr){if(pending_args){trace("unsafe_pending_free",0,0);abort();}check_canary(i);if(pending_device==buffers[i].ptr){trace("unsafe_pending_free",0,0);pending_device=NULL;pending_host=NULL;pending_destination=NULL;pending_bytes=0;}free(buffers[i].raw);memset(&buffers[i],0,sizeof(buffers[i]));trace("free",0,0);return 0;}
     return 1;
 }
 CUresult cuMemcpyHtoD_v2(CUdeviceptr ptr,const void *host,size_t bytes) {
@@ -107,3 +133,46 @@ CUresult cuMemcpyDtoH_v2(void *host,CUdeviceptr ptr,size_t bytes) {
     pending_destination=host;pending_device=lookup(ptr,bytes);pending_bytes=bytes;trace("dtoh",0,bytes);return 0;
 }
 #endif
+
+/* Independent fixed vector ABI fixture. Arithmetic here is a CPU reference;
+   it neither interprets nor executes PTX. */
+CUresult cuModuleLoadData(void **result,const void *image) {
+    if(fault(12))return 700;if(require_context())return 201;
+    const char *ptx=image;
+    if(!ptx||!strstr(ptx,".version 7.0")||!strstr(ptx,".target sm_75")||!strstr(ptx,".address_size 64")||!strstr(ptx,".entry leleka_vector_add_f32")||!strstr(ptx,"add.rn.f32"))return 218;
+    if(getenv("MOCK_CUDA_NULL_LOAD")){*result=NULL;trace("load_null",0,0);return 0;}
+    if(next_module>=16)return 2;
+    size_t slot=next_module++;modules[slot].handle=(void *)(uintptr_t)(0x100+slot);
+    modules[slot].function=(void *)(uintptr_t)(0x200+slot);modules[slot].owner=current;
+    *result=modules[slot].handle;trace("load",0,0);return 0;
+}
+CUresult cuModuleGetFunction(void **result,void *module,const char *name) {
+    if(fault(13))return 700;if(require_context()||strcmp(name,"leleka_vector_add_f32"))return 201;
+    if(getenv("MOCK_CUDA_NULL_FUNCTION")){*result=NULL;trace("lookup_null",0,0);return 0;}
+    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){*result=modules[i].function;trace("lookup",0,0);return 0;}
+    return 201;
+}
+CUresult cuModuleUnload(void *module) {
+    if(pending_args){trace("unsafe_pending_unload",0,0);abort();}
+    if(fault(14))return 700;if(require_context())return 201;
+    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){memset(&modules[i],0,sizeof(modules[i]));trace("unload",0,0);return 0;}
+    return 201;
+}
+CUresult cuLaunchKernel(void *function,unsigned gx,unsigned gy,unsigned gz,unsigned bx,unsigned by,unsigned bz,unsigned shared,void *stream,void **params,void **extra) {
+    if(require_context()||!params||extra||stream||shared||gy!=1||gz!=1||bx!=128||by!=1||bz!=1)return 201;
+    int found=0;for(size_t i=0;i<16;i++)if(modules[i].function==function&&modules[i].owner==current)found=1;
+    if(!found)return 201;
+    uintptr_t stack_address=(uintptr_t)&found;
+    uintptr_t table_address=(uintptr_t)params;
+    if(table_address>stack_address-1048576&&table_address<stack_address+1048576){trace("stack_arguments",1,0);return 1;}
+    uint32_t n=*(uint32_t *)params[3];
+    if(!n||gx!=(n+127ull)/128)return 1;
+    for(size_t i=0;i<3;i++){
+        uintptr_t arg=(uintptr_t)params[i];if(arg>stack_address-1048576&&arg<stack_address+1048576)return 1;
+        uint64_t value=*(uint64_t *)params[i];if(!lookup(value,(size_t)n*4))return 1;pending_values[i]=value;
+    }
+    if(pending_values[2]==pending_values[0]||pending_values[2]==pending_values[1])return 1;
+    pending_args=params;pending_n=n;pending_owner=current;
+    trace("geometry",0,gx);trace("arguments",0,n);
+    if(fault(15))return 700;trace("launch",0,n);return 0;
+}
