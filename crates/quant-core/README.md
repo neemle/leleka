@@ -1,6 +1,7 @@
 # Leleka quantization foundation
 
-`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS, Q4_K, Q5_K and Q8_0 CPU decoding and binary16-to-binary32
+`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS, Q2_0, Q4_K, Q5_K, Q6_K and Q8_0
+CPU decoding and binary16-to-binary32
 conversion in an independent Rust crate. Production code uses only the standard
 library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
 `sha2` and `hex` are test-only dependencies for the existing golden checks.
@@ -87,6 +88,33 @@ branches, all Q5 high masks, bulk/shape handling and nonfinite/signed-zero cases
 See [Q4_K/Q5_K reference parity](../../docs/q4-q5-k-reference-parity.md) for the
 separate pinned C-oracle scope and actual results. These CPU preparation ports
 do not remove all control-plane C builds or qualify serving/model/GPU behavior.
+
+Q2_0 accepts 18-byte blocks producing 64 values. Its little-endian FP16 scale
+occupies bytes 0–1; each following byte contains four consecutive two-bit
+elements, read from least to most significant bits. Codes 0, 1, 2 and 3 map to
+quant values −1, 0, 1 and 2, then multiply `quant * scale`, following pinned
+`dequantize_row_q2_0`. This format is GGUF kind 42, distinct from Q2_K.
+
+Q6_K accepts 210-byte blocks producing 256 values. Its low quant bytes occupy
+0–127, high quant bytes 128–191, signed int8 subscales 192–207 and little-endian
+FP16 base scale 208–209. Two 128-value halves each contain four 32-value
+quadrants. High-bit shifts 0/2/4/6 combine with the low/high nibbles, giving a
+six-bit code minus 32; the subscale index uses a 16-element lane group within
+each quadrant. Arithmetic follows pinned `dequantize_row_q6_K`, preserving
+`(base * signed_subscale) * signed_quant` rather than reassociating products.
+The −128 subscale remains signed. No codebook or K scale/minimum helper is used.
+
+Both formats propagate all FP16 encodings, including NaN and infinity. Infinity
+times zero quant, and Q6_K infinity times zero subscale, produce NaN; existing
+consumer value policies stay unchanged. Shape errors fail before output writes,
+empty bulk input/output is valid, and decoding requires neither a heap buffer
+nor source alignment. Standalone synthetic tests check independent expected
+wire values, every Q6_K packed lane/quadrant mapping, bulk/bounds behavior,
+signed zero and nonfinite zero-factor cases. Separate pinned C oracles qualify
+finite output bits and explicit nonfinite classification/sign behavior; they
+do not imply portable NaN payloads, model/GPU support or performance results.
+See [Q6_K/Q2_0 reference parity](../../docs/q6-k-q2-0-reference-parity.md) for
+the recorded corpus, compiler and actual test results.
 
 The existing tests preserve the SHA-256 of the little-endian grid bytes
 (`bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f`)
