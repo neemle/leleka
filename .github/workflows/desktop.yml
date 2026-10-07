@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   core:
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/desktop-core/target
     strategy:
       fail-fast: false
       matrix:
