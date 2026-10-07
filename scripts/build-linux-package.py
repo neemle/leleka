@@ -31,6 +31,43 @@ def sha256(path):
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
+def build_features(path, revision):
+    """Read a bounded, exact-schema static CUDA feature receipt without following links."""
+    if path is None:
+        return None
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError('build feature receipt must be a regular file')
+        raw = source.read(65537)
+    if len(raw) > 65536:
+        raise ValueError('build feature receipt exceeds size limit')
+    try:
+        record = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError('build feature receipt must be UTF-8 JSON') from error
+    if (not isinstance(record, dict) or set(record) != {
+            'schema_version', 'source_revision', 'cuda_architectures', 'features'} or
+            type(record['schema_version']) is not int or record['schema_version'] != 1 or
+            record['source_revision'] != revision or
+            not isinstance(record['cuda_architectures'], str) or
+            not re.fullmatch(r'[0-9]+(?:-(?:real|virtual))?(?:;[0-9]+(?:-(?:real|virtual))?)*',
+                             record['cuda_architectures'])):
+        raise ValueError('unsupported or source-mismatched build feature receipt')
+    canonical = (json.dumps(record, sort_keys=True, indent=2) + '\n').encode()
+    if raw != canonical:
+        raise ValueError('build feature receipt is not canonical JSON')
+    features = record['features']
+    if (not isinstance(features, dict) or set(features) != {
+            'cuda', 'cuda_static_runtime', 'cxx_static_runtime', 'kar_ple', 'kar_experts', 'ple_trace'} or
+            any(type(value) is not bool for value in features.values()) or
+            features['cuda'] is not True or features['cuda_static_runtime'] is not True or
+            features['cxx_static_runtime'] is not True or
+            features['kar_experts'] is not False or features['ple_trace'] is not False):
+        raise ValueError('build feature receipt violates the static CUDA PLE package contract')
+    return record, hashlib.sha256(raw).hexdigest()
+
+
 def source_check(repo, revision):
     if not re.fullmatch(r'[0-9a-f]{40}', revision):
         raise ValueError('source revision must be a full lowercase Git SHA')
@@ -96,6 +133,9 @@ def assemble(args):
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
         raise ValueError('package assembly requires Linux x86_64')
     source_check(REPO, args.revision)
+    features = build_features(getattr(args, 'build_features', None), args.revision)
+    if args.cpu_fixture and features is not None:
+        raise ValueError('CPU fixtures cannot claim CUDA build features')
     output = args.output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     output = output.parent.resolve() / output.name
@@ -149,6 +189,8 @@ def assemble(args):
                           'gpu_tested': False, 'model_tested': False, 'clean_node_tested': False,
                           'qualification': 'Exact payload identity, outer ELF and GPU-hidden loader help only; no inference.',
                           'source_provenance': 'Operator/CI-declared engine revision, not binary-to-source attestation.'}
+            if features is not None:
+                provenance['build_features'], provenance['build_features_sha256'] = features
             (published / 'PROVENANCE.json').write_text(json.dumps(provenance, indent=2) + '\n')
             (published / 'SHA256SUMS').write_text(''.join(f'{sha256(p)}  {p.name}\n' for p in [binary, published / 'PROVENANCE.json']))
             if os.path.lexists(output):
@@ -165,6 +207,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--cargo-target-dir', type=Path, required=True, help='dedicated build directory; do not run other Cargo commands here concurrently')
     parser.add_argument('--cpu-fixture', action='store_true', help='explicit non-CUDA test artifact; never a GPU release')
+    parser.add_argument('--build-features', type=Path,
+                        help='exact build feature receipt emitted by build-static-cuda.sh')
     args = parser.parse_args()
     try:
         print(json.dumps(assemble(args)))

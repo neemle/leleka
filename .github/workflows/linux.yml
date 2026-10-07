@@ -15,6 +15,10 @@ on:
         description: Build actual CUDA package on isolated hosted CPU (no GPU, private artifact)
         type: boolean
         default: false
+      hosted_cuda_ple:
+        description: Build the hosted package with experimental KAR PLE compiled (serving remains explicit and off by default)
+        type: boolean
+        default: false
       static_cuda_package:
         description: Build and audit static CUDA toolkit linkage on the private Linux runner (no inference)
         type: boolean
@@ -67,6 +71,7 @@ jobs:
           engine="${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}/strata"
           python3 scripts/build-linux-package.py --engine "$engine" \
             --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
+            --build-features "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}/BUILD-FEATURES.json" \
             --cargo-target-dir "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}" \
             --output "${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
       - name: Build compatible private runtime image without GPU inference
@@ -101,15 +106,17 @@ jobs:
         run: rm -rf -- "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}" "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}"
 
   hosted-cuda-package:
-    if: github.event_name == 'workflow_dispatch' && inputs.hosted_cuda_package && github.event.repository.private
+    if: github.event_name == 'workflow_dispatch' && (inputs.hosted_cuda_package || inputs.hosted_cuda_ple) && github.event.repository.private
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       CUDA_VISIBLE_DEVICES: ''
+      NVIDIA_VISIBLE_DEVICES: void
       BUILD_JOBS: '1'
       CARGO_BUILD_JOBS: '2'
       CUDA_ARCHITECTURES: '120'
+      STRATA_KAR_PLE: ${{ inputs.hosted_cuda_ple && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install compatible host tools (no drivers)
@@ -117,31 +124,86 @@ jobs:
           echo "CUDACXX=$RUNNER_TEMP/strata-cuda-toolkit/bin/nvcc" >> "$GITHUB_ENV"
           echo "CUDAToolkit_ROOT=$RUNNER_TEMP/strata-cuda-toolkit" >> "$GITHUB_ENV"
           echo "STRATA_BUILD_DIR=$RUNNER_TEMP/strata-hosted-cuda-engine" >> "$GITHUB_ENV"
-          sudo apt-get update && sudo apt-get install -y gcc-13 g++-13 cmake ninja-build musl-tools binutils
+          sudo apt-get update && sudo apt-get install -y musl-tools binutils
       - name: Assemble pinned build-only CUDA components
         run: python3 scripts/bootstrap-cuda-toolkit.py --output "$CUDAToolkit_ROOT"
+      - name: Build pinned GPU-hidden compiler image
+        env:
+          CUDA_BUILDER_BASE: ubuntu@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b
+          CUDA_BUILDER_IMAGE: leleka-cuda-builder:${{ github.run_id }}
+        run: |
+          context="$RUNNER_TEMP/strata-cuda-builder-context"
+          mkdir -p "$context"
+          cp deploy/Dockerfile.cuda-builder "$context/Dockerfile"
+          cp /etc/ssl/certs/ca-certificates.crt "$context/runner-ca-bundle.crt"
+          docker build --platform linux/amd64 --build-arg "BUILDER_BASE=$CUDA_BUILDER_BASE" \
+            --tag "$CUDA_BUILDER_IMAGE" "$context"
+          docker image inspect --format '{{.Id}}' "$CUDA_BUILDER_IMAGE" > "$RUNNER_TEMP/CUDA-BUILDER-IMAGE-ID"
       - name: Record actual toolchain
+        env:
+          CUDA_BUILDER_IMAGE: leleka-cuda-builder:${{ github.run_id }}
+          CUDA_BUILDER_BASE: ubuntu@sha256:f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b
         run: |
           "$CUDACXX" --version
-          g++-13 --version
+          docker run --rm --platform linux/amd64 --network none "$CUDA_BUILDER_IMAGE" g++-13 --version
           df -h "$RUNNER_TEMP"
           free -h
           python3 - <<'PYTOOL'
           import json, os, platform, subprocess
           from pathlib import Path
           info=json.loads((Path(os.environ['CUDAToolkit_ROOT'])/'TOOLKIT-PROVENANCE.json').read_text())
+          packages=subprocess.check_output(['docker','run','--rm','--platform','linux/amd64','--network','none',
+              os.environ['CUDA_BUILDER_IMAGE'],'dpkg-query','-W','-f=${binary:Package}=${Version}\\n',
+              'binutils','ca-certificates','cmake','gcc-13','g++-13','git','make','python3'],text=True).splitlines()
+          gcc=subprocess.check_output(['docker','run','--rm','--platform','linux/amd64','--network','none',
+              os.environ['CUDA_BUILDER_IMAGE'],'g++-13','--version'],text=True)
           info.update(source=os.environ['GITHUB_SHA'], runner_os=platform.platform(),
-              gcc=subprocess.check_output(['g++-13','--version'],text=True),
+              builder_base=os.environ['CUDA_BUILDER_BASE'],
+              builder_image_id=Path(os.environ['RUNNER_TEMP'],'CUDA-BUILDER-IMAGE-ID').read_text().strip(),
+              builder_packages=packages,
+              gcc=gcc,
               nvcc=subprocess.check_output([os.environ['CUDACXX'],'--version'],text=True),
               cuda_architectures=os.environ['CUDA_ARCHITECTURES'], driver_tested=False, model_tested=False)
           (Path(os.environ['RUNNER_TEMP'])/'CUDA-TOOLCHAIN.json').write_text(json.dumps(info,indent=2)+'\n')
           PYTOOL
       - name: Build actual static CUDA engine and audit without GPU
         env:
-          CC: gcc-13
-          CXX: g++-13
-          CUDAHOSTCXX: g++-13
-        run: scripts/build-static-cuda.sh
+          CUDA_BUILDER_IMAGE: leleka-cuda-builder:${{ github.run_id }}
+          STRATA_KAR_PLE: ${{ inputs.hosted_cuda_ple && '1' || '0' }}
+        run: |
+          mkdir -p "$STRATA_BUILD_DIR"
+          docker run --rm --platform linux/amd64 --network bridge --read-only \
+            --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nosuid,size=2g \
+            -e CUDA_VISIBLE_DEVICES= -e NVIDIA_VISIBLE_DEVICES=void \
+            -e CUDACXX=/toolkit/bin/nvcc -e CUDAToolkit_ROOT=/toolkit \
+            -e CC=/usr/bin/gcc-13 -e CXX=/usr/bin/g++-13 -e CUDAHOSTCXX=/usr/bin/g++-13 \
+            -e BUILD_JOBS=1 -e CUDA_ARCHITECTURES -e STRATA_KAR_PLE \
+            -e STRATA_BUILD_DIR=/build \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --mount "type=bind,src=$CUDAToolkit_ROOT,dst=/toolkit,readonly" \
+            --mount "type=bind,src=$STRATA_BUILD_DIR,dst=/build" \
+            "$CUDA_BUILDER_IMAGE" /bin/bash -euo pipefail -c '
+              if compgen -G "/dev/nvidia*" >/dev/null; then
+                echo "NVIDIA devices unexpectedly visible in build container" >&2
+                exit 1
+              fi
+              cd /workspace
+              scripts/build-static-cuda.sh
+            '
+      - name: Bind compile capability to CUDA toolchain provenance
+        run: |
+          python3 - <<'PYFEATURES'
+          import hashlib, json, os
+          from pathlib import Path
+          features_path=Path(os.environ['STRATA_BUILD_DIR'])/'BUILD-FEATURES.json'
+          features=json.loads(features_path.read_text())
+          toolchain_path=Path(os.environ['RUNNER_TEMP'])/'CUDA-TOOLCHAIN.json'
+          info=json.loads(toolchain_path.read_text())
+          info['build_features']=features['features']
+          info['build_features_sha256']=hashlib.sha256(features_path.read_bytes()).hexdigest()
+          toolchain_path.write_text(json.dumps(info,indent=2)+'\n')
+          PYFEATURES
       - name: Install pinned Rust and musl target
         run: |
           rustup toolchain install 1.99.0 --profile minimal
@@ -161,6 +223,7 @@ jobs:
           package="$RUNNER_TEMP/strata-hosted-cuda-package"
           /usr/bin/time -v python3 scripts/build-linux-package.py --engine "$engine" \
             --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" --revision "$GITHUB_SHA" \
+            --build-features "$STRATA_BUILD_DIR/BUILD-FEATURES.json" \
             --cargo-target-dir "$RUNNER_TEMP/strata-hosted-package-build" --output "$package"
           python3 scripts/build-runtime-image.py --package "$package" \
             --receipt-sha256 "$(sha256sum "$package/SHA256SUMS" | cut -d ' ' -f 1)" \
@@ -188,6 +251,8 @@ jobs:
             docker image rm "$image"
           fi
           rm -rf -- "$RUNNER_TEMP/strata-cuda-toolkit" "$RUNNER_TEMP/strata-hosted-cuda-engine" "$RUNNER_TEMP/strata-hosted-package-build"
+          docker image rm "leleka-cuda-builder:${GITHUB_RUN_ID}" 2>/dev/null || true
+          rm -rf -- "$RUNNER_TEMP/strata-cuda-builder-context" "$RUNNER_TEMP/CUDA-BUILDER-IMAGE-ID"
 
   linux-static-cli:
     needs: verify

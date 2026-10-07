@@ -15,6 +15,25 @@ still checks payload CRCs. The feature is off in ordinary builds.
 `strata_next_kar_ple_probe ARCHIVE 2 ROW...` prints FNV-1a checksums for
 comparison with `strata-next model checksum-kar-row` on the matching part.
 
+### Static CUDA PLE package profile
+
+`scripts/build-static-cuda.sh` accepts only `STRATA_KAR_PLE=0|1`; it defaults
+to `0`. The script always resets the cached PLE, expert-KAR, and PLE-trace
+CMake options explicitly, so reusing a build directory cannot accidentally
+retain those experimental arms. `STRATA_KAR_PLE=1` compiles the existing PLE
+implementation from `gpu/kar`; it does not select a model, archive, PLE level,
+or runtime profile. The private Gitea `hosted_cuda_package` workflow exposes
+this build capability as a separate boolean, defaulting off, and binds the
+selected flags and CUDA architecture into the checksummed package provenance.
+
+The CUDA runtime and C++ runtime are statically linked for the engine build.
+The NVIDIA driver and host glibc remain system dependencies; this is not a
+fully static CUDA executable and does not eliminate driver compatibility.
+The combined outer CLI is separately built for musl. Neither static linking
+nor a PLE-enabled package proves GPU inference, model quality, or a speedup;
+the serving profile must still explicitly select the model's PLE archive,
+level, and cache budget after the separate GPU gates pass.
+
 This arm measures whether PLE transcoding changes whole-model output and task
 quality. It does not load the full compressed model, stage sparse PLE packets
 to CUDA, or establish a model throughput gain. Use the same engine source,

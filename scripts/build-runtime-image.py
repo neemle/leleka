@@ -62,6 +62,32 @@ def freeze(package, stage, receipt_sha, cpu_fixture):
             p.get('target') != 'x86_64-unknown-linux-musl' or
             not re.fullmatch(r'[0-9a-f]{40}', p.get('source_revision', ''))):
         raise ValueError('unsupported package provenance or explicit fixture mode mismatch')
+    feature_record = p.get('build_features')
+    feature_sha = p.get('build_features_sha256')
+    if feature_record is not None or feature_sha is not None:
+        if (not isinstance(feature_record, dict) or set(feature_record) != {
+                'schema_version', 'source_revision', 'cuda_architectures', 'features'} or
+                type(feature_record['schema_version']) is not int or feature_record['schema_version'] != 1 or
+                feature_record['source_revision'] != p['source_revision'] or
+                not isinstance(feature_record['cuda_architectures'], str) or
+                not re.fullmatch(r'[0-9]+(?:-(?:real|virtual))?(?:;[0-9]+(?:-(?:real|virtual))?)*',
+                                 feature_record['cuda_architectures']) or
+                not isinstance(feature_sha, str) or
+                not re.fullmatch(r'[0-9a-f]{64}', feature_sha)):
+            raise ValueError('invalid static CUDA build feature provenance')
+        feature_values = feature_record['features']
+        if (not isinstance(feature_values, dict) or set(feature_values) != {
+                'cuda', 'cuda_static_runtime', 'cxx_static_runtime', 'kar_ple', 'kar_experts', 'ple_trace'} or
+                any(type(value) is not bool for value in feature_values.values()) or
+                feature_values['cuda'] is not True or feature_values['cuda_static_runtime'] is not True or
+                feature_values['cxx_static_runtime'] is not True or
+                feature_values['kar_experts'] is not False or feature_values['ple_trace'] is not False):
+            raise ValueError('invalid static CUDA feature selection')
+        canonical = (json.dumps(feature_record, sort_keys=True, indent=2) + '\n').encode()
+        if hashlib.sha256(canonical).hexdigest() != feature_sha:
+            raise ValueError('static CUDA build feature digest mismatch')
+    elif not cpu_fixture:
+        raise ValueError('CUDA package lacks an explicit build feature receipt')
     engine = p.get('engine', {})
     if (engine.get('embedded') is not True or engine.get('target_os') != 'linux' or
             engine.get('target_arch') != 'x86_64' or
@@ -140,6 +166,9 @@ def assemble(args):
                       'package_receipt_sha256': args.receipt_sha256, 'source_revision': p['source_revision'],
                       'kind': p['kind'], 'gpu_tested': False, 'model_tested': False,
                       'qualification': 'Non-root GPU-hidden embedded identity and loader help only.'}
+            if p.get('build_features') is not None:
+                result['build_features'] = p['build_features']['features']
+                result['build_features_sha256'] = p['build_features_sha256']
             success = True
             return result
         finally:

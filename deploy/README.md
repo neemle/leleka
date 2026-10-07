@@ -977,6 +977,7 @@ engine="$PWD/artifacts/build-static-cuda/strata"
 python3 scripts/build-linux-package.py \
   --engine "$engine" --sha256 "$(sha256sum "$engine" | cut -d ' ' -f 1)" \
   --revision "$(git rev-parse HEAD)" \
+  --build-features "$PWD/artifacts/build-static-cuda/BUILD-FEATURES.json" \
   --cargo-target-dir "$PWD/artifacts/combined-build" \
   --output "$PWD/artifacts/combined-v1"
 ```
