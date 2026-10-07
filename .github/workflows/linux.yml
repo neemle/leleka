@@ -169,7 +169,7 @@ jobs:
           from pathlib import Path
           info=json.loads((Path(os.environ['CUDAToolkit_ROOT'])/'TOOLKIT-PROVENANCE.json').read_text())
           packages=subprocess.check_output(['docker','run','--rm','--platform','linux/amd64','--network','none',
-              os.environ['CUDA_BUILDER_IMAGE'],'dpkg-query','-W','-f=${binary:Package}=${Version}\\n',
+              os.environ['CUDA_BUILDER_IMAGE'],'dpkg-query','-W','-f=${binary:Package}=${Version}'+chr(10),
               'binutils','ca-certificates','cmake','gcc-13','g++-13','git','make','python3'],text=True).splitlines()
           gcc=subprocess.check_output(['docker','run','--rm','--platform','linux/amd64','--network','none',
               os.environ['CUDA_BUILDER_IMAGE'],'g++-13','--version'],text=True)

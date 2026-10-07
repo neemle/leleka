@@ -184,7 +184,7 @@ def assemble(args):
             provenance = {'schema_version': 1, 'kind': 'cpu-fixture' if args.cpu_fixture else 'static-cuda-preview',
                           'source_revision': args.revision, 'target': TARGET, 'engine': info,
                           'engine_elf_audit': audit, 'outer_elf_audit': outer,
-                          'cargo_lock_sha256': sha256(REPO / 'control-plane/Cargo.lock'),
+                          'cargo_lock_sha256': sha256(REPO / 'Cargo.lock'),
                           'rustc': run(['rustc', '--version']), 'cargo': run(['cargo', '--version']),
                           'gpu_tested': False, 'model_tested': False, 'clean_node_tested': False,
                           'qualification': 'Exact payload identity, outer ELF and GPU-hidden loader help only; no inference.',

@@ -2,32 +2,18 @@
 """Exercise the actual CLI-only scratch image; never starts an inference worker."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 import uuid
-
-
-def docker(*args, check=True):
-    return subprocess.run(['docker', *args], check=check, capture_output=True,
-                          text=True, timeout=30)
+import subprocess
+from docker_smoke_http import ISOLATION, docker, prepare_probe, request
 
 
 def main(image):
     name = 'strata-cli-smoke-' + uuid.uuid4().hex
-    common = ['--name', name, '--read-only', '--user', '65532:65532',
-              '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']
+    common = ['--name', name, *ISOLATION]
     root = Path(__file__).resolve().parents[1]
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def get(port, route):
-        try:
-            with opener.open(f'http://127.0.0.1:{port}{route}', timeout=2) as response:
-                return response.status, json.load(response)
-        except urllib.error.HTTPError as error:
-            return error.code, json.load(error)
+    prepare_probe()
 
     try:
         version = docker('run', '--rm', *common, '--network', 'none', image, '--version').stdout
@@ -38,21 +24,18 @@ def main(image):
         info = json.loads(docker('run', '--rm', *common, '--network', 'none', image,
                                  'engine-info').stdout)
         assert info['embedded'] is False and info['model_bundled'] is False, info
-        docker('run', '-d', *common, '-p', '127.0.0.1::8081',
-               '-e', 'STRATA_BIND=0.0.0.0:8081', image, 'serve')
-        binding = docker('port', name, '8081/tcp').stdout.strip()
-        assert binding.startswith('127.0.0.1:'), binding
-        port = int(binding.rsplit(':', 1)[1])
+        docker('run', '-d', *common, '--network', 'none',
+               '-e', 'STRATA_BIND=127.0.0.1:8081', image, 'serve')
         deadline = time.monotonic() + 15
         while True:
             try:
-                assert get(port, '/health') == (200, {'status': 'ok'})
+                assert request(name, '/health') == (200, {'status': 'ok'})
                 break
-            except (OSError, AssertionError):
+            except (OSError, AssertionError, subprocess.CalledProcessError):
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.1)
-        status, ready = get(port, '/ready')
+        status, ready = request(name, '/ready')
         assert status == 503 and ready['ready'] is False, (status, ready)
         docker('stop', '--time', '10', name)
         state = json.loads(docker('inspect', '--format', '{{json .State}}', name).stdout)
