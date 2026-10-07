@@ -3,6 +3,7 @@
 
 pub mod iq3_s;
 mod iq3s_grid;
+pub mod iq4_nl;
 
 pub fn f16_bits_to_f32(bits: u16) -> f32 {
     let sign = (u32::from(bits & 0x8000)) << 16;

@@ -1,7 +1,7 @@
 # Leleka quantization foundation
 
-`leleka-quant-core` extracts the existing IQ3_S CPU decoder and binary16-to-binary32
-conversion into an independent Rust crate. Production code uses only the standard
+`leleka-quant-core` provides IQ3_S and IQ4_NL CPU decoding and binary16-to-binary32
+conversion in an independent Rust crate. Production code uses only the standard
 library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
 `sha2` and `hex` are test-only dependencies for the existing golden checks.
 The control plane reexports `iq3_s` and `kar_codec::f16_bits_to_f32`, preserving
@@ -23,6 +23,25 @@ The grid was imported from `ggml-common.h` at upstream Strata commit
 in [LICENSE-GGML](LICENSE-GGML); the table's source provenance remains in its
 header. The Rust extraction retains the original decoder and helper arithmetic.
 No engine file is included or read to build or use this crate.
+
+IQ4_NL decoding accepts 18-byte blocks with 32 output elements, using the pinned
+16-value nonlinear codebook. Packed low nibbles produce elements 0–15 and high
+nibbles produce elements 16–31. The arithmetic and table follow
+`dequantize_row_iq4_nl` / `kvalues_iq4nl` at the same llama.cpp GGML commit
+`3cf03257f219afbe7334045ff7c6a06ac68c627d`; the existing MIT notice in
+[LICENSE-GGML](LICENSE-GGML) covers that table. `decode_into` validates complete
+input blocks and exact output length before writing, accepts a zero-block
+operation, and uses no heap buffer or input alignment requirement.
+
+IQ4_NL deliberately propagates infinity and NaN scales to preserve its former C
+preparation behavior. Existing consumers retain their own nonfinite-value policy;
+the IQ3_S finite-scale rejection is unchanged. Finite-scale output is qualified
+against the pinned C oracle with zero bit tolerance. For NaN scales, classification
+and successful admission are checked, without claiming portable NaN payload/sign
+bits; infinity output signs and bits are checked. See
+[IQ4_NL reference parity](../../docs/iq4-reference-parity.md) for test scope and
+actual CPU results. This port removes IQ4_NL's computational C dependency in the
+preparation visitor; other legacy control-plane C paths and builds remain.
 
 The existing tests preserve the SHA-256 of the little-endian grid bytes
 (`bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f`)
