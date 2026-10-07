@@ -1,8 +1,12 @@
 //! Pure Rust CPU quantization primitives for Leleka preparation tools.
 //! No inference, GPU operation or complete model support is implied.
 
+pub mod iq2_s;
+mod iq2s_grid;
 pub mod iq3_s;
+pub mod iq3_xxs;
 mod iq3s_grid;
+mod iq3xxs_grid;
 pub mod iq4_nl;
 pub mod iq4_xs;
 mod k_scale_min;

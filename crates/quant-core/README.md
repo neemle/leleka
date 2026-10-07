@@ -1,6 +1,7 @@
 # Leleka quantization foundation
 
-`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS, Q2_0, Q4_K, Q5_K, Q6_K and Q8_0
+`leleka-quant-core` provides IQ2_S, IQ3_S, IQ3_XXS, IQ4_NL, IQ4_XS, Q2_0, Q4_K,
+Q5_K, Q6_K and Q8_0
 CPU decoding and binary16-to-binary32
 conversion in an independent Rust crate. Production code uses only the standard
 library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
@@ -115,6 +116,49 @@ finite output bits and explicit nonfinite classification/sign behavior; they
 do not imply portable NaN payloads, model/GPU support or performance results.
 See [Q6_K/Q2_0 reference parity](../../docs/q6-k-q2-0-reference-parity.md) for
 the recorded corpus, compiler and actual test results.
+
+IQ2_S accepts 82-byte blocks producing 256 values. After the little-endian FP16
+scale, bytes 2–33 hold eight-bit grid index lows, bytes 34–65 hold raw eight-bit
+sign masks, bytes 66–73 hold two-bit index highs and bytes 74–81 hold scale
+nibbles. Each 32-value subblock contains four eight-value grids; the low scale
+nibble applies to the first two, the high nibble to the last two. Its 1024-entry
+grid uses explicit little-endian u64 bytes. Arithmetic preserves
+`((base * (0.5 + nibble)) * 0.25) * magnitude * sign` in the pinned C order.
+IQ2_S uses all 256 raw sign masks, with no seven-bit sign-code lookup.
+
+IQ3_XXS accepts 98-byte blocks producing 256 values. Grid indices occupy bytes
+2–65; bytes 66–97 contain eight little-endian u32 words, each storing four
+seven-bit sign codes plus a top scale nibble. Each eight-value group uses two
+four-value grids from the 256-entry u32 table, read as explicit little-endian
+bytes, and the pinned 128-entry sign lookup. Arithmetic preserves
+`((base * (0.5 + nibble)) * 0.5) * magnitude * sign`. Both ports use the same
+F16 helper and admit every FP16 encoding; signed zero, infinity signs and NaN
+classification retain the prior consumer policy. Grid magnitudes and valid
+scale factors are nonzero; there is no packed zero factor for infinity in these
+two formats. Bulk shapes fail before writes, empty input/output is valid, and
+decoding has no heap allocation or input alignment requirement.
+
+The exact lookup entries were independently imported from the pinned
+`ggml-common.h` (SHA-256
+`0061131b615c5721fc88a78feeb22c1f8c450f1c2646a317d80796a653bf595c`),
+after checking its tracked source manifest. Import provenance and the ggml MIT
+notice are retained in the table files and [LICENSE-GGML](LICENSE-GGML).
+Canonical byte SHA-256 values checked by standalone tests are:
+
+| Table | Canonical bytes | SHA-256 |
+| --- | --- | --- |
+| IQ2_S grid | 1024 little-endian u64 entries | `e1aa1473412b0552c2174c30ef22ab4073f6a181b85a17056e8249bd2932fd88` |
+| IQ3_XXS grid | 256 little-endian u32 entries | `46e35f5a997efdee6c99ce57854c8a0d4f0ff8ca57e5e8a60c0793ea580acf5d` |
+| IQ3_XXS sign lookup | 128 u8 entries | `a76742a603f8beca5212ecce0f1f02f11a4887fd2f7c8b15aca0ea3eb3380c31` |
+
+Standalone tests additionally check independent expected wire values, index
+highs, nibble halves, word/grid byte order, raw/codebook sign domains, signed
+zero/nonfinite admission and bulk/shape boundaries. See
+[IQ2_S/IQ3_XXS reference parity](../../docs/iq2-s-iq3-xxs-reference-parity.md)
+for the separate pinned C-oracle corpus and actual results. No imported engine
+source is changed. CPU tensor-format coverage does not qualify complete model
+loading, readiness, GPU execution, quality or performance, and the existing
+control-plane C build dependency remains until separately removed.
 
 The existing tests preserve the SHA-256 of the little-endian grid bytes
 (`bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f`)
