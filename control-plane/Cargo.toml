@@ -15,6 +15,7 @@ futures-core = "0.3"
 hex = "0.4"
 leleka-tokenizer = { path = "../crates/tokenizer" }
 leleka-model-format = { path = "../crates/model-format" }
+leleka-quant-core = { path = "../crates/quant-core" }
 http-body = "1"
 jsonschema = { version = "0.58.4", default-features = false }
 libc = "0.2"

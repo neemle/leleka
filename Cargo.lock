@@ -1015,6 +1015,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-quant-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
@@ -2013,6 +2021,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "leleka-model-format",
+ "leleka-quant-core",
  "leleka-tokenizer",
  "libc",
  "regex",

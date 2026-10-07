@@ -2,7 +2,7 @@
 //! Layout and grid are pinned to Strata upstream d9ab8435. This is preparation
 //! code, not a serving kernel; numerical parity with a real model is pending.
 
-use crate::{iq3s_grid::IQ3S_GRID, kar_codec::f16_bits_to_f32};
+use crate::{f16_bits_to_f32, iq3s_grid::IQ3S_GRID};
 
 pub const BLOCK_BYTES: usize = 110;
 pub const BLOCK_ELEMENTS: usize = 256;

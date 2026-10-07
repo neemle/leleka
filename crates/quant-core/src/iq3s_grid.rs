@@ -1,6 +1,6 @@
 // iq3s_grid from ggml-common.h at Strata upstream d9ab8435f654c368c586340d490915f6addf56a3.
 // Copyright (c) 2023-2026 The ggml authors. MIT License.
-// See engine/strata/third_party/ggml/LICENSE for the full license text.
+// See LICENSE-GGML in this crate for the full license text.
 // This table is pinned to the imported upstream revision; do not regenerate silently.
 
 pub const IQ3S_GRID: [u32; 512] = [

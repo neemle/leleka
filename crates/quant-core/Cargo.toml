@@ -1,0 +1,14 @@
+[package]
+name = "leleka-quant-core"
+version = "0.1.0"
+description = "Pure Rust bounded IQ3_S CPU decoding and binary16 conversion"
+edition.workspace = true
+license = "Apache-2.0 AND MIT"
+rust-version.workspace = true
+
+[dev-dependencies]
+sha2 = "0.11"
+hex = "0.4"
+
+[lints]
+workspace = true
