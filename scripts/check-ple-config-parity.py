@@ -12,7 +12,9 @@ is rejected with a static category after parsing and must not be supplied.
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -22,6 +24,8 @@ PINNED_NATIVE_SHARD = 'Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf'
 PINNED_NATIVE_MANIFEST = 'qwen3.8-flash-next-iq3-s.json'
 MAX_JSON_BYTES = 1024 * 1024
 MAX_ARCHIVE_BYTES = 100 * 1024**3
+MAX_ASSET_BUNDLES = 16
+U64_MAX = (1 << 64) - 1
 LEGACY_KEYS = {'exe', 'args', 'cwd', 'log'}
 FILE_CONFIG_KEYS = {
     'queue_timeout_s', 'mtp_pack', 'response_history_dir', 'assets',
@@ -76,7 +80,9 @@ def _constant(_value):
 
 def read_json(path):
     try:
-        with Path(path).open('rb') as stream:
+        with open_regular(path, 'invalid_json') as stream:
+            if os.fstat(stream.fileno()).st_size > MAX_JSON_BYTES:
+                raise InvalidInput('json_size_limit')
             data = stream.read(MAX_JSON_BYTES + 1)
         if len(data) > MAX_JSON_BYTES:
             raise InvalidInput('json_size_limit')
@@ -84,8 +90,36 @@ def read_json(path):
                           parse_constant=_constant)
     except InvalidInput:
         raise
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError, OverflowError):
         raise InvalidInput('invalid_json') from None
+
+
+def open_regular(path, category):
+    # O_NOFOLLOW and O_NONBLOCK are required together: never fall back to
+    # following a symlink or waiting for a FIFO on unsupported platforms.
+    if not hasattr(os, 'O_NOFOLLOW') or not hasattr(os, 'O_NONBLOCK'):
+        raise InvalidInput('safe_file_open_unavailable')
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    if hasattr(os, 'O_CLOEXEC'):
+        flags |= os.O_CLOEXEC
+    try:
+        fd = os.open(os.fspath(path), flags)
+    except (OSError, TypeError, ValueError):
+        raise InvalidInput(category) from None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise InvalidInput(category)
+        return os.fdopen(fd, 'rb')
+    except BaseException as error:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        if isinstance(error, InvalidInput):
+            raise
+        if isinstance(error, OSError):
+            raise InvalidInput(category) from None
+        raise
 
 
 def _keys(value, allowed, category):
@@ -135,7 +169,8 @@ def validate_candidate(value):
         if not _string(value['native_model'].get(key)):
             raise InvalidInput('candidate_schema')
     assets = value.get('assets', [])
-    if not isinstance(assets, list) or not all(isinstance(asset, dict) for asset in assets):
+    if (not isinstance(assets, list) or len(assets) > MAX_ASSET_BUNDLES or
+            not all(isinstance(asset, dict) for asset in assets)):
         raise InvalidInput('candidate_schema')
     for asset in assets:
         _keys(asset, ASSET_KEYS, 'candidate_schema')
@@ -145,8 +180,9 @@ def validate_candidate(value):
         _keys(value['cuda_memory'], CUDA_MEMORY_KEYS, 'candidate_schema')
         if set(value['cuda_memory']) != CUDA_MEMORY_KEYS:
             raise InvalidInput('candidate_schema')
-        if any(type(value['cuda_memory'][key]) is not int or value['cuda_memory'][key] <= 0
-               for key in CUDA_MEMORY_KEYS):
+        required, reserve = (value['cuda_memory'][key] for key in ('required_mib', 'reserve_mib'))
+        if (type(required) is not int or type(reserve) is not int or required <= 0 or reserve < 0 or
+                required > U64_MAX or reserve > U64_MAX or required + reserve > U64_MAX):
             raise InvalidInput('candidate_schema')
     if 'gpu_requirement' in value and value['gpu_requirement'] != 'cuda-13.0-linux':
         raise InvalidInput('candidate_schema')
@@ -160,7 +196,7 @@ def validate_candidate(value):
                                         not 0 <= value['shutdown_grace_s'] <= 20):
         raise InvalidInput('candidate_schema')
     if 'max_in_flight_requests' in value and (type(value['max_in_flight_requests']) is not int or
-                                               value['max_in_flight_requests'] <= 0):
+                                               not 1 <= value['max_in_flight_requests'] <= 256):
         raise InvalidInput('candidate_schema')
     if 'engine_probe' in value and type(value['engine_probe']) is not bool:
         raise InvalidInput('candidate_schema')
@@ -250,22 +286,27 @@ def check_archive(path, expected):
     if not re.fullmatch(r'[0-9a-f]{64}', expected) or expected != PINNED_ARCHIVE_SHA256:
         raise InvalidInput('archive_pin')
     try:
-        if Path(path).is_symlink() or not Path(path).is_file():
-            raise InvalidInput('archive_file')
-        digest = hashlib.sha256()
-        size = 0
-        with Path(path).open('rb') as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                size += len(chunk)
-                if size > MAX_ARCHIVE_BYTES:
-                    raise InvalidInput('archive_size_limit')
-                digest.update(chunk)
-        if digest.hexdigest() != expected:
-            raise InvalidInput('archive_digest')
+        stream = open_regular(path, 'archive_file')
+        with stream:
+            if os.fstat(stream.fileno()).st_size > MAX_ARCHIVE_BYTES:
+                raise InvalidInput('archive_size_limit')
+            _verify_archive_stream(stream, expected)
     except InvalidInput:
         raise
     except OSError:
         raise InvalidInput('archive_file') from None
+
+
+def _verify_archive_stream(stream, expected):
+    digest = hashlib.sha256()
+    size = 0
+    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+        size += len(chunk)
+        if size > MAX_ARCHIVE_BYTES:
+            raise InvalidInput('archive_size_limit')
+        digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise InvalidInput('archive_digest')
 
 
 def compare(legacy, candidate, context, archive_path, archive_sha, expected_executable,

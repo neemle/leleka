@@ -4,7 +4,10 @@ import importlib.util
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -214,6 +217,87 @@ class ParityTests(unittest.TestCase):
                 with self.assertRaises(parity.InvalidInput):
                     value = parity.read_json(path)
                     parity.validate_legacy(value)
+
+    def test_json_parser_recursion_and_overflow_errors_are_bounded(self):
+        path = self.root / 'nested.json'
+        path.write_text('{}')
+        for error in (RecursionError, OverflowError):
+            with self.subTest(error=error.__name__):
+                with patch.object(parity.json, 'loads', side_effect=error):
+                    with self.assertRaisesRegex(parity.InvalidInput, 'invalid_json'):
+                        parity.read_json(path)
+
+    def test_safe_file_open_accepts_regular_files_and_rejects_symlinks(self):
+        config = self.root / 'regular.json'
+        config.write_text('{}')
+        self.assertEqual(parity.read_json(config), {})
+        config_link = self.root / 'config-link.json'
+        config_link.symlink_to(config)
+        with self.assertRaisesRegex(parity.InvalidInput, 'invalid_json'):
+            parity.read_json(config_link)
+
+        archive_link = self.root / 'archive-link.kar'
+        archive_link.symlink_to(self.archive)
+        with patch.object(parity, 'PINNED_ARCHIVE_SHA256', self.archive_sha):
+            with self.assertRaisesRegex(parity.InvalidInput, 'archive_file'):
+                parity.check_archive(archive_link, self.archive_sha)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'named FIFO unavailable')
+    def test_named_fifo_is_rejected_quickly_for_json_and_archive(self):
+        fifo = self.root / 'input.fifo'
+        os.mkfifo(fifo)
+        module_path = Path(__file__).with_name('check-ple-config-parity.py')
+        code = (
+            "import importlib.util,sys; "
+            "s=importlib.util.spec_from_file_location('p',sys.argv[1]); "
+            "m=importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+            "\ntry:\n"
+            " if sys.argv[3]=='json': m.read_json(sys.argv[2])\n"
+            " else: m.check_archive(sys.argv[2],m.PINNED_ARCHIVE_SHA256)\n"
+            "except m.InvalidInput: pass\nelse: raise SystemExit(9)"
+        )
+        for kind in ('json', 'archive'):
+            with self.subTest(kind=kind):
+                result = subprocess.run(
+                    [sys.executable, '-c', code, str(module_path), str(fifo), kind],
+                    capture_output=True, text=True, timeout=2)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_nonregular_open_failure_closes_the_descriptor(self):
+        opened = []
+        real_open = os.open
+
+        def capture(path, flags):
+            fd = real_open(path, flags)
+            opened.append(fd)
+            return fd
+
+        with patch.object(parity.os, 'open', capture):
+            with self.assertRaisesRegex(parity.InvalidInput, 'invalid_json'):
+                parity.open_regular(self.root, 'invalid_json')
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
+    def test_candidate_resource_limits_match_runtime_bounds(self):
+        cases = []
+        candidate = json.loads(json.dumps(self.candidate))
+        candidate['max_in_flight_requests'] = 257
+        cases.append(candidate)
+        candidate = json.loads(json.dumps(self.candidate))
+        candidate['assets'] = [{'manifest': f'/m/{i}', 'directory': f'/a/{i}'}
+                               for i in range(parity.MAX_ASSET_BUNDLES + 1)]
+        cases.append(candidate)
+        for memory in ({'required_mib': parity.U64_MAX + 1, 'reserve_mib': 0},
+                       {'required_mib': parity.U64_MAX, 'reserve_mib': 1},
+                       {'required_mib': 1, 'reserve_mib': -1}):
+            candidate = json.loads(json.dumps(self.candidate))
+            candidate['cuda_memory'] = memory
+            cases.append(candidate)
+        for candidate in cases:
+            with self.subTest(candidate=candidate):
+                with self.assertRaisesRegex(parity.InvalidInput, 'candidate_schema'):
+                    parity.validate_candidate(candidate)
 
     def test_unknown_legacy_and_native_keys_are_rejected(self):
         legacy = dict(self.legacy, future_secret_setting='opaque')
