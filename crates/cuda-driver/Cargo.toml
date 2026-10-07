@@ -1,0 +1,23 @@
+[package]
+name = "leleka-cuda-driver"
+version = "0.1.0"
+description = "Opt-in bounded CUDA Driver context and byte-buffer foundation"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+cuda-driver = []
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+libc = "=0.2.190"
+
+# The workspace unsafe forbid remains unchanged. Only private ffi.rs may allow
+# unsafe code; all other modules deny it, and unsafe operations require blocks.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"
