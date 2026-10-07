@@ -272,13 +272,13 @@ def validate_download_url(parts, url, allowed_paths):
 
 
 def verify_uploaded_asset(parts, token, metadata, expected, repository, tag):
-    # Gitea returns a release route, which can redirect to the same asset UUID.
+    # Gitea POST may return the UUID attachment route; later reads may return
+    # the exact release route. Both are bound to the same uploaded asset.
     # Validate every hop before sending a scoped token; never follow foreign URLs.
     base_path = parts.path.rstrip('/').removesuffix('/api/v1')
     repo_path = base_path + '/' + repository
     release_path = f"{repo_path}/releases/download/{tag}/{metadata['name']}"
     url = metadata.get('browser_download_url')
-    validate_download_url(parts, url, {release_path})
     attachment = metadata.get('uuid')
     if not isinstance(attachment, str) or not re.fullmatch(
             r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', attachment):
@@ -286,8 +286,9 @@ def verify_uploaded_asset(parts, token, metadata, expected, repository, tag):
     attachment_paths = {f'{base_path}/attachments/{attachment}',
                         f'{repo_path}/attachments/{attachment}',
                         f'{repo_path}/releases/attachments/{attachment}'}
+    initial_paths = {release_path} | attachment_paths
     for hop in range(3):
-        asset_url = validate_download_url(parts, url, {release_path} if hop == 0 else attachment_paths)
+        asset_url = validate_download_url(parts, url, initial_paths if hop == 0 else attachment_paths)
         conn = connection(parts)
         try:
             conn.request('GET', asset_url.path, headers={'Authorization': f'token {token}'})

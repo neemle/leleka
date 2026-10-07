@@ -197,12 +197,18 @@ class FakeGitea(BaseHTTPRequestHandler):
             tag = self.server.release_payload['tag_name']
             release_path = f'/owner/repo/releases/download/{tag}/{name}'
             self.server.release_paths[release_path] = attachment
+            initial_path = {
+                None: release_path,
+                'attachment': f'/attachments/{attachment}',
+                'repo-attachment': f'/owner/repo/attachments/{attachment}',
+                'repo-release-attachment': f'/owner/repo/releases/attachments/{attachment}',
+            }[self.server.initial_attachment_route]
             if self.server.wrong_download:
-                release_path = release_path.replace(*self.server.wrong_download)
-            download = f'http://127.0.0.1:{self.server.server_port}{release_path}'
+                initial_path = initial_path.replace(*self.server.wrong_download)
+            download = f'http://127.0.0.1:{self.server.server_port}{initial_path}'
             if self.server.foreign_download:
                 download = 'https://foreign.invalid/attachments/id'
-            return self.send_json(201, {'name': name, 'size': size, 'browser_download_url': download, 'uuid': attachment})
+            return self.send_json(201, {'name': name, 'size': size, 'browser_download_url': download, 'uuid': self.server.uuid_override if self.server.uuid_override is not None else attachment})
         self.send_json(404, {'message': 'unexpected route'})
 
     def do_GET(self):
@@ -279,6 +285,8 @@ class PublisherTests(unittest.TestCase):
         self.server.current_draft = True
         self.server.tag_exists = False
         self.server.wrong_download = None
+        self.server.initial_attachment_route = None
+        self.server.uuid_override = None
         self.server.redirect_mode = None
         self.server.foreign_url = 'http://foreign.invalid'
         self.server.foreign_download = False
@@ -646,6 +654,71 @@ class PublisherTests(unittest.TestCase):
                                       'title', 'notes', self.directory)
                 self.assertLessEqual(len(self.server.gets), 3)
                 self.assertTrue(self.server.release_payload['draft'])
+                self.assertIsNone(self.server.finalize_payload)
+
+    def test_fresh_post_attachment_routes_verify_remote_bytes_before_finalizing(self):
+        for mode in ('attachment', 'repo-attachment', 'repo-release-attachment'):
+            with self.subTest(mode=mode):
+                self.server.initial_attachment_route = mode
+                self.server.gets = []
+                self.server.get_states = []
+                result = publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                           'title', 'notes', self.directory)
+                self.assertEqual(len(result['assets']), 8)
+                self.assertEqual(len(self.server.gets), 8)
+                self.assertEqual(self.server.get_states, [(True, False)] * 8)
+                self.assertTrue(all('/attachments/' in path for path, _auth in self.server.gets))
+                self.assertTrue(all(auth == f'token {TOKEN}' for _path, auth in self.server.gets))
+                for asset in result['assets']:
+                    self.assertEqual(asset['sha256'], hashlib.sha256(
+                        (self.directory / asset['name']).read_bytes()).hexdigest())
+                self.assertEqual(self.server.finalize_payload, {'draft': False})
+
+    def test_fresh_post_attachment_remote_corruption_leaves_draft(self):
+        self.server.initial_attachment_route = 'attachment'
+        self.server.corrupt_download = True
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertEqual(len(self.server.gets), 1)
+        self.assertTrue(self.server.current_draft)
+        self.assertIsNone(self.server.finalize_payload)
+
+    def test_fresh_post_attachment_untrusted_routes_receive_no_token(self):
+        for mode, substitution in (
+                ('attachment', ('/attachments/', '/attachments/00000000-0000-0000-0000-000000000000/')),
+                ('repo-attachment', ('/owner/repo/', '/owner/other/')),
+                ('repo-release-attachment', ('/owner/repo/', '/other/repo/')),
+                ('attachment', ('/attachments/', '/attachments/?token=synthetic&uuid=')),
+                ('attachment', ('/attachments/', '/attachments/#'))):
+            with self.subTest(mode=mode, substitution=substitution):
+                self.server.initial_attachment_route = mode
+                self.server.wrong_download = substitution
+                self.server.gets = []
+                with self.assertRaisesRegex(ValueError, 'same-origin'):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertEqual(self.server.gets, [])
+                self.assertIsNone(self.server.finalize_payload)
+        self.server.wrong_download = None
+        self.server.foreign_download = True
+        self.server.gets = []
+        with self.assertRaisesRegex(ValueError, 'same-origin'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertEqual(self.server.gets, [])
+        self.assertIsNone(self.server.finalize_payload)
+
+    def test_fresh_post_requires_valid_matching_uuid_before_download(self):
+        self.server.initial_attachment_route = 'attachment'
+        for attachment in ('not-a-uuid', '', 73, '00000000-0000-0000-0000-000000000000'):
+            with self.subTest(attachment=attachment):
+                self.server.uuid_override = attachment
+                self.server.gets = []
+                with self.assertRaises(ValueError):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertEqual(self.server.gets, [])
                 self.assertIsNone(self.server.finalize_payload)
 
     def test_initial_download_url_requires_exact_repository_tag_and_asset(self):
