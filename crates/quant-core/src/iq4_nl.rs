@@ -9,7 +9,7 @@ use crate::f16_bits_to_f32;
 pub const BLOCK_BYTES: usize = 18;
 pub const BLOCK_ELEMENTS: usize = 32;
 
-const VALUES: [i8; 16] = [
+pub(crate) const VALUES: [i8; 16] = [
     -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113,
 ];
 

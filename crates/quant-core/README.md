@@ -1,6 +1,6 @@
 # Leleka quantization foundation
 
-`leleka-quant-core` provides IQ3_S and IQ4_NL CPU decoding and binary16-to-binary32
+`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS and Q8_0 CPU decoding and binary16-to-binary32
 conversion in an independent Rust crate. Production code uses only the standard
 library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
 `sha2` and `hex` are test-only dependencies for the existing golden checks.
@@ -42,6 +42,27 @@ bits; infinity output signs and bits are checked. See
 [IQ4_NL reference parity](../../docs/iq4-reference-parity.md) for test scope and
 actual CPU results. This port removes IQ4_NL's computational C dependency in the
 preparation visitor; other legacy control-plane C paths and builds remain.
+
+IQ4_XS accepts 136-byte blocks with 256 output elements. It shares IQ4_NL's
+codebook through a crate-private constant; the public IQ4_NL API and table bytes
+are unchanged. Each block stores a little-endian FP16 scale, little-endian 16-bit
+packed scale highs, four packed scale-low bytes and 128 packed codepoint bytes.
+Each of eight 32-element subblocks reconstructs a six-bit scale, subtracts 32,
+then performs `base * multiplier` followed by `subblock_scale * codepoint`.
+Low and high codepoint nibbles produce separate 16-element halves. This follows
+the pinned `dequantize_row_iq4_xs` function and preserves its intermediate,
+including signed zero and infinity times zero producing NaN.
+
+Q8_0 accepts 34-byte blocks with 32 output elements: a little-endian FP16 scale
+and 32 signed bytes, decoded by scale multiplication as in the pinned
+`dequantize_row_q8_0` function. IQ4_XS and Q8_0 admit every FP16 scale encoding;
+existing consumers retain their nonfinite-value policy. Their bulk APIs reject
+malformed shapes before writes, accept empty input/output, require no source
+alignment, and use no heap decoding buffer. The separate pinned C-oracle gates
+record exact finite bits and explicit nonfinite classification/infinity signs
+without implying portable NaN payload/sign bits, GPU behavior or complete model
+support. See [combined reference parity](../../docs/q8-iq4xs-reference-parity.md)
+for actual corpus, compiler and results.
 
 The existing tests preserve the SHA-256 of the little-endian grid bytes
 (`bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f`)
