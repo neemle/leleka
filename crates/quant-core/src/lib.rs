@@ -5,6 +5,9 @@ pub mod iq3_s;
 mod iq3s_grid;
 pub mod iq4_nl;
 pub mod iq4_xs;
+mod k_scale_min;
+pub mod q4_k;
+pub mod q5_k;
 pub mod q8_0;
 
 pub fn f16_bits_to_f32(bits: u16) -> f32 {

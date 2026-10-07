@@ -1,6 +1,6 @@
 # Leleka quantization foundation
 
-`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS and Q8_0 CPU decoding and binary16-to-binary32
+`leleka-quant-core` provides IQ3_S, IQ4_NL, IQ4_XS, Q4_K, Q5_K and Q8_0 CPU decoding and binary16-to-binary32
 conversion in an independent Rust crate. Production code uses only the standard
 library: no build script, C/FFI, GGML, Strata source/process, Python or CUDA dependency.
 `sha2` and `hex` are test-only dependencies for the existing golden checks.
@@ -63,6 +63,30 @@ record exact finite bits and explicit nonfinite classification/infinity signs
 without implying portable NaN payload/sign bits, GPU behavior or complete model
 support. See [combined reference parity](../../docs/q8-iq4xs-reference-parity.md)
 for actual corpus, compiler and results.
+
+Q4_K accepts 144-byte blocks; Q5_K accepts 176-byte blocks. Both produce 256
+values from a little-endian FP16 scale and minimum, a shared 12-byte packed
+six-bit scale/minimum header, and eight 32-element subblocks. The crate-private
+header helper follows pinned `get_scale_min_k4`: the upper two bits for subblocks
+4–7 share the first eight header bytes, and the remaining four bytes store their
+low nibbles. Q4_K's quant bytes start at offset 16 and split each byte into two
+32-element halves. Q5_K's 32 high-bit bytes start at offset 16 and low-nibble
+bytes at offset 48; every high-bit lane is reused across four pairs, with masks
+1/2, 4/8, 16/32 and 64/128 selecting the corresponding half.
+
+The arithmetic follows pinned `dequantize_row_q4_K` / `dequantize_row_q5_K`:
+first form `d * scale` and `dmin * minimum`, then compute
+`subblock_scale * quant - subblock_minimum`. These steps are kept separate, with
+no `mul_add` or reassociation. Both formats admit all FP16 encodings, preserving
+signed zero, infinity times zero and infinity-minus-infinity NaN behavior;
+consumer value policies remain unchanged. Like the other bulk APIs, invalid
+shapes fail before output writes, empty input/output is valid, and decoding uses
+no heap allocation or source alignment requirement. Synthetic standalone tests
+check independently specified wire bytes/expected values, both scale-header
+branches, all Q5 high masks, bulk/shape handling and nonfinite/signed-zero cases.
+See [Q4_K/Q5_K reference parity](../../docs/q4-q5-k-reference-parity.md) for the
+separate pinned C-oracle scope and actual results. These CPU preparation ports
+do not remove all control-plane C builds or qualify serving/model/GPU behavior.
 
 The existing tests preserve the SHA-256 of the little-endian grid bytes
 (`bd1af4945a1717c65610b0284e4628b9a1ba3b306fae3a06f6e5f597356e349f`)
