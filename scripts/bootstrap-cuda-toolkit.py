@@ -5,12 +5,14 @@ No driver installation, model access, root privileges or inference. NVIDIA's
 redistrib archives are assembly inputs, not a general-purpose CUDA installer.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
 import shutil
+import stat
 import tarfile
 import tempfile
 import time
@@ -54,21 +56,83 @@ def validate_lock(lock, manifest):
 
 
 def extract(archive, destination, root_name):
+    if not root_name or '/' in root_name or '\\' in root_name or root_name in ('.','..'):
+        raise ValueError('invalid component root')
     with tarfile.open(archive, 'r:xz') as source:
         members=source.getmembers()
-        if len(members)>50000 or sum(x.size for x in members)>6*1024**3:
+        if len(members)>50000 or any(x.size<0 for x in members) or sum(x.size for x in members)>6*1024**3:
             raise ValueError('archive expansion limit exceeded')
-        seen=set()
+        seen={}
         for item in members:
-            path=PurePosixPath(item.name)
-            if path.is_absolute() or '..' in path.parts or not path.parts or path.parts[0]!=root_name:
+            raw_name=item.name
+            if not raw_name or '\x00' in raw_name or '\\' in raw_name or raw_name.startswith('/'):
                 raise ValueError('archive path outside component root')
-            if item.name in seen:
+            parts=raw_name.split('/')
+            if parts[-1]=='' and item.isdir():parts.pop()
+            if not parts or any(part in ('','.','..') for part in parts) or parts[0]!=root_name:
+                raise ValueError('archive path outside component root')
+            name='/'.join(parts)
+            if name in seen:
                 raise ValueError('duplicate archive member')
-            seen.add(item.name)
+            if name==root_name and not item.isdir():
+                raise ValueError('component root is not a directory')
             if not (item.isdir() or item.isfile() or item.issym() or item.islnk()):
                 raise ValueError('unsupported archive member')
-        source.extractall(destination, members=members, filter='data')
+            if item.mode & (stat.S_ISUID|stat.S_ISGID|stat.S_ISVTX):
+                raise ValueError('archive member has privileged mode bits')
+            clone=copy.copy(item);clone.name=name
+            if item.issym() or item.islnk():
+                link=item.linkname
+                if not link or '\x00' in link or '\\' in link or link.startswith('/'):
+                    raise ValueError('archive link outside component root')
+                target=list(parts[:-1] if item.issym() else [])
+                for part in link.split('/'):
+                    if part in ('','.'):continue
+                    if part=='..':
+                        if len(target)<=1:raise ValueError('archive link outside component root')
+                        target.pop()
+                    else:target.append(part)
+                if not target or target[0]!=root_name:
+                    raise ValueError('archive link outside component root')
+                if item.islnk():clone.linkname='/'.join(target)
+            if item.isdir():
+                clone.mode=(item.mode & 0o755)|0o700
+            elif item.isfile():
+                clone.mode=(item.mode & 0o755)|0o600
+                if item.mode & 0o111:clone.mode|=0o100
+            # Never apply archive ownership. Numeric IDs are the builder's own
+            # identity; tarfile 3.11's root-only chown path therefore stays put.
+            clone.uid=os.geteuid();clone.gid=os.getegid();clone.uname=clone.gname=''
+            seen[name]=(item,clone)
+        for name,(item,_) in seen.items():
+            parts=name.split('/')
+            for depth in range(1,len(parts)):
+                parent='/'.join(parts[:depth])
+                if parent in seen and not seen[parent][0].isdir():
+                    raise ValueError('archive member is nested under a non-directory')
+            if item.islnk():
+                target=item.linkname
+                if target not in seen or not (seen[target][0].isfile() or seen[target][0].islnk()):
+                    raise ValueError('archive hard link target is missing or unsupported')
+        # Python 3.11 (Debian Bookworm) lacks tarfile's `filter=` argument.
+        # Every member is normalized and validated above before the legacy
+        # extractor sees it; links are constrained to the private component tree.
+        destination.mkdir(mode=0o700,parents=True,exist_ok=True)
+        if os.path.lexists(destination/root_name):raise ValueError('component root already exists')
+        (destination/root_name).mkdir(mode=0o700)
+        dirs=sorted((v[1] for v in seen.values() if v[0].isdir()),key=lambda x:(x.name.count('/'),x.name))
+        files=sorted((v[1] for v in seen.values() if v[0].isfile()),key=lambda x:x.name)
+        symlinks=sorted((v[1] for v in seen.values() if v[0].issym()),key=lambda x:x.name)
+        hardlinks={name:clone for name,(item,clone) in seen.items() if item.islnk()}
+        ordered_hardlinks=[];visiting=set();emitted=set()
+        def emit_hardlink(name):
+            if name in emitted:return
+            if name in visiting:raise ValueError('archive hard link cycle')
+            visiting.add(name);target=hardlinks[name].linkname
+            if target in hardlinks:emit_hardlink(target)
+            visiting.remove(name);emitted.add(name);ordered_hardlinks.append(hardlinks[name])
+        for name in sorted(hardlinks):emit_hardlink(name)
+        source.extractall(destination,members=dirs+files+ordered_hardlinks+symlinks,numeric_owner=True)
     return destination/root_name
 
 

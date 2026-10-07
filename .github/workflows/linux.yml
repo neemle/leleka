@@ -39,8 +39,25 @@ jobs:
       - name: Local checks
         run: scripts/check-local.sh
 
+  keyless-cuda-gate:
+    if: gitea.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.select.outputs.enabled }}
+    steps:
+      - id: select
+        env:
+          KEYLESS_GPU: ${{ gitea.event.inputs.keyless_gpu }}
+        run: |
+          case "${KEYLESS_GPU:-false}" in
+            true) echo 'enabled=true' >> "$GITHUB_OUTPUT" ;;
+            false|'') echo 'enabled=false' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'keyless_gpu must be a boolean input' >&2; exit 2 ;;
+          esac
+
   keyless-cuda:
-    if: gitea.event_name == 'workflow_dispatch' && gitea.event.inputs.keyless_gpu == 'true'
+    needs: [verify, keyless-cuda-gate]
+    if: needs.keyless-cuda-gate.outputs.enabled == 'true'
     runs-on: [self-hosted, linux, x64, strata-gpu]
     steps:
       - uses: actions/checkout@v4

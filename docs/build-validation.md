@@ -1,5 +1,23 @@
 # Build validation
 
+## 2026-10-07 — Gitea Python 3.11 archive validation
+
+- Exact-head Gitea run `2700` (`8ec9ab5bce6442acf3629b3b03967cdc42311918`) ran in
+  `node:24-bookworm` / Debian 12 with Python `3.11.2`. `verify` exposed that
+  `tarfile.extractall(filter="data")` requires Python 3.12; the CUDA bootstrap
+  now validates member paths, link containment, topology, types, and modes before
+  using the Python 3.11-compatible standard-library extractor. No PyPI packages
+  are added for this script.
+- The focused archive suite passed on the same `node:24-bookworm` image. It covers
+  valid file/symlink/hardlink trees, traversal and link-parent attacks, privileged
+  mode rejection, conflicting merges, download integrity, and lock validation.
+- The manual keyless-GPU path is now preceded by a CPU-side input gate and depends
+  on `verify`; a false selection must be resolved as skipped before any GPU runner
+  is eligible. This gate does not execute GPU checks or imply GPU availability.
+- Run `2700` itself remains a failed historical run, and its unmatched keyless
+  job is still queued; this change is not validated until one exact-head Gitea
+  run proves the keyless job skipped and the hosted PLE package completes.
+
 ## 2026-10-03 — experimental PLE quality arm
 
 The imported engine builds on Linux CUDA 13.2/sm_120 with the optional
