@@ -17,6 +17,10 @@ python3 "${repo_root}/scripts/test-runtime-image.py"
 python3 "${repo_root}/scripts/test-gitea-release.py"
 python3 "${repo_root}/scripts/test-keyless-routing.py"
 
+cargo fmt --manifest-path "${repo_root}/crates/model-format/Cargo.toml" --check
+cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format --all-targets -- -D warnings
+cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-model-format
+cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-backend-api
 cargo fmt --manifest-path "${repo_root}/control-plane/Cargo.toml" --check
 cargo clippy --manifest-path "${repo_root}/control-plane/Cargo.toml" --locked --all-targets -- -D warnings
 cargo test --manifest-path "${repo_root}/control-plane/Cargo.toml" --locked

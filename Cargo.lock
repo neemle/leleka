@@ -1008,6 +1008,13 @@ name = "leleka-backend-api"
 version = "0.1.0"
 
 [[package]]
+name = "leleka-model-format"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
@@ -2005,6 +2012,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "jsonschema",
+ "leleka-model-format",
  "leleka-tokenizer",
  "libc",
  "regex",

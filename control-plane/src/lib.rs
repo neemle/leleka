@@ -10,7 +10,7 @@ pub mod embedded_engine;
 mod embedded_spec;
 pub mod engine_probe;
 pub mod ggml_bridge;
-pub mod gguf;
+pub use leleka_model_format::gguf;
 pub mod gguf_f32_stream;
 mod history_store;
 mod immutable_directory;

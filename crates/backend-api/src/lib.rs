@@ -8,7 +8,9 @@ use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvError, SendError, Sender};
 
 /// Version understood by this crate and advertised in [`BackendIdentity`].
-pub const BACKEND_API_VERSION: u16 = 1;
+// Version 2 replaces independent capability axes with explicit model tuples.
+// Version 1 identities must be refused rather than reinterpreted as version 2.
+pub const BACKEND_API_VERSION: u16 = 2;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BackendIdentity {
@@ -42,7 +44,11 @@ impl ModelDescriptor {
             ("architecture", self.architecture.as_str()),
             ("weight_format", self.weight_format.as_str()),
         ] {
-            if value.trim().is_empty() {
+            if value.is_empty()
+                || value
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
+            {
                 return Err(ContractError::InvalidField(field));
             }
         }
@@ -56,27 +62,38 @@ impl ModelDescriptor {
     }
 }
 
+/// One explicitly supported family, architecture and weight format combination.
+///
+/// Advertising two tuples does not advertise any combination of their fields.
+/// An artifact digest is supplied by the descriptor and verified during loading.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SupportedModelTuple {
+    pub family: String,
+    pub architecture: String,
+    pub weight_format: String,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct BackendCapabilities {
-    pub supported_families: Vec<String>,
-    pub supported_architectures: Vec<String>,
-    pub supported_weight_formats: Vec<String>,
+    /// Exact supported combinations. An empty list advertises no model support.
+    pub supported_models: Vec<SupportedModelTuple>,
     pub max_concurrent_generations: usize,
     pub supports_cancellation: bool,
     pub supports_tool_call_streaming: bool,
 }
 
 impl BackendCapabilities {
+    /// Refuse malformed descriptors and combinations not explicitly advertised.
+    ///
+    /// This checks declared compatibility only; it does not verify artifact bytes
+    /// or admit memory, concurrency, hardware, or an experimental runtime mode.
     pub fn supports(&self, model: &ModelDescriptor) -> bool {
-        self.supported_families.iter().any(|v| v == &model.family)
-            && self
-                .supported_architectures
-                .iter()
-                .any(|v| v == &model.architecture)
-            && self
-                .supported_weight_formats
-                .iter()
-                .any(|v| v == &model.weight_format)
+        model.validate().is_ok()
+            && self.supported_models.iter().any(|supported| {
+                supported.family == model.family
+                    && supported.architecture == model.architecture
+                    && supported.weight_format == model.weight_format
+            })
     }
 }
 
@@ -179,8 +196,8 @@ impl fmt::Display for ContractError {
 
 impl std::error::Error for ContractError {}
 
-/// Implemented by runtime backends. A backend must not claim a model family or
-/// format until it can load and serve it with the declared semantics.
+/// Implemented by runtime backends. A backend must not advertise a model tuple
+/// until it can load and serve that combination with the declared semantics.
 pub trait Backend: Send {
     fn identity(&self) -> BackendIdentity;
     fn capabilities(&self) -> BackendCapabilities;
@@ -321,10 +338,10 @@ mod tests {
 
     fn model() -> ModelDescriptor {
         ModelDescriptor {
-            family: "qwen3_moe".into(),
-            architecture: "qwen3_moe_v1".into(),
+            family: "fixture_alpha".into(),
+            architecture: "fixture_arch_a".into(),
             artifact_digest: format!("sha256:{}", "a".repeat(64)),
-            weight_format: "gguf:iq3_s".into(),
+            weight_format: "fixture:format_a".into(),
         }
     }
 
@@ -339,20 +356,148 @@ mod tests {
         );
     }
 
-    #[test]
-    fn capabilities_match_family_architecture_and_format_together() {
-        let capabilities = BackendCapabilities {
-            supported_families: vec!["qwen3_moe".into()],
-            supported_architectures: vec!["qwen3_moe_v1".into()],
-            supported_weight_formats: vec!["gguf:iq3_s".into()],
+    fn capabilities() -> BackendCapabilities {
+        BackendCapabilities {
+            supported_models: vec![
+                SupportedModelTuple {
+                    family: "fixture_alpha".into(),
+                    architecture: "fixture_arch_a".into(),
+                    weight_format: "fixture:format_a".into(),
+                },
+                SupportedModelTuple {
+                    family: "fixture_beta".into(),
+                    architecture: "fixture_arch_b".into(),
+                    weight_format: "fixture:format_b".into(),
+                },
+            ],
             max_concurrent_generations: 2,
             supports_cancellation: true,
             supports_tool_call_streaming: true,
+        }
+    }
+
+    #[test]
+    fn capabilities_admit_only_explicit_tuples_not_their_cartesian_product() {
+        let capabilities = capabilities();
+        let mut admitted = 0;
+        for family in ["fixture_alpha", "fixture_beta"] {
+            for architecture in ["fixture_arch_a", "fixture_arch_b"] {
+                for weight_format in ["fixture:format_a", "fixture:format_b"] {
+                    let descriptor = ModelDescriptor {
+                        family: family.into(),
+                        architecture: architecture.into(),
+                        weight_format: weight_format.into(),
+                        ..model()
+                    };
+                    let expected = matches!(
+                        (family, architecture, weight_format),
+                        ("fixture_alpha", "fixture_arch_a", "fixture:format_a")
+                            | ("fixture_beta", "fixture_arch_b", "fixture:format_b")
+                    );
+                    let actual = capabilities.supports(&descriptor);
+                    assert_eq!(actual, expected, "{descriptor:?}");
+                    admitted += usize::from(actual);
+                }
+            }
+        }
+        assert_eq!(admitted, 2);
+        for unknown in [
+            ModelDescriptor {
+                family: "fixture_unknown".into(),
+                ..model()
+            },
+            ModelDescriptor {
+                architecture: "fixture_arch_unknown".into(),
+                ..model()
+            },
+            ModelDescriptor {
+                weight_format: "fixture:unknown".into(),
+                ..model()
+            },
+        ] {
+            assert!(!capabilities.supports(&unknown));
+        }
+    }
+
+    #[test]
+    fn empty_capabilities_advertise_no_models() {
+        assert!(!BackendCapabilities::default().supports(&model()));
+        let empty = BackendCapabilities {
+            supported_models: Vec::new(),
+            ..capabilities()
         };
-        assert!(capabilities.supports(&model()));
-        let mut unsupported = model();
-        unsupported.weight_format = "gguf:unknown".into();
-        assert!(!capabilities.supports(&unsupported));
+        assert!(!empty.supports(&model()));
+    }
+
+    #[test]
+    fn invalid_digests_are_refused_even_for_an_explicit_tuple() {
+        for digest in [
+            String::new(),
+            "sha256:abc".into(),
+            format!("sha256:{}", "a".repeat(63)),
+            format!("sha256:{}", "a".repeat(65)),
+            format!("sha256:{}", "z".repeat(64)),
+            format!("SHA256:{}", "a".repeat(64)),
+            format!("sha256:{} ", "a".repeat(64)),
+        ] {
+            let descriptor = ModelDescriptor {
+                artifact_digest: digest,
+                ..model()
+            };
+            assert_eq!(
+                descriptor.validate(),
+                Err(ContractError::InvalidField("artifact_digest"))
+            );
+            assert!(!capabilities().supports(&descriptor));
+        }
+    }
+
+    #[test]
+    fn malformed_fields_cannot_be_admitted_even_if_a_backend_lists_them() {
+        for invalid in [
+            "",
+            " ",
+            "fixture alpha",
+            " fixture",
+            "fixture ",
+            "fixture\n",
+            "fixture\0",
+        ] {
+            for field in ["family", "architecture", "weight_format"] {
+                let mut descriptor = model();
+                let mut capabilities = capabilities();
+                let supported = &mut capabilities.supported_models[0];
+                match field {
+                    "family" => {
+                        descriptor.family = invalid.into();
+                        supported.family = invalid.into();
+                    }
+                    "architecture" => {
+                        descriptor.architecture = invalid.into();
+                        supported.architecture = invalid.into();
+                    }
+                    "weight_format" => {
+                        descriptor.weight_format = invalid.into();
+                        supported.weight_format = invalid.into();
+                    }
+                    _ => unreachable!(),
+                }
+                assert_eq!(
+                    descriptor.validate(),
+                    Err(ContractError::InvalidField(field))
+                );
+                assert!(!capabilities.supports(&descriptor), "{field}: {invalid:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn supported_tuple_does_not_pin_or_verify_artifact_bytes() {
+        let descriptor = ModelDescriptor {
+            artifact_digest: format!("sha256:{}", "b".repeat(64)),
+            ..model()
+        };
+        assert!(capabilities().supports(&descriptor));
     }
 
     #[test]
@@ -363,11 +508,14 @@ mod tests {
             api_version: BACKEND_API_VERSION,
         };
         assert!(current.supports_current_api());
-        let older = BackendIdentity {
-            api_version: 0,
-            ..current
-        };
-        assert!(!older.supports_current_api());
+        assert_eq!(BACKEND_API_VERSION, 2);
+        for api_version in [0, 1, 3, u16::MAX] {
+            let incompatible = BackendIdentity {
+                api_version,
+                ..current.clone()
+            };
+            assert!(!incompatible.supports_current_api());
+        }
     }
 
     #[test]
