@@ -35,12 +35,12 @@ jobs:
       - name: Install build tools
         run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y cmake ninja-build g++ python3-numpy
       - name: Install pinned Rust
-        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+        run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Local checks
         run: scripts/check-local.sh
 
   keyless-cuda:
-    if: github.event_name == 'workflow_dispatch' && inputs.keyless_gpu
+    if: gitea.event_name == 'workflow_dispatch' && gitea.event.inputs.keyless_gpu == 'true'
     runs-on: [self-hosted, linux, x64, strata-gpu]
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +50,7 @@ jobs:
         run: scripts/check-kar-expert-gpu.sh
 
   static-cuda-package:
-    if: github.event_name == 'workflow_dispatch' && inputs.static_cuda_package && github.event.repository.private
+    if: gitea.event_name == 'workflow_dispatch' && gitea.event.inputs.static_cuda_package == 'true' && gitea.event.repository.private
     needs: verify
     runs-on: [self-hosted, linux, x64, strata-gpu]
     steps:
@@ -63,8 +63,7 @@ jobs:
         run: nice -n 10 scripts/build-static-cuda.sh
       - name: Install pinned Rust and musl target
         run: |
-          rustup toolchain install 1.99.0 --profile minimal
-          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+          scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
           command -v musl-gcc
       - name: Assemble combined private package
         run: |
@@ -106,7 +105,7 @@ jobs:
         run: rm -rf -- "${RUNNER_TEMP}/strata-static-cuda-${GITHUB_RUN_ID}" "${RUNNER_TEMP}/strata-package-build-${GITHUB_RUN_ID}"
 
   hosted-cuda-package:
-    if: github.event_name == 'workflow_dispatch' && (inputs.hosted_cuda_package || inputs.hosted_cuda_ple) && github.event.repository.private
+    if: gitea.event_name == 'workflow_dispatch' && (gitea.event.inputs.hosted_cuda_package == 'true' || gitea.event.inputs.hosted_cuda_ple == 'true') && gitea.event.repository.private
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -124,7 +123,7 @@ jobs:
           echo "CUDACXX=$RUNNER_TEMP/strata-cuda-toolkit/bin/nvcc" >> "$GITHUB_ENV"
           echo "CUDAToolkit_ROOT=$RUNNER_TEMP/strata-cuda-toolkit" >> "$GITHUB_ENV"
           echo "STRATA_BUILD_DIR=$RUNNER_TEMP/strata-hosted-cuda-engine" >> "$GITHUB_ENV"
-          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools binutils docker.io
+          apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates musl-tools binutils docker.io python3
       - name: Assemble pinned build-only CUDA components
         run: python3 scripts/bootstrap-cuda-toolkit.py --output "$CUDAToolkit_ROOT"
       - name: Build pinned GPU-hidden compiler image
@@ -206,8 +205,7 @@ jobs:
           PYFEATURES
       - name: Install pinned Rust and musl target
         run: |
-          rustup toolchain install 1.99.0 --profile minimal
-          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+          scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
       - name: Assemble actual combined executable and runtime image
         run: |
           # Keep resource evidence even if the hosted runner terminates this job.
@@ -263,8 +261,7 @@ jobs:
         run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3-numpy docker.io
       - name: Install pinned Rust and target
         run: |
-          rustup toolchain install 1.99.0 --profile minimal
-          rustup target add --toolchain 1.99.0 x86_64-unknown-linux-musl
+          scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
       - name: Build static CLI
         run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin strata-next
       - name: Verify ELF and checksum

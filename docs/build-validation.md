@@ -834,8 +834,29 @@ invalid archives/receipts and do not require CUDA; only a successful manual
 actual-CUDA job qualifies compilation and packaging. GPU driver loading,
 full-model/MTP inference, quality and clean-node rollback remain separate gates.
 
+PLE-only packaging is selected with Gitea input `hosted_cuda_ple=true`; its job
+uses the CPU runner and hides all GPU devices inside the pinned build container.
+The workflow reads Gitea's raw dispatch inputs as strings and explicitly
+compares each opt-in to `true`, so a false string cannot enqueue GPU jobs.
+
+The Rust installer is pinned separately from the compiler toolchain:
+
+| Dependency | Pin |
+| --- | --- |
+| rustup-init | 1.29.0, SHA-256 `4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10` |
+| rustc / cargo | 1.99.0 from `rust-toolchain.toml` |
+| CUDA toolkit | 13.0.1 manifest; NVCC 13.0.88, component hashes in `deploy/cuda-toolkit.lock.json` |
+| CUDA build image | Ubuntu base digest `f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b`; GCC/G++ 13 |
+
+The runner's `ubuntu-latest` label and job container image are runner
+configuration, not immutable pins; actual OS and apt package versions are
+recorded in artifact provenance. Trigger a private build on a committed branch
+with the Gitea API (input values are strings):
+
 ```sh
-gh workflow run linux.yml --ref COMMITTED_REF -f hosted_cuda_package=true
+tea api --repo para/leleka --login git.vezha.io --method POST \
+  -d '{"ref":"refs/heads/BRANCH","inputs":{"hosted_cuda_ple":"true"}}' \
+  /repos/para/leleka/actions/workflows/linux.yml/dispatches
 ```
 
 ## Native per-user installation (STRA-72)
