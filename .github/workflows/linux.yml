@@ -100,13 +100,18 @@ jobs:
           docker save --output "$package/runtime-image.tar" "$image"
           cp "${RUNNER_TEMP}/strata-image-${GITHUB_RUN_ID}.json" "$package/IMAGE-PROVENANCE.json"
           (cd "$package" && sha256sum runtime-image.tar IMAGE-PROVENANCE.json > IMAGE-SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: strata-next-static-cuda-preview
-          path: ${{ runner.temp }}/strata-package-${{ github.run_id }}/
-          if-no-files-found: error
-          retention-days: 7
+      - name: Publish exact six-file static CUDA preview through Gitea
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+            --repository "$GITHUB_REPOSITORY" --profile static-cuda \
+            --tag "static-cuda-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
+            --title "Static CUDA preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
+            --notes 'Private build-only six-file preview. No hosted compiler/license receipt, GPU or model qualification.' \
+            --directory "${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
       - name: Remove uploaded package copy
+        if: always()
         run: rm -rf -- "${RUNNER_TEMP}/strata-package-${GITHUB_RUN_ID}"
       - name: Remove owned runtime image
         if: always()
@@ -271,16 +276,40 @@ jobs:
           image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image"])' "$RUNNER_TEMP/strata-hosted-image.json")"
           docker save --output "$package/runtime-image.tar" "$image"
           cp "$RUNNER_TEMP/strata-hosted-image.json" "$package/IMAGE-PROVENANCE.json"
+          python3 - <<'PYBIND'
+          import hashlib, json, os
+          from pathlib import Path
+          package=Path(os.environ['RUNNER_TEMP'])/'strata-hosted-cuda-package'
+          receipt=json.loads((package/'PROVENANCE.json').read_text())
+          image=json.loads((package/'IMAGE-PROVENANCE.json').read_text())
+          path=Path(os.environ['RUNNER_TEMP'])/'CUDA-TOOLCHAIN.json'
+          toolchain=json.loads(path.read_text())
+          with (package/'runtime-image.tar').open('rb') as archive:
+              archive_sha=hashlib.file_digest(archive, 'sha256').hexdigest()
+          toolchain['docker_builder']={
+              'source_commit': os.environ['GITHUB_SHA'],
+              'image_id': toolchain['builder_image_id'],
+              'engine_sha256': receipt['engine']['sha256'],
+              'build_features_sha256': receipt['build_features_sha256'],
+              'runtime_image_id': image['image'],
+              'runtime_archive_sha256': archive_sha}
+          path.write_text(json.dumps(toolchain,indent=2)+'\n')
+          PYBIND
           cp "$RUNNER_TEMP/CUDA-TOOLCHAIN.json" "$package/CUDA-TOOLCHAIN.json"
           tar -C "$CUDAToolkit_ROOT" -cf "$package/CUDA-LICENSES.tar" licenses
           (cd "$package" && sha256sum runtime-image.tar IMAGE-PROVENANCE.json CUDA-TOOLCHAIN.json CUDA-LICENSES.tar > IMAGE-SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: strata-next-hosted-cuda-preview
-          path: ${{ runner.temp }}/strata-hosted-cuda-package/
-          if-no-files-found: error
-          retention-days: 7
+      - name: Publish exact eight-file hosted CUDA preview through Gitea
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+            --repository "$GITHUB_REPOSITORY" --profile cuda \
+            --tag "cuda-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
+            --title "Hosted CUDA preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
+            --notes 'Private build-only preview. GPU-hidden loader identity and help passed; no GPU/model inference or performance qualification.' \
+            --directory "$RUNNER_TEMP/strata-hosted-cuda-package"
       - name: Remove uploaded package copy
+        if: always()
         run: rm -rf -- "$RUNNER_TEMP/strata-hosted-cuda-package"
       - name: Remove owned intermediate image and build files
         if: always()
@@ -421,10 +450,15 @@ jobs:
             docker image rm "$image"
             rm "$receipt"
           fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: strata-next-linux-x86_64-musl
-          path: dist/
+      - name: Publish exact four-file CLI preview through Gitea
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+            --repository "$GITHUB_REPOSITORY" --profile cli \
+            --tag "cli-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" \
+            --title "CLI preview ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" \
+            --notes 'CLI/control-plane preview. CUDA engine and model files are not included.' --directory dist
 
   linux-cli-container:
     needs: verify
@@ -447,17 +481,55 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux-static-cli, linux-cli-container]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/control-plane/target
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: strata-next-linux-x86_64-musl
-          path: dist/
-      - name: Publish CLI preview release
-        env:
-          GH_TOKEN: ${{ github.token }}
+          ref: ${{ github.ref }}
+      - name: Require the exact gated tag commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install musl toolchain
+        run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y musl-tools cmake binutils python3
+      - name: Install pinned Rust and target
+        run: scripts/install-pinned-rustup.sh rustup toolchain install 1.99.0 --profile minimal --target x86_64-unknown-linux-musl
+      - name: Rebuild static CLI at the exact gated tag
+        run: cargo build --manifest-path control-plane/Cargo.toml --locked --release --target x86_64-unknown-linux-musl --bin strata-next
+      - name: Verify ELF and checksum
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/strata-next-linux-x86_64-musl dist/SHA256SUMS dist/BUILD-PROVENANCE.txt dist/ELF-AUDIT.txt \
-            --repo "${GITHUB_REPOSITORY}" --title "Strata Next ${GITHUB_REF_NAME}" \
-            --notes 'CLI/control-plane preview. CUDA engine and model files are not included.' --prerelease
+          binary=control-plane/target/x86_64-unknown-linux-musl/release/strata-next
+          if readelf -l "$binary" | grep -q INTERP; then
+            echo 'ELF has a dynamic interpreter' >&2
+            exit 1
+          fi
+          if readelf -d "$binary" | grep -q NEEDED; then
+            echo 'ELF has a dynamic library dependency' >&2
+            exit 1
+          fi
+          "$binary" --version
+          mkdir -p dist
+          cp "$binary" dist/strata-next-linux-x86_64-musl
+          {
+            echo "Commit: $GITHUB_SHA"
+            echo "Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            rustc --version
+            cargo --version
+            musl-gcc --version
+            readelf --version
+          } > dist/BUILD-PROVENANCE.txt
+          {
+            readelf -h "$binary"
+            readelf -l "$binary"
+            readelf -d "$binary"
+          } > dist/ELF-AUDIT.txt
+          cd dist
+          sha256sum strata-next-linux-x86_64-musl BUILD-PROVENANCE.txt ELF-AUDIT.txt > SHA256SUMS
+      - name: Publish verified tagged CLI preview through Gitea
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          python3 scripts/publish-gitea-release.py --api-url https://git.vezha.io/api/v1 \
+            --repository "$GITHUB_REPOSITORY" --profile cli --tag "$GITHUB_REF_NAME" --target "$GITHUB_SHA" \
+            --title "Strata Next ${GITHUB_REF_NAME}" \
+            --notes 'CLI/control-plane preview rebuilt at the exact tag after CLI and container gates passed. CUDA engine and model files are not included.' \
+            --directory dist

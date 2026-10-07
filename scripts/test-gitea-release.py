@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Contract tests for private CUDA preview release publishing."""
+import hashlib
+import importlib.util
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import tempfile
+import threading
+from urllib.parse import parse_qs, urlsplit
+import unittest
+
+spec = importlib.util.spec_from_file_location('publisher', Path(__file__).with_name('publish-gitea-release.py'))
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+
+TOKEN = 'fixture-action-token'
+REVISION = 'a' * 40
+
+
+class FakeGitea(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if self.headers.get('Authorization') != f'token {TOKEN}':
+            self.send_json(401, {'message': 'bad token'})
+            return
+        if self.path == '/api/v1/repos/owner/repo/releases':
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            self.server.release_payload = json.loads(body)
+            if self.server.fail_create:
+                return self.send_json(403, {'message': TOKEN})
+            return self.send_json(201, dict(self.server.release_payload, id=73, html_url='http://gitea.invalid/owner/repo/releases/tag/x'))
+        parsed = urlsplit(self.path)
+        if parsed.path == '/api/v1/repos/owner/repo/releases/73/assets':
+            size = int(self.headers['Content-Length'])
+            digest = hashlib.sha256()
+            content = bytearray()
+            remaining = size
+            while remaining:
+                block = self.rfile.read(min(128 * 1024, remaining))
+                if not block:
+                    raise AssertionError('truncated streamed request body')
+                digest.update(block)
+                content.extend(block)
+                remaining -= len(block)
+            name = parse_qs(parsed.query)['name'][0]
+            self.server.assets.append({'name': name, 'size': size, 'sha256': digest.hexdigest()})
+            if self.server.fail_asset:
+                return self.send_json(500, {'message': TOKEN})
+            attachment = hashlib.sha256(name.encode()).hexdigest()
+            self.server.downloads[attachment] = bytes(content)
+            download = f'http://127.0.0.1:{self.server.server_port}/attachments/{attachment}'
+            if self.server.foreign_download:
+                download = 'https://foreign.invalid/attachments/id'
+            return self.send_json(201, {'name': name, 'size': size, 'browser_download_url': download})
+        self.send_json(404, {'message': 'unexpected route'})
+
+    def do_GET(self):
+        if self.headers.get('Authorization') != f'token {TOKEN}':
+            return self.send_json(401, {'message': 'bad token'})
+        name = self.path.removeprefix('/attachments/')
+        content = self.server.downloads.get(name)
+        if content is None:
+            return self.send_json(404, {})
+        if self.server.corrupt_download:
+            content = b'x' + content[1:]
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_PATCH(self):
+        if self.headers.get('Authorization') != f'token {TOKEN}':
+            return self.send_json(401, {'message': 'bad token'})
+        if self.path != '/api/v1/repos/owner/repo/releases/73':
+            return self.send_json(404, {'message': 'unexpected route'})
+        self.server.finalize_payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.send_json(200, {'id': 73, 'draft': self.server.finalize_payload['draft']})
+
+
+class PublisherTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), FakeGitea)
+        self.server.release_payload = None
+        self.server.finalize_payload = None
+        self.server.assets = []
+        self.server.fail_create = False
+        self.server.fail_asset = False
+        self.server.downloads = {}
+        self.server.foreign_download = False
+        self.server.corrupt_download = False
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.thread.join)
+        self.addCleanup(self.server.shutdown)
+        self.api_url = f'http://127.0.0.1:{self.server.server_port}/api/v1'
+        self.write_artifacts()
+
+    def write_artifacts(self):
+        directory = self.directory
+        (directory / publisher.PACKAGE_BINARY).write_bytes(b'embedded-engine-fixture')
+        engine_sha = hashlib.sha256(b'cuda-engine-fixture').hexdigest()
+        features = {'schema_version': 1, 'source_revision': REVISION, 'cuda_architectures': '120',
+                    'features': {'cuda': True, 'cuda_static_runtime': True, 'cxx_static_runtime': True,
+                                 'kar_ple': False, 'kar_experts': False, 'ple_trace': False}}
+        feature_sha = publisher.canonical_sha(features)
+        base = 'ubuntu@sha256:' + 'b' * 64
+        package_provenance = {
+            'schema_version': 1, 'kind': 'static-cuda-preview', 'source_revision': REVISION,
+            'target': 'x86_64-unknown-linux-musl', 'gpu_tested': False, 'model_tested': False,
+            'clean_node_tested': False,
+            'engine': {'sha256': engine_sha, 'embedded': True, 'target_os': 'linux',
+                       'target_arch': 'x86_64', 'declared_source_revision': REVISION, 'bytes': 19},
+            'engine_elf_audit': {'toolkit_shared_libraries': False, 'host_glibc_required': True,
+                                 'minimum_glibc': '2.39'},
+            'loader_probe': {'environment': 'pinned-runtime-container', 'base': base, 'glibc': '2.43',
+                             'image_id': 'sha256:' + 'b' * 64, 'user': '65532:65532', 'gpu_tested': False},
+            'build_features': features, 'build_features_sha256': feature_sha,
+        }
+        (directory / 'PROVENANCE.json').write_text(json.dumps(package_provenance))
+        package_files = [publisher.PACKAGE_BINARY, 'PROVENANCE.json']
+        (directory / 'SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(directory / name)}  {name}\n' for name in package_files))
+        receipt = publisher.file_sha256(directory / 'SHA256SUMS')
+        (directory / 'runtime-image.tar').write_bytes(b'runtime-image-' * 180000)
+        image_provenance = {
+            'schema_version': 1, 'kind': 'static-cuda-preview', 'source_revision': REVISION,
+            'image': 'sha256:' + 'c' * 64, 'base': base, 'base_glibc': '2.43',
+            'gpu_tested': False, 'model_tested': False, 'package_receipt_sha256': receipt,
+            'build_features': features['features'], 'build_features_sha256': feature_sha,
+            'qualification': 'Non-root GPU-hidden embedded identity and loader help only.',
+        }
+        (directory / 'IMAGE-PROVENANCE.json').write_text(json.dumps(image_provenance))
+        (directory / 'CUDA-TOOLCHAIN.json').write_text(json.dumps({
+            'source': REVISION, 'driver_tested': False, 'model_tested': False,
+            'builder_image_id': 'sha256:' + 'd' * 64, 'cuda_architectures': '120',
+            'build_features': features['features'], 'build_features_sha256': feature_sha,
+            'docker_builder': {'source_commit': REVISION, 'engine_sha256': engine_sha,
+                              'image_id': 'sha256:' + 'd' * 64, 'build_features_sha256': feature_sha,
+                              'runtime_image_id': image_provenance['image'],
+                              'runtime_archive_sha256': publisher.file_sha256(directory / 'runtime-image.tar')},
+        }))
+        (directory / 'CUDA-LICENSES.tar').write_bytes(b'license archive')
+        image_files = ['runtime-image.tar', 'IMAGE-PROVENANCE.json', 'CUDA-TOOLCHAIN.json', 'CUDA-LICENSES.tar']
+        (directory / 'IMAGE-SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(directory / name)}  {name}\n' for name in image_files))
+
+    def test_uploads_exact_hashed_assets_via_api_v1_and_streams_large_asset(self):
+        result = publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                   'CUDA preview 42.1', 'Build-only preview.', self.directory)
+        self.assertEqual(result['release_id'], 73)
+        self.assertEqual(result['target'], REVISION)
+        self.assertEqual(len(result['assets']), len(publisher.ASSETS))
+        self.assertEqual(self.server.release_payload, {
+            'tag_name': 'cuda-preview-42-1', 'target_commitish': REVISION, 'name': 'CUDA preview 42.1',
+            'body': 'Build-only preview.', 'draft': True, 'prerelease': True,
+        })
+        self.assertEqual(self.server.finalize_payload, {'draft': False})
+        uploaded = {asset['name']: asset for asset in self.server.assets}
+        self.assertEqual(set(uploaded), publisher.ASSETS)
+        self.assertGreater(uploaded['runtime-image.tar']['size'], publisher.CHUNK_SIZE)
+        for name in publisher.ASSETS:
+            self.assertEqual(uploaded[name]['sha256'], publisher.file_sha256(self.directory / name))
+
+    def test_checksum_failure_precedes_api_call(self):
+        (self.directory / publisher.PACKAGE_BINARY).write_bytes(b'tampered')
+        with self.assertRaisesRegex(ValueError, 'SHA256SUMS checksum mismatch'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertIsNone(self.server.release_payload)
+
+    def test_wrong_source_provenance_is_rejected(self):
+        path = self.directory / 'IMAGE-PROVENANCE.json'
+        image = json.loads(path.read_text())
+        image['source_revision'] = 'c' * 40
+        path.write_text(json.dumps(image))
+        files = ['runtime-image.tar', 'IMAGE-PROVENANCE.json', 'CUDA-TOOLCHAIN.json', 'CUDA-LICENSES.tar']
+        (self.directory / 'IMAGE-SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(self.directory / name)}  {name}\n' for name in files))
+        with self.assertRaisesRegex(ValueError, 'runtime image provenance'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertIsNone(self.server.release_payload)
+
+    def test_api_failures_redact_token_and_do_not_finalize_incomplete_release(self):
+        self.server.fail_create = True
+        with self.assertRaisesRegex(RuntimeError, r'HTTP 403$') as failure:
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertNotIn(TOKEN, str(failure.exception))
+        self.assertIsNone(self.server.finalize_payload)
+
+        self.server.fail_create = False
+        self.server.fail_asset = True
+        with self.assertRaisesRegex(RuntimeError, r'HTTP 500$'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        self.assertIsNone(self.server.finalize_payload)
+
+    def test_unexpected_extra_file_and_invalid_route_are_rejected(self):
+        (self.directory / 'private-key').write_text('never upload')
+        with self.assertRaisesRegex(ValueError, 'exactly the CUDA preview files'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        (self.directory / 'private-key').unlink()
+        with self.assertRaisesRegex(ValueError, 'API URL'):
+            publisher.publish(self.api_url.replace('/api/v1', '/api/v3'), 'owner/repo', TOKEN,
+                              'cuda-preview-42-1', REVISION, 'title', 'notes', self.directory)
+        self.assertIsNone(self.server.release_payload)
+
+    def test_invalid_scope_and_target_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'owner/name'):
+            publisher.publish(self.api_url, '../repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                              'title', 'notes', self.directory)
+        with self.assertRaisesRegex(ValueError, 'full lowercase Git SHA'):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', 'ABC',
+                              'title', 'notes', self.directory)
+        self.assertIsNone(self.server.release_payload)
+
+    def rehash(self):
+        for manifest, names in [('SHA256SUMS', publisher.PACKAGE_ASSETS),
+                                ('IMAGE-SHA256SUMS', publisher.IMAGE_ASSETS)]:
+            (self.directory / manifest).write_text(''.join(
+                f'{publisher.file_sha256(self.directory / name)}  {name}\n' for name in sorted(names)))
+        image_path = self.directory / 'IMAGE-PROVENANCE.json'
+        image = json.loads(image_path.read_text())
+        image['package_receipt_sha256'] = publisher.file_sha256(self.directory / 'SHA256SUMS')
+        image_path.write_text(json.dumps(image))
+        (self.directory / 'IMAGE-SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(self.directory / name)}  {name}\n' for name in sorted(publisher.IMAGE_ASSETS)))
+
+    def test_current_producer_receipt_contract(self):
+        # Exercise the producer's own validators, not source-text pattern checks.
+        import shutil
+        for filename in ('build-linux-package.py', 'build-runtime-image.py'):
+            spec = importlib.util.spec_from_file_location('producer', Path(__file__).with_name(filename))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                package = json.loads((self.directory / 'PROVENANCE.json').read_text())
+                feature_file = root / 'BUILD-FEATURES.json'
+                feature_file.write_text(json.dumps(package['build_features'], sort_keys=True, indent=2) + '\n')
+                if filename == 'build-linux-package.py':
+                    self.assertEqual(module.build_features(feature_file, REVISION),
+                                     (package['build_features'], package['build_features_sha256']))
+                else:
+                    source = root / 'source'
+                    stage = root / 'stage'
+                    source.mkdir(); stage.mkdir()
+                    for name in module.FILES:
+                        shutil.copyfile(self.directory / name, source / name)
+                    self.assertEqual(module.freeze(source, stage,
+                        publisher.file_sha256(source / 'SHA256SUMS'), False), package)
+        self.assertEqual(set(publisher.verify_artifacts(self.directory, REVISION)), publisher.ASSETS)
+
+    def test_forged_receipt_bindings_fail_even_with_fresh_checksums(self):
+        faults = [('CUDA-TOOLCHAIN.json', ('docker_builder', 'engine_sha256'), 'e' * 64),
+                  ('CUDA-TOOLCHAIN.json', ('docker_builder', 'runtime_image_id'), 'sha256:' + 'e' * 64),
+                  ('CUDA-TOOLCHAIN.json', ('docker_builder', 'source_commit'), 'e' * 40),
+                  ('CUDA-TOOLCHAIN.json', ('docker_builder', 'runtime_archive_sha256'), 'e' * 64),
+                  ('CUDA-TOOLCHAIN.json', ('build_features_sha256',), 'e' * 64),
+                  ('IMAGE-PROVENANCE.json', ('base',), 'ubuntu@sha256:' + 'e' * 64),
+                  ('IMAGE-PROVENANCE.json', ('gpu_tested',), True),
+                  ('PROVENANCE.json', ('loader_probe', 'environment'), 'assembly-host'),
+                  ('PROVENANCE.json', ('build_features', 'source_revision'), 'e' * 40),
+                  ('PROVENANCE.json', ('build_features', 'features', 'kar_experts'), True),
+                  ('PROVENANCE.json', ('engine_elf_audit', 'toolkit_shared_libraries'), True),
+                  ('PROVENANCE.json', ('engine_elf_audit', 'minimum_glibc'), '99.0'),
+                  ('PROVENANCE.json', ('loader_probe', 'glibc'), None)]
+        for filename, keys, value in faults:
+            with self.subTest(filename=filename, keys=keys):
+                self.write_artifacts()
+                path = self.directory / filename
+                record = json.loads(path.read_text())
+                dest = record
+                for key in keys[:-1]:
+                    dest = dest[key]
+                dest[keys[-1]] = value
+                path.write_text(json.dumps(record))
+                self.rehash()
+                with self.assertRaises(ValueError):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertIsNone(self.server.release_payload)
+
+    def write_cli(self):
+        for path in self.directory.iterdir():
+            path.unlink()
+        (self.directory / publisher.PACKAGE_BINARY).write_bytes(b'synthetic-static-cli')
+        (self.directory / 'BUILD-PROVENANCE.txt').write_text(
+            f'Commit: {REVISION}\nWorkflow: https://gitea.invalid/owner/repo/actions/runs/42\nrustc fixture\n')
+        (self.directory / 'ELF-AUDIT.txt').write_text(
+            'ELF Header:\n  Class: ELF64\n  Machine: Advanced Micro Devices X86-64\nNo dynamic section.\n')
+        self.rehash_cli()
+
+    def rehash_cli(self):
+        (self.directory / 'SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(self.directory / name)}  {name}\n'
+            for name in sorted(publisher.CLI_ASSETS - {'SHA256SUMS'})))
+
+    def test_cli_four_assets_and_version_tag_publish_after_all_uploads(self):
+        self.write_cli()
+        for tag in ('cli-preview-42-1', 'v0.1.0-preview'):
+            self.server.assets = []
+            result = publisher.publish(self.api_url, 'owner/repo', TOKEN, tag, REVISION,
+                                       'CLI preview', 'No engine or model.', self.directory, 'cli')
+            self.assertEqual({asset['name'] for asset in result['assets']}, publisher.CLI_ASSETS)
+            self.assertTrue(self.server.release_payload['draft'])
+            self.assertTrue(self.server.release_payload['prerelease'])
+            self.assertEqual(self.server.finalize_payload, {'draft': False})
+
+    def test_cli_mismatch_and_bad_static_audit_fail_before_create(self):
+        for fault in ('wrong-commit', 'duplicate-commit', 'dynamic-elf', 'tamper', 'extra-file'):
+            with self.subTest(fault=fault):
+                self.write_cli()
+                provenance = self.directory / 'BUILD-PROVENANCE.txt'
+                if fault == 'wrong-commit':
+                    provenance.write_text(provenance.read_text().replace(REVISION, 'e' * 40))
+                elif fault == 'duplicate-commit':
+                    provenance.write_text(provenance.read_text() + f'Commit: {REVISION}\n')
+                elif fault == 'dynamic-elf':
+                    audit = self.directory / 'ELF-AUDIT.txt'
+                    audit.write_text(audit.read_text() + 'INTERP\n')
+                elif fault == 'extra-file':
+                    (self.directory / 'private-key').write_text('synthetic')
+                self.rehash_cli()
+                if fault == 'tamper':
+                    (self.directory / publisher.PACKAGE_BINARY).write_bytes(b'tampered')
+                with self.assertRaises(ValueError):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cli-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory, 'cli')
+                self.assertIsNone(self.server.release_payload)
+
+    def test_missing_cuda_files_and_cli_upload_fault_leave_no_published_release(self):
+        (self.directory / 'CUDA-LICENSES.tar').unlink()
+        with self.assertRaises(ValueError):
+            publisher.verify_artifacts(self.directory, REVISION)
+        self.write_cli()
+        self.server.fail_asset = True
+        with self.assertRaises(RuntimeError):
+            publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cli-preview-42-1', REVISION,
+                              'title', 'notes', self.directory, 'cli')
+        self.assertTrue(self.server.release_payload['draft'])
+        self.assertIsNone(self.server.finalize_payload)
+
+    def test_remote_corruption_and_foreign_download_leave_release_draft(self):
+        for flag in ('corrupt_download', 'foreign_download'):
+            with self.subTest(flag=flag):
+                setattr(self.server, flag, True)
+                with self.assertRaises(ValueError):
+                    publisher.publish(self.api_url, 'owner/repo', TOKEN, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertTrue(self.server.release_payload['draft'])
+                self.assertIsNone(self.server.finalize_payload)
+                setattr(self.server, flag, False)
+
+    def test_static_cuda_exact_six_file_profile(self):
+        for name in ('CUDA-TOOLCHAIN.json', 'CUDA-LICENSES.tar'):
+            (self.directory / name).unlink()
+        (self.directory / 'IMAGE-SHA256SUMS').write_text(''.join(
+            f'{publisher.file_sha256(self.directory / name)}  {name}\n'
+            for name in sorted(publisher.STATIC_IMAGE_ASSETS)))
+        result = publisher.publish(self.api_url, 'owner/repo', TOKEN, 'static-cuda-preview-42-1', REVISION,
+                                   'Static preview', 'No hosted toolchain qualification.', self.directory, 'static-cuda')
+        self.assertEqual({asset['name'] for asset in result['assets']}, publisher.STATIC_ASSETS)
+        with self.assertRaises(ValueError):
+            publisher.verify_artifacts(self.directory, REVISION, 'cuda')
+
+    def test_https_policy_and_profile_tag_isolation(self):
+        for url in ('http://gitea.invalid/api/v1', 'https://api.github.com/api/v1',
+                    'https://user:password@gitea.invalid/api/v1'):
+            with self.assertRaises(ValueError):
+                publisher.parse_api_url(url)
+        for tag in ('cli-preview-42-1', 'static-cuda-preview-42-1', 'v0.1.0'):
+            with self.assertRaises(ValueError):
+                publisher.publish(self.api_url, 'owner/repo', TOKEN, tag, REVISION,
+                                  'title', 'notes', self.directory, 'cuda')
+        self.assertIsNone(self.server.release_payload)
+
+    def test_invalid_token_is_rejected_without_transport_or_secret_echo(self):
+        for token in ('synthetic-secret\r\ninjected', 'synthetic secret', 'x' * 513, 'synthetic-\u00e9'):
+            with self.subTest(token_kind=len(token)):
+                with self.assertRaisesRegex(ValueError, 'bounded printable ASCII') as failure:
+                    publisher.publish(self.api_url, 'owner/repo', token, 'cuda-preview-42-1', REVISION,
+                                      'title', 'notes', self.directory)
+                self.assertNotIn(token, str(failure.exception))
+                self.assertNotIn('synthetic-secret', str(failure.exception))
+                self.assertIsNone(self.server.release_payload)
+
+    def test_nonregular_and_symlink_files_are_rejected_before_transport(self):
+        import os
+        path = self.directory / 'CUDA-LICENSES.tar'
+        path.unlink()
+        os.mkfifo(path)
+        with self.assertRaisesRegex(ValueError, 'regular artifact'):
+            publisher.verify_artifacts(self.directory, REVISION)
+        path.unlink()
+        path.symlink_to(self.directory / publisher.PACKAGE_BINARY)
+        with self.assertRaises(OSError):
+            publisher.verify_artifacts(self.directory, REVISION)
+        self.assertIsNone(self.server.release_payload)
+
+
+if __name__ == '__main__':
+    unittest.main()

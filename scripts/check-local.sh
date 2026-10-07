@@ -14,6 +14,7 @@ python3 "${repo_root}/scripts/test-static-cuda-profile.py"
 python3 "${repo_root}/scripts/test-static-cuda-elf.py"
 python3 "${repo_root}/scripts/test-linux-package.py"
 python3 "${repo_root}/scripts/test-runtime-image.py"
+python3 "${repo_root}/scripts/test-gitea-release.py"
 python3 "${repo_root}/scripts/test-keyless-routing.py"
 
 cargo fmt --manifest-path "${repo_root}/control-plane/Cargo.toml" --check
