@@ -28,6 +28,7 @@ pub enum Error {
     },
     ContextMismatch,
     InvalidVectorShape,
+    InvalidMatvecShape,
     OutputAliasesInput,
     InvalidOrdinal,
     InvalidSize,
@@ -45,14 +46,46 @@ pub enum Error {
     },
 }
 
+impl Error {
+    fn environment_message(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Disabled => "CUDA Driver feature is disabled",
+            Self::UnsupportedPlatform => "CUDA Driver requires Linux with 64-bit pointers",
+            Self::LibraryUnavailable => "cannot load libcuda.so.1",
+            Self::InvalidOrdinal => "device ordinal must be nonnegative",
+            Self::HostAllocation => "cannot allocate owned host staging memory",
+            Self::ContextPoisoned => {
+                "context is poisoned after uncertain completion or restoration"
+            }
+            Self::UnexpectedContext => "CUDA pop returned a different context",
+            _ => return None,
+        })
+    }
+    fn validation_message(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::ContextMismatch => "buffers must belong to this exact context",
+            Self::InvalidVectorShape => {
+                "vector shape must be nonempty f32 bytes with a bounded u32 count/grid"
+            }
+            Self::InvalidMatvecShape => {
+                "matvec requires exact nonempty bounded row-major f32 shapes"
+            }
+            Self::OutputAliasesInput => "output must not alias an input",
+            Self::InvalidSize => "byte size must be nonzero and fit isize",
+            Self::BudgetExceeded => "allocation exceeds context byte budget",
+            _ => return None,
+        })
+    }
+}
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(message) = self
+            .environment_message()
+            .or_else(|| self.validation_message())
+        {
+            return f.write_str(message);
+        }
         match self {
-            Self::Disabled => f.write_str("CUDA Driver feature is disabled"),
-            Self::UnsupportedPlatform => {
-                f.write_str("CUDA Driver requires Linux with 64-bit pointers")
-            }
-            Self::LibraryUnavailable => f.write_str("cannot load libcuda.so.1"),
             Self::MissingSymbol(symbol) => write!(f, "missing CUDA Driver symbol {symbol}"),
             Self::InvalidDriverValue(operation) => {
                 write!(f, "{operation} returned an invalid handle on success")
@@ -60,27 +93,13 @@ impl fmt::Display for Error {
             Self::Driver { operation, code } => {
                 write!(f, "{operation} failed with CUDA code {code}")
             }
-            Self::ContextMismatch => {
-                f.write_str("vector buffers must belong to this exact context")
-            }
-            Self::InvalidVectorShape => {
-                f.write_str("vector shape must be nonempty f32 bytes with a bounded u32 count/grid")
-            }
-            Self::OutputAliasesInput => f.write_str("vector output must not alias an input"),
-            Self::InvalidOrdinal => f.write_str("device ordinal must be nonnegative"),
-            Self::InvalidSize => f.write_str("byte size must be nonzero and fit isize"),
-            Self::BudgetExceeded => f.write_str("allocation exceeds context byte budget"),
             Self::ShapeMismatch { expected, actual } => {
                 write!(f, "byte shape mismatch: expected {expected}, got {actual}")
             }
-            Self::HostAllocation => f.write_str("cannot allocate owned host staging memory"),
-            Self::ContextPoisoned => {
-                f.write_str("context is poisoned after uncertain completion or restoration")
-            }
-            Self::UnexpectedContext => f.write_str("CUDA pop returned a different context"),
             Self::Multiple { primary, secondary } => {
                 write!(f, "{primary}; subsequent error: {secondary}")
             }
+            _ => unreachable!("static errors have a message"),
         }
     }
 }
@@ -163,7 +182,8 @@ impl<'driver> Device<'driver> {
             budget: byte_budget,
             allocated: Cell::new(0),
             poisoned: Cell::new(false),
-            kernel: Cell::new(None),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
         })
     }
 }
@@ -175,12 +195,74 @@ pub struct Context<'driver> {
     budget: usize,
     allocated: Cell<usize>,
     poisoned: Cell<bool>,
-    kernel: Cell<Option<FixedKernel>>,
+    vector_add_kernel: Cell<Option<FixedKernel>>,
+    matvec_kernel: Cell<Option<FixedKernel>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
     module: ffi::ModuleHandle,
     function: ffi::FunctionHandle,
+}
+
+// Closed selector: callers cannot choose executable bytes, names or geometry.
+#[derive(Clone, Copy)]
+enum FixedOperation {
+    VectorAdd,
+    Matvec,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct MatvecShape {
+    matrix_bytes: usize,
+    vector_bytes: usize,
+    output_bytes: usize,
+    rows: u32,
+    columns: u32,
+    grid: u32,
+}
+fn matvec_shape(rows: usize, columns: usize) -> Result<MatvecShape> {
+    let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidMatvecShape)?;
+    let columns_abi = u32::try_from(columns).map_err(|_| Error::InvalidMatvecShape)?;
+    let bytes = |elements: Option<usize>| -> Result<usize> {
+        let bytes = elements
+            .and_then(|v| v.checked_mul(4))
+            .ok_or(Error::InvalidMatvecShape)?;
+        valid_size(bytes).map_err(|_| Error::InvalidMatvecShape)?;
+        Ok(bytes)
+    };
+    let matrix_bytes = bytes(rows.checked_mul(columns))?;
+    let vector_bytes = bytes(Some(columns))?;
+    let output_bytes = bytes(Some(rows))?;
+    let grid = u64::from(rows_abi).div_ceil(128);
+    if grid == 0 || grid > i32::MAX as u64 {
+        return Err(Error::InvalidMatvecShape);
+    }
+    Ok(MatvecShape {
+        matrix_bytes,
+        vector_bytes,
+        output_bytes,
+        rows: rows_abi,
+        columns: columns_abi,
+        grid: u32::try_from(grid).map_err(|_| Error::InvalidMatvecShape)?,
+    })
+}
+
+fn matvec_allocations(
+    matrix: Option<ffi::BufferHandle>,
+    vector: Option<ffi::BufferHandle>,
+    output: Option<ffi::BufferHandle>,
+    shape: &MatvecShape,
+) -> Result<(ffi::BufferHandle, ffi::BufferHandle, ffi::BufferHandle)> {
+    let matrix = matrix.ok_or(Error::ContextPoisoned)?;
+    let vector = vector.ok_or(Error::ContextPoisoned)?;
+    let output = output.ok_or(Error::ContextPoisoned)?;
+    if matrix == output || vector == output {
+        return Err(Error::OutputAliasesInput);
+    }
+    matrix.validate_extent(shape.matrix_bytes)?;
+    vector.validate_extent(shape.vector_bytes)?;
+    output.validate_extent(shape.output_bytes)?;
+    Ok((matrix, vector, output))
 }
 
 // Wider integer arithmetic also covers the final partial block at u32::MAX.
@@ -261,6 +343,28 @@ impl Context<'_> {
         b: &DeviceBuffer<'_>,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
+        let (handles, count, grid) = self.vector_admission(a, b, output)?;
+        let [a_handle, b_handle, out_handle] = handles;
+        // Establish the owned parameter addresses after their stable heap
+        // placement, before any native mutation. No caller host data is used.
+        let mut arguments = ffi::LaunchArguments::new(a_handle, b_handle, out_handle, count);
+        let guard = self.enter()?;
+        let kernel = match self.fixed_kernel(FixedOperation::VectorAdd) {
+            Ok(kernel) => kernel,
+            Err(error) => return combine(Err(error), guard.finish()),
+        };
+        let launch = self
+            .driver
+            .api
+            .launch(kernel.function, grid, &mut arguments);
+        self.complete_launch(launch, arguments, guard)
+    }
+    fn vector_admission(
+        &self,
+        a: &DeviceBuffer<'_>,
+        b: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+    ) -> Result<([ffi::BufferHandle; 3], u32, u32)> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
@@ -280,38 +384,98 @@ impl Context<'_> {
         if a_handle == out_handle || b_handle == out_handle {
             return Err(Error::OutputAliasesInput);
         }
-        // Establish the owned parameter addresses after their stable heap
-        // placement, before any native mutation. No caller host data is used.
-        let mut arguments = ffi::LaunchArguments::new(a_handle, b_handle, out_handle, count);
+        Ok(([a_handle, b_handle, out_handle], count, grid))
+    }
+    fn complete_launch<T>(
+        &self,
+        launch: Result<()>,
+        arguments: T,
+        guard: CurrentGuard<'_, '_>,
+    ) -> Result<()> {
+        // A launch error may describe earlier asynchronous work. Synchronize
+        // every attempted launch; preserve launch/sync/pop error order.
+        let sync = self.driver.api.synchronize();
+        if sync.is_err() {
+            self.poisoned.set(true);
+            // Both scalars and their table may still be read. The raw owner
+            // remains forgotten even if later context destruction succeeds.
+            std::mem::forget(arguments);
+        }
+        combine(combine(launch, sync), guard.finish())
+    }
+    /// Compute each row's dot product in ascending column order with separate
+    /// binary32 multiply/add rounding. All buffers are exact whole allocations;
+    /// output is usable as a computed vector only after a successful return.
+    pub fn matvec_f32(
+        &self,
+        matrix: &DeviceBuffer<'_>,
+        vector: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        rows: usize,
+        columns: usize,
+    ) -> Result<()> {
+        let (shape, handles) = self.matvec_admission([matrix, vector, output], rows, columns)?;
+        let [matrix_handle, vector_handle, output_handle] = handles;
+        let mut arguments = ffi::MatvecArguments::new(
+            matrix_handle,
+            vector_handle,
+            output_handle,
+            shape.rows,
+            shape.columns,
+        );
         let guard = self.enter()?;
-        let kernel = match self.fixed_kernel() {
+        let kernel = match self.fixed_kernel(FixedOperation::Matvec) {
             Ok(kernel) => kernel,
             Err(error) => return combine(Err(error), guard.finish()),
         };
         let launch = self
             .driver
             .api
-            .launch(kernel.function, grid, &mut arguments);
-        // A launch error can describe earlier asynchronous work. Synchronize
-        // after EVERY attempted launch; preserve launch/sync/pop error order.
-        let sync = self.driver.api.synchronize();
-        if sync.is_err() {
-            self.poisoned.set(true);
-            // Both boxed scalars and their pointer table may still be read.
-            // One poisoned context admits no further launch or explicit frees.
-            std::mem::forget(arguments);
-        }
-        combine(combine(launch, sync), guard.finish())
+            .launch_matvec(kernel.function, shape.grid, &mut arguments);
+        self.complete_launch(launch, arguments, guard)
     }
-    fn fixed_kernel(&self) -> Result<FixedKernel> {
-        if let Some(kernel) = self.kernel.get() {
+    fn matvec_admission(
+        &self,
+        buffers: [&DeviceBuffer<'_>; 3],
+        rows: usize,
+        columns: usize,
+    ) -> Result<(MatvecShape, [ffi::BufferHandle; 3])> {
+        let [matrix, vector, output] = buffers;
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, matrix.context)
+            || !std::ptr::eq(self, vector.context)
+            || !std::ptr::eq(self, output.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        let shape = matvec_shape(rows, columns)?;
+        if matrix.bytes != shape.matrix_bytes
+            || vector.bytes != shape.vector_bytes
+            || output.bytes != shape.output_bytes
+        {
+            return Err(Error::InvalidMatvecShape);
+        }
+        let handles = matvec_allocations(matrix.handle, vector.handle, output.handle, &shape)?;
+        Ok((shape, [handles.0, handles.1, handles.2]))
+    }
+    fn kernel_slot(&self, operation: FixedOperation) -> &Cell<Option<FixedKernel>> {
+        match operation {
+            FixedOperation::VectorAdd => &self.vector_add_kernel,
+            FixedOperation::Matvec => &self.matvec_kernel,
+        }
+    }
+    fn fixed_kernel(&self, operation: FixedOperation) -> Result<FixedKernel> {
+        let slot = self.kernel_slot(operation);
+        if let Some(kernel) = slot.get() {
             return Ok(kernel);
         }
-        let module = self.driver.api.load_fixed_module()?;
-        match self.driver.api.fixed_function(module) {
+        let module = self.driver.api.load_fixed_module(operation)?;
+        match self.driver.api.fixed_function(module, operation) {
             Ok(function) => {
                 let kernel = FixedKernel { module, function };
-                self.kernel.set(Some(kernel));
+                slot.set(Some(kernel));
                 Ok(kernel)
             }
             Err(error) => {
@@ -325,9 +489,9 @@ impl Context<'_> {
             }
         }
     }
-    fn unload_kernel(&self) -> Result<()> {
+    fn unload_kernel(&self, operation: FixedOperation) -> Result<()> {
         // Consume BEFORE attempting unload; even an error can invalidate it.
-        let Some(kernel) = self.kernel.take() else {
+        let Some(kernel) = self.kernel_slot(operation).take() else {
             return Ok(());
         };
         if self.poisoned.get() {
@@ -352,7 +516,11 @@ impl Context<'_> {
         self.destroy()
     }
     fn destroy(&mut self) -> Result<()> {
-        let unload = self.unload_kernel();
+        // Fixed teardown order; shared poison suppresses the second native unload.
+        let unload = combine(
+            self.unload_kernel(FixedOperation::VectorAdd),
+            self.unload_kernel(FixedOperation::Matvec),
+        );
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -524,6 +692,100 @@ mod tests {
             );
         }
         assert!(vector_shape((u32::MAX as usize + 1) * 4).is_err());
+    }
+    #[test]
+    fn matvec_shape_boundaries() {
+        for (m, n) in [
+            (0, 1),
+            (1, 0),
+            (usize::MAX, 1),
+            (1, usize::MAX),
+            (u32::MAX as usize + 1, 1),
+            (1, u32::MAX as usize + 1),
+            (u32::MAX as usize, u32::MAX as usize),
+        ] {
+            assert_eq!(matvec_shape(m, n), Err(Error::InvalidMatvecShape));
+        }
+        for m in [1u32, 127, 128, 129, 1025, u32::MAX] {
+            let shape = matvec_shape(m as usize, 1).unwrap();
+            assert_eq!(shape.rows, m);
+            assert_eq!(shape.matrix_bytes, m as usize * 4);
+            assert_eq!(shape.output_bytes, m as usize * 4);
+            assert_eq!(shape.grid as u64, u64::from(m).div_ceil(128));
+        }
+        let shape = matvec_shape(1, u32::MAX as usize).unwrap();
+        assert_eq!(shape.columns, u32::MAX);
+        assert_eq!(shape.vector_bytes, u32::MAX as usize * 4);
+        let largest_columns = (isize::MAX as usize / 4) / u32::MAX as usize;
+        assert!(matvec_shape(u32::MAX as usize, largest_columns).is_ok());
+        assert_eq!(
+            matvec_shape(u32::MAX as usize, largest_columns + 1),
+            Err(Error::InvalidMatvecShape)
+        );
+        // Element count is deliberately not restricted to u32.
+        assert!(matvec_shape(65536, 65536).is_ok());
+    }
+    #[test]
+    fn matvec_allocation_identity_and_absent_handles() {
+        let shape = matvec_shape(1, 1).unwrap();
+        let h = |v| Some(ffi::BufferHandle::synthetic(v));
+        for handles in [(h(4), h(8), h(4)), (h(4), h(8), h(8))] {
+            assert!(matches!(
+                matvec_allocations(handles.0, handles.1, handles.2, &shape),
+                Err(Error::OutputAliasesInput)
+            ));
+        }
+        for handles in [(None, h(8), h(12)), (h(4), None, h(12)), (h(4), h(8), None)] {
+            assert!(matches!(
+                matvec_allocations(handles.0, handles.1, handles.2, &shape),
+                Err(Error::ContextPoisoned)
+            ));
+        }
+        for handles in [
+            (h(u64::MAX - 3), h(8), h(12)),
+            (h(4), h(u64::MAX - 3), h(12)),
+            (h(4), h(8), h(u64::MAX - 3)),
+        ] {
+            assert!(matches!(
+                matvec_allocations(handles.0, handles.1, handles.2, &shape),
+                Err(Error::InvalidMatvecShape)
+            ));
+        }
+        assert!(matvec_allocations(h(4), h(4), h(12), &shape).is_ok());
+    }
+    #[cfg(not(feature = "cuda-driver"))]
+    #[test]
+    fn matvec_private_admission_refuses_without_cuda() {
+        let driver = Driver {
+            api: Rc::new(ffi::Api),
+            version: 0,
+        };
+        let context = Context {
+            driver: &driver,
+            handle: None,
+            budget: 64,
+            allocated: Cell::new(12),
+            poisoned: Cell::new(false),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
+        };
+        let make = |handle| DeviceBuffer {
+            context: &context,
+            handle,
+            bytes: 4,
+            _thread: PhantomData,
+        };
+        let matrix = make(Some(ffi::BufferHandle::synthetic(4)));
+        let vector = make(Some(ffi::BufferHandle::synthetic(8)));
+        let mut output = make(Some(ffi::BufferHandle::synthetic(12)));
+        assert_eq!(
+            context.matvec_f32(&matrix, &vector, &mut output, 1, 1),
+            Err(Error::ContextPoisoned)
+        );
+        // No native context exists in this test. Pure allocation identity and
+        // extent instruments supply the remaining impossible-safe-call cases.
+        assert_eq!(context.allocated_bytes(), 12);
+        assert!(context.matvec_kernel.get().is_none());
     }
     #[cfg(not(feature = "cuda-driver"))]
     #[test]

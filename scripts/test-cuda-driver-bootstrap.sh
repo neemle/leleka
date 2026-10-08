@@ -20,14 +20,15 @@ if [[ "${1:-}" == --inside ]]; then
   work="$(mktemp -d /tmp/leleka-cuda-mock.XXXXXX)"
   trap 'result=$?; rm -rf "$work" || { if [[ "$result" == 0 ]]; then result=1; fi; }; exit "$result"' EXIT
   mkdir -p "$work/complete" "$work/missing"
-  cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -shared -fPIC \
+  cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -ffp-contract=off -fno-fast-math -shared -fPIC \
     "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" -o "$work/complete/libcuda.so.1"
-  cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -shared -fPIC -DMOCK_MISSING_DTOH \
+  cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -ffp-contract=off -fno-fast-math -shared -fPIC \
+    -DMOCK_MISSING_DTOH \
     "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" -o "$work/missing/libcuda.so.1"
   for symbol in cuInit cuDriverGetVersion cuDeviceGet cuCtxCreate_v2 cuCtxDestroy_v2 \
     cuCtxPushCurrent_v2 cuCtxPopCurrent_v2 cuCtxSynchronize cuMemAlloc_v2 cuMemFree_v2 cuMemcpyHtoD_v2 cuModuleLoadData cuModuleGetFunction cuModuleUnload cuLaunchKernel; do
     mkdir "$work/missing_$symbol"
-    cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -shared -fPIC \
+    cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -ffp-contract=off -fno-fast-math -shared -fPIC \
       "-D${symbol}=mock_replaced_${symbol}" "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" \
       -o "$work/missing_$symbol/libcuda.so.1"
   done
@@ -35,7 +36,7 @@ if [[ "${1:-}" == --inside ]]; then
   sha256sum "$work/complete/libcuda.so.1" "$work/missing/libcuda.so.1"
   sha256sum "${repo_root}/crates/cuda-driver/Cargo.toml" \
     "${repo_root}/crates/cuda-driver/src/lib.rs" "${repo_root}/crates/cuda-driver/src/ffi.rs" \
-    "${repo_root}/crates/cuda-driver/src/vector_add.ptx" \
+    "${repo_root}/crates/cuda-driver/src/vector_add.ptx" "${repo_root}/crates/cuda-driver/src/matvec.ptx" \
     "${repo_root}/crates/cuda-driver/tests/mock_cuda.c" "${repo_root}/crates/cuda-driver/tests/mock_driver.rs"
   rustup component list --installed
   rustc --version
@@ -44,8 +45,12 @@ if [[ "${1:-}" == --inside ]]; then
   cd "$repo_root"
   cargo fmt --manifest-path "${repo_root}/Cargo.toml" --all -- --check
   cargo test --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver --lib
+  cargo test --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver \
+    --features cuda-driver --lib
   cargo clippy --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver --all-targets --all-features -- -D warnings
-  LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_CUDA_MOCK_ROOT="$work" \
+  MOCK_CUDA_ADD_PTX="${repo_root}/crates/cuda-driver/src/vector_add.ptx" \
+    MOCK_CUDA_MATVEC_PTX="${repo_root}/crates/cuda-driver/src/matvec.ptx" \
+    LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_CUDA_MOCK_ROOT="$work" \
     cargo test --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver \
     --features cuda-driver --test mock_driver -- --exact isolated_cpu_elf_matrix --ignored --test-threads=1 --nocapture
   rlib="$(find "$work/target/debug/deps" -maxdepth 1 -name 'libleleka_cuda_driver-*.rlib' -print -quit)"
@@ -86,6 +91,19 @@ RS
     "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'output alias escaped' >&2; exit 1; fi
   grep -q 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' "$work/reject.log"
   echo 'vector output alias compile refusal: PASS'
+  cat > "$work/reject.rs" <<'RS'
+use leleka_cuda_driver::Driver;
+fn main(){
+    let driver=Driver::load().unwrap();
+    let context=driver.device(0).unwrap().create_context(16).unwrap();
+    let mut buffer=context.allocate(4).unwrap();
+    context.matvec_f32(&buffer,&buffer,&mut buffer,1,1).unwrap();
+}
+RS
+  if rustc --edition=2024 --extern "leleka_cuda_driver=$rlib" -L "dependency=$work/target/debug/deps" \
+    "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'matvec output alias escaped' >&2; exit 1; fi
+  grep -q 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' "$work/reject.log"
+  echo 'matvec output alias compile refusal: PASS'
   cargo tree --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver --edges normal
   exit 0
 fi
@@ -102,6 +120,7 @@ cleanup() {
   if [[ -n "$fixture_image" ]]; then docker image rm "$fixture_image" >/dev/null || failed=1; fi
   rm -rf "$staging" || failed=1
   if [[ "$result" == 0 && "$failed" == 1 ]]; then result=1; fi
+  if [[ "$failed" == 0 ]]; then echo 'CPU mock owned containers/image/files removed; shared base retained'; fi
   exit "$result"
 }
 trap cleanup EXIT

@@ -17,11 +17,12 @@ static int context_live(CUcontext ctx){for(size_t i=0;i<16;i++)if(contexts[i]==c
 static int live_context;
 static unsigned failed_mask;
 static struct {void *raw,*ptr;size_t size;CUcontext owner;} buffers[16];
-static struct {void *handle,*function;CUcontext owner;} modules[16];
+static struct {void *handle,*function;CUcontext owner;int matvec;} modules[16];
 static size_t next_module;
 static void **pending_args;
 static uint64_t pending_values[3];
-static uint32_t pending_n;
+static uint32_t pending_n,pending_columns;
+static int pending_matvec;
 static CUcontext pending_owner;
 static const void *pending_host;
 static void *pending_device;
@@ -54,12 +55,29 @@ static void check_canary(size_t i) {
     if(!raw)return;
     for(size_t j=0;j<8;j++)if(raw[j]!=0xa5||raw[8+buffers[i].size+j]!=0xa5){trace("canary",1,i);abort();}
 }
+static void compute_pending_kernel(void) {
+    float *a=(float *)(uintptr_t)pending_values[0];
+    float *b=(float *)(uintptr_t)pending_values[1],*out=(float *)(uintptr_t)pending_values[2];
+    if(pending_matvec){
+        /* Volatile rounds each operation to binary32. Build flags forbid
+           contraction/reassociation; this fixture never interprets PTX. */
+        for(uint64_t r=0;r<pending_n;r++){
+            volatile float sum=0.0f;
+            for(uint64_t c=0;c<pending_columns;c++){
+                volatile float product=a[r*pending_columns+c]*b[c];
+                sum=sum+product;
+            }
+            out[r]=sum;
+        }
+        trace("pending_matvec",0,pending_columns);
+    } else for(uint32_t i=0;i<pending_n;i++)out[i]=a[i]+b[i];
+}
 static void complete_pending(void) {
     if(pending_args){
         for(size_t i=0;i<3;i++)if(*(uint64_t *)pending_args[i]!=pending_values[i])abort();
         if(*(uint32_t *)pending_args[3]!=pending_n)abort();
-        float *a=(float *)(uintptr_t)pending_values[0],*b=(float *)(uintptr_t)pending_values[1],*out=(float *)(uintptr_t)pending_values[2];
-        for(uint32_t i=0;i<pending_n;i++)out[i]=a[i]+b[i];
+        if(pending_matvec&&*(uint32_t *)pending_args[4]!=pending_columns)abort();
+        compute_pending_kernel();
         trace("pending_launch",0,pending_n);
         pending_args=NULL;pending_n=0;
     }
@@ -68,9 +86,13 @@ static void complete_pending(void) {
         size_t sum=0;for(size_t i=0;i<pending_bytes;i++)sum+=((const unsigned char *)pending_host)[i];
         const unsigned char expected[8]={0,1,2,3,255,128,85,170};
         int exact=pending_bytes==sizeof(expected)&&memcmp(pending_host,expected,sizeof(expected))==0;
-        trace("pending_htod",exact||getenv("MOCK_CUDA_VECTOR")?0:1,sum);memcpy(pending_device,pending_host,pending_bytes);
+        trace("pending_htod",exact||getenv("MOCK_CUDA_VECTOR")?0:1,sum);
+        memcpy(pending_device,pending_host,pending_bytes);
     }
-    if(pending_destination&&pending_device){trace("pending_dtoh",0,pending_bytes);memcpy(pending_destination,pending_device,pending_bytes);}
+    if(pending_destination&&pending_device){
+        trace("pending_dtoh",0,pending_bytes);
+        memcpy(pending_destination,pending_device,pending_bytes);
+    }
     pending_host=NULL;pending_device=NULL;pending_destination=NULL;pending_bytes=0;
 }
 static int require_context(void) {return context_live(current)?0:201;}
@@ -136,43 +158,84 @@ CUresult cuMemcpyDtoH_v2(void *host,CUdeviceptr ptr,size_t bytes) {
 
 /* Independent fixed vector ABI fixture. Arithmetic here is a CPU reference;
    it neither interprets nor executes PTX. */
+static int exact_image(const char *ptx,int matvec) {
+    const char *path=getenv(matvec?"MOCK_CUDA_MATVEC_PTX":"MOCK_CUDA_ADD_PTX");
+    if(!path)return 0;
+    FILE *source=fopen(path,"rb");if(!source)return 0;
+    unsigned char expected[16385];size_t length=fread(expected,1,16384,source);
+    if(ferror(source)||!feof(source)||!length){fclose(source);return 0;}
+    fclose(source);expected[length]=0;
+    if(strlen(ptx)!=length||memcmp(ptx,expected,length+1))return 0;
+    return 1;
+}
 CUresult cuModuleLoadData(void **result,const void *image) {
     if(fault(12))return 700;if(require_context())return 201;
     const char *ptx=image;
-    if(!ptx||!strstr(ptx,".version 7.0")||!strstr(ptx,".target sm_75")||!strstr(ptx,".address_size 64")||!strstr(ptx,".entry leleka_vector_add_f32")||!strstr(ptx,"add.rn.f32"))return 218;
+    if(!ptx||!strstr(ptx,".version 7.0")||!strstr(ptx,".target sm_75")||!strstr(ptx,".address_size 64"))return 218;
+    int matvec=strstr(ptx,".entry leleka_matvec_f32")!=NULL;
+    if(!matvec&&!strstr(ptx,".entry leleka_vector_add_f32"))return 218;
+    if(!exact_image(ptx,matvec))return 218;
     if(getenv("MOCK_CUDA_NULL_LOAD")){*result=NULL;trace("load_null",0,0);return 0;}
     if(next_module>=16)return 2;
     size_t slot=next_module++;modules[slot].handle=(void *)(uintptr_t)(0x100+slot);
     modules[slot].function=(void *)(uintptr_t)(0x200+slot);modules[slot].owner=current;
-    *result=modules[slot].handle;trace("load",0,0);return 0;
+    modules[slot].matvec=matvec;
+    *result=modules[slot].handle;trace("load",0,0);
+    trace(matvec?"module_matvec":"module_add",0,slot);return 0;
 }
 CUresult cuModuleGetFunction(void **result,void *module,const char *name) {
-    if(fault(13))return 700;if(require_context()||strcmp(name,"leleka_vector_add_f32"))return 201;
+    if(fault(13))return 700;if(require_context())return 201;
     if(getenv("MOCK_CUDA_NULL_FUNCTION")){*result=NULL;trace("lookup_null",0,0);return 0;}
-    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){*result=modules[i].function;trace("lookup",0,0);return 0;}
+    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){
+        if(strcmp(name,modules[i].matvec?"leleka_matvec_f32":"leleka_vector_add_f32"))return 201;
+        *result=modules[i].function;trace("lookup",0,0);return 0;}
     return 201;
 }
 CUresult cuModuleUnload(void *module) {
     if(pending_args){trace("unsafe_pending_unload",0,0);abort();}
     if(fault(14))return 700;if(require_context())return 201;
-    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){memset(&modules[i],0,sizeof(modules[i]));trace("unload",0,0);return 0;}
+    for(size_t i=0;i<16;i++)if(modules[i].handle==module&&modules[i].owner==current){
+        trace(modules[i].matvec?"unload_matvec":"unload_add",0,i);
+        memset(&modules[i],0,sizeof(modules[i]));trace("unload",0,0);return 0;
+    }
     return 201;
 }
-CUresult cuLaunchKernel(void *function,unsigned gx,unsigned gy,unsigned gz,unsigned bx,unsigned by,unsigned bz,unsigned shared,void *stream,void **params,void **extra) {
+static int capture_arguments(void **params,int matvec,uint32_t n,uint32_t columns,uintptr_t stack_address) {
+    for(size_t i=0;i<(matvec?5u:4u);i++){
+        uintptr_t arg=(uintptr_t)params[i];if(!arg||(arg>stack_address-1048576&&arg<stack_address+1048576))return 0;
+        if(i<3){
+            uint64_t value=*(uint64_t *)params[i];
+            size_t expected=(size_t)n*4;
+            if(matvec&&i==0)expected*=columns;
+            if(matvec&&i==1)expected=(size_t)columns*4;
+            if(!lookup(value,expected))return 0;pending_values[i]=value;
+        }
+    }
+    if(pending_values[2]==pending_values[0]||pending_values[2]==pending_values[1])return 0;
+    return 1;
+}
+static void record_geometry(int matvec,uint32_t n,uint32_t columns,unsigned gx) {
+    if(matvec){trace("matvec_rows",0,n);trace("matvec_columns",0,columns);}
+    trace("geometry",0,gx);trace("arguments",0,n);
+}
+CUresult cuLaunchKernel(void *function,unsigned gx,unsigned gy,unsigned gz,
+    unsigned bx,unsigned by,unsigned bz,unsigned shared,
+    void *stream,void **params,void **extra) {
     if(require_context()||!params||extra||stream||shared||gy!=1||gz!=1||bx!=128||by!=1||bz!=1)return 201;
-    int found=0;for(size_t i=0;i<16;i++)if(modules[i].function==function&&modules[i].owner==current)found=1;
+    int found=0,matvec=0;
+    for(size_t i=0;i<16;i++)if(modules[i].function==function&&modules[i].owner==current){
+        found=1;matvec=modules[i].matvec;
+    }
     if(!found)return 201;
     uintptr_t stack_address=(uintptr_t)&found;
     uintptr_t table_address=(uintptr_t)params;
     if(table_address>stack_address-1048576&&table_address<stack_address+1048576){trace("stack_arguments",1,0);return 1;}
     uint32_t n=*(uint32_t *)params[3];
     if(!n||gx!=(n+127ull)/128)return 1;
-    for(size_t i=0;i<3;i++){
-        uintptr_t arg=(uintptr_t)params[i];if(arg>stack_address-1048576&&arg<stack_address+1048576)return 1;
-        uint64_t value=*(uint64_t *)params[i];if(!lookup(value,(size_t)n*4))return 1;pending_values[i]=value;
-    }
-    if(pending_values[2]==pending_values[0]||pending_values[2]==pending_values[1])return 1;
-    pending_args=params;pending_n=n;pending_owner=current;
-    trace("geometry",0,gx);trace("arguments",0,n);
+    uint32_t columns=matvec?*(uint32_t *)params[4]:0;
+    if(matvec&&!columns)return 1;
+    if(!capture_arguments(params,matvec,n,columns,stack_address))return 1;
+    pending_args=params;pending_n=n;pending_columns=columns;pending_matvec=matvec;pending_owner=current;
+    record_geometry(matvec,n,columns,gx);
     if(fault(15))return 700;trace("launch",0,n);return 0;
 }

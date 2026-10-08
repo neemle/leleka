@@ -7,12 +7,26 @@
 //! verification evidence only and is not a production dependency. Do not infer
 //! a fixed export ABI from the newer alias.
 
-use crate::{Error, Result};
+use crate::{Error, FixedOperation, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ContextHandle(usize);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BufferHandle(u64);
+
+impl BufferHandle {
+    pub(crate) fn validate_extent(self, bytes: usize) -> Result<()> {
+        let bytes = u64::try_from(bytes).map_err(|_| Error::InvalidMatvecShape)?;
+        if self.0 == 0 || bytes == 0 || self.0.checked_add(bytes).is_none() {
+            return Err(Error::InvalidMatvecShape);
+        }
+        Ok(())
+    }
+    #[cfg(test)]
+    pub(crate) fn synthetic(address: u64) -> Self {
+        Self(address)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct ModuleHandle(usize);
@@ -64,6 +78,55 @@ impl Drop for LaunchArguments {
     }
 }
 
+struct MatvecStorage {
+    addresses: [u64; 3],
+    rows: u32,
+    columns: u32,
+    parameters: [*mut std::ffi::c_void; 5],
+}
+// Only this NonNull owner moves. No reference/Box is recreated while the
+// self-referential field pointers may be read by the native launch.
+pub(crate) struct MatvecArguments {
+    storage: std::ptr::NonNull<MatvecStorage>,
+}
+impl MatvecArguments {
+    pub(crate) fn new(
+        matrix: BufferHandle,
+        vector: BufferHandle,
+        output: BufferHandle,
+        rows: u32,
+        columns: u32,
+    ) -> Self {
+        let storage = Box::into_raw(Box::new(MatvecStorage {
+            addresses: [matrix.0, vector.0, output.0],
+            rows,
+            columns,
+            parameters: [std::ptr::null_mut(); 5],
+        }));
+        // SAFETY: stable uniquely raw-owned allocation; raw projections avoid
+        // retagging the storage through a new Box or whole-allocation borrow.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
+            (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for MatvecArguments {
+    fn drop(&mut self) {
+        // SAFETY: reconstructed exactly once before launch or after successful
+        // completion. The caller permanently forgets this owner on sync fault.
+        unsafe {
+            drop(Box::from_raw(self.storage.as_ptr()));
+        }
+    }
+}
+
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
@@ -106,6 +169,7 @@ mod enabled {
         *mut *mut c_void,
     ) -> CuResult;
     static FIXED_PTX: &[u8] = concat!(include_str!("vector_add.ptx"), "\0").as_bytes();
+    static MATVEC_PTX: &[u8] = concat!(include_str!("matvec.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 
     struct Library(*mut c_void);
@@ -146,81 +210,82 @@ mod enabled {
             Err(Error::Driver { operation, code })
         }
     }
+    // Fixed names/signatures remain explicitly paired. This macro is not a
+    // caller-selected resolver; a missing symbol exits before initialization.
+    macro_rules! symbol {
+        ($library:ident, $name:literal, $ty:ty) => {{
+            // SAFETY: valid owned library handle and static C name.
+            let address = unsafe { libc::dlsym($library.0, $name.as_ptr()) };
+            if address.is_null() {
+                return Err(Error::MissingSymbol(
+                    $name.to_str().expect("static ASCII symbol"),
+                ));
+            }
+            // SAFETY: the fixed ABI name is paired with its exact
+            // documented signature. Linux64 supports dlsym function
+            // addresses; no generic or caller-selected reinterpretation.
+            unsafe { std::mem::transmute::<*mut c_void, $ty>(address) }
+        }};
+    }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
-            // SAFETY: a fixed NUL-terminated soname, no caller-provided paths;
-            // immediate local symbol resolution, with null checked before use.
+            // SAFETY: fixed NUL-terminated soname and immediate local lookup.
             let handle = unsafe {
                 libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
             };
             if handle.is_null() {
                 return Err(Error::LibraryUnavailable);
             }
-            let library = Library(handle);
-            macro_rules! symbol {
-                ($name:literal, $ty:ty) => {{
-                    // SAFETY: valid owned library handle and static C name.
-                    let address = unsafe { libc::dlsym(library.0, $name.as_ptr()) };
-                    if address.is_null() {
-                        return Err(Error::MissingSymbol(
-                            $name.to_str().expect("static ASCII symbol"),
-                        ));
-                    }
-                    // SAFETY: the fixed ABI name is paired with its exact
-                    // documented signature. Linux64 supports dlsym function
-                    // addresses; no generic or caller-selected reinterpretation.
-                    unsafe { std::mem::transmute::<*mut c_void, $ty>(address) }
-                }};
-            }
-            let init = symbol!(c"cuInit", Init);
-            let version = symbol!(c"cuDriverGetVersion", DriverGetVersion);
-            let device = symbol!(c"cuDeviceGet", DeviceGet);
-            let create = symbol!(c"cuCtxCreate_v2", ContextCreateV2);
-            let destroy = symbol!(c"cuCtxDestroy_v2", ContextDestroyV2);
-            let push = symbol!(c"cuCtxPushCurrent_v2", ContextPushCurrentV2);
-            let pop = symbol!(c"cuCtxPopCurrent_v2", ContextPopCurrentV2);
-            let synchronize = symbol!(c"cuCtxSynchronize", ContextSynchronize);
-            let allocate = symbol!(c"cuMemAlloc_v2", MemAllocV2);
-            let free = symbol!(c"cuMemFree_v2", MemFreeV2);
-            let copy_from = symbol!(c"cuMemcpyHtoD_v2", MemcpyHtoDV2);
-            let copy_to = symbol!(c"cuMemcpyDtoH_v2", MemcpyDtoHV2);
-            let load_module = symbol!(c"cuModuleLoadData", ModuleLoadData);
-            let get_function = symbol!(c"cuModuleGetFunction", ModuleGetFunction);
-            let unload_module = symbol!(c"cuModuleUnload", ModuleUnload);
-            let launch_kernel = symbol!(c"cuLaunchKernel", LaunchKernel);
+            Self::resolve(Library(handle))
+        }
+        fn resolve(library: Library) -> Result<Self> {
+            // Evaluation order preserves all sixteen pre-init resolutions.
+            // The library moves only after every fallible symbol check.
             Ok(Self {
+                init: symbol!(library, c"cuInit", Init),
+                version: symbol!(library, c"cuDriverGetVersion", DriverGetVersion),
+                device: symbol!(library, c"cuDeviceGet", DeviceGet),
+                create: symbol!(library, c"cuCtxCreate_v2", ContextCreateV2),
+                destroy: symbol!(library, c"cuCtxDestroy_v2", ContextDestroyV2),
+                push: symbol!(library, c"cuCtxPushCurrent_v2", ContextPushCurrentV2),
+                pop: symbol!(library, c"cuCtxPopCurrent_v2", ContextPopCurrentV2),
+                synchronize: symbol!(library, c"cuCtxSynchronize", ContextSynchronize),
+                allocate: symbol!(library, c"cuMemAlloc_v2", MemAllocV2),
+                free: symbol!(library, c"cuMemFree_v2", MemFreeV2),
+                copy_from: symbol!(library, c"cuMemcpyHtoD_v2", MemcpyHtoDV2),
+                copy_to: symbol!(library, c"cuMemcpyDtoH_v2", MemcpyDtoHV2),
+                load_module: symbol!(library, c"cuModuleLoadData", ModuleLoadData),
+                get_function: symbol!(library, c"cuModuleGetFunction", ModuleGetFunction),
+                unload_module: symbol!(library, c"cuModuleUnload", ModuleUnload),
+                launch_kernel: symbol!(library, c"cuLaunchKernel", LaunchKernel),
                 _library: library,
-                init,
-                version,
-                device,
-                create,
-                destroy,
-                push,
-                pop,
-                synchronize,
-                allocate,
-                free,
-                copy_from,
-                copy_to,
-                load_module,
-                get_function,
-                unload_module,
-                launch_kernel,
             })
         }
-        pub(crate) fn load_fixed_module(&self) -> Result<ModuleHandle> {
+        pub(crate) fn load_fixed_module(&self, operation: FixedOperation) -> Result<ModuleHandle> {
             let mut module = std::ptr::null_mut();
             // SAFETY: current owned context, writable module out pointer, and
             // static trusted NUL-terminated PTX remains live indefinitely.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, FIXED_PTX.as_ptr().cast())
+                (self.load_module)(
+                    &mut module,
+                    match operation {
+                        FixedOperation::VectorAdd => FIXED_PTX,
+                        FixedOperation::Matvec => MATVEC_PTX,
+                    }
+                    .as_ptr()
+                    .cast(),
+                )
             })?;
             if module.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));
             }
             Ok(ModuleHandle(module as usize))
         }
-        pub(crate) fn fixed_function(&self, module: ModuleHandle) -> Result<FunctionHandle> {
+        pub(crate) fn fixed_function(
+            &self,
+            module: ModuleHandle,
+            operation: FixedOperation,
+        ) -> Result<FunctionHandle> {
             let mut function = std::ptr::null_mut();
             // SAFETY: live private module in current owner context; fixed C
             // entry name; valid writable opaque function output.
@@ -228,7 +293,11 @@ mod enabled {
                 (self.get_function)(
                     &mut function,
                     module.0 as *mut c_void,
-                    c"leleka_vector_add_f32".as_ptr(),
+                    match operation {
+                        FixedOperation::VectorAdd => c"leleka_vector_add_f32",
+                        FixedOperation::Matvec => c"leleka_matvec_f32",
+                    }
+                    .as_ptr(),
                 )
             })?;
             if function.is_null() {
@@ -256,6 +325,33 @@ mod enabled {
             // boxed values, NOT device addresses interpreted as host pointers.
             // Caller keeps the entire box/table alive through mandatory sync,
             // and retains it permanently on ambiguous completion.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    128,
+                    1,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
+
+        pub(crate) fn launch_matvec(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut MatvecArguments,
+        ) -> Result<()> {
+            // SAFETY: private trusted function in current owner context;
+            // checked shapes/extents/output identity and fixed geometry. Five
+            // pointers address initialized typed scalars in stable raw storage.
+            // Caller synchronizes each attempt or permanently retains storage.
             check("cuLaunchKernel", unsafe {
                 (self.launch_kernel)(
                     function.0 as *mut c_void,
@@ -385,10 +481,14 @@ impl Api {
             Err(Error::Disabled)
         }
     }
-    pub(crate) fn load_fixed_module(&self) -> Result<ModuleHandle> {
+    pub(crate) fn load_fixed_module(&self, _: FixedOperation) -> Result<ModuleHandle> {
         Err(Error::UnsupportedPlatform)
     }
-    pub(crate) fn fixed_function(&self, module: ModuleHandle) -> Result<FunctionHandle> {
+    pub(crate) fn fixed_function(
+        &self,
+        module: ModuleHandle,
+        _: FixedOperation,
+    ) -> Result<FunctionHandle> {
         let _ = module.0;
         Err(Error::UnsupportedPlatform)
     }
@@ -401,6 +501,16 @@ impl Api {
         function: FunctionHandle,
         _: u32,
         arguments: &mut LaunchArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
+    }
+
+    pub(crate) fn launch_matvec(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut MatvecArguments,
     ) -> Result<()> {
         let _ = (function.0, arguments.storage);
         Err(Error::UnsupportedPlatform)
@@ -441,5 +551,50 @@ impl Api {
     }
     pub(crate) fn copy_to(&self, _: BufferHandle, _: &mut [u8]) -> Result<()> {
         Err(Error::UnsupportedPlatform)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn matvec_address_extents() {
+        assert_eq!(
+            BufferHandle(0).validate_extent(4),
+            Err(Error::InvalidMatvecShape)
+        );
+        assert_eq!(
+            BufferHandle(1).validate_extent(0),
+            Err(Error::InvalidMatvecShape)
+        );
+        assert_eq!(
+            BufferHandle(u64::MAX - 3).validate_extent(4),
+            Err(Error::InvalidMatvecShape)
+        );
+        assert_eq!(BufferHandle(u64::MAX - 4).validate_extent(4), Ok(()));
+    }
+    #[test]
+    fn matvec_raw_storage_survives_owner_moves() {
+        let arguments = MatvecArguments::new(
+            BufferHandle(11),
+            BufferHandle(22),
+            BufferHandle(33),
+            129,
+            u32::MAX,
+        );
+        let pointer = arguments.storage.as_ptr();
+        let moved = vec![arguments].pop().unwrap();
+        let churn: Vec<_> = (0..1024).map(|_| Box::new([0xdeadbeefu64; 8])).collect();
+        std::hint::black_box(&churn);
+        assert_eq!(moved.storage.as_ptr(), pointer);
+        // SAFETY: the still-owned raw allocation and every initialized field
+        // pointer remain live. Read exactly their documented scalar widths.
+        unsafe {
+            for (i, expected) in [11u64, 22, 33].into_iter().enumerate() {
+                assert_eq!(*(*pointer).parameters[i].cast::<u64>(), expected);
+            }
+            assert_eq!(*(*pointer).parameters[3].cast::<u32>(), 129);
+            assert_eq!(*(*pointer).parameters[4].cast::<u32>(), u32::MAX);
+        }
     }
 }
