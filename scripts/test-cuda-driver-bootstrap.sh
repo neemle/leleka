@@ -53,6 +53,13 @@ if [[ "${1:-}" == --inside ]]; then
     LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_CUDA_MOCK_ROOT="$work" \
     cargo test --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver \
     --features cuda-driver --test mock_driver -- --exact isolated_cpu_elf_matrix --ignored --test-threads=1 --nocapture
+  mkdir -p "$work/q5"
+  cc -std=c11 -Wall -Wextra -Werror -Wno-misleading-indentation -ffp-contract=off -fno-fast-math -shared -fPIC \
+    "${repo_root}/crates/cuda-driver/tests/q5_mock_cuda.c" -lm -o "$work/q5/libcuda.so.1"
+  MOCK_CUDA_Q5_PTX="${repo_root}/crates/cuda-driver/src/q5_k_q8_1.ptx" \
+    LELEKA_CUDA_MOCK_HARNESS=1 LELEKA_CUDA_Q5_MOCK_ROOT="$work" \
+    cargo test --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver \
+    --features cuda-driver --test q5_mock -- --exact isolated_q5_protocol_matrix --ignored --test-threads=1 --nocapture
   rlib="$(find "$work/target/debug/deps" -maxdepth 1 -name 'libleleka_cuda_driver-*.rlib' -print -quit)"
   [[ -n "$rlib" ]]
   # Independent negative compile gates: lifetimes/auto-traits cannot escape FFI ownership.
@@ -104,6 +111,14 @@ RS
     "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'matvec output alias escaped' >&2; exit 1; fi
   grep -q 'cannot borrow.*buffer.*as mutable because it is also borrowed as immutable' "$work/reject.log"
   echo 'matvec output alias compile refusal: PASS'
+  cat > "$work/reject.rs" <<'RSQ5'
+use leleka_cuda_driver::{Driver,Q5KProjectionShape};
+fn main(){let d=Driver::load().unwrap();let c=d.device(0).unwrap().create_context(4096).unwrap();let mut w=c.allocate(176).unwrap();let x=c.allocate(1024).unwrap();c.q5_k_q8_1(&w,&x,&mut w,Q5KProjectionShape{rows:1,columns:256}).unwrap();}
+RSQ5
+  if rustc --edition=2024 --extern "leleka_cuda_driver=$rlib" -L "dependency=$work/target/debug/deps" \
+    "$work/reject.rs" -o "$work/reject" 2>"$work/reject.log"; then echo 'Q5 output alias escaped' >&2; exit 1; fi
+  grep -q 'cannot borrow.*w.*as mutable because it is also borrowed as immutable' "$work/reject.log"
+  echo 'Q5 output alias compile refusal: PASS'
   cargo tree --offline --locked --manifest-path "${repo_root}/Cargo.toml" -p leleka-cuda-driver --edges normal
   exit 0
 fi

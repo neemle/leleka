@@ -117,6 +117,88 @@ impl MatvecArguments {
         }
     }
 }
+
+struct Q8QuantizeStorage {
+    addresses: [u64; 3],
+    elements: u32,
+    parameters: [*mut std::ffi::c_void; 4],
+}
+pub(crate) struct Q8QuantizeArguments {
+    storage: std::ptr::NonNull<Q8QuantizeStorage>,
+}
+impl Q8QuantizeArguments {
+    pub(crate) fn new(
+        input: BufferHandle,
+        scratch: BufferHandle,
+        status: BufferHandle,
+        elements: u32,
+    ) -> Self {
+        let storage = Box::into_raw(Box::new(Q8QuantizeStorage {
+            addresses: [input.0, scratch.0, status.0],
+            elements,
+            parameters: [std::ptr::null_mut(); 4],
+        }));
+        // SAFETY: raw-owned, stable allocation; initialize the exact fixed ABI.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).elements).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for Q8QuantizeArguments {
+    fn drop(&mut self) {
+        // SAFETY: uniquely reconstructed before launch or after confirmed sync.
+        unsafe { drop(Box::from_raw(self.storage.as_ptr())) }
+    }
+}
+
+struct Q5ProjectionStorage {
+    addresses: [u64; 3],
+    rows: u32,
+    columns: u32,
+    parameters: [*mut std::ffi::c_void; 5],
+}
+pub(crate) struct Q5ProjectionArguments {
+    storage: std::ptr::NonNull<Q5ProjectionStorage>,
+}
+impl Q5ProjectionArguments {
+    pub(crate) fn new(
+        weights: BufferHandle,
+        scratch: BufferHandle,
+        output: BufferHandle,
+        rows: u32,
+        columns: u32,
+    ) -> Self {
+        let storage = Box::into_raw(Box::new(Q5ProjectionStorage {
+            addresses: [weights.0, scratch.0, output.0],
+            rows,
+            columns,
+            parameters: [std::ptr::null_mut(); 5],
+        }));
+        // SAFETY: raw-owned, stable allocation; initialize the exact fixed ABI.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
+            (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for Q5ProjectionArguments {
+    fn drop(&mut self) {
+        // SAFETY: uniquely reconstructed before launch or after confirmed sync.
+        unsafe { drop(Box::from_raw(self.storage.as_ptr())) }
+    }
+}
 impl Drop for MatvecArguments {
     fn drop(&mut self) {
         // SAFETY: reconstructed exactly once before launch or after successful
@@ -170,6 +252,7 @@ mod enabled {
     ) -> CuResult;
     static FIXED_PTX: &[u8] = concat!(include_str!("vector_add.ptx"), "\0").as_bytes();
     static MATVEC_PTX: &[u8] = concat!(include_str!("matvec.ptx"), "\0").as_bytes();
+    static Q5_K_PTX: &[u8] = concat!(include_str!("q5_k_q8_1.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 
     struct Library(*mut c_void);
@@ -271,6 +354,9 @@ mod enabled {
                     match operation {
                         FixedOperation::VectorAdd => FIXED_PTX,
                         FixedOperation::Matvec => MATVEC_PTX,
+                        FixedOperation::Q5K
+                        | FixedOperation::Q5KQuantize
+                        | FixedOperation::Q5KProject => Q5_K_PTX,
                     }
                     .as_ptr()
                     .cast(),
@@ -296,6 +382,11 @@ mod enabled {
                     match operation {
                         FixedOperation::VectorAdd => c"leleka_vector_add_f32",
                         FixedOperation::Matvec => c"leleka_matvec_f32",
+                        FixedOperation::Q5K => {
+                            return Err(Error::InvalidDriverValue("fixed Q5_K entry selector"));
+                        }
+                        FixedOperation::Q5KQuantize => c"leleka_quantize_q8_1",
+                        FixedOperation::Q5KProject => c"leleka_q5_k_q8_1",
                     }
                     .as_ptr(),
                 )
@@ -360,6 +451,56 @@ mod enabled {
                     1,
                     128,
                     1,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
+
+        pub(crate) fn launch_q8_quantize(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut Q8QuantizeArguments,
+        ) -> Result<()> {
+            // SAFETY: fixed entry, exact bounded grid, 256 threads, and stable
+            // raw-owned scalar/pointer table retained through synchronization.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    256,
+                    1,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
+
+        pub(crate) fn launch_q5_projection(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut Q5ProjectionArguments,
+        ) -> Result<()> {
+            // SAFETY: fixed entry, 32x4 threads, fixed launch geometry and
+            // stable raw-owned argument storage through synchronized completion.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    32,
+                    4,
                     1,
                     0,
                     std::ptr::null_mut(),
@@ -511,6 +652,24 @@ impl Api {
         function: FunctionHandle,
         _: u32,
         arguments: &mut MatvecArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch_q8_quantize(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut Q8QuantizeArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch_q5_projection(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut Q5ProjectionArguments,
     ) -> Result<()> {
         let _ = (function.0, arguments.storage);
         Err(Error::UnsupportedPlatform)

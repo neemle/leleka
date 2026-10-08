@@ -29,6 +29,8 @@ pub enum Error {
     ContextMismatch,
     InvalidVectorShape,
     InvalidMatvecShape,
+    InvalidQ5KProjectionShape,
+    InvalidQ8Activation,
     OutputAliasesInput,
     InvalidOrdinal,
     InvalidSize,
@@ -70,6 +72,10 @@ impl Error {
             Self::InvalidMatvecShape => {
                 "matvec requires exact nonempty bounded row-major f32 shapes"
             }
+            Self::InvalidQ5KProjectionShape => {
+                "Q5_K projection requires exact bounded row-major single-column shapes"
+            }
+            Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",
             Self::OutputAliasesInput => "output must not alias an input",
             Self::InvalidSize => "byte size must be nonzero and fit isize",
             Self::BudgetExceeded => "allocation exceeds context byte budget",
@@ -184,6 +190,7 @@ impl<'driver> Device<'driver> {
             poisoned: Cell::new(false),
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::new(None),
         })
     }
 }
@@ -197,11 +204,18 @@ pub struct Context<'driver> {
     poisoned: Cell<bool>,
     vector_add_kernel: Cell<Option<FixedKernel>>,
     matvec_kernel: Cell<Option<FixedKernel>>,
+    q5_k_kernel: Cell<Option<Q5Kernels>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
     module: ffi::ModuleHandle,
     function: ffi::FunctionHandle,
+}
+#[derive(Clone, Copy)]
+struct Q5Kernels {
+    module: ffi::ModuleHandle,
+    quantize: ffi::FunctionHandle,
+    project: ffi::FunctionHandle,
 }
 
 // Closed selector: callers cannot choose executable bytes, names or geometry.
@@ -209,6 +223,73 @@ struct FixedKernel {
 enum FixedOperation {
     VectorAdd,
     Matvec,
+    Q5K,
+    Q5KQuantize,
+    Q5KProject,
+}
+
+/// Exact one-column Q5_K matrix geometry: `rows × columns` packed weights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Q5KProjectionShape {
+    pub rows: usize,
+    pub columns: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Q5KShape {
+    weight_bytes: usize,
+    activation_bytes: usize,
+    output_bytes: usize,
+    scratch_bytes: usize,
+    rows: u32,
+    columns: u32,
+    quant_grid: u32,
+    projection_grid: u32,
+}
+
+fn q5_k_shape(rows: usize, columns: usize) -> Result<Q5KShape> {
+    if rows == 0 || columns == 0 || !columns.is_multiple_of(256) {
+        return Err(Error::InvalidQ5KProjectionShape);
+    }
+    let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+    let columns_abi = u32::try_from(columns).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+    if rows_abi > i32::MAX as u32 || columns_abi > i32::MAX as u32 {
+        return Err(Error::InvalidQ5KProjectionShape);
+    }
+    let checked_bytes = |elements: usize, width: usize| -> Result<usize> {
+        let bytes = elements
+            .checked_mul(width)
+            .ok_or(Error::InvalidQ5KProjectionShape)?;
+        valid_size(bytes).map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        Ok(bytes)
+    };
+    let weight_blocks = rows
+        .checked_mul(columns / 256)
+        .ok_or(Error::InvalidQ5KProjectionShape)?;
+    let weight_bytes = checked_bytes(weight_blocks, 176)?;
+    let activation_bytes = checked_bytes(columns, 4)?;
+    let output_bytes = checked_bytes(rows, 4)?;
+    let scratch_bytes = checked_bytes(columns / 32, 36)?;
+    let quant_grid = columns / 256;
+    if quant_grid == 0 || quant_grid > i32::MAX as usize {
+        return Err(Error::InvalidQ5KProjectionShape);
+    }
+    let small_k = columns / 256 < 8;
+    let projection_ctas = if small_k { rows.div_ceil(4) } else { rows };
+    if projection_ctas == 0 || projection_ctas > i32::MAX as usize {
+        return Err(Error::InvalidQ5KProjectionShape);
+    }
+    Ok(Q5KShape {
+        weight_bytes,
+        activation_bytes,
+        output_bytes,
+        scratch_bytes,
+        rows: rows_abi,
+        columns: columns_abi,
+        quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ5KProjectionShape)?,
+        projection_grid: u32::try_from(projection_ctas)
+            .map_err(|_| Error::InvalidQ5KProjectionShape)?,
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -397,11 +478,17 @@ impl Context<'_> {
         let sync = self.driver.api.synchronize();
         if sync.is_err() {
             self.poisoned.set(true);
+        }
+        let restore = guard.finish();
+        if restore.is_err() {
+            self.poisoned.set(true);
+        }
+        if sync.is_err() || restore.is_err() {
             // Both scalars and their table may still be read. The raw owner
             // remains forgotten even if later context destruction succeeds.
             std::mem::forget(arguments);
         }
-        combine(combine(launch, sync), guard.finish())
+        combine(combine(launch, sync), restore)
     }
     /// Compute each row's dot product in ascending column order with separate
     /// binary32 multiply/add rounding. All buffers are exact whole allocations;
@@ -434,6 +521,157 @@ impl Context<'_> {
             .launch_matvec(kernel.function, shape.grid, &mut arguments);
         self.complete_launch(launch, arguments, guard)
     }
+
+    /// Project one resident F32 activation through row-major Q5_K weights.
+    /// Activations are quantized using the native Q8_1 block/reduction contract.
+    pub fn q5_k_q8_1(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        shape: Q5KProjectionShape,
+    ) -> Result<()> {
+        let (shape, handles, temporary_bytes) =
+            self.q5_k_admission(weights, activation, output, shape)?;
+
+        // Account the complete worst-case scratch/status requirement before
+        // the first context push, module load, or allocation.
+        let total = self
+            .allocated
+            .get()
+            .checked_add(temporary_bytes)
+            .ok_or(Error::BudgetExceeded)?;
+        if total > self.budget {
+            return Err(Error::BudgetExceeded);
+        }
+
+        let scratch = self.allocate(shape.scratch_bytes)?;
+        let mut status = match self.allocate(4) {
+            Ok(status) => status,
+            Err(error) => {
+                if self.poisoned.get() {
+                    std::mem::forget(scratch);
+                    return Err(error);
+                }
+                return combine(Err(error), scratch.release());
+            }
+        };
+
+        let operation = (|| {
+            status.copy_from(&[0; 4])?;
+            let kernels = {
+                let guard = self.enter()?;
+                let kernels = match self.q5_kernels() {
+                    Ok(kernels) => kernels,
+                    Err(error) => return combine(Err(error), guard.finish()),
+                };
+                combine(Ok(kernels), guard.finish())?
+            };
+
+            let mut quant_arguments = ffi::Q8QuantizeArguments::new(
+                handles[1],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                status.handle.ok_or(Error::ContextPoisoned)?,
+                shape.columns,
+            );
+            let quant_guard = self.enter()?;
+            let quantize = self.driver.api.launch_q8_quantize(
+                kernels.quantize,
+                shape.quant_grid,
+                &mut quant_arguments,
+            );
+            self.complete_launch(quantize, quant_arguments, quant_guard)?;
+
+            let mut native_status = [0u8; 4];
+            status.copy_to(&mut native_status)?;
+            if u32::from_le_bytes(native_status) != 0 {
+                return Err(Error::InvalidQ8Activation);
+            }
+
+            let mut project_arguments = ffi::Q5ProjectionArguments::new(
+                handles[0],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                handles[2],
+                shape.rows,
+                shape.columns,
+            );
+            let project_guard = self.enter()?;
+            let project = self.driver.api.launch_q5_projection(
+                kernels.project,
+                shape.projection_grid,
+                &mut project_arguments,
+            );
+            self.complete_launch(project, project_arguments, project_guard)
+        })();
+
+        self.release_q5_temporaries(operation, scratch, status)
+    }
+
+    fn q5_k_admission(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+        dimensions: Q5KProjectionShape,
+    ) -> Result<(Q5KShape, [ffi::BufferHandle; 3], usize)> {
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, weights.context)
+            || !std::ptr::eq(self, activation.context)
+            || !std::ptr::eq(self, output.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        let shape = q5_k_shape(dimensions.rows, dimensions.columns)?;
+        if weights.bytes != shape.weight_bytes
+            || activation.bytes != shape.activation_bytes
+            || output.bytes != shape.output_bytes
+        {
+            return Err(Error::InvalidQ5KProjectionShape);
+        }
+        let weight = weights.handle.ok_or(Error::ContextPoisoned)?;
+        let activation = activation.handle.ok_or(Error::ContextPoisoned)?;
+        let output = output.handle.ok_or(Error::ContextPoisoned)?;
+        if output == weight || output == activation {
+            return Err(Error::OutputAliasesInput);
+        }
+        weight
+            .validate_extent(shape.weight_bytes)
+            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        activation
+            .validate_extent(shape.activation_bytes)
+            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        output
+            .validate_extent(shape.output_bytes)
+            .map_err(|_| Error::InvalidQ5KProjectionShape)?;
+        let temporary_bytes = shape
+            .scratch_bytes
+            .checked_add(4)
+            .ok_or(Error::BudgetExceeded)?;
+        Ok((shape, [weight, activation, output], temporary_bytes))
+    }
+
+    fn release_q5_temporaries<T>(
+        &self,
+        operation: Result<T>,
+        scratch: DeviceBuffer<'_>,
+        status: DeviceBuffer<'_>,
+    ) -> Result<T> {
+        if self.poisoned.get() {
+            // Unknown completion/restoration means these allocations and
+            // their context accounting must outlive this call.
+            std::mem::forget(scratch);
+            std::mem::forget(status);
+            return operation;
+        }
+        let status_free = status.release();
+        if self.poisoned.get() {
+            std::mem::forget(scratch);
+            return combine(operation, status_free);
+        }
+        combine(combine(operation, status_free), scratch.release())
+    }
     fn matvec_admission(
         &self,
         buffers: [&DeviceBuffer<'_>; 3],
@@ -464,6 +702,9 @@ impl Context<'_> {
         match operation {
             FixedOperation::VectorAdd => &self.vector_add_kernel,
             FixedOperation::Matvec => &self.matvec_kernel,
+            FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => {
+                unreachable!("Q5_K kernels are cached as an atomic pair")
+            }
         }
     }
     fn fixed_kernel(&self, operation: FixedOperation) -> Result<FixedKernel> {
@@ -484,6 +725,7 @@ impl Context<'_> {
                 let cleanup = self.driver.api.unload(module);
                 if cleanup.is_err() {
                     self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(&self.driver.api));
                 }
                 combine(Err(error), cleanup)
             }
@@ -495,6 +737,8 @@ impl Context<'_> {
             return Ok(());
         };
         if self.poisoned.get() {
+            // An uncertain context may still own code from this module.
+            std::mem::forget(Rc::clone(&self.driver.api));
             return Ok(());
         }
         let guard = match self.enter() {
@@ -510,6 +754,74 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
+    fn q5_kernels(&self) -> Result<Q5Kernels> {
+        if let Some(kernels) = self.q5_k_kernel.get() {
+            return Ok(kernels);
+        }
+        let module = self.driver.api.load_fixed_module(FixedOperation::Q5K)?;
+        let quantize = match self
+            .driver
+            .api
+            .fixed_function(module, FixedOperation::Q5KQuantize)
+        {
+            Ok(function) => function,
+            Err(error) => {
+                let cleanup = self.driver.api.unload(module);
+                if cleanup.is_err() {
+                    self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(&self.driver.api));
+                }
+                return combine(Err(error), cleanup);
+            }
+        };
+        let project = match self
+            .driver
+            .api
+            .fixed_function(module, FixedOperation::Q5KProject)
+        {
+            Ok(function) => function,
+            Err(error) => {
+                let cleanup = self.driver.api.unload(module);
+                if cleanup.is_err() {
+                    self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(&self.driver.api));
+                }
+                return combine(Err(error), cleanup);
+            }
+        };
+        let kernels = Q5Kernels {
+            module,
+            quantize,
+            project,
+        };
+        // Publish only after both fixed entries resolve successfully.
+        self.q5_k_kernel.set(Some(kernels));
+        Ok(kernels)
+    }
+    fn unload_q5_kernels(&self) -> Result<()> {
+        let Some(kernels) = self.q5_k_kernel.take() else {
+            return Ok(());
+        };
+        if self.poisoned.get() {
+            // A failed completion makes module use uncertain; retain the
+            // Driver library with the intentionally abandoned module handle.
+            std::mem::forget(Rc::clone(&self.driver.api));
+            return Ok(());
+        }
+        let guard = match self.enter() {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.poisoned.set(true);
+                return Err(error);
+            }
+        };
+        let unload = self.driver.api.unload(kernels.module);
+        if unload.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(Rc::clone(&self.driver.api));
+        }
+        combine(unload, guard.finish())
+    }
     /// Consume the context and report destruction failure. Borrows prevent
     /// closing a context while a device buffer can still be used.
     pub fn close(mut self) -> Result<()> {
@@ -518,8 +830,11 @@ impl Context<'_> {
     fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
         let unload = combine(
-            self.unload_kernel(FixedOperation::VectorAdd),
-            self.unload_kernel(FixedOperation::Matvec),
+            combine(
+                self.unload_kernel(FixedOperation::VectorAdd),
+                self.unload_kernel(FixedOperation::Matvec),
+            ),
+            self.unload_q5_kernels(),
         );
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
@@ -768,6 +1083,7 @@ mod tests {
             poisoned: Cell::new(false),
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::new(None),
         };
         let make = |handle| DeviceBuffer {
             context: &context,
