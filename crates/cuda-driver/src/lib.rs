@@ -30,6 +30,7 @@ pub enum Error {
     InvalidVectorShape,
     InvalidMatvecShape,
     InvalidQ5KProjectionShape,
+    InvalidQ6KProjectionShape,
     InvalidQ8Activation,
     OutputAliasesInput,
     InvalidOrdinal,
@@ -74,6 +75,9 @@ impl Error {
             }
             Self::InvalidQ5KProjectionShape => {
                 "Q5_K projection requires exact bounded row-major single-column shapes"
+            }
+            Self::InvalidQ6KProjectionShape => {
+                "Q6_K projection requires exact bounded row-major single-column shapes"
             }
             Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",
             Self::OutputAliasesInput => "output must not alias an input",
@@ -191,6 +195,7 @@ impl<'driver> Device<'driver> {
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),
+            q6_k_kernel: Cell::new(None),
         })
     }
 }
@@ -204,7 +209,8 @@ pub struct Context<'driver> {
     poisoned: Cell<bool>,
     vector_add_kernel: Cell<Option<FixedKernel>>,
     matvec_kernel: Cell<Option<FixedKernel>>,
-    q5_k_kernel: Cell<Option<Q5Kernels>>,
+    q5_k_kernel: Cell<Option<FixedPairKernels>>,
+    q6_k_kernel: Cell<Option<FixedPairKernels>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -212,7 +218,7 @@ struct FixedKernel {
     function: ffi::FunctionHandle,
 }
 #[derive(Clone, Copy)]
-struct Q5Kernels {
+struct FixedPairKernels {
     module: ffi::ModuleHandle,
     quantize: ffi::FunctionHandle,
     project: ffi::FunctionHandle,
@@ -226,11 +232,21 @@ enum FixedOperation {
     Q5K,
     Q5KQuantize,
     Q5KProject,
+    Q6K,
+    Q6KQuantize,
+    Q6KProject,
 }
 
 /// Exact one-column Q5_K matrix geometry: `rows × columns` packed weights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Q5KProjectionShape {
+    pub rows: usize,
+    pub columns: usize,
+}
+
+/// Exact one-column Q6_K matrix geometry: `rows × columns` packed weights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Q6KProjectionShape {
     pub rows: usize,
     pub columns: usize,
 }
@@ -289,6 +305,63 @@ fn q5_k_shape(rows: usize, columns: usize) -> Result<Q5KShape> {
         quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ5KProjectionShape)?,
         projection_grid: u32::try_from(projection_ctas)
             .map_err(|_| Error::InvalidQ5KProjectionShape)?,
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Q6KShape {
+    weight_bytes: usize,
+    activation_bytes: usize,
+    output_bytes: usize,
+    scratch_bytes: usize,
+    rows: u32,
+    columns: u32,
+    quant_grid: u32,
+    projection_grid: u32,
+}
+
+fn q6_k_shape(rows: usize, columns: usize) -> Result<Q6KShape> {
+    if rows == 0 || columns == 0 || !columns.is_multiple_of(256) {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    let rows_abi = u32::try_from(rows).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+    let columns_abi = u32::try_from(columns).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+    if rows_abi > i32::MAX as u32 || columns_abi > i32::MAX as u32 {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    let checked_bytes = |elements: usize, width: usize| -> Result<usize> {
+        let bytes = elements
+            .checked_mul(width)
+            .ok_or(Error::InvalidQ6KProjectionShape)?;
+        valid_size(bytes).map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        Ok(bytes)
+    };
+    let weight_blocks = rows
+        .checked_mul(columns / 256)
+        .ok_or(Error::InvalidQ6KProjectionShape)?;
+    let weight_bytes = checked_bytes(weight_blocks, 210)?;
+    let activation_bytes = checked_bytes(columns, 4)?;
+    let output_bytes = checked_bytes(rows, 4)?;
+    let scratch_bytes = checked_bytes(columns / 32, 36)?;
+    let quant_grid = columns / 256;
+    if quant_grid == 0 || quant_grid > i32::MAX as usize {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    let small_k = columns / 256 < 4;
+    let projection_ctas = if small_k { rows.div_ceil(4) } else { rows };
+    if projection_ctas == 0 || projection_ctas > i32::MAX as usize {
+        return Err(Error::InvalidQ6KProjectionShape);
+    }
+    Ok(Q6KShape {
+        weight_bytes,
+        activation_bytes,
+        output_bytes,
+        scratch_bytes,
+        rows: rows_abi,
+        columns: columns_abi,
+        quant_grid: u32::try_from(quant_grid).map_err(|_| Error::InvalidQ6KProjectionShape)?,
+        projection_grid: u32::try_from(projection_ctas)
+            .map_err(|_| Error::InvalidQ6KProjectionShape)?,
     })
 }
 
@@ -604,7 +677,91 @@ impl Context<'_> {
             self.complete_launch(project, project_arguments, project_guard)
         })();
 
-        self.release_q5_temporaries(operation, scratch, status)
+        self.release_quantized_temporaries(operation, scratch, status)
+    }
+
+    /// Project one resident F32 activation through row-major Q6_K weights.
+    /// Activations use the native Q8_1 block and reduction contract.
+    pub fn q6_k_q8_1(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        dimensions: Q6KProjectionShape,
+    ) -> Result<()> {
+        let (shape, handles, temporary_bytes) =
+            self.q6_k_admission(weights, activation, output, dimensions)?;
+
+        // Charge the complete scratch/status requirement before native mutation.
+        let total = self
+            .allocated
+            .get()
+            .checked_add(temporary_bytes)
+            .ok_or(Error::BudgetExceeded)?;
+        if total > self.budget {
+            return Err(Error::BudgetExceeded);
+        }
+
+        let scratch = self.allocate(shape.scratch_bytes)?;
+        let mut status = match self.allocate(4) {
+            Ok(status) => status,
+            Err(error) => {
+                if self.poisoned.get() {
+                    std::mem::forget(scratch);
+                    return Err(error);
+                }
+                return combine(Err(error), scratch.release());
+            }
+        };
+
+        let operation = (|| {
+            status.copy_from(&[0; 4])?;
+            let kernels = {
+                let guard = self.enter()?;
+                let kernels = match self.q6_kernels() {
+                    Ok(kernels) => kernels,
+                    Err(error) => return combine(Err(error), guard.finish()),
+                };
+                combine(Ok(kernels), guard.finish())?
+            };
+
+            let mut quant_arguments = ffi::Q8QuantizeArguments::new(
+                handles[1],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                status.handle.ok_or(Error::ContextPoisoned)?,
+                shape.columns,
+            );
+            let quant_guard = self.enter()?;
+            let quantize = self.driver.api.launch_q8_quantize(
+                kernels.quantize,
+                shape.quant_grid,
+                &mut quant_arguments,
+            );
+            self.complete_launch(quantize, quant_arguments, quant_guard)?;
+
+            let mut native_status = [0u8; 4];
+            status.copy_to(&mut native_status)?;
+            if u32::from_le_bytes(native_status) != 0 {
+                return Err(Error::InvalidQ8Activation);
+            }
+
+            let mut project_arguments = ffi::Q6ProjectionArguments::new(
+                handles[0],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                handles[2],
+                shape.rows,
+                shape.columns,
+            );
+            let project_guard = self.enter()?;
+            let project = self.driver.api.launch_q6_projection(
+                kernels.project,
+                shape.projection_grid,
+                &mut project_arguments,
+            );
+            self.complete_launch(project, project_arguments, project_guard)
+        })();
+
+        self.release_quantized_temporaries(operation, scratch, status)
     }
 
     fn q5_k_admission(
@@ -652,7 +809,52 @@ impl Context<'_> {
         Ok((shape, [weight, activation, output], temporary_bytes))
     }
 
-    fn release_q5_temporaries<T>(
+    fn q6_k_admission(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+        dimensions: Q6KProjectionShape,
+    ) -> Result<(Q6KShape, [ffi::BufferHandle; 3], usize)> {
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, weights.context)
+            || !std::ptr::eq(self, activation.context)
+            || !std::ptr::eq(self, output.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        let shape = q6_k_shape(dimensions.rows, dimensions.columns)?;
+        if weights.bytes != shape.weight_bytes
+            || activation.bytes != shape.activation_bytes
+            || output.bytes != shape.output_bytes
+        {
+            return Err(Error::InvalidQ6KProjectionShape);
+        }
+        let weight = weights.handle.ok_or(Error::ContextPoisoned)?;
+        let activation = activation.handle.ok_or(Error::ContextPoisoned)?;
+        let output = output.handle.ok_or(Error::ContextPoisoned)?;
+        if output == weight || output == activation {
+            return Err(Error::OutputAliasesInput);
+        }
+        weight
+            .validate_extent(shape.weight_bytes)
+            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        activation
+            .validate_extent(shape.activation_bytes)
+            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        output
+            .validate_extent(shape.output_bytes)
+            .map_err(|_| Error::InvalidQ6KProjectionShape)?;
+        let temporary_bytes = shape
+            .scratch_bytes
+            .checked_add(4)
+            .ok_or(Error::BudgetExceeded)?;
+        Ok((shape, [weight, activation, output], temporary_bytes))
+    }
+
+    fn release_quantized_temporaries<T>(
         &self,
         operation: Result<T>,
         scratch: DeviceBuffer<'_>,
@@ -705,6 +907,9 @@ impl Context<'_> {
             FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => {
                 unreachable!("Q5_K kernels are cached as an atomic pair")
             }
+            FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => {
+                unreachable!("Q6_K kernels are cached as an atomic pair")
+            }
         }
     }
     fn fixed_kernel(&self, operation: FixedOperation) -> Result<FixedKernel> {
@@ -754,16 +959,18 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
-    fn q5_kernels(&self) -> Result<Q5Kernels> {
-        if let Some(kernels) = self.q5_k_kernel.get() {
+    fn fixed_pair(
+        &self,
+        cache: &Cell<Option<FixedPairKernels>>,
+        module_op: FixedOperation,
+        quantize_op: FixedOperation,
+        project_op: FixedOperation,
+    ) -> Result<FixedPairKernels> {
+        if let Some(kernels) = cache.get() {
             return Ok(kernels);
         }
-        let module = self.driver.api.load_fixed_module(FixedOperation::Q5K)?;
-        let quantize = match self
-            .driver
-            .api
-            .fixed_function(module, FixedOperation::Q5KQuantize)
-        {
+        let module = self.driver.api.load_fixed_module(module_op)?;
+        let quantize = match self.driver.api.fixed_function(module, quantize_op) {
             Ok(function) => function,
             Err(error) => {
                 let cleanup = self.driver.api.unload(module);
@@ -774,11 +981,7 @@ impl Context<'_> {
                 return combine(Err(error), cleanup);
             }
         };
-        let project = match self
-            .driver
-            .api
-            .fixed_function(module, FixedOperation::Q5KProject)
-        {
+        let project = match self.driver.api.fixed_function(module, project_op) {
             Ok(function) => function,
             Err(error) => {
                 let cleanup = self.driver.api.unload(module);
@@ -789,17 +992,33 @@ impl Context<'_> {
                 return combine(Err(error), cleanup);
             }
         };
-        let kernels = Q5Kernels {
+        let kernels = FixedPairKernels {
             module,
             quantize,
             project,
         };
-        // Publish only after both fixed entries resolve successfully.
-        self.q5_k_kernel.set(Some(kernels));
+        // Publish only after both closed fixed entries resolve successfully.
+        cache.set(Some(kernels));
         Ok(kernels)
     }
-    fn unload_q5_kernels(&self) -> Result<()> {
-        let Some(kernels) = self.q5_k_kernel.take() else {
+    fn q5_kernels(&self) -> Result<FixedPairKernels> {
+        self.fixed_pair(
+            &self.q5_k_kernel,
+            FixedOperation::Q5K,
+            FixedOperation::Q5KQuantize,
+            FixedOperation::Q5KProject,
+        )
+    }
+    fn q6_kernels(&self) -> Result<FixedPairKernels> {
+        self.fixed_pair(
+            &self.q6_k_kernel,
+            FixedOperation::Q6K,
+            FixedOperation::Q6KQuantize,
+            FixedOperation::Q6KProject,
+        )
+    }
+    fn unload_pair(&self, cache: &Cell<Option<FixedPairKernels>>) -> Result<()> {
+        let Some(kernels) = cache.take() else {
             return Ok(());
         };
         if self.poisoned.get() {
@@ -822,6 +1041,12 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
+    fn unload_q5_kernels(&self) -> Result<()> {
+        self.unload_pair(&self.q5_k_kernel)
+    }
+    fn unload_q6_kernels(&self) -> Result<()> {
+        self.unload_pair(&self.q6_k_kernel)
+    }
     /// Consume the context and report destruction failure. Borrows prevent
     /// closing a context while a device buffer can still be used.
     pub fn close(mut self) -> Result<()> {
@@ -834,7 +1059,7 @@ impl Context<'_> {
                 self.unload_kernel(FixedOperation::VectorAdd),
                 self.unload_kernel(FixedOperation::Matvec),
             ),
-            self.unload_q5_kernels(),
+            combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
         );
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
@@ -1084,6 +1309,7 @@ mod tests {
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),
+            q6_k_kernel: Cell::new(None),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

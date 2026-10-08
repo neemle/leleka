@@ -163,6 +163,49 @@ struct Q5ProjectionStorage {
     columns: u32,
     parameters: [*mut std::ffi::c_void; 5],
 }
+
+struct Q6ProjectionStorage {
+    addresses: [u64; 3],
+    rows: u32,
+    columns: u32,
+    parameters: [*mut std::ffi::c_void; 5],
+}
+pub(crate) struct Q6ProjectionArguments {
+    storage: std::ptr::NonNull<Q6ProjectionStorage>,
+}
+impl Q6ProjectionArguments {
+    pub(crate) fn new(
+        weights: BufferHandle,
+        scratch: BufferHandle,
+        output: BufferHandle,
+        rows: u32,
+        columns: u32,
+    ) -> Self {
+        let storage = Box::into_raw(Box::new(Q6ProjectionStorage {
+            addresses: [weights.0, scratch.0, output.0],
+            rows,
+            columns,
+            parameters: [std::ptr::null_mut(); 5],
+        }));
+        // SAFETY: stable uniquely raw-owned storage for the fixed Q6 ABI.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
+            (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for Q6ProjectionArguments {
+    fn drop(&mut self) {
+        // SAFETY: caller drops only before launch or after confirmed sync.
+        unsafe { drop(Box::from_raw(self.storage.as_ptr())) }
+    }
+}
 pub(crate) struct Q5ProjectionArguments {
     storage: std::ptr::NonNull<Q5ProjectionStorage>,
 }
@@ -253,6 +296,7 @@ mod enabled {
     static FIXED_PTX: &[u8] = concat!(include_str!("vector_add.ptx"), "\0").as_bytes();
     static MATVEC_PTX: &[u8] = concat!(include_str!("matvec.ptx"), "\0").as_bytes();
     static Q5_K_PTX: &[u8] = concat!(include_str!("q5_k_q8_1.ptx"), "\0").as_bytes();
+    static Q6_K_PTX: &[u8] = concat!(include_str!("q6_k_q8_1.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 
     struct Library(*mut c_void);
@@ -357,6 +401,9 @@ mod enabled {
                         FixedOperation::Q5K
                         | FixedOperation::Q5KQuantize
                         | FixedOperation::Q5KProject => Q5_K_PTX,
+                        FixedOperation::Q6K
+                        | FixedOperation::Q6KQuantize
+                        | FixedOperation::Q6KProject => Q6_K_PTX,
                     }
                     .as_ptr()
                     .cast(),
@@ -387,6 +434,11 @@ mod enabled {
                         }
                         FixedOperation::Q5KQuantize => c"leleka_quantize_q8_1",
                         FixedOperation::Q5KProject => c"leleka_q5_k_q8_1",
+                        FixedOperation::Q6K => {
+                            return Err(Error::InvalidDriverValue("fixed Q6_K entry selector"));
+                        }
+                        FixedOperation::Q6KQuantize => c"leleka_quantize_q8_1",
+                        FixedOperation::Q6KProject => c"leleka_q6_k_q8_1",
                     }
                     .as_ptr(),
                 )
@@ -493,6 +545,30 @@ mod enabled {
         ) -> Result<()> {
             // SAFETY: fixed entry, 32x4 threads, fixed launch geometry and
             // stable raw-owned argument storage through synchronized completion.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    32,
+                    4,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
+        pub(crate) fn launch_q6_projection(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut Q6ProjectionArguments,
+        ) -> Result<()> {
+            // SAFETY: fixed entry, checked Q6 geometry, and stable raw-owned
+            // pointer/scalar storage retained through synchronized completion.
             check("cuLaunchKernel", unsafe {
                 (self.launch_kernel)(
                     function.0 as *mut c_void,
@@ -670,6 +746,15 @@ impl Api {
         function: FunctionHandle,
         _: u32,
         arguments: &mut Q5ProjectionArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch_q6_projection(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut Q6ProjectionArguments,
     ) -> Result<()> {
         let _ = (function.0, arguments.storage);
         Err(Error::UnsupportedPlatform)
