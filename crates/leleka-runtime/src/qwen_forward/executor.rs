@@ -295,4 +295,86 @@ mod tests {
         });
         assert_eq!(state_probe, Err(Error::NonFinite));
     }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires exact pinned shards, qualified QSA assets and an available NVIDIA GPU"]
+    fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {
+        use crate::model_binding::qwen4exp_input::ModelBinding;
+        use leleka_cuda_driver::Driver;
+        use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
+        use std::{env, path::PathBuf, rc::Rc};
+
+        let path = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .expect("missing pinned test path")
+        };
+        // Neither the supplied path nor the test can override the model identity.
+        let shard0 = VerifiedGgufFile::open(
+            &path("LELEKA_STRA169_IQ3S_SHARD0"),
+            "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
+        )
+        .expect("pinned shard 0 verification failed");
+        let shard1 = VerifiedGgufFile::open(
+            &path("LELEKA_STRA169_IQ3S_SHARD1"),
+            "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+        )
+        .expect("pinned shard 1 verification failed");
+        let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
+            .unwrap_or_else(|error| panic!("pinned artifact binding failed: {error}"));
+        let binding = ModelBinding::from_artifact(artifact).expect("runtime binding failed");
+        eprintln!("integration: exact artifact and all role descriptors bound");
+
+        let driver = Driver::load().expect("CUDA driver load failed");
+        let device = driver.device(0).expect("CUDA device selection failed");
+        let context = Rc::new(
+            device
+                .create_context(1024 * 1024 * 1024)
+                .expect("CUDA context creation failed"),
+        );
+        let output =
+            OutputStage::load(&binding, context.as_ref()).expect("output head load failed");
+        let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+        let vocabulary = Dimension::new(248_320).unwrap();
+        let context_length = Dimension::new(262_144).unwrap();
+
+        // Synthetic public token IDs, never a captured user request. A finite
+        // bounded result proves composition only, not independent model parity.
+        for (position, id) in [0, 1].into_iter().enumerate() {
+            let token = TokenId::new(id, vocabulary).unwrap();
+            let position = Position::new(position as u64, context_length).unwrap();
+            let greedy =
+                QwenForward::step_with_output(&binding, token, position, &mut session, &output)
+                    .unwrap_or_else(|error| {
+                        panic!("full forward at {} failed: {error:?}", position.get())
+                    });
+            assert!(greedy.get() < 248_320);
+            eprintln!(
+                "integration: 48 layers and finite head completed at {}, greedy={}",
+                position.get(),
+                greedy.get()
+            );
+        }
+        let identity = binding.identity();
+        let inspected = session.transact(
+            TokenId::new(1, vocabulary).unwrap(),
+            Position::new(2, context_length).unwrap(),
+            &identity,
+            |txn| {
+                assert_eq!(txn.input_predecessors()?, [0, 1]);
+                assert_eq!(txn.ple_prior()?.next_position(), 2);
+                let layers = Dimension::new(u64::from(binding.layer_count()))?;
+                for descriptor in binding.ordered_layers() {
+                    let layer = LayerId::new(u64::from(descriptor.index()), layers)?;
+                    match descriptor.kind() {
+                        BoundLayerKind::Gdn => assert_eq!(txn.gdn_prior(layer)?.next_position(), 2),
+                        BoundLayerKind::Qsa => assert_eq!(txn.qsa_prior(layer)?.next_position(), 2),
+                    }
+                }
+                Err(Error::NonFinite) // Never publish the inspection transaction.
+            },
+        );
+        assert_eq!(inspected, Err(Error::NonFinite));
+    }
 }
