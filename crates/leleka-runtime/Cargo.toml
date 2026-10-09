@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sha2 = "0.11"
 leleka-backend-api = { path = "../backend-api" }
 leleka-tokenizer = { path = "../tokenizer" }
 leleka-model-format = { path = "../model-format" }

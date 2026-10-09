@@ -4,7 +4,7 @@ use super::qwen4exp_input::{BindingIdentity, InputBindingError, InputResult, PLE
 use leleka_model_format::kar::{
     KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, VerifiedKarPleArtifact,
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, path::Path};
 
 pub(crate) struct KarRowPacket {
     payload: [u8; 50],
@@ -237,5 +237,381 @@ mod pinned_profile_tests {
         assert_eq!(spec.parts[1].row_count, 120_001_536);
         assert_eq!(next_row, PLE_ROWS);
         assert_eq!(next_byte, spec.virtual_f32_bytes);
+    }
+}
+
+/// Freeze a fresh private inode before inspection; never admit the shared source
+/// inode as owner-controlled. Only the Linux provisioning path is supported.
+#[cfg(target_os = "linux")]
+pub(crate) fn load_pinned_archive(
+    source: &Path,
+    owner_root: &Path,
+) -> InputResult<VerifiedKarPleArtifact> {
+    let profile = pinned_profile()?;
+    let mut source_file = private_copy::open_regular(source, Some(55_295_529_472))?;
+    verify_pinned_provenance(source)?;
+    let reader = private_copy::freeze(&mut source_file, owner_root, 55_295_529_472)?;
+    let inspection = leleka_model_format::kar::KarInspection::inspect(reader).map_err(error)?;
+    // freeze() closed the sole writer and removed all names before inspection.
+    // The trusted owner never exposes a writable descriptor for this inode.
+    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile).map_err(error)
+}
+
+#[cfg(target_os = "linux")]
+fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut name = source.as_os_str().to_os_string();
+    name.push(".provenance.json");
+    let mut file = private_copy::open_regular(Path::new(&name), None)?;
+    let length = file.metadata().map_err(|_| InputBindingError::Read)?.len();
+    if length == 0 || length > 1024 * 1024 {
+        return Err(InputBindingError::Range);
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let count = file
+            .read(&mut buffer)
+            .map_err(|_| InputBindingError::Read)?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > length {
+            return Err(InputBindingError::Range);
+        }
+        digest.update(&buffer[..count]);
+    }
+    if total != length || digest.finalize().as_slice() != PROVENANCE_DIGEST {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn load_pinned_archive(
+    _source: &Path,
+    _owner_root: &Path,
+) -> InputResult<VerifiedKarPleArtifact> {
+    Err(InputBindingError::UnsupportedKind)
+}
+
+#[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
+mod private_copy {
+    use super::{InputBindingError, InputResult};
+    use std::{
+        fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions},
+        io::{Read, Write},
+        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        path::{Path, PathBuf},
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    // Linux UAPI values, with macOS values only for the tiny offline unit tests.
+    #[cfg(target_os = "linux")]
+    const SOURCE_FLAGS: i32 = 0x20000 | 0x800; // O_NOFOLLOW | O_NONBLOCK
+    #[cfg(target_os = "macos")]
+    const SOURCE_FLAGS: i32 = 0x100 | 0x4; // O_NOFOLLOW | O_NONBLOCK
+    const COPY_BUFFER: usize = 8 * 1024 * 1024;
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    type Inode = (u64, u64);
+
+    fn inode(meta: &Metadata) -> Inode {
+        (meta.dev(), meta.ino())
+    }
+    fn read_error<T>(_: T) -> InputBindingError {
+        InputBindingError::Read
+    }
+
+    pub(super) fn open_regular(path: &Path, bytes: Option<u64>) -> InputResult<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(SOURCE_FLAGS)
+            .open(path)
+            .map_err(read_error)?;
+        let meta = file.metadata().map_err(read_error)?;
+        if !meta.is_file() || bytes.is_some_and(|size| meta.len() != size) {
+            return Err(InputBindingError::Range);
+        }
+        Ok(file)
+    }
+
+    fn protected_root(path: &Path) -> InputResult<(PathBuf, u32)> {
+        let meta = fs::symlink_metadata(path).map_err(read_error)?;
+        if !meta.is_dir() || meta.permissions().mode() & 0o7777 != 0o700 {
+            return Err(InputBindingError::Metadata);
+        }
+        let canonical = path.canonicalize().map_err(read_error)?;
+        if inode(&meta) != inode(&fs::metadata(&canonical).map_err(read_error)?) {
+            return Err(InputBindingError::Metadata);
+        }
+        Ok((canonical, meta.uid()))
+    }
+
+    struct OwnedCopy {
+        directory: PathBuf,
+        path: PathBuf,
+        directory_inode: Inode,
+        file_inode: Option<Inode>,
+    }
+    impl OwnedCopy {
+        fn create(root: &Path, uid: u32) -> InputResult<Self> {
+            for _ in 0..128 {
+                let serial = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                let directory = root.join(format!(".leleka-kar-{}-{serial}", std::process::id()));
+                match DirBuilder::new().mode(0o700).create(&directory) {
+                    Ok(()) => return Self::created(directory, uid),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(read_error(e)),
+                }
+            }
+            Err(InputBindingError::Busy)
+        }
+
+        fn created(directory: PathBuf, uid: u32) -> InputResult<Self> {
+            let meta = fs::symlink_metadata(&directory).map_err(read_error)?;
+            let own = Self {
+                path: directory.join("archive.kar"),
+                directory,
+                directory_inode: inode(&meta),
+                file_inode: None,
+            };
+            if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
+                return Err(InputBindingError::Metadata);
+            }
+            Ok(own)
+        }
+
+        fn writer(&mut self, uid: u32) -> InputResult<File> {
+            let file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .custom_flags(SOURCE_FLAGS)
+                .open(&self.path)
+                .map_err(read_error)?;
+            let meta = file.metadata().map_err(read_error)?;
+            self.file_inode = Some(inode(&meta));
+            if !meta.is_file()
+                || meta.uid() != uid
+                || meta.mode() & 0o7777 != 0o600
+                || meta.nlink() != 1
+            {
+                return Err(InputBindingError::Metadata);
+            }
+            Ok(file)
+        }
+
+        fn detach(&mut self) -> InputResult<()> {
+            if !self.owns_directory() || !self.owns_file() {
+                return Err(InputBindingError::Metadata);
+            }
+            fs::remove_file(&self.path).map_err(read_error)?;
+            self.file_inode = None;
+            fs::remove_dir(&self.directory).map_err(read_error)?;
+            Ok(())
+        }
+        fn owns_directory(&self) -> bool {
+            fs::symlink_metadata(&self.directory)
+                .is_ok_and(|m| m.is_dir() && inode(&m) == self.directory_inode)
+        }
+        fn owns_file(&self) -> bool {
+            fs::symlink_metadata(&self.path)
+                .is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
+        }
+    }
+    impl Drop for OwnedCopy {
+        fn drop(&mut self) {
+            if self.owns_directory() {
+                if self.owns_file() {
+                    let _ = fs::remove_file(&self.path);
+                }
+                let _ = fs::remove_dir(&self.directory);
+            }
+        }
+    }
+
+    pub(super) fn freeze(source: &mut File, owner_root: &Path, bytes: u64) -> InputResult<File> {
+        let (root, uid) = protected_root(owner_root)?;
+        let mut own = OwnedCopy::create(&root, uid)?;
+        let mut writer = own.writer(uid)?;
+        copy_exact(source, &mut writer, bytes)?;
+        writer.sync_all().map_err(read_error)?;
+        writer
+            .set_permissions(Permissions::from_mode(0o400))
+            .map_err(read_error)?;
+        let reader = checked_reader(&own, bytes)?;
+        drop(writer);
+        own.detach()?;
+        if reader.metadata().map_err(read_error)?.nlink() != 0 {
+            return Err(InputBindingError::Metadata);
+        }
+        Ok(reader)
+    }
+
+    fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {
+        let reader = open_regular(&own.path, Some(bytes))?;
+        let meta = reader.metadata().map_err(read_error)?;
+        if Some(inode(&meta)) != own.file_inode
+            || meta.mode() & 0o7777 != 0o400
+            || meta.nlink() != 1
+        {
+            return Err(InputBindingError::Metadata);
+        }
+        Ok(reader)
+    }
+
+    fn copy_exact<R: Read, W: Write>(
+        source: &mut R,
+        destination: &mut W,
+        bytes: u64,
+    ) -> InputResult<()> {
+        let mut buffer = Vec::new();
+        buffer
+            .try_reserve_exact(COPY_BUFFER)
+            .map_err(|_| InputBindingError::Allocation)?;
+        buffer.resize(COPY_BUFFER, 0);
+        let mut remaining = bytes;
+        while remaining != 0 {
+            let count = remaining.min(COPY_BUFFER as u64) as usize;
+            source
+                .read_exact(&mut buffer[..count])
+                .map_err(read_error)?;
+            destination
+                .write_all(&buffer[..count])
+                .map_err(read_error)?;
+            remaining -= count as u64;
+        }
+        if source.read(&mut buffer[..1]).map_err(read_error)? != 0 {
+            return Err(InputBindingError::Range);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod private_loader_tests {
+        use super::*;
+        use std::io::{Cursor, Seek, SeekFrom};
+        use std::os::unix::fs::symlink;
+
+        struct Fixture(PathBuf);
+        impl Fixture {
+            fn new() -> Self {
+                let parent =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-loader");
+                fs::create_dir_all(&parent).unwrap();
+                loop {
+                    let id = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+                    let root = parent.join(format!("test-{}-{id}", std::process::id()));
+                    match DirBuilder::new().mode(0o700).create(&root) {
+                        Ok(()) => return Self(root),
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => panic!("fixture creation failed: {e}"),
+                    }
+                }
+            }
+            fn source(&self, bytes: &[u8]) -> File {
+                let path = self.0.join("source.kar");
+                fs::write(&path, bytes).unwrap();
+                open_regular(&path, Some(bytes.len() as u64)).unwrap()
+            }
+            fn children(&self) -> Vec<PathBuf> {
+                fs::read_dir(&self.0)
+                    .unwrap()
+                    .map(|x| x.unwrap().path())
+                    .collect()
+            }
+        }
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                fs::remove_dir_all(&self.0).unwrap();
+            }
+        }
+
+        #[test]
+        fn copy_is_unnamed_readonly_and_independent_of_source() {
+            let fixture = Fixture::new();
+            let source_path = fixture.0.join("source.kar");
+            let mut source = fixture.source(b"frozen");
+            let source_inode = inode(&source.metadata().unwrap());
+            let mut copy = freeze(&mut source, &fixture.0, 6).unwrap();
+            assert_ne!(inode(&copy.metadata().unwrap()), source_inode);
+            assert_eq!(copy.metadata().unwrap().nlink(), 0);
+            assert_eq!(copy.metadata().unwrap().mode() & 0o7777, 0o400);
+            assert_eq!(fixture.children(), vec![source_path.clone()]);
+            assert!((&copy).write_all(b"overwrite").is_err());
+            fs::write(source_path, b"edited").unwrap();
+            let mut content = Vec::new();
+            copy.read_to_end(&mut content).unwrap();
+            assert_eq!(content, b"frozen");
+        }
+
+        #[test]
+        fn truncated_or_extra_copy_never_leaves_private_partial() {
+            for expected in [2, 4] {
+                let fixture = Fixture::new();
+                let mut source = fixture.source(b"abc");
+                assert!(freeze(&mut source, &fixture.0, expected).is_err());
+                assert_eq!(fixture.children(), vec![fixture.0.join("source.kar")]);
+                let mut unchanged = Vec::new();
+                source.seek(SeekFrom::Start(0)).unwrap();
+                source.read_to_end(&mut unchanged).unwrap();
+                assert_eq!(unchanged, b"abc");
+            }
+        }
+
+        #[test]
+        fn exact_copy_checks_eof_and_write_failure() {
+            assert!(copy_exact(&mut Cursor::new(b"ab"), &mut Vec::new(), 3).is_err());
+            assert!(copy_exact(&mut Cursor::new(b"abcd"), &mut Vec::new(), 3).is_err());
+            assert!(copy_exact(&mut Cursor::new(b"abc"), &mut &mut [0u8; 1][..], 3).is_err());
+        }
+
+        #[test]
+        fn symlink_nonregular_and_wrong_length_are_refused() {
+            let fixture = Fixture::new();
+            drop(fixture.source(b"abc"));
+            let link = fixture.0.join("link.kar");
+            symlink(fixture.0.join("source.kar"), &link).unwrap();
+            assert!(open_regular(&link, Some(3)).is_err());
+            assert!(open_regular(&fixture.0, None).is_err());
+            assert!(open_regular(&fixture.0.join("source.kar"), Some(2)).is_err());
+            let root_link = fixture.0.join("root-link");
+            symlink(&fixture.0, &root_link).unwrap();
+            assert!(protected_root(&root_link).is_err());
+            fs::set_permissions(&fixture.0, Permissions::from_mode(0o755)).unwrap();
+            assert!(protected_root(&fixture.0).is_err());
+        }
+
+        #[test]
+        fn failed_directory_cleanup_refuses_and_preserves_other_content() {
+            let fixture = Fixture::new();
+            let uid = fs::metadata(&fixture.0).unwrap().uid();
+            let mut own = OwnedCopy::create(&fixture.0, uid).unwrap();
+            let writer = own.writer(uid).unwrap();
+            drop(writer);
+            let sentinel = own.directory.join("unowned-sentinel");
+            fs::write(&sentinel, b"preserve").unwrap();
+            assert_eq!(own.detach(), Err(InputBindingError::Read));
+            drop(own);
+            assert_eq!(fs::read(sentinel).unwrap(), b"preserve");
+        }
+
+        #[test]
+        fn cleanup_does_not_delete_replaced_file_inode() {
+            let fixture = Fixture::new();
+            let uid = fs::metadata(&fixture.0).unwrap().uid();
+            let mut own = OwnedCopy::create(&fixture.0, uid).unwrap();
+            let writer = own.writer(uid).unwrap();
+            let path = own.path.clone();
+            fs::remove_file(&path).unwrap();
+            fs::write(&path, b"replacement").unwrap();
+            assert_eq!(own.detach(), Err(InputBindingError::Metadata));
+            drop(own);
+            assert_eq!(fs::read(path).unwrap(), b"replacement");
+            drop(writer);
+        }
     }
 }

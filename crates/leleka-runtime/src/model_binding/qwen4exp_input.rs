@@ -212,6 +212,16 @@ impl ModelBinding {
     pub(crate) fn kar_ple_binding(&self) -> Option<&super::qwen4exp_kar_ple::KarPleBinding> {
         self.kar_ple.as_ref()
     }
+    /// Operator paths are consumed inside model binding, never from a request.
+    /// The private loader retains an exclusively owned unnamed read-only inode.
+    pub(crate) fn from_artifact_with_pinned_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        source: &std::path::Path,
+        owner_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let kar = super::qwen4exp_kar_ple::load_pinned_archive(source, owner_root)?;
+        Self::from_artifact_with_kar_ple(artifact, kar)
+    }
     pub(crate) fn expert_count(&self) -> u32 {
         self.expert_count
     }
