@@ -16,6 +16,10 @@ use std::{rc::Rc, thread::ThreadId};
 
 const STATE_CAPACITY: usize = 48;
 
+#[path = "session_checkpoint.rs"]
+mod checkpoint;
+pub(in crate::qwen_forward) use checkpoint::TargetStepOrigin;
+
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
 pub(super) struct QwenStepTxn<'session, 'driver> {
@@ -410,6 +414,7 @@ pub(crate) struct QwenSession<'driver> {
     predecessors: [i32; 2],
     next_position: u64,
     cuda: Option<Rc<Context<'driver>>>,
+    checkpoint_generation: u64,
     cuda_failed: bool,
     layer_count: u32,
     ple_required: bool,
@@ -437,6 +442,7 @@ impl<'driver> QwenSession<'driver> {
             predecessors: [-1, -1],
             next_position: 0,
             cuda: None,
+            checkpoint_generation: 0,
             cuda_failed: false,
             layer_count: binding.layer_count(),
             ple_required: binding
@@ -558,6 +564,7 @@ impl<'driver> QwenSession<'driver> {
         self.predecessors = [-1, -1];
         self.next_position = 0;
         self.owner = Rc::new(());
+        self.checkpoint_generation = 0;
         self.ple_owner = PleOwner::new();
         self.ple_state = None;
         self.gdn_owner = GdnOwner::new();
@@ -579,6 +586,7 @@ impl QwenSession<'_> {
             predecessors: [-1, -1],
             next_position: 0,
             cuda: None,
+            checkpoint_generation: 0,
             cuda_failed: false,
             layer_count: 0,
             ple_required: false,

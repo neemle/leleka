@@ -22,6 +22,10 @@ pub(crate) use gdn::{GdnMatrixKind, GdnMatrixRole, GdnWeights};
 mod ple;
 pub(crate) use ple::{PleMatrixRole, PleWeights};
 
+#[path = "qwen4exp_mtp.rs"]
+mod mtp;
+pub(crate) use mtp::MtpWeights;
+
 #[path = "qwen4exp_moe_route.rs"]
 mod moe_route;
 pub(crate) use moe_route::MoeRouteWeights;
@@ -166,6 +170,7 @@ pub(crate) struct ModelBinding {
     expert_count: u32,
     expert_used_count: u32,
     kar_ple: Option<super::qwen4exp_kar_ple::KarPleBinding>,
+    mtp: Option<MtpWeights>,
 }
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
@@ -194,6 +199,7 @@ impl ModelBinding {
             expert_count,
             expert_used_count,
             kar_ple: None,
+            mtp: None,
         })
     }
     /// Select the experimental provider before publishing the binding. There
@@ -224,6 +230,26 @@ impl ModelBinding {
     }
     pub(crate) fn expert_count(&self) -> u32 {
         self.expert_count
+    }
+
+    /// Construct a fresh unpublished binding; no existing session can retain it.
+    /// A retained pack is metadata/weight admission only, never draft readiness.
+    pub(crate) fn from_artifact_with_pinned_mtp(
+        artifact: Qwen4ExpArtifact,
+        source: &std::path::Path,
+        owner_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact(artifact)?;
+        let weights = MtpWeights::load_pinned(&binding, source, owner_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        Ok(binding)
+    }
+
+    pub(crate) fn mtp_weights(&self) -> InputResult<&MtpWeights> {
+        let weights = self.mtp.as_ref().ok_or(InputBindingError::Metadata)?;
+        weights.validate_binding(self)?;
+        Ok(weights)
     }
     pub(crate) fn expert_used_count(&self) -> u32 {
         self.expert_used_count

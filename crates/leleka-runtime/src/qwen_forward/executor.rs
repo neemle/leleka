@@ -14,9 +14,45 @@ use super::{
     output::OutputStage,
     qsa_attention::QsaAttentionStage,
     qsa_index::QsaIndexStage,
-    session::{QwenSession, QwenStepTxn},
+    session::{QwenSession, QwenStepTxn, TargetStepOrigin},
 };
-use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};
+
+/// MTP input from one fully committed target step. No public constructor.
+pub(crate) struct TargetStepProduct {
+    binding: BindingIdentity,
+    token: TokenId,
+    position: Position,
+    predicted: TokenId,
+    streams: Box<[f32]>,
+    origin: TargetStepOrigin,
+}
+impl TargetStepProduct {
+    pub(super) fn predicted(&self, session: &QwenSession<'_>) -> Result<TokenId> {
+        self.origin.validate(session)?;
+        Ok(self.predicted)
+    }
+    pub(super) fn position(&self, session: &QwenSession<'_>) -> Result<Position> {
+        self.origin.validate(session)?;
+        Ok(self.position)
+    }
+    pub(super) fn streams(
+        &self,
+        binding: &ModelBinding,
+        token: TokenId,
+        position: Position,
+        session: &QwenSession<'_>,
+    ) -> Result<&[f32]> {
+        self.origin.validate(session)?;
+        if !self.binding.matches(&binding.identity())
+            || self.token != token
+            || self.position != position
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(&self.streams)
+    }
+}
 
 /// Fixed operator labels only; diagnostics never contain request/model data.
 #[derive(Debug)]
@@ -92,7 +128,43 @@ impl QwenForward {
         output: Option<&OutputStage<'_, '_>>,
         kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TokenId> {
-        session.transact(token, pos, &binding.identity(), |txn| {
+        Self::step_core(binding, token, pos, session, output, kar_cache, false)
+            .map(|(predicted, _)| predicted)
+    }
+
+    /// Retain the pre-output four-stream residual only for explicit MTP use.
+    /// Native/KAR callers above keep their original allocation and math path.
+    pub(crate) fn step_for_mtp(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
+    ) -> Result<TargetStepProduct> {
+        let (predicted, streams) =
+            Self::step_core(binding, token, pos, session, Some(output), kar_cache, true)?;
+        Ok(TargetStepProduct {
+            binding: binding.identity(),
+            token,
+            position: pos,
+            predicted,
+            streams: streams.ok_or(Error::IdentityMismatch)?,
+            origin: session.target_origin()?,
+        })
+    }
+
+    fn step_core(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: Option<&OutputStage<'_, '_>>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
+        capture_mtp: bool,
+    ) -> Result<(TokenId, Option<Box<[f32]>>)> {
+        let mut streams = None;
+        let predicted = session.transact(token, pos, &binding.identity(), |txn| {
             // Validate the complete producer-bound descriptor sequence before
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
@@ -221,8 +293,19 @@ impl QwenForward {
                 pos,
                 output.logits(binding, final_residual, txn),
             )?;
-            txn.finish_forward(logits)
-        })
+            let predicted = txn.finish_forward(logits)?;
+            if capture_mtp {
+                let mut owned = Vec::new();
+                owned
+                    .try_reserve_exact(10240)
+                    .map_err(|_| Error::InputAllocation)?;
+                owned.extend_from_slice(final_residual.streams());
+                streams = Some(owned.into_boxed_slice());
+            }
+            Ok(predicted)
+        })?;
+        // A failed commit never exposes the local candidate to a draft caller.
+        Ok((predicted, streams))
     }
 
     pub(crate) fn reset(session: &mut QwenSession<'_>) -> Result<()> {
