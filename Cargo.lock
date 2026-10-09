@@ -1034,6 +1034,7 @@ name = "leleka-runtime"
 version = "0.1.0"
 dependencies = [
  "leleka-model-format",
+ "leleka-quant-core",
 ]
 
 [[package]]

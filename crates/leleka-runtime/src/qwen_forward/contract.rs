@@ -32,6 +32,8 @@ pub(crate) enum Error {
     Overflow,
     NonFinite,
     IdentityMismatch,
+    InputRead,
+    InputAllocation,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;

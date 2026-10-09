@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 leleka-model-format = { path = "../model-format" }
+leleka-quant-core = { path = "../quant-core" }
 
 [lints]
 workspace = true

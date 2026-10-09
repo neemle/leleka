@@ -1,9 +1,11 @@
-//! STRA-169 owner-thread session interfaces only; no pending/committed state,
-//! commit, reset or state publication is implemented by this bootstrap.
+//! Single-owner Qwen step transaction. State is private and only published by
+//! `commit` after the executor has completed every stage successfully.
 #![allow(dead_code)]
 
 use super::contract::{Error, Position, Result, Stage, TokenId};
-use std::rc::Rc;
+use super::input::InputReady;
+use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use std::{rc::Rc, thread::ThreadId};
 
 pub(super) struct GdnPrior {
     private: (),
@@ -15,31 +17,291 @@ pub(super) struct QsaAttentionPrior {
     private: (),
 }
 
-pub(super) struct QwenStepTxn {
+/// A transaction exclusively borrows its session. Dropping it is rollback:
+/// no committed session field is changed until `commit`.
+pub(super) struct QwenStepTxn<'session> {
+    session: &'session mut QwenSession,
     token: TokenId,
     position: Position,
-    owner: Rc<()>,
+    binding: BindingIdentity,
+    _owner: Rc<()>,
+    owner_thread: ThreadId,
+    input: Option<Rc<InputReady>>,
 }
 
-impl QwenStepTxn {
+impl QwenStepTxn<'_> {
     pub(super) fn token(&self) -> TokenId {
         self.token
     }
+
     pub(super) fn position(&self) -> Position {
         self.position
+    }
+
+    pub(super) fn validate_binding(&self, binding: &BindingIdentity) -> Result<()> {
+        self.check_owner()?;
+        if !self.binding.matches(binding) || !self.session.binding.matches(binding) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    /// Validate the complete bounded identities before any input artifact row
+    /// is read. Positions are strictly sequential within a session.
+    pub(super) fn validate_input(&self, token: TokenId, position: Position) -> Result<()> {
+        self.check_owner()?;
+        if self.token != token || self.position != position {
+            return Err(Error::IdentityMismatch);
+        }
+        if position.get() != self.session.next_position {
+            return Err(Error::InvalidPosition);
+        }
+        Ok(())
+    }
+
+    /// Two committed predecessors in oldest-first order, with -1 denoting a
+    /// missing token. The current token is not included.
+    pub(super) fn input_predecessors(&self) -> Result<[i32; 2]> {
+        self.check_owner()?;
+        Ok(self.session.predecessors)
+    }
+
+    /// Retain fully validated input privately until all forward stages and
+    /// output checks succeed. It never updates committed history.
+    pub(super) fn stage_input(&mut self, input: InputReady) -> Result<Rc<InputReady>> {
+        self.check_owner()?;
+        self.validate_binding(input.binding_identity())?;
+        self.validate_input(input.token(), input.position())?;
+        if self.input.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let input = Rc::new(input);
+        self.input = Some(Rc::clone(&input));
+        Ok(input)
+    }
+
+    pub(super) fn input(&self) -> Result<Rc<InputReady>> {
+        self.check_owner()?;
+        self.input
+            .as_ref()
+            .map(Rc::clone)
+            .ok_or(Error::Unsupported(Stage::Input))
+    }
+
+    /// Publish the input token and advance exactly one position only after
+    /// the session-owned executor callback has returned success. Kept private
+    /// to this module so a stage cannot commit the shared transaction.
+    fn commit(self) -> Result<()> {
+        self.check_owner()?;
+        if self.input.is_none() {
+            return Err(Error::Unsupported(Stage::Input));
+        }
+        let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
+        let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
+        let session = self.session;
+        session.predecessors = [session.predecessors[1], token];
+        session.next_position = next_position;
+        Ok(())
+    }
+
+    fn check_owner(&self) -> Result<()> {
+        if self.owner_thread != std::thread::current().id() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
     }
 }
 
 pub(crate) struct QwenSession {
+    binding: BindingIdentity,
     owner: Rc<()>,
+    owner_thread: ThreadId,
+    predecessors: [i32; 2],
+    next_position: u64,
 }
 
 impl QwenSession {
+    /// The legacy unbound constructor remains explicitly unavailable.
     pub(crate) fn new() -> Result<Self> {
         Err(Error::Unsupported(Stage::Session))
     }
 
-    pub(super) fn begin(&mut self, _token: TokenId, _position: Position) -> Result<QwenStepTxn> {
-        Err(Error::Unsupported(Stage::Session))
+    pub(crate) fn for_binding(binding: &ModelBinding) -> Self {
+        Self {
+            binding: binding.identity(),
+            owner: Rc::new(()),
+            owner_thread: std::thread::current().id(),
+            predecessors: [-1, -1],
+            next_position: 0,
+        }
+    }
+
+    fn begin(&mut self, token: TokenId, position: Position) -> Result<QwenStepTxn<'_>> {
+        if self.owner_thread != std::thread::current().id() {
+            return Err(Error::IdentityMismatch);
+        }
+        if position.get() != self.next_position {
+            return Err(Error::InvalidPosition);
+        }
+        Ok(QwenStepTxn {
+            binding: self.binding.clone(),
+            _owner: self.owner.clone(),
+            owner_thread: self.owner_thread,
+            session: self,
+            token,
+            position,
+            input: None,
+        })
+    }
+
+    /// The only commit path: the executor callback must finish successfully
+    /// before this method publishes any session history.
+    pub(super) fn transact(
+        &mut self,
+        token: TokenId,
+        position: Position,
+        binding: &BindingIdentity,
+        execute: impl FnOnce(&mut QwenStepTxn<'_>) -> Result<TokenId>,
+    ) -> Result<TokenId> {
+        let mut txn = self.begin(token, position)?;
+        txn.validate_binding(binding)?;
+        let output = execute(&mut txn)?;
+        txn.commit()?;
+        Ok(output)
+    }
+
+    pub(super) fn reset(&mut self) -> Result<()> {
+        if self.owner_thread != std::thread::current().id() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.predecessors = [-1, -1];
+        self.next_position = 0;
+        self.owner = Rc::new(());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl QwenSession {
+    fn test_session(binding: BindingIdentity) -> Self {
+        Self {
+            binding,
+            owner: Rc::new(()),
+            owner_thread: std::thread::current().id(),
+            predecessors: [-1, -1],
+            next_position: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model_binding::qwen4exp_input::BindingIdentity;
+    use crate::qwen_forward::contract::Dimension;
+
+    fn token(value: u64) -> TokenId {
+        TokenId::new(value, Dimension::new(248_320).unwrap()).unwrap()
+    }
+
+    fn position(value: u64) -> Position {
+        Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn committed_predecessors_advance_oldest_first_and_reset() {
+        let identity = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(identity.clone());
+
+        let output = session
+            .transact(token(17), position(0), &identity, |txn| {
+                assert_eq!(txn.input_predecessors()?, [-1, -1]);
+                txn.stage_input(InputReady::test_fixture(
+                    token(17),
+                    position(0),
+                    identity.clone(),
+                ))?;
+                Ok(token(18))
+            })
+            .unwrap();
+        assert_eq!(output, token(18));
+
+        session
+            .transact(token(21), position(1), &identity, |txn| {
+                assert_eq!(txn.input_predecessors()?, [-1, 17]);
+                txn.stage_input(InputReady::test_fixture(
+                    token(21),
+                    position(1),
+                    identity.clone(),
+                ))?;
+                Ok(token(22))
+            })
+            .unwrap();
+
+        let third = session.begin(token(22), position(2)).unwrap();
+        assert_eq!(third.input_predecessors().unwrap(), [17, 21]);
+        drop(third);
+
+        session.reset().unwrap();
+        let fresh = session.begin(token(9), position(0)).unwrap();
+        assert_eq!(fresh.input_predecessors().unwrap(), [-1, -1]);
+    }
+
+    #[test]
+    fn failed_or_dropped_transaction_does_not_advance_committed_state() {
+        let identity = BindingIdentity::test_identity();
+        let other = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(identity.clone());
+
+        assert_eq!(
+            session.transact(token(3), position(0), &other, |_| Ok(token(8))),
+            Err(Error::IdentityMismatch)
+        );
+        assert_eq!(
+            session.transact(token(3), position(0), &identity, |txn| {
+                assert_eq!(txn.input_predecessors()?, [-1, -1]);
+                txn.stage_input(InputReady::test_fixture(token(3), position(0), other))?;
+                Ok(token(4))
+            }),
+            Err(Error::IdentityMismatch)
+        );
+        assert_eq!(
+            session.transact(token(3), position(0), &identity, |_txn| {
+                Err(Error::Unsupported(Stage::Input))
+            }),
+            Err(Error::Unsupported(Stage::Input))
+        );
+
+        let current = session.begin(token(4), position(0)).unwrap();
+        assert_eq!(current.token(), token(4));
+        assert_eq!(current.input_predecessors().unwrap(), [-1, -1]);
+    }
+
+    #[test]
+    fn begin_rejects_skips_and_repeats_before_mutation() {
+        let mut session = QwenSession::test_session(BindingIdentity::test_identity());
+        assert_eq!(
+            session.begin(token(1), position(1)).err(),
+            Some(Error::InvalidPosition)
+        );
+        let binding = session.binding.clone();
+        session
+            .transact(token(1), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(1),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                Ok(token(2))
+            })
+            .unwrap();
+        assert_eq!(
+            session.begin(token(1), position(0)).err(),
+            Some(Error::InvalidPosition)
+        );
+        assert_eq!(
+            session.begin(token(2), position(1)).unwrap().token(),
+            token(2)
+        );
     }
 }
