@@ -7,7 +7,7 @@
 //! verification evidence only and is not a production dependency. Do not infer
 //! a fixed export ABI from the newer alias.
 
-use crate::{Error, FixedOperation, Result};
+use crate::{DenseFormat, Error, FixedOperation, ProjectionKind, Result, RoutedFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ContextHandle(usize);
@@ -22,9 +22,102 @@ impl BufferHandle {
         }
         Ok(())
     }
+    pub(crate) fn validate_projection_extent(self, bytes: usize, alignment: u64) -> Result<()> {
+        let bytes = u64::try_from(bytes).map_err(|_| Error::InvalidProjectionShape)?;
+        if self.0 == 0
+            || bytes == 0
+            || !self.0.is_multiple_of(alignment)
+            || self.0.checked_add(bytes).is_none()
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+    // Admission validates both extents before this half-open range comparison.
+    pub(crate) fn overlaps(self, bytes: usize, other: Self, other_bytes: usize) -> bool {
+        self.0 < other.0.saturating_add(other_bytes as u64)
+            && other.0 < self.0.saturating_add(bytes as u64)
+    }
     #[cfg(test)]
     pub(crate) fn synthetic(address: u64) -> Self {
         Self(address)
+    }
+}
+
+// Only genuine frozen producer artifacts may populate this closed map. No
+// placeholder PTX or success stand-in is embedded for an unavailable format.
+fn projection_ptx(kind: ProjectionKind) -> Option<&'static [u8]> {
+    match kind {
+        // Root-delivered STRA-146 frozen artifact341abbd0; independent
+        // installed-Driver proof precedes this bounded public composition.
+        ProjectionKind::Dense(DenseFormat::Q8_0) => {
+            Some(concat!(include_str!("q8_0_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Source-qualified STRA-154 Q4_K dense artifact; its independent
+        // qualification receipt is 017f1d90. Keep the original dense entry.
+        ProjectionKind::Dense(DenseFormat::Q4_K) => {
+            Some(concat!(include_str!("q4_k_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Root-delivered STRA-148 frozen routed artifact f9c10814; its
+        // standalone installed-Driver proof is distinct from composition.
+        ProjectionKind::Routed(RoutedFormat::IQ3_XXS) => {
+            Some(concat!(include_str!("iq3_xxs_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Root-delivered STRA-149 frozen routed artifact
+        // 94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f.
+        ProjectionKind::Routed(RoutedFormat::IQ3_S) => {
+            Some(concat!(include_str!("iq3_s_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Root-delivered STRA-150 frozen routed artifact a31e653d.
+        ProjectionKind::Routed(RoutedFormat::IQ2_S) => {
+            Some(concat!(include_str!("iq2_s_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Root-delivered STRA-151 frozen paired IQ4_NL artifact 189b02ce.
+        // One module contains the separately named dense and routed entries.
+        ProjectionKind::Dense(DenseFormat::IQ4_NL)
+        | ProjectionKind::Routed(RoutedFormat::IQ4_NL) => {
+            Some(concat!(include_str!("iq4_nl_q8_1.ptx"), "\0").as_bytes())
+        }
+        // Root-delivered STRA-152 frozen paired IQ4_XS artifact 2c853bad.
+        // Its dense and routed entries share one isolated cache module.
+        ProjectionKind::Dense(DenseFormat::IQ4_XS)
+        | ProjectionKind::Routed(RoutedFormat::IQ4_XS) => {
+            Some(concat!(include_str!("iq4_xs_q8_1.ptx"), "\0").as_bytes())
+        }
+        _ => None,
+    }
+}
+#[cfg(any(
+    test,
+    all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )
+))]
+fn validate_projection_ptx(bytes: &[u8]) -> Result<()> {
+    // Installed Driver JIT rejects non-ASCII comment bytes even when ptxas
+    // accepts them. This guard covers only the new closed asset family.
+    if !bytes.is_ascii() {
+        return Err(Error::InvalidDriverValue("fixed PTX encoding"));
+    }
+    Ok(())
+}
+pub(crate) fn projection_available(kind: ProjectionKind) -> bool {
+    projection_ptx(kind).is_some()
+}
+fn projection_entry(kind: ProjectionKind) -> &'static std::ffi::CStr {
+    match kind {
+        ProjectionKind::Dense(DenseFormat::Q8_0) => c"leleka_q8_0_q8_1_dense",
+        ProjectionKind::Dense(DenseFormat::Q4_K) => c"leleka_q4_k_q8_1_dense",
+        ProjectionKind::Routed(RoutedFormat::IQ3_XXS) => c"leleka_iq3_xxs_q8_1_routed",
+        ProjectionKind::Routed(RoutedFormat::IQ3_S) => c"leleka_iq3_s_q8_1_routed",
+        ProjectionKind::Routed(RoutedFormat::IQ2_S) => c"leleka_iq2_s_q8_1_routed",
+        ProjectionKind::Dense(DenseFormat::IQ4_NL) => c"leleka_iq4_nl_q8_1_dense",
+        ProjectionKind::Routed(RoutedFormat::IQ4_NL) => c"leleka_iq4_nl_q8_1_routed",
+        ProjectionKind::Dense(DenseFormat::IQ4_XS) => c"leleka_iq4_xs_q8_1_dense",
+        ProjectionKind::Routed(RoutedFormat::IQ4_XS) => c"leleka_iq4_xs_q8_1_routed",
+        ProjectionKind::Routed(RoutedFormat::Q2_0) => c"leleka_q2_0_q8_1_routed",
     }
 }
 
@@ -206,6 +299,48 @@ impl Drop for Q6ProjectionArguments {
         unsafe { drop(Box::from_raw(self.storage.as_ptr())) }
     }
 }
+struct ProjectionStorage {
+    addresses: [u64; 3],
+    rows: u32,
+    columns: u32,
+    parameters: [*mut std::ffi::c_void; 5],
+}
+pub(crate) struct ProjectionArguments {
+    storage: std::ptr::NonNull<ProjectionStorage>,
+}
+impl ProjectionArguments {
+    pub(crate) fn new(
+        weights: BufferHandle,
+        scratch: BufferHandle,
+        output: BufferHandle,
+        rows: u32,
+        columns: u32,
+    ) -> Self {
+        let storage = Box::into_raw(Box::new(ProjectionStorage {
+            addresses: [weights.0, scratch.0, output.0],
+            rows,
+            columns,
+            parameters: [std::ptr::null_mut(); 5],
+        }));
+        // SAFETY: stable uniquely raw-owned storage for the fixed common projection ABI.
+        unsafe {
+            for i in 0..3 {
+                (*storage).parameters[i] = (&raw mut (*storage).addresses[i]).cast();
+            }
+            (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
+            (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
+        }
+        Self {
+            storage: std::ptr::NonNull::new(storage).expect("Box allocation is non-null"),
+        }
+    }
+}
+impl Drop for ProjectionArguments {
+    fn drop(&mut self) {
+        // SAFETY: caller drops only before launch or after confirmed sync.
+        unsafe { drop(Box::from_raw(self.storage.as_ptr())) }
+    }
+}
 pub(crate) struct Q5ProjectionArguments {
     storage: std::ptr::NonNull<Q5ProjectionStorage>,
 }
@@ -296,6 +431,8 @@ mod enabled {
     static FIXED_PTX: &[u8] = concat!(include_str!("vector_add.ptx"), "\0").as_bytes();
     static MATVEC_PTX: &[u8] = concat!(include_str!("matvec.ptx"), "\0").as_bytes();
     static Q5_K_PTX: &[u8] = concat!(include_str!("q5_k_q8_1.ptx"), "\0").as_bytes();
+    static COMMON_QUANTIZER_PTX: &[u8] =
+        concat!(include_str!("q8_1_quantize.ptx"), "\0").as_bytes();
     static Q6_K_PTX: &[u8] = concat!(include_str!("q6_k_q8_1.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
 
@@ -389,25 +526,31 @@ mod enabled {
             })
         }
         pub(crate) fn load_fixed_module(&self, operation: FixedOperation) -> Result<ModuleHandle> {
+            let bytes = match operation {
+                FixedOperation::CommonQuantize => COMMON_QUANTIZER_PTX,
+                FixedOperation::Projection(kind) => {
+                    projection_ptx(kind).ok_or(Error::UnsupportedProjection)?
+                }
+                FixedOperation::VectorAdd => FIXED_PTX,
+                FixedOperation::Matvec => MATVEC_PTX,
+                FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => {
+                    Q5_K_PTX
+                }
+                FixedOperation::Q6K | FixedOperation::Q6KQuantize | FixedOperation::Q6KProject => {
+                    Q6_K_PTX
+                }
+            };
+            if matches!(
+                operation,
+                FixedOperation::CommonQuantize | FixedOperation::Projection(_)
+            ) {
+                validate_projection_ptx(bytes)?;
+            }
             let mut module = std::ptr::null_mut();
             // SAFETY: current owned context, writable module out pointer, and
             // static trusted NUL-terminated PTX remains live indefinitely.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(
-                    &mut module,
-                    match operation {
-                        FixedOperation::VectorAdd => FIXED_PTX,
-                        FixedOperation::Matvec => MATVEC_PTX,
-                        FixedOperation::Q5K
-                        | FixedOperation::Q5KQuantize
-                        | FixedOperation::Q5KProject => Q5_K_PTX,
-                        FixedOperation::Q6K
-                        | FixedOperation::Q6KQuantize
-                        | FixedOperation::Q6KProject => Q6_K_PTX,
-                    }
-                    .as_ptr()
-                    .cast(),
-                )
+                (self.load_module)(&mut module, bytes.as_ptr().cast())
             })?;
             if module.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));
@@ -427,6 +570,8 @@ mod enabled {
                     &mut function,
                     module.0 as *mut c_void,
                     match operation {
+                        FixedOperation::CommonQuantize => c"leleka_quantize_q8_1",
+                        FixedOperation::Projection(kind) => projection_entry(kind),
                         FixedOperation::VectorAdd => c"leleka_vector_add_f32",
                         FixedOperation::Matvec => c"leleka_matvec_f32",
                         FixedOperation::Q5K => {
@@ -585,6 +730,30 @@ mod enabled {
                 )
             })
         }
+        pub(crate) fn launch_projection(
+            &self,
+            function: FunctionHandle,
+            grid: u32,
+            arguments: &mut ProjectionArguments,
+        ) -> Result<()> {
+            // SAFETY: fixed entry, checked common projection geometry, and stable raw-owned
+            // pointer/scalar storage retained through synchronized completion.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    grid,
+                    1,
+                    1,
+                    32,
+                    4,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    (&raw mut (*arguments.storage.as_ptr()).parameters).cast(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
         pub(crate) fn init(&self) -> Result<()> {
             // SAFETY: resolved exact ABI, mandated zero flags, live library.
             check("cuInit", unsafe { (self.init)(0) })
@@ -704,8 +873,11 @@ impl Api {
     pub(crate) fn fixed_function(
         &self,
         module: ModuleHandle,
-        _: FixedOperation,
+        operation: FixedOperation,
     ) -> Result<FunctionHandle> {
+        if let FixedOperation::Projection(kind) = operation {
+            let _ = projection_entry(kind);
+        }
         let _ = module.0;
         Err(Error::UnsupportedPlatform)
     }
@@ -755,6 +927,15 @@ impl Api {
         function: FunctionHandle,
         _: u32,
         arguments: &mut Q6ProjectionArguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.storage);
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch_projection(
+        &self,
+        function: FunctionHandle,
+        _: u32,
+        arguments: &mut ProjectionArguments,
     ) -> Result<()> {
         let _ = (function.0, arguments.storage);
         Err(Error::UnsupportedPlatform)
@@ -836,6 +1017,133 @@ mod tests {
         unsafe {
             for (i, expected) in [11u64, 22, 33].into_iter().enumerate() {
                 assert_eq!(*(*pointer).parameters[i].cast::<u64>(), expected);
+            }
+            assert_eq!(*(*pointer).parameters[3].cast::<u32>(), 129);
+            assert_eq!(*(*pointer).parameters[4].cast::<u32>(), u32::MAX);
+        }
+    }
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    #[test]
+    fn new_fixed_asset_encoding_refuses_unicode_before_driver_call() {
+        assert_eq!(
+            validate_projection_ptx(include_bytes!("q8_1_quantize.ptx")),
+            Ok(())
+        );
+        assert_eq!(validate_projection_ptx(b"// plain ASCII\n\0"), Ok(()));
+        assert_eq!(
+            validate_projection_ptx("// \u{d7}\n\0".as_bytes()),
+            Err(Error::InvalidDriverValue("fixed PTX encoding"))
+        );
+    }
+    #[test]
+    fn q4_k_dense_selector_resolves_only_its_qualified_asset() {
+        let kind = ProjectionKind::Dense(DenseFormat::Q4_K);
+        let bytes = projection_ptx(kind).expect("fixed Q4_K asset is integrated");
+        assert_eq!(
+            bytes,
+            concat!(include_str!("q4_k_q8_1.ptx"), "\0").as_bytes()
+        );
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(projection_entry(kind).to_bytes(), b"leleka_q4_k_q8_1_dense");
+    }
+    #[test]
+    fn iq3_s_routed_selector_resolves_only_its_qualified_asset() {
+        let kind = ProjectionKind::Routed(RoutedFormat::IQ3_S);
+        let bytes = projection_ptx(kind).expect("fixed IQ3_S asset is integrated");
+        assert_eq!(
+            bytes,
+            concat!(include_str!("iq3_s_q8_1.ptx"), "\0").as_bytes()
+        );
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(
+            projection_entry(kind).to_bytes(),
+            b"leleka_iq3_s_q8_1_routed"
+        );
+    }
+    #[test]
+    fn iq2_s_routed_selector_resolves_only_its_qualified_asset() {
+        let kind = ProjectionKind::Routed(RoutedFormat::IQ2_S);
+        let bytes = projection_ptx(kind).expect("fixed IQ2_S asset is integrated");
+        assert_eq!(
+            bytes,
+            concat!(include_str!("iq2_s_q8_1.ptx"), "\0").as_bytes()
+        );
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(
+            projection_entry(kind).to_bytes(),
+            b"leleka_iq2_s_q8_1_routed"
+        );
+    }
+    #[test]
+    fn iq4_nl_dense_and_routed_select_distinct_entries_from_one_asset() {
+        let dense = ProjectionKind::Dense(DenseFormat::IQ4_NL);
+        let routed = ProjectionKind::Routed(RoutedFormat::IQ4_NL);
+        let bytes = concat!(include_str!("iq4_nl_q8_1.ptx"), "\0").as_bytes();
+        assert_eq!(projection_ptx(dense), Some(bytes));
+        assert_eq!(projection_ptx(routed), Some(bytes));
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(
+            projection_entry(dense).to_bytes(),
+            b"leleka_iq4_nl_q8_1_dense"
+        );
+        assert_eq!(
+            projection_entry(routed).to_bytes(),
+            b"leleka_iq4_nl_q8_1_routed"
+        );
+    }
+    #[test]
+    fn iq4_xs_dense_and_routed_select_distinct_entries_from_one_asset() {
+        let dense = ProjectionKind::Dense(DenseFormat::IQ4_XS);
+        let routed = ProjectionKind::Routed(RoutedFormat::IQ4_XS);
+        let bytes = concat!(include_str!("iq4_xs_q8_1.ptx"), "\0").as_bytes();
+        assert_eq!(projection_ptx(dense), Some(bytes));
+        assert_eq!(projection_ptx(routed), Some(bytes));
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(
+            projection_entry(dense).to_bytes(),
+            b"leleka_iq4_xs_q8_1_dense"
+        );
+        assert_eq!(
+            projection_entry(routed).to_bytes(),
+            b"leleka_iq4_xs_q8_1_routed"
+        );
+    }
+    #[test]
+    fn packed_alignment_extents_and_overlap() {
+        assert_eq!(BufferHandle(2).validate_projection_extent(34, 2), Ok(()));
+        assert_eq!(
+            BufferHandle(2).validate_projection_extent(4, 4),
+            Err(Error::InvalidProjectionShape)
+        );
+        assert_eq!(
+            BufferHandle(u64::MAX - 1).validate_projection_extent(4, 2),
+            Err(Error::InvalidProjectionShape)
+        );
+        assert!(BufferHandle(16).overlaps(8, BufferHandle(12), 8));
+        assert!(!BufferHandle(16).overlaps(8, BufferHandle(8), 8));
+    }
+    #[test]
+    fn common_projection_raw_owner_keeps_exact_parameter_widths() {
+        let args = ProjectionArguments::new(
+            BufferHandle(11),
+            BufferHandle(22),
+            BufferHandle(33),
+            129,
+            u32::MAX,
+        );
+        let pointer = args.storage.as_ptr();
+        let moved = vec![args].pop().unwrap();
+        let churn: Vec<_> = (0..1024).map(|_| Box::new([7u64; 8])).collect();
+        std::hint::black_box(churn);
+        assert_eq!(moved.storage.as_ptr(), pointer);
+        // SAFETY: live privately raw-owned fixed fields, read their exact widths.
+        unsafe {
+            for (i, v) in [11u64, 22, 33].into_iter().enumerate() {
+                assert_eq!(*(*pointer).parameters[i].cast::<u64>(), v);
             }
             assert_eq!(*(*pointer).parameters[3].cast::<u32>(), 129);
             assert_eq!(*(*pointer).parameters[4].cast::<u32>(), u32::MAX);

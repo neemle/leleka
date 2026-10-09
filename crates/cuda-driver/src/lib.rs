@@ -32,6 +32,8 @@ pub enum Error {
     InvalidQ5KProjectionShape,
     InvalidQ6KProjectionShape,
     InvalidQ8Activation,
+    UnsupportedProjection,
+    InvalidProjectionShape,
     OutputAliasesInput,
     InvalidOrdinal,
     InvalidSize,
@@ -78,6 +80,10 @@ impl Error {
             }
             Self::InvalidQ6KProjectionShape => {
                 "Q6_K projection requires exact bounded row-major single-column shapes"
+            }
+            Self::UnsupportedProjection => "projection format is not integrated",
+            Self::InvalidProjectionShape => {
+                "projection requires exact bounded packed single-column shapes"
             }
             Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",
             Self::OutputAliasesInput => "output must not alias an input",
@@ -196,6 +202,8 @@ impl<'driver> Device<'driver> {
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),
             q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| Cell::new(None)),
         })
     }
 }
@@ -211,6 +219,8 @@ pub struct Context<'driver> {
     matvec_kernel: Cell<Option<FixedKernel>>,
     q5_k_kernel: Cell<Option<FixedPairKernels>>,
     q6_k_kernel: Cell<Option<FixedPairKernels>>,
+    common_quantizer: Cell<Option<FixedKernel>>,
+    projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -235,6 +245,164 @@ enum FixedOperation {
     Q6K,
     Q6KQuantize,
     Q6KProject,
+    CommonQuantize,
+    Projection(ProjectionKind),
+}
+
+/// Closed ordinary packed matrix formats. No raw executable selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
+pub enum DenseFormat {
+    Q8_0,
+    Q4_K,
+    IQ4_NL,
+    IQ4_XS,
+}
+/// Closed preselected expert formats; output is unweighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(non_camel_case_types)] // Canonical format spellings are the fixed public ABI.
+pub enum RoutedFormat {
+    IQ3_XXS,
+    IQ3_S,
+    IQ2_S,
+    IQ4_NL,
+    IQ4_XS,
+    Q2_0,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionKind {
+    Dense(DenseFormat),
+    Routed(RoutedFormat),
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectionSpec {
+    pub kind: ProjectionKind,
+    pub rows: usize,
+    pub columns: usize,
+}
+
+#[derive(Clone, Copy)]
+struct ProjectionKernels {
+    module: ffi::ModuleHandle,
+    dense: Option<ffi::FunctionHandle>,
+    routed: Option<ffi::FunctionHandle>,
+}
+impl ProjectionKind {
+    fn layout(self) -> (usize, usize, usize, Option<usize>) {
+        use DenseFormat as D;
+        use RoutedFormat as R;
+        match self {
+            Self::Dense(D::Q8_0) => (0, 32, 34, Some(1024)),
+            Self::Dense(D::Q4_K) => (1, 256, 144, Some(2048)),
+            Self::Routed(R::IQ3_XXS) => (2, 256, 98, None),
+            Self::Routed(R::IQ3_S) => (3, 256, 110, None),
+            Self::Routed(R::IQ2_S) => (4, 256, 82, None),
+            Self::Dense(D::IQ4_NL) => (5, 32, 18, Some(2048)),
+            Self::Routed(R::IQ4_NL) => (5, 32, 18, None),
+            Self::Dense(D::IQ4_XS) => (6, 256, 136, Some(4096)),
+            Self::Routed(R::IQ4_XS) => (6, 256, 136, None),
+            Self::Routed(R::Q2_0) => (7, 64, 18, None),
+        }
+    }
+    fn weight_alignment(self) -> u64 {
+        // Native Q4_K half2/u32 fields and IQ4_XS qs at offset8 require
+        // aligned 32-bit loads. The remaining packed blocks use halfwords.
+        match self {
+            Self::Dense(DenseFormat::Q4_K | DenseFormat::IQ4_XS)
+            | Self::Routed(RoutedFormat::IQ4_XS) => 4,
+            _ => 2,
+        }
+    }
+    fn required_modes(self) -> (Option<Self>, Option<Self>) {
+        match self {
+            Self::Dense(DenseFormat::IQ4_NL) | Self::Routed(RoutedFormat::IQ4_NL) => (
+                Some(Self::Dense(DenseFormat::IQ4_NL)),
+                Some(Self::Routed(RoutedFormat::IQ4_NL)),
+            ),
+            Self::Dense(DenseFormat::IQ4_XS) | Self::Routed(RoutedFormat::IQ4_XS) => (
+                Some(Self::Dense(DenseFormat::IQ4_XS)),
+                Some(Self::Routed(RoutedFormat::IQ4_XS)),
+            ),
+            Self::Dense(_) => (Some(self), None),
+            Self::Routed(_) => (None, Some(self)),
+        }
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+struct ProjectionShape {
+    weight_bytes: usize,
+    activation_bytes: usize,
+    output_bytes: usize,
+    scratch_bytes: usize,
+    temporary_bytes: usize,
+    rows: u32,
+    columns: u32,
+    quant_grid: u32,
+    projection_grid: u32,
+}
+fn projection_shape(spec: ProjectionSpec) -> Result<ProjectionShape> {
+    let invalid = Error::InvalidProjectionShape;
+    let (_, block, bytes, small) = spec.kind.layout();
+    let (m, n) = (spec.rows, spec.columns);
+    if m == 0
+        || n == 0
+        || m > i32::MAX as usize
+        || n > i32::MAX as usize
+        || !n.is_multiple_of(block)
+        || !n.is_multiple_of(32)
+    {
+        return Err(invalid);
+    }
+    let bounded = |value: Option<usize>| -> Result<usize> {
+        let value = value.ok_or(Error::InvalidProjectionShape)?;
+        valid_size(value).map_err(|_| Error::InvalidProjectionShape)?;
+        Ok(value)
+    };
+    let weight_bytes = bounded(m.checked_mul(n / block).and_then(|v| v.checked_mul(bytes)))?;
+    let activation_bytes = bounded(n.checked_mul(4))?;
+    let output_bytes = bounded(m.checked_mul(4))?;
+    let scratch_bytes = bounded((n / 32).checked_mul(36))?;
+    let temporary_bytes = bounded(scratch_bytes.checked_add(4))?;
+    let quant_grid = u32::try_from(n.div_ceil(256)).map_err(|_| Error::InvalidProjectionShape)?;
+    let grid = if small.is_none_or(|limit| n < limit) {
+        m.div_ceil(4)
+    } else {
+        m
+    };
+    let projection_grid = u32::try_from(grid).map_err(|_| Error::InvalidProjectionShape)?;
+    Ok(ProjectionShape {
+        weight_bytes,
+        activation_bytes,
+        output_bytes,
+        scratch_bytes,
+        temporary_bytes,
+        rows: m as u32,
+        columns: n as u32,
+        quant_grid,
+        projection_grid,
+    })
+}
+
+// Pure structural admission shared by production and the private mock caller.
+// No availability bypass, Driver call, cache publication or budget mutation.
+fn projection_ranges(
+    kind: ProjectionKind,
+    shape: &ProjectionShape,
+    handles: [ffi::BufferHandle; 3],
+) -> Result<()> {
+    for (handle, bytes, alignment) in [
+        (handles[0], shape.weight_bytes, kind.weight_alignment()),
+        (handles[1], shape.activation_bytes, 4),
+        (handles[2], shape.output_bytes, 4),
+    ] {
+        handle.validate_projection_extent(bytes, alignment)?;
+    }
+    if handles[2].overlaps(shape.output_bytes, handles[0], shape.weight_bytes)
+        || handles[2].overlaps(shape.output_bytes, handles[1], shape.activation_bytes)
+    {
+        return Err(Error::OutputAliasesInput);
+    }
+    Ok(())
 }
 
 /// Exact one-column Q5_K matrix geometry: `rows × columns` packed weights.
@@ -764,6 +932,136 @@ impl Context<'_> {
         self.release_quantized_temporaries(operation, scratch, status)
     }
 
+    /// Project one resident activation using a closed packed format/role.
+    /// Unintegrated formats refuse before any native mutation. Output is usable
+    /// only after successful synchronized return, never after a partial failure.
+    pub fn project_q8_1(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        spec: ProjectionSpec,
+    ) -> Result<()> {
+        let (shape, handles, temporary_bytes) =
+            self.projection_admission(weights, activation, output, spec)?;
+
+        // Charge the complete scratch/status requirement before native mutation.
+        let total = self
+            .allocated
+            .get()
+            .checked_add(temporary_bytes)
+            .ok_or(Error::BudgetExceeded)?;
+        if total > self.budget {
+            return Err(Error::BudgetExceeded);
+        }
+
+        let scratch = self.allocate(shape.scratch_bytes)?;
+        let mut status = match self.allocate(4) {
+            Ok(status) => status,
+            Err(error) => {
+                if self.poisoned.get() {
+                    std::mem::forget(scratch);
+                    return Err(error);
+                }
+                return combine(Err(error), scratch.release());
+            }
+        };
+
+        let operation = (|| {
+            status.copy_from(&[0; 4])?;
+            let kernels = {
+                let guard = self.enter()?;
+                let kernels = match self.common_kernels(spec.kind) {
+                    Ok(kernels) => kernels,
+                    Err(error) => return combine(Err(error), guard.finish()),
+                };
+                combine(Ok(kernels), guard.finish())?
+            };
+
+            let mut quant_arguments = ffi::Q8QuantizeArguments::new(
+                handles[1],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                status.handle.ok_or(Error::ContextPoisoned)?,
+                shape.columns,
+            );
+            let quant_guard = self.enter()?;
+            let quantize = self.driver.api.launch_q8_quantize(
+                kernels.0,
+                shape.quant_grid,
+                &mut quant_arguments,
+            );
+            self.complete_launch(quantize, quant_arguments, quant_guard)?;
+
+            let mut native_status = [0u8; 4];
+            status.copy_to(&mut native_status)?;
+            if u32::from_le_bytes(native_status) != 0 {
+                return Err(Error::InvalidQ8Activation);
+            }
+
+            let mut project_arguments = ffi::ProjectionArguments::new(
+                handles[0],
+                scratch.handle.ok_or(Error::ContextPoisoned)?,
+                handles[2],
+                shape.rows,
+                shape.columns,
+            );
+            let project_guard = self.enter()?;
+            let project = self.driver.api.launch_projection(
+                kernels.1,
+                shape.projection_grid,
+                &mut project_arguments,
+            );
+            self.complete_launch(project, project_arguments, project_guard)
+        })();
+
+        self.release_quantized_temporaries(operation, scratch, status)
+    }
+
+    fn projection_admission(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &DeviceBuffer<'_>,
+        spec: ProjectionSpec,
+    ) -> Result<(ProjectionShape, [ffi::BufferHandle; 3], usize)> {
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        for buffer in [weights, activation, output] {
+            if !std::ptr::eq(self, buffer.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if buffer.handle.is_none() {
+                return Err(Error::ContextPoisoned);
+            }
+        }
+        if !ffi::projection_available(spec.kind) {
+            return Err(Error::UnsupportedProjection);
+        }
+        let shape = projection_shape(spec)?;
+        if weights.bytes != shape.weight_bytes
+            || activation.bytes != shape.activation_bytes
+            || output.bytes != shape.output_bytes
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let handles = [
+            weights.handle.ok_or(Error::ContextPoisoned)?,
+            activation.handle.ok_or(Error::ContextPoisoned)?,
+            output.handle.ok_or(Error::ContextPoisoned)?,
+        ];
+        projection_ranges(spec.kind, &shape, handles)?;
+        let temporary_bytes = shape.temporary_bytes;
+        let total = self
+            .allocated
+            .get()
+            .checked_add(temporary_bytes)
+            .ok_or(Error::BudgetExceeded)?;
+        if total > self.budget {
+            return Err(Error::BudgetExceeded);
+        }
+        Ok((shape, handles, temporary_bytes))
+    }
     fn q5_k_admission(
         &self,
         weights: &DeviceBuffer<'_>,
@@ -904,6 +1202,10 @@ impl Context<'_> {
         match operation {
             FixedOperation::VectorAdd => &self.vector_add_kernel,
             FixedOperation::Matvec => &self.matvec_kernel,
+            FixedOperation::CommonQuantize => &self.common_quantizer,
+            FixedOperation::Projection(_) => {
+                unreachable!("format modules publish all required entries atomically")
+            }
             FixedOperation::Q5K | FixedOperation::Q5KQuantize | FixedOperation::Q5KProject => {
                 unreachable!("Q5_K kernels are cached as an atomic pair")
             }
@@ -1041,6 +1343,94 @@ impl Context<'_> {
         }
         combine(unload, guard.finish())
     }
+    fn common_kernels(
+        &self,
+        kind: ProjectionKind,
+    ) -> Result<(ffi::FunctionHandle, ffi::FunctionHandle)> {
+        let quantizer = self.fixed_kernel(FixedOperation::CommonQuantize)?;
+        let slot = &self.projection_kernels[kind.layout().0];
+        let kernels = if let Some(kernels) = slot.get() {
+            kernels
+        } else {
+            let module = self
+                .driver
+                .api
+                .load_fixed_module(FixedOperation::Projection(kind))?;
+            let load = (|| {
+                let (dense, routed) = kind.required_modes();
+                let dense = dense
+                    .map(|k| {
+                        self.driver
+                            .api
+                            .fixed_function(module, FixedOperation::Projection(k))
+                    })
+                    .transpose()?;
+                let routed = routed
+                    .map(|k| {
+                        self.driver
+                            .api
+                            .fixed_function(module, FixedOperation::Projection(k))
+                    })
+                    .transpose()?;
+                Ok(ProjectionKernels {
+                    module,
+                    dense,
+                    routed,
+                })
+            })();
+            match load {
+                Ok(kernels) => {
+                    slot.set(Some(kernels));
+                    kernels
+                }
+                Err(error) => {
+                    let cleanup = self.driver.api.unload(module);
+                    if cleanup.is_err() {
+                        self.poisoned.set(true);
+                        std::mem::forget(Rc::clone(&self.driver.api));
+                    }
+                    return combine(Err(error), cleanup);
+                }
+            }
+        };
+        let project = match kind {
+            ProjectionKind::Dense(_) => kernels.dense,
+            ProjectionKind::Routed(_) => kernels.routed,
+        }
+        .ok_or(Error::InvalidDriverValue("fixed projection cache"))?;
+        Ok((quantizer.function, project))
+    }
+    fn unload_projections(&self) -> Result<()> {
+        let mut result = self.unload_kernel(FixedOperation::CommonQuantize);
+        if result.is_err() {
+            std::mem::forget(Rc::clone(&self.driver.api));
+        }
+        for slot in &self.projection_kernels {
+            let Some(kernels) = slot.take() else {
+                continue;
+            };
+            if self.poisoned.get() {
+                std::mem::forget(Rc::clone(&self.driver.api));
+                continue;
+            }
+            let guard = match self.enter() {
+                Ok(guard) => guard,
+                Err(error) => {
+                    self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(&self.driver.api));
+                    result = combine(result, Err(error));
+                    continue;
+                }
+            };
+            let unload = combine(self.driver.api.unload(kernels.module), guard.finish());
+            if unload.is_err() {
+                self.poisoned.set(true);
+                std::mem::forget(Rc::clone(&self.driver.api));
+            }
+            result = combine(result, unload);
+        }
+        result
+    }
     fn unload_q5_kernels(&self) -> Result<()> {
         self.unload_pair(&self.q5_k_kernel)
     }
@@ -1055,11 +1445,14 @@ impl Context<'_> {
     fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
         let unload = combine(
+            self.unload_projections(),
             combine(
-                self.unload_kernel(FixedOperation::VectorAdd),
-                self.unload_kernel(FixedOperation::Matvec),
+                combine(
+                    self.unload_kernel(FixedOperation::VectorAdd),
+                    self.unload_kernel(FixedOperation::Matvec),
+                ),
+                combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
             ),
-            combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
         );
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
@@ -1310,6 +1703,8 @@ mod tests {
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),
             q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| Cell::new(None)),
         };
         let make = |handle| DeviceBuffer {
             context: &context,
@@ -1341,5 +1736,239 @@ mod tests {
     #[test]
     fn unsupported_load_rejects_before_driver_use() {
         assert!(matches!(Driver::load(), Err(Error::UnsupportedPlatform)));
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/projection_family_oracle.rs"]
+mod family_expectations;
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+    const KINDS: [ProjectionKind; 10] = [
+        ProjectionKind::Dense(DenseFormat::Q8_0),
+        ProjectionKind::Dense(DenseFormat::Q4_K),
+        ProjectionKind::Routed(RoutedFormat::IQ3_XXS),
+        ProjectionKind::Routed(RoutedFormat::IQ3_S),
+        ProjectionKind::Routed(RoutedFormat::IQ2_S),
+        ProjectionKind::Dense(DenseFormat::IQ4_NL),
+        ProjectionKind::Routed(RoutedFormat::IQ4_NL),
+        ProjectionKind::Dense(DenseFormat::IQ4_XS),
+        ProjectionKind::Routed(RoutedFormat::IQ4_XS),
+        ProjectionKind::Routed(RoutedFormat::Q2_0),
+    ];
+    #[test]
+    fn common_checked_geometry_matches_frozen_native_layouts() {
+        for (kind, index) in KINDS.into_iter().zip([0, 1, 2, 3, 4, 5, 5, 6, 6, 7]) {
+            let shape = projection_shape(ProjectionSpec {
+                kind,
+                rows: 5,
+                columns: 256,
+            })
+            .unwrap();
+            assert_eq!(
+                shape.weight_bytes,
+                5 * (256 / family_expectations::LAYOUTS[index].0)
+                    * family_expectations::LAYOUTS[index].1
+            );
+            assert_eq!(
+                (
+                    shape.activation_bytes,
+                    shape.output_bytes,
+                    shape.scratch_bytes,
+                    shape.temporary_bytes
+                ),
+                (1024, 20, 288, 292)
+            );
+        }
+        for (n, bytes, grid) in family_expectations::TAILS {
+            let shape = projection_shape(ProjectionSpec {
+                kind: KINDS[0],
+                rows: 5,
+                columns: n,
+            })
+            .unwrap();
+            assert_eq!(
+                (shape.scratch_bytes, shape.quant_grid, shape.projection_grid),
+                (bytes, grid as u32, 2)
+            );
+        }
+        for (kind, limit) in [
+            (KINDS[0], 1024),
+            (KINDS[1], 2048),
+            (KINDS[5], 2048),
+            (KINDS[7], 4096),
+        ] {
+            for (n, grid) in [(limit - 256, 2), (limit, 5), (limit + 256, 5)] {
+                assert_eq!(
+                    projection_shape(ProjectionSpec {
+                        kind,
+                        rows: 5,
+                        columns: n
+                    })
+                    .unwrap()
+                    .projection_grid,
+                    grid
+                );
+            }
+        }
+        for kind in [KINDS[2], KINDS[3], KINDS[4], KINDS[6], KINDS[8], KINDS[9]] {
+            assert_eq!(
+                projection_shape(ProjectionSpec {
+                    kind,
+                    rows: 5,
+                    columns: 6144
+                })
+                .unwrap()
+                .projection_grid,
+                2
+            );
+        }
+    }
+    #[test]
+    fn common_invalid_shapes_have_fixed_errors() {
+        for kind in KINDS {
+            for (m, n) in [
+                (0, 256),
+                (1, 0),
+                (1, 31),
+                (1, 33),
+                (usize::MAX, 256),
+                (1, usize::MAX),
+                (i32::MAX as usize + 1, 256),
+            ] {
+                assert_eq!(
+                    projection_shape(ProjectionSpec {
+                        kind,
+                        rows: m,
+                        columns: n
+                    }),
+                    Err(Error::InvalidProjectionShape)
+                );
+            }
+        }
+        assert_eq!(
+            projection_shape(ProjectionSpec {
+                kind: KINDS[1],
+                rows: 1,
+                columns: 32
+            }),
+            Err(Error::InvalidProjectionShape)
+        );
+    }
+    #[cfg(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    #[test]
+    #[ignore = "private quantizer transport only; isolated CPU mock, not GPU math"]
+    fn family_quantizer_transport_child() {
+        assert_eq!(
+            std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
+            Ok("1")
+        );
+        let n: usize = std::env::var("LELEKA_FAMILY_N").unwrap().parse().unwrap();
+        let driver = Driver::load().unwrap();
+        let context = driver.device(0).unwrap().create_context(8192).unwrap();
+        let trace_path = std::env::var("MOCK_CUDA_TRACE").unwrap();
+        let before = std::fs::read(&trace_path).unwrap();
+        for (kind, alignment) in KINDS.into_iter().zip([2, 4, 2, 2, 2, 2, 2, 4, 4, 2]) {
+            let shape = projection_shape(ProjectionSpec {
+                kind,
+                rows: 1,
+                columns: 256,
+            })
+            .unwrap();
+            let addresses = [
+                ffi::BufferHandle::synthetic(2),
+                ffi::BufferHandle::synthetic(4096),
+                ffi::BufferHandle::synthetic(8192),
+            ];
+            assert_eq!(
+                projection_ranges(kind, &shape, addresses),
+                if alignment == 4 {
+                    Err(Error::InvalidProjectionShape)
+                } else {
+                    Ok(())
+                }
+            );
+            assert_eq!(std::fs::read(&trace_path).unwrap(), before);
+            assert_eq!(context.allocated_bytes(), 0);
+            assert!(context.common_quantizer.get().is_none());
+            assert!(
+                context
+                    .projection_kernels
+                    .iter()
+                    .all(|slot| slot.get().is_none())
+            );
+        }
+        let mut input = context.allocate(4 * n).unwrap();
+        input.copy_from(&vec![0; 4 * n]).unwrap();
+        let scratch = context.allocate(n / 32 * 36).unwrap();
+        let mut status = context.allocate(4).unwrap();
+        let operation = (|| {
+            status.copy_from(&[0; 4])?;
+            let guard = context.enter()?;
+            let kernel = match context.fixed_kernel(FixedOperation::CommonQuantize) {
+                Ok(k) => k,
+                Err(e) => return combine(Err(e), guard.finish()),
+            };
+            combine(Ok(()), guard.finish())?;
+            let mut args = ffi::Q8QuantizeArguments::new(
+                input.handle.unwrap(),
+                scratch.handle.unwrap(),
+                status.handle.unwrap(),
+                n as u32,
+            );
+            let guard = context.enter()?;
+            let launch = context.driver.api.launch_q8_quantize(
+                kernel.function,
+                n.div_ceil(256) as u32,
+                &mut args,
+            );
+            context.complete_launch(launch, args, guard)?;
+            let mut bytes = [0; 4];
+            status.copy_to(&mut bytes)?;
+            let expected = std::env::var("MOCK_FAMILY_STATUS")
+                .unwrap_or_else(|_| "0".into())
+                .parse::<u32>()
+                .unwrap();
+            assert_eq!(u32::from_le_bytes(bytes), expected);
+            Ok(())
+        })();
+        let result = context.release_quantized_temporaries(operation, scratch, status);
+        let failure = std::env::var("LELEKA_FAMILY_EXPECT_FAILURE").as_deref() == Ok("1");
+        assert_eq!(result.is_err(), failure, "result={result:?}");
+        let base = std::env::var("MOCK_CUDA_FAIL").unwrap_or_default();
+        let family = std::env::var("MOCK_CUDA_FAMILY_FAIL").unwrap_or_default();
+        let expected_charge = if family.contains("quant_sync")
+            || family.contains("quant_restore")
+            || base == "lookup:1,unload:1"
+        {
+            4 * n + n / 32 * 36 + 4
+        } else if base == "free:1" {
+            4 * n + 4
+        } else if base == "free:2" {
+            4 * n + n / 32 * 36
+        } else {
+            4 * n
+        };
+        assert_eq!(context.allocated_bytes(), expected_charge);
+        if family == "quant_launch,quant_sync,quant_restore" {
+            let error = format!("{result:?}");
+            let launch = error.find("cuLaunchKernel").unwrap();
+            let sync = error.find("cuCtxSynchronize").unwrap();
+            let restore = error.find("cuCtxPopCurrent_v2").unwrap();
+            assert!(launch < sync && sync < restore);
+        }
+        drop(input);
+        let close = context.close();
+        let close_failure = std::env::var("LELEKA_FAMILY_CLOSE_FAILURE").as_deref() == Ok("1");
+        if close_failure {
+            assert!(close.is_err());
+        } else if !failure {
+            close.unwrap();
+        }
     }
 }
