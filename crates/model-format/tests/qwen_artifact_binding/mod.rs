@@ -905,3 +905,150 @@ fn sec_uc143_checked_row_planner_refuses_alignment_product_tensor_and_file_overf
     tensor.byte_length = u64::MAX;
     assert!(plan_row(&tensor, 0, Some(1)).is_err());
 }
+
+// Literal little-endian encodings of [1, -2, +0, -0]. No product conversion
+// generates the expected bytes; the verified owners contain these exact inputs.
+const RANK1_VECTOR_BYTES: [(u32, &[u8]); 3] = [
+    (0, &[0, 0, 128, 63, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 128]),
+    (1, &[0, 60, 0, 192, 0, 0, 0, 128]),
+    (30, &[128, 63, 0, 192, 0, 0, 0, 128]),
+];
+const RANK1_ROLE: TensorRole = TensorRole::Global(GlobalRole::OutputHcNorm);
+
+fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
+    let mut first = TinyOwner::new(
+        0,
+        &[("fixture.vector".to_owned(), kind, vec![4])],
+        BTreeMap::new(),
+    );
+    assert_eq!(first.payloads[0].len(), expected.len());
+    let payload_start = first.bytes.len() - expected.len();
+    first.bytes[payload_start..].copy_from_slice(expected);
+    first.payloads[0].copy_from_slice(expected);
+    std::fs::write(&first.path, &first.bytes).unwrap();
+    let second = TinyOwner::new(
+        1,
+        &[("fixture.unused".to_owned(), 0, vec![1])],
+        BTreeMap::new(),
+    );
+    let owners = [first.open(), second.open()];
+    assert_eq!(owners[0].index().tensors[0].dimensions, [4]);
+    let roles = BTreeMap::from([(RANK1_ROLE, resolved(&owners[0], 0, 0))]);
+    let metadata = snapshots();
+    (
+        Qwen4ExpArtifact {
+            shards: owners,
+            topology: topology(&metadata[0]).unwrap(),
+            tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
+            roles,
+        },
+        [first, second],
+    )
+}
+
+#[test]
+fn sec_uc143_rank1_float_vectors_stream_literal_bytes_from_retained_fd() {
+    // [SEC][UC-143] replacement filenames cannot substitute verified vectors.
+    for (kind, expected) in RANK1_VECTOR_BYTES {
+        let (mut artifact, fixtures) = rank1_vector_owner(kind, expected);
+        fixtures[0].replace_path();
+        let mut actual = Vec::new();
+        let mut callbacks = 0;
+        artifact
+            .stream_row(RANK1_ROLE, 0, |chunk| {
+                callbacks += 1;
+                actual.extend_from_slice(chunk);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(callbacks, 1);
+        assert_eq!(actual, expected, "rank1 kind {kind}");
+    }
+}
+
+#[test]
+fn sec_uc143_rank1_float_vectors_refuse_row_and_expert_before_callback() {
+    // [SEC][UC-143] a vector is exactly one row and has no expert axis.
+    for (kind, expected) in RANK1_VECTOR_BYTES {
+        let (mut artifact, _fixtures) = rank1_vector_owner(kind, expected);
+        let mut callbacks = 0;
+        for row in [1, u64::MAX] {
+            let error = artifact
+                .stream_row(RANK1_ROLE, row, |_| {
+                    callbacks += 1;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(matches!(error, BindingError::Range("row_index")));
+        }
+        for expert in [0, 1, u64::MAX] {
+            let error = artifact
+                .stream_expert_row(RANK1_ROLE, expert, 0, |_| {
+                    callbacks += 1;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(matches!(error, BindingError::Role("rank_mismatch")));
+        }
+        assert_eq!(callbacks, 0, "rank1 kind {kind}");
+    }
+}
+
+#[test]
+fn sec_uc143_rank1_float_vectors_refuse_kind_extent_and_bounds_before_callback() {
+    // [SEC][UC-143] corrupted private descriptors cannot leak partial bytes.
+    for (kind, expected) in RANK1_VECTOR_BYTES {
+        let (mut artifact, _fixtures) = rank1_vector_owner(kind, expected);
+        let base = artifact.roles[&RANK1_ROLE].clone();
+        let mut callbacks = 0;
+        for case in 0..4 {
+            let mut tensor = base.clone();
+            match case {
+                0 => {
+                    tensor.kind = 14;
+                    tensor.dimensions = vec![256];
+                    tensor.byte_length = 210;
+                }
+                1 => tensor.byte_length += 1,
+                2 => tensor.absolute_start = u64::MAX,
+                _ => tensor.file_size = tensor.absolute_start + tensor.byte_length - 1,
+            }
+            artifact.roles.insert(RANK1_ROLE, tensor);
+            let error = artifact
+                .stream_row(RANK1_ROLE, 0, |_| {
+                    callbacks += 1;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(match case {
+                0 => matches!(error, BindingError::Geometry("kind")),
+                1 => matches!(error, BindingError::Geometry("indexed_byte_count")),
+                _ => matches!(error, BindingError::Range("file_bounds")),
+            });
+        }
+        assert_eq!(callbacks, 0, "rank1 kind {kind}");
+    }
+}
+
+#[test]
+fn sec_uc143_rank1_float_vectors_refuse_retained_file_truncation_before_callback() {
+    // [SEC][UC-143] retained FD size is checked before delivering vector data.
+    for (kind, expected) in RANK1_VECTOR_BYTES {
+        let (mut artifact, fixtures) = rank1_vector_owner(kind, expected);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&fixtures[0].path)
+            .unwrap()
+            .set_len(32)
+            .unwrap();
+        let mut callbacks = 0;
+        let error = artifact
+            .stream_row(RANK1_ROLE, 0, |_| {
+                callbacks += 1;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(matches!(error, BindingError::Io(_)));
+        assert_eq!(callbacks, 0, "rank1 kind {kind}");
+    }
+}

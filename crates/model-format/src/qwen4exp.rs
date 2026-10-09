@@ -1129,8 +1129,10 @@ fn plan_row(
 ) -> Result<(u64, u64), BindingError> {
     let dimensions = &tensor.dimensions;
     match (dimensions.len(), expert) {
+        (1, None) if matches!(tensor.kind, 0 | 1 | 30) => {}
+        (1, None) => return Err(BindingError::Geometry("kind")),
         (2, None) | (3, Some(_)) => {}
-        (2, Some(_)) | (3, None) => return Err(BindingError::Role("rank_mismatch")),
+        (1 | 2, Some(_)) | (3, None) => return Err(BindingError::Role("rank_mismatch")),
         _ => return Err(BindingError::Role("rank")),
     }
     let (block_elements, block_bytes) =
@@ -1154,12 +1156,13 @@ fn plan_row(
         .checked_mul(block_bytes)
         .ok_or(BindingError::Range("row_bytes"))?;
     let relative = match (dimensions.len(), expert) {
+        (1, None) if row == 0 => Some(0),
         (2, None) if row < dimensions[1] => row.checked_mul(row_bytes),
         (3, Some(expert)) if expert < dimensions[2] && row < dimensions[1] => expert
             .checked_mul(dimensions[1])
             .and_then(|base| base.checked_add(row))
             .and_then(|index| index.checked_mul(row_bytes)),
-        (2 | 3, _) => return Err(BindingError::Range("row_index")),
+        (1..=3, _) => return Err(BindingError::Range("row_index")),
         _ => unreachable!("rank checked above"),
     }
     .ok_or(BindingError::Range("row_offset"))?;
