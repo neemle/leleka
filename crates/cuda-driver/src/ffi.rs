@@ -667,7 +667,11 @@ mod enabled {
             };
             if matches!(
                 operation,
-                FixedOperation::CommonQuantize | FixedOperation::Projection(_)
+                FixedOperation::CommonQuantize
+                    | FixedOperation::Projection(_)
+                    | FixedOperation::Q6K
+                    | FixedOperation::Q6KQuantize
+                    | FixedOperation::Q6KProject
             ) {
                 validate_projection_ptx(bytes)?;
             }
@@ -1174,6 +1178,10 @@ mod projection_tests {
     use super::*;
     #[test]
     fn new_fixed_asset_encoding_refuses_unicode_before_driver_call() {
+        assert_eq!(
+            validate_projection_ptx(include_bytes!("q6_k_q8_1.ptx")),
+            Ok(())
+        );
         assert_eq!(
             validate_projection_ptx(include_bytes!("q8_1_quantize.ptx")),
             Ok(())

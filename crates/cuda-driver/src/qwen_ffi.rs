@@ -51,8 +51,10 @@ pub(super) enum Operation {
     QsaBlockTopk,
     QsaAttend,
     QsaGate,
+    KarPleScatter,
+    KarPleDecode,
 }
-pub(super) const OPERATIONS: [Operation; 39] = [
+pub(super) const OPERATIONS: [Operation; 41] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -92,6 +94,8 @@ pub(super) const OPERATIONS: [Operation; 39] = [
     Operation::QsaBlockTopk,
     Operation::QsaAttend,
     Operation::QsaGate,
+    Operation::KarPleScatter,
+    Operation::KarPleDecode,
 ];
 pub(super) const QSA_OPERATIONS: [Operation; 13] = [
     Operation::QsaSplit,
@@ -148,9 +152,14 @@ impl Operation {
             Self::QsaBlockTopk => c"leleka_qsa_block_topk",
             Self::QsaAttend => c"leleka_qsa_attend",
             Self::QsaGate => c"leleka_qsa_gate_f32",
+            Self::KarPleScatter => c"leleka_kar_ple_scatter",
+            Self::KarPleDecode => c"leleka_kar_ple_decode",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if matches!(self, Self::KarPleScatter | Self::KarPleDecode) {
+            return kar_ple_layout(self, 1).expect("fixed minimum KAR PLE geometry");
+        }
         if QSA_OPERATIONS.contains(&self) {
             return qsa_layout(self, u32::from(self == Self::QsaAttend))
                 .expect("fixed minimum QSA geometry");
@@ -200,6 +209,7 @@ impl Operation {
         // Other entries use their ordered buffer pointers, then epsilon only
         // for Norm; fixed N/HC/H live in the qualified executable contract.
         let (bytes, align, count, outputs, rows, columns, block) = match self {
+            Self::KarPleScatter | Self::KarPleDecode => unreachable!("KAR PLE geometry above"),
             Self::QsaSplit
             | Self::QsaNormQ
             | Self::QsaNormK
@@ -522,6 +532,46 @@ impl Operation {
     pub(super) fn has_epsilon(self) -> bool {
         matches!(self, Self::Norm | Self::GdnQk | Self::GdnOutNorm)
     }
+}
+
+pub(super) fn kar_ple_layout(operation: Operation, value: u32) -> Result<Layout> {
+    let (bytes, align, count, outputs, grid, block, parameter) = match operation {
+        Operation::KarPleScatter if (1..=16).contains(&value) => (
+            [67_108_864, value as usize * 56, 0, 0, 0, 0, 0, 0],
+            [1, 4, 1, 1, 1, 1, 1, 1],
+            2,
+            1,
+            value,
+            64,
+            2,
+        ),
+        Operation::KarPleDecode if (1..=65_535).contains(&value) => (
+            [67_108_864, 64, value as usize * 8, 10_240, 0, 0, 0, 0],
+            [1, 4, 2, 4, 1, 1, 1, 1],
+            4,
+            8,
+            16,
+            256,
+            4,
+        ),
+        _ => return Err(Error::InvalidQwenShape),
+    };
+    Ok(Layout {
+        bytes,
+        align,
+        count,
+        outputs,
+        rows: 16,
+        columns: 160,
+        grid,
+        grid_y: 1,
+        grid_z: 1,
+        shared_bytes: 0,
+        integer: Some((value, parameter)),
+        block,
+        block_y: 1,
+        projection: false,
+    })
 }
 
 pub(super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layout> {
@@ -1036,6 +1086,7 @@ const QSA_ASSETS: [Asset; 13] = [
 ];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
+        Operation::KarPleScatter | Operation::KarPleDecode => None,
         Operation::Down => Some(&BF16_ASSETS[0]),
         Operation::Up => Some(&BF16_ASSETS[1]),
         Operation::InjectProjection => Some(&BF16_ASSETS[2]),
@@ -1278,6 +1329,89 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kar_ple_fixed_abi_and_boundary_refusals() {
+        for (op, value, entry, bytes, align, outputs, grid, block, scalar_index) in [
+            (
+                Operation::KarPleScatter,
+                16,
+                c"leleka_kar_ple_scatter",
+                vec![67_108_864, 896],
+                vec![1, 4],
+                1,
+                16,
+                64,
+                2,
+            ),
+            (
+                Operation::KarPleDecode,
+                65_535,
+                c"leleka_kar_ple_decode",
+                vec![67_108_864, 64, 524_280, 10_240],
+                vec![1, 4, 2, 4],
+                8,
+                16,
+                256,
+                4,
+            ),
+        ] {
+            let layout = kar_ple_layout(op, value).unwrap();
+            assert_eq!(op.entry(), entry);
+            assert_eq!(&layout.bytes[..layout.count], bytes);
+            assert_eq!(&layout.align[..layout.count], align);
+            assert_eq!(
+                (layout.outputs, layout.grid, layout.block),
+                (outputs, grid, block)
+            );
+            assert_eq!(
+                (
+                    layout.grid_y,
+                    layout.grid_z,
+                    layout.block_y,
+                    layout.shared_bytes
+                ),
+                (1, 1, 1, 0)
+            );
+            assert_eq!(layout.integer, Some((value, scalar_index)));
+            assert!(asset(op).is_none());
+            let addresses = [101u64, 202, 303, 404, 505, 606, 707, 808];
+            let args = Arguments::with_layout(
+                op,
+                layout,
+                addresses.map(ffi::BufferHandle::synthetic),
+                0.0,
+            );
+            let mut moved = std::hint::black_box(args);
+            let table = moved.parameters();
+            // SAFETY: the private raw-owned table is live, and this frozen ABI
+            // contains exactly its buffer addresses followed by one u32.
+            unsafe {
+                for (i, address) in addresses.iter().enumerate().take(layout.count) {
+                    assert_eq!(*(*table.add(i)).cast::<u64>(), *address);
+                }
+                assert_eq!(*(*table.add(scalar_index)).cast::<u32>(), value);
+                assert!((*table.add(scalar_index + 1)).is_null());
+            }
+        }
+        for (op, maximum) in [
+            (Operation::KarPleScatter, 16),
+            (Operation::KarPleDecode, 65_535),
+        ] {
+            assert!(kar_ple_layout(op, 1).is_ok());
+            assert!(kar_ple_layout(op, maximum).is_ok());
+            for invalid in [0, maximum + 1, u32::MAX] {
+                assert!(matches!(
+                    kar_ple_layout(op, invalid),
+                    Err(Error::InvalidQwenShape)
+                ));
+            }
+        }
+        assert!(matches!(
+            kar_ple_layout(Operation::Norm, 1),
+            Err(Error::InvalidQwenShape)
+        ));
+    }
     #[test]
     fn qsa_new_literal_abi_scalar_order_and_geometry() {
         // Independently frozen producer ABI, STRA-172 AD10; no candidate PTX.
@@ -1429,7 +1563,10 @@ mod tests {
                 (outputs, grid, grid_y, 1, 256, 1, shared)
             );
             assert_eq!(layout.integer, index.map(|i| (3, i)));
-            assert!(asset(operation).is_none());
+            asset(operation)
+                .expect("qualified fixed QSA asset")
+                .validate(operation)
+                .unwrap();
             let addresses = [101, 202, 303, 404, 505, 606, 707, 808];
             let handles = addresses.map(ffi::BufferHandle::synthetic);
             let arguments = Arguments::with_layout(operation, layout, handles, 0.0);
@@ -1455,11 +1592,11 @@ mod tests {
                 assert_eq!(*alignment, if packed { 2 } else { 4 });
             }
         }
-        assert_eq!(OPERATIONS.len(), 39);
-        for operation in OPERATIONS
-            .into_iter()
-            .filter(|op| !QSA_OPERATIONS.contains(op))
-        {
+        assert_eq!(OPERATIONS.len(), 41);
+        for operation in OPERATIONS.into_iter().filter(|op| {
+            !QSA_OPERATIONS.contains(op)
+                && !matches!(op, Operation::KarPleScatter | Operation::KarPleDecode)
+        }) {
             let old = operation.layout();
             assert_eq!((old.grid_y, old.shared_bytes, old.integer), (1, 0, None));
         }
@@ -1578,7 +1715,7 @@ mod tests {
                 assert!((*parameters.add(count)).is_null());
             }
         }
-        assert_eq!(OPERATIONS.len(), 39);
+        assert_eq!(OPERATIONS.len(), 41);
     }
 
     #[test]

@@ -246,7 +246,11 @@ fn ranges_layout(
     }
     for i in 0..layout.count {
         for j in i + 1..layout.count {
-            if layout.outputs & ((1 << i) | (1 << j)) == 0 {
+            if !matches!(
+                operation,
+                Operation::KarPleScatter | Operation::KarPleDecode
+            ) && layout.outputs & ((1 << i) | (1 << j)) == 0
+            {
                 continue;
             }
             if handles[i].overlaps(bytes[i], handles[j], bytes[j]) {
@@ -318,6 +322,62 @@ fn admission<'asset>(
     Ok((asset, layout, handles))
 }
 impl Context<'_> {
+    fn kar_ple_call(
+        &self,
+        operation: Operation,
+        buffers: &[&DeviceBuffer<'_>],
+        value: u32,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            buffers,
+            Admission {
+                operation,
+                layout: qwen_ffi::kar_ple_layout(operation, value),
+                asset: qwen_ffi::asset(operation),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(operation, layout, handles, 0.0),
+        )
+    }
+
+    /// Fixed experimental PLE row-cache scatter. Missing qualification refuses
+    /// before native mutation. Zero misses must skip this call.
+    pub fn kar_ple_scatter(
+        &self,
+        cache: &mut DeviceBuffer<'_>,
+        updates: &DeviceBuffer<'_>,
+        count: u32,
+    ) -> Result<()> {
+        self.kar_ple_call(Operation::KarPleScatter, &[cache, updates], count)
+    }
+
+    /// Decode exactly sixteen fixed L2 PLE rows. Partition count is derived
+    /// from the exact four-FP16 book extent; the producer validates row data.
+    pub fn kar_ple_decode(
+        &self,
+        cache: &DeviceBuffer<'_>,
+        slots: &DeviceBuffer<'_>,
+        books: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        if !books.bytes.is_multiple_of(8) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let parts = u32::try_from(books.bytes / 8).map_err(|_| Error::InvalidQwenShape)?;
+        self.kar_ple_call(
+            Operation::KarPleDecode,
+            &[cache, slots, books, output],
+            parts,
+        )
+    }
+
     fn qsa_call(
         &self,
         operation: Operation,
@@ -905,6 +965,125 @@ impl Context<'_> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn kar_ple_whole_spans_require_all_disjoint_allocations() {
+        for (operation, value) in [
+            (Operation::KarPleScatter, 16),
+            (Operation::KarPleDecode, 65_535),
+        ] {
+            let layout = qwen_ffi::kar_ple_layout(operation, value).unwrap();
+            let handles =
+                std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
+            assert_eq!(
+                ranges_layout(operation, layout, handles, layout.bytes, false),
+                Ok(())
+            );
+            for i in 0..layout.count {
+                let mut short = layout.bytes;
+                short[i] -= 1;
+                assert_eq!(
+                    ranges_layout(operation, layout, handles, short, false),
+                    Err(Error::InvalidQwenShape)
+                );
+                if layout.align[i] > 1 {
+                    let mut misaligned = handles;
+                    misaligned[i] = ffi::BufferHandle::synthetic(handles[i].qwen_address() + 1);
+                    assert_eq!(
+                        ranges_layout(operation, layout, misaligned, layout.bytes, false),
+                        Err(Error::InvalidQwenShape)
+                    );
+                }
+                for j in i + 1..layout.count {
+                    let mut alias = handles;
+                    alias[j] = handles[i];
+                    assert_eq!(
+                        ranges_layout(operation, layout, alias, layout.bytes, false),
+                        Err(Error::OutputAliasesInput)
+                    );
+                }
+            }
+            let mut overflow = handles;
+            overflow[0] = ffi::BufferHandle::synthetic(u64::MAX - 63);
+            assert_eq!(
+                ranges_layout(operation, layout, overflow, layout.bytes, false),
+                Err(Error::InvalidQwenShape)
+            );
+            assert_eq!(
+                ranges_layout(operation, layout, handles, layout.bytes, true),
+                Err(Error::OutputAliasesInput)
+            );
+        }
+    }
+
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )))]
+    #[test]
+    fn kar_ple_unqualified_public_calls_preserve_owner_and_cache() {
+        use crate::{Driver, FixedPairKernels, ProjectionKernels};
+        use std::marker::PhantomData;
+        let driver = Driver {
+            api: Rc::new(ffi::Api),
+            version: 0,
+        };
+        let context = Context {
+            driver: &driver,
+            handle: Some(ffi::ContextHandle::synthetic(1)),
+            budget: 100_000_000,
+            allocated: Cell::new(67_119_176),
+            poisoned: Cell::new(false),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
+            q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| {
+                Cell::<Option<ProjectionKernels>>::new(None)
+            }),
+            qwen_kernels: Cache::new(),
+        };
+        let buffer = |address, bytes| DeviceBuffer {
+            context: &context,
+            handle: Some(ffi::BufferHandle::synthetic(address)),
+            bytes,
+            _thread: PhantomData,
+        };
+        let mut cache = buffer(0x10000000, 67_108_864);
+        let mut updates = buffer(0x20000000, 56);
+        let mut slots = buffer(0x30000000, 64);
+        let mut books = buffer(0x40000000, 8);
+        let mut out = buffer(0x50000000, 10_240);
+        assert_eq!(
+            context.kar_ple_scatter(&mut cache, &updates, 1),
+            Err(Error::UnsupportedQwenOperation)
+        );
+        assert_eq!(
+            context.kar_ple_decode(&cache, &slots, &books, &mut out),
+            Err(Error::UnsupportedQwenOperation)
+        );
+        assert_eq!(context.allocated.get(), 67_119_176);
+        assert!(!context.poisoned.get());
+        assert!(
+            context
+                .qwen_kernels
+                .slots
+                .iter()
+                .all(|slot| slot.get().is_none())
+        );
+        context.poisoned.set(true);
+        assert_eq!(
+            context.kar_ple_scatter(&mut cache, &updates, 1),
+            Err(Error::ContextPoisoned)
+        );
+        context.poisoned.set(false);
+        // Synthetic buffers never own real device allocations.
+        for b in [&mut cache, &mut updates, &mut slots, &mut books, &mut out] {
+            b.handle = None;
+        }
+    }
 
     #[test]
     fn qsa_new_preflight_checks_whole_spans_aliases_and_fixed_shared_memory() {
