@@ -84,7 +84,13 @@ fn projection_ptx(kind: ProjectionKind) -> Option<&'static [u8]> {
         | ProjectionKind::Routed(RoutedFormat::IQ4_XS) => {
             Some(concat!(include_str!("iq4_xs_q8_1.ptx"), "\0").as_bytes())
         }
-        _ => None,
+        // STRA-153 qualified the routed Q2_0 artifact independently (exact
+        // producer source SHA-256: 8e81dbbaa76d8516476339c168f1d9c172341a78ccecda08714a13a5687e3b6e).
+        // This fixed arm only composes that frozen asset; public GPU parity is
+        // still a separate STRA-154 acceptance gate.
+        ProjectionKind::Routed(RoutedFormat::Q2_0) => {
+            Some(concat!(include_str!("q2_0_q8_1.ptx"), "\0").as_bytes())
+        }
     }
 }
 #[cfg(any(
@@ -1076,6 +1082,20 @@ mod projection_tests {
         assert_eq!(
             projection_entry(kind).to_bytes(),
             b"leleka_iq2_s_q8_1_routed"
+        );
+    }
+    #[test]
+    fn q2_0_routed_selector_resolves_only_its_qualified_asset() {
+        let kind = ProjectionKind::Routed(RoutedFormat::Q2_0);
+        let bytes = projection_ptx(kind).expect("fixed Q2_0 asset is integrated");
+        assert_eq!(
+            bytes,
+            concat!(include_str!("q2_0_q8_1.ptx"), "\0").as_bytes()
+        );
+        assert_eq!(validate_projection_ptx(bytes), Ok(()));
+        assert_eq!(
+            projection_entry(kind).to_bytes(),
+            b"leleka_q2_0_q8_1_routed"
         );
     }
     #[test]

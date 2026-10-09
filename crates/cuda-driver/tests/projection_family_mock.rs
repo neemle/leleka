@@ -124,6 +124,7 @@ fn common_protocol_matrix() {
     let iq2s_enabled = std::env::var("LELEKA_FAMILY_IQ2S_ENABLED").as_deref() == Ok("1");
     let iq4nl_enabled = std::env::var("LELEKA_FAMILY_IQ4NL_ENABLED").as_deref() == Ok("1");
     let iq4xs_enabled = std::env::var("LELEKA_FAMILY_IQ4XS_ENABLED").as_deref() == Ok("1");
+    let q2_enabled = std::env::var("LELEKA_FAMILY_Q2_ENABLED").as_deref() == Ok("1");
     let driver = Driver::load().unwrap();
     let context = driver.device(0).unwrap().create_context(8192).unwrap();
     let mut w = context.allocate(4).unwrap();
@@ -153,6 +154,7 @@ fn common_protocol_matrix() {
                 || (iq2s_enabled && kind == KINDS[4])
                 || (iq4nl_enabled && (kind == KINDS[5] || kind == KINDS[6]))
                 || (iq4xs_enabled && (kind == KINDS[7] || kind == KINDS[8]))
+                || (q2_enabled && kind == KINDS[9])
             {
                 Err(Error::InvalidProjectionShape)
             } else {
@@ -180,13 +182,15 @@ fn common_protocol_matrix() {
         ),
         Err(Error::ContextMismatch)
     );
-    for mode in [0, 1, 2, 3, 4, 5, 6] {
+    for mode in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
         if (mode == 0 && !q8_enabled)
             || (mode == 1 && !q4k_enabled)
             || (mode == 2 && !iq3_enabled)
             || (mode == 3 && !iq3s_enabled)
             || (mode == 4 && !iq2s_enabled)
             || ((mode == 5 || mode == 6) && !iq4nl_enabled)
+            || ((mode == 7 || mode == 8) && !iq4xs_enabled)
+            || (mode == 9 && !q2_enabled)
         {
             continue;
         }
@@ -268,6 +272,7 @@ fn common_protocol_matrix() {
         && iq2s_enabled
         && iq4nl_enabled
         && iq4xs_enabled
+        && q2_enabled
     {
         // One owner, one shared quantizer, distinct format slots (with the
         // IQ4_NL dense/routed entries sharing their single paired module).
@@ -287,10 +292,14 @@ fn common_protocol_matrix() {
         iq4nl_weights.copy_from(&[3; 18]).unwrap();
         let mut iq4xs_weights = context.allocate(136).unwrap();
         iq4xs_weights.copy_from(&[3; 136]).unwrap();
+        let mut q2_weights = context.allocate(18).unwrap();
+        q2_weights.copy_from(&[3; 18]).unwrap();
         let mut short_activation = context.allocate(128).unwrap();
         short_activation.copy_from(&[0; 128]).unwrap();
         let mut wide_activation = context.allocate(1024).unwrap();
         wide_activation.copy_from(&[0; 1024]).unwrap();
+        let mut q2_activation = context.allocate(256).unwrap();
+        q2_activation.copy_from(&[0; 256]).unwrap();
         let mut output = context.allocate(4).unwrap();
         let charged = context.allocated_bytes();
         for (weights, activation, mode, columns) in [
@@ -303,6 +312,7 @@ fn common_protocol_matrix() {
             (&iq4nl_weights, &short_activation, 6, 32),
             (&iq4xs_weights, &wide_activation, 7, 256),
             (&iq4xs_weights, &wide_activation, 8, 256),
+            (&q2_weights, &q2_activation, 9, 64),
             (&q8_weights, &short_activation, 0, 32),
         ] {
             context
@@ -332,6 +342,7 @@ fn common_protocol_matrix() {
             "module_family_iq2s ",
             "module_family_iq4nl ",
             "module_family_iq4xs ",
+            "module_family_q2 ",
         ] {
             assert_eq!(
                 mixed.lines().filter(|line| line.starts_with(label)).count(),
@@ -382,15 +393,24 @@ fn common_protocol_matrix() {
                 .count(),
             2
         );
+        assert_eq!(
+            mixed
+                .lines()
+                .filter(|line| line.starts_with("family_q2_projection_complete "))
+                .count(),
+            1
+        );
         println!(
-            "FAMILY_MIXED_CACHE PASS q8-q4k-iq3xxs-iq3s-iq2s-iq4nl-iq4xs-q8 shared_quantizer=true"
+            "FAMILY_MIXED_CACHE PASS q8-q4k-iq3xxs-iq3s-iq2s-iq4nl-iq4xs-q2-q8 shared_quantizer=true"
         );
         drop(output);
         drop(wide_activation);
+        drop(q2_activation);
         drop(short_activation);
         drop(iq3_weights);
         drop(iq4nl_weights);
         drop(iq4xs_weights);
+        drop(q2_weights);
         drop(iq2s_weights);
         drop(iq3s_weights);
         drop(q4k_weights);
@@ -405,7 +425,7 @@ fn common_protocol_matrix() {
 }
 
 #[test]
-#[ignore = "requires root-delivered genuine integrated Q8 asset; CPU transport only"]
+#[ignore = "requires frozen integrated assets; CPU transport only"]
 fn family_public_q8_child() {
     assert_eq!(
         std::env::var("LELEKA_CUDA_MOCK_HARNESS").as_deref(),
@@ -420,12 +440,19 @@ fn family_public_q8_child() {
         .unwrap_or_else(|_| "0".into())
         .parse()
         .unwrap();
-    assert!(mode <= 8);
+    assert!(mode <= 9);
+    if mode == 9 {
+        assert_eq!(
+            std::env::var("LELEKA_FAMILY_Q2_ENABLED").as_deref(),
+            Ok("1")
+        );
+    }
     let columns = match mode {
         0 => 640,
         1 | 3 | 4 | 7 | 8 => 256,
         2 => 768,
         5 | 6 => 640,
+        9 => 64,
         _ => unreachable!(),
     };
     let valid_weight_bytes = match mode {
@@ -436,6 +463,7 @@ fn family_public_q8_child() {
         4 => 410,
         5 | 6 => 1800,
         7 | 8 => 680,
+        9 => 90,
         _ => unreachable!(),
     };
     let scratch_bytes = columns / 32 * 36;
@@ -451,6 +479,8 @@ fn family_public_q8_child() {
         "module_family_iq4nl "
     } else if mode == 7 || mode == 8 {
         "module_family_iq4xs "
+    } else if mode == 9 {
+        "module_family_q2 "
     } else {
         "module_family_iq3xxs "
     };
@@ -466,6 +496,8 @@ fn family_public_q8_child() {
         "family_iq4nl_projection_complete "
     } else if mode == 7 || mode == 8 {
         "family_iq4xs_projection_complete "
+    } else if mode == 9 {
+        "family_q2_projection_complete "
     } else {
         "family_iq3xxs_projection_complete "
     };
@@ -481,6 +513,8 @@ fn family_public_q8_child() {
         "family_iq4nl_projection_launch "
     } else if mode == 7 || mode == 8 {
         "family_iq4xs_projection_launch "
+    } else if mode == 9 {
+        "family_q2_projection_launch "
     } else {
         "family_iq3xxs_projection_launch "
     };
@@ -497,6 +531,7 @@ fn family_public_q8_child() {
                 4 => 1700,
                 5 | 6 => 5000,
                 7 | 8 => 1800,
+                9 => 400,
                 _ => unreachable!(),
             }
         } else {
