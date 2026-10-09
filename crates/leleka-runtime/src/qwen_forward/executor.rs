@@ -10,6 +10,9 @@ use super::{
     input::InputStage,
     moe_expert::MoeExpertStage,
     moe_route::MoeRouteStage,
+    output::OutputStage,
+    qsa_attention::QsaAttentionStage,
+    qsa_index::QsaIndexStage,
     session::{QwenSession, QwenStepTxn},
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
@@ -23,6 +26,28 @@ impl QwenForward {
         pos: Position,
         session: &mut QwenSession<'_>,
     ) -> Result<TokenId> {
+        Self::step_inner(binding, token, pos, session, None)
+    }
+
+    /// Complete-forward entry retains the loaded output head across tokens.
+    /// Unsupported stages abort the same transaction without state publication.
+    pub(crate) fn step_with_output(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+    ) -> Result<TokenId> {
+        Self::step_inner(binding, token, pos, session, Some(output))
+    }
+
+    fn step_inner(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: Option<&OutputStage<'_, '_>>,
+    ) -> Result<TokenId> {
         session.transact(token, pos, &binding.identity(), |txn| {
             // Validate the complete producer-bound descriptor sequence before
             // touching any model rows or invoking a stage.
@@ -31,38 +56,60 @@ impl QwenForward {
             let input = InputStage::consume(binding, token, pos, txn)?;
             txn.stage_input(input)?;
 
-            // Consume the real first attention producer. Later stages remain
-            // explicit refusals until their typed providers are implemented.
-            let descriptor = binding
-                .ordered_layers()
-                .first()
-                .ok_or(Error::InvalidDimension)?;
-            let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-            let residual = read_layer_attention(binding, layer, None, txn)?;
-            match descriptor.kind() {
-                BoundLayerKind::Gdn => {
-                    let prior = txn.gdn_prior(layer)?;
-                    let mut attention = GdnStage::step(binding, layer, &residual, &prior, txn)?;
-                    attention.validate_origin(&binding.identity())?;
-                    attention.identity().validate(token, pos, layer)?;
-                    let pending = attention.take_pending()?;
-                    txn.stage_gdn(&prior, pending)?;
-                    let injected = GrStage::inject(
-                        binding,
-                        &residual,
-                        attention.output(),
-                        attention.identity(),
-                        txn,
-                    )?;
-                    let ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
-                    let route = MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn)?;
-                    let _experts = MoeExpertStage::execute(binding, layer, route, &ffn, txn)?;
-                    // The next consumer must inject a complete expert output;
-                    // until it exists, no transaction state can be published.
-                    Err(Error::Unsupported(Stage::MoeExpert))
-                }
-                BoundLayerKind::Qsa => Err(Error::Unsupported(Stage::QsaIndex)),
+            let mut previous = None;
+            for descriptor in binding.ordered_layers() {
+                let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
+                let residual = read_layer_attention(binding, layer, previous.as_ref(), txn)?;
+                let injected = match descriptor.kind() {
+                    BoundLayerKind::Gdn => {
+                        let prior = txn.gdn_prior(layer)?;
+                        let mut attention = GdnStage::step(binding, layer, &residual, &prior, txn)?;
+                        attention.validate_origin(&binding.identity())?;
+                        attention.identity().validate(token, pos, layer)?;
+                        let pending = attention.take_pending()?;
+                        txn.stage_gdn(&prior, pending)?;
+                        GrStage::inject(
+                            binding,
+                            &residual,
+                            attention.output(),
+                            attention.identity(),
+                            txn,
+                        )?
+                    }
+                    BoundLayerKind::Qsa => {
+                        let prior = txn.qsa_prior(layer)?;
+                        let mut prepared =
+                            QsaIndexStage::prepare(binding, layer, &residual, pos, &prior, txn)?;
+                        prepared.validate_origin(&binding.identity(), layer)?;
+                        prepared.identity().validate(token, pos, layer)?;
+                        let pending = prepared.take_pending()?;
+                        txn.stage_qsa(&prior, pending)?;
+                        let attention = QsaAttentionStage::decode(binding, layer, prepared, txn)?;
+                        attention.validate_origin(&binding.identity(), layer)?;
+                        attention.identity().validate(token, pos, layer)?;
+                        GrStage::inject(
+                            binding,
+                            &residual,
+                            attention.output(),
+                            attention.identity(),
+                            txn,
+                        )?
+                    }
+                };
+                let ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
+                let route = MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn)?;
+                let experts = MoeExpertStage::execute(binding, layer, route, &ffn, txn)?;
+                experts.validate_origin(&binding.identity())?;
+                experts.identity().validate(token, pos, layer)?;
+                let completed =
+                    GrStage::inject(binding, &ffn, experts.output(), experts.identity(), txn)?;
+                txn.mark_layer_complete(&completed)?;
+                previous = Some(completed);
             }
+            let output = output.ok_or(Error::Unsupported(Stage::Output))?;
+            let final_residual = previous.as_ref().ok_or(Error::InvalidDimension)?;
+            let logits = output.logits(binding, final_residual, txn)?;
+            txn.finish_forward(logits)
         })
     }
 
@@ -187,7 +234,7 @@ mod tests {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     #[ignore = "requires the two exact pinned IQ3_S GGUF shards and an available NVIDIA GPU"]
-    fn pinned_artifact_prefix_reaches_real_moe_expert_refusal_without_state_commit() {
+    fn pinned_artifact_prefix_reaches_qsa_after_real_moe_without_state_commit() {
         use crate::model_binding::qwen4exp_input::ModelBinding;
         use leleka_cuda_driver::Driver;
         use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
@@ -212,7 +259,7 @@ mod tests {
         let shard1 = VerifiedGgufFile::open(&shard1_path, SHARD1_SHA256)
             .unwrap_or_else(|_| panic!("pinned shard 1 verification failed"));
         let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
-            .unwrap_or_else(|_| panic!("pinned Qwen artifact binding failed"));
+            .unwrap_or_else(|error| panic!("pinned Qwen artifact binding failed: {error}"));
         let binding = ModelBinding::from_artifact(artifact)
             .unwrap_or_else(|_| panic!("pinned runtime binding failed"));
 
@@ -231,7 +278,7 @@ mod tests {
         let identity = binding.identity();
         assert_eq!(
             QwenForward::step(&binding, token, position, &mut session),
-            Err(Error::Unsupported(Stage::MoeExpert))
+            Err(Error::Unsupported(Stage::QsaIndex))
         );
 
         // Verify rollback in a no-GPU transaction at the same position. The
@@ -239,8 +286,10 @@ mod tests {
         let state_probe = session.transact(token, position, &identity, |txn| {
             assert_eq!(txn.input_predecessors()?, [-1, -1]);
             let layers = Dimension::new(u64::from(binding.layer_count()))?;
-            let first_layer = LayerId::new(0, layers)?;
-            assert_eq!(txn.gdn_prior(first_layer)?.next_position(), 0);
+            for index in 0..3 {
+                let layer = LayerId::new(index, layers)?;
+                assert_eq!(txn.gdn_prior(layer)?.next_position(), 0);
+            }
             assert_eq!(txn.ple_prior()?.next_position(), 0);
             Err(Error::NonFinite)
         });

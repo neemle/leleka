@@ -28,9 +28,12 @@ pub(crate) use moe_route::MoeRouteWeights;
 
 #[path = "qwen4exp_moe_expert.rs"]
 mod moe_expert;
+#[path = "qwen4exp_qsa.rs"]
+mod qsa;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
 };
+pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 
 pub(crate) const EMBEDDING_VALUES: usize = 2560;
 pub(crate) const PLE_ROW_VALUES: usize = 160;

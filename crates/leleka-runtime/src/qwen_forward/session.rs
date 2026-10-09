@@ -8,17 +8,13 @@ use super::gdn::{GdnOwner, GdnPending};
 use super::gr::InjectedResidual;
 use super::input::{InputReady, PleOwner, PlePending, PlePrior};
 use super::output::{FiniteLogits, greedy};
+pub(super) use super::qsa_index::QsaPrior as QsaIndexPrior;
+use super::qsa_index::{QsaOwner, QsaPending};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, GrRole, ModelBinding};
 use leleka_cuda_driver::Context;
 use std::{rc::Rc, thread::ThreadId};
 
 const STATE_CAPACITY: usize = 48;
-pub(super) struct QsaIndexPrior {
-    private: (),
-}
-pub(super) struct QsaAttentionPrior {
-    private: (),
-}
 
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
@@ -34,6 +30,8 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     ple_pending: Option<PlePending>,
     gdn_priors: [Option<GdnPrior>; STATE_CAPACITY],
     gdn_pending: [Option<GdnPending>; STATE_CAPACITY],
+    qsa_priors: [Option<QsaIndexPrior>; STATE_CAPACITY],
+    qsa_pending: [Option<QsaPending>; STATE_CAPACITY],
     completed_layers: u32,
     forward_output: Option<TokenId>,
 }
@@ -225,6 +223,66 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(())
     }
 
+    fn qsa_slot(&self, layer: LayerId) -> Result<usize> {
+        self.check_owner()?;
+        let expected = LayerId::new(
+            u64::from(layer.get()),
+            Dimension::new(u64::from(self.session.layer_count))?,
+        )?;
+        let index = layer.get() as usize;
+        if expected != layer || index >= STATE_CAPACITY || !self.session.qsa_layers[index] {
+            return Err(Error::InvalidLayer);
+        }
+        Ok(index)
+    }
+
+    pub(super) fn qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
+        let index = self.qsa_slot(layer)?;
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        if self.qsa_priors[index].is_none() {
+            let prior = match &self.session.qsa_states[index] {
+                Some(prior) => prior.clone(),
+                None if self.position.get() == 0 => {
+                    QsaIndexPrior::empty(self.binding.clone(), &self.session.qsa_owner, layer)?
+                }
+                None => return Err(Error::IdentityMismatch),
+            };
+            prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
+            self.qsa_priors[index] = Some(prior);
+        }
+        Ok(self.qsa_priors[index]
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .clone())
+    }
+
+    pub(super) fn validate_qsa_prior(&self, prior: &QsaIndexPrior, layer: LayerId) -> Result<()> {
+        let index = self.qsa_slot(layer)?;
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
+        if !self.qsa_priors[index]
+            .as_ref()
+            .is_some_and(|current| current.same_state(prior))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage_qsa(&mut self, prior: &QsaIndexPrior, pending: QsaPending) -> Result<()> {
+        let layer = pending.layer();
+        self.validate_qsa_prior(prior, layer)?;
+        pending.validate(prior, TokenLayer::new(self.token, self.position, layer))?;
+        let index = self.qsa_slot(layer)?;
+        if self.qsa_pending[index].is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.qsa_pending[index] = Some(pending);
+        Ok(())
+    }
+
     /// Only a producer-owned completed FFN residual proves a layer complete.
     pub(super) fn mark_layer_complete(&mut self, residual: &InjectedResidual) -> Result<()> {
         self.validate_binding(&self.session.binding)?;
@@ -305,6 +363,20 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
                 return Err(Error::IdentityMismatch);
             }
         }
+        let mut next_qsa = self.session.qsa_states.clone();
+        for (index, pending) in self.qsa_pending.into_iter().enumerate() {
+            if self.session.qsa_layers[index] {
+                let next = pending
+                    .ok_or(Error::Unsupported(Stage::QsaIndex))?
+                    .into_prior();
+                if next.layer().get() as usize != index || next.next_position() != next_position {
+                    return Err(Error::IdentityMismatch);
+                }
+                next_qsa[index] = Some(next);
+            } else if pending.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        }
         if self.session.layer_count > 0 {
             if self.completed_layers != self.session.layer_count || self.forward_output.is_none() {
                 return Err(Error::Unsupported(Stage::Executor));
@@ -317,6 +389,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         session.complete_cuda()?;
         session.ple_state = next_ple;
         session.gdn_states = next_states;
+        session.qsa_states = next_qsa;
         session.predecessors = [session.predecessors[1], token];
         session.next_position = next_position;
         Ok(())
@@ -345,6 +418,9 @@ pub(crate) struct QwenSession<'driver> {
     gdn_layers: [bool; STATE_CAPACITY],
     gdn_owner: GdnOwner,
     gdn_states: [Option<GdnPrior>; STATE_CAPACITY],
+    qsa_layers: [bool; STATE_CAPACITY],
+    qsa_owner: QsaOwner,
+    qsa_states: [Option<QsaIndexPrior>; STATE_CAPACITY],
 }
 
 impl<'driver> QwenSession<'driver> {
@@ -377,6 +453,14 @@ impl<'driver> QwenSession<'driver> {
             }),
             gdn_owner: GdnOwner::new(),
             gdn_states: std::array::from_fn(|_| None),
+            qsa_layers: std::array::from_fn(|index| {
+                binding
+                    .ordered_layers()
+                    .get(index)
+                    .is_some_and(|d| d.index() as usize == index && d.kind() == BoundLayerKind::Qsa)
+            }),
+            qsa_owner: QsaOwner::new(),
+            qsa_states: std::array::from_fn(|_| None),
         }
     }
 
@@ -420,6 +504,8 @@ impl<'driver> QwenSession<'driver> {
             ple_pending: None,
             gdn_priors: std::array::from_fn(|_| None),
             gdn_pending: std::array::from_fn(|_| None),
+            qsa_priors: std::array::from_fn(|_| None),
+            qsa_pending: std::array::from_fn(|_| None),
             completed_layers: 0,
             forward_output: None,
         })
@@ -476,6 +562,8 @@ impl<'driver> QwenSession<'driver> {
         self.ple_state = None;
         self.gdn_owner = GdnOwner::new();
         self.gdn_states = std::array::from_fn(|_| None);
+        self.qsa_owner = QsaOwner::new();
+        self.qsa_states = std::array::from_fn(|_| None);
         self.cuda_failed = false;
         Ok(())
     }
@@ -499,6 +587,9 @@ impl QwenSession<'_> {
             gdn_layers: [false; STATE_CAPACITY],
             gdn_owner: GdnOwner::new(),
             gdn_states: std::array::from_fn(|_| None),
+            qsa_layers: [false; STATE_CAPACITY],
+            qsa_owner: QsaOwner::new(),
+            qsa_states: std::array::from_fn(|_| None),
         }
     }
 }
@@ -515,6 +606,69 @@ mod tests {
 
     fn position(value: u64) -> Position {
         Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn qsa_session_prior_is_private_and_required_state_cannot_be_skipped() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 4;
+        session.qsa_layers[3] = true;
+        let layer = LayerId::new(3, Dimension::new(4).unwrap()).unwrap();
+        {
+            let mut txn = session.begin(token(3), position(0)).unwrap();
+            let prior = txn.qsa_prior(layer).unwrap();
+            assert!(txn.qsa_prior(layer).unwrap().same_state(&prior));
+            let foreign = QsaIndexPrior::empty(binding.clone(), &QsaOwner::new(), layer).unwrap();
+            assert_eq!(
+                txn.validate_qsa_prior(&foreign, layer),
+                Err(Error::IdentityMismatch)
+            );
+            assert_eq!(txn.validate_qsa_prior(&prior, layer), Ok(()));
+            let gdn_layer = LayerId::new(0, Dimension::new(4).unwrap()).unwrap();
+            assert!(matches!(txn.qsa_prior(gdn_layer), Err(Error::InvalidLayer)));
+        }
+        assert!(session.qsa_states[3].is_none());
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert_eq!(
+            session.transact(token(3), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(3),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                // Completion markers isolate the state gate, not model math.
+                txn.completed_layers = 4;
+                txn.forward_output = Some(token(4));
+                Ok(token(4))
+            }),
+            Err(Error::Unsupported(Stage::QsaIndex))
+        );
+        assert!(session.qsa_states[3].is_none());
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+    }
+
+    #[test]
+    fn qsa_session_reset_invalidates_old_generation_even_at_position_zero() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 4;
+        session.qsa_layers[3] = true;
+        let layer = LayerId::new(3, Dimension::new(4).unwrap()).unwrap();
+        let prior = session
+            .begin(token(3), position(0))
+            .unwrap()
+            .qsa_prior(layer)
+            .unwrap();
+        session.reset().unwrap();
+        let mut txn = session.begin(token(3), position(0)).unwrap();
+        let fresh = txn.qsa_prior(layer).unwrap();
+        assert!(!fresh.same_state(&prior));
+        assert_eq!(
+            txn.validate_qsa_prior(&prior, layer),
+            Err(Error::IdentityMismatch)
+        );
+        assert_eq!(txn.validate_qsa_prior(&fresh, layer), Ok(()));
     }
 
     #[test]
