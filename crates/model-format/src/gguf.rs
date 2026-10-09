@@ -41,7 +41,7 @@ pub struct TensorIndex {
     pub tensors: Vec<TensorInfo>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TokenizerMetadata {
     pub model: String,
     pub pre: String,
@@ -50,6 +50,31 @@ pub struct TokenizerMetadata {
     pub token_types: Option<Vec<u32>>,
     pub special_ids: BTreeMap<String, u32>,
     pub chat_template: String,
+}
+
+/// Bounded, owned values for the model metadata keys consumed by model-format
+/// admission. Unknown keys continue to be skipped by the GGUF reader.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MetadataValue {
+    Unsigned(u64),
+    Signed(i64),
+    Boolean(bool),
+    Float(f64),
+    Text(String),
+    UnsignedArray(Vec<u64>),
+    SignedArray(Vec<i64>),
+    FloatArray(Vec<f64>),
+    TextArray(Vec<String>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MetadataSnapshot {
+    pub architecture: Option<String>,
+    pub split_no: Option<u64>,
+    pub split_count: Option<u64>,
+    pub split_tensors_count: Option<u64>,
+    pub values: BTreeMap<String, MetadataValue>,
+    pub tokenizer: Option<TokenizerMetadata>,
 }
 
 /// An owned GGUF file whose complete bytes matched the declared digest at open.
@@ -65,6 +90,53 @@ pub struct VerifiedGgufFile {
 }
 
 const STREAM_BUFFER_BYTES: usize = 64 * 1024;
+const FLASH_NEXT_PROFILE_KEYS: &[&str] = &[
+    "qwen4exp.block_count",
+    "qwen4exp.embedding_length",
+    "qwen4exp.attention.head_count",
+    "qwen4exp.attention.head_count_kv",
+    "qwen4exp.expert_count",
+    "qwen4exp.expert_used_count",
+];
+const QWEN4EXP_BINDING_KEYS: &[&str] = &[
+    "qwen4exp.context_length",
+    "qwen4exp.block_count",
+    "qwen4exp.embedding_length",
+    "qwen4exp.embedding_length_per_layer_input",
+    "qwen4exp.attention.compress_ratios",
+    "qwen4exp.full_attention_interval",
+    "qwen4exp.expert_count",
+    "qwen4exp.expert_used_count",
+    "qwen4exp.expert_feed_forward_length",
+    "qwen4exp.expert_shared_feed_forward_length",
+    "qwen4exp.attention.head_count",
+    "qwen4exp.attention.head_count_kv",
+    "qwen4exp.attention.key_length",
+    "qwen4exp.attention.value_length",
+    "qwen4exp.attention.layer_norm_rms_epsilon",
+    "qwen4exp.hyper_connection.count",
+    "qwen4exp.hyper_connection.low_rank",
+    "qwen4exp.rope.dimension_count",
+    "qwen4exp.rope.dimension_sections",
+    "qwen4exp.rope.freq_base",
+    "qwen4exp.attention.indexer.head_count",
+    "qwen4exp.attention.indexer.key_length",
+    "qwen4exp.attention.indexer.top_k",
+    "qwen4exp.ssm.conv_kernel",
+    "qwen4exp.ssm.state_size",
+    "qwen4exp.ssm.group_count",
+    "qwen4exp.ssm.time_step_rank",
+    "qwen4exp.ssm.inner_size",
+    "qwen4exp.ple.layers",
+    "qwen4exp.ple.ngram_size",
+    "qwen4exp.ple.heads_per_ngram",
+    "qwen4exp.ple.conv_kernel",
+    "qwen4exp.ple.eos_token_id",
+    "qwen4exp.ple.image_token_id",
+    "qwen4exp.ple.head_offsets",
+    "qwen4exp.ple.head_vocab_sizes",
+    "qwen4exp.ple.layer_multipliers",
+];
 
 impl VerifiedGgufFile {
     /// Verify `sha256:<64 hex digits>` and strictly index the same opened file.
@@ -112,6 +184,54 @@ impl VerifiedGgufFile {
     /// Digest verified when opening, not a promise of later source immutability.
     pub fn artifact_sha256(&self) -> [u8; 32] {
         self.artifact_sha256
+    }
+
+    /// Parse the bounded model/tokenizer metadata through the already verified
+    /// descriptor. The path is never reopened and the indexed file size is
+    /// checked on both sides of the snapshot.
+    #[cfg(test)]
+    pub(crate) fn metadata_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_metadata_snapshot(
+            &mut self.file,
+            self.index.summary.file_size,
+            Some(QWEN4EXP_BINDING_KEYS),
+            true,
+        )?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    /// Parse only split metadata for the model binder's early admission phase.
+    /// Profile and tokenizer fields are skipped so their errors cannot precede
+    /// rejection of an invalid shard split.
+    pub(crate) fn split_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_split_metadata_snapshot(&mut self.file, self.index.summary.file_size)?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    /// Parse only Qwen profile fields, deferring tokenizer work so the model
+    /// binder can preserve profile-before-tokenizer error precedence.
+    pub(crate) fn profile_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_metadata_snapshot(
+            &mut self.file,
+            self.index.summary.file_size,
+            Some(QWEN4EXP_BINDING_KEYS),
+            false,
+        )?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
+    pub(crate) fn tokenizer_snapshot(&mut self) -> Result<Option<TokenizerMetadata>> {
+        self.check_size()?;
+        let snapshot =
+            read_metadata_snapshot(&mut self.file, self.index.summary.file_size, None, true)?;
+        self.check_size()?;
+        Ok(snapshot.tokenizer)
     }
 
     /// Stream an exact byte range within an indexed tensor through a buffer of
@@ -213,8 +333,15 @@ fn stream_file_span(
 /// Metadata admission for the specialised engine, before expensive preparation.
 /// Mirrors artifact/gguf_reader.hpp::Qwen4ExpGuard; this does not inspect tensor values.
 pub fn check_flash_next_profile(path: &Path) -> Result<()> {
-    let summary = inspect(path)?;
-    if summary.architecture.as_deref() != Some("qwen4exp") {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    read_index_file(&mut file, size, false)?;
+    let snapshot = read_metadata_snapshot(&mut file, size, Some(FLASH_NEXT_PROFILE_KEYS), false)?;
+    validate_flash_next_profile(&snapshot)
+}
+
+fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {
+    if snapshot.architecture.as_deref() != Some("qwen4exp") {
         return Err("runtime_profile requires general.architecture=qwen4exp".into());
     }
     let required = [
@@ -225,31 +352,19 @@ pub fn check_flash_next_profile(path: &Path) -> Result<()> {
         ("qwen4exp.expert_count", None),
         ("qwen4exp.expert_used_count", None),
     ];
-    let mut cursor = Cursor {
-        file: File::open(path)?,
-        size: summary.file_size,
-    };
-    cursor.skip(24)?;
     let mut values = BTreeMap::new();
-    for _ in 0..summary.metadata {
-        let key = cursor.string()?;
-        let kind = cursor.u32()?;
-        if required.iter().any(|(name, _)| *name == key) {
-            if !matches!(kind, 0..=5 | 10 | 11) {
-                return Err(format!("runtime_profile: {key} must be an integer").into());
-            }
-            let value = cursor.integer(kind).map_err(|_| {
-                format!("runtime_profile: {key} must be a nonnegative 32-bit integer")
-            })?;
-            values.insert(key, value);
-        } else {
-            cursor.skip_value(kind)?;
-        }
-    }
     for (key, expected) in required {
-        let value = *values
-            .get(key)
-            .ok_or_else(|| format!("runtime_profile: missing {key}"))?;
+        let value = match snapshot.values.get(key) {
+            Some(MetadataValue::Unsigned(value)) => u32::try_from(*value).map_err(|_| {
+                format!("runtime_profile: {key} must be a nonnegative 32-bit integer")
+            })?,
+            Some(MetadataValue::Signed(value)) => u32::try_from(*value).map_err(|_| {
+                format!("runtime_profile: {key} must be a nonnegative 32-bit integer")
+            })?,
+            None => return Err(format!("runtime_profile: missing {key}").into()),
+            _ => return Err(format!("runtime_profile: {key} must be an integer").into()),
+        };
+        values.insert(key, value);
         if value == 0 || value > i32::MAX as u32 {
             return Err(format!("runtime_profile: {key} must be in 1..2147483647").into());
         }
@@ -269,12 +384,47 @@ pub fn check_flash_next_profile(path: &Path) -> Result<()> {
 
 /// Read only tokenizer fields after the complete GGUF header has passed inspection.
 pub fn tokenizer_metadata(path: &Path) -> Result<TokenizerMetadata> {
-    inspect(path)?;
-    let file = File::open(path)?;
+    let mut file = File::open(path)?;
     let size = file.metadata()?.len();
+    read_index_file(&mut file, size, false)?;
+    validate_tokenizer_metadata(
+        read_metadata_snapshot(&mut file, size, None, true)?
+            .tokenizer
+            .ok_or("GGUF is missing required tokenizer metadata")?,
+    )
+}
+
+fn read_metadata_snapshot(
+    file: &mut File,
+    size: u64,
+    qwen_keys: Option<&[&str]>,
+    parse_tokenizer: bool,
+) -> Result<MetadataSnapshot> {
+    read_metadata_snapshot_with_architecture(file, size, qwen_keys, parse_tokenizer, true)
+}
+
+fn read_split_metadata_snapshot(file: &mut File, size: u64) -> Result<MetadataSnapshot> {
+    read_metadata_snapshot_with_architecture(file, size, None, false, false)
+}
+
+fn read_metadata_snapshot_with_architecture(
+    file: &mut File,
+    size: u64,
+    qwen_keys: Option<&[&str]>,
+    parse_tokenizer: bool,
+    parse_architecture: bool,
+) -> Result<MetadataSnapshot> {
+    file.seek(SeekFrom::Start(0))?;
     let mut cursor = Cursor { file, size };
     cursor.skip(16)?; // magic, version, tensor count
     let count = cursor.u64()?;
+    if count > 1_000_000 {
+        return Err("unreasonable GGUF header count".into());
+    }
+    let mut architecture = None;
+    let mut split_no = None;
+    let mut split_count = None;
+    let mut split_tensors_count = None;
     let mut model = None;
     let mut pre = None;
     let mut tokens = None;
@@ -282,27 +432,85 @@ pub fn tokenizer_metadata(path: &Path) -> Result<TokenizerMetadata> {
     let mut token_types = None;
     let mut special_ids = BTreeMap::new();
     let mut chat_template = None;
+    let mut values = BTreeMap::new();
+    let mut seen = HashSet::new();
     for _ in 0..count {
         let key = cursor.string()?;
+        if !seen.insert(key.clone()) {
+            return Err(format!("duplicate GGUF metadata key: {key}").into());
+        }
         let kind = cursor.u32()?;
         match key.as_str() {
-            "tokenizer.ggml.model" if kind == 8 => model = Some(cursor.string()?),
-            "tokenizer.ggml.pre" if kind == 8 => pre = Some(cursor.string()?),
-            "tokenizer.ggml.tokens" => tokens = Some(cursor.string_array(kind)?),
-            "tokenizer.ggml.merges" => merges = Some(cursor.string_array(kind)?),
-            "tokenizer.ggml.token_type" => token_types = Some(cursor.integer_array(kind)?),
-            "tokenizer.chat_template" if kind == 8 => chat_template = Some(cursor.string()?),
-            _ if key.starts_with("tokenizer.ggml.") && key.ends_with("_token_id") => {
+            "general.architecture" if parse_architecture && kind == 8 => {
+                architecture = Some(cursor.string()?)
+            }
+            "split.no" if kind == 2 => split_no = Some(u64::from(cursor.u16()?)),
+            "split.count" if kind == 2 => split_count = Some(u64::from(cursor.u16()?)),
+            "split.tensors.count" if kind == 5 => {
+                split_tensors_count = Some(u64::from(cursor.u32()?))
+            }
+            "split.no" | "split.count" | "split.tensors.count" => {
+                return Err("GGUF split metadata has an invalid integer type".into());
+            }
+            "tokenizer.ggml.model" if parse_tokenizer && kind == 8 => {
+                model = Some(cursor.string()?)
+            }
+            "tokenizer.ggml.pre" if parse_tokenizer && kind == 8 => pre = Some(cursor.string()?),
+            "tokenizer.ggml.tokens" if parse_tokenizer => tokens = Some(cursor.string_array(kind)?),
+            "tokenizer.ggml.merges" if parse_tokenizer => merges = Some(cursor.string_array(kind)?),
+            "tokenizer.ggml.token_type" if parse_tokenizer => {
+                token_types = Some(cursor.integer_array(kind)?)
+            }
+            "tokenizer.chat_template" if parse_tokenizer && kind == 8 => {
+                chat_template = Some(cursor.string()?)
+            }
+            _ if parse_tokenizer
+                && key.starts_with("tokenizer.ggml.")
+                && key.ends_with("_token_id") =>
+            {
                 special_ids.insert(key, cursor.integer(kind)?);
+            }
+            _ if qwen_keys.is_some_and(|keys| keys.contains(&key.as_str())) => {
+                values.insert(key, cursor.metadata_value(kind)?);
             }
             _ => cursor.skip_value(kind)?,
         }
     }
-    let model = model.ok_or("GGUF is missing tokenizer.ggml.model")?;
-    let tokens = tokens.ok_or("GGUF is missing tokenizer.ggml.tokens")?;
-    let merges = merges.ok_or("GGUF is missing tokenizer.ggml.merges")?;
-    let chat_template = chat_template.ok_or("GGUF is missing tokenizer.chat_template")?;
-    if model != "gpt2" || pre.as_deref().is_some_and(|value| value != "qwen35") {
+    let tokenizer = match (model, tokens, merges, chat_template) {
+        (Some(model), Some(tokens), Some(merges), Some(chat_template)) => Some(TokenizerMetadata {
+            model,
+            pre: pre.unwrap_or_else(|| "qwen35".to_owned()),
+            tokens,
+            merges,
+            token_types,
+            special_ids,
+            chat_template,
+        }),
+        _ => None,
+    };
+    Ok(MetadataSnapshot {
+        architecture,
+        split_no,
+        split_count,
+        split_tensors_count,
+        values,
+        tokenizer,
+    })
+}
+
+pub(crate) fn validate_tokenizer_metadata(
+    tokenizer: TokenizerMetadata,
+) -> Result<TokenizerMetadata> {
+    let TokenizerMetadata {
+        model,
+        pre,
+        tokens,
+        merges,
+        token_types,
+        special_ids,
+        chat_template,
+    } = tokenizer;
+    if model != "gpt2" || pre != "qwen35" {
         return Err("only the qwen35 byte-level BPE tokenizer is supported".into());
     }
     if tokens.is_empty() || chat_template.is_empty() {
@@ -340,7 +548,7 @@ pub fn tokenizer_metadata(path: &Path) -> Result<TokenizerMetadata> {
     }
     Ok(TokenizerMetadata {
         model,
-        pre: pre.unwrap_or_else(|| "qwen35".to_owned()),
+        pre,
         tokens,
         merges,
         token_types,
@@ -708,6 +916,90 @@ impl<R: Read + Seek> Cursor<R> {
             10 => u32::try_from(self.u64()?).map_err(Into::into),
             11 => u32::try_from(self.u64()? as i64).map_err(Into::into),
             _ => Err(format!("GGUF metadata type {kind} is not an integer").into()),
+        }
+    }
+
+    fn metadata_value(&mut self, kind: u32) -> Result<MetadataValue> {
+        Ok(match kind {
+            0 => MetadataValue::Unsigned(u64::from(self.u8()?)),
+            7 => MetadataValue::Boolean(self.u8()? != 0),
+            1 => MetadataValue::Signed(i64::from(self.u8()? as i8)),
+            2 => MetadataValue::Unsigned(u64::from(self.u16()?)),
+            3 => MetadataValue::Signed(i64::from(self.u16()? as i16)),
+            4 => MetadataValue::Unsigned(u64::from(self.u32()?)),
+            5 => MetadataValue::Signed(i64::from(self.u32()? as i32)),
+            6 => MetadataValue::Float(f64::from(f32::from_bits(self.u32()?))),
+            8 => MetadataValue::Text(self.string()?),
+            9 => self.metadata_array()?,
+            10 => MetadataValue::Unsigned(self.u64()?),
+            11 => MetadataValue::Signed(self.u64()? as i64),
+            12 => MetadataValue::Float(f64::from_bits(self.u64()?)),
+            _ => return Err(format!("unknown GGUF metadata type {kind}").into()),
+        })
+    }
+
+    fn metadata_array(&mut self) -> Result<MetadataValue> {
+        let element = self.u32()?;
+        let count = self.u64()?;
+        if count > 1_000_000 {
+            return Err("unreasonable GGUF metadata array count".into());
+        }
+        let capacity = count as usize;
+        match element {
+            0 | 7 | 2 | 4 | 10 => {
+                let mut values = Vec::with_capacity(capacity);
+                for _ in 0..count {
+                    values.push(match element {
+                        0 | 7 => u64::from(self.u8()?),
+                        2 => u64::from(self.u16()?),
+                        4 => u64::from(self.u32()?),
+                        10 => self.u64()?,
+                        _ => unreachable!(),
+                    });
+                }
+                Ok(MetadataValue::UnsignedArray(values))
+            }
+            1 | 3 | 5 | 11 => {
+                let mut values = Vec::with_capacity(capacity);
+                for _ in 0..count {
+                    values.push(match element {
+                        1 => i64::from(self.u8()? as i8),
+                        3 => i64::from(self.u16()? as i16),
+                        5 => i64::from(self.u32()? as i32),
+                        11 => self.u64()? as i64,
+                        _ => unreachable!(),
+                    });
+                }
+                Ok(MetadataValue::SignedArray(values))
+            }
+            6 | 12 => {
+                let mut values = Vec::with_capacity(capacity);
+                for _ in 0..count {
+                    values.push(if element == 6 {
+                        f64::from(f32::from_bits(self.u32()?))
+                    } else {
+                        f64::from_bits(self.u64()?)
+                    });
+                }
+                Ok(MetadataValue::FloatArray(values))
+            }
+            8 => {
+                let mut total = 0u64;
+                let mut values = Vec::with_capacity(capacity);
+                for _ in 0..count {
+                    let value = self.string()?;
+                    total = total
+                        .checked_add(value.len() as u64)
+                        .ok_or("GGUF metadata array size overflow")?;
+                    if total > 512 * 1024 * 1024 {
+                        return Err("GGUF metadata string array exceeds 512 MiB".into());
+                    }
+                    values.push(value);
+                }
+                Ok(MetadataValue::TextArray(values))
+            }
+            9 => Err("nested GGUF arrays are unsupported".into()),
+            _ => Err(format!("invalid GGUF metadata array element type {element}").into()),
         }
     }
 
