@@ -242,13 +242,13 @@ fn unload<B: Backend>(backend: &B, cache: &Cache) -> Result<()> {
 #[cfg(test)]
 fn ranges(
     operation: Operation,
-    handles: [ffi::BufferHandle; 8],
-    bytes: [usize; 8],
+    handles: [ffi::BufferHandle; 9],
+    bytes: [usize; 9],
     in_place: bool,
 ) -> Result<()> {
     let layout = operation.layout();
-    let mut full_handles = [handles[0]; 8];
-    let mut full_bytes = [0; 8];
+    let mut full_handles = [handles[0]; 9];
+    let mut full_bytes = [0; 9];
     full_handles.copy_from_slice(&handles);
     full_bytes.copy_from_slice(&bytes);
     ranges_layout(operation, layout, full_handles, full_bytes, in_place)
@@ -256,8 +256,8 @@ fn ranges(
 fn ranges_layout(
     operation: Operation,
     layout: qwen_ffi::Layout,
-    handles: [ffi::BufferHandle; 8],
-    bytes: [usize; 8],
+    handles: [ffi::BufferHandle; 9],
+    bytes: [usize; 9],
     in_place: bool,
 ) -> Result<()> {
     // Fixed topology is already bounded. Still check the byte products,
@@ -267,7 +267,7 @@ fn ranges_layout(
         .and_then(|m| m.checked_mul(layout.columns as usize))
         .ok_or(Error::InvalidQwenShape)?;
     if layout.count == 0
-        || layout.count > 8
+        || layout.count > 9
         || (operation != Operation::Bf16 && elements > i32::MAX as usize)
         || layout.grid == 0
         || layout.grid > i32::MAX as u32
@@ -347,7 +347,7 @@ fn admission<'asset>(
     context: &Context<'_>,
     buffers: &[&DeviceBuffer<'_>],
     request: Admission<'asset>,
-) -> Result<(&'asset Asset, qwen_ffi::Layout, [ffi::BufferHandle; 8])> {
+) -> Result<(&'asset Asset, qwen_ffi::Layout, [ffi::BufferHandle; 9])> {
     if context.poisoned() {
         return Err(Error::ContextPoisoned);
     }
@@ -369,8 +369,8 @@ fn admission<'asset>(
         return Err(Error::InvalidQwenShape);
     }
     let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
-    let mut handles = [first; 8];
-    let mut bytes = [0; 8];
+    let mut handles = [first; 9];
+    let mut bytes = [0; 9];
     for (i, buffer) in buffers.iter().enumerate() {
         handles[i] = buffer.handle.ok_or(Error::ContextPoisoned)?;
         bytes[i] = buffer.bytes;
@@ -406,6 +406,147 @@ fn owned_mtp_scratch<'a, 'd>(
 impl Context<'_> {
     /// Source-defined fixed 2560-value embedding RMS normalization. The
     /// producer validates finite semantic output after completed dispatch.
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_gr_attention_down(
+        &self,
+        r: &DeviceBuffer<'_>,
+        norm: &DeviceBuffer<'_>,
+        down: &DeviceBuffer<'_>,
+        inject: &DeviceBuffer<'_>,
+        lo: &mut DeviceBuffer<'_>,
+        rs: &mut DeviceBuffer<'_>,
+        injout: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpGrAttentionDown,
+            &[r, norm, down, inject, lo, rs, injout],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_gr_attention_up(
+        &self,
+        r: &DeviceBuffer<'_>,
+        norm: &DeviceBuffer<'_>,
+        up: &DeviceBuffer<'_>,
+        lo: &DeviceBuffer<'_>,
+        rs: &DeviceBuffer<'_>,
+        mixed: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpGrAttentionUp,
+            &[r, norm, up, lo, rs, mixed],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_gr_mlp_down(
+        &self,
+        r: &DeviceBuffer<'_>,
+        bo: &DeviceBuffer<'_>,
+        inj: &DeviceBuffer<'_>,
+        norm: &DeviceBuffer<'_>,
+        down: &DeviceBuffer<'_>,
+        inject: &DeviceBuffer<'_>,
+        lo: &mut DeviceBuffer<'_>,
+        rs: &mut DeviceBuffer<'_>,
+        injout: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpGrMlpDown,
+            &[r, bo, inj, norm, down, inject, lo, rs, injout],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_gr_mlp_up(
+        &self,
+        r: &DeviceBuffer<'_>,
+        bo: &DeviceBuffer<'_>,
+        inj: &DeviceBuffer<'_>,
+        norm: &DeviceBuffer<'_>,
+        up: &DeviceBuffer<'_>,
+        lo: &DeviceBuffer<'_>,
+        rs: &DeviceBuffer<'_>,
+        rout: &mut DeviceBuffer<'_>,
+        mixed: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpGrMlpUp,
+            &[r, bo, inj, norm, up, lo, rs, rout, mixed],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_quantize_scaled_2560(
+        &self,
+        input: &DeviceBuffer<'_>,
+        q: &mut DeviceBuffer<'_>,
+        scales: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::MtpQuant2560, &[input, q, scales], 0.0, false)
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_quantize_scaled_640(
+        &self,
+        input: &DeviceBuffer<'_>,
+        q: &mut DeviceBuffer<'_>,
+        scales: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::MtpQuant640, &[input, q, scales], 0.0, false)
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_s2_gate_up_tile(
+        &self,
+        codes: &DeviceBuffer<'_>,
+        halfscales: &DeviceBuffer<'_>,
+        q: &DeviceBuffer<'_>,
+        xscales: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpS2GateUp,
+            &[codes, halfscales, q, xscales, out],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_s2_down_tile(
+        &self,
+        codes: &DeviceBuffer<'_>,
+        halfscales: &DeviceBuffer<'_>,
+        q: &DeviceBuffer<'_>,
+        xscales: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MtpS2Down,
+            &[codes, halfscales, q, xscales, out],
+            0.0,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
+    pub fn mtp_swiglu_640(
+        &self,
+        gateup: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::MtpS2Swiglu, &[gateup, out], 0.0, false)
+    }
     pub fn mtp_embedding_norm_f32(
         &self,
         input: &DeviceBuffer<'_>,
@@ -1209,6 +1350,39 @@ impl Context<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mtp_new_ninth_output_and_scale_extent_refuse() {
+        for operation in [
+            Operation::MtpGrMlpDown,
+            Operation::MtpGrMlpUp,
+            Operation::MtpQuant2560,
+            Operation::MtpQuant640,
+            Operation::MtpS2GateUp,
+            Operation::MtpS2Down,
+            Operation::MtpS2Swiglu,
+        ] {
+            let layout = operation.layout();
+            let handles =
+                std::array::from_fn(|i| ffi::BufferHandle::synthetic((i as u64 + 1) * 0x1000000));
+            ranges_layout(operation, layout, handles, layout.bytes, false).unwrap();
+            for i in 0..layout.count {
+                let mut short = layout.bytes;
+                short[i] -= 1;
+                assert_eq!(
+                    ranges_layout(operation, layout, handles, short, false),
+                    Err(Error::InvalidQwenShape)
+                );
+                if layout.outputs & (1 << i) != 0 {
+                    let mut aliased = handles;
+                    aliased[i] = handles[0];
+                    assert_eq!(
+                        ranges_layout(operation, layout, aliased, layout.bytes, false),
+                        Err(Error::OutputAliasesInput)
+                    );
+                }
+            }
+        }
+    }
     use super::*;
     use std::cell::RefCell;
 
@@ -1805,7 +1979,7 @@ mod tests {
         let layout = operation.layout();
         assert_eq!(
             layout.bytes,
-            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576]
+            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576, 0]
         );
         assert_eq!(
             (layout.grid, layout.grid_z, layout.block, layout.block_y),
@@ -1916,7 +2090,7 @@ mod tests {
             op,
             [
                 0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000,
-                0x8000000,
+                0x8000000, 0x9000000,
             ]
             .map(ffi::BufferHandle::synthetic),
             1e-6,
@@ -2170,7 +2344,7 @@ mod tests {
         for op in OPERATIONS {
             let handles = [
                 0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000,
-                0x8000000,
+                0x8000000, 0x9000000,
             ]
             .map(ffi::BufferHandle::synthetic);
             let bytes = op.layout().bytes;
@@ -2247,7 +2421,7 @@ mod tests {
             let layout = qwen_ffi::bf16_layout(3, n).unwrap();
             assert_eq!(layout.block, block);
             assert_eq!(layout.grid, 3);
-            assert_eq!(layout.bytes, [6 * n, 4 * n, 12, 0, 0, 0, 0, 0]);
+            assert_eq!(layout.bytes, [6 * n, 4 * n, 12, 0, 0, 0, 0, 0, 0]);
         }
         for (n, block) in [
             (64, 32),
@@ -2278,6 +2452,7 @@ mod tests {
         }
         let handles = [
             0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000, 0x8000000,
+            0,
         ]
         .map(ffi::BufferHandle::synthetic);
         let layout = qwen_ffi::bf16_layout(3, 66).unwrap();
@@ -2298,6 +2473,7 @@ mod tests {
             0x700000000,
             0x800000000,
             0x900000000,
+            0,
         ]
         .map(ffi::BufferHandle::synthetic);
         assert!(ranges_layout(Operation::Bf16, large, wide, large.bytes, false).is_ok());

@@ -58,8 +58,17 @@ pub(super) enum Operation {
     MtpBroadcast,
     MtpDenseChunk,
     MtpDenseMerge,
+    MtpGrAttentionDown,
+    MtpGrAttentionUp,
+    MtpGrMlpDown,
+    MtpGrMlpUp,
+    MtpQuant2560,
+    MtpQuant640,
+    MtpS2GateUp,
+    MtpS2Down,
+    MtpS2Swiglu,
 }
-pub(super) const OPERATIONS: [Operation; 46] = [
+pub(super) const OPERATIONS: [Operation; 55] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -106,6 +115,15 @@ pub(super) const OPERATIONS: [Operation; 46] = [
     Operation::MtpBroadcast,
     Operation::MtpDenseChunk,
     Operation::MtpDenseMerge,
+    Operation::MtpGrAttentionDown,
+    Operation::MtpGrAttentionUp,
+    Operation::MtpGrMlpDown,
+    Operation::MtpGrMlpUp,
+    Operation::MtpQuant2560,
+    Operation::MtpQuant640,
+    Operation::MtpS2GateUp,
+    Operation::MtpS2Down,
+    Operation::MtpS2Swiglu,
 ];
 pub(super) const QSA_OPERATIONS: [Operation; 13] = [
     Operation::QsaSplit,
@@ -169,9 +187,21 @@ impl Operation {
             Self::MtpBroadcast => c"leleka_mtp_broadcast_f32",
             Self::MtpDenseChunk => c"leleka_mtp_attn_chunk_f16",
             Self::MtpDenseMerge => c"leleka_mtp_attn_merge_f32",
+            Self::MtpGrAttentionDown => c"leleka_mtp_gr_attention_down_f32_bf16",
+            Self::MtpGrAttentionUp => c"leleka_mtp_gr_attention_up_f32_bf16",
+            Self::MtpGrMlpDown => c"leleka_mtp_gr_mlp_down_f32_bf16",
+            Self::MtpGrMlpUp => c"leleka_mtp_gr_mlp_up_f32_bf16",
+            Self::MtpQuant2560 => c"leleka_mtp_quantize_scaled_2560",
+            Self::MtpQuant640 => c"leleka_mtp_quantize_scaled_640",
+            Self::MtpS2GateUp => c"leleka_mtp_s2_gate_up_tile",
+            Self::MtpS2Down => c"leleka_mtp_s2_down_tile",
+            Self::MtpS2Swiglu => c"leleka_mtp_swiglu_640",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if let Some(layout) = mtp_extended_layout(self) {
+            return layout;
+        }
         if let Some(layout) = mtp_input_layout(self) {
             return layout;
         }
@@ -196,8 +226,8 @@ impl Operation {
         }
         if self == Self::RouteTop10 {
             return Layout {
-                bytes: [2048, 40, 40, 0, 0, 0, 0, 0],
-                align: [4; 8],
+                bytes: [2048, 40, 40, 0, 0, 0, 0, 0, 0],
+                align: [4; 9],
                 count: 3,
                 outputs: 6,
                 rows: 512,
@@ -231,6 +261,15 @@ impl Operation {
         // for Norm; fixed N/HC/H live in the qualified executable contract.
         let (bytes, align, count, outputs, rows, columns, block) = match self {
             Self::MtpEmbeddingNorm
+            | Self::MtpGrAttentionDown
+            | Self::MtpGrAttentionUp
+            | Self::MtpGrMlpDown
+            | Self::MtpGrMlpUp
+            | Self::MtpQuant2560
+            | Self::MtpQuant640
+            | Self::MtpS2GateUp
+            | Self::MtpS2Down
+            | Self::MtpS2Swiglu
             | Self::MtpHiddenNorm
             | Self::MtpBroadcast
             | Self::MtpDenseChunk
@@ -304,9 +343,9 @@ impl Operation {
         } else {
             rows.div_ceil(block)
         };
-        let mut full_bytes = [0; 8];
+        let mut full_bytes = [0; 9];
         full_bytes[..4].copy_from_slice(&bytes);
-        let mut full_align = [1; 8];
+        let mut full_align = [1; 9];
         full_align[..4].copy_from_slice(&align);
         Layout {
             bytes: full_bytes,
@@ -327,12 +366,114 @@ impl Operation {
     }
 }
 
+fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
+    let (bytes, align, count, outputs, grid, block) = match operation {
+        Operation::MtpGrAttentionDown => (
+            [40960, 40960, 6553600, 81920, 1280, 16, 16, 0, 0],
+            [16, 16, 16, 16, 16, 4, 4, 1, 1],
+            7,
+            112,
+            41,
+            256,
+        ),
+        Operation::MtpGrAttentionUp => (
+            [40960, 40960, 6553600, 1280, 16, 10240, 0, 0, 0],
+            [16, 16, 16, 16, 4, 16, 1, 1, 1],
+            6,
+            32,
+            80,
+            256,
+        ),
+        Operation::MtpGrMlpDown => (
+            [40960, 10240, 16, 40960, 6553600, 81920, 1280, 16, 16],
+            [16, 16, 4, 16, 16, 16, 16, 4, 4],
+            9,
+            448,
+            41,
+            256,
+        ),
+        Operation::MtpGrMlpUp => (
+            [40960, 10240, 16, 40960, 6553600, 1280, 16, 40960, 10240],
+            [16, 16, 4, 16, 16, 16, 4, 16, 16],
+            9,
+            384,
+            80,
+            256,
+        ),
+        Operation::MtpQuant2560 => (
+            [10240, 2720, 320, 0, 0, 0, 0, 0, 0],
+            [4, 4, 4, 1, 1, 1, 1, 1, 1],
+            3,
+            6,
+            1,
+            128,
+        ),
+        Operation::MtpQuant640 => (
+            [2560, 680, 80, 0, 0, 0, 0, 0, 0],
+            [4, 4, 4, 1, 1, 1, 1, 1, 1],
+            3,
+            6,
+            1,
+            128,
+        ),
+        Operation::MtpS2GateUp => (
+            [20480, 2560, 2720, 320, 128, 0, 0, 0, 0],
+            [8, 2, 4, 4, 4, 1, 1, 1, 1],
+            5,
+            16,
+            1,
+            256,
+        ),
+        Operation::MtpS2Down => (
+            [10240, 1280, 680, 80, 256, 0, 0, 0, 0],
+            [8, 2, 4, 4, 4, 1, 1, 1, 1],
+            5,
+            16,
+            1,
+            256,
+        ),
+        Operation::MtpS2Swiglu => (
+            [5120, 2560, 0, 0, 0, 0, 0, 0, 0],
+            [4, 4, 1, 1, 1, 1, 1, 1, 1],
+            2,
+            2,
+            3,
+            256,
+        ),
+        _ => return None,
+    };
+    Some(Layout {
+        bytes,
+        align,
+        count,
+        outputs,
+        rows: 2560,
+        columns: 4,
+        grid,
+        grid_y: 1,
+        grid_z: 1,
+        shared_bytes: 0,
+        integer: None,
+        block,
+        block_y: 1,
+        projection: false,
+    })
+}
 fn mtp_input_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, rows, columns, grid, block) = match operation {
-        Operation::MtpEmbeddingNorm => ([10240, 10240, 10240, 0, 0, 0, 0, 0], 3, 1, 2560, 1, 1024),
-        Operation::MtpHiddenNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0], 3, 1, 10240, 1, 1024),
+        Operation::MtpEmbeddingNorm => {
+            ([10240, 10240, 10240, 0, 0, 0, 0, 0, 0], 3, 1, 2560, 1, 1024)
+        }
+        Operation::MtpHiddenNorm => (
+            [40960, 40960, 40960, 0, 0, 0, 0, 0, 0],
+            3,
+            1,
+            10240,
+            1,
+            1024,
+        ),
         Operation::MtpBroadcast => (
-            [40960, 10240, 40960, 0, 0, 0, 0, 0],
+            [40960, 10240, 40960, 0, 0, 0, 0, 0, 0],
             3,
             10240,
             2560,
@@ -343,7 +484,7 @@ fn mtp_input_layout(operation: Operation) -> Option<Layout> {
     };
     Some(Layout {
         bytes,
-        align: [4; 8],
+        align: [4; 9],
         count,
         outputs: 4,
         rows,
@@ -380,8 +521,9 @@ pub(super) fn mtp_dense_layout(operation: Operation, position: u32) -> Result<La
                 scalar,
                 0,
                 0,
+                0,
             ],
-            [16, 16, 16, 4, 4, 4, 1, 1],
+            [16, 16, 16, 4, 4, 4, 1, 1, 0],
             6,
             56,
             chunks,
@@ -389,8 +531,8 @@ pub(super) fn mtp_dense_layout(operation: Operation, position: u32) -> Result<La
             None,
         ),
         Operation::MtpDenseMerge => (
-            [acc, scalar, scalar, 24576, 0, 0, 0, 0],
-            [4, 4, 4, 4, 1, 1, 1, 1],
+            [acc, scalar, scalar, 24576, 0, 0, 0, 0, 0],
+            [4, 4, 4, 4, 1, 1, 1, 1, 0],
             4,
             8,
             24,
@@ -444,31 +586,45 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
         .and_then(|n| n.checked_mul(1024))
         .ok_or(Error::InvalidQwenShape)?;
     let (bytes, count, outputs, grid, grid_y, integer) = match operation {
-        Operation::QsaSplit => ([49152, 24576, 24576, 0, 0, 0, 0, 0], 3, 6, 24, 1, None),
-        Operation::QsaNormQ => ([24576, 1024, 24576, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
-        Operation::QsaNormK => ([2048, 1024, 2048, 0, 0, 0, 0, 0], 3, 4, 2, 1, None),
-        Operation::QsaNormIndexQ => ([2048, 512, 2048, 0, 0, 0, 0, 0], 3, 4, 4, 1, None),
+        Operation::QsaSplit => ([49152, 24576, 24576, 0, 0, 0, 0, 0, 0], 3, 6, 24, 1, None),
+        Operation::QsaNormQ => ([24576, 1024, 24576, 0, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
+        Operation::QsaNormK => ([2048, 1024, 2048, 0, 0, 0, 0, 0, 0], 3, 4, 2, 1, None),
+        Operation::QsaNormIndexQ => ([2048, 512, 2048, 0, 0, 0, 0, 0, 0], 3, 4, 4, 1, None),
         Operation::QsaRopeQ => (
-            [24576, 24576, 0, 0, 0, 0, 0, 0],
+            [24576, 24576, 0, 0, 0, 0, 0, 0, 0],
             2,
             2,
             1,
             24,
             Some((value, 1)),
         ),
-        Operation::QsaRopeK => ([2048, 2048, 0, 0, 0, 0, 0, 0], 2, 2, 1, 2, Some((value, 1))),
-        Operation::QsaRopeIndexQ => ([2048, 2048, 0, 0, 0, 0, 0, 0], 2, 2, 1, 4, Some((value, 1))),
+        Operation::QsaRopeK => (
+            [2048, 2048, 0, 0, 0, 0, 0, 0, 0],
+            2,
+            2,
+            1,
+            2,
+            Some((value, 1)),
+        ),
+        Operation::QsaRopeIndexQ => (
+            [2048, 2048, 0, 0, 0, 0, 0, 0, 0],
+            2,
+            2,
+            1,
+            4,
+            Some((value, 1)),
+        ),
         Operation::QsaIndexAppend => (
-            [512, 512, 2048, 2560, 0, 0, 0, 0],
+            [512, 512, 2048, 2560, 0, 0, 0, 0, 0],
             4,
             8,
             1,
             1,
             Some((value, 4)),
         ),
-        Operation::QsaPackKv => ([2048, 2048, 1024, 1024, 0, 0, 0, 0], 4, 12, 2, 1, None),
+        Operation::QsaPackKv => ([2048, 2048, 1024, 1024, 0, 0, 0, 0, 0], 4, 12, 2, 1, None),
         Operation::QsaBlockScores => (
-            [pooled, 512, 2048, scores, 0, 0, 0, 0],
+            [pooled, 512, 2048, scores, 0, 0, 0, 0, 0],
             4,
             8,
             256,
@@ -476,7 +632,7 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
             Some((value, 4)),
         ),
         Operation::QsaBlockTopk => (
-            [scores, 8204, 0, 0, 0, 0, 0, 0],
+            [scores, 8204, 0, 0, 0, 0, 0, 0, 0],
             2,
             2,
             1,
@@ -484,17 +640,17 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
             Some((value, 2)),
         ),
         Operation::QsaAttend => (
-            [24576, packed, packed, 24576, 0, 0, 0, 0],
+            [24576, packed, packed, 24576, 0, 0, 0, 0, 0],
             4,
             8,
             24,
             1,
             Some((value, 4)),
         ),
-        Operation::QsaGate => ([24576, 24576, 24576, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
+        Operation::QsaGate => ([24576, 24576, 24576, 0, 0, 0, 0, 0, 0], 3, 4, 24, 1, None),
         _ => return Err(Error::InvalidQwenShape),
     };
-    let mut align = [4; 8];
+    let mut align = [4; 9];
     match operation {
         Operation::QsaPackKv => {
             align[2] = 2;
@@ -530,15 +686,15 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
 
 fn ple_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, outputs, grid) = match operation {
-        Operation::PleValue => ([10240, 327680, 256, 0, 0, 0, 0, 0], 3, 4, 1),
-        Operation::PleNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0], 3, 4, 4),
-        Operation::PleGate => ([40960, 40960, 16, 0, 0, 0, 0, 0], 3, 4, 4),
-        Operation::PleBroadcast => ([10240, 16, 40960, 0, 0, 0, 0, 0], 3, 4, 40),
-        Operation::PleConv => ([368640, 40960, 81920, 40960, 368640, 0, 0, 0], 5, 24, 40),
-        Operation::PleResidual => ([40960, 40960, 40960, 40960, 0, 0, 0, 0], 4, 8, 40),
+        Operation::PleValue => ([10240, 327680, 256, 0, 0, 0, 0, 0, 0], 3, 4, 1),
+        Operation::PleNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0, 0], 3, 4, 4),
+        Operation::PleGate => ([40960, 40960, 16, 0, 0, 0, 0, 0, 0], 3, 4, 4),
+        Operation::PleBroadcast => ([10240, 16, 40960, 0, 0, 0, 0, 0, 0], 3, 4, 40),
+        Operation::PleConv => ([368640, 40960, 81920, 40960, 368640, 0, 0, 0, 0], 5, 24, 40),
+        Operation::PleResidual => ([40960, 40960, 40960, 40960, 0, 0, 0, 0, 0], 4, 8, 40),
         _ => return None,
     };
-    let mut align = [4; 8];
+    let mut align = [4; 9];
     match operation {
         Operation::PleValue => align[1] = 2,
         Operation::PleConv => align[2] = 2,
@@ -564,13 +720,13 @@ fn ple_layout(operation: Operation) -> Option<Layout> {
 
 fn moe_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, outputs, grid) = match operation {
-        Operation::MoeSwiglu => ([2560, 2560, 2560, 0, 0, 0, 0, 0], 3, 0b100, 3),
-        Operation::MoeSharedScalar => ([10240, 5120, 4, 0, 0, 0, 0, 0], 3, 0b100, 1),
-        Operation::MoeSharedScale => ([10240, 4, 10240, 0, 0, 0, 0, 0], 3, 0b100, 10),
-        Operation::MoeCombine => ([102400, 40, 10240, 10240, 0, 0, 0, 0], 4, 0b1000, 10),
+        Operation::MoeSwiglu => ([2560, 2560, 2560, 0, 0, 0, 0, 0, 0], 3, 0b100, 3),
+        Operation::MoeSharedScalar => ([10240, 5120, 4, 0, 0, 0, 0, 0, 0], 3, 0b100, 1),
+        Operation::MoeSharedScale => ([10240, 4, 10240, 0, 0, 0, 0, 0, 0], 3, 0b100, 10),
+        Operation::MoeCombine => ([102400, 40, 10240, 10240, 0, 0, 0, 0, 0], 4, 0b1000, 10),
         _ => return None,
     };
-    let mut align = [4; 8];
+    let mut align = [4; 9];
     if operation == Operation::MoeSharedScalar {
         align[1] = 2;
     }
@@ -595,7 +751,7 @@ fn moe_layout(operation: Operation) -> Option<Layout> {
 fn gdn_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, outputs, grid, grid_z, block, block_y) = match operation {
         Operation::GdnConv => (
-            [122880, 40960, 163840, 122880, 40960, 40960, 0, 0],
+            [122880, 40960, 163840, 122880, 40960, 40960, 0, 0, 0],
             6,
             0b111000,
             40,
@@ -603,11 +759,11 @@ fn gdn_layout(operation: Operation) -> Option<Layout> {
             256,
             1,
         ),
-        Operation::GdnQk => ([40960, 40960, 0, 0, 0, 0, 0, 0], 2, 0b10, 32, 1, 256, 1),
-        Operation::GdnBeta => ([192, 192, 0, 0, 0, 0, 0, 0], 2, 0b10, 1, 1, 256, 1),
-        Operation::GdnGate => ([192, 192, 192, 192, 0, 0, 0, 0], 4, 0b1000, 1, 1, 256, 1),
+        Operation::GdnQk => ([40960, 40960, 0, 0, 0, 0, 0, 0, 0], 2, 0b10, 32, 1, 256, 1),
+        Operation::GdnBeta => ([192, 192, 0, 0, 0, 0, 0, 0, 0], 2, 0b10, 1, 1, 256, 1),
+        Operation::GdnGate => ([192, 192, 192, 192, 0, 0, 0, 0, 0], 4, 0b1000, 1, 1, 256, 1),
         Operation::GdnStep => (
-            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576],
+            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576, 0],
             8,
             0b11000000,
             48,
@@ -616,7 +772,7 @@ fn gdn_layout(operation: Operation) -> Option<Layout> {
             4,
         ),
         Operation::GdnOutNorm => (
-            [24576, 24576, 512, 24576, 0, 0, 0, 0],
+            [24576, 24576, 512, 24576, 0, 0, 0, 0, 0],
             4,
             0b1000,
             48,
@@ -628,7 +784,7 @@ fn gdn_layout(operation: Operation) -> Option<Layout> {
     };
     Some(Layout {
         bytes,
-        align: [4; 8],
+        align: [4; 9],
         count,
         outputs,
         rows: 128,
@@ -653,8 +809,8 @@ impl Operation {
 pub(super) fn kar_ple_layout(operation: Operation, value: u32) -> Result<Layout> {
     let (bytes, align, count, outputs, grid, block, parameter) = match operation {
         Operation::KarPleScatter if (1..=16).contains(&value) => (
-            [67_108_864, value as usize * 56, 0, 0, 0, 0, 0, 0],
-            [1, 4, 1, 1, 1, 1, 1, 1],
+            [67_108_864, value as usize * 56, 0, 0, 0, 0, 0, 0, 0],
+            [1, 4, 1, 1, 1, 1, 1, 1, 0],
             2,
             1,
             value,
@@ -662,8 +818,8 @@ pub(super) fn kar_ple_layout(operation: Operation, value: u32) -> Result<Layout>
             2,
         ),
         Operation::KarPleDecode if (1..=65_535).contains(&value) => (
-            [67_108_864, 64, value as usize * 8, 10_240, 0, 0, 0, 0],
-            [1, 4, 2, 4, 1, 1, 1, 1],
+            [67_108_864, 64, value as usize * 8, 10_240, 0, 0, 0, 0, 0],
+            [1, 4, 2, 4, 1, 1, 1, 1, 0],
             4,
             8,
             16,
@@ -719,8 +875,8 @@ pub(super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layout> {
         }
     }
     Ok(Layout {
-        bytes: [weights, activation, output, 0, 0, 0, 0, 0],
-        align: [4, 8, 4, 1, 1, 1, 1, 1],
+        bytes: [weights, activation, output, 0, 0, 0, 0, 0, 0],
+        align: [4, 8, 4, 1, 1, 1, 1, 1, 0],
         count: 3,
         outputs: 4,
         rows: rows as u32,
@@ -738,10 +894,10 @@ pub(super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layout> {
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
-    pub bytes: [usize; 8],
-    pub align: [u64; 8],
+    pub bytes: [usize; 9],
+    pub align: [u64; 9],
     pub count: usize,
-    pub outputs: u8,
+    pub outputs: u16,
     pub rows: u32,
     pub columns: u32,
     pub grid: u32,
@@ -1322,8 +1478,121 @@ const MTP_DENSE_ASSETS: [Asset; 2] = [
         pin: MTP_DENSE_RECEIPT,
     },
 ];
+const MTP_GR_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x9a, 0x4e, 0x32, 0x27, 0x3c, 0xd7, 0xbf, 0x24, 0x47, 0x73, 0x44, 0x38, 0xa1, 0x9f, 0x2b,
+        0xe9, 0x3a, 0xa3, 0x55, 0xd3, 0x8c, 0xd8, 0x55, 0x3e, 0x9e, 0xd5, 0xae, 0xb9, 0xdb, 0x32,
+        0xf6, 0x90,
+    ],
+    ptx_sha256: [
+        0x7a, 0xba, 0x70, 0x01, 0x45, 0xb1, 0x9a, 0x09, 0x1d, 0x1c, 0xa2, 0x77, 0x44, 0x62, 0x01,
+        0xff, 0x47, 0x69, 0xba, 0xa3, 0x66, 0xe7, 0xd5, 0xa0, 0x29, 0x4a, 0x91, 0xe7, 0x6b, 0xa6,
+        0x09, 0xd4,
+    ],
+    oracle_sha256: [
+        0x6a, 0x55, 0x47, 0xc0, 0xc5, 0x8e, 0x41, 0xe9, 0x64, 0x89, 0x8a, 0x6b, 0x70, 0xb9, 0xa6,
+        0xcd, 0xa8, 0xc3, 0xc3, 0xbd, 0x34, 0x62, 0x87, 0x8e, 0xb7, 0x32, 0xe6, 0x15, 0x6d, 0xd1,
+        0x48, 0x99,
+    ],
+    compiler: "NVCC12.8.93/GCC13.3 CUDA12.8.1",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse nofastmath",
+    qualification_receipt: "STRA-169 c1367a37-a1f4-4acd-884f-447b77373bc1",
+    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no modelquality claim",
+    abi_version: 1,
+    topology: [2560, 4, 320],
+};
+const MTP_S2_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x3f, 0x0d, 0x9e, 0xea, 0xe8, 0xe4, 0xa5, 0x35, 0x4b, 0xd0, 0x79, 0x01, 0xb0, 0x6a, 0x39,
+        0xb4, 0x06, 0x19, 0x07, 0x26, 0x73, 0x0d, 0xba, 0x14, 0xe6, 0xf0, 0x0a, 0x08, 0x15, 0x09,
+        0x1e, 0xd5,
+    ],
+    ptx_sha256: [
+        0x0b, 0xf7, 0xb8, 0x12, 0x8c, 0x2d, 0x59, 0x0e, 0x36, 0xc8, 0xc5, 0x55, 0x97, 0xb4, 0xd0,
+        0x2f, 0x3c, 0x50, 0x7e, 0x12, 0x0f, 0x3d, 0x09, 0x1c, 0xb3, 0x54, 0xea, 0xee, 0x9e, 0x09,
+        0x74, 0xf7,
+    ],
+    oracle_sha256: [
+        0x79, 0x01, 0xa0, 0x8d, 0xce, 0x54, 0xc9, 0x8e, 0xd4, 0x85, 0xd8, 0x9a, 0x52, 0x1d, 0x8a,
+        0x42, 0x7b, 0xec, 0xa9, 0xbf, 0xae, 0x9d, 0x76, 0x12, 0xcf, 0x16, 0xc1, 0x61, 0x98, 0x9c,
+        0x29, 0x17,
+    ],
+    compiler: "NVCC12.8.93/GCC13.3 CUDA12.8.1",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse nofastmath",
+    qualification_receipt: "STRA-169 e3771ec3-b182-4a28-8df2-9bf745c50686",
+    comparison: "Independent original source paired exact bits; fresh finite+invalid corpus; component-only, no modelquality claim",
+    abi_version: 1,
+    topology: [2560, 4, 320],
+};
+const MTP_EXTENDED_ASSETS: [Asset; 9] = [
+    Asset {
+        operation: Operation::MtpGrAttentionDown,
+        ptx: concat!(include_str!("mtp_gr_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_GR_RECEIPT,
+        pin: MTP_GR_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpGrAttentionUp,
+        ptx: concat!(include_str!("mtp_gr_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_GR_RECEIPT,
+        pin: MTP_GR_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpGrMlpDown,
+        ptx: concat!(include_str!("mtp_gr_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_GR_RECEIPT,
+        pin: MTP_GR_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpGrMlpUp,
+        ptx: concat!(include_str!("mtp_gr_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_GR_RECEIPT,
+        pin: MTP_GR_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpQuant2560,
+        ptx: concat!(include_str!("mtp_s2_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_RECEIPT,
+        pin: MTP_S2_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpQuant640,
+        ptx: concat!(include_str!("mtp_s2_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_RECEIPT,
+        pin: MTP_S2_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpS2GateUp,
+        ptx: concat!(include_str!("mtp_s2_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_RECEIPT,
+        pin: MTP_S2_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpS2Down,
+        ptx: concat!(include_str!("mtp_s2_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_RECEIPT,
+        pin: MTP_S2_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpS2Swiglu,
+        ptx: concat!(include_str!("mtp_s2_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_RECEIPT,
+        pin: MTP_S2_RECEIPT,
+    },
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
+        Operation::MtpGrAttentionDown => Some(&MTP_EXTENDED_ASSETS[0]),
+        Operation::MtpGrAttentionUp => Some(&MTP_EXTENDED_ASSETS[1]),
+        Operation::MtpGrMlpDown => Some(&MTP_EXTENDED_ASSETS[2]),
+        Operation::MtpGrMlpUp => Some(&MTP_EXTENDED_ASSETS[3]),
+        Operation::MtpQuant2560 => Some(&MTP_EXTENDED_ASSETS[4]),
+        Operation::MtpQuant640 => Some(&MTP_EXTENDED_ASSETS[5]),
+        Operation::MtpS2GateUp => Some(&MTP_EXTENDED_ASSETS[6]),
+        Operation::MtpS2Down => Some(&MTP_EXTENDED_ASSETS[7]),
+        Operation::MtpS2Swiglu => Some(&MTP_EXTENDED_ASSETS[8]),
         Operation::MtpEmbeddingNorm => Some(&MTP_INPUT_ASSETS[0]),
         Operation::MtpHiddenNorm => Some(&MTP_INPUT_ASSETS[1]),
         Operation::MtpBroadcast => Some(&MTP_INPUT_ASSETS[2]),
@@ -1374,12 +1643,12 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
 }
 
 struct Storage {
-    addresses: [u64; 8],
+    addresses: [u64; 9],
     rows: u32,
     columns: u32,
     epsilon: f32,
     integer: u32,
-    parameters: [*mut c_void; 9],
+    parameters: [*mut c_void; 10],
 }
 pub(super) struct Arguments {
     storage: NonNull<Storage>,
@@ -1390,16 +1659,16 @@ pub(super) struct Arguments {
 }
 impl Arguments {
     #[cfg(test)]
-    pub(super) fn new(operation: Operation, handles: [ffi::BufferHandle; 8], epsilon: f32) -> Self {
+    pub(super) fn new(operation: Operation, handles: [ffi::BufferHandle; 9], epsilon: f32) -> Self {
         let layout = operation.layout();
-        let mut full = [handles[0]; 8];
+        let mut full = [handles[0]; 9];
         full.copy_from_slice(&handles);
         Self::with_layout(operation, layout, full, epsilon)
     }
     pub(super) fn with_layout(
         operation: Operation,
         layout: Layout,
-        handles: [ffi::BufferHandle; 8],
+        handles: [ffi::BufferHandle; 9],
         epsilon: f32,
     ) -> Self {
         let storage = Box::into_raw(Box::new(Storage {
@@ -1408,7 +1677,7 @@ impl Arguments {
             columns: layout.columns,
             epsilon,
             integer: layout.integer.map_or(0, |(value, _)| value),
-            parameters: [std::ptr::null_mut(); 9],
+            parameters: [std::ptr::null_mut(); 10],
         }));
         // SAFETY: uniquely raw-owned stable allocation. No Box/reference
         // retagging occurs after these self-referential field addresses form.
@@ -1533,7 +1802,7 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
             b = a;
             a = t1.wrapping_add(t2);
         }
-        for (old, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        for (old, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h, 0]) {
             *old = old.wrapping_add(new);
         }
     }
@@ -1575,6 +1844,43 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mtp_new_nine_pointer_owner_and_scaled_packets() {
+        for (operation, count) in [
+            (Operation::MtpGrMlpDown, 9),
+            (Operation::MtpGrMlpUp, 9),
+            (Operation::MtpS2GateUp, 5),
+            (Operation::MtpQuant2560, 3),
+            (Operation::MtpQuant640, 3),
+        ] {
+            let asset = asset(operation).unwrap();
+            asset.validate(operation).unwrap();
+            let layout = operation.layout();
+            assert_eq!(layout.count, count);
+            let handles =
+                std::array::from_fn(|i| ffi::BufferHandle::synthetic((i as u64 + 1) * 0x1000000));
+            let owner = Arguments::with_layout(operation, layout, handles, 0.0);
+            let mut moved = std::hint::black_box(vec![owner]).pop().unwrap();
+            let table = moved.parameters();
+            // SAFETY: every pointer belongs to the same live, immovable storage.
+            unsafe {
+                for (i, handle) in handles.iter().enumerate().take(count) {
+                    assert_eq!(*(*table.add(i)).cast::<u64>(), handle.qwen_address());
+                }
+                assert!((*table.add(count)).is_null());
+            }
+        }
+        assert_eq!(
+            &Operation::MtpQuant2560.layout().bytes[..3],
+            &[10240, 2720, 320]
+        );
+        assert_eq!(
+            &Operation::MtpQuant640.layout().bytes[..3],
+            &[2560, 680, 80]
+        );
+        assert_eq!(Operation::MtpGrMlpDown.layout().outputs, 0b111000000);
+        assert_eq!(Operation::MtpGrMlpUp.layout().outputs, 0b110000000);
+    }
     use super::*;
 
     #[test]
@@ -1682,7 +1988,7 @@ mod tests {
                 .expect("qualified fixed KAR entry")
                 .validate(op)
                 .unwrap();
-            let addresses = [101u64, 202, 303, 404, 505, 606, 707, 808];
+            let addresses = [101u64, 202, 303, 404, 505, 606, 707, 808, 0];
             let args = Arguments::with_layout(
                 op,
                 layout,
@@ -1874,7 +2180,7 @@ mod tests {
                 .expect("qualified fixed QSA asset")
                 .validate(operation)
                 .unwrap();
-            let addresses = [101, 202, 303, 404, 505, 606, 707, 808];
+            let addresses = [101, 202, 303, 404, 505, 606, 707, 808, 0];
             let handles = addresses.map(ffi::BufferHandle::synthetic);
             let arguments = Arguments::with_layout(operation, layout, handles, 0.0);
             // Move the raw allocation owner, then read its initialized fields;
@@ -1899,7 +2205,7 @@ mod tests {
                 assert_eq!(*alignment, if packed { 2 } else { 4 });
             }
         }
-        assert_eq!(OPERATIONS.len(), 46);
+        assert_eq!(OPERATIONS.len(), 55);
         for operation in OPERATIONS.into_iter().filter(|op| {
             !QSA_OPERATIONS.contains(op)
                 && !matches!(
@@ -2017,7 +2323,7 @@ mod tests {
             qualified.validate(operation).unwrap();
             assert_eq!(qualified.receipt, MOE_RECEIPT);
             let handles =
-                [101, 202, 303, 404, 505, 606, 707, 808].map(ffi::BufferHandle::synthetic);
+                [101, 202, 303, 404, 505, 606, 707, 808, 0].map(ffi::BufferHandle::synthetic);
             let mut arguments = Arguments::new(operation, handles, 0.0);
             let parameters = arguments.parameters();
             // SAFETY: inspect only live initialized pointer-table fields.
@@ -2028,7 +2334,7 @@ mod tests {
                 assert!((*parameters.add(count)).is_null());
             }
         }
-        assert_eq!(OPERATIONS.len(), 46);
+        assert_eq!(OPERATIONS.len(), 55);
     }
 
     #[test]
@@ -2055,7 +2361,7 @@ mod tests {
     #[test]
     fn qwen_raw_abi_remains_stable_after_moves() {
         for op in OPERATIONS {
-            let handles = [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic);
+            let handles = [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic);
             let args = Arguments::new(op, handles, 1e-6);
             let pointer = args.storage.as_ptr();
             let mut moved = vec![args].pop().unwrap();
@@ -2067,7 +2373,7 @@ mod tests {
             // SAFETY: read exactly the live owner's initialized scalar fields;
             // private ABI pointer table is valid across the owner moves above.
             unsafe {
-                for (i, expected) in [11u64, 22, 33, 44, 55, 66, 77, 88]
+                for (i, expected) in [11u64, 22, 33, 44, 55, 66, 77, 88, 0]
                     .iter()
                     .enumerate()
                     .take(layout.count)
@@ -2098,13 +2404,13 @@ mod tests {
         let op = Operation::RouteTop10;
         let layout = op.layout();
         assert_eq!(op.entry(), c"leleka_moe_route_top10");
-        assert_eq!(layout.bytes, [2048, 40, 40, 0, 0, 0, 0, 0]);
+        assert_eq!(layout.bytes, [2048, 40, 40, 0, 0, 0, 0, 0, 0]);
         assert_eq!((layout.grid, layout.block, layout.block_y), (1, 32, 8));
         assert_eq!(layout.count, 3);
         assert!(!layout.projection);
         let mut args = Arguments::new(
             op,
-            [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic),
+            [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic),
             0.0,
         );
         let parameters = args.parameters();
@@ -2192,7 +2498,7 @@ mod tests {
             }
             let mut args = Arguments::new(
                 op,
-                [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic),
+                [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic),
                 0.0,
             );
             let pointers = args.parameters();
@@ -2267,7 +2573,7 @@ mod tests {
                     chunks as usize * 96
                 )
             );
-            let handles = [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic);
+            let handles = [11, 22, 33, 44, 55, 66, 77, 88, 0].map(ffi::BufferHandle::synthetic);
             let owner = Arguments::with_layout(Operation::MtpDenseChunk, layout, handles, 0.0);
             let mut moved = std::hint::black_box(vec![owner]).pop().unwrap();
             let table = moved.parameters();
