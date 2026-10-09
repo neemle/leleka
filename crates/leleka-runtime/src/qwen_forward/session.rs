@@ -5,6 +5,7 @@
 use super::contract::{Error, Position, Result, Stage, TokenId};
 use super::input::InputReady;
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use leleka_cuda_driver::Context;
 use std::{rc::Rc, thread::ThreadId};
 
 pub(super) struct GdnPrior {
@@ -19,8 +20,8 @@ pub(super) struct QsaAttentionPrior {
 
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
-pub(super) struct QwenStepTxn<'session> {
-    session: &'session mut QwenSession,
+pub(super) struct QwenStepTxn<'session, 'driver> {
+    session: &'session mut QwenSession<'driver>,
     token: TokenId,
     position: Position,
     binding: BindingIdentity,
@@ -29,7 +30,7 @@ pub(super) struct QwenStepTxn<'session> {
     input: Option<Rc<InputReady>>,
 }
 
-impl QwenStepTxn<'_> {
+impl<'driver> QwenStepTxn<'_, 'driver> {
     pub(super) fn token(&self) -> TokenId {
         self.token
     }
@@ -44,6 +45,19 @@ impl QwenStepTxn<'_> {
             return Err(Error::IdentityMismatch);
         }
         Ok(())
+    }
+
+    /// Borrow the session's actual device owner after transaction identity
+    /// checks. Returned buffers remain bounded by this Context borrow.
+    pub(super) fn cuda_context(&self) -> Result<&Context<'driver>> {
+        self.validate_binding(&self.session.binding)?;
+        if self.session.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        self.session
+            .cuda
+            .as_deref()
+            .ok_or(Error::Unsupported(Stage::Session))
     }
 
     /// Validate the complete bounded identities before any input artifact row
@@ -99,6 +113,7 @@ impl QwenStepTxn<'_> {
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
         let session = self.session;
+        session.complete_cuda()?;
         session.predecessors = [session.predecessors[1], token];
         session.next_position = next_position;
         Ok(())
@@ -112,15 +127,17 @@ impl QwenStepTxn<'_> {
     }
 }
 
-pub(crate) struct QwenSession {
+pub(crate) struct QwenSession<'driver> {
     binding: BindingIdentity,
     owner: Rc<()>,
     owner_thread: ThreadId,
     predecessors: [i32; 2],
     next_position: u64,
+    cuda: Option<Rc<Context<'driver>>>,
+    cuda_failed: bool,
 }
 
-impl QwenSession {
+impl<'driver> QwenSession<'driver> {
     /// The legacy unbound constructor remains explicitly unavailable.
     pub(crate) fn new() -> Result<Self> {
         Err(Error::Unsupported(Stage::Session))
@@ -133,12 +150,25 @@ impl QwenSession {
             owner_thread: std::thread::current().id(),
             predecessors: [-1, -1],
             next_position: 0,
+            cuda: None,
+            cuda_failed: false,
         }
     }
 
-    fn begin(&mut self, token: TokenId, position: Position) -> Result<QwenStepTxn<'_>> {
+    /// Retain one real Context; its Driver borrow must outlive the session.
+    /// This does not qualify any provider or make a full forward available.
+    pub(crate) fn for_binding_on_device(binding: &ModelBinding, context: Context<'driver>) -> Self {
+        let mut session = Self::for_binding(binding);
+        session.cuda = Some(Rc::new(context));
+        session
+    }
+
+    fn begin(&mut self, token: TokenId, position: Position) -> Result<QwenStepTxn<'_, 'driver>> {
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
+        }
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
         }
         if position.get() != self.next_position {
             return Err(Error::InvalidPosition);
@@ -161,11 +191,19 @@ impl QwenSession {
         token: TokenId,
         position: Position,
         binding: &BindingIdentity,
-        execute: impl FnOnce(&mut QwenStepTxn<'_>) -> Result<TokenId>,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<TokenId>,
     ) -> Result<TokenId> {
         let mut txn = self.begin(token, position)?;
         txn.validate_binding(binding)?;
-        let output = execute(&mut txn)?;
+        let output = match execute(&mut txn) {
+            Ok(output) => output,
+            Err(error) => {
+                if error == Error::CudaExecution {
+                    txn.session.cuda_failed = true;
+                }
+                return Err(error);
+            }
+        };
         txn.commit()?;
         Ok(output)
     }
@@ -174,15 +212,32 @@ impl QwenSession {
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
         }
+        let completion = self.complete_cuda();
+        self.reset_after_completion(completion)
+    }
+
+    fn complete_cuda(&mut self) -> Result<()> {
+        if let Some(context) = &self.cuda
+            && context.synchronize().is_err()
+        {
+            self.cuda_failed = true;
+            return Err(Error::CudaExecution);
+        }
+        Ok(())
+    }
+
+    fn reset_after_completion(&mut self, completion: Result<()>) -> Result<()> {
+        completion?;
         self.predecessors = [-1, -1];
         self.next_position = 0;
         self.owner = Rc::new(());
+        self.cuda_failed = false;
         Ok(())
     }
 }
 
 #[cfg(test)]
-impl QwenSession {
+impl QwenSession<'_> {
     fn test_session(binding: BindingIdentity) -> Self {
         Self {
             binding,
@@ -190,6 +245,8 @@ impl QwenSession {
             owner_thread: std::thread::current().id(),
             predecessors: [-1, -1],
             next_position: 0,
+            cuda: None,
+            cuda_failed: false,
         }
     }
 }
@@ -206,6 +263,72 @@ mod tests {
 
     fn position(value: u64) -> Position {
         Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn context_seam_missing_owner_refuses_after_identity_checks() {
+        let mut session = QwenSession::test_session(BindingIdentity::test_identity());
+        let mut txn = session.begin(token(1), position(0)).unwrap();
+        assert_eq!(
+            txn.cuda_context().err(),
+            Some(Error::Unsupported(Stage::Session))
+        );
+        txn.binding = BindingIdentity::test_identity();
+        assert_eq!(txn.cuda_context().err(), Some(Error::IdentityMismatch));
+    }
+
+    #[test]
+    fn context_seam_wrong_thread_refuses_before_backend_access() {
+        let mut session = QwenSession::test_session(BindingIdentity::test_identity());
+        let mut txn = session.begin(token(1), position(0)).unwrap();
+        txn.owner_thread = std::thread::spawn(|| std::thread::current().id())
+            .join()
+            .unwrap();
+        assert_eq!(txn.cuda_context().err(), Some(Error::IdentityMismatch));
+    }
+
+    #[test]
+    fn context_seam_failed_reset_keeps_committed_snapshot() {
+        let mut session = QwenSession::test_session(BindingIdentity::test_identity());
+        session.predecessors = [17, 21];
+        session.next_position = 2;
+        session.cuda_failed = true;
+        let owner = Rc::clone(&session.owner);
+        assert_eq!(
+            session.reset_after_completion(Err(Error::CudaExecution)),
+            Err(Error::CudaExecution)
+        );
+        assert_eq!(session.predecessors, [17, 21]);
+        assert_eq!(session.next_position, 2);
+        assert!(Rc::ptr_eq(&owner, &session.owner));
+        assert!(session.cuda_failed);
+        session.reset_after_completion(Ok(())).unwrap();
+        assert_eq!(session.predecessors, [-1, -1]);
+        assert_eq!(session.next_position, 0);
+        assert!(!Rc::ptr_eq(&owner, &session.owner));
+        assert!(!session.cuda_failed);
+    }
+
+    #[test]
+    fn context_seam_cuda_failure_blocks_new_steps_without_committing() {
+        let identity = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(identity.clone());
+        assert_eq!(
+            session.transact(token(1), position(0), &identity, |_| Err(
+                Error::CudaExecution
+            )),
+            Err(Error::CudaExecution)
+        );
+        assert_eq!(session.predecessors, [-1, -1]);
+        assert_eq!(session.next_position, 0);
+        assert_eq!(
+            session.begin(token(1), position(0)).err(),
+            Some(Error::CudaExecution)
+        );
+        // Contextless fixtures exercise only the local state guard. A real
+        // device-backed reset additionally requires Context::synchronize.
+        session.reset().unwrap();
+        assert!(session.begin(token(1), position(0)).is_ok());
     }
 
     #[test]

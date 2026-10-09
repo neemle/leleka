@@ -18,7 +18,7 @@ impl QwenForward {
         binding: &ModelBinding,
         token: TokenId,
         pos: Position,
-        session: &mut QwenSession,
+        session: &mut QwenSession<'_>,
     ) -> Result<TokenId> {
         session.transact(token, pos, &binding.identity(), |txn| {
             // Validate the complete producer-bound descriptor sequence before
@@ -44,7 +44,7 @@ impl QwenForward {
         })
     }
 
-    pub(crate) fn reset(session: &mut QwenSession) -> Result<()> {
+    pub(crate) fn reset(session: &mut QwenSession<'_>) -> Result<()> {
         session.reset()
     }
 }
