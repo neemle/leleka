@@ -18,6 +18,14 @@ pub(crate) use output::{OutputBindingError, OutputWeights};
 mod gdn;
 pub(crate) use gdn::{GdnMatrixKind, GdnMatrixRole, GdnWeights};
 
+#[path = "qwen4exp_ple.rs"]
+mod ple;
+pub(crate) use ple::{PleMatrixRole, PleWeights};
+
+#[path = "qwen4exp_moe_route.rs"]
+mod moe_route;
+pub(crate) use moe_route::MoeRouteWeights;
+
 pub(crate) const EMBEDDING_VALUES: usize = 2560;
 pub(crate) const PLE_ROW_VALUES: usize = 160;
 pub(crate) const VOCABULARY: u32 = 248_320;

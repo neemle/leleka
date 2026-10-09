@@ -28,8 +28,14 @@ pub(super) enum Operation {
     GdnGate,
     GdnStep,
     GdnOutNorm,
+    PleValue,
+    PleNorm,
+    PleGate,
+    PleBroadcast,
+    PleConv,
+    PleResidual,
 }
-pub(super) const OPERATIONS: [Operation; 16] = [
+pub(super) const OPERATIONS: [Operation; 22] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -46,6 +52,12 @@ pub(super) const OPERATIONS: [Operation; 16] = [
     Operation::GdnGate,
     Operation::GdnStep,
     Operation::GdnOutNorm,
+    Operation::PleValue,
+    Operation::PleNorm,
+    Operation::PleGate,
+    Operation::PleBroadcast,
+    Operation::PleConv,
+    Operation::PleResidual,
 ];
 
 impl Operation {
@@ -64,9 +76,18 @@ impl Operation {
             Self::GdnGate => c"leleka_gdn_gate_softplus_f32",
             Self::GdnStep => c"leleka_gdn_step_f32",
             Self::GdnOutNorm => c"leleka_gdn_out_norm_f32",
+            Self::PleValue => c"leleka_ple_value_bf16_f32",
+            Self::PleNorm => c"leleka_ple_grouped_norm_f32",
+            Self::PleGate => c"leleka_ple_signed_gate_f32",
+            Self::PleBroadcast => c"leleka_ple_broadcast_f32",
+            Self::PleConv => c"leleka_ple_conv_history_f32",
+            Self::PleResidual => c"leleka_ple_residual_f32",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if let Some(layout) = ple_layout(self) {
+            return layout;
+        }
         if let Some(layout) = gdn_layout(self) {
             return layout;
         }
@@ -142,6 +163,12 @@ impl Operation {
             | Self::GdnGate
             | Self::GdnStep
             | Self::GdnOutNorm => unreachable!("fixed GDN geometry above"),
+            Self::PleValue
+            | Self::PleNorm
+            | Self::PleGate
+            | Self::PleBroadcast
+            | Self::PleConv
+            | Self::PleResidual => unreachable!("fixed PLE geometry above"),
         };
         let projection = matches!(self, Self::Down | Self::Up | Self::InjectProjection);
         let grid = if projection || self == Self::Norm {
@@ -167,6 +194,37 @@ impl Operation {
             projection,
         }
     }
+}
+
+fn ple_layout(operation: Operation) -> Option<Layout> {
+    let (bytes, count, outputs, grid) = match operation {
+        Operation::PleValue => ([10240, 327680, 256, 0, 0, 0, 0, 0], 3, 4, 1),
+        Operation::PleNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0], 3, 4, 4),
+        Operation::PleGate => ([40960, 40960, 16, 0, 0, 0, 0, 0], 3, 4, 4),
+        Operation::PleBroadcast => ([10240, 16, 40960, 0, 0, 0, 0, 0], 3, 4, 40),
+        Operation::PleConv => ([368640, 40960, 81920, 40960, 368640, 0, 0, 0], 5, 24, 40),
+        Operation::PleResidual => ([40960, 40960, 40960, 40960, 0, 0, 0, 0], 4, 8, 40),
+        _ => return None,
+    };
+    let mut align = [4; 8];
+    match operation {
+        Operation::PleValue => align[1] = 2,
+        Operation::PleConv => align[2] = 2,
+        _ => (),
+    }
+    Some(Layout {
+        bytes,
+        align,
+        count,
+        outputs,
+        rows: 4,
+        columns: 2560,
+        grid,
+        grid_z: 1,
+        block: 256,
+        block_y: 1,
+        projection: false,
+    })
 }
 
 fn gdn_layout(operation: Operation) -> Option<Layout> {
@@ -415,13 +473,60 @@ const BF16_ASSETS: [Asset; 4] = [
         pin: BF16_RECEIPT,
     },
 ];
+// Default PLE component admission on its declared finite-intermediate domain.
+const PLE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x91, 0x0a, 0xb4, 0x2d, 0x01, 0x70, 0xeb, 0xdd, 0xc9, 0xa5, 0xf2, 0xfb, 0xb3, 0x14, 0x66,
+        0xf3, 0xd2, 0xcf, 0x0d, 0x5a, 0x25, 0x41, 0x03, 0xc1, 0xdb, 0xc6, 0x8e, 0xd0, 0xb4, 0x09,
+        0x4e, 0x6d,
+    ],
+    ptx_sha256: [
+        0xb1, 0x4c, 0x64, 0x24, 0xb3, 0x4a, 0x4f, 0xba, 0xc6, 0x8a, 0xe3, 0x33, 0xad, 0xf9, 0x77,
+        0xe1, 0xa3, 0xff, 0x93, 0xe5, 0x0a, 0xe9, 0x97, 0x52, 0x8b, 0xb9, 0xa2, 0x33, 0xdf, 0xe7,
+        0x04, 0x86,
+    ],
+    oracle_sha256: [
+        0xaf, 0xcd, 0x6e, 0xfa, 0xc5, 0x91, 0xac, 0xf6, 0xc7, 0xff, 0x95, 0xd8, 0xc7, 0x56, 0xa7,
+        0x82, 0xcf, 0xa6, 0xdb, 0xb4, 0x49, 0x01, 0x46, 0xf9, 0x24, 0xcb, 0x32, 0xa5, 0x5d, 0x9d,
+        0x62, 0x62,
+    ],
+    compiler: "NVCC 12.8.93; CUDA 12.8.1; installed Driver595.91.07; SM120",
+    compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
+    qualification_receipt: "STRA-161 ada1a470-76ad-47af-a326-e388ae592d51",
+    comparison: "Frozen default-PLE corpus:26 exact-bit comparisons709196 values;5 failure-only intermediate refusals; narrowed finite-intermediate domain; fullmodel and actual weight-payload quality open",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const fn ple_asset(operation: Operation) -> Asset {
+    Asset {
+        operation,
+        ptx: concat!(include_str!("ple_fixed.ptx"), "\0").as_bytes(),
+        receipt: PLE_RECEIPT,
+        pin: PLE_RECEIPT,
+    }
+}
+const PLE_ASSETS: [Asset; 6] = [
+    ple_asset(Operation::PleValue),
+    ple_asset(Operation::PleNorm),
+    ple_asset(Operation::PleGate),
+    ple_asset(Operation::PleBroadcast),
+    ple_asset(Operation::PleConv),
+    ple_asset(Operation::PleResidual),
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
-    // Remaining GR/BF16 producers have not delivered complete qualification.
+    // GR/GDN producers retain their separate qualification gates.
     match operation {
         Operation::Down => Some(&BF16_ASSETS[0]),
         Operation::Up => Some(&BF16_ASSETS[1]),
         Operation::InjectProjection => Some(&BF16_ASSETS[2]),
         Operation::Bf16 => Some(&BF16_ASSETS[3]),
+        Operation::PleValue => Some(&PLE_ASSETS[0]),
+        Operation::PleNorm => Some(&PLE_ASSETS[1]),
+        Operation::PleGate => Some(&PLE_ASSETS[2]),
+        Operation::PleBroadcast => Some(&PLE_ASSETS[3]),
+        Operation::PleConv => Some(&PLE_ASSETS[4]),
+        Operation::PleResidual => Some(&PLE_ASSETS[5]),
         Operation::Norm
         | Operation::DownSilu
         | Operation::LayerGate
@@ -706,6 +811,111 @@ mod tests {
             assert!((*parameters.add(3)).is_null());
             assert!((*parameters.add(4)).is_null());
         }
-        assert!(asset(op).is_none());
+        let admitted = asset(op).expect("independently qualified router component");
+        assert_eq!(admitted.validate(op), Ok(()));
+        assert_eq!(
+            admitted.receipt.qualification_receipt,
+            "STRA-166 b31a40ef-50b1-4ece-8d9d-1467c1feb388"
+        );
+    }
+
+    #[test]
+    fn qwen_ple_fixed_geometry_has_pointer_only_abi_and_exact_component_receipt() {
+        // Expectations are the independently frozen STRA-161/172 contract.
+        for (op, entry, bytes, outputs, grid) in [
+            (
+                Operation::PleValue,
+                c"leleka_ple_value_bf16_f32",
+                vec![10240, 327680, 256],
+                4,
+                1,
+            ),
+            (
+                Operation::PleNorm,
+                c"leleka_ple_grouped_norm_f32",
+                vec![40960, 40960, 40960],
+                4,
+                4,
+            ),
+            (
+                Operation::PleGate,
+                c"leleka_ple_signed_gate_f32",
+                vec![40960, 40960, 16],
+                4,
+                4,
+            ),
+            (
+                Operation::PleBroadcast,
+                c"leleka_ple_broadcast_f32",
+                vec![10240, 16, 40960],
+                4,
+                40,
+            ),
+            (
+                Operation::PleConv,
+                c"leleka_ple_conv_history_f32",
+                vec![368640, 40960, 81920, 40960, 368640],
+                24,
+                40,
+            ),
+            (
+                Operation::PleResidual,
+                c"leleka_ple_residual_f32",
+                vec![40960, 40960, 40960, 40960],
+                8,
+                40,
+            ),
+        ] {
+            let layout = op.layout();
+            assert_eq!(op.entry(), entry);
+            assert_eq!(layout.count, bytes.len());
+            assert_eq!(layout.bytes[..layout.count], bytes);
+            assert!(layout.bytes[layout.count..].iter().all(|b| *b == 0));
+            assert_eq!(layout.outputs, outputs);
+            assert_eq!(
+                (layout.grid, layout.grid_z, layout.block, layout.block_y),
+                (grid, 1, 256, 1)
+            );
+            assert!(!layout.projection && !op.has_epsilon());
+            for i in 0..layout.count {
+                let expected = if (op == Operation::PleValue && i == 1)
+                    || (op == Operation::PleConv && i == 2)
+                {
+                    2
+                } else {
+                    4
+                };
+                assert_eq!(layout.align[i], expected);
+            }
+            let mut args = Arguments::new(
+                op,
+                [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic),
+                0.0,
+            );
+            let pointers = args.parameters();
+            // SAFETY: table storage belongs to live args. These fixed entries
+            // have no scalar or hidden shape arguments after their pointers.
+            unsafe {
+                for i in layout.count..9 {
+                    assert!((*pointers.add(i)).is_null());
+                }
+            }
+            let admitted = asset(op).expect("independently reviewed PLE component");
+            assert_eq!(admitted.validate(op), Ok(()));
+            assert_eq!(
+                admitted.receipt.qualification_receipt,
+                "STRA-161 ada1a470-76ad-47af-a326-e388ae592d51"
+            );
+            // A self-consistent forged pin still cannot admit different bytes.
+            let mut bad = admitted.receipt;
+            bad.ptx_sha256[0] ^= 1;
+            let corrupt = Asset {
+                operation: op,
+                ptx: admitted.ptx,
+                receipt: bad,
+                pin: bad,
+            };
+            assert_eq!(corrupt.validate(op), Err(Error::UnsupportedQwenOperation));
+        }
     }
 }

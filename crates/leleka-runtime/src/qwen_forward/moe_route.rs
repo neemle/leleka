@@ -4,15 +4,21 @@
 use super::contract::{
     Dimension, Error, ExpertId, FiniteF32, LayerId, Position, Result, Stage, TokenId, TokenLayer,
 };
+use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
-use leleka_cuda_driver::{Context, Error as DriverError};
+use crate::model_binding::qwen4exp_input::{
+    BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeRouteWeights,
+};
+use leleka_cuda_driver::{Bf16ProjectionShape, Context, Error as DriverError};
 
 const EXPERTS: usize = 512;
 const SELECTED: usize = 10;
 const LOGITS_BYTES: usize = EXPERTS * std::mem::size_of::<f32>();
 const IDS_BYTES: usize = SELECTED * std::mem::size_of::<i32>();
 const WEIGHTS_BYTES: usize = SELECTED * std::mem::size_of::<f32>();
+const COLUMNS: usize = 2560;
+const TILE_ROWS: usize = 64;
+const PROJECTION_BYTES: usize = TILE_ROWS * COLUMNS * 2 + COLUMNS * 4 + TILE_ROWS * 4;
 
 /// Router logits admitted from the immediately preceding producer for one
 /// artifact-bound token/layer. The fixed array is finite before it can exist.
@@ -24,7 +30,7 @@ pub(super) struct RouterLogits {
 impl RouterLogits {
     /// Called only by the preceding router-logit producer after it has computed
     /// this exact token/layer for the same verified model binding.
-    pub(super) fn from_preceding(
+    fn from_preceding(
         binding: &ModelBinding,
         token: TokenId,
         position: Position,
@@ -111,6 +117,46 @@ impl RoutedExperts {
 pub(crate) struct MoeRouteStage;
 
 impl MoeRouteStage {
+    /// Native-profile router projection from the exact typed FFN GR read.
+    pub(super) fn route_from_ffn(
+        binding: &ModelBinding,
+        layer: LayerId,
+        residual: &ResidualReady,
+        txn: &mut QwenStepTxn,
+    ) -> Result<RoutedExperts> {
+        txn.validate_binding(&binding.identity())?;
+        if layer.get() >= binding.layer_count() {
+            return Err(Error::InvalidLayer);
+        }
+        if binding.expert_count() != EXPERTS as u32
+            || binding.expert_used_count() != SELECTED as u32
+        {
+            return Err(Error::InvalidDimension);
+        }
+        residual.validate_origin(&binding.identity(), GrRole::Ffn(layer.get()))?;
+        let identity = residual.identity();
+        identity.validate(txn.token(), txn.position(), layer)?;
+        txn.validate_input(identity.token(), identity.position())?;
+        validate_activation(residual.mixed())?;
+        let context = txn.cuda_context()?;
+        admit_projection_budget(context.allocated_bytes(), context.budget_bytes())?;
+        let weights = binding
+            .moe_route_weights(layer.get())
+            .map_err(binding_error)?;
+        if !weights.matches(&binding.identity(), layer.get()) {
+            return Err(Error::IdentityMismatch);
+        }
+        let values = project_logits(context, binding, &weights, residual.mixed())?;
+        let logits = RouterLogits::from_preceding(
+            binding,
+            identity.token(),
+            identity.position(),
+            layer,
+            values,
+        )?;
+        Self::route(binding, layer, &logits, identity.token(), txn)
+    }
+
     /// Route one token using the closed, fixed CUDA Driver operation. The
     /// transaction owns the device context; no kernel name or geometry is
     /// supplied here. All products remain local until output validation ends.
@@ -130,6 +176,115 @@ impl MoeRouteStage {
             identity,
             |values| run_cuda(context, values),
         )
+    }
+}
+
+fn validate_activation(values: &[f32]) -> Result<()> {
+    if values.len() != COLUMNS {
+        return Err(Error::InvalidDimension);
+    }
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
+}
+
+fn admit_projection_budget(allocated: usize, budget: usize) -> Result<()> {
+    let charge = allocated
+        .checked_add(PROJECTION_BYTES)
+        .ok_or(Error::Overflow)?;
+    if charge > budget {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+
+fn project_logits(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeRouteWeights,
+    activation: &[f32],
+) -> Result<[f32; EXPERTS]> {
+    let mut input_bytes = [0u8; COLUMNS * 4];
+    for (bytes, value) in input_bytes
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(activation)
+    {
+        *bytes = value.to_bits().to_le_bytes();
+    }
+    let mut input = context
+        .allocate(input_bytes.len())
+        .map_err(map_driver_error)?;
+    input.copy_from(&input_bytes).map_err(map_driver_error)?;
+    let result = collect_logits(|first| {
+        let block = binding
+            .moe_route_matrix_block(weights, first, TILE_ROWS)
+            .map_err(binding_error)?;
+        let mut matrix = context
+            .allocate(block.bytes().len())
+            .map_err(map_driver_error)?;
+        matrix.copy_from(block.bytes()).map_err(map_driver_error)?;
+        let mut output = context.allocate(TILE_ROWS * 4).map_err(map_driver_error)?;
+        context
+            .bf16_f32(
+                &matrix,
+                &input,
+                &mut output,
+                Bf16ProjectionShape {
+                    rows: TILE_ROWS,
+                    columns: COLUMNS,
+                },
+            )
+            .map_err(map_driver_error)?;
+        let mut bytes = [0u8; TILE_ROWS * 4];
+        output.copy_to(&mut bytes).map_err(map_driver_error)?;
+        // Completion and both successful frees precede tile admission.
+        let output_release = output.release().map_err(map_driver_error);
+        let matrix_release = matrix.release().map_err(map_driver_error);
+        output_release?;
+        matrix_release?;
+        Ok(std::array::from_fn(|i| {
+            f32::from_bits(u32::from_le_bytes(
+                bytes[i * 4..i * 4 + 4]
+                    .try_into()
+                    .expect("fixed tile extent"),
+            ))
+        }))
+    });
+    let release = input.release().map_err(map_driver_error);
+    match result {
+        Err(error) => Err(error),
+        Ok(values) => {
+            release?;
+            Ok(values)
+        }
+    }
+}
+
+// This seam assembles completed GPU readbacks only; it performs no host GEMV.
+fn collect_logits(
+    mut tile: impl FnMut(usize) -> Result<[f32; TILE_ROWS]>,
+) -> Result<[f32; EXPERTS]> {
+    let mut values = [0.0; EXPERTS];
+    for first in (0..EXPERTS).step_by(TILE_ROWS) {
+        let rows = tile(first)?;
+        if rows.iter().any(|v| !v.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        values[first..first + TILE_ROWS].copy_from_slice(&rows);
+    }
+    Ok(values)
+}
+
+fn binding_error(error: InputBindingError) -> Error {
+    match error {
+        InputBindingError::Allocation => Error::InputAllocation,
+        InputBindingError::Read | InputBindingError::Busy => Error::InputRead,
+        InputBindingError::NonFinite => Error::NonFinite,
+        InputBindingError::UnsupportedKind => Error::Unsupported(Stage::Binding),
+        _ => Error::InvalidDimension,
     }
 }
 
@@ -273,6 +428,7 @@ fn map_driver_error(error: DriverError) -> Error {
         DriverError::UnsupportedQwenOperation => Error::Unsupported(Stage::MoeRoute),
         DriverError::HostAllocation | DriverError::BudgetExceeded => Error::InputAllocation,
         DriverError::InvalidQwenShape
+        | DriverError::InvalidBf16ProjectionShape
         | DriverError::InvalidSize
         | DriverError::ShapeMismatch { .. } => Error::InvalidDimension,
         DriverError::ContextMismatch => Error::IdentityMismatch,
@@ -282,3 +438,74 @@ fn map_driver_error(error: DriverError) -> Error {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+    #[test]
+    fn projection_budget_counts_live_charge_before_weights_or_cuda() {
+        assert_eq!(admit_projection_budget(1024, 1024 + 338176), Ok(()));
+        assert_eq!(
+            admit_projection_budget(1024, 1024 + 338175),
+            Err(Error::InputAllocation)
+        );
+        assert_eq!(
+            admit_projection_budget(usize::MAX, usize::MAX),
+            Err(Error::Overflow)
+        );
+    }
+    #[test]
+    fn projection_tiles_preserve_all_row_positions_without_host_math() {
+        let mut firsts = Vec::new();
+        let rows = collect_logits(|first| {
+            firsts.push(first);
+            Ok(std::array::from_fn(|i| (first + i) as f32))
+        })
+        .unwrap();
+        assert_eq!(firsts, [0, 64, 128, 192, 256, 320, 384, 448]);
+        for (i, row) in rows.into_iter().enumerate() {
+            assert_eq!(row, i as f32);
+        }
+        assert_eq!(PROJECTION_BYTES, 338176);
+    }
+    #[test]
+    fn projection_late_tile_failure_returns_no_array_and_stops() {
+        for error in [
+            Error::InputRead,
+            Error::InputAllocation,
+            Error::CudaExecution,
+        ] {
+            let mut calls = 0;
+            let result = collect_logits(|first| {
+                calls += 1;
+                if first == 384 {
+                    Err(error)
+                } else {
+                    Ok([1.0; TILE_ROWS])
+                }
+            });
+            assert_eq!(result, Err(error));
+            assert_eq!(calls, 7);
+        }
+    }
+    #[test]
+    fn projection_nonfinite_last_tile_cannot_publish_prior_rows() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let result = collect_logits(|first| {
+                let mut rows = [0.0; TILE_ROWS];
+                if first == 448 {
+                    rows[63] = bad;
+                }
+                Ok(rows)
+            });
+            assert_eq!(result, Err(Error::NonFinite));
+        }
+        assert_eq!(
+            validate_activation(&[0.0; COLUMNS - 1]),
+            Err(Error::InvalidDimension)
+        );
+        let mut values = [0.0; COLUMNS];
+        values[2559] = f32::NAN;
+        assert_eq!(validate_activation(&values), Err(Error::NonFinite));
+    }
+}

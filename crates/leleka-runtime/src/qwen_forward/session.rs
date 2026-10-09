@@ -6,7 +6,7 @@ use super::contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenI
 pub(super) use super::gdn::GdnPrior;
 use super::gdn::{GdnOwner, GdnPending};
 use super::gr::InjectedResidual;
-use super::input::InputReady;
+use super::input::{InputReady, PleOwner, PlePending, PlePrior};
 use super::output::{FiniteLogits, greedy};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, GrRole, ModelBinding};
 use leleka_cuda_driver::Context;
@@ -30,6 +30,8 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     _owner: Rc<()>,
     owner_thread: ThreadId,
     input: Option<Rc<InputReady>>,
+    ple_prior: Option<PlePrior>,
+    ple_pending: Option<PlePending>,
     gdn_priors: [Option<GdnPrior>; STATE_CAPACITY],
     gdn_pending: [Option<GdnPending>; STATE_CAPACITY],
     completed_layers: u32,
@@ -106,6 +108,62 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
             .as_ref()
             .map(Rc::clone)
             .ok_or(Error::Unsupported(Stage::Input))
+    }
+
+    fn ple_layer(&self) -> Result<LayerId> {
+        self.check_owner()?;
+        if !self.session.ple_required {
+            return Err(Error::InvalidLayer);
+        }
+        LayerId::new(1, Dimension::new(u64::from(self.session.layer_count))?)
+    }
+
+    /// PLE history is an immutable producer snapshot. A zero history is only
+    /// allowed before the first committed token of a fresh or reset session.
+    pub(super) fn ple_prior(&mut self) -> Result<PlePrior> {
+        self.ple_layer()?;
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        if self.ple_prior.is_none() {
+            let prior = match &self.session.ple_state {
+                Some(prior) => prior.clone(),
+                None if self.position.get() == 0 => {
+                    PlePrior::zero(self.binding.clone(), &self.session.ple_owner)?
+                }
+                None => return Err(Error::IdentityMismatch),
+            };
+            prior.validate(&self.binding, &self.session.ple_owner, self.position)?;
+            self.ple_prior = Some(prior);
+        }
+        self.ple_prior.clone().ok_or(Error::IdentityMismatch)
+    }
+
+    pub(super) fn validate_ple_prior(&self, prior: &PlePrior) -> Result<()> {
+        self.ple_layer()?;
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        prior.validate(&self.binding, &self.session.ple_owner, self.position)?;
+        if !self
+            .ple_prior
+            .as_ref()
+            .is_some_and(|current| current.same_state(prior))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage_ple(&mut self, prior: &PlePrior, pending: PlePending) -> Result<()> {
+        self.validate_ple_prior(prior)?;
+        pending.validate(
+            prior,
+            TokenLayer::new(self.token, self.position, self.ple_layer()?),
+        )?;
+        if self.ple_pending.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.ple_pending = Some(pending);
+        Ok(())
     }
 
     fn gdn_slot(&self, layer: LayerId) -> Result<usize> {
@@ -220,6 +278,21 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         }
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
+        let next_ple = if self.session.ple_required {
+            let next = self
+                .ple_pending
+                .ok_or(Error::Unsupported(Stage::Input))?
+                .into_prior();
+            if next.next_position() != next_position {
+                return Err(Error::IdentityMismatch);
+            }
+            Some(next)
+        } else {
+            if self.ple_pending.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+            None
+        };
         let mut next_states = self.session.gdn_states.clone();
         for (index, pending) in self.gdn_pending.into_iter().enumerate() {
             if self.session.gdn_layers[index] {
@@ -242,6 +315,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         }
         let session = self.session;
         session.complete_cuda()?;
+        session.ple_state = next_ple;
         session.gdn_states = next_states;
         session.predecessors = [session.predecessors[1], token];
         session.next_position = next_position;
@@ -265,6 +339,9 @@ pub(crate) struct QwenSession<'driver> {
     cuda: Option<Rc<Context<'driver>>>,
     cuda_failed: bool,
     layer_count: u32,
+    ple_required: bool,
+    ple_owner: PleOwner,
+    ple_state: Option<PlePrior>,
     gdn_layers: [bool; STATE_CAPACITY],
     gdn_owner: GdnOwner,
     gdn_states: [Option<GdnPrior>; STATE_CAPACITY],
@@ -286,6 +363,12 @@ impl<'driver> QwenSession<'driver> {
             cuda: None,
             cuda_failed: false,
             layer_count: binding.layer_count(),
+            ple_required: binding
+                .ordered_layers()
+                .get(1)
+                .is_some_and(|d| d.index() == 1),
+            ple_owner: PleOwner::new(),
+            ple_state: None,
             gdn_layers: std::array::from_fn(|index| {
                 binding
                     .ordered_layers()
@@ -333,6 +416,8 @@ impl<'driver> QwenSession<'driver> {
             token,
             position,
             input: None,
+            ple_prior: None,
+            ple_pending: None,
             gdn_priors: std::array::from_fn(|_| None),
             gdn_pending: std::array::from_fn(|_| None),
             completed_layers: 0,
@@ -387,6 +472,8 @@ impl<'driver> QwenSession<'driver> {
         self.predecessors = [-1, -1];
         self.next_position = 0;
         self.owner = Rc::new(());
+        self.ple_owner = PleOwner::new();
+        self.ple_state = None;
         self.gdn_owner = GdnOwner::new();
         self.gdn_states = std::array::from_fn(|_| None);
         self.cuda_failed = false;
@@ -406,6 +493,9 @@ impl QwenSession<'_> {
             cuda: None,
             cuda_failed: false,
             layer_count: 0,
+            ple_required: false,
+            ple_owner: PleOwner::new(),
+            ple_state: None,
             gdn_layers: [false; STATE_CAPACITY],
             gdn_owner: GdnOwner::new(),
             gdn_states: std::array::from_fn(|_| None),
@@ -425,6 +515,104 @@ mod tests {
 
     fn position(value: u64) -> Position {
         Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn ple_session_candidate_is_not_published_on_late_failure_or_missing_history() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 2;
+        session.ple_required = true;
+        let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+        let identity = TokenLayer::new(token(3), position(0), layer);
+        let result = session.transact(token(3), position(0), &binding, |txn| {
+            txn.stage_input(InputReady::test_fixture(
+                token(3),
+                position(0),
+                binding.clone(),
+            ))?;
+            let prior = txn.ple_prior()?;
+            let foreign = PlePrior::zero(binding.clone(), &PleOwner::new())?;
+            assert_eq!(
+                txn.validate_ple_prior(&foreign),
+                Err(Error::IdentityMismatch)
+            );
+            let pending = PlePending::test_next(&prior, &identity)?;
+            txn.stage_ple(&prior, pending)?;
+            assert_eq!(
+                txn.stage_ple(&prior, PlePending::test_next(&prior, &identity)?),
+                Err(Error::IdentityMismatch)
+            );
+            Err(Error::NonFinite)
+        });
+        assert_eq!(result, Err(Error::NonFinite));
+        assert!(session.ple_state.is_none());
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert_eq!(
+            session.transact(token(3), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(3),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                // Isolate the required PLE publication gate from full-model math.
+                txn.completed_layers = 2;
+                txn.forward_output = Some(token(4));
+                Ok(token(4))
+            }),
+            Err(Error::Unsupported(Stage::Input))
+        );
+        assert!(session.ple_state.is_none());
+        assert_eq!(session.next_position, 0);
+    }
+
+    #[test]
+    fn ple_session_commit_and_reset_preserve_exact_owner_and_prior_identity() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 2;
+        session.ple_required = true;
+        let layer = LayerId::new(1, Dimension::new(2).unwrap()).unwrap();
+        session
+            .transact(token(3), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(3),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                let prior = txn.ple_prior()?;
+                txn.stage_ple(
+                    &prior,
+                    PlePending::test_next(&prior, &TokenLayer::new(token(3), position(0), layer))?,
+                )?;
+                // Synthetic markers test state publication, not actual model logits.
+                txn.completed_layers = 2;
+                txn.forward_output = Some(token(4));
+                Ok(token(4))
+            })
+            .unwrap();
+        let committed = session.ple_state.as_ref().unwrap().clone();
+        assert_eq!((session.next_position, committed.next_position()), (1, 1));
+        {
+            let mut txn = session.begin(token(4), position(1)).unwrap();
+            assert!(txn.ple_prior().unwrap().same_state(&committed));
+        }
+        assert_eq!(
+            session.reset_after_completion(Err(Error::CudaExecution)),
+            Err(Error::CudaExecution)
+        );
+        assert!(session.ple_state.as_ref().unwrap().same_state(&committed));
+        assert_eq!(
+            committed.validate(&binding, &session.ple_owner, position(1)),
+            Ok(())
+        );
+        session.reset().unwrap();
+        assert!(session.ple_state.is_none());
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert_eq!(
+            committed.validate(&binding, &session.ple_owner, position(1)),
+            Err(Error::IdentityMismatch)
+        );
     }
 
     #[test]

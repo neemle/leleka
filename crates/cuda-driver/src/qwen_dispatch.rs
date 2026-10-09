@@ -7,7 +7,7 @@ use crate::{
 use std::{cell::Cell, rc::Rc};
 
 pub(super) struct Cache {
-    slots: [Cell<Option<FixedKernel>>; 16],
+    slots: [Cell<Option<FixedKernel>>; OPERATIONS.len()],
 }
 impl Cache {
     pub(super) fn new() -> Self {
@@ -310,6 +310,81 @@ fn admission<'asset>(
     Ok((asset, layout, handles))
 }
 impl Context<'_> {
+    /// Fixed PLE value projection: BF16-rounded activation, source double sum.
+    pub fn ple_value_bf16_f32(
+        &self,
+        embedding: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::PleValue,
+            &[embedding, weights, output],
+            0.0,
+            false,
+        )
+    }
+
+    /// Four PLE streams with the source's ordinary CUDA normalization profile.
+    pub fn ple_grouped_norm_f32(
+        &self,
+        input: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::PleNorm, &[input, gamma, output], 0.0, false)
+    }
+
+    pub fn ple_signed_gate_f32(
+        &self,
+        key: &DeviceBuffer<'_>,
+        query: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::PleGate, &[key, query, output], 0.0, false)
+    }
+
+    pub fn ple_broadcast_f32(
+        &self,
+        value: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::PleBroadcast, &[value, gate, output], 0.0, false)
+    }
+
+    /// Nine row-fastest history entries per channel; candidate outputs disjoint.
+    pub fn ple_conv_history_f32(
+        &self,
+        prior: &DeviceBuffer<'_>,
+        normalized: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        next: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::PleConv,
+            &[prior, normalized, weights, output, next],
+            0.0,
+            false,
+        )
+    }
+
+    pub fn ple_residual_f32(
+        &self,
+        residual: &DeviceBuffer<'_>,
+        gated: &DeviceBuffer<'_>,
+        convolution: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::PleResidual,
+            &[residual, gated, convolution, output],
+            0.0,
+            false,
+        )
+    }
+
     /// Fixed decomposed GDN convolution over10240 channels and three prior taps.
     pub fn gdn_conv_silu_f32(
         &self,

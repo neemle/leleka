@@ -6,9 +6,11 @@
 use super::{
     contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenId},
     gdn::GdnStage,
-    gr::GrStage,
+    gr::{GrStage, InjectedResidual, ResidualReady},
     input::InputStage,
-    session::QwenSession,
+    moe_expert::MoeExpertStage,
+    moe_route::MoeRouteStage,
+    session::{QwenSession, QwenStepTxn},
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 
@@ -36,7 +38,7 @@ impl QwenForward {
                 .first()
                 .ok_or(Error::InvalidDimension)?;
             let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-            let residual = GrStage::apply(binding, layer, txn)?;
+            let residual = read_layer_attention(binding, layer, None, txn)?;
             match descriptor.kind() {
                 BoundLayerKind::Gdn => {
                     let prior = txn.gdn_prior(layer)?;
@@ -52,10 +54,12 @@ impl QwenForward {
                         attention.identity(),
                         txn,
                     )?;
-                    let _ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
-                    // The router kernel exists, but its artifact-bound logits
-                    // producer and expert composition are not connected yet.
-                    Err(Error::Unsupported(Stage::MoeRoute))
+                    let ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
+                    let route = MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn)?;
+                    let _experts = MoeExpertStage::execute(binding, layer, route, &ffn, txn)?;
+                    // The next consumer must inject a complete expert output;
+                    // until it exists, no transaction state can be published.
+                    Err(Error::Unsupported(Stage::MoeExpert))
                 }
                 BoundLayerKind::Qsa => Err(Error::Unsupported(Stage::QsaIndex)),
             }
@@ -64,6 +68,42 @@ impl QwenForward {
 
     pub(crate) fn reset(session: &mut QwenSession<'_>) -> Result<()> {
         session.reset()
+    }
+}
+
+/// The layer-one path consumes and stages the real PLE producer before GR.
+/// This helper is also the entry for later layers when their FFN provider is
+/// connected; it cannot manufacture a missing preceding residual.
+fn read_layer_attention(
+    binding: &ModelBinding,
+    layer: LayerId,
+    previous: Option<&InjectedResidual>,
+    txn: &mut QwenStepTxn,
+) -> Result<ResidualReady> {
+    match layer.get() {
+        0 => {
+            if previous.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+            GrStage::apply(binding, layer, txn)
+        }
+        1 => {
+            let previous = previous.ok_or(Error::IdentityMismatch)?;
+            let prior = txn.ple_prior()?;
+            let mut ple = InputStage::apply_ple(binding, previous, &prior, txn)?;
+            ple.validate_origin(&binding.identity())?;
+            ple.identity()
+                .validate(txn.token(), txn.position(), layer)?;
+            let pending = ple.take_pending()?;
+            txn.stage_ple(&prior, pending)?;
+            GrStage::read_attention_after_ple(binding, layer, &ple, txn)
+        }
+        _ => GrStage::read_attention(
+            binding,
+            layer,
+            previous.ok_or(Error::IdentityMismatch)?,
+            txn,
+        ),
     }
 }
 

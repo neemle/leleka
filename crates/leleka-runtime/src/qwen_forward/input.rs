@@ -287,3 +287,443 @@ mod tests {
         assert!(ResidualStreams::broadcast(&[f32::INFINITY; 2560]).is_err());
     }
 }
+
+// Floating PLE remains separate from token/hash preparation and runs only at
+// layer one, before its GR read. Session owns the eventual atomic publication.
+use super::contract::{LayerId, TokenLayer};
+use super::gr::InjectedResidual;
+use crate::model_binding::qwen4exp_input::{GrRole, PleMatrixRole, PleWeights};
+use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Error as DriverError};
+use std::rc::Rc;
+const PLE_HC: usize = 10240;
+const PLE_HISTORY: usize = 9 * PLE_HC;
+// Conservative simultaneous charge includes both histories, all disjoint
+// vectors, norms, convolution and the largest bounded matrix block.
+const PLE_DEVICE_PEAK: usize =
+    2 * PLE_HISTORY * 4 + 12 * PLE_HC * 4 + 64 * 2560 * 2 + 2560 * 4 + 64 * 4 + 4 * PLE_HC * 2;
+
+#[derive(Clone)]
+pub(super) struct PleOwner(Rc<()>);
+impl PleOwner {
+    pub(super) fn new() -> Self {
+        Self(Rc::new(()))
+    }
+    fn matches(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+struct PleState {
+    binding: BindingIdentity,
+    owner: PleOwner,
+    next_position: u64,
+    history: Box<[f32]>,
+}
+#[derive(Clone)]
+pub(super) struct PlePrior(Rc<PleState>);
+impl PlePrior {
+    pub(super) fn zero(binding: BindingIdentity, owner: &PleOwner) -> Result<Self> {
+        Ok(Self(Rc::new(PleState {
+            binding,
+            owner: owner.clone(),
+            next_position: 0,
+            history: ple_zeros(PLE_HISTORY)?,
+        })))
+    }
+    pub(super) fn validate(
+        &self,
+        binding: &BindingIdentity,
+        owner: &PleOwner,
+        pos: Position,
+    ) -> Result<()> {
+        if !self.0.binding.matches(binding)
+            || !self.0.owner.matches(owner)
+            || self.next_position() != pos.get()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(super) fn same_state(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+    pub(super) fn next_position(&self) -> u64 {
+        self.0.next_position
+    }
+}
+pub(super) struct PlePending {
+    prior: PlePrior,
+    next: PlePrior,
+    identity: TokenLayer,
+}
+impl PlePending {
+    fn new(prior: &PlePrior, identity: TokenLayer, history: Box<[f32]>) -> Result<Self> {
+        if identity.layer().get() != 1 || identity.position().get() != prior.next_position() {
+            return Err(Error::IdentityMismatch);
+        }
+        ple_values(&history, PLE_HISTORY)?;
+        Ok(Self {
+            prior: prior.clone(),
+            identity,
+            next: PlePrior(Rc::new(PleState {
+                binding: prior.0.binding.clone(),
+                owner: prior.0.owner.clone(),
+                next_position: prior
+                    .next_position()
+                    .checked_add(1)
+                    .ok_or(Error::Overflow)?,
+                history,
+            })),
+        })
+    }
+    pub(super) fn validate(&self, prior: &PlePrior, identity: TokenLayer) -> Result<()> {
+        if !self.prior.same_state(prior) || self.identity != identity {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(super) fn into_prior(self) -> PlePrior {
+        self.next
+    }
+    #[cfg(test)]
+    pub(super) fn test_next(prior: &PlePrior, identity: &TokenLayer) -> Result<Self> {
+        Self::new(prior, *identity, ple_zeros(PLE_HISTORY)?)
+    }
+}
+pub(super) struct PleReady {
+    binding: BindingIdentity,
+    identity: TokenLayer,
+    streams: Box<[f32]>,
+    pending: Option<PlePending>,
+}
+impl PleReady {
+    pub(super) fn validate_origin(&self, binding: &BindingIdentity) -> Result<()> {
+        if !self.binding.matches(binding) || self.identity.layer().get() != 1 {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(super) fn identity(&self) -> TokenLayer {
+        self.identity
+    }
+    pub(super) fn streams(&self) -> &[f32] {
+        &self.streams
+    }
+    pub(super) fn take_pending(&mut self) -> Result<PlePending> {
+        self.pending.take().ok_or(Error::IdentityMismatch)
+    }
+}
+impl InputStage {
+    pub(super) fn apply_ple(
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        prior: &PlePrior,
+        txn: &mut QwenStepTxn,
+    ) -> Result<PleReady> {
+        txn.validate_binding(&binding.identity())?;
+        residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
+        let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
+        residual
+            .identity()
+            .validate(txn.token(), txn.position(), layer0)?;
+        txn.validate_ple_prior(prior)?;
+        let input = txn.input()?;
+        txn.validate_binding(input.binding_identity())?;
+        txn.validate_input(input.token(), input.position())?;
+        ple_values(input.ple_embedding(), 2560)?;
+        ple_values(residual.streams(), PLE_HC)?;
+        ple_values(&prior.0.history, PLE_HISTORY)?;
+        let context = txn.cuda_context()?;
+        ple_budget(context)?;
+        let weights = binding.ple_weights().map_err(binding_error)?;
+        if !weights.matches(&binding.identity()) {
+            return Err(Error::IdentityMismatch);
+        }
+        let candidate = ple_cuda(
+            context,
+            binding,
+            &weights,
+            input.ple_embedding(),
+            residual.streams(),
+            &prior.0.history,
+        )?;
+        let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
+        let identity = TokenLayer::new(txn.token(), txn.position(), layer1);
+        let pending = PlePending::new(prior, identity, candidate.history)?;
+        Ok(PleReady {
+            binding: binding.identity(),
+            identity,
+            streams: candidate.streams,
+            pending: Some(pending),
+        })
+    }
+}
+struct PleCandidate {
+    streams: Box<[f32]>,
+    history: Box<[f32]>,
+}
+fn ple_cuda(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &PleWeights,
+    embedding: &[f32],
+    streams: &[f32],
+    history: &[f32],
+) -> Result<PleCandidate> {
+    let emb = ple_upload_f32(context, embedding)?;
+    let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb)?;
+    let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb)?;
+    emb.release().map_err(ple_driver_error)?;
+    let raw_key = ple_upload_f32(context, &key_values)?;
+    let value = ple_upload_f32(context, &value_values)?;
+    let residual = ple_upload_f32(context, streams)?;
+    let prior = ple_upload_f32(context, history)?;
+    let norm_key = ple_upload_f32(context, weights.norm_key())?;
+    let norm_query = ple_upload_f32(context, weights.norm_query())?;
+    let norm_conv = ple_upload_f32(context, weights.norm_conv())?;
+    let conv_weights = ple_upload_u16(context, weights.conv())?;
+    let mut key = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut query = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut gate = context.allocate(16).map_err(ple_driver_error)?;
+    let mut gated = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut normalized = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut conv = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut result = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+    let mut next = context
+        .allocate(PLE_HISTORY * 4)
+        .map_err(ple_driver_error)?;
+    context
+        .ple_grouped_norm_f32(&raw_key, &norm_key, &mut key)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&key, PLE_HC)?;
+    context
+        .ple_grouped_norm_f32(&residual, &norm_query, &mut query)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&query, PLE_HC)?;
+    context
+        .ple_signed_gate_f32(&key, &query, &mut gate)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&gate, 4)?;
+    context
+        .ple_broadcast_f32(&value, &gate, &mut gated)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&gated, PLE_HC)?;
+    context
+        .ple_grouped_norm_f32(&gated, &norm_conv, &mut normalized)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&normalized, PLE_HC)?;
+    context
+        .ple_conv_history_f32(&prior, &normalized, &conv_weights, &mut conv, &mut next)
+        .map_err(ple_driver_error)?;
+    let _ = ple_download(&conv, PLE_HC)?;
+    let next_values = ple_download(&next, PLE_HISTORY)?;
+    context
+        .ple_residual_f32(&residual, &gated, &conv, &mut result)
+        .map_err(ple_driver_error)?;
+    let result_values = ple_download(&result, PLE_HC)?;
+    // No candidate can escape until fallible owned resource release succeeds.
+    for buffer in [
+        next,
+        result,
+        conv,
+        normalized,
+        gated,
+        gate,
+        query,
+        key,
+        conv_weights,
+        norm_conv,
+        norm_query,
+        norm_key,
+        prior,
+        residual,
+        value,
+        raw_key,
+    ] {
+        buffer.release().map_err(ple_driver_error)?;
+    }
+    Ok(PleCandidate {
+        streams: result_values,
+        history: next_values,
+    })
+}
+fn ple_project(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &PleWeights,
+    role: PleMatrixRole,
+    embedding: &DeviceBuffer<'_>,
+) -> Result<Box<[f32]>> {
+    let rows = if role == PleMatrixRole::Key {
+        PLE_HC
+    } else {
+        2560
+    };
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(rows)
+        .map_err(|_| Error::InputAllocation)?;
+    for first in (0..rows).step_by(64) {
+        let block = binding
+            .ple_matrix_block(weights, role, first, 64)
+            .map_err(binding_error)?;
+        if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
+            return Err(Error::InvalidDimension);
+        }
+        let matrix = ple_upload(context, block.bytes())?;
+        let mut output = context.allocate(64 * 4).map_err(ple_driver_error)?;
+        if role == PleMatrixRole::Key {
+            context
+                .bf16_f32(
+                    &matrix,
+                    embedding,
+                    &mut output,
+                    Bf16ProjectionShape {
+                        rows: 64,
+                        columns: 2560,
+                    },
+                )
+                .map_err(ple_driver_error)?;
+        } else {
+            context
+                .ple_value_bf16_f32(embedding, &matrix, &mut output)
+                .map_err(ple_driver_error)?;
+        }
+        let decoded = ple_download(&output, 64)?;
+        values.extend_from_slice(&decoded);
+        output.release().map_err(ple_driver_error)?;
+        matrix.release().map_err(ple_driver_error)?;
+    }
+    Ok(values.into_boxed_slice())
+}
+fn ple_budget(context: &Context<'_>) -> Result<()> {
+    if context
+        .allocated_bytes()
+        .checked_add(PLE_DEVICE_PEAK)
+        .is_none_or(|n| n > context.budget_bytes())
+    {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+fn ple_values(values: &[f32], count: usize) -> Result<()> {
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    if values.iter().any(|x| !x.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
+}
+fn ple_zeros(count: usize) -> Result<Box<[f32]>> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.resize(count, 0.0);
+    Ok(values.into_boxed_slice())
+}
+fn ple_upload<'ctx>(context: &'ctx Context<'_>, bytes: &[u8]) -> Result<DeviceBuffer<'ctx>> {
+    let mut buffer = context.allocate(bytes.len()).map_err(ple_driver_error)?;
+    buffer.copy_from(bytes).map_err(ple_driver_error)?;
+    Ok(buffer)
+}
+fn ple_upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for v in values {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    ple_upload(context, &bytes)
+}
+fn ple_upload_u16<'ctx>(context: &'ctx Context<'_>, values: &[u16]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(2).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for v in values {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    ple_upload(context, &bytes)
+}
+fn ple_download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let size = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| Error::InputAllocation)?;
+    bytes.resize(size, 0);
+    buffer.copy_to(&mut bytes).map_err(ple_driver_error)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.extend(
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| f32::from_le_bytes(*w)),
+    );
+    ple_values(&values, count)?;
+    Ok(values.into_boxed_slice())
+}
+fn ple_driver_error(error: DriverError) -> Error {
+    match error {
+        DriverError::UnsupportedQwenOperation
+        | DriverError::Disabled
+        | DriverError::UnsupportedPlatform
+        | DriverError::LibraryUnavailable => Error::Unsupported(Stage::Input),
+        DriverError::BudgetExceeded | DriverError::HostAllocation => Error::InputAllocation,
+        DriverError::ContextMismatch => Error::IdentityMismatch,
+        DriverError::InvalidQwenShape
+        | DriverError::InvalidBf16ProjectionShape
+        | DriverError::ShapeMismatch { .. }
+        | DriverError::InvalidSize => Error::InvalidDimension,
+        _ => Error::CudaExecution,
+    }
+}
+#[cfg(test)]
+mod ple_tests {
+    use super::*;
+    #[test]
+    fn ple_prior_rejects_alien_reset_identity_and_pending_cannot_publish_failure() {
+        let binding = BindingIdentity::test_identity();
+        let owner = PleOwner::new();
+        let prior = PlePrior::zero(binding.clone(), &owner).unwrap();
+        let position = Position::new(0, Dimension::new(262144).unwrap()).unwrap();
+        assert_eq!(prior.validate(&binding, &owner, position), Ok(()));
+        assert_eq!(
+            prior.validate(&binding, &PleOwner::new(), position),
+            Err(Error::IdentityMismatch)
+        );
+        let token = TokenId::new(0, Dimension::new(248320).unwrap()).unwrap();
+        let layer = LayerId::new(1, Dimension::new(48).unwrap()).unwrap();
+        let identity = TokenLayer::new(token, position, layer);
+        let mut bad = ple_zeros(PLE_HISTORY).unwrap();
+        bad[7] = f32::NAN;
+        assert!(matches!(
+            PlePending::new(&prior, identity, bad),
+            Err(Error::NonFinite)
+        ));
+        assert_eq!(prior.next_position(), 0);
+        assert!(prior.0.history.iter().all(|v| v.to_bits() == 0));
+        let pending = PlePending::test_next(&prior, &identity).unwrap();
+        assert_eq!(pending.validate(&prior, identity), Ok(()));
+        let alien = PlePrior::zero(binding, &owner).unwrap();
+        assert_eq!(
+            pending.validate(&alien, identity),
+            Err(Error::IdentityMismatch)
+        );
+        assert_eq!(pending.into_prior().next_position(), 1);
+        assert_eq!(prior.next_position(), 0);
+    }
+    #[test]
+    fn ple_finite_shape_preflight_rejects_before_any_candidate() {
+        assert_eq!(ple_values(&[0.0; 4], 4), Ok(()));
+        assert_eq!(ple_values(&[0.0; 3], 4), Err(Error::InvalidDimension));
+        assert_eq!(ple_values(&[f32::INFINITY; 4], 4), Err(Error::NonFinite));
+        const { assert!(PLE_DEVICE_PEAK < 2 * 1024 * 1024) };
+    }
+}

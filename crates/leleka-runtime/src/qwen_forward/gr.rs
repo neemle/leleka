@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
+use super::input::PleReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, GrWeights, InputBindingError, ModelBinding,
@@ -139,6 +140,11 @@ impl GrStage {
         txn: &mut QwenStepTxn,
     ) -> Result<ResidualReady> {
         validate_layer(layer, binding.layer_count())?;
+        // Layer one must consume the PLE producer's updated streams. Using
+        // the previous FFN residual here would silently omit the PLE block.
+        if layer.get() == 1 {
+            return Err(Error::IdentityMismatch);
+        }
         let previous = layer.get().checked_sub(1).ok_or(Error::IdentityMismatch)?;
         residual.validate_origin(&binding.identity(), GrRole::Ffn(previous))?;
         let previous_layer = LayerId::new(
@@ -153,6 +159,29 @@ impl GrStage {
             GrRole::Attention(layer.get()),
             TokenLayer::new(txn.token(), txn.position(), layer),
             residual.streams(),
+            txn,
+        )
+    }
+
+    pub(super) fn read_attention_after_ple(
+        binding: &ModelBinding,
+        layer: LayerId,
+        ple: &PleReady,
+        txn: &mut QwenStepTxn,
+    ) -> Result<ResidualReady> {
+        txn.validate_binding(&binding.identity())?;
+        validate_layer(layer, binding.layer_count())?;
+        if layer.get() != 1 {
+            return Err(Error::IdentityMismatch);
+        }
+        ple.validate_origin(&binding.identity())?;
+        ple.identity()
+            .validate(txn.token(), txn.position(), layer)?;
+        Self::read(
+            binding,
+            GrRole::Attention(1),
+            ple.identity(),
+            ple.streams(),
             txn,
         )
     }
