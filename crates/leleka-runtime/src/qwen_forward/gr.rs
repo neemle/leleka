@@ -71,7 +71,7 @@ impl InjectedResidual {
             streams,
         })
     }
-    fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {
+    pub(super) fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {
         if !self.binding.matches(binding) || self.role != role {
             return Err(Error::IdentityMismatch);
         }

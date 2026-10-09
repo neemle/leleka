@@ -5,6 +5,7 @@
 
 use super::{
     contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenId},
+    gdn::GdnStage,
     gr::GrStage,
     input::InputStage,
     session::QwenSession,
@@ -28,17 +29,34 @@ impl QwenForward {
             let input = InputStage::consume(binding, token, pos, txn)?;
             txn.stage_input(input)?;
 
-            // The current GR owner is an explicit Unsupported shell. Calling
-            // it first preserves the exact provider refusal and drops this
-            // pending input; no layer is skipped or replaced with fallback math.
+            // Consume the real first attention producer. Later stages remain
+            // explicit refusals until their typed providers are implemented.
             let descriptor = binding
                 .ordered_layers()
                 .first()
                 .ok_or(Error::InvalidDimension)?;
             let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-            let _residual = GrStage::apply(binding, layer, txn)?;
+            let residual = GrStage::apply(binding, layer, txn)?;
             match descriptor.kind() {
-                BoundLayerKind::Gdn => Err(Error::Unsupported(Stage::Gdn)),
+                BoundLayerKind::Gdn => {
+                    let prior = txn.gdn_prior(layer)?;
+                    let mut attention = GdnStage::step(binding, layer, &residual, &prior, txn)?;
+                    attention.validate_origin(&binding.identity())?;
+                    attention.identity().validate(token, pos, layer)?;
+                    let pending = attention.take_pending()?;
+                    txn.stage_gdn(&prior, pending)?;
+                    let injected = GrStage::inject(
+                        binding,
+                        &residual,
+                        attention.output(),
+                        attention.identity(),
+                        txn,
+                    )?;
+                    let _ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
+                    // The router kernel exists, but its artifact-bound logits
+                    // producer and expert composition are not connected yet.
+                    Err(Error::Unsupported(Stage::MoeRoute))
+                }
                 BoundLayerKind::Qsa => Err(Error::Unsupported(Stage::QsaIndex)),
             }
         })

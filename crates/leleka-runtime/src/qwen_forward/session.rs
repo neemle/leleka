@@ -5,8 +5,10 @@
 use super::contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenId, TokenLayer};
 pub(super) use super::gdn::GdnPrior;
 use super::gdn::{GdnOwner, GdnPending};
+use super::gr::InjectedResidual;
 use super::input::InputReady;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};
+use super::output::{FiniteLogits, greedy};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, GrRole, ModelBinding};
 use leleka_cuda_driver::Context;
 use std::{rc::Rc, thread::ThreadId};
 
@@ -30,6 +32,8 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     input: Option<Rc<InputReady>>,
     gdn_priors: [Option<GdnPrior>; STATE_CAPACITY],
     gdn_pending: [Option<GdnPending>; STATE_CAPACITY],
+    completed_layers: u32,
+    forward_output: Option<TokenId>,
 }
 
 impl<'driver> QwenStepTxn<'_, 'driver> {
@@ -163,10 +167,53 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(())
     }
 
+    /// Only a producer-owned completed FFN residual proves a layer complete.
+    pub(super) fn mark_layer_complete(&mut self, residual: &InjectedResidual) -> Result<()> {
+        self.validate_binding(&self.session.binding)?;
+        let identity = residual.identity();
+        residual.validate_origin(&self.binding, GrRole::Ffn(identity.layer().get()))?;
+        self.validate_layer_completion(identity)?;
+        self.completed_layers = self
+            .completed_layers
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
+        Ok(())
+    }
+
+    fn validate_layer_completion(&self, identity: TokenLayer) -> Result<()> {
+        self.validate_input(identity.token(), identity.position())?;
+        if self.forward_output.is_some() || identity.layer().get() != self.completed_layers {
+            return Err(Error::IdentityMismatch);
+        }
+        let layer = LayerId::new(
+            u64::from(self.completed_layers),
+            Dimension::new(u64::from(self.session.layer_count))?,
+        )?;
+        if layer != identity.layer() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    /// Finite logits and greedy selection are required after every bound layer.
+    pub(super) fn finish_forward(&mut self, logits: FiniteLogits) -> Result<TokenId> {
+        self.validate_binding(&self.session.binding)?;
+        if self.forward_output.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.completed_layers != self.session.layer_count || self.session.layer_count == 0 {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        logits.validate_for(&self.binding, self.token, self.position)?;
+        let output = greedy(logits)?;
+        self.forward_output = Some(output);
+        Ok(output)
+    }
+
     /// Publish the input token and advance exactly one position only after
     /// the session-owned executor callback has returned success. Kept private
     /// to this module so a stage cannot commit the shared transaction.
-    fn commit(self) -> Result<()> {
+    fn commit(self, output: TokenId) -> Result<()> {
         self.check_owner()?;
         if self.input.is_none() {
             return Err(Error::Unsupported(Stage::Input));
@@ -182,6 +229,14 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
                 }
                 next_states[index] = Some(next);
             } else if pending.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        if self.session.layer_count > 0 {
+            if self.completed_layers != self.session.layer_count || self.forward_output.is_none() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            if self.forward_output != Some(output) {
                 return Err(Error::IdentityMismatch);
             }
         }
@@ -280,6 +335,8 @@ impl<'driver> QwenSession<'driver> {
             input: None,
             gdn_priors: std::array::from_fn(|_| None),
             gdn_pending: std::array::from_fn(|_| None),
+            completed_layers: 0,
+            forward_output: None,
         })
     }
 
@@ -303,7 +360,7 @@ impl<'driver> QwenSession<'driver> {
                 return Err(error);
             }
         };
-        txn.commit()?;
+        txn.commit(output)?;
         Ok(output)
     }
 
@@ -435,6 +492,10 @@ mod tests {
                 let pending =
                     GdnPending::test_next(&prior, &TokenLayer::new(token(3), position(0), layer))?;
                 txn.stage_gdn(&prior, pending)?;
+                // Synthetic completion markers isolate recurrent publication;
+                // this test does not execute layers or produce model logits.
+                txn.completed_layers = 48;
+                txn.forward_output = Some(token(4));
                 Ok(token(4))
             })
             .unwrap();
@@ -459,6 +520,54 @@ mod tests {
         assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
         assert_eq!(
             committed.validate(&binding, &session.gdn_owner, layer, position(1)),
+            Err(Error::IdentityMismatch)
+        );
+    }
+
+    #[test]
+    fn full_forward_guard_refuses_skipped_layers_missing_logits_and_wrong_callback_token() {
+        let binding = BindingIdentity::test_identity();
+        for (completed, proved_output, expected) in [
+            (0, Some(token(4)), Error::Unsupported(Stage::Executor)),
+            (1, None, Error::Unsupported(Stage::Executor)),
+            (1, Some(token(5)), Error::IdentityMismatch),
+        ] {
+            let mut session = QwenSession::test_session(binding.clone());
+            session.layer_count = 1;
+            assert_eq!(
+                session.transact(token(3), position(0), &binding, |txn| {
+                    txn.stage_input(InputReady::test_fixture(
+                        token(3),
+                        position(0),
+                        binding.clone(),
+                    ))?;
+                    txn.completed_layers = completed;
+                    txn.forward_output = proved_output;
+                    Ok(token(4))
+                }),
+                Err(expected)
+            );
+            assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        }
+        let mut session = QwenSession::test_session(binding);
+        session.layer_count = 2;
+        let mut txn = session.begin(token(3), position(0)).unwrap();
+        let bound = Dimension::new(2).unwrap();
+        let identity =
+            |layer| TokenLayer::new(token(3), position(0), LayerId::new(layer, bound).unwrap());
+        assert_eq!(
+            txn.validate_layer_completion(identity(1)),
+            Err(Error::IdentityMismatch)
+        );
+        assert_eq!(txn.validate_layer_completion(identity(0)), Ok(()));
+        txn.completed_layers = 1;
+        assert_eq!(
+            txn.validate_layer_completion(identity(0)),
+            Err(Error::IdentityMismatch)
+        );
+        txn.forward_output = Some(token(4));
+        assert_eq!(
+            txn.validate_layer_completion(identity(1)),
             Err(Error::IdentityMismatch)
         );
     }

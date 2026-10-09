@@ -37,6 +37,25 @@ pub(super) struct FiniteLogits {
     values: Box<[FiniteF32]>,
 }
 
+impl FiniteLogits {
+    /// Confirm that this opaque, fully decoded result belongs to the exact
+    /// bound token step before the session accepts it as a completed forward.
+    pub(super) fn validate_for(
+        &self,
+        binding: &BindingIdentity,
+        token: TokenId,
+        position: Position,
+    ) -> Result<()> {
+        if !self.binding.matches(binding) || self.token != token || self.position != position {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.values.len() != VOCABULARY {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+}
+
 impl<'context, 'driver> OutputStage<'context, 'driver> {
     /// Validate and upload the one fixed output tensor once for this context.
     /// The caller retains this stage for subsequent tokens; no per-token head
