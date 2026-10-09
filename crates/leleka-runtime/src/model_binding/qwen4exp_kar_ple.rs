@@ -325,6 +325,35 @@ mod private_copy {
         InputBindingError::Read
     }
 
+    #[derive(Clone, Copy, Debug)]
+    enum IoPhase {
+        CopyRead,
+        CopyWrite,
+        CopyEof,
+        Sync,
+        Seal,
+        OpenReader,
+        Unlink,
+    }
+
+    // ErrorDisplay can contain an operator path or arbitrary source text.
+    // Only a closed phase/kind and numeric OS code reach this diagnostic.
+    fn diagnostic<W: Write>(sink: &mut W, phase: IoPhase, error: &std::io::Error) {
+        let _ = writeln!(
+            sink,
+            "leleka-kar phase={phase:?} kind={:?} errno={}",
+            error.kind(),
+            error.raw_os_error().unwrap_or(0)
+        );
+    }
+    fn report_io(phase: IoPhase, error: &std::io::Error) {
+        diagnostic(&mut std::io::stderr().lock(), phase, error);
+    }
+    fn phase_error(phase: IoPhase, error: std::io::Error) -> InputBindingError {
+        report_io(phase, &error);
+        InputBindingError::Read
+    }
+
     pub(super) fn open_regular(path: &Path, bytes: Option<u64>) -> InputResult<File> {
         let file = OpenOptions::new()
             .read(true)
@@ -408,9 +437,9 @@ mod private_copy {
             if !self.owns_directory() || !self.owns_file() {
                 return Err(InputBindingError::Metadata);
             }
-            fs::remove_file(&self.path).map_err(read_error)?;
+            fs::remove_file(&self.path).map_err(|e| phase_error(IoPhase::Unlink, e))?;
             self.file_inode = None;
-            fs::remove_dir(&self.directory).map_err(read_error)?;
+            fs::remove_dir(&self.directory).map_err(|e| phase_error(IoPhase::Unlink, e))?;
             Ok(())
         }
         fn owns_directory(&self) -> bool {
@@ -438,10 +467,12 @@ mod private_copy {
         let mut own = OwnedCopy::create(&root, uid)?;
         let mut writer = own.writer(uid)?;
         copy_exact(source, &mut writer, bytes)?;
-        writer.sync_all().map_err(read_error)?;
+        writer
+            .sync_all()
+            .map_err(|e| phase_error(IoPhase::Sync, e))?;
         writer
             .set_permissions(Permissions::from_mode(0o400))
-            .map_err(read_error)?;
+            .map_err(|e| phase_error(IoPhase::Seal, e))?;
         let reader = checked_reader(&own, bytes)?;
         drop(writer);
         own.detach()?;
@@ -452,8 +483,19 @@ mod private_copy {
     }
 
     fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {
-        let reader = open_regular(&own.path, Some(bytes))?;
-        let meta = reader.metadata().map_err(read_error)?;
+        let reader = OpenOptions::new()
+            .read(true)
+            .custom_flags(SOURCE_FLAGS)
+            .open(&own.path)
+            .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+        let meta = reader
+            .metadata()
+            .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+        // Preserve open_regular's exact file/length refusal separately from
+        // the existing inode/mode/link checks below.
+        if !meta.is_file() || meta.len() != bytes {
+            return Err(InputBindingError::Range);
+        }
         if Some(inode(&meta)) != own.file_inode
             || meta.mode() & 0o7777 != 0o400
             || meta.nlink() != 1
@@ -468,6 +510,15 @@ mod private_copy {
         destination: &mut W,
         bytes: u64,
     ) -> InputResult<()> {
+        copy_exact_reporting(source, destination, bytes, report_io)
+    }
+
+    fn copy_exact_reporting<R: Read, W: Write, F: FnMut(IoPhase, &std::io::Error)>(
+        source: &mut R,
+        destination: &mut W,
+        bytes: u64,
+        mut report: F,
+    ) -> InputResult<()> {
         let mut buffer = Vec::new();
         buffer
             .try_reserve_exact(COPY_BUFFER)
@@ -476,15 +527,21 @@ mod private_copy {
         let mut remaining = bytes;
         while remaining != 0 {
             let count = remaining.min(COPY_BUFFER as u64) as usize;
-            source
-                .read_exact(&mut buffer[..count])
-                .map_err(read_error)?;
-            destination
-                .write_all(&buffer[..count])
-                .map_err(read_error)?;
+            source.read_exact(&mut buffer[..count]).map_err(|e| {
+                report(IoPhase::CopyRead, &e);
+                InputBindingError::Read
+            })?;
+            destination.write_all(&buffer[..count]).map_err(|e| {
+                report(IoPhase::CopyWrite, &e);
+                InputBindingError::Read
+            })?;
             remaining -= count as u64;
         }
-        if source.read(&mut buffer[..1]).map_err(read_error)? != 0 {
+        if source.read(&mut buffer[..1]).map_err(|e| {
+            report(IoPhase::CopyEof, &e);
+            InputBindingError::Read
+        })? != 0
+        {
             return Err(InputBindingError::Range);
         }
         Ok(())
@@ -495,6 +552,75 @@ mod private_copy {
         use super::*;
         use std::io::{Cursor, Seek, SeekFrom};
         use std::os::unix::fs::symlink;
+
+        #[test]
+        fn short_write_diagnostics_preserve_error_and_redact_source() {
+            struct ShortWriter {
+                bytes: Vec<u8>,
+                failure: Option<std::io::Error>,
+            }
+            impl Write for ShortWriter {
+                fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                    if self.bytes.is_empty() {
+                        let count = bytes.len().min(3);
+                        self.bytes.extend_from_slice(&bytes[..count]);
+                        Ok(count)
+                    } else {
+                        Err(self.failure.take().expect("one injected write failure"))
+                    }
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    Ok(())
+                }
+            }
+            struct BrokenSink;
+            impl Write for BrokenSink {
+                fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                    Err(std::io::ErrorKind::BrokenPipe.into())
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    Ok(())
+                }
+            }
+            for (error, expected) in [
+                (
+                    std::io::Error::other("SECRET_OPERATOR_PATH_AND_CAPTURE"),
+                    "leleka-kar phase=CopyWrite kind=Other errno=0\n",
+                ),
+                (
+                    std::io::Error::from_raw_os_error(28),
+                    "leleka-kar phase=CopyWrite kind=StorageFull errno=28\n",
+                ),
+            ] {
+                let mut writer = ShortWriter {
+                    bytes: Vec::new(),
+                    failure: Some(error),
+                };
+                let mut captured = Vec::new();
+                let result = copy_exact_reporting(
+                    &mut Cursor::new(b"abcdef"),
+                    &mut writer,
+                    6,
+                    |phase, error| diagnostic(&mut captured, phase, error),
+                );
+                assert!(matches!(result, Err(InputBindingError::Read)));
+                assert_eq!(writer.bytes, b"abc");
+                assert_eq!(captured, expected.as_bytes());
+                assert!(!captured.windows(6).any(|w| w == b"SECRET"));
+            }
+            let mut writer = ShortWriter {
+                bytes: Vec::new(),
+                failure: Some(std::io::Error::other("PRIVATE_ERROR_DETAIL")),
+            };
+            let result = copy_exact_reporting(
+                &mut Cursor::new(b"abcdef"),
+                &mut writer,
+                6,
+                |phase, error| diagnostic(&mut BrokenSink, phase, error),
+            );
+            assert!(matches!(result, Err(InputBindingError::Read)));
+            assert_eq!(writer.bytes, b"abc");
+        }
 
         struct Fixture(PathBuf);
         impl Fixture {
