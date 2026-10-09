@@ -546,6 +546,122 @@ fn actual_public_bind_rejects_minis_at_identity_before_split_or_metadata() {
     assert_eq!(error.to_string(), "artifact identity rejected for shard 0");
 }
 
+fn split_probe_owner(shard: u64, tensor_count: usize, placeholder_key: bool) -> TinyOwner {
+    let rows = (0..tensor_count)
+        .map(|number| (format!("fixture.tensor.{number}"), 0, vec![1]))
+        .collect::<Vec<_>>();
+    let mut metadata = BTreeMap::from([(
+        "general.architecture".to_owned(),
+        Meta::Text("not-qwen4exp".to_owned()),
+    )]);
+    if placeholder_key {
+        // Same byte length as split.no; changed to that key only after open.
+        metadata.insert("zzzzzzzz".to_owned(), Meta::U16(7));
+    }
+    TinyOwner::new(shard, &rows, metadata)
+}
+
+fn bind_after_identity_error(owners: [VerifiedGgufFile; 2]) -> BindingError {
+    match Qwen4ExpArtifact::bind_after_identity(owners) {
+        Ok(_) => panic!("unexpectedly admitted split-probe owners"),
+        Err(error) => error,
+    }
+}
+
+#[test]
+fn sec_uc143_production_orchestrator_rejects_fresh_split_faults_before_profile() {
+    // The opened index is valid first. Same-size in-place edits are controlled
+    // fixture fault injection so split_snapshot observes data different from
+    // the retained index summary; this is not an immutability guarantee.
+    for shard in 0..2 {
+        for (field, expected_error) in [
+            ("split.no", "split.no"),
+            ("split.count", "split.count"),
+            ("split.tensors.count", "split.tensors.count"),
+        ] {
+            for missing in [false, true] {
+                let first = split_probe_owner(0, 1223, false);
+                let second = split_probe_owner(1, 1, false);
+                let owners = [first.open(), second.open()];
+                let fixtures = [&first, &second];
+                let before = std::fs::metadata(&fixtures[shard].path).unwrap().len();
+                if missing {
+                    fixtures[shard]
+                        .replace_metadata_key_after_open(field, &"x".repeat(field.len()));
+                } else {
+                    match field {
+                        "split.no" => {
+                            fixtures[shard].set_metadata_u16_after_open(field, (1 - shard) as u16)
+                        }
+                        "split.count" => fixtures[shard].set_metadata_u16_after_open(field, 3),
+                        "split.tensors.count" => {
+                            fixtures[shard].set_metadata_i32_after_open(field, 1225)
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                assert_eq!(
+                    std::fs::metadata(&fixtures[shard].path).unwrap().len(),
+                    before
+                );
+                // The open-time index still reports the original valid split.
+                assert_eq!(owners[shard].index().summary.split_no, Some(shard as u64));
+                let error = bind_after_identity_error(owners);
+                assert!(
+                    matches!(error, BindingError::Split(actual) if actual == expected_error),
+                    "shard {shard}, field {field}, missing={missing}: {error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn sec_uc143_production_orchestrator_preserves_index_precedence_and_valid_continuation() {
+    // A later fresh-metadata defect must not mask the earlier indexed count
+    // gate, on either shard.
+    for (counts, invalid_shard) in [((1222, 1), 0usize), ((1223, 2), 1usize)] {
+        let first = split_probe_owner(0, counts.0, false);
+        let second = split_probe_owner(1, counts.1, false);
+        let owners = [first.open(), second.open()];
+        let fixtures = [&first, &second];
+        fixtures[invalid_shard].set_metadata_u16_after_open("split.count", 3);
+        let error = bind_after_identity_error(owners);
+        assert!(matches!(error, BindingError::Split("indexed_tensor_count")));
+    }
+
+    // Valid fresh split metadata proceeds past split admission to the selected
+    // later profile failure, rather than being rejected by the split phase.
+    let first = split_probe_owner(0, 1223, false);
+    let second = split_probe_owner(1, 1, false);
+    let error = bind_after_identity_error([first.open(), second.open()]);
+    assert!(matches!(
+        error,
+        BindingError::Metadata("general.architecture")
+    ));
+}
+
+#[test]
+fn sec_uc143_production_orchestrator_rejects_duplicate_split_key_after_open() {
+    let first = split_probe_owner(0, 1223, true);
+    let second = split_probe_owner(1, 1, false);
+    let owners = [first.open(), second.open()];
+    let before = std::fs::metadata(&first.path).unwrap().len();
+    first.replace_metadata_key_after_open("zzzzzzzz", "split.no");
+    assert_eq!(std::fs::metadata(&first.path).unwrap().len(), before);
+
+    let error = bind_after_identity_error(owners);
+    assert_eq!(error.to_string(), "GGUF stream I/O failed");
+    match error {
+        BindingError::Io(source) => assert!(
+            source
+                .to_string()
+                .contains("duplicate GGUF metadata key: split.no")
+        ),
+        _ => panic!("duplicate split key did not fail in the parser stage"),
+    }
+}
+
 #[test]
 fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_bytes() {
     // [SEC][UC-143] reopen/substitution attack on BOTH original filenames.

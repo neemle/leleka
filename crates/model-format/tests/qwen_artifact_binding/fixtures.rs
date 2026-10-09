@@ -3,6 +3,8 @@ use crate::gguf::{Summary, TensorIndex, TensorInfo, VerifiedGgufFile};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
+    fs::OpenOptions,
+    io::{Seek, SeekFrom, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -289,6 +291,13 @@ pub struct TinyOwner {
     pub tensors: Vec<TensorInfo>,
     pub payloads: Vec<Vec<u8>>,
     pub bytes: Vec<u8>,
+    metadata_locations: BTreeMap<String, MetadataLocation>,
+}
+#[derive(Clone, Copy)]
+struct MetadataLocation {
+    key: usize,
+    value: usize,
+    kind: u32,
 }
 fn string(bytes: &mut Vec<u8>, value: &str) {
     bytes.extend((value.len() as u64).to_le_bytes());
@@ -301,7 +310,10 @@ impl TinyOwner {
         mut metadata: BTreeMap<String, Meta>,
     ) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let directory = std::env::temp_dir().join(format!(
+        let fixture_root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra157-sdet/fixtures");
+        std::fs::create_dir_all(&fixture_root).unwrap();
+        let directory = fixture_root.join(format!(
             "leleka-sdet143-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -315,8 +327,11 @@ impl TinyOwner {
         bytes.extend(3u32.to_le_bytes());
         bytes.extend((rows.len() as u64).to_le_bytes());
         bytes.extend((metadata.len() as u64).to_le_bytes());
+        let mut metadata_locations = BTreeMap::new();
         for (key, value) in metadata {
+            let key_offset = bytes.len() + 8;
             string(&mut bytes, &key);
+            let kind_offset = bytes.len();
             match value {
                 Meta::U16(v) => {
                     bytes.extend(2u32.to_le_bytes());
@@ -355,6 +370,15 @@ impl TinyOwner {
                     }
                 }
             }
+            let kind = u32::from_le_bytes(bytes[kind_offset..kind_offset + 4].try_into().unwrap());
+            metadata_locations.insert(
+                key,
+                MetadataLocation {
+                    key: key_offset,
+                    value: kind_offset + 4,
+                    kind,
+                },
+            );
         }
         let mut tensors = Vec::new();
         let mut payloads = Vec::new();
@@ -396,8 +420,41 @@ impl TinyOwner {
             tensors,
             payloads,
             bytes,
+            metadata_locations,
         }
     }
+
+    /// Mutate only a metadata key's bytes after VerifiedGgufFile::open.
+    /// This is deliberate same-size test fault injection, not an immutability
+    /// guarantee for production files.
+    pub fn replace_metadata_key_after_open(&self, key: &str, replacement: &str) {
+        assert_eq!(key.len(), replacement.len());
+        let location = self.metadata_locations.get(key).unwrap();
+        self.write_same_size(location.key, replacement.as_bytes());
+    }
+
+    pub fn set_metadata_u16_after_open(&self, key: &str, value: u16) {
+        let location = self.metadata_locations.get(key).unwrap();
+        assert_eq!(location.kind, 2);
+        self.write_same_size(location.value, &value.to_le_bytes());
+    }
+
+    pub fn set_metadata_i32_after_open(&self, key: &str, value: i32) {
+        let location = self.metadata_locations.get(key).unwrap();
+        assert_eq!(location.kind, 5);
+        self.write_same_size(location.value, &value.to_le_bytes());
+    }
+
+    fn write_same_size(&self, offset: usize, bytes: &[u8]) {
+        let before = std::fs::metadata(&self.path).unwrap().len();
+        let mut file = OpenOptions::new().write(true).open(&self.path).unwrap();
+        file.seek(SeekFrom::Start(offset as u64)).unwrap();
+        file.write_all(bytes).unwrap();
+        file.flush().unwrap();
+        drop(file);
+        assert_eq!(std::fs::metadata(&self.path).unwrap().len(), before);
+    }
+
     pub fn open(&self) -> VerifiedGgufFile {
         let digest = Sha256::digest(&self.bytes);
         let hex = digest
