@@ -1,0 +1,1055 @@
+//! Closed GR admission and lifetime machinery. The backend is private and
+//! cannot be implemented or selected by callers of the driver crate.
+use crate::{
+    Context, DeviceBuffer, Error, FixedKernel, Result, combine, ffi,
+    qwen_ffi::{self, Arguments, Asset, OPERATIONS, Operation},
+};
+use std::{cell::Cell, rc::Rc};
+
+pub(super) struct Cache {
+    slots: [Cell<Option<FixedKernel>>; 10],
+}
+impl Cache {
+    pub(super) fn new() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| Cell::new(None)),
+        }
+    }
+}
+
+trait Backend {
+    fn poisoned(&self) -> bool;
+    fn poison(&self);
+    fn retain_driver(&self);
+    fn push(&self) -> Result<()>;
+    fn restore(&self) -> Result<()>;
+    fn load(&self, asset: &Asset) -> Result<ffi::ModuleHandle>;
+    fn resolve(
+        &self,
+        module: ffi::ModuleHandle,
+        operation: Operation,
+    ) -> Result<ffi::FunctionHandle>;
+    fn unload(&self, module: ffi::ModuleHandle) -> Result<()>;
+    fn launch(
+        &self,
+        kernel: ffi::FunctionHandle,
+        operation: Operation,
+        arguments: &mut Arguments,
+    ) -> Result<()>;
+    fn synchronize(&self) -> Result<()>;
+}
+impl Backend for Context<'_> {
+    fn poisoned(&self) -> bool {
+        self.poisoned.get() || self.handle.is_none()
+    }
+    fn poison(&self) {
+        self.poisoned.set(true);
+    }
+    fn retain_driver(&self) {
+        std::mem::forget(Rc::clone(&self.driver.api));
+    }
+    fn push(&self) -> Result<()> {
+        self.driver
+            .api
+            .push(self.handle.ok_or(Error::ContextPoisoned)?)
+    }
+    fn restore(&self) -> Result<()> {
+        self.driver.api.pop().and_then(|h| {
+            if Some(h) == self.handle {
+                Ok(())
+            } else {
+                Err(Error::UnexpectedContext)
+            }
+        })
+    }
+    fn load(&self, asset: &Asset) -> Result<ffi::ModuleHandle> {
+        self.driver.api.load_qwen_module(asset)
+    }
+    fn resolve(
+        &self,
+        module: ffi::ModuleHandle,
+        operation: Operation,
+    ) -> Result<ffi::FunctionHandle> {
+        self.driver.api.qwen_function(module, operation)
+    }
+    fn unload(&self, module: ffi::ModuleHandle) -> Result<()> {
+        self.driver.api.unload(module)
+    }
+    fn launch(
+        &self,
+        kernel: ffi::FunctionHandle,
+        operation: Operation,
+        arguments: &mut Arguments,
+    ) -> Result<()> {
+        self.driver.api.launch_qwen(kernel, operation, arguments)
+    }
+    fn synchronize(&self) -> Result<()> {
+        self.driver.api.synchronize()
+    }
+}
+
+fn restore<B: Backend>(backend: &B) -> Result<()> {
+    let result = backend.restore();
+    if result.is_err() {
+        backend.poison();
+        backend.retain_driver();
+    }
+    result
+}
+fn registered<B: Backend>(backend: &B, cache: &Cache, asset: &Asset) -> Result<FixedKernel> {
+    let slot = &cache.slots[asset.operation as usize];
+    if let Some(kernel) = slot.get() {
+        return Ok(kernel);
+    }
+    let module = backend.load(asset)?;
+    match backend.resolve(module, asset.operation) {
+        Ok(function) => {
+            let kernel = FixedKernel { module, function };
+            // Nothing is published until every required entry resolves. GR
+            // v1 has exactly one entry per operation, independently cached.
+            slot.set(Some(kernel));
+            Ok(kernel)
+        }
+        Err(error) => {
+            let cleanup = backend.unload(module);
+            if cleanup.is_err() {
+                backend.poison();
+                backend.retain_driver();
+            }
+            combine(Err(error), cleanup)
+        }
+    }
+}
+fn execute<B: Backend>(
+    backend: &B,
+    cache: &Cache,
+    asset: &Asset,
+    mut arguments: Arguments,
+) -> Result<()> {
+    if backend.poisoned() {
+        return Err(Error::ContextPoisoned);
+    }
+    asset.validate(asset.operation)?;
+    if arguments.operation() != asset.operation {
+        return Err(Error::InvalidQwenShape);
+    }
+    backend.push()?;
+    let kernel = match registered(backend, cache, asset) {
+        Ok(kernel) => kernel,
+        Err(error) => return combine(Err(error), restore(backend)),
+    };
+    let launch = backend.launch(kernel.function, asset.operation, &mut arguments);
+    // A failed launch can report earlier asynchronous work. Always sync every
+    // attempted launch; preserve launch -> sync -> restoration precedence.
+    let sync = backend.synchronize();
+    if sync.is_err() {
+        backend.poison();
+        backend.retain_driver();
+    }
+    let pop = restore(backend);
+    if sync.is_err() || pop.is_err() {
+        std::mem::forget(arguments);
+    }
+    combine(combine(launch, sync), pop)
+}
+fn unload<B: Backend>(backend: &B, cache: &Cache) -> Result<()> {
+    let mut result = Ok(());
+    for operation in OPERATIONS {
+        // Take before the only attempt; never retry a handle after an error.
+        let Some(kernel) = cache.slots[operation as usize].take() else {
+            continue;
+        };
+        if backend.poisoned() {
+            backend.retain_driver();
+            continue;
+        }
+        if let Err(error) = backend.push() {
+            backend.poison();
+            backend.retain_driver();
+            result = combine(result, Err(error));
+            continue;
+        }
+        let cleanup = backend.unload(kernel.module);
+        if cleanup.is_err() {
+            backend.poison();
+            backend.retain_driver();
+        }
+        result = combine(result, combine(cleanup, restore(backend)));
+    }
+    result
+}
+
+#[cfg(test)]
+fn ranges(
+    operation: Operation,
+    handles: [ffi::BufferHandle; 4],
+    bytes: [usize; 4],
+    in_place: bool,
+) -> Result<()> {
+    let layout = operation.layout();
+    ranges_layout(operation, layout, handles, bytes, in_place)
+}
+fn ranges_layout(
+    operation: Operation,
+    layout: qwen_ffi::Layout,
+    handles: [ffi::BufferHandle; 4],
+    bytes: [usize; 4],
+    in_place: bool,
+) -> Result<()> {
+    // Fixed topology is already bounded. Still check the byte products,
+    // native signed indices, launch geometry and device address endpoints.
+    let elements = usize::try_from(layout.rows)
+        .ok()
+        .and_then(|m| m.checked_mul(layout.columns as usize))
+        .ok_or(Error::InvalidQwenShape)?;
+    if (operation != Operation::Bf16 && elements > i32::MAX as usize)
+        || layout.grid == 0
+        || layout.grid > i32::MAX as u32
+        || layout.block == 0
+        || layout
+            .block
+            .checked_mul(layout.block_y)
+            .is_none_or(|threads| threads == 0 || threads > 1024)
+    {
+        return Err(Error::InvalidQwenShape);
+    }
+    for i in 0..layout.count {
+        if bytes[i] != layout.bytes[i] {
+            return Err(Error::InvalidQwenShape);
+        }
+        // BF16 uses mul.wide.u32 row offset and u64 address arithmetic;
+        // native pair counter is <=INT_MAX/2+256. Do not impose a false
+        // signed-byte limit on that qualified 64-bit address expression.
+        if operation != Operation::Bf16 {
+            native_span(bytes[i])?;
+        }
+        handles[i]
+            .validate_projection_extent(bytes[i], layout.align[i])
+            .map_err(|_| Error::InvalidQwenShape)?;
+    }
+    if in_place && operation != Operation::InjectResidual {
+        return Err(Error::OutputAliasesInput);
+    }
+    for i in 0..layout.count {
+        for j in i + 1..layout.count {
+            if layout.outputs & ((1 << i) | (1 << j)) == 0 {
+                continue;
+            }
+            if handles[i].overlaps(bytes[i], handles[j], bytes[j]) {
+                if in_place && i == 0 && j == 3 && handles[0] == handles[3] && bytes[0] == bytes[3]
+                {
+                    continue;
+                }
+                return Err(Error::OutputAliasesInput);
+            }
+        }
+    }
+    Ok(())
+}
+fn native_span(bytes: usize) -> Result<()> {
+    // Bound the greatest byte offset, not merely each dimension separately.
+    // Current GR v1 arrays are smaller; future signed-address PTX cannot
+    // silently inherit a weaker product-only admission rule.
+    if bytes == 0 || bytes - 1 > i32::MAX as usize {
+        Err(Error::InvalidQwenShape)
+    } else {
+        Ok(())
+    }
+}
+struct Admission<'asset> {
+    operation: Operation,
+    layout: Result<qwen_ffi::Layout>,
+    asset: Option<&'asset Asset>,
+    epsilon: f32,
+    in_place: bool,
+}
+fn admission<'asset>(
+    context: &Context<'_>,
+    buffers: &[&DeviceBuffer<'_>],
+    request: Admission<'asset>,
+) -> Result<(&'asset Asset, qwen_ffi::Layout, [ffi::BufferHandle; 4])> {
+    if context.poisoned() {
+        return Err(Error::ContextPoisoned);
+    }
+    for buffer in buffers {
+        if !std::ptr::eq(context, buffer.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if buffer.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+    }
+    let asset = request.asset.ok_or(Error::UnsupportedQwenOperation)?;
+    asset.validate(request.operation)?;
+    let layout = request.layout?;
+    if buffers.len() != layout.count
+        || (request.operation == Operation::Norm
+            && (!request.epsilon.is_finite() || request.epsilon < 0.0))
+    {
+        return Err(Error::InvalidQwenShape);
+    }
+    let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
+    let mut handles = [first; 4];
+    let mut bytes = [0; 4];
+    for (i, buffer) in buffers.iter().enumerate() {
+        handles[i] = buffer.handle.ok_or(Error::ContextPoisoned)?;
+        bytes[i] = buffer.bytes;
+    }
+    ranges_layout(request.operation, layout, handles, bytes, request.in_place)?;
+    // v1 performs no device allocations: retained failed-free charges still
+    // count, and any future scratch/status requires a new checked descriptor.
+    if context.allocated.get() > context.budget {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok((asset, layout, handles))
+}
+impl Context<'_> {
+    /// One fixed512-expert/top10 router. Exact whole buffers are logits2048B,
+    /// IDs40B and weights40B; each is aligned4 and owned by this Context.
+    /// The typed producer validates finite logits before upload and validates
+    /// IDs/weights after readback. Driver success attests completion only.
+    pub fn qwen_route_top10(
+        &self,
+        logits: &DeviceBuffer<'_>,
+        ids: &mut DeviceBuffer<'_>,
+        weights: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::RouteTop10, &[logits, ids, weights], 0.0, false)
+    }
+    /// BF16 weights × unchanged F32 vector, using the native adaptive MMVF
+    /// schedule. All raw weight/activation bit patterns remain admissible.
+    /// The output is publishable only after a successful completed return.
+    pub fn bf16_f32(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        shape: crate::Bf16ProjectionShape,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            &[weights, activation, output],
+            Admission {
+                operation: Operation::Bf16,
+                layout: qwen_ffi::bf16_layout(shape.rows, shape.columns),
+                asset: qwen_ffi::asset(Operation::Bf16),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )
+        .map_err(|error| {
+            if error == Error::InvalidQwenShape {
+                Error::InvalidBf16ProjectionShape
+            } else {
+                error
+            }
+        })?;
+        let arguments = Arguments::with_layout(Operation::Bf16, layout, handles, 0.0);
+        execute(self, &self.qwen_kernels, asset, arguments)
+    }
+    fn qwen_call(
+        &self,
+        operation: Operation,
+        buffers: &[&DeviceBuffer<'_>],
+        epsilon: f32,
+        in_place: bool,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            buffers,
+            Admission {
+                operation,
+                layout: Ok(operation.layout()),
+                asset: qwen_ffi::asset(operation),
+                epsilon,
+                in_place,
+            },
+        )?;
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(operation, layout, handles, epsilon),
+        )
+    }
+    pub(super) fn unload_qwen_kernels(&self) -> Result<()> {
+        unload(self, &self.qwen_kernels)
+    }
+
+    /// BF16[320,10240] weights × unchanged F32[10240] -> F32[320].
+    /// The fixed asset must have a separate numerical qualification receipt.
+    pub fn gr_down_projection_bf16_f32(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::Down, &[weights, activation, output], 0.0, false)
+    }
+    /// BF16[10240,320] weights × unchanged F32[320] -> F32[10240].
+    pub fn gr_up_projection_bf16_f32(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::Up, &[weights, activation, output], 0.0, false)
+    }
+    /// BF16[4,10240] weights × unchanged F32[10240] -> F32[4].
+    pub fn gr_inject_projection_bf16_f32(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::InjectProjection,
+            &[weights, activation, output],
+            0.0,
+            false,
+        )
+    }
+    /// Weighted RMS over four streams of2560 F32 elements. Epsilon is finite
+    /// and nonnegative (including -0.0), matching the native launch refusal.
+    /// Outputs publish only after completion and restoration.
+    pub fn gr_norm_f32(
+        &self,
+        residual: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        epsilon: f32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::Norm, &[residual, gamma, output], epsilon, false)
+    }
+    /// Fixed source-ordered division byHC=4 followed by SiLU on320 F32 values.
+    pub fn gr_down_silu_hc_f32(
+        &self,
+        down: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::DownSilu, &[down, output], 0.0, false)
+    }
+    /// Layer GR: separate products and ascending stream fused accumulation.
+    /// xn/gates/products are F32[4,2560], mixed is F32[2560].
+    pub fn gr_gate_mean_layer_fused_f32(
+        &self,
+        xn: &DeviceBuffer<'_>,
+        gates: &DeviceBuffer<'_>,
+        products: &mut DeviceBuffer<'_>,
+        mixed: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::LayerGate,
+            &[xn, gates, products, mixed],
+            0.0,
+            false,
+        )
+    }
+    /// Final GR: the qualified unfused product/add order, without injection.
+    /// xn/gates/products are F32[4,2560], mixed is F32[2560].
+    pub fn gr_gate_mean_final_unfused_f32(
+        &self,
+        xn: &DeviceBuffer<'_>,
+        gates: &DeviceBuffer<'_>,
+        products: &mut DeviceBuffer<'_>,
+        mixed: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::FinalGate,
+            &[xn, gates, products, mixed],
+            0.0,
+            false,
+        )
+    }
+    /// Inject shared block_out[2560] with four scalar inject values into a
+    /// separate residual[4,2560] output. All values/storage are F32.
+    pub fn gr_inject_residual_f32(
+        &self,
+        residual: &DeviceBuffer<'_>,
+        block_out: &DeviceBuffer<'_>,
+        inject: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::InjectResidual,
+            &[residual, block_out, inject, output],
+            0.0,
+            false,
+        )
+    }
+    /// Same-element in-place variant of the exact same fixed injection slot.
+    /// The mutable buffer is both R and R_out; no partial alias is admitted.
+    pub fn gr_inject_residual_in_place_f32(
+        &self,
+        residual: &mut DeviceBuffer<'_>,
+        block_out: &DeviceBuffer<'_>,
+        inject: &DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::InjectResidual,
+            &[residual, block_out, inject, residual],
+            0.0,
+            true,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Mock {
+        trace: RefCell<Vec<&'static str>>,
+        faults: Vec<&'static str>,
+        poison: Cell<bool>,
+        retained: Cell<usize>,
+    }
+    impl Mock {
+        fn fault(faults: &[&'static str]) -> Self {
+            Self {
+                faults: faults.to_vec(),
+                ..Self::default()
+            }
+        }
+        fn call(&self, operation: &'static str) -> Result<()> {
+            self.trace.borrow_mut().push(operation);
+            if self.faults.contains(&operation) {
+                Err(Error::Driver {
+                    operation,
+                    code: 71,
+                })
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Backend for Mock {
+        fn poisoned(&self) -> bool {
+            self.poison.get()
+        }
+        fn poison(&self) {
+            self.poison.set(true);
+        }
+        fn retain_driver(&self) {
+            self.retained.set(self.retained.get() + 1);
+        }
+        fn push(&self) -> Result<()> {
+            self.call("push")
+        }
+        fn restore(&self) -> Result<()> {
+            self.call("restore")
+        }
+        fn load(&self, _: &Asset) -> Result<ffi::ModuleHandle> {
+            self.call("load")?;
+            ffi::ModuleHandle::qwen_success(if self.faults.contains(&"null_module") {
+                0
+            } else {
+                11
+            })
+        }
+        fn resolve(&self, _: ffi::ModuleHandle, _: Operation) -> Result<ffi::FunctionHandle> {
+            self.call("lookup")?;
+            ffi::FunctionHandle::qwen_success(if self.faults.contains(&"null_function") {
+                0
+            } else {
+                22
+            })
+        }
+        fn unload(&self, _: ffi::ModuleHandle) -> Result<()> {
+            self.call("unload")
+        }
+        fn launch(&self, _: ffi::FunctionHandle, _: Operation, _: &mut Arguments) -> Result<()> {
+            self.call("launch")
+        }
+        fn synchronize(&self) -> Result<()> {
+            self.call("sync")
+        }
+    }
+    fn arguments(op: Operation) -> Arguments {
+        Arguments::new(
+            op,
+            [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic),
+            1e-6,
+        )
+    }
+    fn ready(cache: &Cache) -> usize {
+        cache.slots.iter().filter(|s| s.get().is_some()).count()
+    }
+    fn error(operation: &'static str) -> Error {
+        Error::Driver {
+            operation,
+            code: 71,
+        }
+    }
+    fn nested(primary: Error, secondary: Error) -> Error {
+        Error::Multiple {
+            primary: Box::new(primary),
+            secondary: Box::new(secondary),
+        }
+    }
+    #[test]
+    fn qwen_fixed_slots_atomic_cache_and_no_quantizer() {
+        let backend = Mock::default();
+        let cache = Cache::new();
+        for op in OPERATIONS {
+            let asset = qwen_ffi::mock_asset(op);
+            execute(&backend, &cache, &asset, arguments(op)).unwrap();
+            execute(&backend, &cache, &asset, arguments(op)).unwrap();
+        }
+        assert_eq!(ready(&cache), OPERATIONS.len());
+        let trace = backend.trace.borrow();
+        assert_eq!(
+            trace.iter().filter(|&&x| x == "load").count(),
+            OPERATIONS.len()
+        );
+        assert_eq!(
+            trace.iter().filter(|&&x| x == "lookup").count(),
+            OPERATIONS.len()
+        );
+        assert_eq!(
+            trace.iter().filter(|&&x| x == "launch").count(),
+            2 * OPERATIONS.len()
+        );
+        assert_eq!(
+            trace.iter().filter(|&&x| x == "sync").count(),
+            2 * OPERATIONS.len()
+        );
+        drop(trace);
+        unload(&backend, &cache).unwrap();
+        unload(&backend, &cache).unwrap();
+        assert_eq!(ready(&cache), 0);
+        assert_eq!(
+            backend
+                .trace
+                .borrow()
+                .iter()
+                .filter(|&&x| x == "unload")
+                .count(),
+            OPERATIONS.len()
+        );
+    }
+    #[test]
+    fn qwen_load_lookup_faults_never_publish_partial_slot() {
+        for op in OPERATIONS {
+            for fault in ["push", "load", "lookup"] {
+                let backend = Mock::fault(&[fault]);
+                let cache = Cache::new();
+                let other = (op as usize + 1) % OPERATIONS.len();
+                cache.slots[other].set(Some(FixedKernel {
+                    module: ffi::ModuleHandle::synthetic(99),
+                    function: ffi::FunctionHandle::synthetic(100),
+                }));
+                let asset = qwen_ffi::mock_asset(op);
+                assert_eq!(
+                    execute(&backend, &cache, &asset, arguments(op)),
+                    Err(error(fault))
+                );
+                assert!(cache.slots[op as usize].get().is_none());
+                assert!(cache.slots[other].get().is_some());
+                let expected = match fault {
+                    "push" => vec!["push"],
+                    "load" => vec!["push", "load", "restore"],
+                    _ => vec!["push", "load", "lookup", "unload", "restore"],
+                };
+                assert_eq!(*backend.trace.borrow(), expected);
+                assert!(!backend.poison.get());
+            }
+        }
+    }
+    #[test]
+    fn qwen_success_codes_with_null_handles_still_refuse_atomically() {
+        for op in OPERATIONS {
+            for (fault, label, expected_trace) in [
+                (
+                    "null_module",
+                    "cuModuleLoadData",
+                    vec!["push", "load", "restore"],
+                ),
+                (
+                    "null_function",
+                    "cuModuleGetFunction",
+                    vec!["push", "load", "lookup", "unload", "restore"],
+                ),
+            ] {
+                let backend = Mock::fault(&[fault]);
+                let cache = Cache::new();
+                assert_eq!(
+                    execute(&backend, &cache, &qwen_ffi::mock_asset(op), arguments(op)),
+                    Err(Error::InvalidDriverValue(label))
+                );
+                assert_eq!(ready(&cache), 0);
+                assert_eq!(*backend.trace.borrow(), expected_trace);
+                assert!(!backend.poisoned());
+            }
+        }
+    }
+    #[test]
+    fn qwen_partial_init_unload_and_restore_errors_are_ordered() {
+        let backend = Mock::fault(&["lookup", "unload", "restore"]);
+        let cache = Cache::new();
+        let asset = qwen_ffi::mock_asset(Operation::Down);
+        assert_eq!(
+            execute(&backend, &cache, &asset, arguments(Operation::Down)),
+            Err(nested(
+                nested(error("lookup"), error("unload")),
+                error("restore")
+            ))
+        );
+        assert_eq!(ready(&cache), 0);
+        assert!(backend.poison.get());
+        assert!(backend.retained.get() > 0);
+        let trace = backend.trace.borrow().clone();
+        assert_eq!(
+            execute(&backend, &cache, &asset, arguments(Operation::Down)),
+            Err(Error::ContextPoisoned)
+        );
+        assert_eq!(*backend.trace.borrow(), trace);
+        unload(&backend, &cache).unwrap();
+        assert_eq!(*backend.trace.borrow(), trace);
+    }
+    #[test]
+    fn qwen_attempted_launch_always_syncs_and_uncertainty_never_retries() {
+        for op in OPERATIONS {
+            for mask in 0..8 {
+                let faults: Vec<_> = ["launch", "sync", "restore"]
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, label)| {
+                        if mask & (1 << i) != 0 {
+                            Some(label)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                let backend = Mock::fault(&faults);
+                let cache = Cache::new();
+                let asset = qwen_ffi::mock_asset(op);
+                let expected = faults
+                    .iter()
+                    .map(|&label| error(label))
+                    .reduce(nested)
+                    .map_or(Ok(()), Err);
+                let drops = Rc::new(Cell::new(0));
+                assert_eq!(
+                    execute(
+                        &backend,
+                        &cache,
+                        &asset,
+                        arguments(op).observe_drop(Rc::clone(&drops))
+                    ),
+                    expected
+                );
+                assert_eq!(
+                    *backend.trace.borrow(),
+                    vec!["push", "load", "lookup", "launch", "sync", "restore"]
+                );
+                assert_eq!(backend.poison.get(), mask & 6 != 0);
+                assert_eq!(drops.get(), usize::from(mask & 6 == 0));
+                if mask & 6 != 0 {
+                    assert!(backend.retained.get() > 0);
+                    assert_eq!(
+                        execute(&backend, &cache, &asset, arguments(op)),
+                        Err(Error::ContextPoisoned)
+                    );
+                    unload(&backend, &cache).unwrap();
+                    unload(&backend, &cache).unwrap();
+                    assert_eq!(backend.trace.borrow().len(), 6);
+                    assert_eq!(ready(&cache), 0);
+                }
+            }
+        }
+    }
+    #[test]
+    fn qwen_failed_teardown_consumes_once_and_retains_other_slots() {
+        for fault in ["push", "unload", "restore"] {
+            let backend = Mock::default();
+            let cache = Cache::new();
+            for op in [Operation::Down, Operation::Up] {
+                execute(&backend, &cache, &qwen_ffi::mock_asset(op), arguments(op)).unwrap();
+            }
+            let faulty = Mock::fault(&[fault]);
+            assert_eq!(unload(&faulty, &cache), Err(error(fault)));
+            assert!(faulty.poison.get());
+            assert_eq!(ready(&cache), 0);
+            let trace = faulty.trace.borrow().clone();
+            unload(&faulty, &cache).unwrap();
+            assert_eq!(*faulty.trace.borrow(), trace);
+            assert!(trace.iter().filter(|&&x| x == "unload").count() <= 1);
+        }
+    }
+    #[test]
+    fn qwen_receipt_refusal_precedes_any_backend_mutation() {
+        for op in OPERATIONS {
+            assert!(qwen_ffi::asset(op).is_none());
+            for change in 0..9 {
+                let mut asset = qwen_ffi::mock_asset(op);
+                match change {
+                    0 => asset.receipt.version = 2,
+                    1 => asset.receipt.abi_version = 2,
+                    2 => asset.receipt.topology[0] += 1,
+                    3 => asset.receipt.source_sha256[0] ^= 1,
+                    4 => asset.receipt.ptx_sha256[0] ^= 1,
+                    5 => asset.receipt.oracle_sha256[0] ^= 1,
+                    6 => asset.receipt.compiler = "sentinel credential/path/prompt",
+                    7 => asset.ptx = b"wrong frozen bytes\0",
+                    _ => asset.operation = OPERATIONS[(op as usize + 1) % OPERATIONS.len()],
+                }
+                let backend = Mock::default();
+                let cache = Cache::new();
+                let result = if change == 8 {
+                    asset.validate(op)
+                } else {
+                    execute(&backend, &cache, &asset, arguments(op))
+                };
+                assert_eq!(result, Err(Error::UnsupportedQwenOperation));
+                assert!(backend.trace.borrow().is_empty());
+                assert_eq!(ready(&cache), 0);
+                assert!(!format!("{}", result.unwrap_err()).contains("sentinel"));
+            }
+        }
+    }
+    #[test]
+    fn qwen_exact_shapes_alignment_endpoints_aliases_and_signed_byte_boundary() {
+        assert!(native_span(i32::MAX as usize + 1).is_ok());
+        assert_eq!(native_span(2_147_483_808), Err(Error::InvalidQwenShape));
+        assert_eq!(native_span(0), Err(Error::InvalidQwenShape));
+        for op in OPERATIONS {
+            let handles =
+                [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic);
+            let bytes = op.layout().bytes;
+            assert!(ranges(op, handles, bytes, false).is_ok());
+            for i in 0..op.layout().count {
+                let mut wrong = bytes;
+                wrong[i] = wrong[i].saturating_sub(1);
+                assert_eq!(
+                    ranges(op, handles, wrong, false),
+                    Err(Error::InvalidQwenShape)
+                );
+                for address in [0, u64::MAX - 3, handles[i].qwen_address() + 1] {
+                    let mut wrong = handles;
+                    wrong[i] = ffi::BufferHandle::synthetic(address);
+                    assert_eq!(
+                        ranges(op, wrong, bytes, false),
+                        Err(Error::InvalidQwenShape)
+                    );
+                }
+            }
+            for i in 0..op.layout().count {
+                for j in i + 1..op.layout().count {
+                    if op.layout().outputs & ((1 << i) | (1 << j)) == 0 {
+                        continue;
+                    }
+                    let mut wrong = handles;
+                    wrong[j] = wrong[i];
+                    assert_eq!(
+                        ranges(op, wrong, bytes, false),
+                        Err(Error::OutputAliasesInput)
+                    );
+                    if bytes[i].min(bytes[j]) > 8 {
+                        wrong[j] = ffi::BufferHandle::synthetic(wrong[i].qwen_address() + 8);
+                        assert_eq!(
+                            ranges(op, wrong, bytes, false),
+                            Err(Error::OutputAliasesInput)
+                        );
+                    }
+                }
+            }
+            let mut inplace = handles;
+            inplace[3] = inplace[0];
+            if op == Operation::InjectResidual {
+                assert!(ranges(op, inplace, bytes, true).is_ok());
+                inplace[3] = ffi::BufferHandle::synthetic(inplace[0].qwen_address() + 4);
+                assert_eq!(
+                    ranges(op, inplace, bytes, true),
+                    Err(Error::OutputAliasesInput)
+                );
+            } else {
+                assert_eq!(
+                    ranges(op, handles, bytes, true),
+                    Err(Error::OutputAliasesInput)
+                );
+            }
+        }
+    }
+    #[test]
+    fn qwen_bf16_structural_geometry_and_wide_address_admission() {
+        // These are new checks of the new host selector, not numerical tests
+        // of previously qualified CUDA. Strict improvements preserve ties.
+        for (n, block) in [
+            (2, 32),
+            (66, 64),
+            (130, 96),
+            (194, 128),
+            (258, 160),
+            (322, 192),
+            (386, 224),
+            (450, 256),
+            (640, 160),
+            (2560, 256),
+        ] {
+            let layout = qwen_ffi::bf16_layout(3, n).unwrap();
+            assert_eq!(layout.block, block);
+            assert_eq!(layout.grid, 3);
+            assert_eq!(layout.bytes, [6 * n, 4 * n, 12, 0]);
+        }
+        for (n, block) in [
+            (64, 32),
+            (128, 64),
+            (192, 96),
+            (256, 128),
+            (320, 160),
+            (384, 192),
+            (448, 224),
+            (512, 256),
+        ] {
+            assert_eq!(qwen_ffi::bf16_layout(1, n).unwrap().block, block);
+        }
+        for (m, n) in [
+            (0, 2),
+            (1, 0),
+            (1, 1),
+            (1, 3),
+            (usize::MAX, 2),
+            (1, usize::MAX),
+            (i32::MAX as usize + 1, 2),
+            (1, i32::MAX as usize + 1),
+        ] {
+            assert!(matches!(
+                qwen_ffi::bf16_layout(m, n),
+                Err(Error::InvalidBf16ProjectionShape)
+            ));
+        }
+        let handles =
+            [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic);
+        let layout = qwen_ffi::bf16_layout(3, 66).unwrap();
+        let mut overlap = handles;
+        overlap[2] = ffi::BufferHandle::synthetic(overlap[0].qwen_address() + 8);
+        assert_eq!(
+            ranges_layout(Operation::Bf16, layout, overlap, layout.bytes, false),
+            Err(Error::OutputAliasesInput)
+        );
+        let large = qwen_ffi::bf16_layout(1_048_577, 1024).unwrap();
+        assert!(large.bytes[0] > i32::MAX as usize);
+        let wide =
+            [0x100000000, 0x300000000, 0x400000000, 0x500000000].map(ffi::BufferHandle::synthetic);
+        assert!(ranges_layout(Operation::Bf16, large, wide, large.bytes, false).is_ok());
+    }
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )))]
+    #[test]
+    fn qwen_actual_owner_poison_missing_budget_refusal_and_retained_charge() {
+        use crate::{Driver, FixedPairKernels, ProjectionKernels};
+        use std::marker::PhantomData;
+        let driver = Driver {
+            api: Rc::new(ffi::Api),
+            version: 0,
+        };
+        let make_context = || Context {
+            driver: &driver,
+            handle: Some(ffi::ContextHandle::synthetic(1)),
+            budget: 100_000_000,
+            allocated: Cell::new(99),
+            poisoned: Cell::new(false),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
+            q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| {
+                Cell::<Option<ProjectionKernels>>::new(None)
+            }),
+            qwen_kernels: Cache::new(),
+        };
+        let context = make_context();
+        let other = make_context();
+        for op in OPERATIONS {
+            let layout = op.layout();
+            let asset = qwen_ffi::mock_asset(op);
+            let make_buffer = |i: usize| DeviceBuffer {
+                context: &context,
+                handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i + 1) as u64)),
+                bytes: layout.bytes[i],
+                _thread: PhantomData,
+            };
+            let mut storage: Vec<_> = (0..layout.count).map(make_buffer).collect();
+            let call = |buffers: &[&DeviceBuffer<'_>], qualified: bool, epsilon: f32| {
+                admission(
+                    &context,
+                    buffers,
+                    Admission {
+                        operation: op,
+                        layout: Ok(layout),
+                        asset: if qualified { Some(&asset) } else { None },
+                        epsilon,
+                        in_place: false,
+                    },
+                )
+            };
+            let refs: Vec<_> = storage.iter().collect();
+            assert!(call(&refs, true, 1e-6).is_ok());
+            assert!(matches!(
+                call(&refs, false, 1e-6),
+                Err(Error::UnsupportedQwenOperation)
+            ));
+            context.poisoned.set(true);
+            assert!(matches!(
+                call(&refs, true, 1e-6),
+                Err(Error::ContextPoisoned)
+            ));
+            context.poisoned.set(false);
+            let foreign = DeviceBuffer {
+                context: &other,
+                handle: Some(ffi::BufferHandle::synthetic(0x6000000)),
+                bytes: layout.bytes[0],
+                _thread: PhantomData,
+            };
+            let mut foreign_refs = refs.clone();
+            foreign_refs[0] = &foreign;
+            assert!(matches!(
+                call(&foreign_refs, true, 1e-6),
+                Err(Error::ContextMismatch)
+            ));
+            context.allocated.set(context.budget + 1);
+            assert!(matches!(
+                call(&refs, true, 1e-6),
+                Err(Error::BudgetExceeded)
+            ));
+            context.allocated.set(99);
+            if op == Operation::Norm {
+                for eps in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+                    assert!(matches!(
+                        call(&refs, true, eps),
+                        Err(Error::InvalidQwenShape)
+                    ));
+                }
+                for eps in [0.0, -0.0, 1e-6] {
+                    assert!(call(&refs, true, eps).is_ok());
+                }
+            }
+            assert_eq!(ready(&context.qwen_kernels), 0);
+            assert_eq!(context.allocated.get(), 99);
+            drop(foreign_refs);
+            drop(refs);
+            storage[0].handle = None;
+            assert!(matches!(
+                call(&storage.iter().collect::<Vec<_>>(), true, 1e-6),
+                Err(Error::ContextPoisoned)
+            ));
+            context.poisoned.set(true);
+            other.poisoned.set(true);
+            let last = storage.pop().unwrap();
+            assert_eq!(last.release(), Err(Error::ContextPoisoned));
+            assert_eq!(context.allocated.get(), 99);
+            drop(storage);
+            drop(foreign);
+            context.poisoned.set(false);
+            other.poisoned.set(false);
+        }
+    }
+}

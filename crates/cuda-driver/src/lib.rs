@@ -13,6 +13,9 @@ use std::{cell::Cell, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
 mod ffi;
+mod qwen_dispatch;
+#[allow(unsafe_code)]
+mod qwen_ffi;
 
 /// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +36,9 @@ pub enum Error {
     InvalidQ6KProjectionShape,
     InvalidQ8Activation,
     UnsupportedProjection,
+    UnsupportedQwenOperation,
+    InvalidQwenShape,
+    InvalidBf16ProjectionShape,
     InvalidProjectionShape,
     OutputAliasesInput,
     InvalidOrdinal,
@@ -82,6 +88,13 @@ impl Error {
                 "Q6_K projection requires exact bounded row-major single-column shapes"
             }
             Self::UnsupportedProjection => "projection format is not integrated",
+            Self::UnsupportedQwenOperation => "Qwen operation has no qualified fixed asset",
+            Self::InvalidQwenShape => {
+                "Qwen operation requires its exact pinned topology and byte layout"
+            }
+            Self::InvalidBf16ProjectionShape => {
+                "BF16 projection requires exact bounded rows and positive even columns"
+            }
             Self::InvalidProjectionShape => {
                 "projection requires exact bounded packed single-column shapes"
             }
@@ -121,6 +134,13 @@ impl fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Exact whole row-major BF16 matrix and one unchanged F32 input vector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bf16ProjectionShape {
+    pub rows: usize,
+    pub columns: usize,
+}
 
 fn combine<T>(primary: Result<T>, secondary: Result<()>) -> Result<T> {
     match (primary, secondary) {
@@ -204,6 +224,7 @@ impl<'driver> Device<'driver> {
             q6_k_kernel: Cell::new(None),
             common_quantizer: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
+            qwen_kernels: qwen_dispatch::Cache::new(),
         })
     }
 }
@@ -221,6 +242,7 @@ pub struct Context<'driver> {
     q6_k_kernel: Cell<Option<FixedPairKernels>>,
     common_quantizer: Cell<Option<FixedKernel>>,
     projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
+    qwen_kernels: qwen_dispatch::Cache,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -1503,7 +1525,7 @@ impl Context<'_> {
     fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
         let unload = combine(
-            self.unload_projections(),
+            combine(self.unload_projections(), self.unload_qwen_kernels()),
             combine(
                 combine(
                     self.unload_kernel(FixedOperation::VectorAdd),
@@ -1763,6 +1785,7 @@ mod tests {
             q6_k_kernel: Cell::new(None),
             common_quantizer: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
+            qwen_kernels: qwen_dispatch::Cache::new(),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

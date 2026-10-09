@@ -11,10 +11,26 @@ use crate::{DenseFormat, Error, FixedOperation, ProjectionKind, Result, RoutedFo
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ContextHandle(usize);
+#[cfg(all(
+    test,
+    not(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))
+))]
+impl ContextHandle {
+    pub(super) fn synthetic(address: usize) -> Self {
+        Self(address)
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BufferHandle(u64);
 
 impl BufferHandle {
+    pub(super) fn qwen_address(self) -> u64 {
+        self.0
+    }
     pub(crate) fn validate_extent(self, bytes: usize) -> Result<()> {
         let bytes = u64::try_from(bytes).map_err(|_| Error::InvalidMatvecShape)?;
         if self.0 == 0 || bytes == 0 || self.0.checked_add(bytes).is_none() {
@@ -129,8 +145,54 @@ fn projection_entry(kind: ProjectionKind) -> &'static std::ffi::CStr {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ModuleHandle(usize);
+#[cfg(any(
+    test,
+    all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )
+))]
+impl ModuleHandle {
+    pub(super) fn qwen_success(address: usize) -> Result<Self> {
+        if address == 0 {
+            Err(Error::InvalidDriverValue("cuModuleLoadData"))
+        } else {
+            Ok(Self(address))
+        }
+    }
+}
+#[cfg(test)]
+impl ModuleHandle {
+    pub(super) fn synthetic(address: usize) -> Self {
+        Self(address)
+    }
+}
 #[derive(Clone, Copy)]
 pub(crate) struct FunctionHandle(usize);
+#[cfg(any(
+    test,
+    all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )
+))]
+impl FunctionHandle {
+    pub(super) fn qwen_success(address: usize) -> Result<Self> {
+        if address == 0 {
+            Err(Error::InvalidDriverValue("cuModuleGetFunction"))
+        } else {
+            Ok(Self(address))
+        }
+    }
+}
+#[cfg(test)]
+impl FunctionHandle {
+    pub(super) fn synthetic(address: usize) -> Self {
+        Self(address)
+    }
+}
 
 struct ArgumentStorage {
     addresses: [u64; 3],
@@ -498,6 +560,63 @@ mod enabled {
         }};
     }
     impl Api {
+        pub(crate) fn load_qwen_module(
+            &self,
+            asset: &crate::qwen_ffi::Asset,
+        ) -> Result<ModuleHandle> {
+            asset.validate(asset.operation)?;
+            let mut module = std::ptr::null_mut();
+            // SAFETY: validated immutable closed-map NUL-terminated PTX and
+            // current owning context. No caller can supply this asset.
+            check("cuModuleLoadData", unsafe {
+                (self.load_module)(&mut module, asset.ptx.as_ptr().cast())
+            })?;
+            ModuleHandle::qwen_success(module as usize)
+        }
+        pub(crate) fn qwen_function(
+            &self,
+            module: ModuleHandle,
+            operation: crate::qwen_ffi::Operation,
+        ) -> Result<FunctionHandle> {
+            let mut function = std::ptr::null_mut();
+            // SAFETY: live private module, fixed operation-to-entry map and
+            // writable output. No external symbol resolver is exposed.
+            check("cuModuleGetFunction", unsafe {
+                (self.get_function)(
+                    &mut function,
+                    module.0 as *mut c_void,
+                    operation.entry().as_ptr(),
+                )
+            })?;
+            FunctionHandle::qwen_success(function as usize)
+        }
+        pub(crate) fn launch_qwen(
+            &self,
+            function: FunctionHandle,
+            operation: crate::qwen_ffi::Operation,
+            arguments: &mut crate::qwen_ffi::Arguments,
+        ) -> Result<()> {
+            let layout = arguments.layout();
+            let _ = operation;
+            // SAFETY: fixed qualified function/geometry, validated complete
+            // extents/aliases/ownership and stable raw-owned typed scalars.
+            // Caller syncs every launch attempt and retains on uncertainty.
+            check("cuLaunchKernel", unsafe {
+                (self.launch_kernel)(
+                    function.0 as *mut c_void,
+                    layout.grid,
+                    1,
+                    1,
+                    layout.block,
+                    layout.block_y,
+                    1,
+                    0,
+                    std::ptr::null_mut(),
+                    arguments.parameters(),
+                    std::ptr::null_mut(),
+                )
+            })
+        }
         pub(crate) fn load() -> Result<Self> {
             // SAFETY: fixed NUL-terminated soname and immediate local lookup.
             let handle = unsafe {
@@ -866,6 +985,26 @@ pub(crate) struct Api;
     target_pointer_width = "64"
 )))]
 impl Api {
+    pub(crate) fn load_qwen_module(&self, _: &crate::qwen_ffi::Asset) -> Result<ModuleHandle> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn qwen_function(
+        &self,
+        module: ModuleHandle,
+        operation: crate::qwen_ffi::Operation,
+    ) -> Result<FunctionHandle> {
+        let _ = (module.0, operation.entry());
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn launch_qwen(
+        &self,
+        function: FunctionHandle,
+        _: crate::qwen_ffi::Operation,
+        arguments: &mut crate::qwen_ffi::Arguments,
+    ) -> Result<()> {
+        let _ = (function.0, arguments.parameters(), arguments.layout());
+        Err(Error::UnsupportedPlatform)
+    }
     pub(crate) fn load() -> Result<Self> {
         if cfg!(feature = "cuda-driver") {
             Err(Error::UnsupportedPlatform)
