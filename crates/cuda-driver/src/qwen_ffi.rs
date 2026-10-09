@@ -554,8 +554,48 @@ const GR_ASSETS: [Asset; 5] = [
     gr_asset(Operation::FinalGate),
     gr_asset(Operation::InjectResidual),
 ];
+// Native decomposed GDN: same-input, fixed-profile component admission only.
+const GDN_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x59, 0xd3, 0xc2, 0x82, 0xed, 0xbf, 0x84, 0xfa, 0xe7, 0x9e, 0xfa, 0x7e, 0xaf, 0x0c, 0xca,
+        0xce, 0xba, 0x92, 0xed, 0x74, 0x39, 0x8d, 0xc3, 0x88, 0x3b, 0xd4, 0xb0, 0xea, 0x1d, 0xe7,
+        0xb4, 0x29,
+    ],
+    ptx_sha256: [
+        0x7b, 0x2f, 0x20, 0x3c, 0xe1, 0xb1, 0xb4, 0xc7, 0xe6, 0x3b, 0xb5, 0x6a, 0x1f, 0x7c, 0x35,
+        0x1a, 0x21, 0x3e, 0x1f, 0x5d, 0xf9, 0x71, 0x1a, 0xd2, 0xd8, 0xdb, 0x30, 0x47, 0xae, 0xad,
+        0x9e, 0x25,
+    ],
+    oracle_sha256: [
+        0xa9, 0x25, 0xa0, 0x93, 0x80, 0x6e, 0x2d, 0xca, 0xb1, 0xac, 0xf3, 0xe0, 0x64, 0xa7, 0x9a,
+        0xdf, 0x78, 0xc4, 0xd1, 0x15, 0xc0, 0x6a, 0x86, 0xf9, 0xa6, 0xfd, 0x90, 0xf6, 0xd6, 0xda,
+        0xee, 0x2c,
+    ],
+    compiler: "NVCC12.8.93 CUDA12.8.1; installed Driver595.91.07 JIT; SM120",
+    compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --use_fast_math --fmad=true; nativeGDN=true fusedGDN=false",
+    qualification_receipt: "STRA-163 92e3e33a-0803-4a5e-8ae0-edd4ae21949e + lowering8ceaf3e8 + pairedf71ac7b2; independent70d151b7",
+    comparison: "63 same-input comparisons11808960 words exact; 14 paired primitive boundaries; identical33-op log DAG64964a52; finite-intermediate fixed-realization conditional component parity, not absolute-real/allfinite/unequal-upstream/fullmodel quality",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const fn gdn_asset(operation: Operation) -> Asset {
+    Asset {
+        operation,
+        ptx: concat!(include_str!("gdn_fixed.ptx"), "\0").as_bytes(),
+        receipt: GDN_RECEIPT,
+        pin: GDN_RECEIPT,
+    }
+}
+const GDN_ASSETS: [Asset; 6] = [
+    gdn_asset(Operation::GdnConv),
+    gdn_asset(Operation::GdnQk),
+    gdn_asset(Operation::GdnBeta),
+    gdn_asset(Operation::GdnGate),
+    gdn_asset(Operation::GdnStep),
+    gdn_asset(Operation::GdnOutNorm),
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
-    // GDN retains its separate interval qualification gate.
     match operation {
         Operation::Down => Some(&BF16_ASSETS[0]),
         Operation::Up => Some(&BF16_ASSETS[1]),
@@ -572,12 +612,12 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
         Operation::LayerGate => Some(&GR_ASSETS[2]),
         Operation::FinalGate => Some(&GR_ASSETS[3]),
         Operation::InjectResidual => Some(&GR_ASSETS[4]),
-        Operation::GdnConv
-        | Operation::GdnQk
-        | Operation::GdnBeta
-        | Operation::GdnGate
-        | Operation::GdnStep
-        | Operation::GdnOutNorm => None,
+        Operation::GdnConv => Some(&GDN_ASSETS[0]),
+        Operation::GdnQk => Some(&GDN_ASSETS[1]),
+        Operation::GdnBeta => Some(&GDN_ASSETS[2]),
+        Operation::GdnGate => Some(&GDN_ASSETS[3]),
+        Operation::GdnStep => Some(&GDN_ASSETS[4]),
+        Operation::GdnOutNorm => Some(&GDN_ASSETS[5]),
         Operation::RouteTop10 => Some(&ROUTE_ASSET),
     }
 }

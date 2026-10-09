@@ -979,32 +979,10 @@ mod tests {
     #[test]
     fn qwen_receipt_refusal_precedes_any_backend_mutation() {
         for op in OPERATIONS {
-            if matches!(
-                op,
-                Operation::RouteTop10
-                    | Operation::Down
-                    | Operation::Up
-                    | Operation::InjectProjection
-                    | Operation::Bf16
-                    | Operation::PleValue
-                    | Operation::PleNorm
-                    | Operation::PleGate
-                    | Operation::PleBroadcast
-                    | Operation::PleConv
-                    | Operation::PleResidual
-                    | Operation::Norm
-                    | Operation::DownSilu
-                    | Operation::LayerGate
-                    | Operation::FinalGate
-                    | Operation::InjectResidual
-            ) {
-                qwen_ffi::asset(op)
-                    .expect("admitted component")
-                    .validate(op)
-                    .unwrap();
-            } else {
-                assert!(qwen_ffi::asset(op).is_none());
-            }
+            qwen_ffi::asset(op)
+                .expect("admitted component")
+                .validate(op)
+                .unwrap();
             for change in 0..9 {
                 let mut asset = qwen_ffi::mock_asset(op);
                 match change {
