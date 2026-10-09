@@ -2342,11 +2342,10 @@ mod tests {
         assert_eq!(native_span(2_147_483_808), Err(Error::InvalidQwenShape));
         assert_eq!(native_span(0), Err(Error::InvalidQwenShape));
         for op in OPERATIONS {
-            let handles = [
-                0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000,
-                0x8000000, 0x9000000,
-            ]
-            .map(ffi::BufferHandle::synthetic);
+            // 256 MiB spacing keeps every synthetic range disjoint, including
+            // the 64 MiB first buffer of KarPleScatter.
+            let handles =
+                std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
             let bytes = op.layout().bytes;
             assert!(ranges(op, handles, bytes, false).is_ok());
             for i in 0..op.layout().count {
@@ -2357,6 +2356,10 @@ mod tests {
                     Err(Error::InvalidQwenShape)
                 );
                 for address in [0, u64::MAX - 3, handles[i].qwen_address() + 1] {
+                    // A byte-aligned buffer (KAR PLE) has no misalignment case.
+                    if address == handles[i].qwen_address() + 1 && op.layout().align[i] == 1 {
+                        continue;
+                    }
                     let mut wrong = handles;
                     wrong[i] = ffi::BufferHandle::synthetic(address);
                     assert_eq!(
@@ -2376,8 +2379,10 @@ mod tests {
                         ranges(op, wrong, bytes, false),
                         Err(Error::OutputAliasesInput)
                     );
-                    if bytes[i].min(bytes[j]) > 8 {
-                        wrong[j] = ffi::BufferHandle::synthetic(wrong[i].qwen_address() + 8);
+                    // Offset by a step that keeps buffer j aligned.
+                    let step = 8.max(op.layout().align[j]);
+                    if (bytes[i].min(bytes[j]) as u64) > step {
+                        wrong[j] = ffi::BufferHandle::synthetic(wrong[i].qwen_address() + step);
                         assert_eq!(
                             ranges(op, wrong, bytes, false),
                             Err(Error::OutputAliasesInput)
@@ -2514,7 +2519,7 @@ mod tests {
             let asset = qwen_ffi::mock_asset(op);
             let make_buffer = |i: usize| DeviceBuffer {
                 context: &context,
-                handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i + 1) as u64)),
+                handle: Some(ffi::BufferHandle::synthetic(0x10000000 * (i + 1) as u64)),
                 bytes: layout.bytes[i],
                 _thread: PhantomData,
             };
