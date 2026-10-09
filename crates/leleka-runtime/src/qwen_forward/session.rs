@@ -2,15 +2,15 @@
 //! `commit` after the executor has completed every stage successfully.
 #![allow(dead_code)]
 
-use super::contract::{Error, Position, Result, Stage, TokenId};
+use super::contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenId, TokenLayer};
+pub(super) use super::gdn::GdnPrior;
+use super::gdn::{GdnOwner, GdnPending};
 use super::input::InputReady;
-use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding};
+use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::Context;
 use std::{rc::Rc, thread::ThreadId};
 
-pub(super) struct GdnPrior {
-    private: (),
-}
+const STATE_CAPACITY: usize = 48;
 pub(super) struct QsaIndexPrior {
     private: (),
 }
@@ -28,6 +28,8 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     _owner: Rc<()>,
     owner_thread: ThreadId,
     input: Option<Rc<InputReady>>,
+    gdn_priors: [Option<GdnPrior>; STATE_CAPACITY],
+    gdn_pending: [Option<GdnPending>; STATE_CAPACITY],
 }
 
 impl<'driver> QwenStepTxn<'_, 'driver> {
@@ -102,6 +104,65 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
             .ok_or(Error::Unsupported(Stage::Input))
     }
 
+    fn gdn_slot(&self, layer: LayerId) -> Result<usize> {
+        self.check_owner()?;
+        let expected = LayerId::new(
+            u64::from(layer.get()),
+            Dimension::new(u64::from(self.session.layer_count))?,
+        )?;
+        let index = layer.get() as usize;
+        if expected != layer || index >= STATE_CAPACITY || !self.session.gdn_layers[index] {
+            return Err(Error::InvalidLayer);
+        }
+        Ok(index)
+    }
+
+    pub(super) fn gdn_prior(&mut self, layer: LayerId) -> Result<GdnPrior> {
+        let index = self.gdn_slot(layer)?;
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        if self.gdn_priors[index].is_none() {
+            let prior = match &self.session.gdn_states[index] {
+                Some(prior) => prior.clone(),
+                None if self.position.get() == 0 => {
+                    GdnPrior::zero(self.binding.clone(), &self.session.gdn_owner, layer)?
+                }
+                None => return Err(Error::IdentityMismatch),
+            };
+            prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
+            self.gdn_priors[index] = Some(prior);
+        }
+        Ok(self.gdn_priors[index]
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .clone())
+    }
+
+    pub(super) fn validate_gdn_prior(&self, prior: &GdnPrior, layer: LayerId) -> Result<()> {
+        let index = self.gdn_slot(layer)?;
+        self.validate_binding(&self.session.binding)?;
+        prior.validate(&self.binding, &self.session.gdn_owner, layer, self.position)?;
+        if !self.gdn_priors[index]
+            .as_ref()
+            .is_some_and(|current| current.same_state(prior))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+
+    pub(super) fn stage_gdn(&mut self, prior: &GdnPrior, pending: GdnPending) -> Result<()> {
+        let layer = pending.layer();
+        self.validate_gdn_prior(prior, layer)?;
+        pending.validate(prior, TokenLayer::new(self.token, self.position, layer))?;
+        let index = self.gdn_slot(layer)?;
+        if self.gdn_pending[index].is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        self.gdn_pending[index] = Some(pending);
+        Ok(())
+    }
+
     /// Publish the input token and advance exactly one position only after
     /// the session-owned executor callback has returned success. Kept private
     /// to this module so a stage cannot commit the shared transaction.
@@ -112,8 +173,21 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         }
         let next_position = self.position.get().checked_add(1).ok_or(Error::Overflow)?;
         let token = i32::try_from(self.token.get()).map_err(|_| Error::InvalidToken)?;
+        let mut next_states = self.session.gdn_states.clone();
+        for (index, pending) in self.gdn_pending.into_iter().enumerate() {
+            if self.session.gdn_layers[index] {
+                let next = pending.ok_or(Error::Unsupported(Stage::Gdn))?.into_prior();
+                if next.layer().get() as usize != index || next.next_position() != next_position {
+                    return Err(Error::IdentityMismatch);
+                }
+                next_states[index] = Some(next);
+            } else if pending.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        }
         let session = self.session;
         session.complete_cuda()?;
+        session.gdn_states = next_states;
         session.predecessors = [session.predecessors[1], token];
         session.next_position = next_position;
         Ok(())
@@ -135,6 +209,10 @@ pub(crate) struct QwenSession<'driver> {
     next_position: u64,
     cuda: Option<Rc<Context<'driver>>>,
     cuda_failed: bool,
+    layer_count: u32,
+    gdn_layers: [bool; STATE_CAPACITY],
+    gdn_owner: GdnOwner,
+    gdn_states: [Option<GdnPrior>; STATE_CAPACITY],
 }
 
 impl<'driver> QwenSession<'driver> {
@@ -152,14 +230,30 @@ impl<'driver> QwenSession<'driver> {
             next_position: 0,
             cuda: None,
             cuda_failed: false,
+            layer_count: binding.layer_count(),
+            gdn_layers: std::array::from_fn(|index| {
+                binding
+                    .ordered_layers()
+                    .get(index)
+                    .is_some_and(|d| d.index() as usize == index && d.kind() == BoundLayerKind::Gdn)
+            }),
+            gdn_owner: GdnOwner::new(),
+            gdn_states: std::array::from_fn(|_| None),
         }
     }
 
     /// Retain one real Context; its Driver borrow must outlive the session.
     /// This does not qualify any provider or make a full forward available.
     pub(crate) fn for_binding_on_device(binding: &ModelBinding, context: Context<'driver>) -> Self {
+        Self::for_binding_on_shared_device(binding, Rc::new(context))
+    }
+
+    pub(crate) fn for_binding_on_shared_device(
+        binding: &ModelBinding,
+        context: Rc<Context<'driver>>,
+    ) -> Self {
         let mut session = Self::for_binding(binding);
-        session.cuda = Some(Rc::new(context));
+        session.cuda = Some(context);
         session
     }
 
@@ -169,6 +263,9 @@ impl<'driver> QwenSession<'driver> {
         }
         if self.cuda_failed {
             return Err(Error::CudaExecution);
+        }
+        if self.layer_count as usize > STATE_CAPACITY {
+            return Err(Error::InvalidLayer);
         }
         if position.get() != self.next_position {
             return Err(Error::InvalidPosition);
@@ -181,6 +278,8 @@ impl<'driver> QwenSession<'driver> {
             token,
             position,
             input: None,
+            gdn_priors: std::array::from_fn(|_| None),
+            gdn_pending: std::array::from_fn(|_| None),
         })
     }
 
@@ -231,6 +330,8 @@ impl<'driver> QwenSession<'driver> {
         self.predecessors = [-1, -1];
         self.next_position = 0;
         self.owner = Rc::new(());
+        self.gdn_owner = GdnOwner::new();
+        self.gdn_states = std::array::from_fn(|_| None);
         self.cuda_failed = false;
         Ok(())
     }
@@ -247,6 +348,10 @@ impl QwenSession<'_> {
             next_position: 0,
             cuda: None,
             cuda_failed: false,
+            layer_count: 0,
+            gdn_layers: [false; STATE_CAPACITY],
+            gdn_owner: GdnOwner::new(),
+            gdn_states: std::array::from_fn(|_| None),
         }
     }
 }
@@ -263,6 +368,99 @@ mod tests {
 
     fn position(value: u64) -> Position {
         Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn gdn_session_late_failure_discards_candidates_and_required_state_cannot_be_skipped() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 48;
+        session.gdn_layers[0] = true;
+        let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
+        let identity = TokenLayer::new(token(3), position(0), layer);
+        let result = session.transact(token(3), position(0), &binding, |txn| {
+            txn.stage_input(InputReady::test_fixture(
+                token(3),
+                position(0),
+                binding.clone(),
+            ))?;
+            let prior = txn.gdn_prior(layer)?;
+            let foreign = GdnPrior::zero(binding.clone(), &GdnOwner::new(), layer)?;
+            assert_eq!(
+                txn.validate_gdn_prior(&foreign, layer),
+                Err(Error::IdentityMismatch)
+            );
+            let pending = GdnPending::test_next(&prior, &identity)?;
+            txn.stage_gdn(&prior, pending)?;
+            let duplicate = GdnPending::test_next(&prior, &identity)?;
+            assert_eq!(
+                txn.stage_gdn(&prior, duplicate),
+                Err(Error::IdentityMismatch)
+            );
+            Err(Error::NonFinite)
+        });
+        assert_eq!(result, Err(Error::NonFinite));
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert!(session.gdn_states[0].is_none());
+        assert_eq!(
+            session.transact(token(3), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(3),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                Ok(token(4))
+            }),
+            Err(Error::Unsupported(Stage::Gdn))
+        );
+        assert_eq!(session.next_position, 0);
+        assert!(session.gdn_states[0].is_none());
+    }
+
+    #[test]
+    fn gdn_session_commit_advances_all_state_once_and_failed_reset_preserves_owner() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 48;
+        session.gdn_layers[0] = true;
+        let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
+        session
+            .transact(token(3), position(0), &binding, |txn| {
+                txn.stage_input(InputReady::test_fixture(
+                    token(3),
+                    position(0),
+                    binding.clone(),
+                ))?;
+                let prior = txn.gdn_prior(layer)?;
+                let pending =
+                    GdnPending::test_next(&prior, &TokenLayer::new(token(3), position(0), layer))?;
+                txn.stage_gdn(&prior, pending)?;
+                Ok(token(4))
+            })
+            .unwrap();
+        let committed = session.gdn_states[0].as_ref().unwrap().clone();
+        assert_eq!((session.next_position, committed.next_position()), (1, 1));
+        assert_eq!(
+            session.reset_after_completion(Err(Error::CudaExecution)),
+            Err(Error::CudaExecution)
+        );
+        assert!(
+            session.gdn_states[0]
+                .as_ref()
+                .unwrap()
+                .same_state(&committed)
+        );
+        assert_eq!(
+            committed.validate(&binding, &session.gdn_owner, layer, position(1)),
+            Ok(())
+        );
+        session.reset().unwrap();
+        assert!(session.gdn_states[0].is_none());
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+        assert_eq!(
+            committed.validate(&binding, &session.gdn_owner, layer, position(1)),
+            Err(Error::IdentityMismatch)
+        );
     }
 
     #[test]

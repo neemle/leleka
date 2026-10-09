@@ -26,7 +26,7 @@ impl QwenForward {
             let layer_bound = validate_layer_plan(binding)?;
 
             let input = InputStage::consume(binding, token, pos, txn)?;
-            let input = txn.stage_input(input)?;
+            txn.stage_input(input)?;
 
             // The current GR owner is an explicit Unsupported shell. Calling
             // it first preserves the exact provider refusal and drops this
@@ -36,7 +36,7 @@ impl QwenForward {
                 .first()
                 .ok_or(Error::InvalidDimension)?;
             let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-            let _residual = GrStage::apply(binding, layer, input.streams(), txn)?;
+            let _residual = GrStage::apply(binding, layer, txn)?;
             match descriptor.kind() {
                 BoundLayerKind::Gdn => Err(Error::Unsupported(Stage::Gdn)),
                 BoundLayerKind::Qsa => Err(Error::Unsupported(Stage::QsaIndex)),

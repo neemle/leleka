@@ -1,24 +1,586 @@
-//! STRA-163 GDN shell. No recurrent state is read or updated.
+//! Retained, decomposed native GDN with immutable recurrent candidates.
+//! Fixed CUDA slots remain unqualified until the independent interval gate.
 #![allow(dead_code)]
-
-use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
+use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
-use super::session::{GdnPrior, QwenStepTxn};
-use crate::model_binding::qwen4exp_input::ModelBinding;
-
+use super::session::QwenStepTxn;
+use crate::model_binding::qwen4exp_input::{
+    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole,
+    InputBindingError, ModelBinding,
+};
+use leleka_cuda_driver::{
+    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind,
+    ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
+};
+#[path = "gdn_state.rs"]
+mod state;
+pub(super) use state::{GdnOwner, GdnPending, GdnPrior};
+const WIDTH: usize = 128;
+const KEY_HEADS: usize = 16;
+const VALUE_HEADS: usize = 48;
+const CHANNELS: usize = 10240;
+const VALUES: usize = 6144;
+const HISTORY_ELEMENTS: usize = CHANNELS * 3;
+const STATE_ELEMENTS: usize = WIDTH * VALUE_HEADS * WIDTH;
+// Recurrence: two786432 state buffers + Q/K/V/gates/output = 6357376B.
+// Independent projection tile peak < 1MiB; convolution < 0.5MiB.
+const DEVICE_PEAK: usize = 8 * 1024 * 1024;
+type CandidatePair = (Box<[f32]>, Box<[f32]>);
 pub(super) struct GdnReady {
     identity: TokenLayer,
+    binding: BindingIdentity,
+    output: Box<[f32]>,
+    pending: Option<GdnPending>,
+}
+impl GdnReady {
+    pub(super) fn identity(&self) -> TokenLayer {
+        self.identity
+    }
+    pub(super) fn output(&self) -> &[f32] {
+        &self.output
+    }
+    pub(super) fn validate_origin(&self, binding: &BindingIdentity) -> Result<()> {
+        if !self.binding.matches(binding) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(super) fn take_pending(&mut self) -> Result<GdnPending> {
+        self.pending.take().ok_or(Error::IdentityMismatch)
+    }
 }
 pub(crate) struct GdnStage;
-
 impl GdnStage {
     pub(super) fn step(
-        _binding: &ModelBinding,
-        _layer: LayerId,
-        _input: &ResidualReady,
-        _prior: &GdnPrior,
-        _txn: &mut QwenStepTxn,
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
     ) -> Result<GdnReady> {
-        Err(Error::Unsupported(Stage::Gdn))
+        txn.validate_binding(&binding.identity())?;
+        let expected = LayerId::new(
+            u64::from(layer.get()),
+            Dimension::new(u64::from(binding.layer_count()))?,
+        )?;
+        if expected != layer || input.identity().layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+        let descriptor = binding
+            .ordered_layers()
+            .get(layer.get() as usize)
+            .ok_or(Error::InvalidLayer)?;
+        if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
+            return Err(Error::InvalidLayer);
+        }
+        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        txn.validate_input(input.identity().token(), input.identity().position())?;
+        txn.validate_gdn_prior(prior, layer)?;
+        validate_values(input.mixed(), 2560)?;
+        let context = txn.cuda_context()?;
+        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
+        let weights = binding.gdn_weights(layer.get()).map_err(binding_error)?;
+        let qkv = project(
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Qkv,
+            input.mixed(),
+        )?;
+        let (history, h) = convolve(context, prior.history(), &qkv, weights.conv())?;
+        let qk = normalize_qk(context, &h, weights.epsilon())?;
+        let alpha = project(
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Alpha,
+            input.mixed(),
+        )?;
+        let beta_raw = project(
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Beta,
+            input.mixed(),
+        )?;
+        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a())?;
+        let (next_state, readout) = recur(
+            context,
+            prior.values(),
+            &qk[..2048],
+            &qk[2048..4096],
+            &h[4096..],
+            &gate,
+            &beta,
+        )?;
+        let z = project(context, binding, &weights, GdnMatrixRole::Z, input.mixed())?;
+        let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon())?;
+        let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized)?;
+        validate_values(&output, 2560)?;
+        let pending = GdnPending::new(prior, input.identity(), next_state, history)?;
+        Ok(GdnReady {
+            identity: input.identity(),
+            binding: binding.identity(),
+            output,
+            pending: Some(pending),
+        })
+    }
+}
+fn preflight_budget(budget: usize, allocated: usize) -> Result<()> {
+    if allocated
+        .checked_add(DEVICE_PEAK)
+        .is_none_or(|peak| peak > budget)
+    {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+fn project(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+    activation: &[f32],
+) -> Result<Box<[f32]>> {
+    let (columns, rows) = weights.shape(role);
+    validate_values(activation, columns)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(rows)
+        .map_err(|_| Error::InputAllocation)?;
+    let a = upload(context, activation)?;
+    for first in (0..rows).step_by(64) {
+        let block = binding
+            .gdn_matrix_block(weights, role, first, (rows - first).min(64))
+            .map_err(binding_error)?;
+        let mut w = context
+            .allocate(block.bytes().len())
+            .map_err(driver_error)?;
+        w.copy_from(block.bytes()).map_err(driver_error)?;
+        let mut output = allocate(context, block.rows())?;
+        let r = block.rows();
+        let c = block.columns();
+        match block.kind() {
+            GdnMatrixKind::Bf16 => context.bf16_f32(
+                &w,
+                &a,
+                &mut output,
+                Bf16ProjectionShape {
+                    rows: r,
+                    columns: c,
+                },
+            ),
+            GdnMatrixKind::Q5K => context.q5_k_q8_1(
+                &w,
+                &a,
+                &mut output,
+                Q5KProjectionShape {
+                    rows: r,
+                    columns: c,
+                },
+            ),
+            GdnMatrixKind::Q6K => context.q6_k_q8_1(
+                &w,
+                &a,
+                &mut output,
+                Q6KProjectionShape {
+                    rows: r,
+                    columns: c,
+                },
+            ),
+            kind => context.project_q8_1(
+                &w,
+                &a,
+                &mut output,
+                ProjectionSpec {
+                    rows: r,
+                    columns: c,
+                    kind: ProjectionKind::Dense(match kind {
+                        GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
+                        GdnMatrixKind::Q4K => DenseFormat::Q4_K,
+                        GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
+                        GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                        _ => return Err(Error::InvalidDimension),
+                    }),
+                },
+            ),
+        }
+        .map_err(driver_error)?;
+        let tile = download(&output, r)?;
+        release([w, output])?;
+        values.extend_from_slice(&tile);
+    }
+    a.release().map_err(driver_error)?;
+    validate_values(&values, rows)?;
+    Ok(values.into_boxed_slice())
+}
+fn convolve(
+    context: &Context<'_>,
+    history: &[f32],
+    input: &[f32],
+    weights: &[f32],
+) -> Result<CandidatePair> {
+    validate_values(history, HISTORY_ELEMENTS)?;
+    validate_values(input, CHANNELS)?;
+    validate_values(weights, 4 * CHANNELS)?;
+    let hist = upload(context, history)?;
+    let x = upload(context, input)?;
+    let w = upload(context, weights)?;
+    let mut next = allocate(context, HISTORY_ELEMENTS)?;
+    let mut raw = allocate(context, CHANNELS)?;
+    let mut h = allocate(context, CHANNELS)?;
+    context
+        .gdn_conv_silu_f32(&hist, &x, &w, &mut next, &mut raw, &mut h)
+        .map_err(driver_error)?;
+    // Validate raw too: a later SiLU must never mask a failed convolution.
+    let _raw = download(&raw, CHANNELS)?;
+    let next_values = download(&next, HISTORY_ELEMENTS)?;
+    let h_values = download(&h, CHANNELS)?;
+    release([hist, x, w, next, raw, h])?;
+    Ok((next_values, h_values))
+}
+fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Result<Box<[f32]>> {
+    let input = upload(context, h)?;
+    // Fixed ABI writes only4096 of10240 words. Initialize all other words.
+    let zeros = zeros(CHANNELS)?;
+    let mut output = upload(context, &zeros)?;
+    context
+        .gdn_qk_l2_f32(&input, &mut output, epsilon)
+        .map_err(driver_error)?;
+    let values = download(&output, CHANNELS)?;
+    release([input, output])?;
+    Ok(values)
+}
+fn gates(
+    context: &Context<'_>,
+    alpha: &[f32],
+    beta: &[f32],
+    dt: &[f32],
+    a: &[f32],
+) -> Result<CandidatePair> {
+    for values in [alpha, beta, dt, a] {
+        validate_values(values, 48)?;
+    }
+    let alpha = upload(context, alpha)?;
+    let beta = upload(context, beta)?;
+    let dt = upload(context, dt)?;
+    let a = upload(context, a)?;
+    let mut gate = allocate(context, 48)?;
+    let mut sigmoid = allocate(context, 48)?;
+    context
+        .gdn_beta_sigmoid_f32(&beta, &mut sigmoid)
+        .map_err(driver_error)?;
+    let sigmoid_values = download(&sigmoid, 48)?;
+    context
+        .gdn_gate_softplus_f32(&alpha, &dt, &a, &mut gate)
+        .map_err(driver_error)?;
+    let gate_values = download(&gate, 48)?;
+    release([alpha, beta, dt, a, gate, sigmoid])?;
+    Ok((gate_values, sigmoid_values))
+}
+#[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
+fn recur(
+    context: &Context<'_>,
+    state: &[f32],
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    gate: &[f32],
+    beta: &[f32],
+) -> Result<CandidatePair> {
+    for (values, count) in [
+        (state, STATE_ELEMENTS),
+        (q, 2048),
+        (k, 2048),
+        (v, VALUES),
+        (gate, 48),
+        (beta, 48),
+    ] {
+        validate_values(values, count)?;
+    }
+    let state = upload(context, state)?;
+    let q = upload(context, q)?;
+    let k = upload(context, k)?;
+    let v = upload(context, v)?;
+    let gate = upload(context, gate)?;
+    let beta = upload(context, beta)?;
+    let mut next = allocate(context, STATE_ELEMENTS)?;
+    let mut output = allocate(context, VALUES)?;
+    context
+        .gdn_step_f32(&state, &q, &k, &v, &gate, &beta, &mut next, &mut output)
+        .map_err(driver_error)?;
+    let next_values = download(&next, STATE_ELEMENTS)?;
+    let output_values = download(&output, VALUES)?;
+    release([state, q, k, v, gate, beta, next, output])?;
+    Ok((next_values, output_values))
+}
+fn out_norm(
+    context: &Context<'_>,
+    input: &[f32],
+    z: &[f32],
+    gamma: &[f32],
+    epsilon: f32,
+) -> Result<Box<[f32]>> {
+    validate_values(input, VALUES)?;
+    validate_values(z, VALUES)?;
+    validate_values(gamma, 128)?;
+    let input = upload(context, input)?;
+    let z = upload(context, z)?;
+    let gamma = upload(context, gamma)?;
+    let mut output = allocate(context, VALUES)?;
+    context
+        .gdn_out_norm_f32(&input, &z, &gamma, &mut output, epsilon)
+        .map_err(driver_error)?;
+    let values = download(&output, VALUES)?;
+    release([input, z, gamma, output])?;
+    Ok(values)
+}
+fn allocate<'a>(context: &'a Context<'_>, count: usize) -> Result<DeviceBuffer<'a>> {
+    context
+        .allocate(count.checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(driver_error)
+}
+fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'a>> {
+    validate_values(values, values.len())?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from(&bytes).map_err(driver_error)?;
+    Ok(buffer)
+}
+fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let size = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| Error::InputAllocation)?;
+    bytes.resize(size, 0);
+    buffer.copy_to(&mut bytes).map_err(driver_error)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.extend(
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f32::from_le_bytes(*word)),
+    );
+    validate_values(&values, count)?;
+    Ok(values.into_boxed_slice())
+}
+fn release<const N: usize>(buffers: [DeviceBuffer<'_>; N]) -> Result<()> {
+    let mut failure = None;
+    for buffer in buffers {
+        if let Err(error) = buffer.release() {
+            failure.get_or_insert(driver_error(error));
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+fn zeros(count: usize) -> Result<Box<[f32]>> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.resize(count, 0.0);
+    Ok(values.into_boxed_slice())
+}
+fn validate_values(values: &[f32], count: usize) -> Result<()> {
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
+}
+fn binding_error(error: InputBindingError) -> Error {
+    match error {
+        InputBindingError::Allocation => Error::InputAllocation,
+        InputBindingError::Read | InputBindingError::Busy => Error::InputRead,
+        InputBindingError::NonFinite => Error::NonFinite,
+        InputBindingError::UnsupportedKind => Error::Unsupported(Stage::Gdn),
+        _ => Error::InvalidDimension,
+    }
+}
+fn driver_error(error: DriverError) -> Error {
+    match error {
+        DriverError::UnsupportedQwenOperation
+        | DriverError::UnsupportedProjection
+        | DriverError::Disabled
+        | DriverError::UnsupportedPlatform
+        | DriverError::LibraryUnavailable => Error::Unsupported(Stage::Gdn),
+        DriverError::BudgetExceeded | DriverError::HostAllocation => Error::InputAllocation,
+        DriverError::ContextMismatch => Error::IdentityMismatch,
+        DriverError::InvalidQ8Activation => Error::NonFinite,
+        DriverError::InvalidQwenShape
+        | DriverError::InvalidBf16ProjectionShape
+        | DriverError::InvalidQ5KProjectionShape
+        | DriverError::InvalidQ6KProjectionShape
+        | DriverError::InvalidProjectionShape
+        | DriverError::ShapeMismatch { .. }
+        | DriverError::InvalidSize => Error::InvalidDimension,
+        _ => Error::CudaExecution,
+    }
+}
+#[cfg(test)]
+type CandidateFixture = (TokenLayer, Box<[f32]>, Box<[f32]>, Box<[f32]>);
+#[cfg(test)]
+fn validate_candidates(
+    identity: TokenLayer,
+    state: Box<[f32]>,
+    history: Box<[f32]>,
+    output: Box<[f32]>,
+) -> Result<CandidateFixture> {
+    validate_values(&state, STATE_ELEMENTS)?;
+    validate_values(&history, HISTORY_ELEMENTS)?;
+    validate_values(&output, 2560)?;
+    Ok((identity, state, history, output))
+}
+// Exact original native state address, never a head-major reinterpretation.
+fn state_index(row: usize, head: usize, column: usize) -> Result<usize> {
+    if row >= WIDTH || head >= VALUE_HEADS || column >= WIDTH {
+        return Err(Error::InvalidDimension);
+    }
+    row.checked_mul(VALUE_HEADS)
+        .and_then(|v| v.checked_add(head))
+        .and_then(|v| v.checked_mul(WIDTH))
+        .and_then(|v| v.checked_add(column))
+        .ok_or(Error::Overflow)
+}
+fn key_head(head: usize) -> Result<usize> {
+    if head >= VALUE_HEADS {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(head % KEY_HEADS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::contract::{Position, TokenId};
+    use super::*;
+    fn identity() -> TokenLayer {
+        TokenLayer::new(
+            TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap(),
+            Position::new(0, Dimension::new(262_144).unwrap()).unwrap(),
+            LayerId::new(0, Dimension::new(48).unwrap()).unwrap(),
+        )
+    }
+    #[test]
+    fn budget_and_typed_failures_refuse_before_weights() {
+        assert_eq!(preflight_budget(DEVICE_PEAK, 0), Ok(()));
+        assert_eq!(
+            preflight_budget(DEVICE_PEAK, 1),
+            Err(Error::InputAllocation)
+        );
+        assert_eq!(
+            preflight_budget(usize::MAX, usize::MAX),
+            Err(Error::InputAllocation)
+        );
+        assert_eq!(binding_error(InputBindingError::Read), Error::InputRead);
+        assert_eq!(
+            binding_error(InputBindingError::Allocation),
+            Error::InputAllocation
+        );
+        assert_eq!(
+            driver_error(DriverError::UnsupportedQwenOperation),
+            Error::Unsupported(Stage::Gdn)
+        );
+        assert_eq!(
+            driver_error(DriverError::ContextPoisoned),
+            Error::CudaExecution
+        );
+    }
+    #[test]
+    fn original_state_layout_and_modulo_mapping_distinguish_rivals() {
+        // Literal source addresses from native_gdn.cu, independent of PTX.
+        for (r, h, c, index) in [
+            (0, 0, 0, 0),
+            (0, 1, 0, 128),
+            (1, 0, 0, 6144),
+            (127, 47, 127, 786431),
+        ] {
+            assert_eq!(state_index(r, h, c), Ok(index));
+        }
+        for (h, k) in [(0, 0), (15, 15), (16, 0), (31, 15), (32, 0), (47, 15)] {
+            assert_eq!(key_head(h), Ok(k));
+        }
+        for (r, h, c) in [(128, 0, 0), (0, 48, 0), (0, 0, 128), (usize::MAX, 0, 0)] {
+            assert_eq!(state_index(r, h, c), Err(Error::InvalidDimension));
+        }
+        assert_eq!(key_head(48), Err(Error::InvalidDimension));
+    }
+    #[test]
+    fn every_candidate_validates_before_ready_publication() {
+        let prior = vec![-0.0_f32; STATE_ELEMENTS];
+        let prior_bits: Vec<_> = prior.iter().map(|v| v.to_bits()).collect();
+        for target in 0..3 {
+            let mut state = vec![0.0; STATE_ELEMENTS];
+            let mut history = vec![0.0; HISTORY_ELEMENTS];
+            let mut output = vec![0.0; 2560];
+            let values = match target {
+                0 => &mut state,
+                1 => &mut history,
+                _ => &mut output,
+            };
+            *values.last_mut().unwrap() = f32::from_bits(0x7fc0_0000);
+            assert!(matches!(
+                validate_candidates(
+                    identity(),
+                    state.into_boxed_slice(),
+                    history.into_boxed_slice(),
+                    output.into_boxed_slice()
+                ),
+                Err(Error::NonFinite)
+            ));
+            assert_eq!(
+                prior.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                prior_bits
+            );
+        }
+        assert!(matches!(
+            validate_candidates(
+                identity(),
+                prior.clone().into_boxed_slice(),
+                vec![0.0; HISTORY_ELEMENTS - 1].into_boxed_slice(),
+                vec![0.0; 2560].into_boxed_slice()
+            ),
+            Err(Error::InvalidDimension)
+        ));
+        let ready = validate_candidates(
+            identity(),
+            prior.into_boxed_slice(),
+            vec![-0.0; HISTORY_ELEMENTS].into_boxed_slice(),
+            vec![-0.0; 2560].into_boxed_slice(),
+        )
+        .unwrap();
+        assert_eq!(ready.0, identity());
+        assert!(
+            ready
+                .1
+                .iter()
+                .chain(ready.2.iter())
+                .chain(ready.3.iter())
+                .all(|v| v.to_bits() == 0x80000000)
+        );
+    }
+    #[test]
+    fn finite_input_overflow_must_not_hide_behind_sigmoid_zero() {
+        // CPU failure-domain fact, not a CUDA or whole GDN qualification.
+        let exponential = 100.0_f32.exp();
+        assert!(exponential.is_infinite());
+        assert_eq!(1.0 / (1.0 + exponential), 0.0);
+        assert_eq!(validate_values(&[exponential], 1), Err(Error::NonFinite));
+        assert_eq!(
+            validate_values(&[f32::NEG_INFINITY], 1),
+            Err(Error::NonFinite)
+        );
     }
 }

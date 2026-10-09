@@ -3,19 +3,79 @@
 #![allow(dead_code)]
 
 use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
-use super::input::ResidualStreams;
 use super::session::QwenStepTxn;
-use crate::model_binding::qwen4exp_input::ModelBinding;
+use crate::model_binding::qwen4exp_input::{
+    BindingIdentity, GrRole, GrWeights, InputBindingError, ModelBinding,
+};
+use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
+
+// Complete worst-case device charge: both BF16 matrices, norm and residual,
+// every disjoint intermediate, injection matrix, and four injection scalars.
+const READ_DEVICE_BYTES: usize =
+    2 * 10240 * 320 * 2 + 5 * 10240 * 4 + 2 * 320 * 4 + 2560 * 4 + 4 * 10240 * 2 + 4 * 4;
+
+struct ReadCandidate {
+    mixed: Box<[f32]>,
+    inject: Option<[f32; 4]>,
+}
 
 pub(super) struct ResidualReady {
     identity: TokenLayer,
+    binding: BindingIdentity,
+    role: GrRole,
     streams: Box<[f32]>,
+    mixed: Box<[f32]>,
+    inject: [f32; 4],
 }
 
 impl ResidualReady {
-    fn from_candidates(identity: TokenLayer, streams: Box<[f32]>) -> Result<Self> {
+    pub(super) fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {
+        if !self.binding.matches(binding) || self.role != role {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
+    }
+    pub(super) fn identity(&self) -> TokenLayer {
+        self.identity
+    }
+    pub(super) fn streams(&self) -> &[f32] {
+        &self.streams
+    }
+    pub(super) fn mixed(&self) -> &[f32] {
+        &self.mixed
+    }
+}
+
+pub(super) struct InjectedResidual {
+    identity: TokenLayer,
+    binding: BindingIdentity,
+    role: GrRole,
+    streams: Box<[f32]>,
+}
+impl InjectedResidual {
+    fn from_candidates(
+        identity: TokenLayer,
+        binding: BindingIdentity,
+        role: GrRole,
+        streams: Box<[f32]>,
+    ) -> Result<Self> {
+        if !matches!(role, GrRole::Attention(layer) | GrRole::Ffn(layer) if layer == identity.layer().get())
+        {
+            return Err(Error::IdentityMismatch);
+        }
         validate_streams(&streams)?;
-        Ok(Self { identity, streams })
+        Ok(Self {
+            identity,
+            binding,
+            role,
+            streams,
+        })
+    }
+    fn validate_origin(&self, binding: &BindingIdentity, role: GrRole) -> Result<()> {
+        if !self.binding.matches(binding) || self.role != role {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(())
     }
     pub(super) fn identity(&self) -> TokenLayer {
         self.identity
@@ -31,20 +91,348 @@ impl GrStage {
     pub(super) fn apply(
         binding: &ModelBinding,
         layer: LayerId,
-        streams: &ResidualStreams,
         txn: &mut QwenStepTxn,
     ) -> Result<ResidualReady> {
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
-        validate_streams(streams.values())?;
         let input = txn.input()?;
         txn.validate_input(input.token(), input.position())?;
-        // Candidate kernels encode invalid intermediates as quiet NaN. Every
-        // completed intermediate must be checked before the next operation;
-        // from_candidates then validates all four streams before publication.
-        // Qualified dispatch and actual retained GR weights are still absent.
-        Err(Error::Unsupported(Stage::Gr))
+        txn.validate_binding(input.binding_identity())?;
+        // This entry consumes the initial embedding capability. Later layers
+        // must consume an injected residual from their preceding FFN stage.
+        if layer.get() != 0 {
+            return Err(Error::IdentityMismatch);
+        }
+        let identity = TokenLayer::new(input.token(), input.position(), layer);
+        Self::read(
+            binding,
+            GrRole::Attention(layer.get()),
+            identity,
+            input.streams().values(),
+            txn,
+        )
     }
+
+    pub(super) fn read_ffn(
+        binding: &ModelBinding,
+        layer: LayerId,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+    ) -> Result<ResidualReady> {
+        residual.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        residual
+            .identity
+            .validate(txn.token(), txn.position(), layer)?;
+        Self::read(
+            binding,
+            GrRole::Ffn(layer.get()),
+            residual.identity,
+            residual.streams(),
+            txn,
+        )
+    }
+
+    pub(super) fn read_attention(
+        binding: &ModelBinding,
+        layer: LayerId,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+    ) -> Result<ResidualReady> {
+        validate_layer(layer, binding.layer_count())?;
+        let previous = layer.get().checked_sub(1).ok_or(Error::IdentityMismatch)?;
+        residual.validate_origin(&binding.identity(), GrRole::Ffn(previous))?;
+        let previous_layer = LayerId::new(
+            u64::from(previous),
+            Dimension::new(u64::from(binding.layer_count()))?,
+        )?;
+        residual
+            .identity
+            .validate(txn.token(), txn.position(), previous_layer)?;
+        Self::read(
+            binding,
+            GrRole::Attention(layer.get()),
+            TokenLayer::new(txn.token(), txn.position(), layer),
+            residual.streams(),
+            txn,
+        )
+    }
+
+    fn read(
+        binding: &ModelBinding,
+        role: GrRole,
+        identity: TokenLayer,
+        streams: &[f32],
+        txn: &mut QwenStepTxn,
+    ) -> Result<ResidualReady> {
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(identity.token(), identity.position())?;
+        validate_layer(identity.layer(), binding.layer_count())?;
+        validate_streams(streams)?;
+        let context = txn.cuda_context()?;
+        admit_budget(context, READ_DEVICE_BYTES)?;
+        let weights = binding.gr_weights(role).map_err(binding_error)?;
+        if !weights.matches(&binding.identity(), role) {
+            return Err(Error::IdentityMismatch);
+        }
+        let candidate = read_cuda(context, &weights, streams, false)?;
+        let inject = candidate.inject.ok_or(Error::InvalidDimension)?;
+        let mut saved = Vec::new();
+        saved
+            .try_reserve_exact(streams.len())
+            .map_err(|_| Error::InputAllocation)?;
+        saved.extend_from_slice(streams);
+        Ok(ResidualReady {
+            identity,
+            binding: binding.identity(),
+            role,
+            streams: saved.into_boxed_slice(),
+            mixed: candidate.mixed,
+            inject,
+        })
+    }
+
+    pub(super) fn final_mix(
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+    ) -> Result<Box<[f32]>> {
+        txn.validate_binding(&binding.identity())?;
+        let last = binding
+            .layer_count()
+            .checked_sub(1)
+            .ok_or(Error::InvalidDimension)?;
+        residual.validate_origin(&binding.identity(), GrRole::Ffn(last))?;
+        validate_layer(residual.identity.layer(), binding.layer_count())?;
+        residual
+            .identity
+            .validate(txn.token(), txn.position(), residual.identity.layer())?;
+        validate_streams(residual.streams())?;
+        let context = txn.cuda_context()?;
+        admit_budget(context, READ_DEVICE_BYTES)?;
+        let weights = binding.gr_weights(GrRole::Final).map_err(binding_error)?;
+        if !weights.matches(&binding.identity(), GrRole::Final) || weights.inject().is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let candidate = read_cuda(context, &weights, residual.streams(), true)?;
+        if candidate.inject.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(candidate.mixed)
+    }
+
+    pub(super) fn inject(
+        binding: &ModelBinding,
+        read: &ResidualReady,
+        block_out: &[f32],
+        block_identity: TokenLayer,
+        txn: &mut QwenStepTxn,
+    ) -> Result<InjectedResidual> {
+        txn.validate_binding(&binding.identity())?;
+        if !read.binding.matches(&binding.identity())
+            || !matches!(read.role, GrRole::Attention(layer) | GrRole::Ffn(layer) if layer == read.identity.layer().get())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        read.identity
+            .validate(txn.token(), txn.position(), read.identity.layer())?;
+        if block_identity != read.identity {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(block_out, 2560)?;
+        validate_streams(&read.streams)?;
+        validate_values(&read.inject, 4)?;
+        let context = txn.cuda_context()?;
+        admit_budget(context, 2 * 40960 + 10240 + 16)?;
+        let residual = upload_f32(context, &read.streams)?;
+        let output = upload_f32(context, block_out)?;
+        let inject = upload_f32(context, &read.inject)?;
+        let mut candidate = context.allocate(40960).map_err(driver_error)?;
+        context
+            .gr_inject_residual_f32(&residual, &output, &inject, &mut candidate)
+            .map_err(driver_error)?;
+        let values = download_f32(&candidate, 10240)?;
+        for buffer in [candidate, inject, output, residual] {
+            buffer.release().map_err(driver_error)?;
+        }
+        InjectedResidual::from_candidates(read.identity, read.binding.clone(), read.role, values)
+    }
+}
+
+fn read_cuda(
+    context: &Context<'_>,
+    weights: &GrWeights,
+    streams: &[f32],
+    final_mix: bool,
+) -> Result<ReadCandidate> {
+    let residual = upload_f32(context, streams)?;
+    let gamma = upload_f32(context, weights.norm())?;
+    let down_weights = upload_bf16(context, weights.down())?;
+    let up_weights = upload_bf16(context, weights.up())?;
+    let mut xn = context.allocate(40960).map_err(driver_error)?;
+    let mut down = context.allocate(1280).map_err(driver_error)?;
+    let mut activated = context.allocate(1280).map_err(driver_error)?;
+    let mut gates = context.allocate(40960).map_err(driver_error)?;
+    let mut products = context.allocate(40960).map_err(driver_error)?;
+    let mut mixed = context.allocate(10240).map_err(driver_error)?;
+    context
+        .gr_norm_f32(&residual, &gamma, weights.epsilon(), &mut xn)
+        .map_err(driver_error)?;
+    download_f32(&xn, 10240)?;
+    context
+        .gr_down_projection_bf16_f32(&down_weights, &xn, &mut down)
+        .map_err(driver_error)?;
+    download_f32(&down, 320)?;
+    context
+        .gr_down_silu_hc_f32(&down, &mut activated)
+        .map_err(driver_error)?;
+    download_f32(&activated, 320)?;
+    context
+        .gr_up_projection_bf16_f32(&up_weights, &activated, &mut gates)
+        .map_err(driver_error)?;
+    download_f32(&gates, 10240)?;
+    if final_mix {
+        context
+            .gr_gate_mean_final_unfused_f32(&xn, &gates, &mut products, &mut mixed)
+            .map_err(driver_error)?;
+    } else {
+        context
+            .gr_gate_mean_layer_fused_f32(&xn, &gates, &mut products, &mut mixed)
+            .map_err(driver_error)?;
+    }
+    download_f32(&products, 10240)?;
+    let mixed_values = download_f32(&mixed, 2560)?;
+    let inject_values = if let Some(values) = weights.inject() {
+        if final_mix {
+            return Err(Error::IdentityMismatch);
+        }
+        let matrix = upload_bf16(context, values)?;
+        let mut output = context.allocate(16).map_err(driver_error)?;
+        context
+            .gr_inject_projection_bf16_f32(&matrix, &xn, &mut output)
+            .map_err(driver_error)?;
+        let values = download_f32(&output, 4)?;
+        let result = Some(
+            values
+                .as_ref()
+                .try_into()
+                .map_err(|_| Error::InvalidDimension)?,
+        );
+        output.release().map_err(driver_error)?;
+        matrix.release().map_err(driver_error)?;
+        result
+    } else {
+        None
+    };
+    // Successful publication includes confirmed explicit resource teardown.
+    for buffer in [
+        mixed,
+        products,
+        gates,
+        activated,
+        down,
+        xn,
+        up_weights,
+        down_weights,
+        gamma,
+        residual,
+    ] {
+        buffer.release().map_err(driver_error)?;
+    }
+    Ok(ReadCandidate {
+        mixed: mixed_values,
+        inject: inject_values,
+    })
+}
+
+fn admit_budget(context: &Context<'_>, required: usize) -> Result<()> {
+    if context
+        .allocated_bytes()
+        .checked_add(required)
+        .is_none_or(|total| total > context.budget_bytes())
+    {
+        return Err(Error::InputAllocation);
+    }
+    Ok(())
+}
+fn upload_f32<'ctx>(context: &'ctx Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from(&bytes).map_err(driver_error)?;
+    Ok(buffer)
+}
+fn upload_bf16<'ctx>(context: &'ctx Context<'_>, values: &[u16]) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(2).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    buffer.copy_from(&bytes).map_err(driver_error)?;
+    Ok(buffer)
+}
+fn download_f32(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let byte_count = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(byte_count)
+        .map_err(|_| Error::InputAllocation)?;
+    bytes.resize(byte_count, 0);
+    buffer.copy_to(&mut bytes).map_err(driver_error)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::InputAllocation)?;
+    values.extend(
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk)),
+    );
+    validate_values(&values, count)?;
+    Ok(values.into_boxed_slice())
+}
+fn driver_error(error: DriverError) -> Error {
+    match error {
+        DriverError::UnsupportedQwenOperation
+        | DriverError::Disabled
+        | DriverError::UnsupportedPlatform
+        | DriverError::LibraryUnavailable => Error::Unsupported(Stage::Gr),
+        DriverError::BudgetExceeded | DriverError::HostAllocation => Error::InputAllocation,
+        DriverError::ContextMismatch => Error::IdentityMismatch,
+        DriverError::InvalidQwenShape
+        | DriverError::InvalidBf16ProjectionShape
+        | DriverError::ShapeMismatch { .. }
+        | DriverError::InvalidSize => Error::InvalidDimension,
+        _ => Error::CudaExecution,
+    }
+}
+fn binding_error(error: InputBindingError) -> Error {
+    match error {
+        InputBindingError::Allocation => Error::InputAllocation,
+        InputBindingError::Read | InputBindingError::Busy => Error::InputRead,
+        InputBindingError::NonFinite => Error::NonFinite,
+        InputBindingError::UnsupportedKind => Error::Unsupported(Stage::Binding),
+        _ => Error::InvalidDimension,
+    }
+}
+
+fn validate_values(values: &[f32], count: usize) -> Result<()> {
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    if values.iter().any(|value| !value.is_finite()) {
+        return Err(Error::NonFinite);
+    }
+    Ok(())
 }
 
 fn validate_layer(layer: LayerId, count: u32) -> Result<()> {
@@ -55,13 +443,7 @@ fn validate_layer(layer: LayerId, count: u32) -> Result<()> {
     Ok(())
 }
 fn validate_streams(values: &[f32]) -> Result<()> {
-    if values.len() != 4 * 2560 {
-        return Err(Error::InvalidDimension);
-    }
-    if values.iter().any(|value| !value.is_finite()) {
-        return Err(Error::NonFinite);
-    }
-    Ok(())
+    validate_values(values, 4 * 2560)
 }
 
 #[cfg(test)]
@@ -117,15 +499,25 @@ mod tests {
         let mut candidate = vec![1.0_f32; 4 * 2560];
         candidate[10239] = f32::from_bits(0x7fc0_0000);
         assert!(matches!(
-            ResidualReady::from_candidates(identity(), candidate.into_boxed_slice()),
+            InjectedResidual::from_candidates(
+                identity(),
+                BindingIdentity::test_identity(),
+                GrRole::Attention(0),
+                candidate.into_boxed_slice()
+            ),
             Err(Error::NonFinite)
         ));
         assert_eq!(
             caller.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
             before
         );
-        let accepted =
-            ResidualReady::from_candidates(identity(), caller.into_boxed_slice()).unwrap();
+        let accepted = InjectedResidual::from_candidates(
+            identity(),
+            BindingIdentity::test_identity(),
+            GrRole::Attention(0),
+            caller.into_boxed_slice(),
+        )
+        .unwrap();
         assert_eq!(
             accepted
                 .streams()
@@ -135,6 +527,45 @@ mod tests {
             before
         );
         assert_eq!(accepted.identity(), identity());
+    }
+
+    #[test]
+    fn gr_injected_capability_refuses_cross_model_or_wrong_stage_before_read() {
+        let binding = BindingIdentity::test_identity();
+        let other = BindingIdentity::test_identity();
+        let residual = InjectedResidual::from_candidates(
+            identity(),
+            binding.clone(),
+            GrRole::Attention(0),
+            vec![-0.0; 10240].into_boxed_slice(),
+        )
+        .unwrap();
+        assert_eq!(
+            residual.validate_origin(&binding, GrRole::Attention(0)),
+            Ok(())
+        );
+        for wrong in [GrRole::Ffn(0), GrRole::Attention(1), GrRole::Final] {
+            assert_eq!(
+                residual.validate_origin(&binding, wrong),
+                Err(Error::IdentityMismatch)
+            );
+        }
+        assert_eq!(
+            residual.validate_origin(&other, GrRole::Attention(0)),
+            Err(Error::IdentityMismatch)
+        );
+        for role in [GrRole::Attention(1), GrRole::Ffn(1), GrRole::Final] {
+            assert!(matches!(
+                InjectedResidual::from_candidates(
+                    identity(),
+                    binding.clone(),
+                    role,
+                    vec![0.0; 10240].into_boxed_slice()
+                ),
+                Err(Error::IdentityMismatch)
+            ));
+        }
+        assert!(residual.streams().iter().all(|v| v.to_bits() == 0x80000000));
     }
 
     #[test]

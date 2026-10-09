@@ -6,6 +6,18 @@ use std::{cell::RefCell, fmt, rc::Rc};
 #[path = "qwen4exp_input_decode.rs"]
 mod decode;
 
+#[path = "qwen4exp_gr.rs"]
+mod gr;
+pub(crate) use gr::{GrRole, GrWeights};
+
+#[path = "qwen4exp_output.rs"]
+mod output;
+pub(crate) use output::{OutputBindingError, OutputWeights};
+
+#[path = "qwen4exp_gdn.rs"]
+mod gdn;
+pub(crate) use gdn::{GdnMatrixKind, GdnMatrixRole, GdnWeights};
+
 pub(crate) const EMBEDDING_VALUES: usize = 2560;
 pub(crate) const PLE_ROW_VALUES: usize = 160;
 pub(crate) const VOCABULARY: u32 = 248_320;
