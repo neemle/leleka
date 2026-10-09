@@ -5,6 +5,7 @@ use crate::{
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
         executor::QwenForward,
+        kar_ple_cache::KarPleCache,
         output::OutputStage,
         session::QwenSession,
     },
@@ -18,6 +19,7 @@ use leleka_backend_api::{
 use leleka_cuda_driver::Driver;
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
 use leleka_tokenizer::Tokenizer;
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -39,6 +41,7 @@ const MODEL_DIGEST: &str =
 // SHA256 of the newline-terminated profile declaration documented below.
 // leleka-native-v1\nmodel=<MODEL_DIGEST without prefix>\nqsa=fp16\nmtp=none\ngreedy=ordered-finite-logits\n
 const MODE_DIGEST: &str = "sha256:82b774f9c0daaf4290ae96b079224efea7da49dae74770cb32db3da69e4e3eb5";
+const KAR_PROFILE: &str = "qwen-iq3-s-l2-v4-ple";
 const PROMPT_LIMIT: usize = 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024;
 const OUTPUT_LIMIT: u32 = 4096;
@@ -55,6 +58,8 @@ pub struct NativeBackendConfig {
     pub gpu_device_ordinal: u32,
     pub gpu_budget_bytes: u64,
     pub context_tokens: u32,
+    /// Local archive and private staging parent; never sourced from RPCs.
+    pub kar_ple_source: Option<(PathBuf, PathBuf)>,
 }
 
 /// Provenance only: this descriptor does not attest a successful load.
@@ -82,6 +87,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         shutdown: AtomicBool::new(false),
         active: Mutex::new(None),
     });
+    let kar_configured = config.kar_ple_source.is_some();
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
@@ -95,6 +101,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         tx,
         shared,
         seen: HashSet::new(),
+        kar_configured,
     }))
 }
 
@@ -111,6 +118,7 @@ struct Proxy {
     tx: SyncSender<Command>,
     shared: Arc<Shared>,
     seen: HashSet<String>,
+    kar_configured: bool,
 }
 type Reply<T> = SyncSender<Result<T, BackendError>>;
 enum Command {
@@ -190,6 +198,7 @@ impl Backend for Proxy {
         config: RuntimeConfig,
     ) -> Result<LoadedModel, BackendError> {
         validate_load(&model, &config)?;
+        validate_kar_selection(&config, self.kar_configured)?;
         self.idle()?;
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Load(model, config, tx))?;
@@ -337,6 +346,7 @@ fn serve_load(
     identity: (u64, u64),
 ) -> Result<(), BackendError> {
     validate_load(&model, &requested)?;
+    validate_kar_selection(&requested, config.kar_ple_source.is_some())?;
     if requested
         .gpu_memory_limit_bytes
         .is_some_and(|limit| limit < config.gpu_budget_bytes)
@@ -364,8 +374,19 @@ fn serve_load(
         .special_ids
         .get("tokenizer.ggml.eos_token_id")
         .ok_or_else(|| invalid("verified EOS is absent"))?;
-    let binding = ModelBinding::from_artifact(artifact)
-        .map_err(|_| invalid("native input binding failed"))?;
+    let binding = match &requested.inference_mode {
+        InferenceMode::Native => ModelBinding::from_artifact(artifact),
+        InferenceMode::ExperimentalKarPle { .. } => {
+            let (source, staging) = config
+                .kar_ple_source
+                .as_ref()
+                .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
+            ModelBinding::from_artifact_with_pinned_kar_ple(artifact, source, staging)
+        }
+        _ => return Err(unsupported("experimental mode is not supported")),
+    }
+    .map_err(|_| invalid("selected input binding failed"))?;
+    let (effective_mode, mode_identity_digest) = bound_mode(&binding);
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(unavailable("native load cancelled"));
     }
@@ -380,6 +401,11 @@ fn serve_load(
     );
     let output = OutputStage::load(&binding, context.as_ref())
         .map_err(|_| exhausted("native output head initialization failed"))?;
+    let mut kar_cache = binding
+        .kar_ple_binding()
+        .map(|provider| KarPleCache::new(context.as_ref(), provider))
+        .transpose()
+        .map_err(|_| exhausted("KAR PLE cache initialization failed"))?;
     // Exercise only structural session initialization; no synthetic inference
     // or repeated model/GPU qualification is performed during load.
     let initial_session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
@@ -393,8 +419,8 @@ fn serve_load(
         ),
         descriptor: model,
         load_config_version: LOAD_CONFIG_VERSION,
-        effective_mode: InferenceMode::Native,
-        mode_identity_digest: MODE_DIGEST.into(),
+        effective_mode,
+        mode_identity_digest,
     };
     loaded
         .validate_for_load(&loaded.descriptor, &requested)
@@ -452,6 +478,7 @@ fn serve_load(
                 let run = Generation {
                     binding: &binding,
                     output: &output,
+                    kar_cache: kar_cache.as_mut(),
                     session: &mut session,
                     tokenizer: &tokenizer,
                     sink: &sink,
@@ -477,6 +504,7 @@ fn serve_load(
         }
     }
     shared.ready.store(false, Ordering::Release);
+    drop(kar_cache);
     drop(output);
     let closed = Rc::try_unwrap(context)
         .map_err(|_| unavailable("native context still borrowed"))?
@@ -498,10 +526,57 @@ fn validate_load(model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), 
     if model != &pinned_model_descriptor() {
         return Err(unsupported("unsupported pinned model identity"));
     }
-    if config.inference_mode != InferenceMode::Native {
-        return Err(unsupported("experimental mode is not model-qualified"));
+    match &config.inference_mode {
+        InferenceMode::Native => {}
+        InferenceMode::ExperimentalKarPle { profile_id } if profile_id == KAR_PROFILE => {}
+        _ => return Err(unsupported("experimental mode is not supported")),
     }
     Ok(())
+}
+fn validate_kar_selection(
+    config: &RuntimeConfig,
+    source_present: bool,
+) -> Result<(), BackendError> {
+    if matches!(
+        config.inference_mode,
+        InferenceMode::ExperimentalKarPle { .. }
+    ) && !source_present
+    {
+        return Err(unsupported("KAR PLE operator source is absent"));
+    }
+    Ok(())
+}
+
+// The mode identity binds actual verified archive/profile bytes and the native
+// FP16-QSA/no-MTP implementation, independently of the requested mode label.
+fn bound_mode(binding: &ModelBinding) -> (InferenceMode, String) {
+    match binding.kar_ple_binding() {
+        None => (InferenceMode::Native, MODE_DIGEST.into()),
+        Some(provider) => (
+            InferenceMode::ExperimentalKarPle {
+                profile_id: KAR_PROFILE.into(),
+            },
+            kar_mode_digest(provider.archive_digest(), provider.profile_digest()),
+        ),
+    }
+}
+fn kar_mode_digest(archive: &[u8; 32], profile: &[u8; 32]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"leleka-kar-ple-v1\n");
+    digest.update(MODE_DIGEST.as_bytes());
+    digest.update(b"\n");
+    digest.update(KAR_PROFILE.as_bytes());
+    digest.update(b"\n");
+    digest.update(archive);
+    digest.update(profile);
+    let bytes = digest.finalize();
+    let mut result = String::with_capacity(71);
+    result.push_str("sha256:");
+    for value in bytes {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
 }
 fn validate_handle(model: &LoadedModel) -> Result<(), BackendError> {
     if model.handle.is_empty()
@@ -509,8 +584,22 @@ fn validate_handle(model: &LoadedModel) -> Result<(), BackendError> {
         || model.handle.chars().any(char::is_control)
         || model.descriptor != pinned_model_descriptor()
         || model.load_config_version != LOAD_CONFIG_VERSION
-        || model.effective_mode != InferenceMode::Native
-        || model.mode_identity_digest != MODE_DIGEST
+        || !match &model.effective_mode {
+            InferenceMode::Native => model.mode_identity_digest == MODE_DIGEST,
+            InferenceMode::ExperimentalKarPle { profile_id } => {
+                profile_id == KAR_PROFILE
+                    && model
+                        .mode_identity_digest
+                        .strip_prefix("sha256:")
+                        .is_some_and(|hex| {
+                            hex.len() == 64
+                                && hex
+                                    .bytes()
+                                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                        })
+            }
+            _ => false,
+        }
     {
         return Err(invalid("invalid loaded model identity"));
     }
@@ -573,6 +662,7 @@ fn native_position(
 struct Generation<'a, 'context, 'driver> {
     binding: &'a ModelBinding,
     output: &'a OutputStage<'context, 'driver>,
+    kar_cache: Option<&'a mut KarPleCache<'context>>,
     session: &'a mut QwenSession<'driver>,
     tokenizer: &'a Tokenizer,
     sink: &'a GenerationSink,
@@ -610,34 +700,49 @@ impl Generation<'_, '_, '_> {
             self.context_tokens,
             position,
         )?;
-        let token =
-            QwenForward::step_with_output(self.binding, token, position, self.session, self.output)
-                .map_err(|failure| {
-                    // Fixed enums and numeric position only; no token/prompt/path
-                    // diagnostics. A stderr failure cannot replace the real error.
-                    use std::io::Write;
-                    let _ = writeln!(
-                        std::io::stderr().lock(),
-                        "leleka-native phase=forward position={} error={failure:?}",
-                        position.get()
-                    );
-                    // A failed full step never commits its session. Keep the retained
-                    // owners for explicit unload, but withdraw serving readiness.
-                    self.shared.ready.store(false, Ordering::Release);
-                    match failure {
-                        crate::qwen_forward::contract::Error::InputAllocation => {
-                            exhausted("native step allocation failed")
-                        }
-                        crate::qwen_forward::contract::Error::Unsupported(_) => {
-                            unsupported("native forward operator unavailable")
-                        }
-                        crate::qwen_forward::contract::Error::NonFinite => error(
-                            ErrorCode::Internal,
-                            "native forward produced invalid values",
-                        ),
-                        _ => unavailable("native forward failed"),
-                    }
-                })?;
+        let forwarded = match self.kar_cache.as_mut() {
+            Some(cache) => QwenForward::step_with_kar_ple_output(
+                self.binding,
+                token,
+                position,
+                self.session,
+                self.output,
+                cache,
+            ),
+            None => QwenForward::step_with_output(
+                self.binding,
+                token,
+                position,
+                self.session,
+                self.output,
+            ),
+        };
+        let token = forwarded.map_err(|failure| {
+            // Fixed enums and numeric position only; no token/prompt/path
+            // diagnostics. A stderr failure cannot replace the real error.
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-native phase=forward position={} error={failure:?}",
+                position.get()
+            );
+            // A failed full step never commits its session. Keep the retained
+            // owners for explicit unload, but withdraw serving readiness.
+            self.shared.ready.store(false, Ordering::Release);
+            match failure {
+                crate::qwen_forward::contract::Error::InputAllocation => {
+                    exhausted("native step allocation failed")
+                }
+                crate::qwen_forward::contract::Error::Unsupported(_) => {
+                    unsupported("native forward operator unavailable")
+                }
+                crate::qwen_forward::contract::Error::NonFinite => error(
+                    ErrorCode::Internal,
+                    "native forward produced invalid values",
+                ),
+                _ => unavailable("native forward failed"),
+            }
+        })?;
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
@@ -810,6 +915,48 @@ mod tests {
         }
     }
     #[test]
+    fn explicit_kar_selection_requires_source_and_binds_actual_digests() {
+        let model = pinned_model_descriptor();
+        let mut requested = native_config();
+        // Availability/permission alone never selects KAR.
+        requested.allow_experimental = true;
+        assert!(validate_load(&model, &requested).is_ok());
+        assert!(validate_kar_selection(&requested, false).is_ok());
+        requested.inference_mode = InferenceMode::ExperimentalKarPle {
+            profile_id: KAR_PROFILE.into(),
+        };
+        assert!(validate_load(&model, &requested).is_ok());
+        assert_eq!(
+            validate_kar_selection(&requested, false).unwrap_err().code,
+            ErrorCode::UnsupportedModel
+        );
+        assert!(validate_kar_selection(&requested, true).is_ok());
+        requested.allow_experimental = false;
+        assert!(validate_load(&model, &requested).is_err());
+        requested.allow_experimental = true;
+        requested.inference_mode = InferenceMode::ExperimentalKarPle {
+            profile_id: "wrong".into(),
+        };
+        assert!(validate_load(&model, &requested).is_err());
+        let digest = kar_mode_digest(&[1; 32], &[2; 32]);
+        assert_ne!(digest, MODE_DIGEST);
+        assert_ne!(digest, kar_mode_digest(&[2; 32], &[1; 32]));
+        assert_ne!(digest, kar_mode_digest(&[1; 32], &[3; 32]));
+        let mut loaded = LoadedModel {
+            handle: "synthetic-kar".into(),
+            descriptor: model,
+            load_config_version: LOAD_CONFIG_VERSION,
+            effective_mode: InferenceMode::ExperimentalKarPle {
+                profile_id: KAR_PROFILE.into(),
+            },
+            mode_identity_digest: digest,
+        };
+        assert!(validate_handle(&loaded).is_ok());
+        loaded.mode_identity_digest = "sha256:bad".into();
+        assert!(validate_handle(&loaded).is_err());
+    }
+
+    #[test]
     fn configured_context_admission_preserves_verified_position_identity() {
         let constants = InputConstants::test_fixture();
         let model_bound = Dimension::new(u64::from(constants.context_length())).unwrap();
@@ -904,6 +1051,7 @@ mod tests {
             tx,
             shared,
             seen: HashSet::new(),
+            kar_configured: false,
         };
         let (reply, _) = mpsc::sync_channel(1);
         proxy
