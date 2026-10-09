@@ -8,6 +8,7 @@ use super::{
     gdn::GdnStage,
     gr::{GrStage, InjectedResidual, ResidualReady},
     input::InputStage,
+    kar_ple_cache::KarPleCache,
     moe_expert::MoeExpertStage,
     moe_route::MoeRouteStage,
     output::OutputStage,
@@ -26,7 +27,7 @@ impl QwenForward {
         pos: Position,
         session: &mut QwenSession<'_>,
     ) -> Result<TokenId> {
-        Self::step_inner(binding, token, pos, session, None)
+        Self::step_inner(binding, token, pos, session, None, None)
     }
 
     /// Complete-forward entry retains the loaded output head across tokens.
@@ -38,7 +39,20 @@ impl QwenForward {
         session: &mut QwenSession<'_>,
         output: &OutputStage<'_, '_>,
     ) -> Result<TokenId> {
-        Self::step_inner(binding, token, pos, session, Some(output))
+        Self::step_inner(binding, token, pos, session, Some(output), None)
+    }
+
+    /// Explicit loaded KAR provider. Cache lifetime is borrowed from the
+    /// caller's stable owner-thread Context; it is never self-referential.
+    pub(crate) fn step_with_kar_ple_output(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        cache: &mut KarPleCache<'_>,
+    ) -> Result<TokenId> {
+        Self::step_inner(binding, token, pos, session, Some(output), Some(cache))
     }
 
     fn step_inner(
@@ -47,13 +61,20 @@ impl QwenForward {
         pos: Position,
         session: &mut QwenSession<'_>,
         output: Option<&OutputStage<'_, '_>>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TokenId> {
         session.transact(token, pos, &binding.identity(), |txn| {
             // Validate the complete producer-bound descriptor sequence before
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
 
-            let input = InputStage::consume(binding, token, pos, txn)?;
+            let input = match (binding.kar_ple_binding(), kar_cache) {
+                (None, None) => InputStage::consume(binding, token, pos, txn)?,
+                (Some(_), Some(cache)) => InputStage::consume_kar(binding, cache, token, pos, txn)?,
+                // Never interpret a missing or wrong loaded provider as a
+                // request to switch modes or fall back to the native rows.
+                _ => return Err(Error::IdentityMismatch),
+            };
             txn.stage_input(input)?;
 
             let mut previous = None;

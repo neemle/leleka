@@ -8,3 +8,5 @@
 
 pub mod gguf;
 pub mod qwen4exp;
+
+pub mod kar;

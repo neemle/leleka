@@ -967,6 +967,36 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
+    fn kar_ple_qualified_receipt_corruption_refuses_before_mutation() {
+        for operation in [Operation::KarPleScatter, Operation::KarPleDecode] {
+            let qualified = qwen_ffi::asset(operation).unwrap();
+            qualified.validate(operation).unwrap();
+            for change in 0..4 {
+                let mut invalid = Asset {
+                    operation,
+                    ptx: qualified.ptx,
+                    receipt: qualified.receipt,
+                    pin: qualified.pin,
+                };
+                match change {
+                    0 => invalid.receipt.source_sha256[0] ^= 1,
+                    1 => invalid.receipt.oracle_sha256[0] ^= 1,
+                    2 => invalid.receipt.ptx_sha256[0] ^= 1,
+                    _ => invalid.ptx = b"changed KAR PTX\0",
+                }
+                let backend = Mock::default();
+                let cache = Cache::new();
+                assert_eq!(
+                    execute(&backend, &cache, &invalid, arguments(operation)),
+                    Err(Error::UnsupportedQwenOperation)
+                );
+                assert!(backend.trace.borrow().is_empty());
+                assert_eq!(ready(&cache), 0);
+            }
+        }
+    }
+
+    #[test]
     fn kar_ple_whole_spans_require_all_disjoint_allocations() {
         for (operation, value) in [
             (Operation::KarPleScatter, 16),
@@ -1022,7 +1052,7 @@ mod tests {
         target_pointer_width = "64"
     )))]
     #[test]
-    fn kar_ple_unqualified_public_calls_preserve_owner_and_cache() {
+    fn kar_ple_qualified_public_calls_refuse_unsupported_platform_preserve_owner_and_cache() {
         use crate::{Driver, FixedPairKernels, ProjectionKernels};
         use std::marker::PhantomData;
         let driver = Driver {
@@ -1058,11 +1088,11 @@ mod tests {
         let mut out = buffer(0x50000000, 10_240);
         assert_eq!(
             context.kar_ple_scatter(&mut cache, &updates, 1),
-            Err(Error::UnsupportedQwenOperation)
+            Err(Error::UnsupportedPlatform)
         );
         assert_eq!(
             context.kar_ple_decode(&cache, &slots, &books, &mut out),
-            Err(Error::UnsupportedQwenOperation)
+            Err(Error::UnsupportedPlatform)
         );
         assert_eq!(context.allocated.get(), 67_119_176);
         assert!(!context.poisoned.get());

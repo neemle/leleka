@@ -1084,9 +1084,50 @@ const QSA_ASSETS: [Asset; 13] = [
     qsa_asset(Operation::QsaAttend),
     qsa_asset(Operation::QsaGate),
 ];
+// Fixed L2 row-packet component admission only. Independent literal proof
+// does not qualify a whole archive, lossy model quality or serving readiness.
+const KAR_PLE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0xea, 0x3a, 0xc1, 0xba, 0xd0, 0x64, 0xec, 0x57, 0x1b, 0x30, 0x63, 0xe9, 0x13, 0x4d, 0x7f,
+        0xca, 0x14, 0x4c, 0x4e, 0x8e, 0x8d, 0x61, 0x59, 0x9f, 0x8b, 0x40, 0x0e, 0x1b, 0x90, 0x7d,
+        0xec, 0xbb,
+    ],
+    ptx_sha256: [
+        0x03, 0xc9, 0xf6, 0x63, 0x49, 0x5b, 0xea, 0xf1, 0xdd, 0x42, 0x02, 0x5f, 0x14, 0x80, 0x9b,
+        0x7b, 0xfb, 0x8c, 0xd7, 0xad, 0x4c, 0x7f, 0xb5, 0x5e, 0x17, 0x3a, 0x79, 0xb1, 0xa9, 0x72,
+        0x0c, 0x3b,
+    ],
+    oracle_sha256: [
+        0xc7, 0xb7, 0xc0, 0xf6, 0x71, 0x5b, 0x6e, 0x5c, 0x78, 0xce, 0x80, 0x73, 0x8b, 0xb6, 0x3e,
+        0xb9, 0x52, 0x7a, 0x0c, 0x31, 0xb6, 0xdf, 0xb4, 0xfa, 0xd6, 0xc4, 0x92, 0x6f, 0xec, 0x14,
+        0x66, 0x7f,
+    ],
+    compiler: "NVCC12.8.93 NVVM20.0.0 CL-35583870; cached CUDA12.8.1",
+    compiler_flags: "-ptx -O3 -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
+    qualification_receipt: "STRA161 SDET7ca247af-161d-4215-9128-f4ba19018b7b; GPUbb8d133b-2286-4b59-8ab0-876c2ca03321; DEV2df2eb3d-7d75-43a4-8019-7583921daf0d",
+    comparison: "RTX5090 driver595.91.07: 16unique updates including slot1048575, 67108864 byte sentinels/padding exact; 16reordered/repeated rows x160 F32 words/signzero/subnormal exact; selected literal domain only",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const KAR_PLE_ASSETS: [Asset; 2] = [
+    Asset {
+        operation: Operation::KarPleScatter,
+        ptx: concat!(include_str!("kar_ple_fixed.ptx"), "\0").as_bytes(),
+        receipt: KAR_PLE_RECEIPT,
+        pin: KAR_PLE_RECEIPT,
+    },
+    Asset {
+        operation: Operation::KarPleDecode,
+        ptx: concat!(include_str!("kar_ple_fixed.ptx"), "\0").as_bytes(),
+        receipt: KAR_PLE_RECEIPT,
+        pin: KAR_PLE_RECEIPT,
+    },
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
-        Operation::KarPleScatter | Operation::KarPleDecode => None,
+        Operation::KarPleScatter => Some(&KAR_PLE_ASSETS[0]),
+        Operation::KarPleDecode => Some(&KAR_PLE_ASSETS[1]),
         Operation::Down => Some(&BF16_ASSETS[0]),
         Operation::Up => Some(&BF16_ASSETS[1]),
         Operation::InjectProjection => Some(&BF16_ASSETS[2]),
@@ -1331,6 +1372,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn kar_ple_qualified_receipt_matches_frozen_source_and_ptx() {
+        assert_eq!(
+            sha256(include_bytes!("offline_kar_ple_kernel.cu")),
+            KAR_PLE_RECEIPT.source_sha256
+        );
+        assert_eq!(
+            sha256(include_bytes!("kar_ple_fixed.ptx")),
+            KAR_PLE_RECEIPT.ptx_sha256
+        );
+        assert_eq!(
+            KAR_PLE_RECEIPT.qualification_receipt,
+            "STRA161 SDET7ca247af-161d-4215-9128-f4ba19018b7b; GPUbb8d133b-2286-4b59-8ab0-876c2ca03321; DEV2df2eb3d-7d75-43a4-8019-7583921daf0d"
+        );
+        for op in [Operation::KarPleScatter, Operation::KarPleDecode] {
+            let admitted = asset(op).unwrap();
+            assert_eq!(admitted.receipt, KAR_PLE_RECEIPT);
+            admitted.validate(op).unwrap();
+            assert!(
+                std::str::from_utf8(admitted.ptx)
+                    .unwrap()
+                    .contains(op.entry().to_str().unwrap())
+            );
+        }
+    }
+
+    #[test]
     fn kar_ple_fixed_abi_and_boundary_refusals() {
         for (op, value, entry, bytes, align, outputs, grid, block, scalar_index) in [
             (
@@ -1374,7 +1441,10 @@ mod tests {
                 (1, 1, 1, 0)
             );
             assert_eq!(layout.integer, Some((value, scalar_index)));
-            assert!(asset(op).is_none());
+            asset(op)
+                .expect("qualified fixed KAR entry")
+                .validate(op)
+                .unwrap();
             let addresses = [101u64, 202, 303, 404, 505, 606, 707, 808];
             let args = Arguments::with_layout(
                 op,

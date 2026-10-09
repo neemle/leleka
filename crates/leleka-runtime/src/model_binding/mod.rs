@@ -1,4 +1,5 @@
 pub(crate) mod qwen4exp_input;
+pub(crate) mod qwen4exp_kar_ple;
 
 #[cfg(test)]
 #[path = "../../tests/stra161_reference.rs"]

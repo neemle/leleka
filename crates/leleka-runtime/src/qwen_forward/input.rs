@@ -8,6 +8,7 @@ use crate::model_binding::qwen4exp_input::{
 
 #[path = "input_hash.rs"]
 mod hash;
+use super::kar_ple_cache as kar_cache;
 
 pub(super) struct InputReady {
     binding: BindingIdentity,
@@ -87,7 +88,43 @@ impl InputStage {
         pos: Position,
         txn: &mut QwenStepTxn,
     ) -> Result<InputReady> {
+        if binding.kar_ple_binding().is_some() {
+            return Err(Error::Unsupported(Stage::Input));
+        }
         Self::prepare(binding, token, pos, txn).map_err(Error::from)
+    }
+    /// Explicit load-mode-selected KAR input; missing cache/qualification is an error,
+    /// never a request to retry the native provider.
+    pub(super) fn consume_kar(
+        binding: &ModelBinding,
+        cache: &mut kar_cache::KarPleCache<'_>,
+        token: TokenId,
+        pos: Position,
+        txn: &mut QwenStepTxn,
+    ) -> Result<InputReady> {
+        let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
+        if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_ids(binding.input_constants(), token, pos)?;
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(token, pos)?;
+        let rows = hash::rows(
+            token.get(),
+            txn.input_predecessors()?,
+            binding.input_constants(),
+        )?;
+        let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
+        let streams = ResidualStreams::broadcast(&embedding)?;
+        let ple = cache.gather(kar, &rows)?;
+        Ok(InputReady {
+            binding: binding.identity(),
+            token,
+            position: pos,
+            streams,
+            ple,
+            ple_rows: rows,
+        })
     }
     fn prepare(
         binding: &ModelBinding,
@@ -164,7 +201,7 @@ fn gather_rows(
     }
     Ok(output.into_boxed_slice())
 }
-fn binding_error(error: InputBindingError) -> Error {
+pub(super) fn binding_error(error: InputBindingError) -> Error {
     match error {
         InputBindingError::NonFinite => Error::NonFinite,
         InputBindingError::Allocation => Error::InputAllocation,

@@ -165,6 +165,7 @@ pub(crate) struct ModelBinding {
     layers: Box<[BoundLayer]>,
     expert_count: u32,
     expert_used_count: u32,
+    kar_ple: Option<super::qwen4exp_kar_ple::KarPleBinding>,
 }
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
@@ -192,7 +193,24 @@ impl ModelBinding {
             layers,
             expert_count,
             expert_used_count,
+            kar_ple: None,
         })
+    }
+    /// Select the experimental provider before publishing the binding. There
+    /// is deliberately no setter or fallback after a loaded identity exists.
+    pub(crate) fn from_artifact_with_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        kar: leleka_model_format::kar::VerifiedKarPleArtifact,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact(artifact)?;
+        binding.kar_ple = Some(super::qwen4exp_kar_ple::KarPleBinding::new(
+            &binding.identity,
+            kar,
+        )?);
+        Ok(binding)
+    }
+    pub(crate) fn kar_ple_binding(&self) -> Option<&super::qwen4exp_kar_ple::KarPleBinding> {
+        self.kar_ple.as_ref()
     }
     pub(crate) fn expert_count(&self) -> u32 {
         self.expert_count

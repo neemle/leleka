@@ -1,0 +1,479 @@
+//! Independent SDET161 KAR2 bytes. These miniature archives never qualify a
+//! serving capability, an immutable deployment source, or a physical model.
+use super::*;
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const NAMES: &[u8] = b"fixture.part0\0fixture.part1\0";
+const SCALES: [u16; 5] = [0x3c00, 0x4000, 0x3800, 0xbc00, 0x0001];
+const BOOKS: [[u16; 4]; 2] = [
+    [0xc000, 0xb800, 0x3800, 0x4000],
+    [0xc400, 0xbc00, 0x3c00, 0x4400],
+];
+// Literal expected binary32 products, fixed before candidate implementation.
+const EXPECTED: [[u32; 4]; 5] = [
+    [0xc0000000, 0xbf000000, 0x3f000000, 0x40000000],
+    [0xc0800000, 0xbf800000, 0x3f800000, 0x40800000],
+    [0xbf800000, 0xbe800000, 0x3e800000, 0x3f800000],
+    [0x40000000, 0x3f000000, 0xbf000000, 0xc0000000],
+    [0xb4000000, 0xb3000000, 0x33000000, 0x34000000],
+];
+fn put16(b: &mut [u8], at: usize, value: u16) {
+    b[at..at + 2].copy_from_slice(&value.to_le_bytes());
+}
+fn put32(b: &mut [u8], at: usize, value: u32) {
+    b[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+fn put64(b: &mut [u8], at: usize, value: u64) {
+    b[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+fn oracle_crc(bytes: &[u8]) -> u32 {
+    let mut remainder = 0xffff_ffffu32;
+    for byte in bytes {
+        remainder ^= u32::from(*byte);
+        for _ in 0..8 {
+            remainder = (remainder >> 1) ^ if remainder & 1 == 0 { 0 } else { 0xedb8_8320 };
+        }
+    }
+    !remainder
+}
+fn header_crc(b: &mut [u8]) {
+    put32(b, 192, oracle_crc(&b[..192]));
+}
+fn directory_digest(b: &mut [u8]) {
+    let mut hash = Sha256::new();
+    hash.update(&b[640..640 + NAMES.len()]);
+    hash.update(&b[256..640]);
+    b[160..192].copy_from_slice(&hash.finalize());
+    header_crc(b);
+}
+fn payload_integrity(b: &mut [u8]) {
+    put32(b, 256 + 108, oracle_crc(&b[768..1024]));
+    put32(b, 448 + 108, oracle_crc(&b[1024..1280]));
+    directory_digest(b);
+}
+fn tiny_archive() -> Vec<u8> {
+    let mut b = vec![0u8; 1280];
+    b[..8].copy_from_slice(b"KARCHIV2");
+    for (at, v) in [(8, 2), (12, 0x04030201), (16, 256), (20, 192), (32, 2)] {
+        put32(&mut b, at, v);
+    }
+    for (at, v) in [
+        (24, 256),
+        (40, 640),
+        (48, NAMES.len() as u64),
+        (56, 768),
+        (64, 1280),
+        (72, 480),
+        (80, 1200),
+        (88, 480),
+        (120, 320_001_536 * 640),
+    ] {
+        put64(&mut b, at, v);
+    }
+    b[96..104].copy_from_slice(&(1280f64 * 8.0 / 480.0).to_le_bytes());
+    b[104..107].copy_from_slice(&[1, 2, 1]);
+    b[128..160].fill(0x11);
+    b[640..640 + NAMES.len()].copy_from_slice(NAMES);
+    for (part, record, rows, section, books, planes, stride) in [
+        (0, 256, 2u64, 768, 800, 816, 48),
+        (1, 448, 1, 1024, 1040, 1056, 32),
+    ] {
+        put32(&mut b, record, part as u32 * 14);
+        put16(&mut b, record + 4, 13);
+        b[record + 6] = 2;
+        for (at, v) in [
+            (8, 160),
+            (16, rows),
+            (24, 1),
+            (32, 1),
+            (48, rows * 160),
+            (56, rows * 160),
+            (64, section),
+            (72, rows * 10),
+            (80, books),
+            (88, 12),
+            (96, planes),
+            (112, section),
+            (120, 256),
+            (160, part as u64 * 1280),
+        ] {
+            put64(&mut b, record + at, v);
+        }
+        b[record + 42..record + 45].copy_from_slice(&[2, 1, 2]);
+        put16(&mut b, record + 46, 32);
+        put32(&mut b, record + 104, stride as u32);
+        b[record + 128..record + 160].fill(0x22 + part as u8);
+        put16(&mut b, books as usize, 0xbc00);
+        put16(&mut b, books as usize + 2, 0x3c00);
+        for (i, word) in BOOKS[part].iter().enumerate() {
+            put16(&mut b, books as usize + 4 + i * 2, *word);
+        }
+        for row in 0..rows as usize {
+            for (i, scale) in SCALES.iter().enumerate() {
+                put16(&mut b, section as usize + row * 10 + i * 2, *scale);
+            }
+            for group in 0..5 {
+                put32(&mut b, planes as usize + row * 20 + group * 4, 0xcccc_cccc);
+                put32(
+                    &mut b,
+                    planes as usize + stride + row * 20 + group * 4,
+                    0xaaaa_aaaa,
+                );
+            }
+        }
+    }
+    payload_integrity(&mut b);
+    b
+}
+struct Fixture {
+    directory: PathBuf,
+    path: PathBuf,
+}
+impl Fixture {
+    fn new(bytes: &[u8]) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let base = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/stra161-kar-sdet")
+            });
+        let directory = base.join(format!(
+            "kar-ple-fixture-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("synthetic.kar");
+        std::fs::write(&path, bytes).unwrap();
+        Self { directory, path }
+    }
+    fn inspect(&self) -> KarInspection {
+        KarInspection::inspect(File::open(&self.path).unwrap()).unwrap()
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.directory).unwrap();
+    }
+}
+fn f16(bits: u16) -> f32 {
+    let sign = u32::from(bits & 0x8000) << 16;
+    let exponent = (bits >> 10) & 31;
+    let fraction = u32::from(bits & 1023);
+    if exponent == 0 {
+        let value = (fraction as f32) * 2f32.powi(-24);
+        return if sign == 0 { value } else { -value };
+    }
+    if exponent == 31 {
+        return f32::from_bits(sign | 0x7f80_0000 | (fraction << 13));
+    }
+    f32::from_bits(sign | ((u32::from(exponent) + 112) << 23) | (fraction << 13))
+}
+fn scalar(
+    scales: &[u16],
+    book: &[u16],
+    planes: &[&[u32]],
+    group: u16,
+    start: usize,
+    out: &mut [f32],
+) -> Result<(), String> {
+    if group != 32
+        || planes.len() != 2
+        || book.len() != 4
+        || scales.iter().chain(book).any(|w| w & 0x7c00 == 0x7c00)
+    {
+        return Err("independent finite L2 oracle domain".into());
+    }
+    for (i, value) in out.iter_mut().enumerate() {
+        let at = start + i;
+        let low = (planes[1][at / 32] >> (at % 32)) & 1;
+        let high = (planes[0][at / 32] >> (at % 32)) & 1;
+        *value = f16(book[(2 * high + low) as usize]) * f16(scales[at / 32]);
+    }
+    Ok(())
+}
+fn unexpected_decoder(
+    _: &[u16],
+    _: &[u16],
+    _: &[&[u32]],
+    _: u16,
+    _: usize,
+    _: &mut [f32],
+) -> Result<(), String> {
+    panic!("invalid range reached scalar decoder")
+}
+fn profile(bytes: &[u8]) -> KarPleProfileSpec {
+    KarPleProfileSpec {
+        archive_bytes: bytes.len() as u64,
+        archive_sha256: Sha256::digest(bytes).into(),
+        provenance_sha256: [0x33; 32],
+        virtual_f32_bytes: 320_001_536 * 640,
+        virtual_f32_sha256: [0x11; 32],
+        native_shard_sha256: [[0x44; 32], [0x55; 32]],
+        parts: vec![KarPlePartProvenance {
+            name: "fixture.part0".into(),
+            row_base: 0,
+            row_count: 320_001_536,
+            derived_f32_offset: 0,
+            derived_f32_sha256: [0x22; 32],
+        }],
+    }
+}
+fn refused(bytes: &[u8]) -> String {
+    let f = Fixture::new(bytes);
+    match KarInspection::inspect(File::open(&f.path).unwrap()) {
+        Ok(_) => panic!("malformed bytes admitted"),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn literal_rows_and_partition_books_decode_exactly_in_requested_order() {
+    assert_eq!(oracle_crc(b"123456789"), 0xcbf4_3926);
+    let f = Fixture::new(&tiny_archive());
+    let mut inspected = f.inspect();
+    inspected.verify_payloads().unwrap();
+    assert_eq!(inspected.summary().archive_bytes, 1280);
+    assert_eq!(inspected.tensor_sources()[0].dimensions, [160, 2]);
+    for part in [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1] {
+        let row = inspected
+            .decode_range(&format!("fixture.part{part}"), 2, 0, 160, scalar)
+            .unwrap();
+        let expected: Vec<u32> = (0..160)
+            .map(|i| {
+                let bits = EXPECTED[i / 32][i % 4];
+                if part == 0 {
+                    bits
+                } else {
+                    (f32::from_bits(bits) * 2.0).to_bits()
+                }
+            })
+            .collect();
+        assert_eq!(
+            row.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+#[test]
+fn literal_scale_plane_packet_fields_and_cross_group_range_are_preserved() {
+    fn fields(
+        s: &[u16],
+        b: &[u16],
+        p: &[&[u32]],
+        g: u16,
+        start: usize,
+        o: &mut [f32],
+    ) -> Result<(), String> {
+        assert_eq!(s, SCALES);
+        assert_eq!(b, BOOKS[0]);
+        assert_eq!(p[0], [0xcccc_cccc; 5]);
+        assert_eq!(p[1], [0xaaaa_aaaa; 5]);
+        scalar(s, b, p, g, start, o)
+    }
+    let f = Fixture::new(&tiny_archive());
+    let mut reader = f.inspect();
+    reader
+        .decode_range("fixture.part0", 2, 0, 160, fields)
+        .unwrap();
+    let got = reader
+        .decode_range("fixture.part0", 2, 31, 3, scalar)
+        .unwrap();
+    assert_eq!(
+        got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        [0x40000000, 0xc0800000, 0xbf800000]
+    );
+}
+
+#[test]
+fn asymmetric_plane_bytes_low_high_bits_and_negative_zero_scale_are_exact() {
+    let mut b = tiny_archive();
+    put32(&mut b, 816, 0x8000_0001);
+    put32(&mut b, 864, 0x0000_8000);
+    put16(&mut b, 770, 0x8000);
+    payload_integrity(&mut b);
+    let fixture = Fixture::new(&b);
+    let got = fixture
+        .inspect()
+        .decode_range("fixture.part0", 2, 0, 64, scalar)
+        .unwrap();
+    let mut wanted = [0xc000_0000u32; 64];
+    wanted[0] = 0x3f00_0000;
+    wanted[15] = 0xbf00_0000;
+    wanted[31] = 0x3f00_0000;
+    for i in 32..64 {
+        wanted[i] = [0, 0, 0x8000_0000, 0x8000_0000][i % 4];
+    }
+    assert_eq!(got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), wanted);
+}
+#[test]
+fn range_overflow_empty_huge_unknown_and_unstored_level_refuse_before_decoder() {
+    let f = Fixture::new(&tiny_archive());
+    let mut r = f.inspect();
+    for (name, level, start, count) in [
+        ("fixture.part0", 2, usize::MAX, 2),
+        ("fixture.part0", 2, 320, 1),
+        ("fixture.part0", 2, 0, 0),
+        ("fixture.part0", 2, 0, 1_000_001),
+        ("absent", 2, 0, 1),
+        ("fixture.part0", 0, 0, 1),
+        ("fixture.part0", 3, 0, 1),
+    ] {
+        assert!(
+            r.decode_range(name, level, start, count, unexpected_decoder)
+                .is_err()
+        );
+    }
+}
+#[test]
+fn retained_descriptor_reads_original_after_path_replacement() {
+    let original = tiny_archive();
+    let f = Fixture::new(&original);
+    let mut r = f.inspect();
+    std::fs::rename(&f.path, f.directory.join("retained.kar")).unwrap();
+    std::fs::write(&f.path, b"different object").unwrap();
+    r.verify_payloads().unwrap();
+    let got = r.decode_range("fixture.part0", 2, 0, 4, scalar).unwrap();
+    assert_eq!(
+        got.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        EXPECTED[0]
+    );
+    // This proves same-descriptor reads, not protection against same-inode writes.
+}
+#[test]
+fn inspect_is_not_payload_verification() {
+    let mut bytes = tiny_archive();
+    bytes[816] ^= 1;
+    let f = Fixture::new(&bytes);
+    let mut r = f.inspect();
+    assert!(matches!(r.verify_payloads(), Err(KarError::Integrity(_))));
+}
+#[test]
+fn malformed_header_directory_names_and_checked_offsets_refuse() {
+    let base = tiny_archive();
+    let mut b = base.clone();
+    put32(&mut b, 8, 3);
+    header_crc(&mut b);
+    assert!(refused(&b).contains("version"));
+    let mut b = base.clone();
+    b[120] ^= 1;
+    assert!(refused(&b).contains("header CRC"));
+    let mut b = base.clone();
+    b[640] ^= 1;
+    assert!(refused(&b).contains("directory digest"));
+    let mut b = base.clone();
+    put64(&mut b, 24, u64::MAX - 127);
+    header_crc(&mut b);
+    assert!(refused(&b).contains("overflow"));
+    let mut b = base.clone();
+    put32(&mut b, 448, 0);
+    directory_digest(&mut b);
+    assert!(refused(&b).contains("duplicate"));
+    let mut b = base.clone();
+    put16(&mut b, 256 + 4, 100);
+    directory_digest(&mut b);
+    assert!(refused(&b).contains("name bounds"));
+    let mut b = base.clone();
+    put64(&mut b, 256 + 96, u64::MAX);
+    directory_digest(&mut b);
+    assert!(refused(&b).contains("layout"));
+    let mut b = base;
+    put64(&mut b, 256 + 8, u64::MAX);
+    directory_digest(&mut b);
+    assert!(refused(&b).contains("shape overflow"));
+}
+#[test]
+fn selected_nonfinite_scale_and_any_book_entry_refuse_scalar_publication() {
+    for at in [768, 804, 810] {
+        for word in [0x7c00, 0xfc00, 0x7e01] {
+            let mut b = tiny_archive();
+            put16(&mut b, at, word);
+            payload_integrity(&mut b);
+            let f = Fixture::new(&b);
+            let mut r = f.inspect();
+            r.verify_payloads().unwrap();
+            assert!(r.decode_range("fixture.part0", 2, 0, 160, scalar).is_err());
+        }
+    }
+}
+#[test]
+fn genuine_profile_bounds_reject_zero_identity_gaps_overflow_and_wrong_extent() {
+    let b = tiny_archive();
+    let mut p = profile(&b);
+    p.archive_sha256 = [0; 32];
+    assert!(KarPleProfile::new(p).is_err());
+    let mut p = profile(&b);
+    p.provenance_sha256 = [0; 32];
+    assert!(KarPleProfile::new(p).is_err());
+    let mut p = profile(&b);
+    p.native_shard_sha256[1] = [0; 32];
+    assert!(KarPleProfile::new(p).is_err());
+    let mut p = profile(&b);
+    p.parts[0].row_base = 1;
+    assert!(KarPleProfile::new(p).is_err());
+    let mut p = profile(&b);
+    p.parts[0].row_count = 320_001_535;
+    assert!(KarPleProfile::new(p).is_err());
+    let mut p = profile(&b);
+    p.parts[0].derived_f32_offset = u64::MAX;
+    assert!(KarPleProfile::new(p).is_err());
+    let p = KarPleProfile::new(profile(&b)).unwrap();
+    assert_eq!(p.native_shard_sha256(), &[[0x44; 32], [0x55; 32]]);
+}
+#[test]
+fn verifier_rejects_full_archive_digest_virtual_provenance_and_tiny_mapping() {
+    let b = tiny_archive();
+    let f = Fixture::new(&b);
+    let mut p = profile(&b);
+    p.archive_sha256 = [0x66; 32];
+    let error = VerifiedKarPleArtifact::verify(
+        f.inspect().into_owner_controlled(),
+        KarPleProfile::new(p).unwrap(),
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("full archive SHA"));
+    let mut p = profile(&b);
+    p.virtual_f32_sha256 = [0x77; 32];
+    let error = VerifiedKarPleArtifact::verify(
+        f.inspect().into_owner_controlled(),
+        KarPleProfile::new(p).unwrap(),
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("provenance identity"));
+    let error = VerifiedKarPleArtifact::verify(
+        f.inspect().into_owner_controlled(),
+        KarPleProfile::new(profile(&b)).unwrap(),
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_string().contains("partition/source mapping"));
+    // Full serving geometry deliberately remains impossible for this tiny file.
+}
+
+#[test]
+fn serving_verifier_refuses_nonfinite_partition_book_before_later_mapping() {
+    let mut bytes = tiny_archive();
+    put16(&mut bytes, 804, 0x7e01);
+    payload_integrity(&mut bytes);
+    let fixture = Fixture::new(&bytes);
+    let mut spec = profile(&bytes);
+    spec.parts[0].row_count = 2;
+    spec.parts.push(KarPlePartProvenance {
+        name: "fixture.part1".into(),
+        row_base: 2,
+        row_count: 320_001_534,
+        derived_f32_offset: 1280,
+        derived_f32_sha256: [0x23; 32],
+    });
+    let result = VerifiedKarPleArtifact::verify(
+        fixture.inspect().into_owner_controlled(),
+        KarPleProfile::new(spec).unwrap(),
+    );
+    assert!(result.err().unwrap().to_string().contains("nonfinite book"));
+    // There is still no successful tiny serving verification or fake capability.
+}
