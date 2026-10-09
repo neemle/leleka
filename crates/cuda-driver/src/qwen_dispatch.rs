@@ -986,6 +986,17 @@ mod tests {
                     | Operation::Up
                     | Operation::InjectProjection
                     | Operation::Bf16
+                    | Operation::PleValue
+                    | Operation::PleNorm
+                    | Operation::PleGate
+                    | Operation::PleBroadcast
+                    | Operation::PleConv
+                    | Operation::PleResidual
+                    | Operation::Norm
+                    | Operation::DownSilu
+                    | Operation::LayerGate
+                    | Operation::FinalGate
+                    | Operation::InjectResidual
             ) {
                 qwen_ffi::asset(op)
                     .expect("admitted component")
