@@ -3,6 +3,8 @@
 use super::*;
 mod fixtures;
 use fixtures::{Meta, TinyOwner};
+#[path = "../qwen_rows_sdet/mod.rs"]
+mod qwen_rows_sdet;
 
 #[test]
 fn production_identity_bytes_match_the_canonical_verified_shard_digests() {

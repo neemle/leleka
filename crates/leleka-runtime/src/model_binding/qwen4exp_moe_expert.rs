@@ -307,32 +307,37 @@ impl ModelBinding {
         let limit = count.checked_mul(matrix.row_bytes).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        for row in first..first + count {
-            let end = bytes
+        // The retained owner streams one bounded, ordered tile. Chunks may
+        // cross row boundaries; decoder admission still checks each exact row.
+        let consume = |chunk: &[u8]| {
+            if bytes
                 .len()
-                .checked_add(matrix.row_bytes)
-                .ok_or(E::Geometry)?;
-            let consume = |chunk: &[u8]| {
-                if bytes.len().checked_add(chunk.len()).is_none_or(|v| v > end) {
-                    return Err(std::io::ErrorKind::InvalidData.into());
-                }
-                bytes.extend_from_slice(chunk);
-                Ok(())
-            };
-            match expert {
-                Some(id) => {
-                    artifact.stream_expert_row(matrix.role, u64::from(id), row as u64, consume)
-                }
-                None => artifact.stream_row(matrix.role, row as u64, consume),
+                .checked_add(chunk.len())
+                .is_none_or(|v| v > limit)
+            {
+                return Err(std::io::ErrorKind::InvalidData.into());
             }
-            .map_err(|_| E::Read)?;
-            if bytes.len() != end {
-                return Err(E::Read);
-            }
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        };
+        match expert {
+            Some(id) => artifact.stream_expert_rows(
+                matrix.role,
+                u64::from(id),
+                first as u64,
+                count as u64,
+                consume,
+            ),
+            None => artifact.stream_rows(matrix.role, first as u64, count as u64, consume),
+        }
+        .map_err(|_| E::Read)?;
+        if bytes.len() != limit {
+            return Err(E::Read);
+        }
+        for row in bytes.chunks_exact(matrix.row_bytes) {
             // Existing checked decoder admission rejects malformed nonfinite
             // scales. This is weight validation, never a host projection.
-            let start = end - matrix.row_bytes;
-            let _finite = super::decode::row(matrix.raw_kind, &bytes[start..end], matrix.columns)?;
+            let _finite = super::decode::row(matrix.raw_kind, row, matrix.columns)?;
         }
         Ok(MoeExpertBlock {
             kind: matrix.kind,

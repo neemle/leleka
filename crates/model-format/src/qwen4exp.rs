@@ -390,6 +390,49 @@ impl Qwen4ExpArtifact {
             })
             .map_err(BindingError::Io)
     }
+
+    /// Stream the encoded concatenation of 1..64 ordered rows in one tensor.
+    /// The retained verified file is never reopened. All geometry and complete
+    /// span checks precede the first callback; chunks may cross row boundaries
+    /// and remain bounded by the existing 64 KiB file-stream buffer.
+    pub fn stream_rows(
+        &mut self,
+        role: TensorRole,
+        first: u64,
+        count: u64,
+        consume: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), BindingError> {
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
+        let range = plan_rows(tensor, first, count, None)?;
+        self.shards[tensor.shard as usize]
+            .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
+            .map_err(BindingError::Io)
+    }
+
+    /// Stream 1..64 encoded rows of one expert, never crossing into the next.
+    /// Callback chunk boundaries are independent of encoded row boundaries.
+    /// File-size checks and consumer-error propagation are the same as for
+    /// `stream_expert_row`; no decoding or numeric operation is performed.
+    pub fn stream_expert_rows(
+        &mut self,
+        role: TensorRole,
+        expert: u64,
+        first: u64,
+        count: u64,
+        consume: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), BindingError> {
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
+        let range = plan_rows(tensor, first, count, Some(expert))?;
+        self.shards[tensor.shard as usize]
+            .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
+            .map_err(BindingError::Io)
+    }
 }
 
 fn validate_owner_index_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingError> {
@@ -1182,6 +1225,44 @@ fn plan_row(
         return Err(BindingError::Range("file_bounds"));
     }
     Ok((relative, row_bytes))
+}
+
+/// Plan an exact finite row tile using the existing single-row geometry
+/// admission at both endpoints. The same expert is supplied for both endpoints.
+fn plan_rows(
+    tensor: &ResolvedTensor,
+    first: u64,
+    count: u64,
+    expert: Option<u64>,
+) -> Result<(u64, u64), BindingError> {
+    if !(1..=64).contains(&count) {
+        return Err(BindingError::Range("row_count"));
+    }
+    let end_row = first
+        .checked_add(count)
+        .ok_or(BindingError::Range("row_index"))?;
+    let (offset, row_bytes) = plan_row(tensor, first, expert)?;
+    let (last_offset, last_bytes) = plan_row(tensor, end_row - 1, expert)?;
+    let bytes = row_bytes
+        .checked_mul(count)
+        .ok_or(BindingError::Range("byte_count"))?;
+    let end = offset
+        .checked_add(bytes)
+        .ok_or(BindingError::Range("row_offset"))?;
+    if last_bytes != row_bytes
+        || last_offset.checked_add(last_bytes) != Some(end)
+        || end > tensor.byte_length
+    {
+        return Err(BindingError::Range("tensor_bounds"));
+    }
+    if tensor
+        .absolute_start
+        .checked_add(end)
+        .is_none_or(|absolute_end| absolute_end > tensor.file_size)
+    {
+        return Err(BindingError::Range("file_bounds"));
+    }
+    Ok((offset, bytes))
 }
 
 #[cfg(test)]
