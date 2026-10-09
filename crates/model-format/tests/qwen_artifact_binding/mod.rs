@@ -5,6 +5,29 @@ mod fixtures;
 use fixtures::{Meta, TinyOwner};
 
 #[test]
+fn production_identity_bytes_match_the_canonical_verified_shard_digests() {
+    // Literal identities from STRA-143 Speck v4 and independently verified
+    // source shards; this is not a fixture pin or an artifact admission bypass.
+    let expected = [
+        (
+            54_817_524_224,
+            "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
+        ),
+        (
+            28_800_138_432,
+            "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+        ),
+    ];
+    for ((actual_size, digest), (expected_size, expected_hex)) in
+        PINNED_IDENTITIES.iter().zip(expected)
+    {
+        let actual_hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(*actual_size, expected_size);
+        assert_eq!(actual_hex, expected_hex);
+    }
+}
+
+#[test]
 fn legacy_profile_check_ignores_well_formed_unrelated_tokenizer_value_types() {
     for field in ["tokenizer.ggml.tokens", "tokenizer.ggml.bos_token_id"] {
         let mut metadata = fixtures::metadata();
