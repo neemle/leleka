@@ -7,6 +7,9 @@ use std::fmt;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvError, SendError, Sender};
 
+mod load_mode;
+pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
+
 /// Version understood by this crate and advertised in [`BackendIdentity`].
 // Version 2 replaces independent capability axes with explicit model tuples.
 // Version 1 identities must be refused rather than reinterpreted as version 2.
@@ -99,6 +102,10 @@ impl BackendCapabilities {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuntimeConfig {
+    /// Version of the operator's load configuration, separate from transport.
+    pub load_config_version: u16,
+    /// Fixed for this load; experimental consent never selects a mode.
+    pub inference_mode: InferenceMode,
     /// Requested GPU memory ceiling in bytes. `None` leaves policy to the host.
     pub gpu_memory_limit_bytes: Option<u64>,
     /// Whether the caller explicitly permits an experimental/lossy path.
@@ -109,6 +116,11 @@ pub struct RuntimeConfig {
 pub struct LoadedModel {
     pub handle: String,
     pub descriptor: ModelDescriptor,
+    pub load_config_version: u16,
+    /// The path actually admitted, not merely a requested or available option.
+    pub effective_mode: InferenceMode,
+    /// Verified model/profile/archive/implementation identity used by caches.
+    pub mode_identity_digest: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
