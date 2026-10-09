@@ -32,7 +32,8 @@
 // Fixed topology N2560/HC4/H320. Norm grid4/block1024; other entries block256.
 // All pointers are aligned4, exact owned extents; no output/input overlap except
 // exact residual/output alias for inject. Runtime stage must validate finite
-// inputs/intermediates/candidates before publishing. Kernels have no status ABI.
+// inputs/intermediates/candidates before publishing. Only source-defined
+// sigmoid/SiLU exp and denominator saturation may be +Inf. No status ABI.
 // No asset is admitted solely by this source or its generated PTX.
 // Failure-only canonical qNaN guards keep invalid intermediates from being
 // hidden in finite outputs; the stage rejects all candidates atomically.
@@ -52,14 +53,16 @@ __device__ __forceinline__ float positive_candidate(float value) {
     return value > 0.0f ? value : __uint_as_float(0x7fc00000u);
 }
 __device__ __forceinline__ float checked_exp(float value) {
-    // The authored PTX exposes this same log2(e) scaling intermediate.
-    // Check its domain without replacing the pinned successful __expf result.
-    const float scaled = __fmul_rn(value, __uint_as_float(0x3fb8aa3bu));
-    if (!isfinite(scaled)) return __uint_as_float(0x7fc00000u);
-    return finite_candidate(__expf(value));
+    // A finite source operand can legitimately saturate __expf (including
+    // its internal log2(e) scaling) to +Inf or +0. Preserve that native result.
+    // Raw nonfinite operands still become qNaN before the original operation.
+    const float result = __expf(finite_candidate(value));
+    return result >= 0.0f ? result : __uint_as_float(0x7fc00000u);
 }
 __device__ __forceinline__ float exp_denominator(float value) {
-    return positive_candidate(__fadd_rn(1.0f, checked_exp(-value)));
+    const float denominator = __fadd_rn(1.0f, checked_exp(-value));
+    // +Inf is a defined native sigmoid/SiLU denominator, producing signed zero.
+    return denominator > 0.0f ? denominator : __uint_as_float(0x7fc00000u);
 }
 
 __device__ __forceinline__ float warp_sum(float value) {

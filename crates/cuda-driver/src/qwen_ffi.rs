@@ -817,24 +817,24 @@ const PLE_ASSETS: [Asset; 6] = [
 const GR_RECEIPT: Receipt = Receipt {
     version: 1,
     source_sha256: [
-        0x90, 0xe2, 0x6b, 0x1f, 0x50, 0xbd, 0x72, 0x58, 0x82, 0xd2, 0xaa, 0x74, 0x29, 0x55, 0x2b,
-        0xfa, 0xd7, 0x99, 0x69, 0x32, 0x98, 0x58, 0xa4, 0x17, 0x36, 0x80, 0x4b, 0xe1, 0xfe, 0x6b,
-        0xe4, 0x53,
+        0x9b, 0x1b, 0xfe, 0x40, 0xdf, 0x96, 0x09, 0xeb, 0x5d, 0xc2, 0x61, 0x44, 0x7b, 0xff, 0xff,
+        0xe7, 0x0a, 0xb1, 0x7d, 0xed, 0x9e, 0xe6, 0x50, 0xf8, 0x93, 0x27, 0xe1, 0x9f, 0x41, 0x63,
+        0x4e, 0xaf,
     ],
     ptx_sha256: [
-        0xca, 0xe4, 0xf4, 0x12, 0xfb, 0xee, 0x81, 0xd5, 0xb5, 0xec, 0x5d, 0x24, 0xcc, 0x44, 0x01,
-        0x65, 0xfe, 0x8c, 0x5b, 0xd5, 0x23, 0x64, 0x7e, 0x52, 0x44, 0x93, 0xab, 0x46, 0x26, 0x48,
-        0x2c, 0x7f,
+        0x1a, 0x5f, 0x72, 0xa6, 0x87, 0x5e, 0xb4, 0xb0, 0x93, 0xe8, 0x9b, 0xfd, 0x09, 0x10, 0xb0,
+        0x60, 0xd8, 0xb4, 0xe4, 0xb9, 0xde, 0x1a, 0x3f, 0x2f, 0x9f, 0xb0, 0x3c, 0xc2, 0x1a, 0x62,
+        0xeb, 0x2b,
     ],
     oracle_sha256: [
-        0xd3, 0xb5, 0x80, 0x1f, 0xca, 0x94, 0x3c, 0xae, 0x7e, 0x48, 0x8a, 0xc3, 0x95, 0xb3, 0x28,
-        0x02, 0x16, 0xe7, 0xf4, 0xd5, 0x94, 0x27, 0x75, 0xcd, 0x17, 0x22, 0x95, 0xee, 0x48, 0x68,
-        0x86, 0xf0,
+        0x8c, 0x10, 0x27, 0x4e, 0x86, 0x93, 0xbf, 0x8c, 0x3d, 0xdc, 0x85, 0x07, 0x37, 0x31, 0x84,
+        0x1d, 0x62, 0xa8, 0x46, 0x73, 0x08, 0xf5, 0xa2, 0x9e, 0xd3, 0xb0, 0x7e, 0x44, 0x1f, 0x63,
+        0xca, 0x28,
     ],
-    compiler: "candidate authored PTX9.0; installed Driver595.91.07 JIT; original NVCC12.8.93 CUDA12.8.1 SM120",
-    compiler_flags: "pinned fast FMA/XOR profile; original -O3 --use_fast_math -arch=sm_120; CUDA12.8 ptxas9 unsupported",
-    qualification_receipt: "STRA-162 6dc76675-d153-4484-bb89-47db8a31842f + norm2d43d5ce-1cf5-468d-a07e-446420e428f2; review21aa2d5d",
-    comparison: "Postops exact bits; norm10240 native/candidate words inside pre-frozen per-index outward intervals65c10cc2, zero failures; failure sentinels are refusals; fullmodel quality open",
+    compiler: "hybrid PTX9.0 prior norm; four postops NVCC12.8.93; actual Driver595.91.07 JIT SM120",
+    compiler_flags: "postops -ptx -O3 --use_fast_math -arch=sm_120; exact prior norm/header preserved; raw8.7 ptxas separately passed",
+    qualification_receipt: "STRA-162 saturation23ae9aa8-e0ac-47b4-a8c0-87e6b192e3a7; prior norm2d43d5ce-1cf5-468d-a07e-446420e428f2/review21aa2d5d",
+    comparison: "New saturation corpus292187 exact words/55groups zero failures; finite sigmoid/SiLU exp and denominator +Inf only; raw nonfinite/output guards retained; unchanged norm prior intervals65c10cc2; fullmodel quality open",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -1370,6 +1370,37 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gr_saturation_asset_requires_exact_independent_qualification_and_bytes() {
+        assert_eq!(
+            sha256(include_bytes!("offline_gr_kernel.cu")),
+            GR_RECEIPT.source_sha256
+        );
+        for operation in [
+            Operation::Norm,
+            Operation::DownSilu,
+            Operation::LayerGate,
+            Operation::FinalGate,
+            Operation::InjectResidual,
+        ] {
+            let admitted = asset(operation).expect("independently reviewed GR asset");
+            assert_eq!(admitted.validate(operation), Ok(()));
+            assert_eq!(admitted.receipt, GR_RECEIPT);
+            let mut bad = GR_RECEIPT;
+            bad.ptx_sha256[0] ^= 1;
+            let corrupted = Asset {
+                operation,
+                ptx: admitted.ptx,
+                receipt: bad,
+                pin: bad,
+            };
+            assert_eq!(
+                corrupted.validate(operation),
+                Err(Error::UnsupportedQwenOperation)
+            );
+        }
+    }
 
     #[test]
     fn kar_ple_qualified_receipt_matches_frozen_source_and_ptx() {
