@@ -1033,6 +1033,7 @@ dependencies = [
 name = "leleka-runtime"
 version = "0.1.0"
 dependencies = [
+ "leleka-cuda-driver",
  "leleka-model-format",
  "leleka-quant-core",
 ]
