@@ -96,6 +96,50 @@ impl Tokenizer {
         {
             return Err("token type count mismatch".into());
         }
+        for &id in config.special_ids.values() {
+            if id as usize >= tokens.len() {
+                return Err("special token ID exceeds vocabulary".into());
+            }
+        }
+        drop(vocab);
+        Self::from_vocabulary(
+            &config.model,
+            &config.pre,
+            tokens,
+            merges.into_iter().map(str::to_owned).collect(),
+            token_types,
+        )
+    }
+
+    /// Construct the same tokenizer from already verified model metadata.
+    pub fn from_vocabulary(
+        model: &str,
+        pre: &str,
+        tokens: Vec<String>,
+        merges: Vec<String>,
+        token_types: Option<Vec<u32>>,
+    ) -> Result<Self> {
+        if model != "gpt2" || pre != "qwen35" {
+            return Err("unsupported tokenizer configuration".into());
+        }
+        if tokens.is_empty() || tokens.len() > u32::MAX as usize {
+            return Err("vocabulary size mismatch".into());
+        }
+        let mut vocab = HashMap::with_capacity(tokens.len());
+        for (id, token) in tokens.iter().enumerate() {
+            if token.is_empty()
+                || token.contains('\0')
+                || vocab.insert(token.clone(), id as u32).is_some()
+            {
+                return Err("vocabulary contains NUL or duplicate tokens".into());
+            }
+        }
+        if token_types
+            .as_ref()
+            .is_some_and(|types| types.len() != tokens.len())
+        {
+            return Err("token type count mismatch".into());
+        }
         let mut ranks = HashMap::with_capacity(merges.len());
         for (rank, merge) in merges.iter().enumerate() {
             let Some((left, right)) = merge.split_once(' ') else {
@@ -109,11 +153,6 @@ impl Tokenizer {
                 || ranks.insert(pair_key(left, right), rank).is_some()
             {
                 return Err("BPE merge is invalid or duplicated".into());
-            }
-        }
-        for &id in config.special_ids.values() {
-            if id as usize >= tokens.len() {
-                return Err("special token ID exceeds vocabulary".into());
             }
         }
         let types = token_types.unwrap_or_default();
@@ -372,6 +411,23 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn verified_vocabulary_constructor_rejects_invalid_metadata() {
+        let build = |tokens, merges, types| {
+            Tokenizer::from_vocabulary("gpt2", "qwen35", tokens, merges, types)
+        };
+        assert!(build(vec![], vec![], None).is_err());
+        assert!(build(vec![String::new()], vec![], None).is_err());
+        assert!(build(vec!["a".into(), "a".into()], vec![], None).is_err());
+        assert!(build(vec!["a\0".into()], vec![], None).is_err());
+        assert!(build(vec!["a".into()], vec![], Some(vec![])).is_err());
+        assert!(build(vec!["a".into()], vec!["a missing".into()], None).is_err());
+        assert!(
+            Tokenizer::from_vocabulary("unknown", "qwen35", vec!["a".into()], vec![], None)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn byte_alphabet_is_bijective() {
         let (forward, reverse) = byte_alphabet();
         assert_eq!(reverse.len(), 256);
@@ -455,6 +511,31 @@ mod tests {
         )
         .unwrap();
         let tokenizer = Tokenizer::from_assets(&root).unwrap();
+        let retained = Tokenizer::from_vocabulary(
+            "gpt2",
+            "qwen35",
+            tokens,
+            "H e\nHe l\nl l\nll o\nx x\nxx xx"
+                .split('\n')
+                .map(str::to_owned)
+                .collect(),
+            Some(types),
+        )
+        .unwrap();
+        for text in [
+            "Hello, world!",
+            "😀",
+            "<|im_end|>",
+            "<tool_response>",
+            "e\u{301}",
+        ] {
+            for special in [false, true] {
+                assert_eq!(
+                    tokenizer.encode(text, special).unwrap(),
+                    retained.encode(text, special).unwrap()
+                );
+            }
+        }
         assert_eq!(
             tokenizer.encode("Hello, world!", false).unwrap(),
             vec![257, 108, 111, 44, 32, 119, 111, 114, 108, 100, 33]

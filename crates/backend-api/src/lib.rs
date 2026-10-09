@@ -4,8 +4,11 @@
 //! dependency. It defines the boundary those implementations must satisfy.
 
 use std::fmt;
-use std::sync::Mutex;
-use std::sync::mpsc::{self, Receiver, RecvError, SendError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvError, SendError, Sender, SyncSender, TrySendError};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 mod load_mode;
 pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
@@ -189,6 +192,7 @@ pub enum ContractError {
     UnsupportedApiVersion(u16),
     GenerationAlreadyTerminal,
     GenerationClosed,
+    GenerationBackpressure,
 }
 
 impl fmt::Display for ContractError {
@@ -201,6 +205,7 @@ impl fmt::Display for ContractError {
             Self::GenerationAlreadyTerminal => {
                 f.write_str("generation already has a terminal event")
             }
+            Self::GenerationBackpressure => f.write_str("generation event queue is full"),
             Self::GenerationClosed => f.write_str("generation event stream is closed"),
         }
     }
@@ -245,23 +250,82 @@ impl std::error::Error for BackendError {}
 /// Producer side of a generation stream. It serializes sends and allows only
 /// one terminal event; deltas after completion are rejected.
 pub struct GenerationSink {
-    sender: Sender<GenerationEvent>,
+    sender: EventSender,
+    receiver_closed: Arc<AtomicBool>,
     terminal_sent: Mutex<bool>,
 }
 
 impl GenerationSink {
     pub fn channel() -> (Self, GenerationStream) {
         let (sender, receiver) = mpsc::channel();
+        let closed = Arc::new(AtomicBool::new(false));
         (
             Self {
-                sender,
+                sender: EventSender::Unbounded(sender),
+                receiver_closed: Arc::clone(&closed),
                 terminal_sent: Mutex::new(false),
             },
             GenerationStream {
                 receiver,
+                receiver_closed: closed,
                 terminal_seen: false,
             },
         )
+    }
+
+    /// A finite event queue of 1..=16 events; invalid capacities are refused
+    /// before the channel can allocate or become a rendezvous channel.
+    pub fn bounded_channel(capacity: usize) -> Result<(Self, GenerationStream), ContractError> {
+        if !(1..=16).contains(&capacity) {
+            return Err(ContractError::InvalidField("event_capacity"));
+        }
+        let (sender, receiver) = mpsc::sync_channel(capacity);
+        let closed = Arc::new(AtomicBool::new(false));
+        Ok((
+            Self {
+                sender: EventSender::Bounded(sender),
+                receiver_closed: Arc::clone(&closed),
+                terminal_sent: Mutex::new(false),
+            },
+            GenerationStream {
+                receiver,
+                receiver_closed: closed,
+                terminal_seen: false,
+            },
+        ))
+    }
+
+    /// Receiver destruction is observable without sending a token/event.
+    pub fn is_closed(&self) -> bool {
+        self.receiver_closed.load(Ordering::Acquire)
+    }
+
+    /// Never block cancellation behind a full event queue. A rejected terminal
+    /// has not been published and may be retried until capacity becomes available.
+    pub fn try_emit(&self, event: GenerationEvent) -> Result<(), ContractError> {
+        let is_terminal = matches!(event, GenerationEvent::Terminal(_));
+        let mut terminal_sent = self
+            .terminal_sent
+            .lock()
+            .map_err(|_| ContractError::GenerationClosed)?;
+        if *terminal_sent {
+            return Err(ContractError::GenerationAlreadyTerminal);
+        }
+        match &self.sender {
+            EventSender::Unbounded(sender) => sender
+                .send(event)
+                .map_err(|_| ContractError::GenerationClosed)?,
+            EventSender::Bounded(sender) => {
+                sender.try_send(event).map_err(|error| match error {
+                    TrySendError::Full(_) => ContractError::GenerationBackpressure,
+                    TrySendError::Disconnected(_) => ContractError::GenerationClosed,
+                })?
+            }
+        }
+        if is_terminal {
+            *terminal_sent = true;
+        }
+        Ok(())
     }
 
     pub fn emit(&self, event: GenerationEvent) -> Result<(), ContractError> {
@@ -270,9 +334,11 @@ impl GenerationSink {
         if *terminal_sent {
             return Err(ContractError::GenerationAlreadyTerminal);
         }
-        self.sender
-            .send(event)
-            .map_err(|SendError(_)| ContractError::GenerationClosed)?;
+        match &self.sender {
+            EventSender::Unbounded(sender) => sender.send(event),
+            EventSender::Bounded(sender) => sender.send(event),
+        }
+        .map_err(|SendError(_)| ContractError::GenerationClosed)?;
         if is_terminal {
             *terminal_sent = true;
         }
@@ -304,10 +370,22 @@ impl GenerationSink {
     }
 }
 
+enum EventSender {
+    Unbounded(Sender<GenerationEvent>),
+    Bounded(SyncSender<GenerationEvent>),
+}
+
 /// Consumer side. End-of-channel without a terminal event is a protocol error.
 pub struct GenerationStream {
     receiver: Receiver<GenerationEvent>,
+    receiver_closed: Arc<AtomicBool>,
     terminal_seen: bool,
+}
+
+impl Drop for GenerationStream {
+    fn drop(&mut self) {
+        self.receiver_closed.store(true, Ordering::Release);
+    }
 }
 
 impl GenerationStream {
@@ -347,6 +425,48 @@ impl std::error::Error for StreamError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_queue_backpressure_does_not_commit_terminal() {
+        let (sink, mut stream) = GenerationSink::bounded_channel(1).unwrap();
+        sink.try_emit(GenerationEvent::TextDelta {
+            text: "synthetic".into(),
+        })
+        .unwrap();
+        let terminal = GenerationEvent::Terminal(GenerationTerminal::Cancelled);
+        assert_eq!(
+            sink.try_emit(terminal.clone()),
+            Err(ContractError::GenerationBackpressure)
+        );
+        assert!(matches!(
+            stream.recv().unwrap(),
+            Some(GenerationEvent::TextDelta { .. })
+        ));
+        sink.try_emit(terminal).unwrap();
+        assert_eq!(
+            sink.try_emit(GenerationEvent::Usage(Usage::default())),
+            Err(ContractError::GenerationAlreadyTerminal)
+        );
+        assert!(matches!(
+            stream.recv().unwrap(),
+            Some(GenerationEvent::Terminal(_))
+        ));
+        assert_eq!(stream.recv().unwrap(), None);
+    }
+    #[test]
+    fn bounded_consumer_drop_is_observable_without_a_send() {
+        assert!(GenerationSink::bounded_channel(0).is_err());
+        assert!(GenerationSink::bounded_channel(17).is_err());
+        assert!(GenerationSink::bounded_channel(usize::MAX).is_err());
+        let (sink, stream) = GenerationSink::bounded_channel(1).unwrap();
+        assert!(!sink.is_closed());
+        drop(stream);
+        assert!(sink.is_closed());
+        assert_eq!(
+            sink.try_emit(GenerationEvent::Terminal(GenerationTerminal::Cancelled)),
+            Err(ContractError::GenerationClosed)
+        );
+    }
 
     fn model() -> ModelDescriptor {
         ModelDescriptor {

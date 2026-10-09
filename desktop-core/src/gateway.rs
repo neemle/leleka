@@ -74,6 +74,35 @@ fn secret(name: &str) -> Result<String, String> {
     Ok(value)
 }
 impl Gateway {
+    pub(crate) async fn dispatch(&self, headers: HeaderMap, body: Bytes) -> Response {
+        responses(State(self.clone()), headers, body).await
+    }
+    pub(crate) fn ready_catalog(&self) -> Vec<Value> {
+        let ready: HashSet<_> = self
+            .0
+            .pool
+            .snapshot()
+            .workers
+            .into_iter()
+            .filter(|w| w.ready)
+            .map(|w| w.id)
+            .collect();
+        self.0
+            .config
+            .deployments
+            .iter()
+            .filter(|d| ready.contains(&d.id))
+            .map(|d| json!({"id":d.id,"object":"model","owned_by":"configured-pool"}))
+            .chain(
+                self.0
+                    .config
+                    .aliases
+                    .iter()
+                    .filter(|(_, members)| members.iter().any(|m| ready.contains(m)))
+                    .map(|(id, _)| json!({"id":id,"object":"model","owned_by":"configured-pool"})),
+            )
+            .collect()
+    }
     pub fn new(config: Config) -> Result<Self, String> {
         let token = secret(&config.token_env)?;
         Self::with_token(config, token)

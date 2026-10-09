@@ -7,6 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+leleka-backend-api = { path = "../backend-api" }
+leleka-tokenizer = { path = "../tokenizer" }
 leleka-model-format = { path = "../model-format" }
 leleka-quant-core = { path = "../quant-core" }
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }

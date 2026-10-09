@@ -1033,9 +1033,11 @@ dependencies = [
 name = "leleka-runtime"
 version = "0.1.0"
 dependencies = [
+ "leleka-backend-api",
  "leleka-cuda-driver",
  "leleka-model-format",
  "leleka-quant-core",
+ "leleka-tokenizer",
 ]
 
 [[package]]
@@ -2058,6 +2060,8 @@ dependencies = [
  "async-stream",
  "axum",
  "futures-util",
+ "leleka-backend-api",
+ "leleka-runtime",
  "prost",
  "protoc-bin-vendored",
  "reqwest",
