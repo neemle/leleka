@@ -22,8 +22,14 @@ pub(super) enum Operation {
     InjectResidual,
     Bf16,
     RouteTop10,
+    GdnConv,
+    GdnQk,
+    GdnBeta,
+    GdnGate,
+    GdnStep,
+    GdnOutNorm,
 }
-pub(super) const OPERATIONS: [Operation; 10] = [
+pub(super) const OPERATIONS: [Operation; 16] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -34,6 +40,12 @@ pub(super) const OPERATIONS: [Operation; 10] = [
     Operation::InjectResidual,
     Operation::Bf16,
     Operation::RouteTop10,
+    Operation::GdnConv,
+    Operation::GdnQk,
+    Operation::GdnBeta,
+    Operation::GdnGate,
+    Operation::GdnStep,
+    Operation::GdnOutNorm,
 ];
 
 impl Operation {
@@ -46,18 +58,28 @@ impl Operation {
             Self::FinalGate => c"leleka_gr_gate_mean_final_unfused_f32",
             Self::InjectResidual => c"leleka_gr_inject_residual_f32",
             Self::RouteTop10 => c"leleka_moe_route_top10",
+            Self::GdnConv => c"leleka_gdn_conv_silu_f32",
+            Self::GdnQk => c"leleka_gdn_qk_l2_f32",
+            Self::GdnBeta => c"leleka_gdn_beta_sigmoid_f32",
+            Self::GdnGate => c"leleka_gdn_gate_softplus_f32",
+            Self::GdnStep => c"leleka_gdn_step_f32",
+            Self::GdnOutNorm => c"leleka_gdn_out_norm_f32",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if let Some(layout) = gdn_layout(self) {
+            return layout;
+        }
         if self == Self::RouteTop10 {
             return Layout {
-                bytes: [2048, 40, 40, 0],
-                align: [4; 4],
+                bytes: [2048, 40, 40, 0, 0, 0, 0, 0],
+                align: [4; 8],
                 count: 3,
                 outputs: 6,
                 rows: 512,
                 columns: 1,
                 grid: 1,
+                grid_z: 1,
                 block: 32,
                 block_y: 8,
                 projection: false,
@@ -114,6 +136,12 @@ impl Operation {
             ),
             Self::Bf16 => unreachable!("minimal checked geometry above"),
             Self::RouteTop10 => unreachable!("fixed router geometry above"),
+            Self::GdnConv
+            | Self::GdnQk
+            | Self::GdnBeta
+            | Self::GdnGate
+            | Self::GdnStep
+            | Self::GdnOutNorm => unreachable!("fixed GDN geometry above"),
         };
         let projection = matches!(self, Self::Down | Self::Up | Self::InjectProjection);
         let grid = if projection || self == Self::Norm {
@@ -121,18 +149,78 @@ impl Operation {
         } else {
             rows.div_ceil(block)
         };
+        let mut full_bytes = [0; 8];
+        full_bytes[..4].copy_from_slice(&bytes);
+        let mut full_align = [1; 8];
+        full_align[..4].copy_from_slice(&align);
         Layout {
-            bytes,
-            align,
+            bytes: full_bytes,
+            align: full_align,
             count,
             outputs,
             rows: rows as u32,
             columns: columns as u32,
             grid: grid as u32,
+            grid_z: 1,
             block: block as u32,
             block_y: 1,
             projection,
         }
+    }
+}
+
+fn gdn_layout(operation: Operation) -> Option<Layout> {
+    let (bytes, count, outputs, grid, grid_z, block, block_y) = match operation {
+        Operation::GdnConv => (
+            [122880, 40960, 163840, 122880, 40960, 40960, 0, 0],
+            6,
+            0b111000,
+            40,
+            1,
+            256,
+            1,
+        ),
+        Operation::GdnQk => ([40960, 40960, 0, 0, 0, 0, 0, 0], 2, 0b10, 32, 1, 256, 1),
+        Operation::GdnBeta => ([192, 192, 0, 0, 0, 0, 0, 0], 2, 0b10, 1, 1, 256, 1),
+        Operation::GdnGate => ([192, 192, 192, 192, 0, 0, 0, 0], 4, 0b1000, 1, 1, 256, 1),
+        Operation::GdnStep => (
+            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576],
+            8,
+            0b11000000,
+            48,
+            32,
+            32,
+            4,
+        ),
+        Operation::GdnOutNorm => (
+            [24576, 24576, 512, 24576, 0, 0, 0, 0],
+            4,
+            0b1000,
+            48,
+            1,
+            256,
+            1,
+        ),
+        _ => return None,
+    };
+    Some(Layout {
+        bytes,
+        align: [4; 8],
+        count,
+        outputs,
+        rows: 128,
+        columns: 48,
+        grid,
+        grid_z,
+        block,
+        block_y,
+        projection: false,
+    })
+}
+
+impl Operation {
+    pub(super) fn has_epsilon(self) -> bool {
+        matches!(self, Self::Norm | Self::GdnQk | Self::GdnOutNorm)
     }
 }
 
@@ -165,13 +253,14 @@ pub(super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layout> {
         }
     }
     Ok(Layout {
-        bytes: [weights, activation, output, 0],
-        align: [4, 8, 4, 1],
+        bytes: [weights, activation, output, 0, 0, 0, 0, 0],
+        align: [4, 8, 4, 1, 1, 1, 1, 1],
         count: 3,
         outputs: 4,
         rows: rows as u32,
         columns: columns as u32,
         grid: rows as u32,
+        grid_z: 1,
         block: block as u32,
         block_y: 1,
         projection: true,
@@ -180,13 +269,14 @@ pub(super) fn bf16_layout(rows: usize, columns: usize) -> Result<Layout> {
 
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
-    pub bytes: [usize; 4],
-    pub align: [u64; 4],
+    pub bytes: [usize; 8],
+    pub align: [u64; 8],
     pub count: usize,
     pub outputs: u8,
     pub rows: u32,
     pub columns: u32,
     pub grid: u32,
+    pub grid_z: u32,
     pub block: u32,
     pub block_y: u32,
     pub projection: bool,
@@ -274,28 +364,85 @@ const ROUTE_ASSET: Asset = Asset {
     receipt: ROUTE_RECEIPT,
     pin: ROUTE_RECEIPT,
 };
+// Source-ordered BF16 component admission; model/actual-alpha gates remain separate.
+const BF16_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0xd2, 0xab, 0x43, 0xbd, 0x68, 0x1d, 0x2e, 0x63, 0x41, 0x72, 0xd8, 0xcc, 0x9b, 0xff, 0x87,
+        0xfb, 0x82, 0xe8, 0x06, 0x7c, 0x8e, 0x23, 0x2f, 0xf7, 0x8b, 0xf9, 0x61, 0xb0, 0x0d, 0x6d,
+        0x84, 0x53,
+    ],
+    ptx_sha256: [
+        0x04, 0x45, 0x43, 0xf6, 0x81, 0xbb, 0x23, 0xeb, 0x9c, 0xae, 0x60, 0x2b, 0x1a, 0x16, 0xaa,
+        0x7b, 0x23, 0x86, 0xd6, 0xd5, 0xc3, 0xb1, 0x5c, 0xc4, 0x19, 0x87, 0x33, 0x8b, 0xd6, 0x13,
+        0xb1, 0xc3,
+    ],
+    oracle_sha256: [
+        0x70, 0xb4, 0x47, 0x95, 0x52, 0x8f, 0xb7, 0x3d, 0x63, 0x6b, 0xe5, 0x91, 0x4d, 0x60, 0xf0,
+        0xad, 0xaa, 0x84, 0x9a, 0x48, 0xcc, 0x38, 0xf3, 0x09, 0xd3, 0x27, 0xa2, 0x97, 0x6c, 0x3e,
+        0xd3, 0xda,
+    ],
+    compiler: "candidate manual PTX9.0, installed Driver595.91.07 JIT; unchanged original NVCC12.8.93/GCC13.3",
+    compiler_flags: "candidate two ordered fma.rn.ftz, native adaptive/XOR order; original -O3 -arch=sm_120 --use_fast_math --ftz=true --fmad=true",
+    qualification_receipt: "STRA-145 ba39263f-610a-41b2-895a-3f8fb2d404cf",
+    comparison: "independent123-case frozen corpus30313768,246pairs174024words: exact nonNaN bits/signzero/Inf, equalNaNclass and canaries; CUDA13offlineassembly/actualalpha/fullmodel open",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const BF16_ASSETS: [Asset; 4] = [
+    Asset {
+        operation: Operation::Down,
+        ptx: concat!(include_str!("bf16_f32_mmvf.ptx"), "\0").as_bytes(),
+        receipt: BF16_RECEIPT,
+        pin: BF16_RECEIPT,
+    },
+    Asset {
+        operation: Operation::Up,
+        ptx: concat!(include_str!("bf16_f32_mmvf.ptx"), "\0").as_bytes(),
+        receipt: BF16_RECEIPT,
+        pin: BF16_RECEIPT,
+    },
+    Asset {
+        operation: Operation::InjectProjection,
+        ptx: concat!(include_str!("bf16_f32_mmvf.ptx"), "\0").as_bytes(),
+        receipt: BF16_RECEIPT,
+        pin: BF16_RECEIPT,
+    },
+    Asset {
+        operation: Operation::Bf16,
+        ptx: concat!(include_str!("bf16_f32_mmvf.ptx"), "\0").as_bytes(),
+        receipt: BF16_RECEIPT,
+        pin: BF16_RECEIPT,
+    },
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     // Remaining GR/BF16 producers have not delivered complete qualification.
     match operation {
-        Operation::Down
-        | Operation::Up
-        | Operation::InjectProjection
-        | Operation::Norm
+        Operation::Down => Some(&BF16_ASSETS[0]),
+        Operation::Up => Some(&BF16_ASSETS[1]),
+        Operation::InjectProjection => Some(&BF16_ASSETS[2]),
+        Operation::Bf16 => Some(&BF16_ASSETS[3]),
+        Operation::Norm
         | Operation::DownSilu
         | Operation::LayerGate
         | Operation::FinalGate
         | Operation::InjectResidual
-        | Operation::Bf16 => None,
+        | Operation::GdnConv
+        | Operation::GdnQk
+        | Operation::GdnBeta
+        | Operation::GdnGate
+        | Operation::GdnStep
+        | Operation::GdnOutNorm => None,
         Operation::RouteTop10 => Some(&ROUTE_ASSET),
     }
 }
 
 struct Storage {
-    addresses: [u64; 4],
+    addresses: [u64; 8],
     rows: u32,
     columns: u32,
     epsilon: f32,
-    parameters: [*mut c_void; 5],
+    parameters: [*mut c_void; 9],
 }
 pub(super) struct Arguments {
     storage: NonNull<Storage>,
@@ -306,14 +453,16 @@ pub(super) struct Arguments {
 }
 impl Arguments {
     #[cfg(test)]
-    pub(super) fn new(operation: Operation, handles: [ffi::BufferHandle; 4], epsilon: f32) -> Self {
+    pub(super) fn new(operation: Operation, handles: [ffi::BufferHandle; 8], epsilon: f32) -> Self {
         let layout = operation.layout();
-        Self::with_layout(operation, layout, handles, epsilon)
+        let mut full = [handles[0]; 8];
+        full.copy_from_slice(&handles);
+        Self::with_layout(operation, layout, full, epsilon)
     }
     pub(super) fn with_layout(
         operation: Operation,
         layout: Layout,
-        handles: [ffi::BufferHandle; 4],
+        handles: [ffi::BufferHandle; 8],
         epsilon: f32,
     ) -> Self {
         let storage = Box::into_raw(Box::new(Storage {
@@ -321,7 +470,7 @@ impl Arguments {
             rows: layout.rows,
             columns: layout.columns,
             epsilon,
-            parameters: [std::ptr::null_mut(); 5],
+            parameters: [std::ptr::null_mut(); 9],
         }));
         // SAFETY: uniquely raw-owned stable allocation. No Box/reference
         // retagging occurs after these self-referential field addresses form.
@@ -332,8 +481,8 @@ impl Arguments {
             if layout.projection {
                 (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
                 (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
-            } else if operation == Operation::Norm {
-                (*storage).parameters[3] = (&raw mut (*storage).epsilon).cast();
+            } else if operation.has_epsilon() {
+                (*storage).parameters[layout.count] = (&raw mut (*storage).epsilon).cast();
             }
         }
         Self {
@@ -505,7 +654,7 @@ mod tests {
     #[test]
     fn qwen_raw_abi_remains_stable_after_moves() {
         for op in OPERATIONS {
-            let handles = [11, 22, 33, 44].map(ffi::BufferHandle::synthetic);
+            let handles = [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic);
             let args = Arguments::new(op, handles, 1e-6);
             let pointer = args.storage.as_ptr();
             let mut moved = vec![args].pop().unwrap();
@@ -517,15 +666,19 @@ mod tests {
             // SAFETY: read exactly the live owner's initialized scalar fields;
             // private ABI pointer table is valid across the owner moves above.
             unsafe {
-                for (i, expected) in [11u64, 22, 33, 44].iter().enumerate().take(layout.count) {
+                for (i, expected) in [11u64, 22, 33, 44, 55, 66, 77, 88]
+                    .iter()
+                    .enumerate()
+                    .take(layout.count)
+                {
                     assert_eq!(*(*table.add(i)).cast::<u64>(), *expected);
                 }
                 if layout.projection {
                     assert_eq!(*(*table.add(3)).cast::<u32>(), layout.rows);
                     assert_eq!(*(*table.add(4)).cast::<u32>(), layout.columns);
-                } else if op == Operation::Norm {
+                } else if op.has_epsilon() {
                     assert_eq!(
-                        (*(*table.add(3)).cast::<f32>()).to_bits(),
+                        (*(*table.add(layout.count)).cast::<f32>()).to_bits(),
                         1e-6f32.to_bits()
                     );
                 }
@@ -537,11 +690,15 @@ mod tests {
         let op = Operation::RouteTop10;
         let layout = op.layout();
         assert_eq!(op.entry(), c"leleka_moe_route_top10");
-        assert_eq!(layout.bytes, [2048, 40, 40, 0]);
+        assert_eq!(layout.bytes, [2048, 40, 40, 0, 0, 0, 0, 0]);
         assert_eq!((layout.grid, layout.block, layout.block_y), (1, 32, 8));
         assert_eq!(layout.count, 3);
         assert!(!layout.projection);
-        let mut args = Arguments::new(op, [11, 22, 33, 44].map(ffi::BufferHandle::synthetic), 0.0);
+        let mut args = Arguments::new(
+            op,
+            [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic),
+            0.0,
+        );
         let parameters = args.parameters();
         // SAFETY: read the initialized private table while its owner is live.
         // The exact router ABI has no hidden scalar/status/count arguments.

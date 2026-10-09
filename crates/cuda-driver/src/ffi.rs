@@ -606,7 +606,7 @@ mod enabled {
                     function.0 as *mut c_void,
                     layout.grid,
                     1,
-                    1,
+                    layout.grid_z,
                     layout.block,
                     layout.block_y,
                     1,

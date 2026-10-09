@@ -7,7 +7,7 @@ use crate::{
 use std::{cell::Cell, rc::Rc};
 
 pub(super) struct Cache {
-    slots: [Cell<Option<FixedKernel>>; 10],
+    slots: [Cell<Option<FixedKernel>>; 16],
 }
 impl Cache {
     pub(super) fn new() -> Self {
@@ -182,18 +182,22 @@ fn unload<B: Backend>(backend: &B, cache: &Cache) -> Result<()> {
 #[cfg(test)]
 fn ranges(
     operation: Operation,
-    handles: [ffi::BufferHandle; 4],
-    bytes: [usize; 4],
+    handles: [ffi::BufferHandle; 8],
+    bytes: [usize; 8],
     in_place: bool,
 ) -> Result<()> {
     let layout = operation.layout();
-    ranges_layout(operation, layout, handles, bytes, in_place)
+    let mut full_handles = [handles[0]; 8];
+    let mut full_bytes = [0; 8];
+    full_handles.copy_from_slice(&handles);
+    full_bytes.copy_from_slice(&bytes);
+    ranges_layout(operation, layout, full_handles, full_bytes, in_place)
 }
 fn ranges_layout(
     operation: Operation,
     layout: qwen_ffi::Layout,
-    handles: [ffi::BufferHandle; 4],
-    bytes: [usize; 4],
+    handles: [ffi::BufferHandle; 8],
+    bytes: [usize; 8],
     in_place: bool,
 ) -> Result<()> {
     // Fixed topology is already bounded. Still check the byte products,
@@ -205,6 +209,8 @@ fn ranges_layout(
     if (operation != Operation::Bf16 && elements > i32::MAX as usize)
         || layout.grid == 0
         || layout.grid > i32::MAX as u32
+        || layout.grid_z == 0
+        || layout.grid_z > i32::MAX as u32
         || layout.block == 0
         || layout
             .block
@@ -267,7 +273,7 @@ fn admission<'asset>(
     context: &Context<'_>,
     buffers: &[&DeviceBuffer<'_>],
     request: Admission<'asset>,
-) -> Result<(&'asset Asset, qwen_ffi::Layout, [ffi::BufferHandle; 4])> {
+) -> Result<(&'asset Asset, qwen_ffi::Layout, [ffi::BufferHandle; 8])> {
     if context.poisoned() {
         return Err(Error::ContextPoisoned);
     }
@@ -283,14 +289,14 @@ fn admission<'asset>(
     asset.validate(request.operation)?;
     let layout = request.layout?;
     if buffers.len() != layout.count
-        || (request.operation == Operation::Norm
+        || (request.operation.has_epsilon()
             && (!request.epsilon.is_finite() || request.epsilon < 0.0))
     {
         return Err(Error::InvalidQwenShape);
     }
     let first = buffers[0].handle.ok_or(Error::ContextPoisoned)?;
-    let mut handles = [first; 4];
-    let mut bytes = [0; 4];
+    let mut handles = [first; 8];
+    let mut bytes = [0; 8];
     for (i, buffer) in buffers.iter().enumerate() {
         handles[i] = buffer.handle.ok_or(Error::ContextPoisoned)?;
         bytes[i] = buffer.bytes;
@@ -304,6 +310,83 @@ fn admission<'asset>(
     Ok((asset, layout, handles))
 }
 impl Context<'_> {
+    /// Fixed decomposed GDN convolution over10240 channels and three prior taps.
+    pub fn gdn_conv_silu_f32(
+        &self,
+        history: &DeviceBuffer<'_>,
+        input: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        next_history: &mut DeviceBuffer<'_>,
+        raw: &mut DeviceBuffer<'_>,
+        h: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::GdnConv,
+            &[history, input, weights, next_history, raw, h],
+            0.0,
+            false,
+        )
+    }
+    /// Normalizes32 Q/K rows. Only the first4096 F32 values are written.
+    pub fn gdn_qk_l2_f32(
+        &self,
+        h: &DeviceBuffer<'_>,
+        normalized: &mut DeviceBuffer<'_>,
+        epsilon: f32,
+    ) -> Result<()> {
+        self.qwen_call(Operation::GdnQk, &[h, normalized], epsilon, false)
+    }
+    pub fn gdn_beta_sigmoid_f32(
+        &self,
+        beta: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::GdnBeta, &[beta, output], 0.0, false)
+    }
+    pub fn gdn_gate_softplus_f32(
+        &self,
+        alpha: &DeviceBuffer<'_>,
+        dt: &DeviceBuffer<'_>,
+        a: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::GdnGate, &[alpha, dt, a, output], 0.0, false)
+    }
+    /// Fixed state[(row*48+head)*128+column]; outputs are disjoint candidates.
+    #[allow(clippy::too_many_arguments)] // Eight distinct source-defined pointer operands.
+    pub fn gdn_step_f32(
+        &self,
+        state: &DeviceBuffer<'_>,
+        q: &DeviceBuffer<'_>,
+        k: &DeviceBuffer<'_>,
+        v: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        beta: &DeviceBuffer<'_>,
+        next_state: &mut DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::GdnStep,
+            &[state, q, k, v, gate, beta, next_state, output],
+            0.0,
+            false,
+        )
+    }
+    pub fn gdn_out_norm_f32(
+        &self,
+        input: &DeviceBuffer<'_>,
+        z: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        epsilon: f32,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::GdnOutNorm,
+            &[input, z, gamma, output],
+            epsilon,
+            false,
+        )
+    }
     /// One fixed512-expert/top10 router. Exact whole buffers are logits2048B,
     /// IDs40B and weights40B; each is aligned4 and owned by this Context.
     /// The typed producer validates finite logits before upload and validates
@@ -499,6 +582,40 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    #[test]
+    fn gdn_fixed_abi_keeps_recurrent_order_and_refuses_prior_output_alias() {
+        let operation = Operation::GdnStep;
+        let layout = operation.layout();
+        assert_eq!(
+            layout.bytes,
+            [3145728, 8192, 8192, 24576, 192, 192, 3145728, 24576]
+        );
+        assert_eq!(
+            (layout.grid, layout.grid_z, layout.block, layout.block_y),
+            (48, 32, 32, 4)
+        );
+        assert_eq!((layout.count, layout.outputs), (8, 0b11000000));
+        let handles =
+            std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)));
+        assert_eq!(
+            ranges_layout(operation, layout, handles, layout.bytes, false),
+            Ok(())
+        );
+        let mut aliased = handles;
+        aliased[6] = handles[0];
+        assert_eq!(
+            ranges_layout(operation, layout, aliased, layout.bytes, false),
+            Err(Error::OutputAliasesInput)
+        );
+        let mut shortened = layout.bytes;
+        shortened[7] -= 4;
+        assert_eq!(
+            ranges_layout(operation, layout, handles, shortened, false),
+            Err(Error::InvalidQwenShape)
+        );
+        assert!(qwen_ffi::asset(operation).is_none());
+    }
+
     #[derive(Default)]
     struct Mock {
         trace: RefCell<Vec<&'static str>>,
@@ -570,7 +687,11 @@ mod tests {
     fn arguments(op: Operation) -> Arguments {
         Arguments::new(
             op,
-            [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic),
+            [
+                0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000,
+                0x8000000,
+            ]
+            .map(ffi::BufferHandle::synthetic),
             1e-6,
         )
     }
@@ -783,9 +904,16 @@ mod tests {
     #[test]
     fn qwen_receipt_refusal_precedes_any_backend_mutation() {
         for op in OPERATIONS {
-            if op == Operation::RouteTop10 {
+            if matches!(
+                op,
+                Operation::RouteTop10
+                    | Operation::Down
+                    | Operation::Up
+                    | Operation::InjectProjection
+                    | Operation::Bf16
+            ) {
                 qwen_ffi::asset(op)
-                    .expect("admitted router")
+                    .expect("admitted component")
                     .validate(op)
                     .unwrap();
             } else {
@@ -824,8 +952,11 @@ mod tests {
         assert_eq!(native_span(2_147_483_808), Err(Error::InvalidQwenShape));
         assert_eq!(native_span(0), Err(Error::InvalidQwenShape));
         for op in OPERATIONS {
-            let handles =
-                [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic);
+            let handles = [
+                0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000,
+                0x8000000,
+            ]
+            .map(ffi::BufferHandle::synthetic);
             let bytes = op.layout().bytes;
             assert!(ranges(op, handles, bytes, false).is_ok());
             for i in 0..op.layout().count {
@@ -900,7 +1031,7 @@ mod tests {
             let layout = qwen_ffi::bf16_layout(3, n).unwrap();
             assert_eq!(layout.block, block);
             assert_eq!(layout.grid, 3);
-            assert_eq!(layout.bytes, [6 * n, 4 * n, 12, 0]);
+            assert_eq!(layout.bytes, [6 * n, 4 * n, 12, 0, 0, 0, 0, 0]);
         }
         for (n, block) in [
             (64, 32),
@@ -929,8 +1060,10 @@ mod tests {
                 Err(Error::InvalidBf16ProjectionShape)
             ));
         }
-        let handles =
-            [0x1000000, 0x2000000, 0x3000000, 0x4000000].map(ffi::BufferHandle::synthetic);
+        let handles = [
+            0x1000000, 0x2000000, 0x3000000, 0x4000000, 0x5000000, 0x6000000, 0x7000000, 0x8000000,
+        ]
+        .map(ffi::BufferHandle::synthetic);
         let layout = qwen_ffi::bf16_layout(3, 66).unwrap();
         let mut overlap = handles;
         overlap[2] = ffi::BufferHandle::synthetic(overlap[0].qwen_address() + 8);
@@ -940,8 +1073,17 @@ mod tests {
         );
         let large = qwen_ffi::bf16_layout(1_048_577, 1024).unwrap();
         assert!(large.bytes[0] > i32::MAX as usize);
-        let wide =
-            [0x100000000, 0x300000000, 0x400000000, 0x500000000].map(ffi::BufferHandle::synthetic);
+        let wide = [
+            0x100000000,
+            0x300000000,
+            0x400000000,
+            0x500000000,
+            0x600000000,
+            0x700000000,
+            0x800000000,
+            0x900000000,
+        ]
+        .map(ffi::BufferHandle::synthetic);
         assert!(ranges_layout(Operation::Bf16, large, wide, large.bytes, false).is_ok());
     }
     #[cfg(not(all(
