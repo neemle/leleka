@@ -247,6 +247,7 @@ impl Fixture {
             token_env: ENV.into(),
             runtimes,
             http_pool: None,
+            experimental_native_tools: false,
         })
         .unwrap();
         tasks.push(tokio::spawn(async move {
