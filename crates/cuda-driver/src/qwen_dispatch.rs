@@ -310,6 +310,63 @@ fn admission<'asset>(
     Ok((asset, layout, handles))
 }
 impl Context<'_> {
+    /// Native quantized-expert SwiGLU on two fixed 640-value F32 vectors.
+    pub fn moe_swiglu_f32(
+        &self,
+        gate: &DeviceBuffer<'_>,
+        up: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::MoeSwiglu, &[gate, up, output], 0.0, false)
+    }
+
+    /// Original BF16-rounded activation and DOUBLE shared scalar reduction.
+    pub fn moe_shared_scalar_f32_bf16(
+        &self,
+        input: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MoeSharedScalar,
+            &[input, weights, output],
+            0.0,
+            false,
+        )
+    }
+
+    /// Scale one shared 2560-value vector by its completed scalar gate.
+    pub fn moe_shared_scale_f32(
+        &self,
+        input: &DeviceBuffer<'_>,
+        scalar: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MoeSharedScale,
+            &[input, scalar, output],
+            0.0,
+            false,
+        )
+    }
+
+    /// Original ordered DOUBLE reduction of ten routed outputs plus shared.
+    /// All buffers store F32; only the fixed kernel's accumulator is F64.
+    pub fn moe_combine_f64(
+        &self,
+        parts: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        shared: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::MoeCombine,
+            &[parts, weights, shared, output],
+            0.0,
+            false,
+        )
+    }
+
     /// Fixed PLE value projection: BF16-rounded activation, source double sum.
     pub fn ple_value_bf16_f32(
         &self,
@@ -656,6 +713,179 @@ impl Context<'_> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    const MOE_OPERATIONS: [Operation; 4] = [
+        Operation::MoeSwiglu,
+        Operation::MoeSharedScalar,
+        Operation::MoeSharedScale,
+        Operation::MoeCombine,
+    ];
+
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )))]
+    #[test]
+    fn moe_qualified_methods_refuse_unsupported_platform_without_mutation() {
+        use crate::{Driver, FixedPairKernels, ProjectionKernels};
+        use std::marker::PhantomData;
+        let driver = Driver {
+            api: Rc::new(ffi::Api),
+            version: 0,
+        };
+        let context = Context {
+            driver: &driver,
+            handle: Some(ffi::ContextHandle::synthetic(1)),
+            budget: 1_000_000,
+            allocated: Cell::new(99),
+            poisoned: Cell::new(false),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
+            q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| {
+                Cell::<Option<ProjectionKernels>>::new(None)
+            }),
+            qwen_kernels: Cache::new(),
+        };
+        for operation in MOE_OPERATIONS {
+            let layout = operation.layout();
+            let mut buffers: Vec<_> = (0..layout.count)
+                .map(|i| DeviceBuffer {
+                    context: &context,
+                    handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))),
+                    bytes: layout.bytes[i],
+                    _thread: PhantomData,
+                })
+                .collect();
+            let (inputs, outputs) = buffers.split_at_mut(layout.count - 1);
+            let result = match operation {
+                Operation::MoeSwiglu => {
+                    context.moe_swiglu_f32(&inputs[0], &inputs[1], &mut outputs[0])
+                }
+                Operation::MoeSharedScalar => {
+                    context.moe_shared_scalar_f32_bf16(&inputs[0], &inputs[1], &mut outputs[0])
+                }
+                Operation::MoeSharedScale => {
+                    context.moe_shared_scale_f32(&inputs[0], &inputs[1], &mut outputs[0])
+                }
+                Operation::MoeCombine => {
+                    context.moe_combine_f64(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0])
+                }
+                _ => unreachable!("four frozen MoE methods"),
+            };
+            assert_eq!(result, Err(Error::UnsupportedPlatform));
+            assert_eq!(context.allocated.get(), 99);
+            assert_eq!(ready(&context.qwen_kernels), 0);
+            assert!(!context.poisoned.get());
+            for (i, buffer) in buffers.iter_mut().enumerate() {
+                assert!(
+                    buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)))
+                );
+                assert_eq!(buffer.bytes, layout.bytes[i]);
+                // Synthetic owners have no CUDA allocation to free.
+                buffer.handle = None;
+            }
+        }
+    }
+
+    #[test]
+    fn moe_new_preflight_requires_exact_disjoint_owner_spans() {
+        let handles =
+            std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)));
+        for operation in MOE_OPERATIONS {
+            let layout = operation.layout();
+            assert_eq!(ranges(operation, handles, layout.bytes, false), Ok(()));
+            for index in 0..layout.count {
+                let mut short = layout.bytes;
+                short[index] -= 1;
+                assert_eq!(
+                    ranges(operation, handles, short, false),
+                    Err(Error::InvalidQwenShape)
+                );
+                for address in [handles[index].qwen_address() + 1, u64::MAX - 1] {
+                    let mut wrong = handles;
+                    wrong[index] = ffi::BufferHandle::synthetic(address);
+                    assert_eq!(
+                        ranges(operation, wrong, layout.bytes, false),
+                        Err(Error::InvalidQwenShape)
+                    );
+                }
+            }
+            let output = layout.count - 1;
+            for input in 0..output {
+                let mut aliased = handles;
+                aliased[output] = handles[input];
+                assert_eq!(
+                    ranges(operation, aliased, layout.bytes, false),
+                    Err(Error::OutputAliasesInput)
+                );
+            }
+            assert_eq!(
+                ranges(operation, handles, layout.bytes, true),
+                Err(Error::OutputAliasesInput)
+            );
+        }
+    }
+
+    #[test]
+    fn moe_new_slots_cache_atomically_and_keep_launch_sync_restore_order() {
+        for operation in MOE_OPERATIONS {
+            let backend = Mock::default();
+            let cache = Cache::new();
+            let asset = qwen_ffi::mock_asset(operation);
+            execute(&backend, &cache, &asset, arguments(operation)).unwrap();
+            execute(&backend, &cache, &asset, arguments(operation)).unwrap();
+            assert_eq!(
+                *backend.trace.borrow(),
+                [
+                    "push", "load", "lookup", "launch", "sync", "restore", "push", "launch",
+                    "sync", "restore"
+                ]
+            );
+            assert_eq!(ready(&cache), 1);
+
+            let backend = Mock::fault(&["lookup", "unload", "restore"]);
+            let cache = Cache::new();
+            assert_eq!(
+                execute(&backend, &cache, &asset, arguments(operation)),
+                Err(nested(
+                    nested(error("lookup"), error("unload")),
+                    error("restore")
+                ))
+            );
+            assert_eq!(ready(&cache), 0);
+            assert_eq!(
+                *backend.trace.borrow(),
+                ["push", "load", "lookup", "unload", "restore"]
+            );
+            assert!(backend.poisoned());
+
+            let backend = Mock::fault(&["launch", "sync", "restore"]);
+            let cache = Cache::new();
+            assert_eq!(
+                execute(&backend, &cache, &asset, arguments(operation)),
+                Err(nested(
+                    nested(error("launch"), error("sync")),
+                    error("restore")
+                ))
+            );
+            assert_eq!(
+                *backend.trace.borrow(),
+                ["push", "load", "lookup", "launch", "sync", "restore"]
+            );
+            assert!(backend.poisoned());
+            assert!(backend.retained.get() > 0);
+            let trace = backend.trace.borrow().clone();
+            assert_eq!(
+                execute(&backend, &cache, &asset, arguments(operation)),
+                Err(Error::ContextPoisoned)
+            );
+            assert_eq!(*backend.trace.borrow(), trace);
+        }
+    }
 
     #[test]
     fn gdn_fixed_abi_keeps_recurrent_order_and_refuses_prior_output_alias() {

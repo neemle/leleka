@@ -34,8 +34,12 @@ pub(super) enum Operation {
     PleBroadcast,
     PleConv,
     PleResidual,
+    MoeSwiglu,
+    MoeSharedScalar,
+    MoeSharedScale,
+    MoeCombine,
 }
-pub(super) const OPERATIONS: [Operation; 22] = [
+pub(super) const OPERATIONS: [Operation; 26] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -58,6 +62,10 @@ pub(super) const OPERATIONS: [Operation; 22] = [
     Operation::PleBroadcast,
     Operation::PleConv,
     Operation::PleResidual,
+    Operation::MoeSwiglu,
+    Operation::MoeSharedScalar,
+    Operation::MoeSharedScale,
+    Operation::MoeCombine,
 ];
 
 impl Operation {
@@ -82,9 +90,16 @@ impl Operation {
             Self::PleBroadcast => c"leleka_ple_broadcast_f32",
             Self::PleConv => c"leleka_ple_conv_history_f32",
             Self::PleResidual => c"leleka_ple_residual_f32",
+            Self::MoeSwiglu => c"leleka_moe_swiglu_f32",
+            Self::MoeSharedScalar => c"leleka_moe_shared_gate_f32_bf16",
+            Self::MoeSharedScale => c"leleka_moe_scale_shared_f32",
+            Self::MoeCombine => c"leleka_moe_combine_f32",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if let Some(layout) = moe_layout(self) {
+            return layout;
+        }
         if let Some(layout) = ple_layout(self) {
             return layout;
         }
@@ -169,6 +184,9 @@ impl Operation {
             | Self::PleBroadcast
             | Self::PleConv
             | Self::PleResidual => unreachable!("fixed PLE geometry above"),
+            Self::MoeSwiglu | Self::MoeSharedScalar | Self::MoeSharedScale | Self::MoeCombine => {
+                unreachable!("fixed MoE geometry above")
+            }
         };
         let projection = matches!(self, Self::Down | Self::Up | Self::InjectProjection);
         let grid = if projection || self == Self::Norm {
@@ -218,6 +236,33 @@ fn ple_layout(operation: Operation) -> Option<Layout> {
         count,
         outputs,
         rows: 4,
+        columns: 2560,
+        grid,
+        grid_z: 1,
+        block: 256,
+        block_y: 1,
+        projection: false,
+    })
+}
+
+fn moe_layout(operation: Operation) -> Option<Layout> {
+    let (bytes, count, outputs, grid) = match operation {
+        Operation::MoeSwiglu => ([2560, 2560, 2560, 0, 0, 0, 0, 0], 3, 0b100, 3),
+        Operation::MoeSharedScalar => ([10240, 5120, 4, 0, 0, 0, 0, 0], 3, 0b100, 1),
+        Operation::MoeSharedScale => ([10240, 4, 10240, 0, 0, 0, 0, 0], 3, 0b100, 10),
+        Operation::MoeCombine => ([102400, 40, 10240, 10240, 0, 0, 0, 0], 4, 0b1000, 10),
+        _ => return None,
+    };
+    let mut align = [4; 8];
+    if operation == Operation::MoeSharedScalar {
+        align[1] = 2;
+    }
+    Some(Layout {
+        bytes,
+        align,
+        count,
+        outputs,
+        rows: 10,
         columns: 2560,
         grid,
         grid_z: 1,
@@ -595,6 +640,45 @@ const GDN_ASSETS: [Asset; 6] = [
     gdn_asset(Operation::GdnStep),
     gdn_asset(Operation::GdnOutNorm),
 ];
+// Exact STRA-167 fixed-operator corpus admission; full-model quality remains open.
+const MOE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0xbd, 0xd9, 0xd3, 0x2a, 0xf7, 0xcf, 0x5b, 0x11, 0x7f, 0xa9, 0xb1, 0xff, 0xae, 0x08, 0x83,
+        0xbb, 0xc9, 0xc1, 0xbc, 0x33, 0x2d, 0x8e, 0xe8, 0x7c, 0x88, 0x72, 0x34, 0xa4, 0x00, 0x02,
+        0x07, 0xee,
+    ],
+    ptx_sha256: [
+        0xeb, 0x25, 0xf4, 0x5f, 0x2b, 0xf1, 0xcd, 0x3b, 0xe5, 0x7e, 0x0b, 0x5f, 0x32, 0x6a, 0x63,
+        0xf6, 0x66, 0x05, 0x9a, 0x58, 0x70, 0x6d, 0x7a, 0x2b, 0xd4, 0x70, 0x52, 0x6c, 0x22, 0xc0,
+        0xf6, 0x7a,
+    ],
+    oracle_sha256: [
+        0xfb, 0x0a, 0xd5, 0x84, 0x81, 0xbc, 0xb8, 0x4b, 0x18, 0xa4, 0x37, 0xe6, 0x6b, 0x14, 0x56,
+        0xd0, 0x26, 0x66, 0xf3, 0x97, 0x02, 0x17, 0xb1, 0x72, 0x9c, 0xa9, 0x7b, 0x2d, 0x84, 0xb2,
+        0x99, 0x48,
+    ],
+    compiler: "NVCC12.8.93 CUDA12.8.1; installed Driver595.91.07; SM120",
+    compiler_flags: "-ptx -O3 -std=c++17 -arch=sm_120 --fmad=true --ftz=false; explicit native SwiGLU intrinsics; legacy shared/combine ordinary flags",
+    qualification_receipt: "STRA-167 1999cfbd-15c8-4edd-86fe-e51378eeb1ff; rawmanifest63742810",
+    comparison: "Frozen10case corpus11524 F32words exact/signzero;3 malformed refusals; defined exponential saturation preserved; component profile only, no allfinite/fullmodel proof",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const fn moe_asset(operation: Operation) -> Asset {
+    Asset {
+        operation,
+        ptx: concat!(include_str!("moe_fixed.ptx"), "\0").as_bytes(),
+        receipt: MOE_RECEIPT,
+        pin: MOE_RECEIPT,
+    }
+}
+const MOE_ASSETS: [Asset; 4] = [
+    moe_asset(Operation::MoeSwiglu),
+    moe_asset(Operation::MoeSharedScalar),
+    moe_asset(Operation::MoeSharedScale),
+    moe_asset(Operation::MoeCombine),
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
         Operation::Down => Some(&BF16_ASSETS[0]),
@@ -619,6 +703,10 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
         Operation::GdnStep => Some(&GDN_ASSETS[4]),
         Operation::GdnOutNorm => Some(&GDN_ASSETS[5]),
         Operation::RouteTop10 => Some(&ROUTE_ASSET),
+        Operation::MoeSwiglu => Some(&MOE_ASSETS[0]),
+        Operation::MoeSharedScalar => Some(&MOE_ASSETS[1]),
+        Operation::MoeSharedScale => Some(&MOE_ASSETS[2]),
+        Operation::MoeCombine => Some(&MOE_ASSETS[3]),
     }
 }
 
@@ -815,6 +903,76 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moe_fixed_pointer_abi_extents_and_qualified_receipts() {
+        // Literal expectations come from STRA-167 AD v1 / STRA-172 AD v8.
+        for (operation, entry, bytes, align, count, outputs, grid) in [
+            (
+                Operation::MoeSwiglu,
+                c"leleka_moe_swiglu_f32",
+                [2560, 2560, 2560, 0],
+                [4, 4, 4, 4],
+                3,
+                4,
+                3,
+            ),
+            (
+                Operation::MoeSharedScalar,
+                c"leleka_moe_shared_gate_f32_bf16",
+                [10240, 5120, 4, 0],
+                [4, 2, 4, 4],
+                3,
+                4,
+                1,
+            ),
+            (
+                Operation::MoeSharedScale,
+                c"leleka_moe_scale_shared_f32",
+                [10240, 4, 10240, 0],
+                [4, 4, 4, 4],
+                3,
+                4,
+                10,
+            ),
+            (
+                Operation::MoeCombine,
+                c"leleka_moe_combine_f32",
+                [102400, 40, 10240, 10240],
+                [4, 4, 4, 4],
+                4,
+                8,
+                10,
+            ),
+        ] {
+            let layout = operation.layout();
+            assert_eq!(operation.entry(), entry);
+            assert_eq!(layout.bytes[..4], bytes);
+            assert_eq!(layout.align[..4], align);
+            assert_eq!((layout.count, layout.outputs), (count, outputs));
+            assert_eq!(
+                (layout.grid, layout.grid_z, layout.block, layout.block_y),
+                (grid, 1, 256, 1)
+            );
+            assert!(!layout.projection);
+            assert!(!operation.has_epsilon());
+            let qualified = asset(operation).expect("frozen167 qualified component");
+            qualified.validate(operation).unwrap();
+            assert_eq!(qualified.receipt, MOE_RECEIPT);
+            let handles =
+                [101, 202, 303, 404, 505, 606, 707, 808].map(ffi::BufferHandle::synthetic);
+            let mut arguments = Arguments::new(operation, handles, 0.0);
+            let parameters = arguments.parameters();
+            // SAFETY: inspect only live initialized pointer-table fields.
+            unsafe {
+                for (index, expected) in [101u64, 202, 303, 404].iter().take(count).enumerate() {
+                    assert_eq!(*(*parameters.add(index)).cast::<u64>(), *expected);
+                }
+                assert!((*parameters.add(count)).is_null());
+            }
+        }
+        assert_eq!(OPERATIONS.len(), 26);
+    }
+
     #[test]
     fn qwen_hash_known_vectors_and_padding_boundaries() {
         let hex = |bytes: &[u8]| {
