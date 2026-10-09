@@ -209,6 +209,14 @@ fn ranges_layout(
     if (operation != Operation::Bf16 && elements > i32::MAX as usize)
         || layout.grid == 0
         || layout.grid > i32::MAX as u32
+        || layout.shared_bytes
+            != if operation == Operation::QsaAttend {
+                8332
+            } else {
+                0
+            }
+        || layout.grid_y == 0
+        || layout.grid_y > i32::MAX as u32
         || layout.grid_z == 0
         || layout.grid_z > i32::MAX as u32
         || layout.block == 0
@@ -310,6 +318,190 @@ fn admission<'asset>(
     Ok((asset, layout, handles))
 }
 impl Context<'_> {
+    fn qsa_call(
+        &self,
+        operation: Operation,
+        buffers: &[&DeviceBuffer<'_>],
+        value: u32,
+    ) -> Result<()> {
+        let (asset, layout, handles) = admission(
+            self,
+            buffers,
+            Admission {
+                operation,
+                layout: qwen_ffi::qsa_layout(operation, value),
+                asset: qwen_ffi::asset(operation),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(operation, layout, handles, 0.0),
+        )
+    }
+
+    /// Closed QSA split q gate; unqualified assets refuse before mutation.
+    pub fn qsa_split_q_gate(
+        &self,
+        full: &DeviceBuffer<'_>,
+        query: &mut DeviceBuffer<'_>,
+        gate: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::QsaSplit, &[full, query, gate], 0.0, false)
+    }
+
+    /// Closed QSA norm q; unqualified assets refuse before mutation.
+    pub fn qsa_norm_q(
+        &self,
+        input: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::QsaNormQ, &[input, gamma, output], 0.0, false)
+    }
+
+    /// Closed QSA norm k; unqualified assets refuse before mutation.
+    pub fn qsa_norm_k(
+        &self,
+        input: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::QsaNormK, &[input, gamma, output], 0.0, false)
+    }
+
+    /// Closed QSA norm index q; unqualified assets refuse before mutation.
+    pub fn qsa_norm_index_q(
+        &self,
+        input: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::QsaNormIndexQ,
+            &[input, gamma, output],
+            0.0,
+            false,
+        )
+    }
+
+    /// Closed QSA rope q; unqualified assets refuse before mutation.
+    pub fn qsa_rope_q(
+        &self,
+        input: &DeviceBuffer<'_>,
+        position: u32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qsa_call(Operation::QsaRopeQ, &[input, output], position)
+    }
+
+    /// Closed QSA rope k; unqualified assets refuse before mutation.
+    pub fn qsa_rope_k(
+        &self,
+        input: &DeviceBuffer<'_>,
+        position: u32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qsa_call(Operation::QsaRopeK, &[input, output], position)
+    }
+
+    /// Closed QSA rope index q; unqualified assets refuse before mutation.
+    pub fn qsa_rope_index_q(
+        &self,
+        input: &DeviceBuffer<'_>,
+        position: u32,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qsa_call(Operation::QsaRopeIndexQ, &[input, output], position)
+    }
+
+    /// Closed QSA index append; unqualified assets refuse before mutation.
+    pub fn qsa_index_append(
+        &self,
+        raw: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        prior: &DeviceBuffer<'_>,
+        next: &mut DeviceBuffer<'_>,
+        position: u32,
+    ) -> Result<()> {
+        self.qsa_call(
+            Operation::QsaIndexAppend,
+            &[raw, gamma, prior, next],
+            position,
+        )
+    }
+
+    /// Closed QSA pack kv; unqualified assets refuse before mutation.
+    pub fn qsa_pack_kv(
+        &self,
+        key: &DeviceBuffer<'_>,
+        value: &DeviceBuffer<'_>,
+        packed_key: &mut DeviceBuffer<'_>,
+        packed_value: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::QsaPackKv,
+            &[key, value, packed_key, packed_value],
+            0.0,
+            false,
+        )
+    }
+
+    /// Closed QSA block scores; unqualified assets refuse before mutation.
+    pub fn qsa_block_scores(
+        &self,
+        pooled: &DeviceBuffer<'_>,
+        dead: &DeviceBuffer<'_>,
+        index_query: &DeviceBuffer<'_>,
+        scores: &mut DeviceBuffer<'_>,
+        position: u32,
+    ) -> Result<()> {
+        self.qsa_call(
+            Operation::QsaBlockScores,
+            &[pooled, dead, index_query, scores],
+            position,
+        )
+    }
+
+    /// Closed QSA block topk; unqualified assets refuse before mutation.
+    pub fn qsa_block_topk(
+        &self,
+        scores: &DeviceBuffer<'_>,
+        ids: &mut DeviceBuffer<'_>,
+        position: u32,
+    ) -> Result<()> {
+        self.qsa_call(Operation::QsaBlockTopk, &[scores, ids], position)
+    }
+
+    /// Closed QSA attend; unqualified assets refuse before mutation.
+    pub fn qsa_attend(
+        &self,
+        query: &DeviceBuffer<'_>,
+        packed_key: &DeviceBuffer<'_>,
+        packed_value: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        width: u32,
+    ) -> Result<()> {
+        self.qsa_call(
+            Operation::QsaAttend,
+            &[query, packed_key, packed_value, output],
+            width,
+        )
+    }
+
+    /// Closed QSA gate f32; unqualified assets refuse before mutation.
+    pub fn qsa_gate_f32(
+        &self,
+        attention: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(Operation::QsaGate, &[attention, gate, output], 0.0, false)
+    }
+
     /// Native quantized-expert SwiGLU on two fixed 640-value F32 vectors.
     pub fn moe_swiglu_f32(
         &self,
@@ -714,6 +906,117 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    #[test]
+    fn qsa_new_preflight_checks_whole_spans_aliases_and_fixed_shared_memory() {
+        for operation in qwen_ffi::QSA_OPERATIONS {
+            let value = if operation == Operation::QsaAttend {
+                2051
+            } else {
+                262143
+            };
+            let layout = qwen_ffi::qsa_layout(operation, value).unwrap();
+            let handles =
+                std::array::from_fn(|i| ffi::BufferHandle::synthetic(0x10000000 * (i as u64 + 1)));
+            assert_eq!(
+                ranges_layout(operation, layout, handles, layout.bytes, false),
+                Ok(())
+            );
+            for output in (0..layout.count).filter(|i| layout.outputs & (1 << i) != 0) {
+                let mut short = layout.bytes;
+                short[output] -= 1;
+                assert_eq!(
+                    ranges_layout(operation, layout, handles, short, false),
+                    Err(Error::InvalidQwenShape)
+                );
+                for input in 0..layout.count {
+                    if input == output {
+                        continue;
+                    }
+                    let mut alias = handles;
+                    alias[output] = handles[input];
+                    assert_eq!(
+                        ranges_layout(operation, layout, alias, layout.bytes, false),
+                        Err(Error::OutputAliasesInput)
+                    );
+                }
+            }
+            let mut wrapped = handles;
+            wrapped[0] = ffi::BufferHandle::synthetic(u64::MAX - 3);
+            assert_eq!(
+                ranges_layout(operation, layout, wrapped, layout.bytes, false),
+                Err(Error::InvalidQwenShape)
+            );
+            let mut malformed = layout;
+            malformed.shared_bytes = if layout.shared_bytes == 0 { 8332 } else { 0 };
+            assert_eq!(
+                ranges_layout(operation, malformed, handles, layout.bytes, false),
+                Err(Error::InvalidQwenShape)
+            );
+            assert_eq!(
+                ranges_layout(operation, layout, handles, layout.bytes, true),
+                Err(Error::OutputAliasesInput)
+            );
+            assert!(qwen_ffi::asset(operation).is_none());
+        }
+    }
+
+    #[test]
+    fn qsa_new_slots_keep_atomic_lookup_and_uncertain_completion_owners() {
+        for operation in qwen_ffi::QSA_OPERATIONS {
+            let asset = qwen_ffi::mock_asset(operation);
+            let backend = Mock::default();
+            let cache = Cache::new();
+            execute(&backend, &cache, &asset, arguments(operation)).unwrap();
+            execute(&backend, &cache, &asset, arguments(operation)).unwrap();
+            assert_eq!(
+                *backend.trace.borrow(),
+                [
+                    "push", "load", "lookup", "launch", "sync", "restore", "push", "launch",
+                    "sync", "restore"
+                ]
+            );
+            assert_eq!(ready(&cache), 1);
+            let failed = Mock::fault(&["lookup", "unload"]);
+            let cache = Cache::new();
+            assert_eq!(
+                execute(&failed, &cache, &asset, arguments(operation)),
+                Err(nested(error("lookup"), error("unload")))
+            );
+            assert_eq!(ready(&cache), 0);
+            assert!(failed.poison.get());
+            assert_eq!(
+                *failed.trace.borrow(),
+                ["push", "load", "lookup", "unload", "restore"]
+            );
+            let failed = Mock::fault(&["launch", "sync", "restore"]);
+            let cache = Cache::new();
+            let drops = Rc::new(Cell::new(0));
+            assert_eq!(
+                execute(
+                    &failed,
+                    &cache,
+                    &asset,
+                    arguments(operation).observe_drop(Rc::clone(&drops))
+                ),
+                Err(nested(
+                    nested(error("launch"), error("sync")),
+                    error("restore")
+                ))
+            );
+            assert_eq!(drops.get(), 0);
+            assert!(failed.poison.get());
+            let before = failed.trace.borrow().clone();
+            assert_eq!(
+                execute(&failed, &cache, &asset, arguments(operation)),
+                Err(Error::ContextPoisoned)
+            );
+            assert_eq!(*failed.trace.borrow(), before);
+            unload(&failed, &cache).unwrap();
+            assert_eq!(*failed.trace.borrow(), before);
+            assert_eq!(ready(&cache), 0);
+        }
+    }
+
     const MOE_OPERATIONS: [Operation; 4] = [
         Operation::MoeSwiglu,
         Operation::MoeSharedScalar,
@@ -777,6 +1080,113 @@ mod tests {
                 _ => unreachable!("four frozen MoE methods"),
             };
             assert_eq!(result, Err(Error::UnsupportedPlatform));
+            assert_eq!(context.allocated.get(), 99);
+            assert_eq!(ready(&context.qwen_kernels), 0);
+            assert!(!context.poisoned.get());
+            for (i, buffer) in buffers.iter_mut().enumerate() {
+                assert!(
+                    buffer.handle == Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1)))
+                );
+                assert_eq!(buffer.bytes, layout.bytes[i]);
+                // Synthetic owners have no CUDA allocation to free.
+                buffer.handle = None;
+            }
+        }
+    }
+
+    #[cfg(not(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    )))]
+    #[test]
+    fn qsa_new_public_slots_refuse_without_native_or_owner_mutation() {
+        use crate::{Driver, FixedPairKernels, ProjectionKernels};
+        use std::marker::PhantomData;
+        let driver = Driver {
+            api: Rc::new(ffi::Api),
+            version: 0,
+        };
+        let make_context = || Context {
+            driver: &driver,
+            handle: Some(ffi::ContextHandle::synthetic(1)),
+            budget: 1_000_000,
+            allocated: Cell::new(99),
+            poisoned: Cell::new(false),
+            vector_add_kernel: Cell::new(None),
+            matvec_kernel: Cell::new(None),
+            q5_k_kernel: Cell::<Option<FixedPairKernels>>::new(None),
+            q6_k_kernel: Cell::new(None),
+            common_quantizer: Cell::new(None),
+            projection_kernels: std::array::from_fn(|_| {
+                Cell::<Option<ProjectionKernels>>::new(None)
+            }),
+            qwen_kernels: Cache::new(),
+        };
+        let context = make_context();
+        let other = make_context();
+        for operation in qwen_ffi::QSA_OPERATIONS {
+            let layout = operation.layout();
+            let mut buffers: Vec<_> = (0..layout.count)
+                .map(|i| DeviceBuffer {
+                    context: &context,
+                    handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))),
+                    bytes: layout.bytes[i],
+                    _thread: PhantomData,
+                })
+                .collect();
+            let (inputs, outputs) = buffers.split_at_mut(layout.outputs.trailing_zeros() as usize);
+            let result = match operation {
+                Operation::QsaSplit => {
+                    let (q, gate) = outputs.split_at_mut(1);
+                    context.qsa_split_q_gate(&inputs[0], &mut q[0], &mut gate[0])
+                }
+                Operation::QsaNormQ => context.qsa_norm_q(&inputs[0], &inputs[1], &mut outputs[0]),
+                Operation::QsaNormK => context.qsa_norm_k(&inputs[0], &inputs[1], &mut outputs[0]),
+                Operation::QsaNormIndexQ => {
+                    context.qsa_norm_index_q(&inputs[0], &inputs[1], &mut outputs[0])
+                }
+                Operation::QsaRopeQ => context.qsa_rope_q(&inputs[0], 0, &mut outputs[0]),
+                Operation::QsaRopeK => context.qsa_rope_k(&inputs[0], 0, &mut outputs[0]),
+                Operation::QsaRopeIndexQ => {
+                    context.qsa_rope_index_q(&inputs[0], 0, &mut outputs[0])
+                }
+                Operation::QsaIndexAppend => {
+                    context.qsa_index_append(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0)
+                }
+                Operation::QsaPackKv => {
+                    let (k, v) = outputs.split_at_mut(1);
+                    context.qsa_pack_kv(&inputs[0], &inputs[1], &mut k[0], &mut v[0])
+                }
+                Operation::QsaBlockScores => {
+                    context.qsa_block_scores(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 0)
+                }
+                Operation::QsaBlockTopk => context.qsa_block_topk(&inputs[0], &mut outputs[0], 0),
+                Operation::QsaAttend => {
+                    context.qsa_attend(&inputs[0], &inputs[1], &inputs[2], &mut outputs[0], 1)
+                }
+                Operation::QsaGate => context.qsa_gate_f32(&inputs[0], &inputs[1], &mut outputs[0]),
+                _ => unreachable!("exact thirteen QSA methods"),
+            };
+            assert_eq!(result, Err(Error::UnsupportedQwenOperation));
+            let mut foreign = DeviceBuffer {
+                context: &other,
+                handle: Some(ffi::BufferHandle::synthetic(0x90000000)),
+                bytes: layout.bytes[0],
+                _thread: PhantomData,
+            };
+            assert_eq!(
+                context.qsa_call(operation, &[&foreign], 0),
+                Err(Error::ContextMismatch)
+            );
+            foreign.handle = None;
+            context.poisoned.set(true);
+            let refs: Vec<_> = buffers.iter().collect();
+            assert_eq!(
+                context.qsa_call(operation, &refs, 0),
+                Err(Error::ContextPoisoned)
+            );
+            context.poisoned.set(false);
             assert_eq!(context.allocated.get(), 99);
             assert_eq!(ready(&context.qwen_kernels), 0);
             assert!(!context.poisoned.get());
@@ -918,7 +1328,10 @@ mod tests {
             ranges_layout(operation, layout, handles, shortened, false),
             Err(Error::InvalidQwenShape)
         );
-        assert!(qwen_ffi::asset(operation).is_none());
+        qwen_ffi::asset(operation)
+            .expect("separately admitted163 component")
+            .validate(operation)
+            .unwrap();
     }
 
     #[derive(Default)]
