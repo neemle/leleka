@@ -34,6 +34,7 @@ pub(crate) enum Error {
     IdentityMismatch,
     InputRead,
     InputAllocation,
+    CudaExecution,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, Error>;

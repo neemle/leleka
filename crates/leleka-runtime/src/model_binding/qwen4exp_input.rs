@@ -134,6 +134,8 @@ pub(crate) struct ModelBinding {
     embedding_bytes: usize,
     identity: BindingIdentity,
     layers: Box<[BoundLayer]>,
+    expert_count: u32,
+    expert_used_count: u32,
 }
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
@@ -151,6 +153,7 @@ impl ModelBinding {
         let embedding_bytes = decode::row_bytes(embedding_kind, EMBEDDING_VALUES)?;
         validate_ple_descriptor(&artifact)?;
         let layers = bind_layers(&artifact)?;
+        let (expert_count, expert_used_count) = bind_expert_counts(&artifact)?;
         Ok(Self {
             artifact: RefCell::new(artifact),
             constants,
@@ -158,7 +161,15 @@ impl ModelBinding {
             embedding_bytes,
             identity: BindingIdentity(Rc::new(())),
             layers,
+            expert_count,
+            expert_used_count,
         })
+    }
+    pub(crate) fn expert_count(&self) -> u32 {
+        self.expert_count
+    }
+    pub(crate) fn expert_used_count(&self) -> u32 {
+        self.expert_used_count
     }
     pub(crate) fn ordered_layers(&self) -> &[BoundLayer] {
         &self.layers
@@ -216,6 +227,15 @@ impl ModelBinding {
         Ok(bytes)
     }
 }
+fn bind_expert_counts(artifact: &Qwen4ExpArtifact) -> InputResult<(u32, u32)> {
+    let count = artifact.topology().expert_count();
+    let used = artifact.topology().expert_used_count();
+    if count == 0 || used == 0 || used > count {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok((count, used))
+}
+
 fn validate_ple_descriptor(artifact: &Qwen4ExpArtifact) -> InputResult<()> {
     let ple = artifact
         .tensor(TensorRole::Global(GlobalRole::PerLayerTokenEmbedding))
