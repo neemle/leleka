@@ -30,6 +30,15 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 #include <math.h>
+// Native theta is a runtime kernel parameter. Preserve its hardware approximate
+// LG2 lowering: a literal operand is constant-folded to a different float word.
+// Private module storage has no product write path or caller-selectable value.
+namespace {
+__device__ volatile uint32_t qsa_theta_word = 0x3f1ab32bu;
+__device__ __forceinline__ float runtime_theta_scale(){
+ return __uint_as_float(qsa_theta_word);
+}
+}
 __device__ __forceinline__ float failure(){return __uint_as_float(0x7fc00000u);}
 __device__ __forceinline__ float warp_sum(float x){
 #pragma unroll
@@ -60,7 +69,7 @@ template<int W> __device__ void rope_row(const float*x,uint32_t position,float*y
  int row=blockIdx.y,pair=threadIdx.x;if(pair>=W/2)return;size_t start=size_t(row)*W;
  if(pair>=32){y[start+2*pair]=x[start+2*pair];y[start+2*pair+1]=x[start+2*pair+1];return;}
  // Original host powf(1e7f,-2.f/64): exact word independently checked in build receipt.
- const float theta_scale=__uint_as_float(0x3f1ab32bu);
+ const float theta_scale=runtime_theta_scale();
  float theta=float(position)*powf(theta_scale,float(pair));float c=cosf(theta),s=sinf(theta);
  float a=x[start+pair],b=x[start+pair+32];float lo=a*c-b*s,hi=a*s+b*c;
  y[start+pair]=isfinite(lo)?lo:failure();y[start+pair+32]=isfinite(hi)?hi:failure();
@@ -95,7 +104,7 @@ extern "C" __global__ void leleka_qsa_index_append(const float*raw,const float*g
  if(d<128){values[d]=scale*mean*gamma[d];if(!isfinite(values[d]))atomicOr(&bad,1);}
  __syncthreads();if(d>=128)return;
  float y=values[d];if(d<64){int pair=d%32;uint32_t rope_pos=pos==0?0:4*(pos/4);
- float theta=float(rope_pos)*powf(__uint_as_float(0x3f1ab32bu),float(pair));float c=cosf(theta),s=sinf(theta);
+ float theta=float(rope_pos)*powf(runtime_theta_scale(),float(pair));float c=cosf(theta),s=sinf(theta);
  float a=values[pair],z=values[pair+32];y=d<32?a*c-z*s:a*s+z*c;}
  y=bad||!isfinite(y)?failure():y;
  next[512+d]=y;if(pos==0)next[384+d]=y;
