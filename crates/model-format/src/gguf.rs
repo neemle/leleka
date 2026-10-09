@@ -202,6 +202,16 @@ impl VerifiedGgufFile {
         Ok(snapshot)
     }
 
+    /// Parse only split metadata for the model binder's early admission phase.
+    /// Profile and tokenizer fields are skipped so their errors cannot precede
+    /// rejection of an invalid shard split.
+    pub(crate) fn split_snapshot(&mut self) -> Result<MetadataSnapshot> {
+        self.check_size()?;
+        let snapshot = read_split_metadata_snapshot(&mut self.file, self.index.summary.file_size)?;
+        self.check_size()?;
+        Ok(snapshot)
+    }
+
     /// Parse only Qwen profile fields, deferring tokenizer work so the model
     /// binder can preserve profile-before-tokenizer error precedence.
     pub(crate) fn profile_snapshot(&mut self) -> Result<MetadataSnapshot> {
@@ -390,6 +400,20 @@ fn read_metadata_snapshot(
     qwen_keys: Option<&[&str]>,
     parse_tokenizer: bool,
 ) -> Result<MetadataSnapshot> {
+    read_metadata_snapshot_with_architecture(file, size, qwen_keys, parse_tokenizer, true)
+}
+
+fn read_split_metadata_snapshot(file: &mut File, size: u64) -> Result<MetadataSnapshot> {
+    read_metadata_snapshot_with_architecture(file, size, None, false, false)
+}
+
+fn read_metadata_snapshot_with_architecture(
+    file: &mut File,
+    size: u64,
+    qwen_keys: Option<&[&str]>,
+    parse_tokenizer: bool,
+    parse_architecture: bool,
+) -> Result<MetadataSnapshot> {
     file.seek(SeekFrom::Start(0))?;
     let mut cursor = Cursor { file, size };
     cursor.skip(16)?; // magic, version, tensor count
@@ -417,7 +441,9 @@ fn read_metadata_snapshot(
         }
         let kind = cursor.u32()?;
         match key.as_str() {
-            "general.architecture" if kind == 8 => architecture = Some(cursor.string()?),
+            "general.architecture" if parse_architecture && kind == 8 => {
+                architecture = Some(cursor.string()?)
+            }
             "split.no" if kind == 2 => split_no = Some(u64::from(cursor.u16()?)),
             "split.count" if kind == 2 => split_count = Some(u64::from(cursor.u16()?)),
             "split.tensors.count" if kind == 5 => {

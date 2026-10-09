@@ -297,8 +297,12 @@ impl Qwen4ExpArtifact {
     }
 
     fn bind_after_identity(owners: [VerifiedGgufFile; 2]) -> Result<Self, BindingError> {
-        validate_owner_split(&owners)?;
         let mut owners = owners;
+        let split_metadata = [
+            owners[0].split_snapshot().map_err(BindingError::Io)?,
+            owners[1].split_snapshot().map_err(BindingError::Io)?,
+        ];
+        validate_owner_split(&owners, &split_metadata)?;
         let mut snapshots = [
             owners[0].profile_snapshot().map_err(BindingError::Io)?,
             owners[1].profile_snapshot().map_err(BindingError::Io)?,
@@ -387,7 +391,10 @@ impl Qwen4ExpArtifact {
     }
 }
 
-fn validate_owner_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingError> {
+fn validate_owner_split(
+    owners: &[VerifiedGgufFile; 2],
+    metadata: &[MetadataSnapshot; 2],
+) -> Result<(), BindingError> {
     for (number, owner) in owners.iter().enumerate() {
         let summary = &owner.index().summary;
         if summary.split_no != Some(number as u64) {
@@ -397,6 +404,17 @@ fn validate_owner_split(owners: &[VerifiedGgufFile; 2]) -> Result<(), BindingErr
             return Err(BindingError::Split("split.count"));
         }
         if summary.split_tensors_count != Some(1224) {
+            return Err(BindingError::Split("split.tensors.count"));
+        }
+    }
+    for (number, snapshot) in metadata.iter().enumerate() {
+        if snapshot.split_no != Some(number as u64) {
+            return Err(BindingError::Split("split.no"));
+        }
+        if snapshot.split_count != Some(2) {
+            return Err(BindingError::Split("split.count"));
+        }
+        if snapshot.split_tensors_count != Some(1224) {
             return Err(BindingError::Split("split.tensors.count"));
         }
     }
