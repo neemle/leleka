@@ -1032,6 +1032,9 @@ dependencies = [
 [[package]]
 name = "leleka-runtime"
 version = "0.1.0"
+dependencies = [
+ "leleka-model-format",
+]
 
 [[package]]
 name = "leleka-tokenizer"
