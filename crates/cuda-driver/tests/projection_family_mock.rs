@@ -182,6 +182,13 @@ fn common_protocol_matrix() {
         ),
         Err(Error::ContextMismatch)
     );
+    // Release the completed admission/refusal fixtures before allocating the
+    // mixed-mode matrix below. The mock has a deliberately finite buffer table.
+    drop(z);
+    foreign.close().unwrap();
+    drop(w);
+    drop(x);
+    drop(y);
     for mode in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
         if (mode == 0 && !q8_enabled)
             || (mode == 1 && !q4k_enabled)
@@ -416,11 +423,6 @@ fn common_protocol_matrix() {
         drop(q4k_weights);
         drop(q8_weights);
     }
-    drop(z);
-    foreign.close().unwrap();
-    drop(w);
-    drop(x);
-    drop(y);
     context.close().unwrap();
 }
 
