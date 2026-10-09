@@ -243,9 +243,39 @@ impl Asset {
         Ok(())
     }
 }
+// Finite router component admission. This is not a full-model capability.
+const ROUTE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x4b, 0xd2, 0xc9, 0xc4, 0xe1, 0x0b, 0x9a, 0xa0, 0xbc, 0xc2, 0xb1, 0xa8, 0x60, 0xf6, 0x7d,
+        0xb0, 0x4f, 0x01, 0xd1, 0x7f, 0x59, 0xc9, 0x3b, 0xde, 0xa0, 0xae, 0x42, 0x67, 0x90, 0xd6,
+        0x73, 0x73,
+    ],
+    ptx_sha256: [
+        0x48, 0x04, 0xcc, 0xad, 0xee, 0x77, 0xaa, 0xbd, 0xa8, 0x80, 0xfb, 0xc0, 0xa5, 0xb3, 0x4f,
+        0x10, 0xe8, 0x58, 0x51, 0xc1, 0x69, 0xea, 0xa8, 0x96, 0xf3, 0x31, 0x4b, 0xed, 0x64, 0x78,
+        0xe2, 0x25,
+    ],
+    oracle_sha256: [
+        0x00, 0x6c, 0xde, 0x3f, 0xa5, 0xbc, 0xdb, 0x72, 0x1c, 0x8e, 0x8d, 0x8a, 0x7b, 0xdc, 0x10,
+        0x94, 0xb1, 0xd2, 0xff, 0x09, 0xec, 0x7b, 0xdc, 0x9b, 0x3a, 0x18, 0x55, 0xe4, 0x94, 0xd8,
+        0xd3, 0x9e,
+    ],
+    compiler: "NVCC 12.8.93; CUDA 12.8.1; GCC 13.3",
+    compiler_flags: "-ptx -O3 -std=c++17 -arch=compute_120; no --use_fast_math",
+    qualification_receipt: "STRA-166 b31a40ef-50b1-4ece-8d9d-1467c1feb388",
+    comparison: "RTX5090 driver595.91.07: five synthetic cases, 50 IDs and 50 F32 weight bits exact against unchanged native oracle; model quality unqualified",
+    abi_version: 1,
+    topology: [512, 10, 1],
+};
+const ROUTE_ASSET: Asset = Asset {
+    operation: Operation::RouteTop10,
+    ptx: concat!(include_str!("moe_route_top10.ptx"), "\0").as_bytes(),
+    receipt: ROUTE_RECEIPT,
+    pin: ROUTE_RECEIPT,
+};
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
-    // No GR producer has delivered qualified executable bytes/ABI receipts.
-    // Never install a dummy kernel or reinterpret a projection asset here.
+    // Remaining GR/BF16 producers have not delivered complete qualification.
     match operation {
         Operation::Down
         | Operation::Up
@@ -255,8 +285,8 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
         | Operation::LayerGate
         | Operation::FinalGate
         | Operation::InjectResidual
-        | Operation::Bf16
-        | Operation::RouteTop10 => None,
+        | Operation::Bf16 => None,
+        Operation::RouteTop10 => Some(&ROUTE_ASSET),
     }
 }
 

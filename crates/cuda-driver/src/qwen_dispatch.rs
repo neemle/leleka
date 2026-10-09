@@ -783,7 +783,14 @@ mod tests {
     #[test]
     fn qwen_receipt_refusal_precedes_any_backend_mutation() {
         for op in OPERATIONS {
-            assert!(qwen_ffi::asset(op).is_none());
+            if op == Operation::RouteTop10 {
+                qwen_ffi::asset(op)
+                    .expect("admitted router")
+                    .validate(op)
+                    .unwrap();
+            } else {
+                assert!(qwen_ffi::asset(op).is_none());
+            }
             for change in 0..9 {
                 let mut asset = qwen_ffi::mock_asset(op);
                 match change {

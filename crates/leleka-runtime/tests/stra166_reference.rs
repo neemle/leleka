@@ -25,6 +25,8 @@ fn xor_sum(mut lanes: [f32; 32]) -> [f32; 32] {
     lanes
 }
 
+// Lane indexing deliberately mirrors the independent frozen reduction order.
+#[allow(clippy::needless_range_loop)]
 pub fn reference(logits: &[f32; EXPERTS]) -> Option<Reference> {
     if logits.iter().any(|value| !value.is_finite()) {
         return None;
