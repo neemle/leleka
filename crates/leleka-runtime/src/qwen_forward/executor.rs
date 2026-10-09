@@ -18,6 +18,35 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 
+/// Fixed operator labels only; diagnostics never contain request/model data.
+#[derive(Debug)]
+enum ForwardPhase {
+    Input,
+    ReadAttention,
+    Ple,
+    Gdn,
+    QsaIndex,
+    QsaAttention,
+    GrAttentionInject,
+    GrFfn,
+    MoeRoute,
+    MoeExpert,
+    GrFfnInject,
+    Output,
+}
+
+/// Stderr failures cannot replace the original stage error or alter rollback.
+fn diagnose<T>(phase: ForwardPhase, layer: u32, pos: Position, result: Result<T>) -> Result<T> {
+    result.inspect_err(|error| {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-native phase={phase:?} layer={layer} position={} error={error:?}",
+            pos.get(),
+        );
+    })
+}
+
 pub(crate) struct QwenForward;
 
 impl QwenForward {
@@ -68,13 +97,20 @@ impl QwenForward {
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
 
-            let input = match (binding.kar_ple_binding(), kar_cache) {
-                (None, None) => InputStage::consume(binding, token, pos, txn)?,
-                (Some(_), Some(cache)) => InputStage::consume_kar(binding, cache, token, pos, txn)?,
-                // Never interpret a missing or wrong loaded provider as a
-                // request to switch modes or fall back to the native rows.
-                _ => return Err(Error::IdentityMismatch),
-            };
+            let input = diagnose(
+                ForwardPhase::Input,
+                0,
+                pos,
+                match (binding.kar_ple_binding(), kar_cache) {
+                    (None, None) => InputStage::consume(binding, token, pos, txn),
+                    (Some(_), Some(cache)) => {
+                        InputStage::consume_kar(binding, cache, token, pos, txn)
+                    }
+                    // Never interpret a missing or wrong loaded provider as a
+                    // request to switch modes or fall back to the native rows.
+                    _ => Err(Error::IdentityMismatch),
+                },
+            )?;
             txn.stage_input(input)?;
 
             let mut previous = None;
@@ -82,56 +118,109 @@ impl QwenForward {
                 #[cfg(test)]
                 eprintln!("integration: starting layer {}", descriptor.index());
                 let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-                let residual = read_layer_attention(binding, layer, previous.as_ref(), txn)?;
+                let residual = diagnose(
+                    ForwardPhase::ReadAttention,
+                    layer.get(),
+                    pos,
+                    read_layer_attention(binding, layer, previous.as_ref(), txn),
+                )?;
                 let injected = match descriptor.kind() {
                     BoundLayerKind::Gdn => {
                         let prior = txn.gdn_prior(layer)?;
-                        let mut attention = GdnStage::step(binding, layer, &residual, &prior, txn)?;
+                        let mut attention = diagnose(
+                            ForwardPhase::Gdn,
+                            layer.get(),
+                            pos,
+                            GdnStage::step(binding, layer, &residual, &prior, txn),
+                        )?;
                         attention.validate_origin(&binding.identity())?;
                         attention.identity().validate(token, pos, layer)?;
                         let pending = attention.take_pending()?;
                         txn.stage_gdn(&prior, pending)?;
-                        GrStage::inject(
-                            binding,
-                            &residual,
-                            attention.output(),
-                            attention.identity(),
-                            txn,
+                        diagnose(
+                            ForwardPhase::GrAttentionInject,
+                            layer.get(),
+                            pos,
+                            GrStage::inject(
+                                binding,
+                                &residual,
+                                attention.output(),
+                                attention.identity(),
+                                txn,
+                            ),
                         )?
                     }
                     BoundLayerKind::Qsa => {
                         let prior = txn.qsa_prior(layer)?;
-                        let mut prepared =
-                            QsaIndexStage::prepare(binding, layer, &residual, pos, &prior, txn)?;
+                        let mut prepared = diagnose(
+                            ForwardPhase::QsaIndex,
+                            layer.get(),
+                            pos,
+                            QsaIndexStage::prepare(binding, layer, &residual, pos, &prior, txn),
+                        )?;
                         prepared.validate_origin(&binding.identity(), layer)?;
                         prepared.identity().validate(token, pos, layer)?;
                         let pending = prepared.take_pending()?;
                         txn.stage_qsa(&prior, pending)?;
-                        let attention = QsaAttentionStage::decode(binding, layer, prepared, txn)?;
+                        let attention = diagnose(
+                            ForwardPhase::QsaAttention,
+                            layer.get(),
+                            pos,
+                            QsaAttentionStage::decode(binding, layer, prepared, txn),
+                        )?;
                         attention.validate_origin(&binding.identity(), layer)?;
                         attention.identity().validate(token, pos, layer)?;
-                        GrStage::inject(
-                            binding,
-                            &residual,
-                            attention.output(),
-                            attention.identity(),
-                            txn,
+                        diagnose(
+                            ForwardPhase::GrAttentionInject,
+                            layer.get(),
+                            pos,
+                            GrStage::inject(
+                                binding,
+                                &residual,
+                                attention.output(),
+                                attention.identity(),
+                                txn,
+                            ),
                         )?
                     }
                 };
-                let ffn = GrStage::read_ffn(binding, layer, &injected, txn)?;
-                let route = MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn)?;
-                let experts = MoeExpertStage::execute(binding, layer, route, &ffn, txn)?;
+                let ffn = diagnose(
+                    ForwardPhase::GrFfn,
+                    layer.get(),
+                    pos,
+                    GrStage::read_ffn(binding, layer, &injected, txn),
+                )?;
+                let route = diagnose(
+                    ForwardPhase::MoeRoute,
+                    layer.get(),
+                    pos,
+                    MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn),
+                )?;
+                let experts = diagnose(
+                    ForwardPhase::MoeExpert,
+                    layer.get(),
+                    pos,
+                    MoeExpertStage::execute(binding, layer, route, &ffn, txn),
+                )?;
                 experts.validate_origin(&binding.identity())?;
                 experts.identity().validate(token, pos, layer)?;
-                let completed =
-                    GrStage::inject(binding, &ffn, experts.output(), experts.identity(), txn)?;
+                let completed = diagnose(
+                    ForwardPhase::GrFfnInject,
+                    layer.get(),
+                    pos,
+                    GrStage::inject(binding, &ffn, experts.output(), experts.identity(), txn),
+                )?;
                 txn.mark_layer_complete(&completed)?;
                 previous = Some(completed);
             }
             let output = output.ok_or(Error::Unsupported(Stage::Output))?;
             let final_residual = previous.as_ref().ok_or(Error::InvalidDimension)?;
-            let logits = output.logits(binding, final_residual, txn)?;
+            let logits = diagnose(
+                ForwardPhase::Output,
+                binding.layer_count().saturating_sub(1),
+                pos,
+                output.logits(binding, final_residual, txn),
+            )?;
             txn.finish_forward(logits)
         })
     }
@@ -160,7 +249,12 @@ fn read_layer_attention(
         1 => {
             let previous = previous.ok_or(Error::IdentityMismatch)?;
             let prior = txn.ple_prior()?;
-            let mut ple = InputStage::apply_ple(binding, previous, &prior, txn)?;
+            let mut ple = diagnose(
+                ForwardPhase::Ple,
+                layer.get(),
+                txn.position(),
+                InputStage::apply_ple(binding, previous, &prior, txn),
+            )?;
             ple.validate_origin(&binding.identity())?;
             ple.identity()
                 .validate(txn.token(), txn.position(), layer)?;

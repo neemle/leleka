@@ -15,6 +15,48 @@ use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
 const READ_DEVICE_BYTES: usize =
     2 * 10240 * 320 * 2 + 5 * 10240 * 4 + 2 * 320 * 4 + 2560 * 4 + 4 * 10240 * 2 + 4 * 4;
 
+// Closed diagnostic labels contain no tensor, request or artifact data.
+#[derive(Debug)]
+enum GrPhase {
+    Inputs,
+    Weights,
+    Norm,
+    Down,
+    Silu,
+    Up,
+    GateProducts,
+    GateMixed,
+    InjectProjection,
+}
+
+fn diagnose<T>(phase: GrPhase, result: Result<T>) -> Result<T> {
+    result.inspect_err(|error| {
+        use std::io::Write;
+        // Preserve the real error even when stderr is unavailable.
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-gr phase={phase:?} error={error:?}"
+        );
+    })
+}
+
+/// Only the three fixed failure sites below use existing finite readbacks.
+/// This emits two aggregate extrema, never elements or extra CUDA readbacks.
+fn diagnose_extrema<T>(phase: GrPhase, result: Result<T>, finite_input: &[f32]) -> Result<T> {
+    result.inspect_err(|error| {
+        use std::io::Write;
+        let min = finite_input.iter().copied().fold(f32::INFINITY, f32::min);
+        let max = finite_input
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max);
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-gr phase={phase:?} error={error:?} input_min={min} input_max={max}"
+        );
+    })
+}
+
 struct ReadCandidate {
     mixed: Box<[f32]>,
     inject: Option<[f32; 4]>,
@@ -196,10 +238,13 @@ impl GrStage {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(identity.token(), identity.position())?;
         validate_layer(identity.layer(), binding.layer_count())?;
-        validate_streams(streams)?;
+        diagnose(GrPhase::Inputs, validate_streams(streams))?;
         let context = txn.cuda_context()?;
         admit_budget(context, READ_DEVICE_BYTES)?;
-        let weights = binding.gr_weights(role).map_err(binding_error)?;
+        let weights = diagnose(
+            GrPhase::Weights,
+            binding.gr_weights(role).map_err(binding_error),
+        )?;
         if !weights.matches(&binding.identity(), role) {
             return Err(Error::IdentityMismatch);
         }
@@ -235,10 +280,13 @@ impl GrStage {
         residual
             .identity
             .validate(txn.token(), txn.position(), residual.identity.layer())?;
-        validate_streams(residual.streams())?;
+        diagnose(GrPhase::Inputs, validate_streams(residual.streams()))?;
         let context = txn.cuda_context()?;
         admit_budget(context, READ_DEVICE_BYTES)?;
-        let weights = binding.gr_weights(GrRole::Final).map_err(binding_error)?;
+        let weights = diagnose(
+            GrPhase::Weights,
+            binding.gr_weights(GrRole::Final).map_err(binding_error),
+        )?;
         if !weights.matches(&binding.identity(), GrRole::Final) || weights.inject().is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -303,43 +351,78 @@ fn read_cuda(
     let mut gates = context.allocate(40960).map_err(driver_error)?;
     let mut products = context.allocate(40960).map_err(driver_error)?;
     let mut mixed = context.allocate(10240).map_err(driver_error)?;
-    context
-        .gr_norm_f32(&residual, &gamma, weights.epsilon(), &mut xn)
-        .map_err(driver_error)?;
-    download_f32(&xn, 10240)?;
-    context
-        .gr_down_projection_bf16_f32(&down_weights, &xn, &mut down)
-        .map_err(driver_error)?;
-    download_f32(&down, 320)?;
-    context
-        .gr_down_silu_hc_f32(&down, &mut activated)
-        .map_err(driver_error)?;
-    download_f32(&activated, 320)?;
-    context
-        .gr_up_projection_bf16_f32(&up_weights, &activated, &mut gates)
-        .map_err(driver_error)?;
-    download_f32(&gates, 10240)?;
+    diagnose(
+        GrPhase::Norm,
+        context
+            .gr_norm_f32(&residual, &gamma, weights.epsilon(), &mut xn)
+            .map_err(driver_error),
+    )?;
+    let xn_values = diagnose(GrPhase::Norm, download_f32(&xn, 10240))?;
+    diagnose(
+        GrPhase::Down,
+        context
+            .gr_down_projection_bf16_f32(&down_weights, &xn, &mut down)
+            .map_err(driver_error),
+    )?;
+    let down_values = diagnose(GrPhase::Down, download_f32(&down, 320))?;
+    diagnose_extrema(
+        GrPhase::Silu,
+        context
+            .gr_down_silu_hc_f32(&down, &mut activated)
+            .map_err(driver_error),
+        &down_values,
+    )?;
+    diagnose_extrema(GrPhase::Silu, download_f32(&activated, 320), &down_values)?;
+    drop(down_values);
+    diagnose(
+        GrPhase::Up,
+        context
+            .gr_up_projection_bf16_f32(&up_weights, &activated, &mut gates)
+            .map_err(driver_error),
+    )?;
+    let gate_values = diagnose(GrPhase::Up, download_f32(&gates, 10240))?;
     if final_mix {
-        context
-            .gr_gate_mean_final_unfused_f32(&xn, &gates, &mut products, &mut mixed)
-            .map_err(driver_error)?;
+        diagnose_extrema(
+            GrPhase::GateProducts,
+            context
+                .gr_gate_mean_final_unfused_f32(&xn, &gates, &mut products, &mut mixed)
+                .map_err(driver_error),
+            &gate_values,
+        )?;
     } else {
-        context
-            .gr_gate_mean_layer_fused_f32(&xn, &gates, &mut products, &mut mixed)
-            .map_err(driver_error)?;
+        diagnose_extrema(
+            GrPhase::GateProducts,
+            context
+                .gr_gate_mean_layer_fused_f32(&xn, &gates, &mut products, &mut mixed)
+                .map_err(driver_error),
+            &gate_values,
+        )?;
     }
-    download_f32(&products, 10240)?;
-    let mixed_values = download_f32(&mixed, 2560)?;
+    diagnose_extrema(
+        GrPhase::GateProducts,
+        download_f32(&products, 10240),
+        &gate_values,
+    )?;
+    drop(gate_values);
+    let mixed_values = diagnose(GrPhase::GateMixed, download_f32(&mixed, 2560))?;
     let inject_values = if let Some(values) = weights.inject() {
         if final_mix {
             return Err(Error::IdentityMismatch);
         }
         let matrix = upload_bf16(context, values)?;
         let mut output = context.allocate(16).map_err(driver_error)?;
-        context
-            .gr_inject_projection_bf16_f32(&matrix, &xn, &mut output)
-            .map_err(driver_error)?;
-        let values = download_f32(&output, 4)?;
+        diagnose_extrema(
+            GrPhase::InjectProjection,
+            context
+                .gr_inject_projection_bf16_f32(&matrix, &xn, &mut output)
+                .map_err(driver_error),
+            &xn_values,
+        )?;
+        let values = diagnose_extrema(
+            GrPhase::InjectProjection,
+            download_f32(&output, 4),
+            &xn_values,
+        )?;
         let result = Some(
             values
                 .as_ref()
@@ -352,6 +435,7 @@ fn read_cuda(
     } else {
         None
     };
+    drop(xn_values);
     // Successful publication includes confirmed explicit resource teardown.
     for buffer in [
         mixed,
