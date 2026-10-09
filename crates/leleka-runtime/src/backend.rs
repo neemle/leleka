@@ -47,6 +47,10 @@ const FRAME_LIMIT: usize = 64 * 1024;
 const OUTPUT_LIMIT: u32 = 4096;
 const QUEUE: usize = 16;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1200);
+// The explicitly selected pinned archive must be copied from its external
+// volume and fully hashed/CRC checked before admission. Its cold physical load
+// has a separate finite budget; ordinary controls and Native stay unchanged.
+const KAR_LOAD_REPLY_TIMEOUT: Duration = Duration::from_secs(7200);
 const BACKPRESSURE_TIMEOUT: Duration = Duration::from_secs(30);
 const GENERATION_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 static INSTANCE: AtomicU64 = AtomicU64::new(1);
@@ -154,7 +158,14 @@ impl Proxy {
         })
     }
     fn wait<T>(&self, reply: Receiver<Result<T, BackendError>>) -> Result<T, BackendError> {
-        match reply.recv_timeout(REPLY_TIMEOUT) {
+        self.wait_with_timeout(reply, REPLY_TIMEOUT)
+    }
+    fn wait_with_timeout<T>(
+        &self,
+        reply: Receiver<Result<T, BackendError>>,
+        timeout: Duration,
+    ) -> Result<T, BackendError> {
+        match reply.recv_timeout(timeout) {
             Ok(result) => result,
             Err(_) => {
                 // A late/uncertain operation is never retried on this owner.
@@ -200,9 +211,17 @@ impl Backend for Proxy {
         validate_load(&model, &config)?;
         validate_kar_selection(&config, self.kar_configured)?;
         self.idle()?;
+        let timeout = if matches!(
+            config.inference_mode,
+            InferenceMode::ExperimentalKarPle { .. }
+        ) {
+            KAR_LOAD_REPLY_TIMEOUT
+        } else {
+            REPLY_TIMEOUT
+        };
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Load(model, config, tx))?;
-        self.wait(rx)
+        self.wait_with_timeout(rx, timeout)
     }
     fn start_generation(
         &mut self,
