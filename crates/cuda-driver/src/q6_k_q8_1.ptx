@@ -1,6 +1,6 @@
 // Adapted from llama.cpp 3cf03257f219afbe7334045ff7c6a06ac68c627d:
 // ggml/src/ggml-cuda/{quantize.cu,vecdotq.cuh,mmvq.cu,common.cuh}
-// and ggml/src/ggml-common.h. Q6_K × Q8_1 quantization and projection.
+// and ggml/src/ggml-common.h. Q6_K x Q8_1 quantization and projection.
 // Native source: native_mmvq.cu (SHA-256 f2fc636e).
 //
 // MIT License
