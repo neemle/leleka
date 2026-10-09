@@ -53,8 +53,13 @@ pub(super) enum Operation {
     QsaGate,
     KarPleScatter,
     KarPleDecode,
+    MtpEmbeddingNorm,
+    MtpHiddenNorm,
+    MtpBroadcast,
+    MtpDenseChunk,
+    MtpDenseMerge,
 }
-pub(super) const OPERATIONS: [Operation; 41] = [
+pub(super) const OPERATIONS: [Operation; 46] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -96,6 +101,11 @@ pub(super) const OPERATIONS: [Operation; 41] = [
     Operation::QsaGate,
     Operation::KarPleScatter,
     Operation::KarPleDecode,
+    Operation::MtpEmbeddingNorm,
+    Operation::MtpHiddenNorm,
+    Operation::MtpBroadcast,
+    Operation::MtpDenseChunk,
+    Operation::MtpDenseMerge,
 ];
 pub(super) const QSA_OPERATIONS: [Operation; 13] = [
     Operation::QsaSplit,
@@ -154,9 +164,20 @@ impl Operation {
             Self::QsaGate => c"leleka_qsa_gate_f32",
             Self::KarPleScatter => c"leleka_kar_ple_scatter",
             Self::KarPleDecode => c"leleka_kar_ple_decode",
+            Self::MtpEmbeddingNorm => c"leleka_mtp_embedding_norm_f32",
+            Self::MtpHiddenNorm => c"leleka_mtp_hidden_norm_f32",
+            Self::MtpBroadcast => c"leleka_mtp_broadcast_f32",
+            Self::MtpDenseChunk => c"leleka_mtp_attn_chunk_f16",
+            Self::MtpDenseMerge => c"leleka_mtp_attn_merge_f32",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if let Some(layout) = mtp_input_layout(self) {
+            return layout;
+        }
+        if matches!(self, Self::MtpDenseChunk | Self::MtpDenseMerge) {
+            return mtp_dense_layout(self, 0).expect("fixed minimum MTP dense geometry");
+        }
         if matches!(self, Self::KarPleScatter | Self::KarPleDecode) {
             return kar_ple_layout(self, 1).expect("fixed minimum KAR PLE geometry");
         }
@@ -209,6 +230,11 @@ impl Operation {
         // Other entries use their ordered buffer pointers, then epsilon only
         // for Norm; fixed N/HC/H live in the qualified executable contract.
         let (bytes, align, count, outputs, rows, columns, block) = match self {
+            Self::MtpEmbeddingNorm
+            | Self::MtpHiddenNorm
+            | Self::MtpBroadcast
+            | Self::MtpDenseChunk
+            | Self::MtpDenseMerge => unreachable!("fixed MTP geometry above"),
             Self::KarPleScatter | Self::KarPleDecode => unreachable!("KAR PLE geometry above"),
             Self::QsaSplit
             | Self::QsaNormQ
@@ -299,6 +325,96 @@ impl Operation {
             projection,
         }
     }
+}
+
+fn mtp_input_layout(operation: Operation) -> Option<Layout> {
+    let (bytes, count, rows, columns, grid, block) = match operation {
+        Operation::MtpEmbeddingNorm => ([10240, 10240, 10240, 0, 0, 0, 0, 0], 3, 1, 2560, 1, 1024),
+        Operation::MtpHiddenNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0], 3, 1, 10240, 1, 1024),
+        Operation::MtpBroadcast => (
+            [40960, 10240, 40960, 0, 0, 0, 0, 0],
+            3,
+            10240,
+            2560,
+            40,
+            256,
+        ),
+        _ => return None,
+    };
+    Some(Layout {
+        bytes,
+        align: [4; 8],
+        count,
+        outputs: 4,
+        rows,
+        columns,
+        grid,
+        grid_y: 1,
+        grid_z: 1,
+        shared_bytes: 0,
+        integer: None,
+        block,
+        block_y: 1,
+        projection: false,
+    })
+}
+
+/// Position derives the entire causal window and launch geometry. The caller
+/// supplies only exact contiguous ascending cell-major FP16 K/V buffers.
+pub(super) fn mtp_dense_layout(operation: Operation, position: u32) -> Result<Layout> {
+    if position >= 262144 {
+        return Err(Error::InvalidQwenShape);
+    }
+    let width = (position + 1).min(32768);
+    let chunks = width.div_ceil(64);
+    let acc = chunks as usize * 24 * 256 * 4;
+    let scalar = chunks as usize * 24 * 4;
+    let (bytes, align, count, outputs, grid, grid_y, integer) = match operation {
+        Operation::MtpDenseChunk => (
+            [
+                24576,
+                width as usize * 1024,
+                width as usize * 1024,
+                acc,
+                scalar,
+                scalar,
+                0,
+                0,
+            ],
+            [16, 16, 16, 4, 4, 4, 1, 1],
+            6,
+            56,
+            chunks,
+            2,
+            None,
+        ),
+        Operation::MtpDenseMerge => (
+            [acc, scalar, scalar, 24576, 0, 0, 0, 0],
+            [4, 4, 4, 4, 1, 1, 1, 1],
+            4,
+            8,
+            24,
+            1,
+            Some((chunks, 4)),
+        ),
+        _ => return Err(Error::InvalidQwenShape),
+    };
+    Ok(Layout {
+        bytes,
+        align,
+        count,
+        outputs,
+        rows: width,
+        columns: chunks,
+        grid,
+        grid_y,
+        grid_z: 1,
+        shared_bytes: 0,
+        integer,
+        block: 256,
+        block_y: 1,
+        projection: false,
+    })
 }
 
 /// Closed source-defined QSA extents. Position and selected width are the only
@@ -1124,8 +1240,95 @@ const KAR_PLE_ASSETS: [Asset; 2] = [
         pin: KAR_PLE_RECEIPT,
     },
 ];
+const MTP_INPUT_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0xcf, 0x3a, 0x6a, 0x8c, 0x5e, 0x6f, 0x96, 0x0f, 0x4f, 0xff, 0x08, 0x86, 0xc3, 0x2b, 0xb9,
+        0xbd, 0xc5, 0x99, 0x3e, 0xcd, 0xec, 0x40, 0xec, 0x5a, 0x76, 0x66, 0xcb, 0xf0, 0x3f, 0x0e,
+        0x85, 0xbe,
+    ],
+    ptx_sha256: [
+        0xad, 0xa8, 0x7a, 0x1b, 0xd6, 0xff, 0x2f, 0x60, 0x13, 0xd2, 0xbd, 0x64, 0x1a, 0x37, 0x86,
+        0xeb, 0x46, 0xb9, 0xc9, 0xfc, 0xf3, 0x58, 0x6c, 0x66, 0x60, 0x9c, 0x8e, 0xee, 0xa4, 0xb1,
+        0x07, 0xe8,
+    ],
+    oracle_sha256: [
+        0xa9, 0xf4, 0x7a, 0xa5, 0x83, 0xe6, 0x56, 0x75, 0x7e, 0x4b, 0x81, 0x83, 0x01, 0x43, 0xe0,
+        0x5c, 0xac, 0x1a, 0x82, 0x66, 0xfb, 0x22, 0xce, 0xe0, 0x85, 0x66, 0x37, 0x32, 0xd5, 0xc6,
+        0x94, 0x8a,
+    ],
+    compiler: "NVCC12.8.93; installed Driver595.91.07 JIT on RTX5090",
+    compiler_flags: "-std=c++17 -O3 -arch=sm_120 --use_fast_math --ftz=true --fmad=true",
+    qualification_receipt: "norm9bbd8977-7c77-44af-92f8-d2f366927e93; unchanged broadcast passing subset8dbd0ed3-7535-45e7-8c6d-c995775ab71a",
+    comparison: "Six paired norms38400 words0 mismatch; affected guards/unchanged inputs; unchanged broadcast exact; no model qualification",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const MTP_DENSE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0xd5, 0xe9, 0x26, 0x37, 0xb6, 0x13, 0x88, 0x6f, 0xc4, 0x3c, 0xd4, 0x10, 0xbf, 0x05, 0xbb,
+        0x93, 0x8e, 0xa1, 0x3b, 0xa4, 0x18, 0x5c, 0xb3, 0x85, 0x50, 0x76, 0x4b, 0x74, 0x0f, 0xaf,
+        0xfc, 0xc3,
+    ],
+    ptx_sha256: [
+        0xe1, 0x1a, 0xc4, 0xde, 0x66, 0xc9, 0x9c, 0x31, 0xec, 0x95, 0x37, 0x27, 0xbd, 0xac, 0x91,
+        0xca, 0xc9, 0x7d, 0x58, 0xd8, 0x2a, 0x3d, 0xcb, 0xe0, 0x6e, 0xf4, 0xc6, 0xe8, 0xdc, 0x2a,
+        0x4c, 0x66,
+    ],
+    oracle_sha256: [
+        0x42, 0xa5, 0xbe, 0xe1, 0x17, 0xef, 0xdd, 0x03, 0xea, 0xe5, 0xc1, 0x10, 0x68, 0x4f, 0x4e,
+        0x71, 0xfb, 0x29, 0x0f, 0xe5, 0x27, 0xdb, 0x26, 0x13, 0x86, 0xc4, 0x37, 0x5c, 0x3f, 0x4f,
+        0xa5, 0xba,
+    ],
+    compiler: "NVCC12.8.93; installed Driver595.91.07 JIT on RTX5090",
+    compiler_flags: "-std=c++17 -O3 -arch=sm_120 --fmad=true; FTZfalse; no --use_fast_math",
+    qualification_receipt: "e656da6e-c02b-400e-af4f-02cd66cd090e",
+    comparison: "24 unique cases; 12 paired73728 exactwords0 mismatch; 12 component refusals; unchanged inputs/cleanup; no model qualification",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const MTP_INPUT_ASSETS: [Asset; 3] = [
+    Asset {
+        operation: Operation::MtpEmbeddingNorm,
+        ptx: concat!(include_str!("mtp_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_INPUT_RECEIPT,
+        pin: MTP_INPUT_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpHiddenNorm,
+        ptx: concat!(include_str!("mtp_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_INPUT_RECEIPT,
+        pin: MTP_INPUT_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpBroadcast,
+        ptx: concat!(include_str!("mtp_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_INPUT_RECEIPT,
+        pin: MTP_INPUT_RECEIPT,
+    },
+];
+const MTP_DENSE_ASSETS: [Asset; 2] = [
+    Asset {
+        operation: Operation::MtpDenseChunk,
+        ptx: concat!(include_str!("mtp_attention_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_DENSE_RECEIPT,
+        pin: MTP_DENSE_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpDenseMerge,
+        ptx: concat!(include_str!("mtp_attention_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_DENSE_RECEIPT,
+        pin: MTP_DENSE_RECEIPT,
+    },
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
+        Operation::MtpEmbeddingNorm => Some(&MTP_INPUT_ASSETS[0]),
+        Operation::MtpHiddenNorm => Some(&MTP_INPUT_ASSETS[1]),
+        Operation::MtpBroadcast => Some(&MTP_INPUT_ASSETS[2]),
+        Operation::MtpDenseChunk => Some(&MTP_DENSE_ASSETS[0]),
+        Operation::MtpDenseMerge => Some(&MTP_DENSE_ASSETS[1]),
         Operation::KarPleScatter => Some(&KAR_PLE_ASSETS[0]),
         Operation::KarPleDecode => Some(&KAR_PLE_ASSETS[1]),
         Operation::Down => Some(&BF16_ASSETS[0]),
@@ -1218,7 +1421,10 @@ impl Arguments {
             if let Some((_, index)) = layout.integer {
                 (*storage).parameters[index] = (&raw mut (*storage).integer).cast();
             }
-            if layout.projection {
+            if operation == Operation::MtpDenseChunk {
+                (*storage).parameters[6] = (&raw mut (*storage).rows).cast();
+                (*storage).parameters[7] = (&raw mut (*storage).columns).cast();
+            } else if layout.projection {
                 (*storage).parameters[3] = (&raw mut (*storage).rows).cast();
                 (*storage).parameters[4] = (&raw mut (*storage).columns).cast();
             } else if operation.has_epsilon() {
@@ -1693,10 +1899,16 @@ mod tests {
                 assert_eq!(*alignment, if packed { 2 } else { 4 });
             }
         }
-        assert_eq!(OPERATIONS.len(), 41);
+        assert_eq!(OPERATIONS.len(), 46);
         for operation in OPERATIONS.into_iter().filter(|op| {
             !QSA_OPERATIONS.contains(op)
-                && !matches!(op, Operation::KarPleScatter | Operation::KarPleDecode)
+                && !matches!(
+                    op,
+                    Operation::KarPleScatter
+                        | Operation::KarPleDecode
+                        | Operation::MtpDenseChunk
+                        | Operation::MtpDenseMerge
+                )
         }) {
             let old = operation.layout();
             assert_eq!((old.grid_y, old.shared_bytes, old.integer), (1, 0, None));
@@ -1816,7 +2028,7 @@ mod tests {
                 assert!((*parameters.add(count)).is_null());
             }
         }
-        assert_eq!(OPERATIONS.len(), 41);
+        assert_eq!(OPERATIONS.len(), 46);
     }
 
     #[test]
@@ -1866,7 +2078,10 @@ mod tests {
                 if let Some((value, index)) = layout.integer {
                     assert_eq!(*(*table.add(index)).cast::<u32>(), value);
                 }
-                if layout.projection {
+                if op == Operation::MtpDenseChunk {
+                    assert_eq!(*(*table.add(6)).cast::<u32>(), layout.rows);
+                    assert_eq!(*(*table.add(7)).cast::<u32>(), layout.columns);
+                } else if layout.projection {
                     assert_eq!(*(*table.add(3)).cast::<u32>(), layout.rows);
                     assert_eq!(*(*table.add(4)).cast::<u32>(), layout.columns);
                 } else if op.has_epsilon() {
@@ -2005,5 +2220,79 @@ mod tests {
             };
             assert_eq!(corrupt.validate(op), Err(Error::UnsupportedQwenOperation));
         }
+    }
+    #[test]
+    fn mtp_new_qualified_assets_and_fixed_dense_scalar_abi() {
+        for operation in [
+            Operation::MtpEmbeddingNorm,
+            Operation::MtpHiddenNorm,
+            Operation::MtpBroadcast,
+            Operation::MtpDenseChunk,
+            Operation::MtpDenseMerge,
+        ] {
+            let asset = asset(operation).unwrap();
+            asset.validate(operation).unwrap();
+            // A caller who modifies both the metadata and its duplicate pin
+            // still cannot admit different executable bytes.
+            let mut forged = Asset {
+                operation,
+                ptx: asset.ptx,
+                receipt: asset.receipt,
+                pin: asset.pin,
+            };
+            forged.receipt.ptx_sha256[0] ^= 1;
+            forged.pin = forged.receipt;
+            assert_eq!(
+                forged.validate(operation),
+                Err(Error::UnsupportedQwenOperation)
+            );
+        }
+        for (position, width, chunks) in [
+            (0, 1, 1),
+            (63, 64, 1),
+            (64, 65, 2),
+            (32767, 32768, 512),
+            (262143, 32768, 512),
+        ] {
+            let layout = mtp_dense_layout(Operation::MtpDenseChunk, position).unwrap();
+            assert_eq!(
+                (layout.rows, layout.columns, layout.grid, layout.grid_y),
+                (width, chunks, chunks, 2)
+            );
+            assert_eq!(
+                (layout.bytes[1], layout.bytes[3], layout.bytes[4]),
+                (
+                    width as usize * 1024,
+                    chunks as usize * 24576,
+                    chunks as usize * 96
+                )
+            );
+            let handles = [11, 22, 33, 44, 55, 66, 77, 88].map(ffi::BufferHandle::synthetic);
+            let owner = Arguments::with_layout(Operation::MtpDenseChunk, layout, handles, 0.0);
+            let mut moved = std::hint::black_box(vec![owner]).pop().unwrap();
+            let table = moved.parameters();
+            // SAFETY: exact initialized fields in one live stable ABI owner.
+            unsafe {
+                for (i, address) in [11u64, 22, 33, 44, 55, 66].iter().enumerate() {
+                    assert_eq!(*(*table.add(i)).cast::<u64>(), *address);
+                }
+                assert_eq!(*(*table.add(6)).cast::<u32>(), width);
+                assert_eq!(*(*table.add(7)).cast::<u32>(), chunks);
+                assert!((*table.add(8)).is_null());
+            }
+            let merge = mtp_dense_layout(Operation::MtpDenseMerge, position).unwrap();
+            assert_eq!(merge.integer, Some((chunks, 4)));
+            assert_eq!((merge.grid, merge.block, merge.outputs), (24, 256, 8));
+        }
+        for position in [262144, u32::MAX] {
+            assert_eq!(
+                mtp_dense_layout(Operation::MtpDenseChunk, position).err(),
+                Some(Error::InvalidQwenShape)
+            );
+        }
+        assert_eq!(
+            mtp_dense_layout(Operation::Norm, 0).err(),
+            Some(Error::InvalidQwenShape)
+        );
     }
 }
