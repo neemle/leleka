@@ -11,6 +11,10 @@ pub enum InferenceMode {
     ExperimentalKarPle {
         profile_id: String,
     },
+    /// Explicit trusted draft profile; paths and draft controls are operator-only.
+    ExperimentalMtp {
+        profile_id: String,
+    },
     /// Separate expert path, never substituted for the PLE customization.
     ExperimentalKarExperts(KarExpertLoad),
 }
@@ -68,6 +72,10 @@ impl RuntimeConfig {
             InferenceMode::ExperimentalKarPle { profile_id } => {
                 validate_name(profile_id, "profile_id")
             }
+            InferenceMode::ExperimentalMtp { profile_id } => match profile_id.as_str() {
+                "qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1" => Ok(()),
+                _ => Err(ContractError::InvalidField("profile_id")),
+            },
             InferenceMode::ExperimentalKarExperts(experts) => experts.validate(),
         }
     }

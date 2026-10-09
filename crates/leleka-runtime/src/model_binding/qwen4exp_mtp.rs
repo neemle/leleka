@@ -584,6 +584,10 @@ const FILE_PINS: [(&str, u64, &str); 3] = [
     ),
 ];
 
+pub(super) fn pack_identity() -> [&'static str; 3] {
+    FILE_PINS.map(|(_, _, digest)| digest)
+}
+
 fn descriptor(role: MtpRole) -> &'static Descriptor {
     DESCRIPTORS
         .iter()
@@ -728,6 +732,17 @@ impl MtpWeights {
     }
     pub(crate) fn validate_binding(&self, binding: &ModelBinding) -> InputResult<()> {
         validate_identity(&self.identity, &binding.identity())
+    }
+    pub(crate) fn dense_shape(
+        &self,
+        binding: &ModelBinding,
+        role: MtpRole,
+    ) -> InputResult<(MtpKind, usize, usize)> {
+        self.validate_binding(binding)?;
+        let d = descriptor(role)
+            .dense
+            .ok_or(InputBindingError::UnsupportedKind)?;
+        Ok((d.kind, d.rows, d.columns))
     }
     pub(crate) fn dense_rows(
         &self,

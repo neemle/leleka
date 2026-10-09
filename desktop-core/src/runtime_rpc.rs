@@ -905,6 +905,9 @@ pub fn mode_to_proto(mode: &api::InferenceMode) -> proto::InferenceMode {
                 profile_id: profile_id.clone(),
             })
         }
+        api::InferenceMode::ExperimentalMtp { profile_id } => Selection::Mtp(proto::MtpMode {
+            profile_id: profile_id.clone(),
+        }),
         api::InferenceMode::ExperimentalKarExperts(e) => {
             Selection::KarExperts(proto::KarExpertsMode {
                 bundle_directory: e.bundle_directory.clone(),
@@ -937,6 +940,9 @@ pub fn config_from_proto(config: &proto::LoadConfig) -> Result<api::RuntimeConfi
     let mode = match config.mode.as_ref().and_then(|m| m.selection.as_ref()) {
         Some(Selection::Native(_)) => api::InferenceMode::Native,
         Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle {
+            profile_id: p.profile_id.clone(),
+        },
+        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp {
             profile_id: p.profile_id.clone(),
         },
         Some(Selection::KarExperts(e)) => {

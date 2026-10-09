@@ -8,7 +8,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-cli --config PATH validate|models|status|load MODEL native|load MODEL kar-ple PROFILE|unload MODEL|operation MODEL UUID EPOCH\nLoad and unload print an operation UUID before sending. They never retry uncertain commands; query that UUID with operation."
+            "leleka-cli --config PATH validate|models|status|load MODEL native|load MODEL kar-ple PROFILE|load-mtp MODEL PROFILE|unload MODEL|operation MODEL UUID EPOCH\nMTP profiles: qwen4exp-native-mtp-v1 or qwen4exp-kar-ple-mtp-v1 (experimental). Load and unload print an operation UUID before sending. They never retry uncertain commands; query that UUID with operation."
         );
         return Ok(());
     }
@@ -20,6 +20,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if command.as_slice() == ["validate"] {
         println!("configuration_valid");
         return Ok(());
+    }
+    if command.first() == Some(&"load-mtp")
+        && !matches!(
+            command.as_slice(),
+            [
+                "load-mtp",
+                _,
+                "qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1"
+            ]
+        )
+    {
+        return Err("invalid_mtp_profile".into());
     }
     let token = config.credential()?;
     let client = reqwest::Client::builder()
@@ -38,7 +50,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(json!({"model":model,"operation_id":id,"epoch":epoch})),
             )
         }
-        ["load", model, "native"] | ["load", model, "kar-ple", _] | ["unload", model] => {
+        ["load", model, "native"]
+        | ["load", model, "kar-ple", _]
+        | ["load-mtp", model, _]
+        | ["unload", model] => {
             if !config.runtimes.iter().any(|m| m.id == *model) {
                 return Err("unknown_model".into());
             }
@@ -52,10 +67,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Operator can reconcile this exact command even if the response is lost.
             println!("{}", json!({"operation_id":id,"epoch":epoch,"model":model}));
             let mut body = json!({"model":model,"operation_id":id,"epoch":epoch});
-            let route = if command[0] == "load" {
-                body["mode"] = json!(command[2]);
-                if command[2] == "kar-ple" {
-                    body["profile_id"] = json!(command[3]);
+            let route = if matches!(command[0], "load" | "load-mtp") {
+                if command[0] == "load-mtp" {
+                    body["mode"] = json!("mtp");
+                    body["profile_id"] = json!(command[2]);
+                } else {
+                    body["mode"] = json!(command[2]);
+                    if command[2] == "kar-ple" {
+                        body["profile_id"] = json!(command[3]);
+                    }
                 }
                 "/runtime/load"
             } else {

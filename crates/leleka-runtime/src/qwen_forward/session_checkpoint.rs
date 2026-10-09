@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 /// Captured only by the successful target executor. Reset or rewind invalidates
 /// it even if the same token and numerical position are recomputed later.
+#[derive(Clone)]
 pub(in crate::qwen_forward) struct TargetStepOrigin {
     binding: BindingIdentity,
     owner: Rc<()>,
@@ -13,6 +14,15 @@ pub(in crate::qwen_forward) struct TargetStepOrigin {
     next_position: u64,
 }
 impl TargetStepOrigin {
+    pub(in crate::qwen_forward) fn same_prefix(&self, other: &Self) -> bool {
+        self.same_session(other)
+            && self.generation == other.generation
+            && self.next_position == other.next_position
+    }
+    pub(in crate::qwen_forward) fn same_session(&self, other: &Self) -> bool {
+        self.binding.matches(&other.binding) && Rc::ptr_eq(&self.owner, &other.owner)
+    }
+
     pub(in crate::qwen_forward) fn validate(&self, session: &QwenSession<'_>) -> Result<()> {
         if session.owner_thread != std::thread::current().id()
             || !self.binding.matches(&session.binding)

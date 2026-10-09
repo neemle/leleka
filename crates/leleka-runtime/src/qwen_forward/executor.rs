@@ -28,7 +28,27 @@ pub(crate) struct TargetStepProduct {
     origin: TargetStepOrigin,
 }
 impl TargetStepProduct {
-    pub(super) fn predicted(&self, session: &QwenSession<'_>) -> Result<TokenId> {
+    pub(super) fn mtp_source<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+    ) -> Result<(TokenId, Position, &'a [f32], TargetStepOrigin)> {
+        self.origin.validate(session)?;
+        if !self.binding.matches(&binding.identity())
+            || self.streams.len() != 10240
+            || self.streams.iter().any(|v| !v.is_finite())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok((
+            self.token,
+            self.position,
+            &self.streams,
+            self.origin.clone(),
+        ))
+    }
+
+    pub(crate) fn predicted(&self, session: &QwenSession<'_>) -> Result<TokenId> {
         self.origin.validate(session)?;
         Ok(self.predicted)
     }

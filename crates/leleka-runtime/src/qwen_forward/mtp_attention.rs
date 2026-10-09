@@ -1,0 +1,347 @@
+//! Sealed dense draft attention and an immutable, uncommitted K/V candidate.
+#![allow(dead_code)]
+use super::{
+    contract::{Error, Result, Stage},
+    mtp::{DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, reserve},
+    mtp_gr::MtpAttentionRead,
+    qsa_index::{
+        allocate, binding_error, download, download_bytes, driver_error, release, upload,
+        upload_bytes, validate_values,
+    },
+    session::QwenSession,
+};
+use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
+use leleka_cuda_driver::Context;
+const N: usize = 2560;
+const Q: usize = 24 * 256;
+const KV: usize = 2 * 256;
+const HALF_CELL: usize = KV * 2;
+const WINDOW: usize = 32768;
+
+/// Carries pending K/V only. Attention success cannot commit a draft position.
+pub(super) struct MtpAttentionReady {
+    frame: MtpFrame,
+    output: Box<[f32]>,
+    streams: Box<[f32]>,
+    inject: [f32; 4],
+    pending: DenseKv,
+}
+impl MtpAttentionReady {
+    pub(super) fn frame(&self) -> &MtpFrame {
+        &self.frame
+    }
+    pub(super) fn output(&self) -> &[f32] {
+        &self.output
+    }
+    pub(super) fn streams(&self) -> &[f32] {
+        &self.streams
+    }
+    pub(super) fn inject(&self) -> &[f32] {
+        &self.inject
+    }
+    pub(super) fn pending_kv(&self) -> &DenseKv {
+        &self.pending
+    }
+    pub(super) fn into_pending_kv(self) -> DenseKv {
+        self.pending
+    }
+}
+pub(super) struct MtpAttentionStage;
+impl MtpAttentionStage {
+    pub(super) fn run(
+        binding: &ModelBinding,
+        input: &MtpAttentionRead,
+        draft: &MtpSession,
+        session: &QwenSession<'_>,
+    ) -> Result<MtpAttentionReady> {
+        input.frame().validate(binding, session)?;
+        let prior = draft.prior(input.frame())?;
+        validate_values(input.mixed(), N)?;
+        validate_values(input.streams(), 4 * N)?;
+        validate_values(input.inject(), 4)?;
+        let geometry = geometry(input.frame().position().get())?;
+        let pack = binding.mtp_weights().map_err(binding_error)?;
+        // All exact descriptors and opaque prior admitted before row access/CUDA.
+        for (role, expected) in [
+            (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
+            (MtpRole::QueryProjection, (MtpKind::Q8_0, 2 * Q, N)),
+            (MtpRole::AttentionOutput, (MtpKind::Q8_0, N, Q)),
+            (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+            (MtpRole::QueryNorm, (MtpKind::F32, 1, 256)),
+        ] {
+            if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
+                return Err(Error::InvalidDimension);
+            }
+        }
+        let context = session.mtp_context()?;
+        preflight(context, geometry.device_bytes)?;
+        // Preserve the source K/V-before-query sequence. No indexer, sparse
+        // selection, rotation/INT8/Q4 cache, or target QSA state is substituted.
+        let k = project(context, binding, MtpRole::KeyProjection, input.mixed())?;
+        let v = project(context, binding, MtpRole::ValueProjection, input.mixed())?;
+        let kgamma = f32_weights(binding, MtpRole::KeyNorm)?;
+        let k = norm_rope(context, &k, &kgamma, geometry.position, false)?;
+        let (key, value) = pack_kv(context, &k, &v)?;
+        let pending = prior.append(input.frame(), key, value)?;
+        let (keys, values) = pending.window(input.frame())?;
+        validate_window(&keys, &values, &geometry)?;
+        let full = project(context, binding, MtpRole::QueryProjection, input.mixed())?;
+        let (q, gate) = split(context, &full)?;
+        let qgamma = f32_weights(binding, MtpRole::QueryNorm)?;
+        let q = norm_rope(context, &q, &qgamma, geometry.position, true)?;
+        let attention = attend(context, &q, &keys, &values, &geometry)?;
+        let gated = apply_gate(context, &attention, &gate)?;
+        let output = project(context, binding, MtpRole::AttentionOutput, &gated)?;
+        validate_values(&output, N)?;
+        input.frame().validate(binding, session)?;
+        draft.prior(input.frame())?;
+        let mut streams = reserve(4 * N)?;
+        streams.extend_from_slice(input.streams());
+        let inject = input
+            .inject()
+            .try_into()
+            .map_err(|_| Error::InvalidDimension)?;
+        Ok(MtpAttentionReady {
+            frame: input.frame().clone(),
+            output,
+            streams: streams.into_boxed_slice(),
+            inject,
+            pending,
+        })
+    }
+}
+fn attention_driver_error(error: leleka_cuda_driver::Error) -> Error {
+    match driver_error(error) {
+        Error::Unsupported(_) => Error::Unsupported(Stage::QsaAttention),
+        other => other,
+    }
+}
+struct DenseGeometry {
+    position: u32,
+    width: usize,
+    half_bytes: usize,
+    scratch: usize,
+    device_bytes: usize,
+}
+fn geometry(position: u64) -> Result<DenseGeometry> {
+    if position >= 262144 {
+        return Err(Error::InvalidPosition);
+    }
+    let position = u32::try_from(position).map_err(|_| Error::InvalidPosition)?;
+    let width = usize::try_from(position)
+        .map_err(|_| Error::Overflow)?
+        .checked_add(1)
+        .ok_or(Error::Overflow)?
+        .min(WINDOW);
+    let half_bytes = width.checked_mul(HALF_CELL).ok_or(Error::Overflow)?;
+    let scratch = width
+        .div_ceil(64)
+        .checked_mul(24)
+        .and_then(|n| n.checked_mul(256 + 2))
+        .and_then(|n| n.checked_mul(4))
+        .and_then(|n| n.checked_add(256))
+        .ok_or(Error::Overflow)?;
+    // Two causal half windows + exact driver chunk/merge scratch + Q/output;
+    // 2MiB covers all fixed norm/split/pack/gate and bounded projection tiles.
+    let device_bytes = half_bytes
+        .checked_mul(2)
+        .and_then(|n| n.checked_add(scratch))
+        .and_then(|n| n.checked_add(2 * Q * 4))
+        .and_then(|n| n.checked_add(2 * 1024 * 1024))
+        .ok_or(Error::Overflow)?;
+    Ok(DenseGeometry {
+        position,
+        width,
+        half_bytes,
+        scratch,
+        device_bytes,
+    })
+}
+fn validate_window(keys: &[u8], values: &[u8], geometry: &DenseGeometry) -> Result<()> {
+    if keys.len() != geometry.half_bytes || values.len() != geometry.half_bytes {
+        return Err(Error::InvalidDimension);
+    }
+    for bytes in [keys, values] {
+        if bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|word| u16::from_le_bytes(*word) & 0x7c00 == 0x7c00)
+        {
+            return Err(Error::NonFinite);
+        }
+    }
+    Ok(())
+}
+fn norm_rope(
+    context: &Context<'_>,
+    values: &[f32],
+    gamma: &[f32],
+    position: u32,
+    query: bool,
+) -> Result<Box<[f32]>> {
+    let count = if query { Q } else { KV };
+    validate_values(values, count)?;
+    validate_values(gamma, 256)?;
+    let x = upload(context, values)?;
+    let gamma = upload(context, gamma)?;
+    let mut norm = allocate(context, count)?;
+    let mut rope = allocate(context, count)?;
+    let result: Result<Box<[f32]>> = (|| {
+        if query {
+            context.qsa_norm_q(&x, &gamma, &mut norm)
+        } else {
+            context.qsa_norm_k(&x, &gamma, &mut norm)
+        }
+        .map_err(attention_driver_error)?;
+        download(&norm, count)?;
+        if query {
+            context.qsa_rope_q(&norm, position, &mut rope)
+        } else {
+            context.qsa_rope_k(&norm, position, &mut rope)
+        }
+        .map_err(attention_driver_error)?;
+        download(&rope, count)
+    })();
+    let cleanup = release([x, gamma, norm, rope]);
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+type PackedKv = (Box<[u8]>, Box<[u8]>);
+fn pack_kv(context: &Context<'_>, k: &[f32], v: &[f32]) -> Result<PackedKv> {
+    validate_values(k, KV)?;
+    validate_values(v, KV)?;
+    let k = upload(context, k)?;
+    let v = upload(context, v)?;
+    let mut key = context
+        .allocate(HALF_CELL)
+        .map_err(attention_driver_error)?;
+    let mut value = context
+        .allocate(HALF_CELL)
+        .map_err(attention_driver_error)?;
+    let result: Result<PackedKv> = (|| {
+        context
+            .qsa_pack_kv(&k, &v, &mut key, &mut value)
+            .map_err(attention_driver_error)?;
+        Ok((
+            download_bytes(&key, HALF_CELL)?,
+            download_bytes(&value, HALF_CELL)?,
+        ))
+    })();
+    let cleanup = release([k, v, key, value]);
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+type QGate = (Box<[f32]>, Box<[f32]>);
+fn split(context: &Context<'_>, full: &[f32]) -> Result<QGate> {
+    validate_values(full, 2 * Q)?;
+    let full = upload(context, full)?;
+    let mut q = allocate(context, Q)?;
+    let mut gate = allocate(context, Q)?;
+    let result: Result<QGate> = (|| {
+        context
+            .qsa_split_q_gate(&full, &mut q, &mut gate)
+            .map_err(attention_driver_error)?;
+        Ok((download(&q, Q)?, download(&gate, Q)?))
+    })();
+    let cleanup = release([full, q, gate]);
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+fn attend(
+    context: &Context<'_>,
+    q: &[f32],
+    keys: &[u8],
+    values: &[u8],
+    geometry: &DenseGeometry,
+) -> Result<Box<[f32]>> {
+    validate_values(q, Q)?;
+    validate_window(keys, values, geometry)?;
+    // Actual current allocation accounting includes every live caller buffer;
+    // the safe facade additionally charges all internal scratch allocations.
+    preflight(context, geometry.device_bytes)?;
+    let q = upload(context, q)?;
+    let keys = upload_bytes(context, keys)?;
+    let values = upload_bytes(context, values)?;
+    let mut out = allocate(context, Q)?;
+    let result: Result<Box<[f32]>> = (|| {
+        context
+            .mtp_dense_attend_f16(&q, &keys, &values, &mut out, geometry.position)
+            .map_err(attention_driver_error)?;
+        download(&out, Q)
+    })();
+    let cleanup = release([q, keys, values, out]);
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+fn apply_gate(context: &Context<'_>, values: &[f32], gate: &[f32]) -> Result<Box<[f32]>> {
+    validate_values(values, Q)?;
+    validate_values(gate, Q)?;
+    let x = upload(context, values)?;
+    let gate = upload(context, gate)?;
+    let mut out = allocate(context, Q)?;
+    let result: Result<Box<[f32]>> = (|| {
+        context
+            .qsa_gate_f32(&x, &gate, &mut out)
+            .map_err(attention_driver_error)?;
+        download(&out, Q)
+    })();
+    let cleanup = release([x, gate, out]);
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mtp_attention_new_causal_geometry_and_budget_boundaries() {
+        for (position, width, half_bytes, scratch) in [
+            (0, 1, 1024, 25024),
+            (62, 63, 64512, 25024),
+            (63, 64, 65536, 25024),
+            (64, 65, 66560, 49792),
+            (32766, 32767, 33553408, 12681472),
+            (32767, 32768, 33554432, 12681472),
+            (32768, 32768, 33554432, 12681472),
+            (262143, 32768, 33554432, 12681472),
+        ] {
+            let g = geometry(position).unwrap();
+            assert_eq!(
+                (g.width, g.half_bytes, g.scratch),
+                (width, half_bytes, scratch)
+            );
+            assert_eq!(g.device_bytes, 2 * half_bytes + scratch + 49152 + 2097152);
+        }
+        for position in [262144, u32::MAX as u64, u64::MAX] {
+            assert!(matches!(geometry(position), Err(Error::InvalidPosition)));
+        }
+    }
+    #[test]
+    fn mtp_attention_new_window_shape_halfdomains_and_caller_preservation() {
+        let g = geometry(0).unwrap();
+        let mut keys = vec![0u8; 1024];
+        let mut values = vec![0u8; 1024];
+        for (i, word) in [0x0001u16, 0x8000, 0x0400, 0x7bff].into_iter().enumerate() {
+            keys[2 * i..2 * i + 2].copy_from_slice(&word.to_le_bytes());
+            values[1022 - 2 * i..1024 - 2 * i].copy_from_slice(&word.to_le_bytes());
+        }
+        assert!(validate_window(&keys, &values, &g).is_ok());
+        assert_eq!(
+            validate_window(&keys[..1023], &values, &g),
+            Err(Error::InvalidDimension)
+        );
+        for word in [0x7c00u16, 0xfc00, 0x7e00] {
+            let mut bad = values.clone();
+            bad[1022..].copy_from_slice(&word.to_le_bytes());
+            let before = bad.clone();
+            assert_eq!(validate_window(&keys, &bad, &g), Err(Error::NonFinite));
+            assert_eq!(bad, before);
+        }
+    }
+}

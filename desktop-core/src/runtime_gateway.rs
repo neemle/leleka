@@ -284,6 +284,11 @@ async fn load(State(r): State<Registry>, h: HeaderMap, body: Bytes) -> Response 
                 profile_id: id.to_owned(),
             })
         }
+        (Some("mtp"), Some(id @ ("qwen4exp-native-mtp-v1" | "qwen4exp-kar-ple-mtp-v1"))) => {
+            proto::inference_mode::Selection::Mtp(proto::MtpMode {
+                profile_id: id.to_owned(),
+            })
+        }
         _ => return error(StatusCode::BAD_REQUEST, "invalid_explicit_mode"),
     };
     let (mut client, _) = match control_peer(&r, &c).await {
@@ -315,7 +320,7 @@ async fn load(State(r): State<Registry>, h: HeaderMap, body: Bytes) -> Response 
                     selection: Some(mode),
                 }),
                 gpu_memory_limit_bytes: None,
-                allow_experimental: c.mode.as_deref() == Some("kar-ple"),
+                allow_experimental: matches!(c.mode.as_deref(), Some("kar-ple" | "mtp")),
             }),
         })
         .await;

@@ -130,10 +130,57 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             return Err(Error::NonFinite);
         }
 
+        self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?)
+    }
+
+    pub(super) fn mtp_greedy(
+        &self,
+        binding: &ModelBinding,
+        mixed: &super::mtp::MtpFinalMixed,
+        session: &super::session::QwenSession<'_>,
+    ) -> Result<TokenId> {
+        mixed.frame().validate(binding, session)?;
+        let identity = binding.identity();
+        let context = session.mtp_context()?;
+        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        greedy(self.project_mixed(
+            identity,
+            mixed.frame().token(),
+            mixed.frame().position(),
+            mixed.values(),
+            context,
+        )?)
+    }
+
+    fn project_mixed(
+        &self,
+        identity: BindingIdentity,
+        token: TokenId,
+        position: Position,
+        mixed: &[f32],
+        context: &Context<'_>,
+    ) -> Result<FiniteLogits> {
+        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if mixed.len() != EMBEDDING {
+            return Err(Error::InvalidDimension);
+        }
+        if mixed.iter().any(|v| !v.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        let required = context
+            .allocated_bytes()
+            .checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES)
+            .ok_or(Error::Overflow)?;
+        if required > context.budget_bytes() {
+            return Err(Error::InputAllocation);
+        }
         // This limit was preflighted at load() as the persistent head plus all
         // transient buffers and the Q6 driver's fixed scratch/status bytes.
-        let activation_bytes = encode_activation(&mixed)?;
-        let context = txn.cuda_context()?;
+        let activation_bytes = encode_activation(mixed)?;
         let mut activation = context.allocate(ACTIVATION_BYTES).map_err(driver_error)?;
         if let Err(error) = activation.copy_from(&activation_bytes) {
             let primary = driver_error(error);

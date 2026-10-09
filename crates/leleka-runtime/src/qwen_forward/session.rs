@@ -429,6 +429,21 @@ pub(crate) struct QwenSession<'driver> {
 }
 
 impl<'driver> QwenSession<'driver> {
+    pub(in crate::qwen_forward) fn note_mtp_failure(&mut self, error: &Error) {
+        if *error == Error::CudaExecution {
+            self.cuda_failed = true;
+        }
+    }
+
+    pub(in crate::qwen_forward) fn finish_mtp_device(&mut self) -> Result<()> {
+        if self.owner_thread != std::thread::current().id() {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        self.complete_cuda()
+    }
     /// The legacy unbound constructor remains explicitly unavailable.
     pub(crate) fn new() -> Result<Self> {
         Err(Error::Unsupported(Stage::Session))
@@ -470,6 +485,17 @@ impl<'driver> QwenSession<'driver> {
         }
     }
 
+    pub(in crate::qwen_forward) fn mtp_context(&self) -> Result<&Context<'driver>> {
+        if self.owner_thread != std::thread::current().id() {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        self.cuda
+            .as_deref()
+            .ok_or(Error::Unsupported(Stage::Session))
+    }
     /// Retain one real Context; its Driver borrow must outlive the session.
     /// This does not qualify any provider or make a full forward available.
     pub(crate) fn for_binding_on_device(binding: &ModelBinding, context: Context<'driver>) -> Self {
@@ -578,7 +604,7 @@ impl<'driver> QwenSession<'driver> {
 
 #[cfg(test)]
 impl QwenSession<'_> {
-    fn test_session(binding: BindingIdentity) -> Self {
+    pub(in crate::qwen_forward) fn test_session(binding: BindingIdentity) -> Self {
         Self {
             binding,
             owner: Rc::new(()),

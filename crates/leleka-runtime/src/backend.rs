@@ -1,11 +1,12 @@
-//! Native FP16-QSA/no-MTP owner actor. Only messages cross the thread boundary;
+//! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 use crate::{
     model_binding::qwen4exp_input::{InputConstants, ModelBinding},
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
-        executor::QwenForward,
+        executor::{QwenForward, TargetStepProduct},
         kar_ple_cache::KarPleCache,
+        mtp_decode::{MtpDecoder, MtpWindowError, MtpWindowSpec},
         output::OutputStage,
         session::QwenSession,
     },
@@ -42,6 +43,8 @@ const MODEL_DIGEST: &str =
 // leleka-native-v1\nmodel=<MODEL_DIGEST without prefix>\nqsa=fp16\nmtp=none\ngreedy=ordered-finite-logits\n
 const MODE_DIGEST: &str = "sha256:82b774f9c0daaf4290ae96b079224efea7da49dae74770cb32db3da69e4e3eb5";
 const KAR_PROFILE: &str = "qwen-iq3-s-l2-v4-ple";
+const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
+const KAR_MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
 const PROMPT_LIMIT: usize = 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024;
 const OUTPUT_LIMIT: u32 = 4096;
@@ -64,6 +67,8 @@ pub struct NativeBackendConfig {
     pub context_tokens: u32,
     /// Local archive and private staging parent; never sourced from RPCs.
     pub kar_ple_source: Option<(PathBuf, PathBuf)>,
+    /// Fixed draft pack and its private staging parent, operator supplied only.
+    pub mtp_source: Option<(PathBuf, PathBuf)>,
 }
 
 /// Provenance only: this descriptor does not attest a successful load.
@@ -92,6 +97,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         active: Mutex::new(None),
     });
     let kar_configured = config.kar_ple_source.is_some();
+    let mtp_configured = config.mtp_source.is_some();
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
@@ -106,6 +112,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         shared,
         seen: HashSet::new(),
         kar_configured,
+        mtp_configured,
     }))
 }
 
@@ -123,6 +130,7 @@ struct Proxy {
     shared: Arc<Shared>,
     seen: HashSet<String>,
     kar_configured: bool,
+    mtp_configured: bool,
 }
 type Reply<T> = SyncSender<Result<T, BackendError>>;
 enum Command {
@@ -180,7 +188,7 @@ impl Backend for Proxy {
     fn identity(&self) -> BackendIdentity {
         BackendIdentity {
             name: "leleka-native".into(),
-            implementation_version: "0.1.0-fp16-qsa-no-mtp".into(),
+            implementation_version: "0.1.0-fp16-qsa-explicit-modes".into(),
             api_version: BACKEND_API_VERSION,
         }
     }
@@ -210,11 +218,9 @@ impl Backend for Proxy {
     ) -> Result<LoadedModel, BackendError> {
         validate_load(&model, &config)?;
         validate_kar_selection(&config, self.kar_configured)?;
+        validate_mtp_selection(&config, self.mtp_configured)?;
         self.idle()?;
-        let timeout = if matches!(
-            config.inference_mode,
-            InferenceMode::ExperimentalKarPle { .. }
-        ) {
+        let timeout = if requires_kar(&config.inference_mode) {
             KAR_LOAD_REPLY_TIMEOUT
         } else {
             REPLY_TIMEOUT
@@ -366,6 +372,7 @@ fn serve_load(
 ) -> Result<(), BackendError> {
     validate_load(&model, &requested)?;
     validate_kar_selection(&requested, config.kar_ple_source.is_some())?;
+    validate_mtp_selection(&requested, config.mtp_source.is_some())?;
     if requested
         .gpu_memory_limit_bytes
         .is_some_and(|limit| limit < config.gpu_budget_bytes)
@@ -402,10 +409,32 @@ fn serve_load(
                 .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
             ModelBinding::from_artifact_with_pinned_kar_ple(artifact, source, staging)
         }
+        InferenceMode::ExperimentalMtp { profile_id } => {
+            let (source, staging) = config
+                .mtp_source
+                .as_ref()
+                .ok_or_else(|| unsupported("MTP operator source is absent"))?;
+            if profile_id == KAR_MTP_PROFILE {
+                let (kar, kar_staging) = config
+                    .kar_ple_source
+                    .as_ref()
+                    .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
+                ModelBinding::from_artifact_with_pinned_kar_mtp(
+                    artifact,
+                    kar,
+                    kar_staging,
+                    source,
+                    staging,
+                )
+            } else {
+                ModelBinding::from_artifact_with_pinned_mtp(artifact, source, staging)
+            }
+        }
         _ => return Err(unsupported("experimental mode is not supported")),
     }
     .map_err(|_| invalid("selected input binding failed"))?;
-    let (effective_mode, mode_identity_digest) = bound_mode(&binding);
+    let (effective_mode, mode_identity_digest) =
+        selected_bound_mode(&binding, &requested.inference_mode)?;
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(unavailable("native load cancelled"));
     }
@@ -505,6 +534,7 @@ fn serve_load(
                     shared,
                     context_tokens: config.context_tokens,
                     eos,
+                    mtp: matches!(loaded.effective_mode, InferenceMode::ExperimentalMtp { .. }),
                 };
                 let result = generate(run, &prompt, request.max_output_tokens);
                 let terminal = match result {
@@ -548,6 +578,8 @@ fn validate_load(model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), 
     match &config.inference_mode {
         InferenceMode::Native => {}
         InferenceMode::ExperimentalKarPle { profile_id } if profile_id == KAR_PROFILE => {}
+        InferenceMode::ExperimentalMtp { profile_id }
+            if profile_id == NATIVE_MTP_PROFILE || profile_id == KAR_MTP_PROFILE => {}
         _ => return Err(unsupported("experimental mode is not supported")),
     }
     Ok(())
@@ -556,14 +588,65 @@ fn validate_kar_selection(
     config: &RuntimeConfig,
     source_present: bool,
 ) -> Result<(), BackendError> {
-    if matches!(
-        config.inference_mode,
-        InferenceMode::ExperimentalKarPle { .. }
-    ) && !source_present
-    {
+    if requires_kar(&config.inference_mode) && !source_present {
         return Err(unsupported("KAR PLE operator source is absent"));
     }
     Ok(())
+}
+
+fn requires_kar(mode: &InferenceMode) -> bool {
+    matches!(mode, InferenceMode::ExperimentalKarPle { .. })
+        || matches!(mode, InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)
+}
+fn validate_mtp_selection(config: &RuntimeConfig, present: bool) -> Result<(), BackendError> {
+    if matches!(config.inference_mode, InferenceMode::ExperimentalMtp { .. }) && !present {
+        return Err(unsupported("MTP operator source is absent"));
+    }
+    Ok(())
+}
+fn selected_bound_mode(
+    binding: &ModelBinding,
+    mode: &InferenceMode,
+) -> Result<(InferenceMode, String), BackendError> {
+    let (base, base_digest) = bound_mode(binding);
+    match mode {
+        InferenceMode::ExperimentalMtp { profile_id } => {
+            if requires_kar(mode) != matches!(base, InferenceMode::ExperimentalKarPle { .. }) {
+                return Err(invalid("MTP input provider mismatch"));
+            }
+            let pins = binding
+                .mtp_pack_identity()
+                .map_err(|_| invalid("MTP pack identity absent"))?;
+            Ok((
+                mode.clone(),
+                mtp_mode_digest(&base_digest, profile_id, pins),
+            ))
+        }
+        _ => Ok((base, base_digest)),
+    }
+}
+fn mtp_mode_digest(base: &str, profile: &str, pins: [&str; 3]) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-mtp-v1",
+        base,
+        profile,
+        "depth=4",
+        "attention=fp16-dense",
+        "experts=s2-greedy",
+    ]
+    .into_iter()
+    .chain(pins)
+    {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
 }
 
 // The mode identity binds actual verified archive/profile bytes and the native
@@ -607,6 +690,18 @@ fn validate_handle(model: &LoadedModel) -> Result<(), BackendError> {
             InferenceMode::Native => model.mode_identity_digest == MODE_DIGEST,
             InferenceMode::ExperimentalKarPle { profile_id } => {
                 profile_id == KAR_PROFILE
+                    && model
+                        .mode_identity_digest
+                        .strip_prefix("sha256:")
+                        .is_some_and(|hex| {
+                            hex.len() == 64
+                                && hex
+                                    .bytes()
+                                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                        })
+            }
+            InferenceMode::ExperimentalMtp { profile_id } => {
+                (profile_id == NATIVE_MTP_PROFILE || profile_id == KAR_MTP_PROFILE)
                     && model
                         .mode_identity_digest
                         .strip_prefix("sha256:")
@@ -689,6 +784,7 @@ struct Generation<'a, 'context, 'driver> {
     shared: &'a Shared,
     context_tokens: u32,
     eos: u32,
+    mtp: bool,
 }
 enum GenerationFailure {
     Cancelled,
@@ -767,6 +863,49 @@ impl Generation<'_, '_, '_> {
         }
         Ok(token.get())
     }
+    fn mtp_error(&self, failure: crate::qwen_forward::contract::Error) -> GenerationFailure {
+        use crate::qwen_forward::contract::Error;
+        self.shared.ready.store(false, Ordering::Release);
+        let error = match failure {
+            Error::InputAllocation => exhausted("MTP allocation failed"),
+            Error::Unsupported(_) => unsupported("MTP operator unavailable"),
+            Error::NonFinite => error(ErrorCode::Internal, "MTP produced invalid values"),
+            _ => unavailable("MTP forward failed"),
+        };
+        GenerationFailure::Backend(error)
+    }
+    fn target_step(
+        &mut self,
+        token: u32,
+        position: usize,
+    ) -> Result<TargetStepProduct, GenerationFailure> {
+        if self.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        let token = TokenId::new(
+            u64::from(token),
+            Dimension::new(248320).map_err(|e| self.mtp_error(e))?,
+        )
+        .map_err(|e| self.mtp_error(e))?;
+        let position = native_position(
+            self.binding.input_constants(),
+            self.context_tokens,
+            position,
+        )?;
+        let result = QwenForward::step_for_mtp(
+            self.binding,
+            token,
+            position,
+            self.session,
+            self.output,
+            self.kar_cache.as_deref_mut(),
+        );
+        let product = result.map_err(|e| self.mtp_error(e))?;
+        if self.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        Ok(product)
+    }
     fn emit(&self, event: GenerationEvent) -> Result<(), GenerationFailure> {
         let start = Instant::now();
         loop {
@@ -795,6 +934,9 @@ fn generate(
     prompt: &[u32],
     max: u32,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
+    if run.mtp {
+        return generate_mtp(run, prompt, max);
+    }
     let start = Instant::now();
     let mut next = 0;
     for (position, &token) in prompt.iter().enumerate() {
@@ -842,6 +984,139 @@ fn generate(
     };
     run.emit(GenerationEvent::Usage(usage.clone()))?;
     Ok((FinishReason::Length, usage))
+}
+
+fn generate_mtp(
+    mut run: Generation<'_, '_, '_>,
+    prompt: &[u32],
+    max: u32,
+) -> Result<(FinishReason, Usage), GenerationFailure> {
+    let start = Instant::now();
+    let mut decoder = MtpDecoder::new(run.binding).map_err(|e| run.mtp_error(e))?;
+    let vocab = Dimension::new(248320).map_err(|e| run.mtp_error(e))?;
+    let eos = TokenId::new(u64::from(run.eos), vocab).map_err(|e| run.mtp_error(e))?;
+    let mut latest = None;
+    for (position, &token) in prompt.iter().enumerate() {
+        if start.elapsed() > GENERATION_TIMEOUT {
+            return Err(unavailable("generation deadline exceeded").into());
+        }
+        let product = run.target_step(token, position)?;
+        if let Some(&next) = prompt.get(position + 1) {
+            let next = TokenId::new(u64::from(next), vocab).map_err(|e| run.mtp_error(e))?;
+            decoder
+                .warm(run.binding, run.session, &product, next, run.output)
+                .map_err(|e| run.mtp_error(e))?;
+        }
+        latest = Some(product);
+    }
+    let mut product = latest.ok_or_else(|| invalid("empty MTP prompt"))?;
+    let mut utf8 = Utf8Pending::default();
+    let mut count = 0_u64;
+    let reason = loop {
+        if start.elapsed() > GENERATION_TIMEOUT {
+            return Err(unavailable("generation deadline exceeded").into());
+        }
+        if run.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        if count == u64::from(max) {
+            break FinishReason::Length;
+        }
+        let authoritative = product
+            .predicted(run.session)
+            .map_err(|e| run.mtp_error(e))?;
+        if authoritative == eos {
+            count += 1;
+            break FinishReason::Stop;
+        }
+        if count + 1 == u64::from(max) {
+            // The last public token is already authoritative. As in Native,
+            // no draft or unused next-position target step runs at max output.
+            let bytes = run
+                .tokenizer
+                .decode_bytes(&[authoritative.get()])
+                .map_err(|_| unavailable("MTP token decoding failed"))?;
+            if let Some(text) = utf8.push(&bytes)? {
+                run.emit(GenerationEvent::TextDelta { text })?;
+            }
+            count += 1;
+            break FinishReason::Length;
+        }
+        // Bound the target advances by the operator's context, independently
+        // of the verified model's larger Position dimension.
+        let position = prompt
+            .len()
+            .checked_add(count as usize)
+            .ok_or_else(|| exhausted("MTP context exhausted"))?;
+        let _ = native_position(run.binding.input_constants(), run.context_tokens, position)?;
+        let remaining =
+            (max as usize - count as usize - 1).min(run.context_tokens as usize - position);
+        let spec = MtpWindowSpec::new(4, remaining, Some(eos)).map_err(|e| run.mtp_error(e))?;
+        let cancel = run.cancel;
+        let shared = run.shared;
+        let sink = run.sink;
+        let window = decoder
+            .window(
+                run.binding,
+                product,
+                run.session,
+                run.output,
+                run.kar_cache.as_deref_mut(),
+                spec,
+                || {
+                    cancel.load(Ordering::Acquire)
+                        || shared.shutdown.load(Ordering::Acquire)
+                        || sink.is_closed()
+                        || start.elapsed() > GENERATION_TIMEOUT
+                },
+            )
+            .map_err(|e| match e {
+                MtpWindowError::Cancelled if start.elapsed() > GENERATION_TIMEOUT => {
+                    GenerationFailure::Backend(unavailable("generation deadline exceeded"))
+                }
+                MtpWindowError::Cancelled => GenerationFailure::Cancelled,
+                MtpWindowError::Forward(error) => run.mtp_error(error),
+            })?;
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-mtp phase=verified-window draft_steps={} accepted={}",
+                window.draft_steps(),
+                window.tokens().len()
+            );
+        }
+        let (tokens, next, stopped) = window.into_parts();
+        if tokens.is_empty() && !stopped {
+            return Err(run.mtp_error(crate::qwen_forward::contract::Error::IdentityMismatch));
+        }
+        for token in tokens {
+            let bytes = run
+                .tokenizer
+                .decode_bytes(&[token.get()])
+                .map_err(|_| unavailable("MTP token decoding failed"))?;
+            if let Some(text) = utf8.push(&bytes)? {
+                run.emit(GenerationEvent::TextDelta { text })?;
+            }
+            count += 1;
+        }
+        product = next;
+        if count == u64::from(max) {
+            break FinishReason::Length;
+        }
+        if stopped {
+            count += 1; // Authoritative EOS, as in the ordinary mode.
+            break FinishReason::Stop;
+        }
+    };
+    utf8.finish()?;
+    let usage = Usage {
+        input_tokens: prompt.len() as u64,
+        output_tokens: count,
+        reused_input_tokens: 0,
+    };
+    run.emit(GenerationEvent::Usage(usage.clone()))?;
+    Ok((reason, usage))
 }
 #[derive(Default)]
 struct Utf8Pending(Vec<u8>);
@@ -1071,6 +1346,7 @@ mod tests {
             shared,
             seen: HashSet::new(),
             kar_configured: false,
+            mtp_configured: false,
         };
         let (reply, _) = mpsc::sync_channel(1);
         proxy

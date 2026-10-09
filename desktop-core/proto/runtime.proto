@@ -23,6 +23,7 @@ message ModelDescriptor {
 }
 message NativeMode {}
 message KarPleMode { string profile_id = 1; }
+message MtpMode { string profile_id = 1; }
 message KarExpertsMode {
   string bundle_directory = 1; string archive_file = 2;
   string binding_file = 3; string provenance_file = 4;
@@ -31,7 +32,7 @@ message KarExpertsMode {
   Prefill prefill_mode = 7;
 }
 message InferenceMode {
-  oneof selection { NativeMode native = 1; KarPleMode kar_ple = 2; KarExpertsMode kar_experts = 3; }
+  oneof selection { NativeMode native = 1; KarPleMode kar_ple = 2; KarExpertsMode kar_experts = 3; MtpMode mtp = 4; }
 }
 message LoadConfig {
   uint32 version = 1; InferenceMode mode = 2;

@@ -24,7 +24,7 @@ pub(crate) use ple::{PleMatrixRole, PleWeights};
 
 #[path = "qwen4exp_mtp.rs"]
 mod mtp;
-pub(crate) use mtp::MtpWeights;
+pub(crate) use mtp::{MtpExpertMatrix, MtpKind, MtpRole, MtpWeights};
 
 #[path = "qwen4exp_moe_route.rs"]
 mod moe_route;
@@ -250,6 +250,26 @@ impl ModelBinding {
         let weights = self.mtp.as_ref().ok_or(InputBindingError::Metadata)?;
         weights.validate_binding(self)?;
         Ok(weights)
+    }
+
+    /// Both providers are admitted before this fresh binding is published.
+    pub(crate) fn from_artifact_with_pinned_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        kar_source: &std::path::Path,
+        kar_root: &std::path::Path,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_pinned_kar_ple(artifact, kar_source, kar_root)?;
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        Ok(binding)
+    }
+
+    pub(crate) fn mtp_pack_identity(&self) -> InputResult<[&'static str; 3]> {
+        self.mtp_weights()?;
+        Ok(mtp::pack_identity())
     }
     pub(crate) fn expert_used_count(&self) -> u32 {
         self.expert_used_count
