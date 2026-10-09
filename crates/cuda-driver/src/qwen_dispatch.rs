@@ -956,7 +956,10 @@ mod tests {
                 ranges_layout(operation, layout, handles, layout.bytes, true),
                 Err(Error::OutputAliasesInput)
             );
-            assert!(qwen_ffi::asset(operation).is_none());
+            qwen_ffi::asset(operation)
+                .expect("qualified QSA component")
+                .validate(operation)
+                .unwrap();
         }
     }
 
@@ -1014,6 +1017,50 @@ mod tests {
             unload(&failed, &cache).unwrap();
             assert_eq!(*failed.trace.borrow(), before);
             assert_eq!(ready(&cache), 0);
+        }
+    }
+
+    #[test]
+    fn qsa_qualified_asset_receipts_refuse_corruption_before_cache_mutation() {
+        for operation in qwen_ffi::QSA_OPERATIONS {
+            let asset = qwen_ffi::asset(operation).expect("thirteen qualified fixed entries");
+            asset.validate(operation).unwrap();
+            let original_bytes = asset.ptx;
+            let mut invalid = Asset {
+                operation,
+                ptx: original_bytes,
+                receipt: asset.receipt,
+                pin: asset.pin,
+            };
+            invalid.receipt.ptx_sha256[0] ^= 1;
+            let backend = Mock::default();
+            let cache = Cache::new();
+            assert_eq!(
+                execute(&backend, &cache, &invalid, arguments(operation)),
+                Err(Error::UnsupportedQwenOperation)
+            );
+            assert!(backend.trace.borrow().is_empty());
+            assert_eq!(ready(&cache), 0);
+
+            invalid.receipt = asset.receipt;
+            invalid.ptx = b"changed PTX\0";
+            assert_eq!(
+                execute(&backend, &cache, &invalid, arguments(operation)),
+                Err(Error::UnsupportedQwenOperation)
+            );
+            assert!(backend.trace.borrow().is_empty());
+            assert_eq!(ready(&cache), 0);
+
+            // A real admitted pin still follows the inherited lookup/restore
+            // failure path and cannot publish a partly resolved kernel.
+            let failed = Mock::fault(&["lookup"]);
+            assert!(execute(&failed, &cache, asset, arguments(operation)).is_err());
+            assert_eq!(
+                *failed.trace.borrow(),
+                ["push", "load", "lookup", "unload", "restore"]
+            );
+            assert_eq!(ready(&cache), 0);
+            assert!(!failed.poison.get());
         }
     }
 
@@ -1100,7 +1147,7 @@ mod tests {
         target_pointer_width = "64"
     )))]
     #[test]
-    fn qsa_new_public_slots_refuse_without_native_or_owner_mutation() {
+    fn qsa_qualified_public_slots_refuse_platform_without_owner_mutation() {
         use crate::{Driver, FixedPairKernels, ProjectionKernels};
         use std::marker::PhantomData;
         let driver = Driver {
@@ -1168,7 +1215,7 @@ mod tests {
                 Operation::QsaGate => context.qsa_gate_f32(&inputs[0], &inputs[1], &mut outputs[0]),
                 _ => unreachable!("exact thirteen QSA methods"),
             };
-            assert_eq!(result, Err(Error::UnsupportedQwenOperation));
+            assert_eq!(result, Err(Error::UnsupportedPlatform));
             let mut foreign = DeviceBuffer {
                 context: &other,
                 handle: Some(ffi::BufferHandle::synthetic(0x90000000)),

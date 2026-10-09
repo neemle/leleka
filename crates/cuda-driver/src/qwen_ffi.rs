@@ -883,6 +883,157 @@ const MOE_ASSETS: [Asset; 4] = [
     moe_asset(Operation::MoeSharedScale),
     moe_asset(Operation::MoeCombine),
 ];
+// Fixed QSA component receipts; model quality and readiness remain separate.
+const QSA_NATIVE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x35, 0xe3, 0x67, 0x29, 0x26, 0xfe, 0x27, 0xfe, 0xd1, 0x3f, 0x9e, 0x56, 0x01, 0x63, 0xd7,
+        0xa4, 0xcf, 0x89, 0xe8, 0x27, 0xc6, 0x25, 0x6a, 0x3e, 0xde, 0x71, 0xf4, 0x87, 0xc7, 0xf8,
+        0x5a, 0xb5,
+    ],
+    ptx_sha256: [
+        0xd6, 0x04, 0x89, 0xfb, 0x70, 0xce, 0x43, 0x70, 0x04, 0x7b, 0xf5, 0x4f, 0xae, 0x8d, 0xd4,
+        0x6d, 0xfb, 0x53, 0xbb, 0x73, 0xb1, 0x61, 0x8c, 0x58, 0x94, 0x29, 0x32, 0xa7, 0x89, 0xd0,
+        0x64, 0xc5,
+    ],
+    oracle_sha256: [
+        0x49, 0xde, 0xa1, 0xee, 0xc7, 0x2f, 0xd7, 0xb8, 0xe2, 0x97, 0x8a, 0x3a, 0xb1, 0xea, 0x03,
+        0x96, 0x80, 0x6e, 0x02, 0x10, 0xf2, 0xa0, 0x22, 0x1a, 0xb4, 0x1e, 0x3e, 0x9b, 0x96, 0x0a,
+        0xeb, 0x79,
+    ],
+    compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --use_fast_math",
+    qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const QSA_SELECT_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x03, 0xdf, 0x9d, 0x4d, 0x42, 0xcf, 0x74, 0x2e, 0x4e, 0x06, 0x06, 0x8d, 0x30, 0xbf, 0xc3,
+        0x0b, 0xf7, 0x30, 0x3f, 0xee, 0x18, 0x8f, 0xad, 0x45, 0x6b, 0x53, 0xa0, 0x78, 0x8c, 0x4f,
+        0x1a, 0x7f,
+    ],
+    ptx_sha256: [
+        0xe0, 0x94, 0xe1, 0x0f, 0x84, 0xcc, 0xa6, 0x12, 0xca, 0x28, 0x59, 0x6a, 0xa3, 0x94, 0xee,
+        0x99, 0x9e, 0x33, 0xfe, 0x7b, 0xc8, 0x4b, 0x35, 0x9b, 0xfa, 0xb6, 0xda, 0x07, 0x30, 0xd4,
+        0xa5, 0x19,
+    ],
+    oracle_sha256: [
+        0x49, 0xde, 0xa1, 0xee, 0xc7, 0x2f, 0xd7, 0xb8, 0xe2, 0x97, 0x8a, 0x3a, 0xb1, 0xea, 0x03,
+        0x96, 0x80, 0x6e, 0x02, 0x10, 0xf2, 0xa0, 0x22, 0x1a, 0xb4, 0x1e, 0x3e, 0x9b, 0x96, 0x0a,
+        0xeb, 0x79,
+    ],
+    compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false",
+    qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const QSA_ATTENTION_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x78, 0xab, 0x8d, 0x92, 0x40, 0x96, 0x38, 0x76, 0xe2, 0xa1, 0x57, 0x8f, 0x84, 0x58, 0x94,
+        0xcd, 0x38, 0xaf, 0x14, 0x8a, 0x37, 0x24, 0x2a, 0x2d, 0xfc, 0x9a, 0x86, 0x68, 0xaf, 0xeb,
+        0x1b, 0xc6,
+    ],
+    ptx_sha256: [
+        0x91, 0x21, 0x9c, 0xfb, 0xc1, 0xa7, 0x7c, 0x4b, 0xb6, 0x66, 0x61, 0x06, 0x0a, 0xc9, 0x39,
+        0xa5, 0x0d, 0xc4, 0xc4, 0xd7, 0xd4, 0xdb, 0x8d, 0x50, 0xbc, 0x59, 0xfb, 0xcd, 0x16, 0x75,
+        0x62, 0xb2,
+    ],
+    oracle_sha256: [
+        0x49, 0xde, 0xa1, 0xee, 0xc7, 0x2f, 0xd7, 0xb8, 0xe2, 0x97, 0x8a, 0x3a, 0xb1, 0xea, 0x03,
+        0x96, 0x80, 0x6e, 0x02, 0x10, 0xf2, 0xa0, 0x22, 0x1a, 0xb4, 0x1e, 0x3e, 0x9b, 0x96, 0x0a,
+        0xeb, 0x79,
+    ],
+    compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false",
+    qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const QSA_GATE_RECEIPT: Receipt = Receipt {
+    version: 1,
+    source_sha256: [
+        0x6b, 0x90, 0xb7, 0x48, 0xdf, 0x61, 0x0f, 0x26, 0xa4, 0x0b, 0x82, 0xeb, 0xba, 0xcd, 0xeb,
+        0xd1, 0x5d, 0x35, 0x25, 0x2c, 0x3f, 0xeb, 0x76, 0xea, 0x1a, 0xaa, 0xd0, 0xed, 0x51, 0x9d,
+        0xb2, 0x2a,
+    ],
+    ptx_sha256: [
+        0x77, 0x72, 0xe4, 0xe7, 0x5d, 0x78, 0xa9, 0x91, 0x01, 0x44, 0xca, 0x10, 0x85, 0x51, 0x80,
+        0x0f, 0xd4, 0x29, 0x69, 0x55, 0x78, 0x15, 0x40, 0xaf, 0xb6, 0x5f, 0x53, 0xd6, 0x12, 0xd7,
+        0xe1, 0xf3,
+    ],
+    oracle_sha256: [
+        0x49, 0xde, 0xa1, 0xee, 0xc7, 0x2f, 0xd7, 0xb8, 0xe2, 0x97, 0x8a, 0x3a, 0xb1, 0xea, 0x03,
+        0x96, 0x80, 0x6e, 0x02, 0x10, 0xf2, 0xa0, 0x22, 0x1a, 0xb4, 0x1e, 0x3e, 0x9b, 0x96, 0x0a,
+        0xeb, 0x79,
+    ],
+    compiler: "NVCC12.8.93; SM120; installed Driver595.91.07/13020",
+    compiler_flags: "-ptx -std=c++17 -O3 -arch=sm_120 --use_fast_math",
+    qualification_receipt: "STRA16400fa6c92/00487c4a-67e2-41d2-9b92-a91c22d680e2; STRA165e8c27aa7",
+    comparison: "59 original comparisons161245 exact words plus15 repair cases30336 exact words; attention DOUBLErelativeL1<=1e-5; fixed corpus/profile only, no fullmodel proof",
+    abi_version: 1,
+    topology: [N as u32, HC as u32, H as u32],
+};
+const fn qsa_asset(operation: Operation) -> Asset {
+    let (ptx, receipt) = match operation {
+        Operation::QsaSplit
+        | Operation::QsaNormQ
+        | Operation::QsaNormK
+        | Operation::QsaNormIndexQ
+        | Operation::QsaRopeQ
+        | Operation::QsaRopeK
+        | Operation::QsaRopeIndexQ
+        | Operation::QsaIndexAppend
+        | Operation::QsaPackKv => (
+            concat!(include_str!("../assets/qwen_qsa_native.ptx"), "\0").as_bytes(),
+            QSA_NATIVE_RECEIPT,
+        ),
+        Operation::QsaBlockScores | Operation::QsaBlockTopk => (
+            concat!(include_str!("../assets/qwen_qsa_select.ptx"), "\0").as_bytes(),
+            QSA_SELECT_RECEIPT,
+        ),
+        Operation::QsaAttend => (
+            concat!(include_str!("../assets/qwen_qsa_attention.ptx"), "\0").as_bytes(),
+            QSA_ATTENTION_RECEIPT,
+        ),
+        Operation::QsaGate => (
+            concat!(
+                include_str!("../assets/qwen_qsa_attention_native.ptx"),
+                "\0"
+            )
+            .as_bytes(),
+            QSA_GATE_RECEIPT,
+        ),
+        _ => panic!("not a fixed QSA operation"),
+    };
+    Asset {
+        operation,
+        ptx,
+        receipt,
+        pin: receipt,
+    }
+}
+const QSA_ASSETS: [Asset; 13] = [
+    qsa_asset(Operation::QsaSplit),
+    qsa_asset(Operation::QsaNormQ),
+    qsa_asset(Operation::QsaNormK),
+    qsa_asset(Operation::QsaNormIndexQ),
+    qsa_asset(Operation::QsaRopeQ),
+    qsa_asset(Operation::QsaRopeK),
+    qsa_asset(Operation::QsaRopeIndexQ),
+    qsa_asset(Operation::QsaIndexAppend),
+    qsa_asset(Operation::QsaPackKv),
+    qsa_asset(Operation::QsaBlockScores),
+    qsa_asset(Operation::QsaBlockTopk),
+    qsa_asset(Operation::QsaAttend),
+    qsa_asset(Operation::QsaGate),
+];
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
         Operation::Down => Some(&BF16_ASSETS[0]),
@@ -911,19 +1062,19 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
         Operation::MoeSharedScalar => Some(&MOE_ASSETS[1]),
         Operation::MoeSharedScale => Some(&MOE_ASSETS[2]),
         Operation::MoeCombine => Some(&MOE_ASSETS[3]),
-        Operation::QsaSplit
-        | Operation::QsaNormQ
-        | Operation::QsaNormK
-        | Operation::QsaNormIndexQ
-        | Operation::QsaRopeQ
-        | Operation::QsaRopeK
-        | Operation::QsaRopeIndexQ
-        | Operation::QsaIndexAppend
-        | Operation::QsaPackKv
-        | Operation::QsaBlockScores
-        | Operation::QsaBlockTopk
-        | Operation::QsaAttend
-        | Operation::QsaGate => None,
+        Operation::QsaSplit => Some(&QSA_ASSETS[0]),
+        Operation::QsaNormQ => Some(&QSA_ASSETS[1]),
+        Operation::QsaNormK => Some(&QSA_ASSETS[2]),
+        Operation::QsaNormIndexQ => Some(&QSA_ASSETS[3]),
+        Operation::QsaRopeQ => Some(&QSA_ASSETS[4]),
+        Operation::QsaRopeK => Some(&QSA_ASSETS[5]),
+        Operation::QsaRopeIndexQ => Some(&QSA_ASSETS[6]),
+        Operation::QsaIndexAppend => Some(&QSA_ASSETS[7]),
+        Operation::QsaPackKv => Some(&QSA_ASSETS[8]),
+        Operation::QsaBlockScores => Some(&QSA_ASSETS[9]),
+        Operation::QsaBlockTopk => Some(&QSA_ASSETS[10]),
+        Operation::QsaAttend => Some(&QSA_ASSETS[11]),
+        Operation::QsaGate => Some(&QSA_ASSETS[12]),
     }
 }
 
