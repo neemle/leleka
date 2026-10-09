@@ -359,6 +359,11 @@ fn route_with(
         if !(0.0..=1.0).contains(&weight.get()) {
             return Err(Error::InvalidDimension);
         }
+        // Normalized rank weights are non-increasing. Distinct source
+        // probabilities may round to equal weights, so equality stays valid.
+        if index > 0 && weight.get() > weights[index - 1].get() {
+            return Err(Error::InvalidDimension);
+        }
         ids[index] = id;
         weights[index] = weight;
     }

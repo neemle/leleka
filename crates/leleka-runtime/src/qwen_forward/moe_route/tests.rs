@@ -246,3 +246,80 @@ fn fixed_driver_errors_map_to_closed_runtime_categories() {
         Error::CudaExecution
     );
 }
+
+#[test]
+fn returned_rank_weights_refuse_increases_and_preserve_equal_zero_order() {
+    // Independent literals: IDs intentionally are not sorted. Equal final
+    // weights need not represent equal pre-normalization probabilities.
+    let ids = [511, 2, 63, 128, 7, 320, 44, 91, 256, 13];
+    let binding = BindingIdentity::test_identity();
+    let mut values = [0.0; EXPERTS];
+    values[0] = -0.0;
+    values[3] = 0.25;
+    values[511] = -0.5;
+    let input_bits = values.map(f32::to_bits);
+    let logits =
+        RouterLogits::fixture(binding.clone(), token(7), position(0), layer(3), values).unwrap();
+    let identity = logits.identity;
+
+    for weights in [
+        [
+            0.125, 0.25, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125,
+        ],
+        [
+            0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0, 0.0, 0.0, 0.125,
+        ],
+    ] {
+        let mut calls = 0;
+        let result = route_with(
+            binding.clone(),
+            EXPERTS as u32,
+            &logits,
+            identity,
+            |input| {
+                calls += 1;
+                assert_eq!(input.map(f32::to_bits), input_bits);
+                Ok((ids, weights))
+            },
+        );
+        assert!(matches!(result, Err(Error::InvalidDimension)));
+        assert_eq!(calls, 1);
+        assert_eq!(logits.values.map(f32::to_bits), input_bits);
+        assert_eq!(logits.identity, identity);
+        assert!(logits.binding.matches(&binding));
+    }
+
+    for weights in [
+        [
+            0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125, 0.00390625, 0.0, -0.0,
+        ],
+        [0.1; SELECTED],
+        [0.0; SELECTED],
+        [-0.0, 0.0, -0.0, 0.0, -0.0, 0.0, -0.0, 0.0, -0.0, 0.0],
+    ] {
+        let mut calls = 0;
+        let routed = route_with(
+            binding.clone(),
+            EXPERTS as u32,
+            &logits,
+            identity,
+            |input| {
+                calls += 1;
+                assert_eq!(input.map(f32::to_bits), input_bits);
+                Ok((ids, weights))
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(routed.experts().map(ExpertId::get), ids.map(|id| id as u32));
+        assert_eq!(
+            routed.weights().map(|weight| weight.get().to_bits()),
+            weights.map(f32::to_bits)
+        );
+        assert_eq!(routed.identity(), identity);
+        assert_eq!(routed.validate_binding(&binding), Ok(()));
+        assert_eq!(logits.values.map(f32::to_bits), input_bits);
+        assert_eq!(logits.identity, identity);
+        assert!(logits.binding.matches(&binding));
+    }
+}
