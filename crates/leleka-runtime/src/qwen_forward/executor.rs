@@ -183,4 +183,67 @@ mod tests {
             Err(Error::InvalidDimension)
         );
     }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires the two exact pinned IQ3_S GGUF shards and an available NVIDIA GPU"]
+    fn pinned_artifact_prefix_reaches_real_moe_expert_refusal_without_state_commit() {
+        use crate::model_binding::qwen4exp_input::ModelBinding;
+        use leleka_cuda_driver::Driver;
+        use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
+        use std::{env, path::PathBuf, rc::Rc};
+
+        const SHARD0_SHA256: &str =
+            "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
+        const SHARD1_SHA256: &str =
+            "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113";
+
+        // Paths are supplied only by the operator for this ignored test; the
+        // artifact identities remain fixed in source and cannot be overridden.
+        let shard0_path = env::var_os("LELEKA_STRA169_IQ3S_SHARD0")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("missing pinned shard 0 test path"));
+        let shard1_path = env::var_os("LELEKA_STRA169_IQ3S_SHARD1")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("missing pinned shard 1 test path"));
+
+        let shard0 = VerifiedGgufFile::open(&shard0_path, SHARD0_SHA256)
+            .unwrap_or_else(|_| panic!("pinned shard 0 verification failed"));
+        let shard1 = VerifiedGgufFile::open(&shard1_path, SHARD1_SHA256)
+            .unwrap_or_else(|_| panic!("pinned shard 1 verification failed"));
+        let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
+            .unwrap_or_else(|_| panic!("pinned Qwen artifact binding failed"));
+        let binding = ModelBinding::from_artifact(artifact)
+            .unwrap_or_else(|_| panic!("pinned runtime binding failed"));
+
+        let driver = Driver::load().unwrap_or_else(|_| panic!("CUDA driver load failed"));
+        let device = driver
+            .device(0)
+            .unwrap_or_else(|_| panic!("CUDA device selection failed"));
+        let context = device
+            .create_context(64 * 1024 * 1024)
+            .unwrap_or_else(|_| panic!("CUDA context creation failed"));
+        let context = Rc::new(context);
+        let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+
+        let token = TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap();
+        let position = Position::new(0, Dimension::new(262_144).unwrap()).unwrap();
+        let identity = binding.identity();
+        assert_eq!(
+            QwenForward::step(&binding, token, position, &mut session),
+            Err(Error::Unsupported(Stage::MoeExpert))
+        );
+
+        // Verify rollback in a no-GPU transaction at the same position. The
+        // deliberate error keeps this inspection transaction unpublished.
+        let state_probe = session.transact(token, position, &identity, |txn| {
+            assert_eq!(txn.input_predecessors()?, [-1, -1]);
+            let layers = Dimension::new(u64::from(binding.layer_count()))?;
+            let first_layer = LayerId::new(0, layers)?;
+            assert_eq!(txn.gdn_prior(first_layer)?.next_position(), 0);
+            assert_eq!(txn.ple_prior()?.next_position(), 0);
+            Err(Error::NonFinite)
+        });
+        assert_eq!(state_probe, Err(Error::NonFinite));
+    }
 }
