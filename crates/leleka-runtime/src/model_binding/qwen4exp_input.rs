@@ -26,6 +26,12 @@ pub(crate) use ple::{PleMatrixRole, PleWeights};
 mod moe_route;
 pub(crate) use moe_route::MoeRouteWeights;
 
+#[path = "qwen4exp_moe_expert.rs"]
+mod moe_expert;
+pub(crate) use moe_expert::{
+    MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
+};
+
 pub(crate) const EMBEDDING_VALUES: usize = 2560;
 pub(crate) const PLE_ROW_VALUES: usize = 160;
 pub(crate) const VOCABULARY: u32 = 248_320;
