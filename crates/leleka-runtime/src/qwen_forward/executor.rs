@@ -189,6 +189,11 @@ impl QwenForward {
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
 
+            // A forward without its output head can never publish, so refuse
+            // before reading any row or running any layer. Everything above
+            // keeps its precedence; nothing has been staged yet.
+            let output = output.ok_or(Error::Unsupported(Stage::Output))?;
+
             let input = diagnose(
                 ForwardPhase::Input,
                 0,
@@ -305,7 +310,6 @@ impl QwenForward {
                 txn.mark_layer_complete(&completed)?;
                 previous = Some(completed);
             }
-            let output = output.ok_or(Error::Unsupported(Stage::Output))?;
             let final_residual = previous.as_ref().ok_or(Error::InvalidDimension)?;
             let logits = diagnose(
                 ForwardPhase::Output,
@@ -454,7 +458,7 @@ mod tests {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     #[ignore = "requires the two exact pinned IQ3_S GGUF shards and an available NVIDIA GPU"]
-    fn pinned_artifact_layers_reach_missing_output_without_state_commit() {
+    fn pinned_artifact_refuses_missing_output_before_layers_without_state_commit() {
         use crate::model_binding::qwen4exp_input::ModelBinding;
         use leleka_cuda_driver::Driver;
         use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
