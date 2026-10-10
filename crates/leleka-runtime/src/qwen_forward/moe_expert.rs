@@ -11,7 +11,7 @@ use crate::model_binding::qwen4exp_input::{
 };
 use leleka_cuda_driver::{
     Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
-    Q5KProjectionShape, Q6KProjectionShape, RoutedFormat,
+    Q5KProjectionShape, Q6KProjectionShape, RoutedFormat, RoutedGateUpQ8,
 };
 const N: usize = 2560;
 const FF: usize = 640;
@@ -89,10 +89,37 @@ impl MoeExpertStage {
             return Err(Error::IdentityMismatch);
         }
         let activation = upload_f32(context, input.mixed())?;
-        let result = execute_cuda(context, binding, &weights, &activation, &route, cache);
-        let release = activation.release().map_err(driver_error);
+        // One immutable, step-local owner only on the explicitly selected
+        // cache path. It never enters the weight cache or recurrence state.
+        let (result, prepared_close) = if cache.is_some() {
+            match context.prepare_routed_gate_up_q8(&activation) {
+                Ok(prepared) => {
+                    let result = execute_cuda(
+                        context,
+                        binding,
+                        &weights,
+                        &activation,
+                        &route,
+                        cache,
+                        Some(&prepared),
+                    );
+                    // Always attempt owner close before releasing its borrowed
+                    // activation, including a projection/readback failure.
+                    let closed = prepared.close().map_err(driver_error);
+                    (result, closed)
+                }
+                Err(error) => (Err(driver_error(error)), Ok(())),
+            }
+        } else {
+            (
+                execute_cuda(context, binding, &weights, &activation, &route, None, None),
+                Ok(()),
+            )
+        };
+        let activation_close = activation.release().map_err(driver_error);
         let values = result?;
-        release?;
+        prepared_close?;
+        activation_close?;
         ExpertReady::from_completed(binding.identity(), route.identity(), values)
     }
 }
@@ -103,6 +130,7 @@ fn execute_cuda(
     activation: &DeviceBuffer<'_>,
     route: &RoutedExperts,
     mut cache: Option<&mut MoeWeightCache<'_>>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     let mut parts = Vec::new();
     parts
@@ -116,6 +144,7 @@ fn execute_cuda(
             MoeExpertSelection::Routed { slot },
             activation,
             cache.as_deref_mut(),
+            prepared,
         )?;
         validate_values(&output, N)?;
         parts.extend_from_slice(&output);
@@ -127,6 +156,7 @@ fn execute_cuda(
         MoeExpertSelection::Shared,
         activation,
         cache.as_deref_mut(),
+        None,
     )?;
     let shared_input = upload_f32(context, &shared)?;
     let owned_scalar;
@@ -181,6 +211,7 @@ fn expert_mlp(
     selection: MoeExpertSelection,
     activation: &DeviceBuffer<'_>,
     mut cache: Option<&mut MoeWeightCache<'_>>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     let gate = project_matrix(
         context,
@@ -190,6 +221,7 @@ fn expert_mlp(
         MoeMatrixRole::Gate,
         activation,
         cache.as_deref_mut(),
+        prepared,
     )?;
     let up = project_matrix(
         context,
@@ -199,6 +231,7 @@ fn expert_mlp(
         MoeMatrixRole::Up,
         activation,
         cache.as_deref_mut(),
+        prepared,
     )?;
     let gate = upload_f32(context, &gate)?;
     let up = upload_f32(context, &up)?;
@@ -217,6 +250,7 @@ fn expert_mlp(
         MoeMatrixRole::Down,
         &hidden,
         cache,
+        None,
     );
     let release = hidden.release().map_err(driver_error);
     match result {
@@ -227,6 +261,7 @@ fn expert_mlp(
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 fn project_matrix(
     context: &Context<'_>,
     binding: &ModelBinding,
@@ -235,6 +270,7 @@ fn project_matrix(
     role: MoeMatrixRole,
     activation: &DeviceBuffer<'_>,
     cache: Option<&mut MoeWeightCache<'_>>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
     let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
     let expected_kind = weights.kind(selection, role).map_err(binding_error)?;
@@ -261,21 +297,47 @@ fn project_matrix(
     };
     let output_bytes = rows.checked_mul(4).ok_or(Error::Overflow)?;
     let mut output = context.allocate(output_bytes).map_err(driver_error)?;
-    launch_projection(
-        context,
-        expected_kind,
-        matrix,
-        activation,
-        &mut output,
-        rows,
-        columns,
-    )?;
-    let result = download_f32(&output, rows)?;
-    output.release().map_err(driver_error)?;
-    if let Some(matrix) = owned {
-        matrix.release().map_err(driver_error)?;
-    }
-    Ok(result)
+    let result = (|| {
+        if let Some(prepared) = prepared {
+            if !matches!(selection, MoeExpertSelection::Routed { .. })
+                || !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up)
+                || rows != FF
+                || columns != N
+            {
+                return Err(Error::InvalidDimension);
+            }
+            let format = match expected_kind {
+                MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
+                MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
+                MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
+                MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
+                _ => return Err(Error::Unsupported(Stage::MoeExpert)),
+            };
+            context
+                .project_routed_gate_up_prepared(matrix, prepared, &mut output, format)
+                .map_err(driver_error)?;
+        } else {
+            launch_projection(
+                context,
+                expected_kind,
+                matrix,
+                activation,
+                &mut output,
+                rows,
+                columns,
+            )?;
+        }
+        download_f32(&output, rows)
+    })();
+    let output_close = output.release().map_err(driver_error);
+    let matrix_close = match owned {
+        Some(matrix) => matrix.release().map_err(driver_error),
+        None => Ok(()),
+    };
+    let values = result?;
+    output_close?;
+    matrix_close?;
+    Ok(values)
 }
 // Retained legacy 64-row transport reference for its original refusal tests.
 // Production projects the complete matrix above, without host projection/math.
