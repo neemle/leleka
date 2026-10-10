@@ -1,5 +1,5 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
-use leleka_runtime::backend::{NativeBackendConfig, spawn_backend};
+use leleka_runtime::backend::{InheritedKarArchive, NativeBackendConfig, spawn_backend};
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
 
@@ -8,7 +8,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH] [--mtp-pack PATH --mtp-staging PATH]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH]"
         );
         return Ok(());
     }
@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         return Err("invalid_inference_arguments".into());
     };
-    let (kar_ple_source, mtp_source) = operator_sources(extra)?;
+    let sources = operator_sources_with_inherited(extra)?;
     let [
         l,
         address,
@@ -68,8 +68,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpu_device_ordinal: gpu.parse().map_err(|_| "invalid_gpu_ordinal")?,
         gpu_budget_bytes: budget.parse().map_err(|_| "invalid_gpu_budget")?,
         context_tokens: context.parse().map_err(|_| "invalid_context_bound")?,
-        kar_ple_source,
-        mtp_source,
+        kar_ple_source: sources.kar,
+        kar_ple_inherited: sources
+            .inherited
+            .map(|(fd, provenance)| InheritedKarArchive::open(fd, provenance))
+            .transpose()?,
+        mtp_source: sources.mtp,
     };
     let backend = spawn_backend(config).map_err(|_| "runtime_startup_failed")?;
     let server = RuntimeServer::new(backend, token.clone())?;
@@ -85,6 +89,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 type OperatorSource = Option<(PathBuf, PathBuf)>;
+
+#[derive(Debug, PartialEq)]
+struct OperatorSources {
+    kar: OperatorSource,
+    mtp: OperatorSource,
+    inherited: Option<(u32, PathBuf)>,
+}
+
+fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &'static str> {
+    if !args.len().is_multiple_of(4) {
+        return Err("invalid_operator_source_pairs");
+    }
+    let mut inherited = None;
+    let mut ordinary = Vec::with_capacity(args.len());
+    for pair in args.as_chunks::<4>().0 {
+        if pair[0] == "--kar-archive-fd" {
+            if inherited.is_some()
+                || pair[2] != "--kar-provenance"
+                || pair[1].is_empty()
+                || !pair[1].bytes().all(|b| b.is_ascii_digit())
+                || pair[3].is_empty()
+            {
+                return Err("invalid_inherited_kar_arguments");
+            }
+            let fd: u32 = pair[1]
+                .parse()
+                .map_err(|_| "invalid_inherited_kar_arguments")?;
+            if !(3..=1_048_576).contains(&fd) {
+                return Err("invalid_inherited_kar_arguments");
+            }
+            inherited = Some((fd, PathBuf::from(&pair[3])));
+        } else {
+            ordinary.extend_from_slice(pair);
+        }
+    }
+    let (kar, mtp) = operator_sources(&ordinary)?;
+    if kar.is_some() && inherited.is_some() {
+        return Err("conflicting_kar_sources");
+    }
+    Ok(OperatorSources {
+        kar,
+        mtp,
+        inherited,
+    })
+}
+
 fn operator_sources(args: &[String]) -> Result<(OperatorSource, OperatorSource), &'static str> {
     let mut kar = None;
     let mut mtp = None;
@@ -120,6 +170,68 @@ fn kar_source(args: &[String]) -> Result<Option<(PathBuf, PathBuf)>, &'static st
             Ok(Some((PathBuf::from(archive), PathBuf::from(staging))))
         }
         _ => Err("invalid_kar_operator_arguments"),
+    }
+}
+
+#[cfg(test)]
+mod inherited_source_tests {
+    use super::*;
+
+    #[test]
+    fn inherited_kar_pair_is_bounded_exclusive_and_keeps_mtp_independent() {
+        let inherited =
+            ["--kar-archive-fd", "9", "--kar-provenance", "proof.json"].map(String::from);
+        let mtp = ["--mtp-pack", "pack", "--mtp-staging", "private"].map(String::from);
+        let expected = OperatorSources {
+            kar: None,
+            mtp: Some(("pack".into(), "private".into())),
+            inherited: Some((9, "proof.json".into())),
+        };
+        for args in [
+            inherited.iter().chain(&mtp).cloned().collect::<Vec<_>>(),
+            mtp.iter().chain(&inherited).cloned().collect(),
+        ] {
+            assert_eq!(operator_sources_with_inherited(&args).unwrap(), expected);
+        }
+        let kar = ["--kar-archive", "archive", "--kar-staging", "private"].map(String::from);
+        assert!(
+            operator_sources_with_inherited(
+                &inherited.iter().chain(&kar).cloned().collect::<Vec<_>>()
+            )
+            .is_err()
+        );
+        assert!(
+            operator_sources_with_inherited(
+                &inherited
+                    .iter()
+                    .chain(&inherited)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            )
+            .is_err()
+        );
+        for fd in ["", "0", "1", "2", "-3", "+9", " 9", "1048577", "4294967296"] {
+            let mut invalid = inherited.clone();
+            invalid[1] = fd.into();
+            assert!(operator_sources_with_inherited(&invalid).is_err());
+        }
+        for length in [1, 2, 3] {
+            assert!(operator_sources_with_inherited(&inherited[..length]).is_err());
+        }
+        let mut invalid = inherited.clone();
+        invalid[2] = "--kar-staging".into();
+        assert!(operator_sources_with_inherited(&invalid).is_err());
+        invalid[2] = "--kar-provenance".into();
+        invalid[3].clear();
+        assert!(operator_sources_with_inherited(&invalid).is_err());
+        assert_eq!(
+            operator_sources_with_inherited(&[]).unwrap(),
+            OperatorSources {
+                kar: None,
+                mtp: None,
+                inherited: None,
+            }
+        );
     }
 }
 

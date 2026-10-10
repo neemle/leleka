@@ -233,6 +233,14 @@ impl ModelBinding {
         self.expert_count
     }
 
+    pub(crate) fn from_artifact_with_inherited_kar_ple(
+        artifact: Qwen4ExpArtifact,
+        source: &super::qwen4exp_kar_ple::InheritedKarArchive,
+    ) -> InputResult<Self> {
+        let kar = super::qwen4exp_kar_ple::load_pinned_inherited_archive(source)?;
+        Self::from_artifact_with_kar_ple(artifact, kar)
+    }
+
     /// Construct a fresh unpublished binding; no existing session can retain it.
     /// A retained pack is metadata/weight admission only, never draft readiness.
     pub(crate) fn from_artifact_with_pinned_mtp(
@@ -275,6 +283,20 @@ impl ModelBinding {
     pub(crate) fn mtp_pack_identity(&self) -> InputResult<[&'static str; 3]> {
         self.mtp_weights()?;
         Ok(mtp::pack_identity())
+    }
+
+    /// Both providers are fully admitted before publishing this fresh binding.
+    pub(crate) fn from_artifact_with_inherited_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        source: &super::qwen4exp_kar_ple::InheritedKarArchive,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_inherited_kar_ple(artifact, source)?;
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        Ok(binding)
     }
     pub(crate) fn expert_used_count(&self) -> u32 {
         self.expert_used_count

@@ -4,7 +4,131 @@ use super::qwen4exp_input::{BindingIdentity, InputBindingError, InputResult, PLE
 use leleka_model_format::kar::{
     KarError, KarPlePartProvenance, KarPleProfile, KarPleProfileSpec, VerifiedKarPleArtifact,
 };
-use std::{cell::RefCell, path::Path};
+use std::{
+    cell::RefCell,
+    fs::File,
+    path::{Path, PathBuf},
+};
+
+const PINNED_ARCHIVE_BYTES: u64 = 55_295_529_472;
+
+/// Operator-only ownership of an already irrevocably sealed KAR archive.
+/// Construction is admission of the handles, not model or GPU verification.
+pub struct InheritedKarArchive {
+    archive: File,
+    provenance: File,
+}
+impl InheritedKarArchive {
+    #[cfg(target_os = "linux")]
+    pub fn open(fd: u32, provenance: PathBuf) -> Result<Self, &'static str> {
+        let archive = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
+            .map_err(|_| "inherited KAR descriptor is not a pinned sealed archive")?;
+        let provenance = private_copy::open_regular(&provenance, None)
+            .map_err(|_| "inherited KAR provenance is not a regular file")?;
+        verify_open_provenance(&provenance, PROVENANCE_DIGEST)
+            .map_err(|_| "inherited KAR provenance verification failed")?;
+        Ok(Self {
+            archive,
+            provenance,
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn open(_fd: u32, _provenance: PathBuf) -> Result<Self, &'static str> {
+        Err("inherited KAR archive requires Linux")
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn open_sealed_archive_fd(fd: u32, expected_bytes: u64) -> InputResult<File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    if !(3..=1_048_576).contains(&fd) || expected_bytes == 0 {
+        return Err(InputBindingError::Range);
+    }
+    // Opening proc creates an independent file description, unlike dup/try_clone.
+    // The retained owned handle remains valid after the supplied descriptor closes.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x800) // O_NONBLOCK: reject a pipe/FIFO without waiting for its peer.
+        .open(format!("/proc/self/fd/{fd}"))
+        .map_err(private_copy::provenance_error)?;
+    let meta = file.metadata().map_err(private_copy::provenance_error)?;
+    if !meta.is_file() || meta.len() != expected_bytes || meta.nlink() != 0 {
+        return Err(InputBindingError::Range);
+    }
+    let required = rustix::fs::SealFlags::WRITE
+        | rustix::fs::SealFlags::GROW
+        | rustix::fs::SealFlags::SHRINK
+        | rustix::fs::SealFlags::SEAL;
+    if !rustix::fs::fcntl_get_seals(&file)
+        .map_err(|_| InputBindingError::Read)?
+        .contains(required)
+    {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(file)
+}
+
+#[cfg(target_os = "linux")]
+fn verify_open_provenance(file: &File, expected_digest: [u8; 32]) -> InputResult<()> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::FileExt;
+    let meta = file.metadata().map_err(private_copy::provenance_error)?;
+    let length = meta.len();
+    if !meta.is_file() || length == 0 || length > 1024 * 1024 {
+        return Err(InputBindingError::Range);
+    }
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut offset = 0u64;
+    while offset < length {
+        let count = usize::try_from((length - offset).min(buffer.len() as u64))
+            .map_err(|_| InputBindingError::Range)?;
+        file.read_exact_at(&mut buffer[..count], offset)
+            .map_err(private_copy::provenance_error)?;
+        digest.update(&buffer[..count]);
+        offset += count as u64;
+    }
+    if file
+        .metadata()
+        .map_err(private_copy::provenance_error)?
+        .len()
+        != length
+        || digest.finalize().as_slice() != expected_digest
+    {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn load_pinned_inherited_archive(
+    source: &InheritedKarArchive,
+) -> InputResult<VerifiedKarPleArtifact> {
+    use std::os::fd::AsRawFd;
+    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
+    let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
+    let reader = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
+        .map_err(|e| input_failure(LoadPhase::Source, e))?;
+    verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
+        .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
+    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
+        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
+    // Only an independently owned, detached, fully sealed inode reaches this boundary.
+    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+        .map_err(|e| kar_failure(LoadPhase::Verify, e))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn load_pinned_inherited_archive(
+    _source: &InheritedKarArchive,
+) -> InputResult<VerifiedKarPleArtifact> {
+    Err(InputBindingError::UnsupportedKind)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "qwen4exp_inherited_kar_gpu.rs"]
+mod inherited_kar_tests;
 
 pub(crate) struct KarRowPacket {
     payload: [u8; 50],

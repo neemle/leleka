@@ -1,5 +1,6 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
+pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 use crate::{
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
@@ -69,6 +70,8 @@ pub struct NativeBackendConfig {
     pub context_tokens: u32,
     /// Local archive and private staging parent; never sourced from RPCs.
     pub kar_ple_source: Option<(PathBuf, PathBuf)>,
+    /// Explicit presealed operator handle; mutually exclusive with kar_ple_source.
+    pub kar_ple_inherited: Option<InheritedKarArchive>,
     /// Fixed draft pack and its private staging parent, operator supplied only.
     pub mtp_source: Option<(PathBuf, PathBuf)>,
 }
@@ -89,6 +92,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         || config.gpu_budget_bytes == 0
         || usize::try_from(config.gpu_budget_bytes).is_err()
         || i32::try_from(config.gpu_device_ordinal).is_err()
+        || (config.kar_ple_source.is_some() && config.kar_ple_inherited.is_some())
     {
         return Err(invalid("invalid native resource configuration"));
     }
@@ -98,7 +102,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         shutdown: AtomicBool::new(false),
         active: Mutex::new(None),
     });
-    let kar_configured = config.kar_ple_source.is_some();
+    let kar_configured = config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some();
     let mtp_configured = config.mtp_source.is_some();
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
@@ -429,8 +433,11 @@ fn serve_load(
     identity: (u64, u64),
 ) -> Result<(), BackendError> {
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
-    validate_kar_selection(&requested, config.kar_ple_source.is_some())
-        .map_err(|e| load_failure(LoadPhase::Selection, e))?;
+    validate_kar_selection(
+        &requested,
+        config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some(),
+    )
+    .map_err(|e| load_failure(LoadPhase::Selection, e))?;
     validate_mtp_selection(&requested, config.mtp_source.is_some())
         .map_err(|e| load_failure(LoadPhase::Selection, e))?;
     if requested
@@ -477,11 +484,15 @@ fn serve_load(
     let binding = match &requested.inference_mode {
         InferenceMode::Native => ModelBinding::from_artifact(artifact),
         InferenceMode::ExperimentalKarPle { .. } => {
-            let (source, staging) = config
-                .kar_ple_source
-                .as_ref()
-                .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
-            ModelBinding::from_artifact_with_pinned_kar_ple(artifact, source, staging)
+            if let Some(source) = config.kar_ple_inherited.as_ref() {
+                ModelBinding::from_artifact_with_inherited_kar_ple(artifact, source)
+            } else {
+                let (source, staging) = config
+                    .kar_ple_source
+                    .as_ref()
+                    .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
+                ModelBinding::from_artifact_with_pinned_kar_ple(artifact, source, staging)
+            }
         }
         InferenceMode::ExperimentalMtp { profile_id } => {
             let (source, staging) = config
@@ -489,17 +500,23 @@ fn serve_load(
                 .as_ref()
                 .ok_or_else(|| unsupported("MTP operator source is absent"))?;
             if profile_id == KAR_MTP_PROFILE {
-                let (kar, kar_staging) = config
-                    .kar_ple_source
-                    .as_ref()
-                    .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
-                ModelBinding::from_artifact_with_pinned_kar_mtp(
-                    artifact,
-                    kar,
-                    kar_staging,
-                    source,
-                    staging,
-                )
+                if let Some(kar) = config.kar_ple_inherited.as_ref() {
+                    ModelBinding::from_artifact_with_inherited_kar_mtp(
+                        artifact, kar, source, staging,
+                    )
+                } else {
+                    let (kar, kar_staging) = config
+                        .kar_ple_source
+                        .as_ref()
+                        .ok_or_else(|| unsupported("KAR PLE operator source is absent"))?;
+                    ModelBinding::from_artifact_with_pinned_kar_mtp(
+                        artifact,
+                        kar,
+                        kar_staging,
+                        source,
+                        staging,
+                    )
+                }
             } else {
                 ModelBinding::from_artifact_with_pinned_mtp(artifact, source, staging)
             }
