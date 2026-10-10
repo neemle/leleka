@@ -555,6 +555,12 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         let loaded = {
             let mut state = lock(&self.inner.state)?;
             fence(&state, &command.expected_epoch)?;
+            if state.requests.contains(&command.request_id) {
+                // An old ID may have accepted/visible effects. Its rejection
+                // cannot authorize a retry of that identity on another member,
+                // including when this member's registry or slot is full.
+                return Err(Status::already_exists("generation_not_replayed"));
+            }
             if state.active.is_some()
                 || state.lifecycle_busy
                 || state.requests.len() >= MAX_IDS
@@ -565,11 +571,6 @@ impl proto::runtime_server::Runtime for RuntimeServer {
                     tonic::Code::ResourceExhausted,
                     "generation_capacity",
                 ));
-            }
-            if state.requests.contains(&command.request_id) {
-                // An old ID may have accepted/visible effects. Its rejection
-                // cannot authorize a retry of that identity on another member.
-                return Err(Status::already_exists("generation_not_replayed"));
             }
             let loaded = state
                 .loaded
@@ -1558,6 +1559,44 @@ mod tests {
         assert!(!closed.model_ready);
         assert!(!closed.active_request_id.is_empty());
         drop(missing);
+        drop(client);
+        drop(server);
+        stop.send(()).unwrap();
+        task.await.unwrap();
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn runtime_rpc_accepted_identity_never_authorizes_retry_when_capacity_is_full() {
+        let (mut client, server, stop, task, _, _, _) = fixture().await;
+        let (epoch, handle) = load_fixture(&mut client).await;
+        let accepted = request(&epoch, &handle, "A");
+        let other_active = Uuid::new_v4().to_string();
+        {
+            let mut state = server.inner.state.lock().unwrap();
+            state.requests.insert(accepted.request_id.clone());
+            for _ in state.requests.len()..MAX_IDS {
+                state.requests.insert(Uuid::new_v4().to_string());
+            }
+        }
+        // A full ledger and a busy slot must both retain the accepted fence.
+        for active in [None, Some(accepted.request_id.clone()), Some(other_active)] {
+            server.inner.state.lock().unwrap().active = active.clone();
+            let duplicate = client.generate(accepted.clone()).await.err().unwrap();
+            assert_eq!(duplicate.code(), tonic::Code::AlreadyExists);
+            assert_eq!(duplicate.message(), "generation_not_replayed");
+            assert!(duplicate.metadata().get("x-leleka-accepted").is_none());
+            // A new identity still receives the proven unaccepted refusal.
+            let fresh = client
+                .generate(request(&epoch, &handle, "A"))
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
+            assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
+            let state = server.inner.state.lock().unwrap();
+            assert_eq!(state.active, active);
+            assert_eq!(state.requests.len(), MAX_IDS);
+            assert!(state.requests.contains(&accepted.request_id));
+        }
         drop(client);
         drop(server);
         stop.send(()).unwrap();
