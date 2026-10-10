@@ -394,7 +394,7 @@ impl Qwen4ExpArtifact {
     /// Stream the encoded concatenation of 1..64 ordered rows in one tensor.
     /// The retained verified file is never reopened. All geometry and complete
     /// span checks precede the first callback; chunks may cross row boundaries
-    /// and remain bounded by the existing 64 KiB file-stream buffer.
+    /// and remain bounded by the 16 MiB file-stream buffer.
     pub fn stream_rows(
         &mut self,
         role: TensorRole,
