@@ -3,7 +3,7 @@ use super::contract::{Error, Result};
 use super::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
-    ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
+    ModelBinding, PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};
@@ -32,6 +32,12 @@ pub(super) struct GrResident {
     pub weights: Rc<GrWeights>,
     buffers: [Option<usize>; 4],
 }
+pub(super) struct PleResident {
+    owner: Rc<()>,
+    pub weights: Rc<PleWeights>,
+    tiles: [Vec<usize>; 2],
+    aux: [usize; 4],
+}
 pub(crate) struct DenseWeightCache<'ctx> {
     binding: BindingIdentity,
     owner: Rc<()>,
@@ -41,6 +47,7 @@ pub(crate) struct DenseWeightCache<'ctx> {
     qsa: Vec<Option<QsaResident>>,
     gr: Vec<GrResident>,
     router: Vec<usize>,
+    ple: Option<PleResident>,
     counters: Cell<DenseCacheCounters>,
 }
 impl<'ctx> DenseWeightCache<'ctx> {
@@ -58,120 +65,133 @@ impl<'ctx> DenseWeightCache<'ctx> {
             qsa: Vec::new(),
             gr: Vec::new(),
             router: Vec::new(),
+            ple: None,
             counters: Cell::new(DenseCacheCounters::default()),
         };
-        result
-            .gdn
-            .try_reserve_exact(n)
-            .map_err(|_| Error::InputAllocation)?;
-        result
-            .qsa
-            .try_reserve_exact(n)
-            .map_err(|_| Error::InputAllocation)?;
-        result
-            .gr
-            .try_reserve_exact(n * 2 + 1)
-            .map_err(|_| Error::InputAllocation)?;
-        result
-            .router
-            .try_reserve_exact(n)
-            .map_err(|_| Error::InputAllocation)?;
-        for layer in binding.ordered_layers() {
-            let id = layer.index();
-            let gdn = if layer.kind() == BoundLayerKind::Gdn {
-                let weights = Rc::new(binding.gdn_weights(id).map_err(binding_error)?);
-                let mut matrices = [(0, GdnMatrixKind::Bf16); 5];
-                for (i, role) in [
-                    GdnMatrixRole::Qkv,
-                    GdnMatrixRole::Z,
-                    GdnMatrixRole::Alpha,
-                    GdnMatrixRole::Beta,
-                    GdnMatrixRole::Out,
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let block = binding
-                        .gdn_matrix_block(&weights, role, 0, weights.shape(role).1)
-                        .map_err(binding_error)?;
-                    matrices[i] = (
-                        result.add(
-                            block.bytes(),
-                            weights.source_bytes(role).map_err(binding_error)?,
-                        )?,
-                        block.kind(),
-                    );
+        let loaded = (|| -> Result<()> {
+            result
+                .gdn
+                .try_reserve_exact(n)
+                .map_err(|_| Error::InputAllocation)?;
+            result
+                .qsa
+                .try_reserve_exact(n)
+                .map_err(|_| Error::InputAllocation)?;
+            result
+                .gr
+                .try_reserve_exact(n * 2 + 1)
+                .map_err(|_| Error::InputAllocation)?;
+            result
+                .router
+                .try_reserve_exact(n)
+                .map_err(|_| Error::InputAllocation)?;
+            for layer in binding.ordered_layers() {
+                let id = layer.index();
+                let gdn = if layer.kind() == BoundLayerKind::Gdn {
+                    let weights = Rc::new(binding.gdn_weights(id).map_err(binding_error)?);
+                    let mut matrices = [(0, GdnMatrixKind::Bf16); 5];
+                    for (i, role) in [
+                        GdnMatrixRole::Qkv,
+                        GdnMatrixRole::Z,
+                        GdnMatrixRole::Alpha,
+                        GdnMatrixRole::Beta,
+                        GdnMatrixRole::Out,
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let block = binding
+                            .gdn_matrix_block(&weights, role, 0, weights.shape(role).1)
+                            .map_err(binding_error)?;
+                        matrices[i] = (
+                            result.add(
+                                block.bytes(),
+                                weights.source_bytes(role).map_err(binding_error)?,
+                            )?,
+                            block.kind(),
+                        );
+                    }
+                    let aux = [
+                        result.add_f32(weights.conv())?,
+                        result.add_f32(weights.dt())?,
+                        result.add_f32(weights.a())?,
+                        result.add_f32(weights.norm())?,
+                    ];
+                    Some(GdnResident {
+                        owner: result.owner.clone(),
+                        weights,
+                        matrices,
+                        aux,
+                    })
+                } else {
+                    None
+                };
+                let qsa = if layer.kind() == BoundLayerKind::Qsa {
+                    let weights = Rc::new(binding.qsa_weights(id).map_err(binding_error)?);
+                    let mut matrices = [(0, QsaMatrixKind::Bf16); 6];
+                    for (i, role) in [
+                        QsaMatrixRole::Q,
+                        QsaMatrixRole::K,
+                        QsaMatrixRole::V,
+                        QsaMatrixRole::IndexQ,
+                        QsaMatrixRole::IndexK,
+                        QsaMatrixRole::Out,
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let block = binding
+                            .qsa_matrix_block(&weights, role, 0, weights.shape(role).1)
+                            .map_err(binding_error)?;
+                        matrices[i] = (
+                            result.add(
+                                block.bytes(),
+                                weights.source_bytes(role).map_err(binding_error)?,
+                            )?,
+                            block.kind(),
+                        );
+                    }
+                    let norms = [
+                        result.add_f32(weights.q_norm())?,
+                        result.add_f32(weights.k_norm())?,
+                        result.add_f32(weights.index_q_norm())?,
+                        result.add_f32(weights.index_k_norm())?,
+                    ];
+                    Some(QsaResident {
+                        owner: result.owner.clone(),
+                        weights,
+                        matrices,
+                        norms,
+                    })
+                } else {
+                    None
+                };
+                result.gdn.push(gdn);
+                result.qsa.push(qsa);
+                for role in [GrRole::Attention(id), GrRole::Ffn(id)] {
+                    result.add_gr(binding, role)?;
                 }
-                let aux = [
-                    result.add_f32(weights.conv())?,
-                    result.add_f32(weights.dt())?,
-                    result.add_f32(weights.a())?,
-                    result.add_f32(weights.norm())?,
-                ];
-                Some(GdnResident {
-                    owner: result.owner.clone(),
-                    weights,
-                    matrices,
-                    aux,
-                })
-            } else {
-                None
-            };
-            let qsa = if layer.kind() == BoundLayerKind::Qsa {
-                let weights = Rc::new(binding.qsa_weights(id).map_err(binding_error)?);
-                let mut matrices = [(0, QsaMatrixKind::Bf16); 6];
-                for (i, role) in [
-                    QsaMatrixRole::Q,
-                    QsaMatrixRole::K,
-                    QsaMatrixRole::V,
-                    QsaMatrixRole::IndexQ,
-                    QsaMatrixRole::IndexK,
-                    QsaMatrixRole::Out,
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let block = binding
-                        .qsa_matrix_block(&weights, role, 0, weights.shape(role).1)
-                        .map_err(binding_error)?;
-                    matrices[i] = (
-                        result.add(
-                            block.bytes(),
-                            weights.source_bytes(role).map_err(binding_error)?,
-                        )?,
-                        block.kind(),
-                    );
-                }
-                let norms = [
-                    result.add_f32(weights.q_norm())?,
-                    result.add_f32(weights.k_norm())?,
-                    result.add_f32(weights.index_q_norm())?,
-                    result.add_f32(weights.index_k_norm())?,
-                ];
-                Some(QsaResident {
-                    owner: result.owner.clone(),
-                    weights,
-                    matrices,
-                    norms,
-                })
-            } else {
-                None
-            };
-            result.gdn.push(gdn);
-            result.qsa.push(qsa);
-            for role in [GrRole::Attention(id), GrRole::Ffn(id)] {
-                result.add_gr(binding, role)?;
+                let weights = binding.moe_route_weights(id).map_err(binding_error)?;
+                let block = binding
+                    .moe_route_matrix_block(&weights, 0, 512)
+                    .map_err(binding_error)?;
+                let index = result.add(block.bytes(), block.bytes().len())?;
+                result.router.push(index);
             }
-            let weights = binding.moe_route_weights(id).map_err(binding_error)?;
-            let block = binding
-                .moe_route_matrix_block(&weights, 0, 512)
-                .map_err(binding_error)?;
-            let index = result.add(block.bytes(), block.bytes().len())?;
-            result.router.push(index);
+            result.add_gr(binding, GrRole::Final)?;
+            result.add_ple(binding)?;
+            result.validate(binding)?;
+            Ok(())
+        })();
+        match loaded {
+            Ok(()) => Ok(result),
+            Err(primary) => {
+                // A failed eager load publishes no cache. Explicitly attempt
+                // every owned release, preserving the original load refusal.
+                let _ = result.close();
+                Err(primary)
+            }
         }
-        result.add_gr(binding, GrRole::Final)?;
-        result.validate(binding)?;
-        Ok(result)
     }
     fn add(&mut self, bytes: &[u8], source_bytes: usize) -> Result<usize> {
         if self
@@ -187,7 +207,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .try_reserve(1)
             .map_err(|_| Error::InputAllocation)?;
         let mut b = self.context.allocate(bytes.len()).map_err(driver_error)?;
-        b.copy_from(bytes).map_err(driver_error)?;
+        if let Err(error) = b.copy_from(bytes) {
+            let primary = driver_error(error);
+            let _ = b.release();
+            return Err(primary);
+        }
         let index = self.buffers.len();
         self.buffers.push(b);
         let mut c = self.counters.get();
@@ -248,9 +272,59 @@ impl<'ctx> DenseWeightCache<'ctx> {
         });
         Ok(())
     }
+    fn add_ple(&mut self, binding: &ModelBinding) -> Result<()> {
+        let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
+        let mut tiles = [Vec::new(), Vec::new()];
+        // One closed contiguous read per matrix. Keep the exact original
+        // 64-row compute geometry and specialized Value arithmetic unchanged.
+        for (i, role) in [PleMatrixRole::Key, PleMatrixRole::Value]
+            .into_iter()
+            .enumerate()
+        {
+            let matrix = binding
+                .ple_matrix_full(&weights, role)
+                .map_err(binding_error)?;
+            let rows = match role {
+                PleMatrixRole::Key => 10240,
+                PleMatrixRole::Value => 2560,
+            };
+            if matrix.rows() != rows || matrix.bytes().len() != rows * 2560 * 2 {
+                return Err(Error::InvalidDimension);
+            }
+            tiles[i]
+                .try_reserve_exact(rows / 64)
+                .map_err(|_| Error::InputAllocation)?;
+            for tile in matrix.bytes().as_chunks::<{ 64 * 2560 * 2 }>().0 {
+                tiles[i].push(self.add(tile, tile.len())?);
+            }
+        }
+        let mut conv = Vec::new();
+        conv.try_reserve_exact(weights.conv().len() * 2)
+            .map_err(|_| Error::InputAllocation)?;
+        for v in weights.conv() {
+            if !leleka_quant_core::f16_bits_to_f32(*v).is_finite() {
+                return Err(Error::NonFinite);
+            }
+            conv.extend_from_slice(&v.to_le_bytes());
+        }
+        let aux = [
+            self.add_f32(weights.norm_key())?,
+            self.add_f32(weights.norm_query())?,
+            self.add_f32(weights.norm_conv())?,
+            self.add(&conv, conv.len())?,
+        ];
+        self.ple = Some(PleResident {
+            owner: self.owner.clone(),
+            weights,
+            tiles,
+            aux,
+        });
+        Ok(())
+    }
     pub(super) fn validate(&self, binding: &ModelBinding) -> Result<()> {
         self.check(binding)?;
-        binding.validate_dense_sources().map_err(binding_error)
+        binding.validate_dense_sources().map_err(binding_error)?;
+        binding.validate_ple_sources().map_err(binding_error)
     }
     fn check(&self, binding: &ModelBinding) -> Result<()> {
         if self.binding.matches(&binding.identity()) {
@@ -300,6 +374,52 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
         self.buffers.get(index).ok_or(Error::IdentityMismatch)
+    }
+    pub(super) fn ple(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<&PleResident> {
+        self.check(binding)?;
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        binding.validate_ple_sources().map_err(binding_error)?;
+        let entry = self.ple.as_ref().ok_or(Error::IdentityMismatch)?;
+        if !Rc::ptr_eq(&self.owner, &entry.owner) || !entry.weights.matches(&binding.identity()) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.hit()?;
+        Ok(entry)
+    }
+    pub(super) fn ple_tile(
+        &self,
+        entry: &PleResident,
+        role: PleMatrixRole,
+        first: usize,
+    ) -> Result<&DeviceBuffer<'ctx>> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) || !first.is_multiple_of(64) {
+            return Err(Error::IdentityMismatch);
+        }
+        let i = match role {
+            PleMatrixRole::Key => 0,
+            PleMatrixRole::Value => 1,
+        };
+        let index = *entry.tiles[i]
+            .get(first / 64)
+            .ok_or(Error::InvalidDimension)?;
+        self.buffer(index)
+    }
+    pub(super) fn ple_aux(&self, entry: &PleResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok([
+            self.buffer(entry.aux[0])?,
+            self.buffer(entry.aux[1])?,
+            self.buffer(entry.aux[2])?,
+            self.buffer(entry.aux[3])?,
+        ])
     }
     pub(super) fn gdn_matrix(
         &self,

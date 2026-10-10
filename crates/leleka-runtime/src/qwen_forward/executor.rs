@@ -684,7 +684,7 @@ fn read_layer_attention(
                 ForwardPhase::Ple,
                 layer.get(),
                 txn.position(),
-                InputStage::apply_ple(binding, previous, &prior, txn),
+                InputStage::apply_ple_cached(binding, previous, &prior, txn, cache),
             )?;
             ple.validate_origin(&binding.identity())?;
             ple.identity()

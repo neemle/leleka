@@ -1,4 +1,5 @@
-//! Retained layer-one PLE weights. Matrices are read in at most 64 whole rows.
+//! Retained layer-one PLE weights. Closed matrices may be read once in full;
+//! compute still uses the original exact 64-row operations.
 use super::{
     BindingIdentity, InputBindingError as E, InputResult, LayerRole, ModelBinding,
     Qwen4ExpArtifact, TensorRole,
@@ -134,15 +135,13 @@ impl ModelBinding {
         let norm_conv = norm(&mut a, LayerRole::PleNormConv)?;
         let mut conv = Vec::new();
         conv.try_reserve_exact(HC * 4).map_err(|_| E::Allocation)?;
-        for row in 0..HC {
-            let bytes = read(&mut a, role(LayerRole::PleConv1d), row as u64, 8)?;
-            for bits in bytes.as_chunks::<2>().0 {
-                let h = u16::from_le_bytes(*bits);
-                if !leleka_quant_core::f16_bits_to_f32(h).is_finite() {
-                    return Err(E::NonFinite);
-                }
-                conv.push(h);
+        let bytes = read_rows(&mut a, role(LayerRole::PleConv1d), 0, HC, HC * 8)?;
+        for bits in bytes.as_chunks::<2>().0 {
+            let h = u16::from_le_bytes(*bits);
+            if !leleka_quant_core::f16_bits_to_f32(h).is_finite() {
+                return Err(E::NonFinite);
             }
+            conv.push(h);
         }
         Ok(PleWeights {
             binding: self.identity(),
@@ -164,6 +163,30 @@ impl ModelBinding {
         }
         let (r, rows) = matrix(r);
         range(first, count, rows)?;
+        self.ple_matrix_span(weights, r, first, count, rows)
+    }
+    pub(crate) fn ple_matrix_full(
+        &self,
+        weights: &PleWeights,
+        r: PleMatrixRole,
+    ) -> InputResult<PleWeightBlock> {
+        if !weights.matches(&self.identity()) {
+            return Err(E::Geometry);
+        }
+        let (r, rows) = matrix(r);
+        self.ple_matrix_span(weights, r, 0, rows, rows)
+    }
+    fn ple_matrix_span(
+        &self,
+        weights: &PleWeights,
+        r: TensorRole,
+        first: usize,
+        count: usize,
+        rows: usize,
+    ) -> InputResult<PleWeightBlock> {
+        if !weights.matches(&self.identity()) {
+            return Err(E::Geometry);
+        }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let d = a.tensor(r).map_err(|_| E::Geometry)?;
         descriptor(
@@ -174,24 +197,64 @@ impl ModelBinding {
             &[N as u64, rows as u64],
             N * rows * 2,
         )?;
-        let mut values = Vec::new();
-        values
-            .try_reserve_exact(N * 2 * count)
-            .map_err(|_| E::Allocation)?;
-        for row in first..first + count {
-            let bytes = read(&mut a, r, row as u64, N * 2)?;
-            for bits in bytes.as_chunks::<2>().0 {
-                if !f32::from_bits(u32::from(u16::from_le_bytes(*bits)) << 16).is_finite() {
-                    return Err(E::NonFinite);
-                }
+        let values = read_rows(&mut a, r, first, count, N * 2 * count)?;
+        for bits in values.as_chunks::<2>().0 {
+            if !f32::from_bits(u32::from(u16::from_le_bytes(*bits)) << 16).is_finite() {
+                return Err(E::NonFinite);
             }
-            values.extend_from_slice(&bytes);
         }
         Ok(PleWeightBlock {
             bytes: values.into_boxed_slice(),
             rows: count,
         })
     }
+    pub(crate) fn validate_ple_sources(&self) -> InputResult<()> {
+        let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
+        let mut checked = [false; 2];
+        for r in [
+            LayerRole::PleKey,
+            LayerRole::PleValue,
+            LayerRole::PleNormKey,
+            LayerRole::PleNormQuery,
+            LayerRole::PleNormConv,
+            LayerRole::PleConv1d,
+        ] {
+            let r = role(r);
+            let shard = usize::from(a.tensor(r).map_err(|_| E::Geometry)?.shard());
+            let done = checked.get_mut(shard).ok_or(E::Geometry)?;
+            if !*done {
+                a.validate_tensor_source(r).map_err(|_| E::Read)?;
+                *done = true;
+            }
+        }
+        Ok(())
+    }
+}
+fn read_rows(
+    a: &mut Qwen4ExpArtifact,
+    r: TensorRole,
+    first: usize,
+    count: usize,
+    limit: usize,
+) -> InputResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+    a.stream_rows(r, first as u64, count as u64, |chunk| {
+        if bytes
+            .len()
+            .checked_add(chunk.len())
+            .is_none_or(|end| end > limit)
+        {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .map_err(|_| E::Read)?;
+    if bytes.len() != limit {
+        return Err(E::Read);
+    }
+    Ok(bytes)
 }
 fn read(a: &mut Qwen4ExpArtifact, r: TensorRole, row: u64, limit: usize) -> InputResult<Vec<u8>> {
     let mut bytes = Vec::new();

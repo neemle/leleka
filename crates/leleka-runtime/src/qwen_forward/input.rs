@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use super::contract::{Dimension, Error, Position, Result, Stage, TokenId};
+use super::dense_weight_cache::{DenseWeightCache, PleResident};
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, EMBEDDING_VALUES, InputBindingError, ModelBinding, PLE_ROW_VALUES, VOCABULARY,
@@ -473,6 +474,15 @@ impl InputStage {
         prior: &PlePrior,
         txn: &mut QwenStepTxn,
     ) -> Result<PleReady> {
+        Self::apply_ple_cached(binding, residual, prior, txn, None)
+    }
+    pub(super) fn apply_ple_cached(
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        prior: &PlePrior,
+        txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
+    ) -> Result<PleReady> {
         txn.validate_binding(&binding.identity())?;
         residual.validate_origin(&binding.identity(), GrRole::Ffn(0))?;
         let layer0 = LayerId::new(0, Dimension::new(u64::from(binding.layer_count()))?)?;
@@ -488,7 +498,11 @@ impl InputStage {
         ple_values(&prior.0.history, PLE_HISTORY)?;
         let context = txn.cuda_context()?;
         ple_budget(context)?;
-        let weights = binding.ple_weights().map_err(binding_error)?;
+        let resident = cache.map(|c| c.ple(binding, context)).transpose()?;
+        let weights = match resident {
+            Some(entry) => entry.weights.clone(),
+            None => Rc::new(binding.ple_weights().map_err(binding_error)?),
+        };
         if !weights.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
@@ -499,6 +513,7 @@ impl InputStage {
             input.ple_embedding(),
             residual.streams(),
             &prior.0.history,
+            cache.zip(resident),
         )?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         let identity = TokenLayer::new(txn.token(), txn.position(), layer1);
@@ -522,19 +537,67 @@ fn ple_cuda(
     embedding: &[f32],
     streams: &[f32],
     history: &[f32],
+    resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<PleCandidate> {
     let emb = ple_upload_f32(context, embedding)?;
-    let key_values = ple_project(context, binding, weights, PleMatrixRole::Key, &emb)?;
-    let value_values = ple_project(context, binding, weights, PleMatrixRole::Value, &emb)?;
+    let key_values = ple_project(
+        context,
+        binding,
+        weights,
+        PleMatrixRole::Key,
+        &emb,
+        resident,
+    )?;
+    let value_values = ple_project(
+        context,
+        binding,
+        weights,
+        PleMatrixRole::Value,
+        &emb,
+        resident,
+    )?;
     emb.release().map_err(ple_driver_error)?;
     let raw_key = ple_upload_f32(context, &key_values)?;
     let value = ple_upload_f32(context, &value_values)?;
     let residual = ple_upload_f32(context, streams)?;
     let prior = ple_upload_f32(context, history)?;
-    let norm_key = ple_upload_f32(context, weights.norm_key())?;
-    let norm_query = ple_upload_f32(context, weights.norm_query())?;
-    let norm_conv = ple_upload_f32(context, weights.norm_conv())?;
-    let conv_weights = ple_upload_u16(context, weights.conv())?;
+    let aux = resident.map(|(c, r)| c.ple_aux(r)).transpose()?;
+    let norm_key_owned = if aux.is_none() {
+        Some(ple_upload_f32(context, weights.norm_key())?)
+    } else {
+        None
+    };
+    let norm_query_owned = if aux.is_none() {
+        Some(ple_upload_f32(context, weights.norm_query())?)
+    } else {
+        None
+    };
+    let norm_conv_owned = if aux.is_none() {
+        Some(ple_upload_f32(context, weights.norm_conv())?)
+    } else {
+        None
+    };
+    let conv_owned = if aux.is_none() {
+        Some(ple_upload_u16(context, weights.conv())?)
+    } else {
+        None
+    };
+    let norm_key = aux
+        .map(|v| v[0])
+        .or(norm_key_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let norm_query = aux
+        .map(|v| v[1])
+        .or(norm_query_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let norm_conv = aux
+        .map(|v| v[2])
+        .or(norm_conv_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let conv_weights = aux
+        .map(|v| v[3])
+        .or(conv_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
     let mut key = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
     let mut query = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
     let mut gate = context.allocate(16).map_err(ple_driver_error)?;
@@ -546,11 +609,11 @@ fn ple_cuda(
         .allocate(PLE_HISTORY * 4)
         .map_err(ple_driver_error)?;
     context
-        .ple_grouped_norm_f32(&raw_key, &norm_key, &mut key)
+        .ple_grouped_norm_f32(&raw_key, norm_key, &mut key)
         .map_err(ple_driver_error)?;
     let _ = ple_download(&key, PLE_HC)?;
     context
-        .ple_grouped_norm_f32(&residual, &norm_query, &mut query)
+        .ple_grouped_norm_f32(&residual, norm_query, &mut query)
         .map_err(ple_driver_error)?;
     let _ = ple_download(&query, PLE_HC)?;
     context
@@ -562,11 +625,11 @@ fn ple_cuda(
         .map_err(ple_driver_error)?;
     let _ = ple_download(&gated, PLE_HC)?;
     context
-        .ple_grouped_norm_f32(&gated, &norm_conv, &mut normalized)
+        .ple_grouped_norm_f32(&gated, norm_conv, &mut normalized)
         .map_err(ple_driver_error)?;
     let _ = ple_download(&normalized, PLE_HC)?;
     context
-        .ple_conv_history_f32(&prior, &normalized, &conv_weights, &mut conv, &mut next)
+        .ple_conv_history_f32(&prior, &normalized, conv_weights, &mut conv, &mut next)
         .map_err(ple_driver_error)?;
     let _ = ple_download(&conv, PLE_HC)?;
     let next_values = ple_download(&next, PLE_HISTORY)?;
@@ -576,23 +639,19 @@ fn ple_cuda(
     let result_values = ple_download(&result, PLE_HC)?;
     // No candidate can escape until fallible owned resource release succeeds.
     for buffer in [
-        next,
-        result,
-        conv,
-        normalized,
-        gated,
-        gate,
-        query,
-        key,
-        conv_weights,
-        norm_conv,
-        norm_query,
-        norm_key,
-        prior,
-        residual,
-        value,
-        raw_key,
+        next, result, conv, normalized, gated, gate, query, key, prior, residual, value, raw_key,
     ] {
+        buffer.release().map_err(ple_driver_error)?;
+    }
+    for buffer in [
+        conv_owned,
+        norm_conv_owned,
+        norm_query_owned,
+        norm_key_owned,
+    ]
+    .into_iter()
+    .flatten()
+    {
         buffer.release().map_err(ple_driver_error)?;
     }
     Ok(PleCandidate {
@@ -606,6 +665,7 @@ fn ple_project(
     weights: &PleWeights,
     role: PleMatrixRole,
     embedding: &DeviceBuffer<'_>,
+    resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<Box<[f32]>> {
     let rows = if role == PleMatrixRole::Key {
         PLE_HC
@@ -616,19 +676,28 @@ fn ple_project(
     values
         .try_reserve_exact(rows)
         .map_err(|_| Error::InputAllocation)?;
+    // Every admitted tile overwrites all 64 outputs. Reuse one scratch buffer
+    // per projection instead of allocating and freeing it for every tile.
+    let mut output = context.allocate(64 * 4).map_err(ple_driver_error)?;
     for first in (0..rows).step_by(64) {
-        let block = binding
-            .ple_matrix_block(weights, role, first, 64)
-            .map_err(binding_error)?;
-        if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
-            return Err(Error::InvalidDimension);
-        }
-        let matrix = ple_upload(context, block.bytes())?;
-        let mut output = context.allocate(64 * 4).map_err(ple_driver_error)?;
+        let owned;
+        let matrix = if let Some((cache, entry)) = resident {
+            owned = None;
+            cache.ple_tile(entry, role, first)?
+        } else {
+            let block = binding
+                .ple_matrix_block(weights, role, first, 64)
+                .map_err(binding_error)?;
+            if block.rows() != 64 || block.bytes().len() != 64 * 2560 * 2 {
+                return Err(Error::InvalidDimension);
+            }
+            owned = Some(ple_upload(context, block.bytes())?);
+            owned.as_ref().ok_or(Error::IdentityMismatch)?
+        };
         if role == PleMatrixRole::Key {
             context
                 .bf16_f32(
-                    &matrix,
+                    matrix,
                     embedding,
                     &mut output,
                     Bf16ProjectionShape {
@@ -639,14 +708,16 @@ fn ple_project(
                 .map_err(ple_driver_error)?;
         } else {
             context
-                .ple_value_bf16_f32(embedding, &matrix, &mut output)
+                .ple_value_bf16_f32(embedding, matrix, &mut output)
                 .map_err(ple_driver_error)?;
         }
         let decoded = ple_download(&output, 64)?;
         values.extend_from_slice(&decoded);
-        output.release().map_err(ple_driver_error)?;
-        matrix.release().map_err(ple_driver_error)?;
+        if let Some(matrix) = owned {
+            matrix.release().map_err(ple_driver_error)?;
+        }
     }
+    output.release().map_err(ple_driver_error)?;
     Ok(values.into_boxed_slice())
 }
 fn ple_budget(context: &Context<'_>) -> Result<()> {

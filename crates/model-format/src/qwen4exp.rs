@@ -1292,6 +1292,18 @@ fn plan_stream_rows(
             role: L::SsmConv1d, ..
         } => (4, 10240, false),
         TensorRole::Layer {
+            layer: 1,
+            role: L::PleKey,
+        } if tensor.kind == 30 => (2560, 10240, false),
+        TensorRole::Layer {
+            layer: 1,
+            role: L::PleValue,
+        } if tensor.kind == 30 => (2560, 2560, false),
+        TensorRole::Layer {
+            layer: 1,
+            role: L::PleConv1d,
+        } if tensor.kind == 1 => (4, 10240, false),
+        TensorRole::Layer {
             role: L::SsmOut | L::AttnOutput,
             ..
         } => (6144, 2560, false),
@@ -1496,6 +1508,63 @@ mod whole_moe_matrix_sdet {
 #[cfg(test)]
 mod whole_dense_matrix_transport_tests {
     use super::*;
+
+    #[test]
+    fn closed_ple_spans_keep_exact_tile_offsets_and_original_formats() {
+        for (role, kind, columns, rows) in [
+            (LayerRole::PleKey, 30, 2560_u64, 10240_u64),
+            (LayerRole::PleValue, 30, 2560, 2560),
+            (LayerRole::PleConv1d, 1, 4, 10240),
+        ] {
+            let bytes = columns * rows * 2;
+            let tensor = ResolvedTensor {
+                shard: 0,
+                tensor_number: 0,
+                name: "closed.ple.test".into(),
+                kind,
+                dimensions: vec![columns, rows],
+                absolute_start: 4096,
+                byte_length: bytes,
+                file_size: 4096 + bytes,
+            };
+            let closed = TensorRole::Layer { layer: 1, role };
+            assert_eq!(
+                plan_stream_rows(&tensor, closed, 0, rows, None).unwrap(),
+                (0, bytes)
+            );
+            for first in (0..rows).step_by(64) {
+                assert_eq!(
+                    plan_rows(&tensor, first, 64, None).unwrap(),
+                    (first * columns * 2, 64 * columns * 2)
+                );
+            }
+            for (first, count, expert) in [
+                (1, rows, None),
+                (0, rows - 1, None),
+                (0, rows + 1, None),
+                (0, rows, Some(0)),
+                (u64::MAX, rows, None),
+            ] {
+                assert!(plan_stream_rows(&tensor, closed, first, count, expert).is_err());
+            }
+            assert!(
+                plan_stream_rows(&tensor, TensorRole::Layer { layer: 0, role }, 0, rows, None)
+                    .is_err()
+            );
+            let mut wrong = tensor.clone();
+            wrong.kind = if kind == 30 { 1 } else { 30 };
+            assert!(plan_stream_rows(&wrong, closed, 0, rows, None).is_err());
+            wrong = tensor.clone();
+            wrong.dimensions[0] += 1;
+            assert!(plan_stream_rows(&wrong, closed, 0, rows, None).is_err());
+            wrong = tensor.clone();
+            wrong.byte_length -= 1;
+            assert!(plan_stream_rows(&wrong, closed, 0, rows, None).is_err());
+            wrong = tensor.clone();
+            wrong.file_size -= 1;
+            assert!(plan_stream_rows(&wrong, closed, 0, rows, None).is_err());
+        }
+    }
 
     #[test]
     fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
