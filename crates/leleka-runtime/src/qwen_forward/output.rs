@@ -375,6 +375,22 @@ mod tests {
     }
 
     #[test]
+    fn output_weights_refuse_cross_binding_before_invalid_extent() {
+        let owner = BindingIdentity::test_identity();
+        let weights = OutputWeights::test_empty(owner.clone());
+        assert_eq!(
+            validate_weight_owner(&weights, &owner),
+            Err(Error::InvalidDimension)
+        );
+        assert_eq!(
+            validate_weight_owner(&weights, &BindingIdentity::test_identity()),
+            Err(Error::IdentityMismatch)
+        );
+        assert!(weights.bytes().is_empty());
+        assert!(weights.matches(&owner));
+    }
+
+    #[test]
     fn greedy_ties_choose_the_lowest_vocabulary_id() {
         let mut values = finite_values(0.0);
         values[3] = FiniteF32::new(9.0).expect("finite max");
