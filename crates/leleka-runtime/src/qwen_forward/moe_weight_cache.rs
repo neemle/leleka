@@ -55,15 +55,15 @@ pub(crate) struct MoeWeightCache<'ctx> {
     main: HashMap<MoeWeightDescriptor, Entry<'ctx>>,
     main_bytes: usize,
     age: u64,
-    failed: bool,
+    failed: Cell<bool>,
     bank: Option<DeviceBuffer<'ctx>>,
     dense: Vec<Dense<'ctx>>,
     counters: WeightCacheCounters,
     mtp_hits: Cell<u64>,
 }
 impl<'ctx> MoeWeightCache<'ctx> {
-    pub(super) fn note_transport_failure(&mut self) {
-        self.failed = true;
+    pub(super) fn note_transport_failure(&self) {
+        self.failed.set(true);
     }
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         let mut cache = Self {
@@ -72,7 +72,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             main: HashMap::new(),
             main_bytes: 0,
             age: 0,
-            failed: false,
+            failed: Cell::new(false),
             bank: None,
             dense: Vec::new(),
             counters: WeightCacheCounters::default(),
@@ -127,7 +127,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(cache)
     }
     pub(crate) fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
-        if self.failed {
+        if self.failed.get() {
             return Err(Error::CudaExecution);
         }
         if !self.binding.matches(&binding.identity()) || !std::ptr::eq(self.context, context) {
@@ -157,7 +157,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 .ok_or(Error::InputAllocation)?;
             let entry = self.main.remove(&key).ok_or(Error::IdentityMismatch)?;
             if entry.buffer.release().is_err() {
-                self.failed = true;
+                self.failed.set(true);
                 return Err(Error::CudaExecution);
             }
             self.main_bytes = self
@@ -174,12 +174,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mut buffer = match self.context.allocate(bytes.len()) {
             Ok(buffer) => buffer,
             Err(error) => {
-                self.failed = true;
+                self.failed.set(true);
                 return Err(driver_error(error));
             }
         };
         if buffer.copy_from(bytes).is_err() {
-            self.failed = true;
+            self.failed.set(true);
             let _ = buffer.release();
             return Err(Error::CudaExecution);
         }
@@ -195,7 +195,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         key: MoeWeightDescriptor,
         read: impl FnOnce() -> Result<Box<[u8]>>,
     ) -> Result<&DeviceBuffer<'ctx>> {
-        if self.failed {
+        if self.failed.get() {
             return Err(Error::CudaExecution);
         }
         self.age = self.age.checked_add(1).ok_or(Error::Overflow)?;
@@ -314,7 +314,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         counters
     }
     pub(crate) fn close(mut self) -> Result<()> {
-        let mut failed = self.failed;
+        let mut failed = self.failed.get();
         for (_, entry) in self.main.drain() {
             failed |= entry.buffer.release().is_err();
         }

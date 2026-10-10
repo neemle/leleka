@@ -200,7 +200,13 @@ pub(super) fn step(
             Rc::clone(&transport_failed),
         )?;
         let mlp = super::mtp_gr::mlp_read(binding, &attention, session, cache)?;
-        let block = super::mtp_experts::MtpExpertStage::run(binding, &mlp, session, cache)?;
+        let block = super::mtp_experts::MtpExpertStage::run(
+            binding,
+            &mlp,
+            session,
+            cache,
+            Rc::clone(&transport_failed),
+        )?;
         let final_mixed = super::mtp_gr::finalize(binding, &block, &mlp, session, cache)?;
         if !input.frame.same(final_mixed.frame()) || !input.frame.same(attention.frame()) {
             return Err(Error::IdentityMismatch);

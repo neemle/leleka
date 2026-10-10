@@ -13,6 +13,9 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
+use std::{cell::Cell, rc::Rc};
+#[path = "mtp_expert_transport.rs"]
+mod mtp_expert_transport;
 const N: usize = 2560;
 const FF: usize = 640;
 const K: usize = 10;
@@ -38,41 +41,100 @@ impl MtpExpertStage {
         input: &MtpMlpReady,
         session: &QwenSession<'_>,
         cache: &MoeWeightCache<'_>,
+        failed: Rc<Cell<bool>>,
     ) -> Result<MtpBlock> {
-        input.frame().validate(binding, session)?;
-        validate_values(input.mixed(), N)?;
-        validate_values(input.streams(), 4 * N)?;
-        validate_values(input.inject(), 4)?;
-        let pack = binding.mtp_weights().map_err(binding_error)?;
-        // Admit all fixed dense roles before the first model row or CUDA call.
-        for (role, expected) in [
-            (MtpRole::Router, (MtpKind::Bf16, 512, N)),
-            (MtpRole::SharedGate, (MtpKind::Q8_0, FF, N)),
-            (MtpRole::SharedUp, (MtpKind::Q8_0, FF, N)),
-            (MtpRole::SharedDown, (MtpKind::Q8_0, N, FF)),
-            (MtpRole::SharedScalar, (MtpKind::Bf16, 1, N)),
-        ] {
-            if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
-                return Err(Error::InvalidDimension);
+        let result = (|| {
+            if failed.get() {
+                return Err(Error::CudaExecution);
             }
+            input.frame().validate(binding, session)?;
+            validate_values(input.mixed(), N)?;
+            validate_values(input.streams(), 4 * N)?;
+            validate_values(input.inject(), 4)?;
+            let pack = binding.mtp_weights().map_err(binding_error)?;
+            // Admit all fixed dense roles before the first model row or CUDA call.
+            for (role, expected) in [
+                (MtpRole::Router, (MtpKind::Bf16, 512, N)),
+                (MtpRole::SharedGate, (MtpKind::Q8_0, FF, N)),
+                (MtpRole::SharedUp, (MtpKind::Q8_0, FF, N)),
+                (MtpRole::SharedDown, (MtpKind::Q8_0, N, FF)),
+                (MtpRole::SharedScalar, (MtpKind::Bf16, 1, N)),
+            ] {
+                if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
+                    return Err(Error::InvalidDimension);
+                }
+            }
+            let context = session.mtp_context()?;
+            preflight(context, DEVICE_PEAK)?;
+            let logits = project(context, binding, MtpRole::Router, input.mixed(), cache)?;
+            validate_values(&logits, 512)?;
+            let (ids, weights) = route(context, &logits)?;
+            let output = compose_bound(
+                context,
+                binding,
+                input,
+                session,
+                ids,
+                weights,
+                cache,
+                Rc::clone(&failed),
+            )?;
+            validate_values(&output, N)?;
+            input.frame().validate(binding, session)?;
+            Ok(MtpBlock {
+                frame: input.frame().clone(),
+                output,
+            })
+        })();
+        if matches!(result, Err(Error::CudaExecution)) {
+            failed.set(true);
         }
-        let context = session.mtp_context()?;
-        preflight(context, DEVICE_PEAK)?;
-        let logits = project(context, binding, MtpRole::Router, input.mixed(), cache)?;
-        validate_values(&logits, 512)?;
-        let (ids, weights) = route(context, &logits)?;
-        let x = upload(context, input.mixed())?;
-        let result = compose(context, binding, input.mixed(), &x, ids, weights, cache);
-        let cleanup = x.release().map_err(moe_driver_error);
-        let output = result?;
-        cleanup?;
-        validate_values(&output, N)?;
-        input.frame().validate(binding, session)?;
-        Ok(MtpBlock {
-            frame: input.frame().clone(),
-            output,
-        })
+        if failed.get() {
+            cache.note_transport_failure();
+        }
+        result
     }
+}
+#[allow(clippy::too_many_arguments)]
+fn compose_bound(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    input: &MtpMlpReady,
+    session: &QwenSession<'_>,
+    ids: [u32; K],
+    weights: [f32; K],
+    cache: &MoeWeightCache<'_>,
+    failed: Rc<Cell<bool>>,
+) -> Result<Box<[f32]>> {
+    // Only this current frame-bound invocation can supply the numeric helper.
+    // No device product escapes to a later draft position or rollback epoch.
+    let frame = input.frame().clone();
+    frame.validate(binding, session)?;
+    if !std::ptr::eq(context, session.mtp_context()?) {
+        return Err(Error::IdentityMismatch);
+    }
+    cache.validate(binding, context)?;
+    let bank = cache.mtp_bank(binding, context)?;
+    let matrix = |role, expected| {
+        let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
+        if (kind, rows, columns) != expected {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(weights)
+    };
+    let shared = [
+        matrix(MtpRole::SharedGate, (MtpKind::Q8_0, FF, N))?,
+        matrix(MtpRole::SharedUp, (MtpKind::Q8_0, FF, N))?,
+        matrix(MtpRole::SharedDown, (MtpKind::Q8_0, N, FF))?,
+        matrix(MtpRole::SharedScalar, (MtpKind::Bf16, 1, N))?,
+    ];
+    let values =
+        mtp_expert_transport::compose(context, bank, shared, input.mixed(), ids, weights, failed)?;
+    frame.validate(binding, session)?;
+    if !frame.same(input.frame()) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(values)
 }
 fn moe_driver_error(error: leleka_cuda_driver::Error) -> Error {
     match driver_error(error) {

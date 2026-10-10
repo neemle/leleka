@@ -824,7 +824,7 @@ impl MtpWeights {
                     .map_err(|_| InputBindingError::Read)?;
             }
         }
-        for blob in data.chunks_exact(EXPERT_BLOB as usize) {
+        for blob in data.as_chunks::<{ EXPERT_BLOB as usize }>().0 {
             // These are all original used weight scales; the Q8 activation
             // half header (which may legitimately overflow) is not this bank.
             if blob[1_228_800..]
