@@ -477,3 +477,148 @@ fn serving_verifier_refuses_nonfinite_partition_book_before_later_mapping() {
     assert!(result.err().unwrap().to_string().contains("nonfinite book"));
     // There is still no successful tiny serving verification or fake capability.
 }
+
+#[test]
+fn fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence() {
+    fn bit_step(mut crc: u32, bytes: &[u8]) -> u32 {
+        for &byte in bytes {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ if crc & 1 == 0 { 0 } else { 0xedb8_8320 };
+            }
+        }
+        crc
+    }
+    struct Counted<'a> {
+        bytes: &'a [u8],
+        read: usize,
+        eof: usize,
+    }
+    impl Read for Counted<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = out.len().min(self.bytes.len());
+            out[..n].copy_from_slice(&self.bytes[..n]);
+            self.bytes = &self.bytes[n..];
+            self.read += n;
+            self.eof += usize::from(n == 0);
+            Ok(n)
+        }
+    }
+    let mut domain: Vec<u8> = (0..=255).collect();
+    domain.extend((0..4097).map(|i| ((i * 29 + i / 7) & 255) as u8));
+    assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    assert_eq!(crc32(&[]), 0);
+    for initial in [0, !0, 0x1234_5678, 0x8000_0001] {
+        for chunk in [1, 7, 256, 1025] {
+            let folded = domain.chunks(chunk).fold(initial, crc32_step);
+            assert_eq!(folded, bit_step(initial, &domain));
+        }
+    }
+    let bytes = tiny_archive();
+    let fixture = Fixture::new(&bytes);
+    let mut inspection = fixture.inspect();
+    let pin: [u8; 32] = Sha256::digest(&bytes).into();
+    for chunk in [1, 17, 255, 257, 1025, 2048] {
+        let mut input = Counted {
+            bytes: &bytes,
+            read: 0,
+            eof: 0,
+        };
+        verify_integrity_stream(
+            &mut input,
+            &inspection.sections,
+            bytes.len() as u64,
+            &pin,
+            &mut vec![0; chunk],
+        )
+        .unwrap();
+        assert_eq!(input.read, bytes.len()); // No separate payload reread.
+        assert_eq!(input.eof, 1);
+    }
+    inspection
+        .verify_integrity(bytes.len() as u64, &pin)
+        .unwrap();
+    let row = inspection
+        .decode_range("fixture.part0", 2, 0, 160, scalar)
+        .unwrap();
+    for (i, value) in row.iter().enumerate() {
+        assert_eq!(value.to_bits(), EXPECTED[i / 32][i % 4]);
+    }
+    // Metadata/padding and both payload sections remain covered by the SHA.
+    for at in [700, 800, 1100] {
+        let mut changed = bytes.clone();
+        changed[at] ^= 1;
+        let error = verify_integrity_stream(
+            &mut &changed[..],
+            &inspection.sections,
+            bytes.len() as u64,
+            &pin,
+            &mut [0; 257],
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            KarError::Integrity("KAR full archive SHA-256 mismatch")
+        ));
+    }
+    // An admitted header can contain a wrong stored CRC while its whole-file
+    // SHA is correct. Preserve CRC failure, including after the first section.
+    let mut bad_crc = bytes.clone();
+    put32(&mut bad_crc, 448 + 108, 0);
+    directory_digest(&mut bad_crc);
+    let bad_fixture = Fixture::new(&bad_crc);
+    let bad_inspection = bad_fixture.inspect();
+    let bad_pin: [u8; 32] = Sha256::digest(&bad_crc).into();
+    let error = verify_integrity_stream(
+        &mut &bad_crc[..],
+        &bad_inspection.sections,
+        bad_crc.len() as u64,
+        &bad_pin,
+        &mut [0; 1025],
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        KarError::Integrity("KAR payload CRC-32 mismatch")
+    ));
+    let error = verify_integrity_stream(
+        &mut &bad_crc[..],
+        &bad_inspection.sections,
+        bad_crc.len() as u64,
+        &pin,
+        &mut [0; 257],
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        KarError::Integrity("KAR full archive SHA-256 mismatch")
+    ));
+    for length in [bytes.len() - 1, bytes.len() + 1] {
+        let mut altered = bytes.clone();
+        altered.resize(length, 0);
+        let error = verify_integrity_stream(
+            &mut &altered[..],
+            &inspection.sections,
+            bytes.len() as u64,
+            &pin,
+            &mut [0; 257],
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            KarError::Integrity("KAR full archive SHA-256 mismatch")
+        ));
+    }
+    // The public verifier still goes through the combined scan before mapping;
+    // no successful serving capability can be minted from this miniature file.
+    let error = VerifiedKarPleArtifact::verify(
+        bad_inspection.into_owner_controlled(),
+        KarPleProfile::new(profile(&bad_crc)).unwrap(),
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(
+        error,
+        KarError::Integrity("KAR payload CRC-32 mismatch")
+    ));
+}

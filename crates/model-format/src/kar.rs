@@ -271,6 +271,15 @@ impl KarInspection {
         }
         Ok(())
     }
+    fn verify_integrity(&mut self, bytes: u64, pin: &[u8; 32]) -> Result<(), KarError> {
+        let mut buffer = Vec::new();
+        buffer
+            .try_reserve_exact(8 * 1024 * 1024)
+            .map_err(|_| KarError::Allocation)?;
+        buffer.resize(8 * 1024 * 1024, 0);
+        self.file.seek(SeekFrom::Start(0)).map_err(KarError::Io)?;
+        verify_integrity_stream(&mut self.file, &self.sections, bytes, pin, &mut buffer)
+    }
     pub fn decode_range(
         &mut self,
         name: &str,
@@ -755,14 +764,100 @@ pub fn crc32(bytes: &[u8]) -> u32 {
     !crc32_step(!0u32, bytes)
 }
 
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut byte = 0;
+    while byte < table.len() {
+        let mut crc = byte as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0xedb88320u32 & (0u32.wrapping_sub(crc & 1)));
+            bit += 1;
+        }
+        table[byte] = crc;
+        byte += 1;
+    }
+    table
+};
 pub fn crc32_step(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb88320u32 & (0u32.wrapping_sub(crc & 1)));
-        }
+        crc = (crc >> 8) ^ CRC32_TABLE[((crc ^ u32::from(byte)) & 255) as usize];
     }
     crc
+}
+
+/// Inspect has already admitted contiguous sections. Recheck their bounds here
+/// before consuming bytes, including in the small streaming regression seam.
+fn integrity_sections(sections: &[Section], bytes: u64) -> Result<(), KarError> {
+    let mut end = sections.first().map_or(bytes, |s| s.offset);
+    for section in sections {
+        if section.offset != end || section.bytes == 0 {
+            return Err(KarError::Range("KAR integrity section bounds"));
+        }
+        end = end
+            .checked_add(section.bytes)
+            .filter(|end| *end <= bytes)
+            .ok_or(KarError::Range("KAR integrity section bounds"))?;
+    }
+    if sections.is_empty() || end != bytes {
+        return Err(KarError::Range("KAR integrity section bounds"));
+    }
+    Ok(())
+}
+
+fn verify_integrity_stream(
+    file: &mut impl Read,
+    sections: &[Section],
+    bytes: u64,
+    pin: &[u8; 32],
+    buffer: &mut [u8],
+) -> Result<(), KarError> {
+    integrity_sections(sections, bytes)?;
+    if buffer.is_empty() {
+        return Err(KarError::Range("KAR integrity buffer is empty"));
+    }
+    let mut digest = Sha256::new();
+    let mut total = 0u64;
+    let mut index = 0;
+    let mut crc = !0u32;
+    let mut crc_failed = false;
+    loop {
+        let n = file.read(buffer).map_err(KarError::Io)?;
+        if n == 0 {
+            break;
+        }
+        let end = total
+            .checked_add(n as u64)
+            .ok_or(KarError::Range("KAR hash length overflow"))?;
+        digest.update(&buffer[..n]); // Metadata and padding belong to the SHA too.
+        while let Some(section) = sections.get(index) {
+            if section.offset >= end {
+                break;
+            }
+            let section_end = section.offset + section.bytes; // Checked above.
+            let start = total.max(section.offset);
+            let stop = end.min(section_end);
+            crc = crc32_step(
+                crc,
+                &buffer[(start - total) as usize..(stop - total) as usize],
+            );
+            if stop != section_end {
+                break;
+            }
+            crc_failed |= !crc != section.crc32;
+            crc = !0u32;
+            index += 1;
+        }
+        total = end;
+    }
+    // A CRC failure never shortcuts the full hash or changes SHA-first precedence.
+    if total != bytes || digest.finalize().as_slice() != pin {
+        return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
+    }
+    if crc_failed || index != sections.len() {
+        return Err(KarError::Integrity("KAR payload CRC-32 mismatch"));
+    }
+    Ok(())
 }
 
 fn round_up(value: u64, alignment: u64) -> Option<u64> {
@@ -878,30 +973,7 @@ impl VerifiedKarPleArtifact {
                 "KAR archive/provenance identity mismatch",
             ));
         }
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(8 * 1024 * 1024)
-            .map_err(|_| KarError::Allocation)?;
-        buffer.resize(8 * 1024 * 1024, 0);
-        reader.file.seek(SeekFrom::Start(0)).map_err(KarError::Io)?;
-        let mut digest = Sha256::new();
-        let mut total = 0u64;
-        loop {
-            let n = reader.file.read(&mut buffer).map_err(KarError::Io)?;
-            if n == 0 {
-                break;
-            }
-            total = total
-                .checked_add(n as u64)
-                .ok_or(KarError::Range("KAR hash length overflow"))?;
-            digest.update(&buffer[..n]);
-        }
-        if total != profile.spec.archive_bytes
-            || digest.finalize().as_slice() != profile.spec.archive_sha256
-        {
-            return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
-        }
-        reader.verify_payloads()?;
+        reader.verify_integrity(profile.spec.archive_bytes, &profile.spec.archive_sha256)?;
         let mut parts = Vec::new();
         let mut books = Vec::new();
         parts
