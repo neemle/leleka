@@ -35,6 +35,15 @@ pub(crate) struct QsaWeights {
     norms: [Box<[f32]>; 4],
 }
 impl QsaWeights {
+    pub(crate) fn source_bytes(&self, role: QsaMatrixRole) -> InputResult<usize> {
+        let m = self.matrices[index(role)];
+        super::decode::row_bytes(m.kind, m.columns)?
+            .checked_mul(m.rows)
+            .ok_or(E::Geometry)
+    }
+    pub(crate) fn layer(&self) -> u32 {
+        self.layer
+    }
     pub(crate) fn matches(&self, binding: &BindingIdentity, layer: u32) -> bool {
         self.binding.matches(binding) && self.layer == layer
     }
@@ -223,7 +232,9 @@ impl ModelBinding {
             return Err(E::Metadata);
         }
         let m = w.matrices[index(role)];
-        block_range(first, count, m.rows)?;
+        if first != 0 || count != m.rows {
+            block_range(first, count, m.rows)?;
+        }
         let mut a = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let tensor = a.tensor(m.role).map_err(|_| E::Geometry)?;
         if tensor.kind() != m.kind {
@@ -241,11 +252,23 @@ impl ModelBinding {
         let limit = row.checked_mul(count).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        for r in first..first + count {
-            let packed = read_row(&mut a, m.role, r as u64, row)?;
-            // Existing admitted decoder is a finite-domain check, never a host GEMV.
-            let _finite = super::decode::row(m.kind, &packed, m.columns)?;
-            bytes.extend_from_slice(&packed);
+        a.stream_rows(m.role, first as u64, count as u64, |chunk| {
+            if bytes
+                .len()
+                .checked_add(chunk.len())
+                .is_none_or(|n| n > limit)
+            {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })
+        .map_err(|_| E::Read)?;
+        if bytes.len() != limit {
+            return Err(E::Read);
+        }
+        for packed in bytes.chunks_exact(row) {
+            let _finite = super::decode::row(m.kind, packed, m.columns)?;
         }
         Ok(QsaWeightBlock {
             kind: kind(m.kind, role)?,

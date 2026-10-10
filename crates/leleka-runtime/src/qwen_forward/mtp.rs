@@ -1,11 +1,11 @@
 //! Sealed single-token MTP producer seams. No metadata-only readiness.
 #![allow(dead_code)]
+use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Dimension, Error, Position, Result, Stage, TokenId},
     executor::TargetStepProduct,
     qsa_index::{
-        allocate, binding_error, download, driver_error, release, upload, upload_bytes,
-        validate_values,
+        allocate, binding_error, download, driver_error, release, upload, validate_values,
     },
     session::{QwenSession, TargetStepOrigin},
 };
@@ -75,6 +75,7 @@ impl MtpInput {
         session: &QwenSession<'_>,
         draft: &MtpSession,
         previous: &MtpStepProduct,
+        cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
         previous.frame.validate(binding, session)?;
         let position = Position::new(
@@ -94,7 +95,7 @@ impl MtpInput {
         )?;
         frame.depth = previous.frame.depth.checked_add(1).ok_or(Error::Overflow)?;
         frame.validate(binding, session)?;
-        Self::compute(binding, session, frame, &previous.streams)
+        Self::compute(binding, session, frame, &previous.streams, cache)
     }
     pub(super) fn frame(&self) -> &MtpFrame {
         &self.frame
@@ -110,17 +111,19 @@ impl MtpInput {
         draft: &MtpSession,
         source: &TargetStepProduct,
         next_token: TokenId,
+        cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
         let (_, position, streams, origin) = source.mtp_source(binding, session)?;
         let frame = draft.frame(binding, position, next_token, origin)?;
         frame.validate(binding, session)?;
-        Self::compute(binding, session, frame, streams)
+        Self::compute(binding, session, frame, streams, cache)
     }
     fn compute(
         binding: &ModelBinding,
         session: &QwenSession<'_>,
         frame: MtpFrame,
         streams: &[f32],
+        cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
         frame.validate(binding, session)?;
         validate_values(streams, 10240)?;
@@ -129,12 +132,19 @@ impl MtpInput {
         let embedding = binding
             .embedding_row(frame.token.get())
             .map_err(binding_error)?;
-        let en = norm(context, binding, MtpRole::EmbeddingNorm, &embedding, false)?;
-        let e2 = project(context, binding, MtpRole::FcEmbedding, &en)?;
-        let hn = norm(context, binding, MtpRole::HiddenNorm, streams, true)?;
+        let en = norm(
+            context,
+            binding,
+            MtpRole::EmbeddingNorm,
+            &embedding,
+            false,
+            cache,
+        )?;
+        let e2 = project(context, binding, MtpRole::FcEmbedding, &en, cache)?;
+        let hn = norm(context, binding, MtpRole::HiddenNorm, streams, true, cache)?;
         let mut h2 = reserve(10240)?;
         for chunk in hn.as_chunks::<2560>().0 {
-            h2.extend_from_slice(&project(context, binding, MtpRole::FcHidden, chunk)?);
+            h2.extend_from_slice(&project(context, binding, MtpRole::FcHidden, chunk, cache)?);
         }
         let hidden = upload(context, &h2)?;
         let emb = upload(context, &e2)?;
@@ -174,16 +184,17 @@ pub(super) fn step(
     draft: &mut MtpSession,
     input: MtpInput,
     output: &super::output::OutputStage<'_, '_>,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<MtpStepProduct> {
     let result = (|| {
         input.frame.validate(binding, session)?;
         draft.prior(&input.frame)?;
-        let read = super::mtp_gr::attention_read(binding, &input, session)?;
+        let read = super::mtp_gr::attention_read(binding, &input, session, cache)?;
         let attention =
-            super::mtp_attention::MtpAttentionStage::run(binding, &read, draft, session)?;
-        let mlp = super::mtp_gr::mlp_read(binding, &attention, session)?;
-        let block = super::mtp_experts::MtpExpertStage::run(binding, &mlp, session)?;
-        let final_mixed = super::mtp_gr::finalize(binding, &block, &mlp, session)?;
+            super::mtp_attention::MtpAttentionStage::run(binding, &read, draft, session, cache)?;
+        let mlp = super::mtp_gr::mlp_read(binding, &attention, session, cache)?;
+        let block = super::mtp_experts::MtpExpertStage::run(binding, &mlp, session, cache)?;
+        let final_mixed = super::mtp_gr::finalize(binding, &block, &mlp, session, cache)?;
         if !input.frame.same(final_mixed.frame()) || !input.frame.same(attention.frame()) {
             return Err(Error::IdentityMismatch);
         }
@@ -245,21 +256,15 @@ pub(super) fn reserve<T>(n: usize) -> Result<Vec<T>> {
     v.try_reserve_exact(n).map_err(|_| Error::InputAllocation)?;
     Ok(v)
 }
-pub(super) fn f32_weights(binding: &ModelBinding, role: MtpRole) -> Result<Box<[f32]>> {
-    let pack = binding.mtp_weights().map_err(binding_error)?;
-    let (kind, rows, columns) = pack.dense_shape(binding, role).map_err(binding_error)?;
-    if kind != MtpKind::F32 || rows != 1 {
-        return Err(Error::InvalidDimension);
-    }
-    let bytes = pack
-        .dense_rows(binding, role, 0, 1)
-        .map_err(binding_error)?;
-    let mut values = reserve(columns)?;
-    for word in bytes.bytes().as_chunks::<4>().0 {
-        values.push(f32::from_le_bytes(*word));
-    }
-    validate_values(&values, columns)?;
-    Ok(values.into_boxed_slice())
+pub(super) fn f32_weights(
+    binding: &ModelBinding,
+    role: MtpRole,
+    cache: &MoeWeightCache<'_>,
+) -> Result<Box<[f32]>> {
+    let values = cache.mtp_f32(binding, role)?;
+    let mut out = reserve(values.len())?;
+    out.extend_from_slice(values);
+    Ok(out.into_boxed_slice())
 }
 fn norm(
     context: &Context<'_>,
@@ -267,67 +272,54 @@ fn norm(
     role: MtpRole,
     values: &[f32],
     hidden: bool,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
-    let gamma = f32_weights(binding, role)?;
+    let gamma = f32_weights(binding, role, cache)?;
     let n = if hidden { 10240 } else { 2560 };
     validate_values(values, n)?;
     validate_values(&gamma, n)?;
     let x = upload(context, values)?;
-    let w = upload(context, &gamma)?;
+    let (_, _, _, w) = cache.mtp_matrix(binding, context, role)?;
     let mut y = allocate(context, n)?;
     if hidden {
-        context.mtp_hidden_norm_f32(&x, &w, &mut y)
+        context.mtp_hidden_norm_f32(&x, w, &mut y)
     } else {
-        context.mtp_embedding_norm_f32(&x, &w, &mut y)
+        context.mtp_embedding_norm_f32(&x, w, &mut y)
     }
     .map_err(driver_error)?;
     let result = download(&y, n)?;
-    release([x, w, y])?;
+    release([x, y])?;
     Ok(result)
 }
 /// Bounded exact row tiles of the separately pinned MTP pack. Every numerical
 /// projection uses the already qualified native CUDA format dispatcher.
+/// Whole immutable dense role; each original row's projection schedule is unchanged.
 pub(super) fn project(
     context: &Context<'_>,
     binding: &ModelBinding,
     role: MtpRole,
     input: &[f32],
+    cache: &MoeWeightCache<'_>,
 ) -> Result<Box<[f32]>> {
-    let pack = binding.mtp_weights().map_err(binding_error)?;
-    let (kind, rows, columns) = pack.dense_shape(binding, role).map_err(binding_error)?;
+    let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
     if !matches!(kind, MtpKind::Bf16 | MtpKind::Q8_0) {
         return Err(Error::Unsupported(Stage::Binding));
     }
     validate_values(input, columns)?;
-    preflight(
-        context,
-        columns * 4 + 64 * columns * 2 + 64 * 4 + columns / 32 * 36 + 4,
-    )?;
+    preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
     let x = upload(context, input)?;
-    let mut output = reserve(rows)?;
-    for first in (0..rows).step_by(64) {
-        let count = (rows - first).min(64);
-        let tile = pack
-            .dense_rows(binding, role, first, count)
-            .map_err(binding_error)?;
-        let weights = upload_bytes(context, tile.bytes())?;
-        let mut y = allocate(context, count)?;
+    let mut y = allocate(context, rows)?;
+    let result = (|| {
         match kind {
-            MtpKind::Bf16 => context.bf16_f32(
-                &weights,
-                &x,
-                &mut y,
-                Bf16ProjectionShape {
-                    rows: count,
-                    columns,
-                },
-            ),
+            MtpKind::Bf16 => {
+                context.bf16_f32(weights, &x, &mut y, Bf16ProjectionShape { rows, columns })
+            }
             MtpKind::Q8_0 => context.project_q8_1(
-                &weights,
+                weights,
                 &x,
                 &mut y,
                 ProjectionSpec {
-                    rows: count,
+                    rows,
                     columns,
                     kind: ProjectionKind::Dense(DenseFormat::Q8_0),
                 },
@@ -335,10 +327,10 @@ pub(super) fn project(
             _ => unreachable!(),
         }
         .map_err(driver_error)?;
-        output.extend_from_slice(&download(&y, count)?);
-        release([weights, y])?;
-    }
-    x.release().map_err(driver_error)?;
-    validate_values(&output, rows)?;
-    Ok(output.into_boxed_slice())
+        download(&y, rows)
+    })();
+    let cleanup = release([x, y]);
+    let output = result?;
+    cleanup?;
+    Ok(output)
 }

@@ -67,8 +67,10 @@ pub(super) enum Operation {
     MtpS2GateUp,
     MtpS2Down,
     MtpS2Swiglu,
+    MtpS2GateUpFull,
+    MtpS2DownFull,
 }
-pub(super) const OPERATIONS: [Operation; 55] = [
+pub(super) const OPERATIONS: [Operation; 57] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -124,6 +126,8 @@ pub(super) const OPERATIONS: [Operation; 55] = [
     Operation::MtpS2GateUp,
     Operation::MtpS2Down,
     Operation::MtpS2Swiglu,
+    Operation::MtpS2GateUpFull,
+    Operation::MtpS2DownFull,
 ];
 pub(super) const QSA_OPERATIONS: [Operation; 13] = [
     Operation::QsaSplit,
@@ -196,9 +200,14 @@ impl Operation {
             Self::MtpS2GateUp => c"leleka_mtp_s2_gate_up_tile",
             Self::MtpS2Down => c"leleka_mtp_s2_down_tile",
             Self::MtpS2Swiglu => c"leleka_mtp_swiglu_640",
+            Self::MtpS2GateUpFull => c"leleka_mtp_s2_gate_up_full",
+            Self::MtpS2DownFull => c"leleka_mtp_s2_down_full",
         }
     }
     pub(super) fn layout(self) -> Layout {
+        if matches!(self, Self::MtpS2GateUpFull | Self::MtpS2DownFull) {
+            return mtp_s2_full_layout(self, 0).expect("fixed first expert geometry");
+        }
         if let Some(layout) = mtp_extended_layout(self) {
             return layout;
         }
@@ -270,6 +279,8 @@ impl Operation {
             | Self::MtpS2GateUp
             | Self::MtpS2Down
             | Self::MtpS2Swiglu
+            | Self::MtpS2GateUpFull
+            | Self::MtpS2DownFull
             | Self::MtpHiddenNorm
             | Self::MtpBroadcast
             | Self::MtpDenseChunk
@@ -364,6 +375,41 @@ impl Operation {
             projection,
         }
     }
+}
+
+pub(super) fn mtp_s2_full_layout(operation: Operation, expert: u32) -> Result<Layout> {
+    if expert >= 512 {
+        return Err(Error::InvalidQwenShape);
+    }
+    // Last blob/plane/tile endpoint is bounded by the exact original bank.
+    let end = (expert as usize)
+        .checked_mul(1_382_400)
+        .and_then(|base| base.checked_add(1_382_400))
+        .ok_or(Error::InvalidQwenShape)?;
+    if end > 707_788_800 {
+        return Err(Error::InvalidQwenShape);
+    }
+    let (q, scales, out) = match operation {
+        Operation::MtpS2GateUpFull => (2720, 320, 5120),
+        Operation::MtpS2DownFull => (680, 80, 10240),
+        _ => return Err(Error::InvalidQwenShape),
+    };
+    Ok(Layout {
+        bytes: [707_788_800, q, scales, out, 0, 0, 0, 0, 0],
+        align: [8, 4, 4, 4, 1, 1, 1, 1, 1],
+        count: 4,
+        outputs: 8,
+        rows: 2560,
+        columns: 1,
+        grid: 40,
+        grid_y: 1,
+        grid_z: 1,
+        shared_bytes: 0,
+        integer: Some((expert, 1)),
+        block: 256,
+        block_y: 1,
+        projection: false,
+    })
 }
 
 fn mtp_extended_layout(operation: Operation) -> Option<Layout> {
@@ -1582,8 +1628,41 @@ const MTP_EXTENDED_ASSETS: [Asset; 9] = [
         pin: MTP_S2_RECEIPT,
     },
 ];
+// Exact new full-bank geometry proof; existing tile assets retain their module.
+const MTP_S2_FULL_RECEIPT: Receipt = Receipt {
+    source_sha256: [
+        0x63, 0x49, 0xa3, 0xc3, 0xe1, 0xb4, 0x6e, 0x1e, 0x89, 0x19, 0xaf, 0xfe, 0xb5, 0x60, 0xa7,
+        0x0e, 0x23, 0x2a, 0x47, 0xe1, 0x51, 0xc9, 0x0c, 0xc1, 0x77, 0xde, 0xd2, 0x88, 0x84, 0xfb,
+        0xfe, 0x12,
+    ],
+    ptx_sha256: [
+        0x43, 0x81, 0x4a, 0x9c, 0x17, 0x9a, 0xba, 0xba, 0x8f, 0xe0, 0xa8, 0x0b, 0x88, 0xa3, 0x15,
+        0xbc, 0x94, 0xc4, 0x38, 0xf3, 0x9b, 0x38, 0x42, 0xf4, 0xe4, 0x30, 0x1e, 0x96, 0xa0, 0x32,
+        0xf7, 0x8d,
+    ],
+    qualification_receipt: "STRA-172 f05040fb-af66-4112-84bd-34d4cdcf9eae; independent frozen47d85033; actual log355b310041afd479dd82f96b73fc782e4fd0757e77106c68b544d6d86e98536a",
+    comparison: "NEW full-vs40legacy-vsoriginal:115200 exact paired words,18finite/6late/4badIDs; oracle cubin38c0ca6fd0cdd9d9af39f657f407cfbd9df3919747c4e7cf260ed88079061621; helperdfa0f329d9fd40657fd14651866fa92b72d43feb1d4e71e0c877f29eebd10a17; ELFa50c4361380a1ae7f0fda14cf590068ecd565fb15ca0bd6c7b9239c61b0e51eb; corpus723d44b9a561198b59db508926d7897cfb807c308d7de33e3f9469eab7613dea; component-only,no fullmodel/performance claim",
+    ..MTP_S2_RECEIPT
+};
+const MTP_S2_FULL_ASSETS: [Asset; 2] = [
+    Asset {
+        operation: Operation::MtpS2GateUpFull,
+        ptx: concat!(include_str!("mtp_s2_full_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_FULL_RECEIPT,
+        pin: MTP_S2_FULL_RECEIPT,
+    },
+    Asset {
+        operation: Operation::MtpS2DownFull,
+        ptx: concat!(include_str!("mtp_s2_full_fixed.ptx"), "\0").as_bytes(),
+        receipt: MTP_S2_FULL_RECEIPT,
+        pin: MTP_S2_FULL_RECEIPT,
+    },
+];
+
 pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
     match operation {
+        Operation::MtpS2GateUpFull => Some(&MTP_S2_FULL_ASSETS[0]),
+        Operation::MtpS2DownFull => Some(&MTP_S2_FULL_ASSETS[1]),
         Operation::MtpGrAttentionDown => Some(&MTP_EXTENDED_ASSETS[0]),
         Operation::MtpGrAttentionUp => Some(&MTP_EXTENDED_ASSETS[1]),
         Operation::MtpGrMlpDown => Some(&MTP_EXTENDED_ASSETS[2]),
@@ -1844,6 +1923,61 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn full_s2_expert_scalar_and_fixed_bank_abi() {
+        for (operation, q, scales, out, name) in [
+            (
+                Operation::MtpS2GateUpFull,
+                2720,
+                320,
+                5120,
+                c"leleka_mtp_s2_gate_up_full",
+            ),
+            (
+                Operation::MtpS2DownFull,
+                680,
+                80,
+                10240,
+                c"leleka_mtp_s2_down_full",
+            ),
+        ] {
+            for expert in [0, 257, 511] {
+                let layout = mtp_s2_full_layout(operation, expert).unwrap();
+                assert_eq!(layout.bytes[..4], [707_788_800, q, scales, out]);
+                assert_eq!(layout.align[..4], [8, 4, 4, 4]);
+                assert_eq!(
+                    (layout.count, layout.outputs, layout.grid, layout.block),
+                    (4, 8, 40, 256)
+                );
+                assert_eq!(
+                    (layout.grid_y, layout.grid_z, layout.shared_bytes),
+                    (1, 1, 0)
+                );
+                assert_eq!(layout.integer, Some((expert, 1)));
+                assert_eq!(operation.entry(), name);
+                let handles = [11, 22, 33, 44, 0, 0, 0, 0, 0].map(ffi::BufferHandle::synthetic);
+                let mut args = Arguments::with_layout(operation, layout, handles, 0.0);
+                let table = args.parameters();
+                // SAFETY: these initialized raw-owned scalar fields are live;
+                // the pointer table is inspected only before driver execution.
+                unsafe {
+                    assert_eq!(*(*table).cast::<u64>(), 11);
+                    assert_eq!(*(*table.add(1)).cast::<u32>(), expert);
+                    for (i, value) in [22u64, 33, 44].into_iter().enumerate() {
+                        assert_eq!(*(*table.add(i + 2)).cast::<u64>(), value);
+                    }
+                    assert!((*table.add(5)).is_null());
+                }
+            }
+            for expert in [512, u32::MAX] {
+                assert!(matches!(
+                    mtp_s2_full_layout(operation, expert),
+                    Err(Error::InvalidQwenShape)
+                ));
+            }
+        }
+    }
+
     #[test]
     fn mtp_new_nine_pointer_owner_and_scaled_packets() {
         for (operation, count) in [
@@ -2205,7 +2339,7 @@ mod tests {
                 assert_eq!(*alignment, if packed { 2 } else { 4 });
             }
         }
-        assert_eq!(OPERATIONS.len(), 55);
+        assert_eq!(OPERATIONS.len(), 57);
         for operation in OPERATIONS.into_iter().filter(|op| {
             !QSA_OPERATIONS.contains(op)
                 && !matches!(
@@ -2214,6 +2348,8 @@ mod tests {
                         | Operation::KarPleDecode
                         | Operation::MtpDenseChunk
                         | Operation::MtpDenseMerge
+                        | Operation::MtpS2GateUpFull
+                        | Operation::MtpS2DownFull
                 )
         }) {
             let old = operation.layout();
@@ -2334,7 +2470,7 @@ mod tests {
                 assert!((*parameters.add(count)).is_null());
             }
         }
-        assert_eq!(OPERATIONS.len(), 55);
+        assert_eq!(OPERATIONS.len(), 57);
     }
 
     #[test]

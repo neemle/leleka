@@ -24,7 +24,7 @@ pub(crate) use ple::{PleMatrixRole, PleWeights};
 
 #[path = "qwen4exp_mtp.rs"]
 mod mtp;
-pub(crate) use mtp::{MtpExpertMatrix, MtpKind, MtpRole, MtpWeights};
+pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights};
 
 #[path = "qwen4exp_moe_route.rs"]
 mod moe_route;
@@ -36,6 +36,7 @@ mod moe_expert;
 mod qsa;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
+    MoeWeightDescriptor,
 };
 pub(crate) use qsa::{QsaMatrixKind, QsaMatrixRole, QsaWeights};
 
@@ -244,6 +245,10 @@ impl ModelBinding {
         weights.validate_binding(&binding)?;
         binding.mtp = Some(weights);
         Ok(binding)
+    }
+
+    pub(crate) fn has_mtp(&self) -> bool {
+        self.mtp.is_some()
     }
 
     pub(crate) fn mtp_weights(&self) -> InputResult<&MtpWeights> {

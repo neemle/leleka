@@ -9,6 +9,7 @@ use super::{
     output::OutputStage,
     session::QwenSession,
 };
+use super::{dense_weight_cache::DenseWeightCache, moe_weight_cache::MoeWeightCache};
 use crate::model_binding::qwen4exp_input::ModelBinding;
 
 pub(crate) struct MtpWindowSpec {
@@ -84,11 +85,13 @@ impl MtpDecoder {
         source: &TargetStepProduct,
         known_next: TokenId,
         output: &OutputStage<'_, '_>,
+        cache: &MoeWeightCache<'_>,
     ) -> Result<()> {
         let prior = self.draft.checkpoint()?;
         let result = (|| {
-            let input = MtpInput::from_target(binding, target, &self.draft, source, known_next)?;
-            mtp::step(binding, target, &mut self.draft, input, output)?;
+            let input =
+                MtpInput::from_target(binding, target, &self.draft, source, known_next, cache)?;
+            mtp::step(binding, target, &mut self.draft, input, output, cache)?;
             Ok(())
         })();
         if let Err(error) = result {
@@ -107,6 +110,8 @@ impl MtpDecoder {
         target: &mut QwenSession<'_>,
         output: &OutputStage<'_, '_>,
         mut kar_cache: Option<&mut KarPleCache<'_>>,
+        cache: &mut MoeWeightCache<'_>,
+        dense_cache: &DenseWeightCache<'_>,
         spec: MtpWindowSpec,
         mut cancelled: impl FnMut() -> bool,
     ) -> std::result::Result<MtpVerifiedWindow, MtpWindowError> {
@@ -155,7 +160,7 @@ impl MtpDecoder {
                 }
                 let input = match previous.as_ref() {
                     Some(product) => {
-                        MtpInput::from_previous(binding, target, &self.draft, product)?
+                        MtpInput::from_previous(binding, target, &self.draft, product, cache)?
                     }
                     None => MtpInput::from_target(
                         binding,
@@ -163,9 +168,10 @@ impl MtpDecoder {
                         &self.draft,
                         latest.as_ref().ok_or(Error::IdentityMismatch)?,
                         candidate,
+                        cache,
                     )?,
                 };
-                let product = mtp::step(binding, target, &mut self.draft, input, output)?;
+                let product = mtp::step(binding, target, &mut self.draft, input, output, cache)?;
                 candidates.push(product.predicted(binding, target)?);
                 previous = Some(product);
             }
@@ -209,18 +215,21 @@ impl MtpDecoder {
                     &self.draft,
                     latest.as_ref().ok_or(Error::IdentityMismatch)?,
                     expected,
+                    cache,
                 )?;
-                mtp::step(binding, target, &mut self.draft, input, output)?;
+                mtp::step(binding, target, &mut self.draft, input, output, cache)?;
                 if cancelled() {
                     return Err(MtpWindowError::Cancelled);
                 }
-                let product = QwenForward::step_for_mtp(
+                let product = QwenForward::step_for_mtp_cached(
                     binding,
                     expected,
                     Position::new(position, Dimension::new(262144)?)?,
                     target,
                     output,
                     kar_cache.as_deref_mut(),
+                    Some(cache),
+                    Some(dense_cache),
                 )?;
                 // Read the new prediction while this product is still current.
                 expected = product.predicted(target)?;

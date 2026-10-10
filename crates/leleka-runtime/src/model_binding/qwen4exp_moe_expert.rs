@@ -50,7 +50,6 @@ pub(crate) struct MoeExpertWeights {
     selected: [u32; SELECTED],
     routed: [Matrix; 3],
     shared: [Matrix; 3],
-    shared_gate: Box<[u8]>,
 }
 impl MoeExpertWeights {
     pub(crate) fn matches(&self, binding: &BindingIdentity, layer: u32) -> bool {
@@ -78,9 +77,16 @@ impl MoeExpertWeights {
     ) -> InputResult<MoeMatrixKind> {
         Ok(self.matrix(selection, role)?.kind)
     }
-    pub(crate) fn shared_gate(&self) -> &[u8] {
-        &self.shared_gate
-    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(crate) struct MoeWeightDescriptor {
+    pub(crate) layer: u32,
+    pub(crate) expert: Option<u32>,
+    pub(crate) role: u8,
+    pub(crate) raw_kind: u32,
+    pub(crate) columns: usize,
+    pub(crate) rows: usize,
+    pub(crate) bytes: usize,
 }
 pub(crate) struct MoeExpertBlock {
     kind: MoeMatrixKind,
@@ -162,7 +168,11 @@ fn validate_selected(ids: &[u32; SELECTED]) -> InputResult<()> {
     Ok(())
 }
 fn validate_range(first: usize, count: usize, rows: usize) -> InputResult<()> {
-    if count == 0 || count > TILE || first.checked_add(count).is_none_or(|end| end > rows) {
+    let complete = first == 0 && count == rows && [FF, N].contains(&rows);
+    if count == 0
+        || (count > TILE && !complete)
+        || first.checked_add(count).is_none_or(|end| end > rows)
+    {
         return Err(E::Range);
     }
     Ok(())
@@ -178,7 +188,7 @@ impl ModelBinding {
             return Err(E::Range);
         }
         let layer_index = u8::try_from(layer).map_err(|_| E::Range)?;
-        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
+        let artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let t = artifact.topology();
         if t.embedding_length() != N as u32
             || t.expert_count() != EXPERTS as u32
@@ -236,6 +246,97 @@ impl ModelBinding {
         {
             return Err(E::Geometry);
         }
+        Ok(MoeExpertWeights {
+            binding: self.identity(),
+            layer,
+            selected,
+            routed,
+            shared,
+        })
+    }
+    pub(crate) fn moe_weight_descriptor(
+        &self,
+        weights: &MoeExpertWeights,
+        selection: MoeExpertSelection,
+        role: MoeMatrixRole,
+    ) -> InputResult<MoeWeightDescriptor> {
+        if !weights.matches(&self.identity(), weights.layer) {
+            return Err(E::Metadata);
+        }
+        let matrix = weights.matrix(selection, role)?;
+        let expert = match selection {
+            MoeExpertSelection::Routed { slot } => Some(weights.selected[slot]),
+            MoeExpertSelection::Shared => None,
+        };
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
+        let tensor = artifact.tensor(matrix.role).map_err(|_| E::Geometry)?;
+        let checked = descriptor(
+            tensor.kind(),
+            tensor.dimensions(),
+            tensor.byte_length(),
+            expert.is_some(),
+            role == MoeMatrixRole::Down,
+        )?;
+        if tensor.shard() != 0
+            || tensor.kind() != matrix.raw_kind
+            || checked != (matrix.kind, matrix.row_bytes)
+        {
+            return Err(E::Geometry);
+        }
+        artifact
+            .validate_tensor_source(matrix.role)
+            .map_err(|_| E::Read)?;
+        Ok(MoeWeightDescriptor {
+            layer: weights.layer,
+            expert,
+            role: index(role) as u8,
+            raw_kind: matrix.raw_kind,
+            columns: matrix.columns,
+            rows: matrix.rows,
+            bytes: matrix
+                .rows
+                .checked_mul(matrix.row_bytes)
+                .ok_or(E::Geometry)?,
+        })
+    }
+    pub(crate) fn moe_shared_scalar_descriptor(
+        &self,
+        weights: &MoeExpertWeights,
+    ) -> InputResult<MoeWeightDescriptor> {
+        if !weights.matches(&self.identity(), weights.layer) {
+            return Err(E::Metadata);
+        }
+        let role = TensorRole::Layer {
+            layer: u8::try_from(weights.layer).map_err(|_| E::Range)?,
+            role: LayerRole::FfnGateInpShared,
+        };
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
+        let tensor = artifact.tensor(role).map_err(|_| E::Geometry)?;
+        if tensor.shard() != 0
+            || tensor.kind() != 30
+            || tensor.dimensions() != [N as u64]
+            || tensor.byte_length() != (N * 2) as u64
+        {
+            return Err(E::Geometry);
+        }
+        artifact.validate_tensor_source(role).map_err(|_| E::Read)?;
+        Ok(MoeWeightDescriptor {
+            layer: weights.layer,
+            expert: None,
+            role: 3,
+            raw_kind: 30,
+            columns: N,
+            rows: 1,
+            bytes: N * 2,
+        })
+    }
+    pub(crate) fn moe_shared_scalar(&self, weights: &MoeExpertWeights) -> InputResult<Box<[u8]>> {
+        self.moe_shared_scalar_descriptor(weights)?;
+        let role = TensorRole::Layer {
+            layer: u8::try_from(weights.layer).map_err(|_| E::Range)?,
+            role: LayerRole::FfnGateInpShared,
+        };
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         // The rank-one row-zero provider retains the original indexed owner.
         let mut scalar = Vec::new();
         scalar.try_reserve_exact(N * 2).map_err(|_| E::Allocation)?;
@@ -263,14 +364,7 @@ impl ModelBinding {
         {
             return Err(E::NonFinite);
         }
-        Ok(MoeExpertWeights {
-            binding: self.identity(),
-            layer,
-            selected,
-            routed,
-            shared,
-            shared_gate: scalar.into_boxed_slice(),
-        })
+        Ok(scalar.into_boxed_slice())
     }
     pub(crate) fn moe_expert_block(
         &self,
@@ -307,7 +401,7 @@ impl ModelBinding {
         let limit = count.checked_mul(matrix.row_bytes).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        // The retained owner streams one bounded, ordered tile. Chunks may
+        // The retained owner streams one bounded tile or complete matrix. Chunks may
         // cross row boundaries; decoder admission still checks each exact row.
         let consume = |chunk: &[u8]| {
             if bytes

@@ -1,6 +1,7 @@
 //! Selected qsa_attend baseline over the exact candidate FP16 cache.
 #![allow(dead_code)]
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
+use super::dense_weight_cache::DenseWeightCache;
 use super::qsa_index::{
     QsaPrepared, admit_budget, allocate, download, driver_error, project, release, upload,
     upload_bytes, validate_values,
@@ -34,6 +35,7 @@ impl QsaAttentionStage {
         layer: LayerId,
         prepared: QsaPrepared,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<QsaReady> {
         txn.validate_binding(&binding.identity())?;
         prepared.validate_binding(&binding.identity())?;
@@ -73,6 +75,7 @@ impl QsaAttentionStage {
             prepared.weights(),
             QsaMatrixRole::Out,
             &activation,
+            cache,
         )?;
         validate_values(&output, 2560)?;
         Ok(QsaReady {

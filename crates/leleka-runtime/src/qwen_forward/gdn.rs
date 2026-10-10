@@ -2,6 +2,7 @@
 //! Fixed CUDA slots remain unqualified until the independent interval gate.
 #![allow(dead_code)]
 use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
+use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
@@ -24,7 +25,7 @@ const HISTORY_ELEMENTS: usize = CHANNELS * 3;
 const STATE_ELEMENTS: usize = WIDTH * VALUE_HEADS * WIDTH;
 // Recurrence: two786432 state buffers + Q/K/V/gates/output = 6357376B.
 // Independent projection tile peak < 1MiB; convolution < 0.5MiB.
-const DEVICE_PEAK: usize = 8 * 1024 * 1024;
+const DEVICE_PEAK: usize = 128 * 1024 * 1024;
 type CandidatePair = (Box<[f32]>, Box<[f32]>);
 pub(super) struct GdnReady {
     identity: TokenLayer,
@@ -57,6 +58,7 @@ impl GdnStage {
         input: &ResidualReady,
         prior: &GdnPrior,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<GdnReady> {
         txn.validate_binding(&binding.identity())?;
         let expected = LayerId::new(
@@ -79,15 +81,28 @@ impl GdnStage {
         validate_values(input.mixed(), 2560)?;
         let context = txn.cuda_context()?;
         preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
-        let weights = binding.gdn_weights(layer.get()).map_err(binding_error)?;
+        let resident = cache.map(|c| c.gdn(binding, layer.get())).transpose()?;
+        let weights = if let Some(r) = resident {
+            r.weights.clone()
+        } else {
+            std::rc::Rc::new(binding.gdn_weights(layer.get()).map_err(binding_error)?)
+        };
+        let aux = cache.zip(resident).map(|(c, r)| c.gdn_aux(r)).transpose()?;
         let qkv = project(
             context,
             binding,
             &weights,
             GdnMatrixRole::Qkv,
             input.mixed(),
+            cache,
         )?;
-        let (history, h) = convolve(context, prior.history(), &qkv, weights.conv())?;
+        let (history, h) = convolve(
+            context,
+            prior.history(),
+            &qkv,
+            weights.conv(),
+            aux.map(|v| v[0]),
+        )?;
         let qk = normalize_qk(context, &h, weights.epsilon())?;
         let alpha = project(
             context,
@@ -95,6 +110,7 @@ impl GdnStage {
             &weights,
             GdnMatrixRole::Alpha,
             input.mixed(),
+            cache,
         )?;
         let beta_raw = project(
             context,
@@ -102,8 +118,16 @@ impl GdnStage {
             &weights,
             GdnMatrixRole::Beta,
             input.mixed(),
+            cache,
         )?;
-        let (gate, beta) = gates(context, &alpha, &beta_raw, weights.dt(), weights.a())?;
+        let (gate, beta) = gates(
+            context,
+            &alpha,
+            &beta_raw,
+            weights.dt(),
+            weights.a(),
+            aux.map(|v| [v[1], v[2]]),
+        )?;
         let (next_state, readout) = recur(
             context,
             prior.values(),
@@ -113,9 +137,30 @@ impl GdnStage {
             &gate,
             &beta,
         )?;
-        let z = project(context, binding, &weights, GdnMatrixRole::Z, input.mixed())?;
-        let normalized = out_norm(context, &readout, &z, weights.norm(), weights.epsilon())?;
-        let output = project(context, binding, &weights, GdnMatrixRole::Out, &normalized)?;
+        let z = project(
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Z,
+            input.mixed(),
+            cache,
+        )?;
+        let normalized = out_norm(
+            context,
+            &readout,
+            &z,
+            weights.norm(),
+            weights.epsilon(),
+            aux.map(|v| v[3]),
+        )?;
+        let output = project(
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Out,
+            &normalized,
+            cache,
+        )?;
         validate_values(&output, 2560)?;
         let pending = GdnPending::new(prior, input.identity(), next_state, history)?;
         Ok(GdnReady {
@@ -141,102 +186,116 @@ fn project(
     weights: &GdnWeights,
     role: GdnMatrixRole,
     activation: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
-    let (columns, rows) = weights.shape(role);
-    validate_values(activation, columns)?;
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(rows)
-        .map_err(|_| Error::InputAllocation)?;
+    let (c, r) = weights.shape(role);
+    validate_values(activation, c)?;
     let a = upload(context, activation)?;
-    for first in (0..rows).step_by(64) {
+    let mut owned = None;
+    let (matrix, kind) = if let Some(cache) = cache {
+        let entry = cache.gdn(binding, weights.layer())?;
+        cache.gdn_matrix(entry, role)?
+    } else {
         let block = binding
-            .gdn_matrix_block(weights, role, first, (rows - first).min(64))
+            .gdn_matrix_block(weights, role, 0, r)
             .map_err(binding_error)?;
-        let mut w = context
+        let mut buffer = context
             .allocate(block.bytes().len())
             .map_err(driver_error)?;
-        w.copy_from(block.bytes()).map_err(driver_error)?;
-        let mut output = allocate(context, block.rows())?;
-        let r = block.rows();
-        let c = block.columns();
-        match block.kind() {
-            GdnMatrixKind::Bf16 => context.bf16_f32(
-                &w,
-                &a,
-                &mut output,
-                Bf16ProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            GdnMatrixKind::Q5K => context.q5_k_q8_1(
-                &w,
-                &a,
-                &mut output,
-                Q5KProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            GdnMatrixKind::Q6K => context.q6_k_q8_1(
-                &w,
-                &a,
-                &mut output,
-                Q6KProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            kind => context.project_q8_1(
-                &w,
-                &a,
-                &mut output,
-                ProjectionSpec {
-                    rows: r,
-                    columns: c,
-                    kind: ProjectionKind::Dense(match kind {
-                        GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
-                        GdnMatrixKind::Q4K => DenseFormat::Q4_K,
-                        GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
-                        GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
-                        _ => return Err(Error::InvalidDimension),
-                    }),
-                },
-            ),
-        }
-        .map_err(driver_error)?;
-        let tile = download(&output, r)?;
-        release([w, output])?;
-        values.extend_from_slice(&tile);
+        buffer.copy_from(block.bytes()).map_err(driver_error)?;
+        let kind = block.kind();
+        owned = Some(buffer);
+        (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
+    };
+    let mut output = allocate(context, r)?;
+    match kind {
+        GdnMatrixKind::Bf16 => context.bf16_f32(
+            matrix,
+            &a,
+            &mut output,
+            Bf16ProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q5K => context.q5_k_q8_1(
+            matrix,
+            &a,
+            &mut output,
+            Q5KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q6K => context.q6_k_q8_1(
+            matrix,
+            &a,
+            &mut output,
+            Q6KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        kind => context.project_q8_1(
+            matrix,
+            &a,
+            &mut output,
+            ProjectionSpec {
+                rows: r,
+                columns: c,
+                kind: ProjectionKind::Dense(match kind {
+                    GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
+                    GdnMatrixKind::Q4K => DenseFormat::Q4_K,
+                    GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
+                    GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                    _ => return Err(Error::InvalidDimension),
+                }),
+            },
+        ),
+    }
+    .map_err(driver_error)?;
+    let values = download(&output, r)?;
+    output.release().map_err(driver_error)?;
+    if let Some(buffer) = owned {
+        buffer.release().map_err(driver_error)?;
     }
     a.release().map_err(driver_error)?;
-    validate_values(&values, rows)?;
-    Ok(values.into_boxed_slice())
+    validate_values(&values, r)?;
+    Ok(values)
 }
+
 fn convolve(
     context: &Context<'_>,
     history: &[f32],
     input: &[f32],
     weights: &[f32],
+    resident: Option<&DeviceBuffer<'_>>,
 ) -> Result<CandidatePair> {
     validate_values(history, HISTORY_ELEMENTS)?;
     validate_values(input, CHANNELS)?;
     validate_values(weights, 4 * CHANNELS)?;
     let hist = upload(context, history)?;
     let x = upload(context, input)?;
-    let w = upload(context, weights)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, weights)?)
+    } else {
+        None
+    };
+    let w = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut next = allocate(context, HISTORY_ELEMENTS)?;
     let mut raw = allocate(context, CHANNELS)?;
     let mut h = allocate(context, CHANNELS)?;
     context
-        .gdn_conv_silu_f32(&hist, &x, &w, &mut next, &mut raw, &mut h)
+        .gdn_conv_silu_f32(&hist, &x, w, &mut next, &mut raw, &mut h)
         .map_err(driver_error)?;
     // Validate raw too: a later SiLU must never mask a failed convolution.
     let _raw = download(&raw, CHANNELS)?;
     let next_values = download(&next, HISTORY_ELEMENTS)?;
     let h_values = download(&h, CHANNELS)?;
-    release([hist, x, w, next, raw, h])?;
+    release([hist, x, next, raw, h])?;
+    if let Some(w) = owned {
+        w.release().map_err(driver_error)?;
+    }
     Ok((next_values, h_values))
 }
 fn normalize_qk(context: &Context<'_>, h: &[f32], epsilon: f32) -> Result<Box<[f32]>> {
@@ -257,14 +316,31 @@ fn gates(
     beta: &[f32],
     dt: &[f32],
     a: &[f32],
+    resident: Option<[&DeviceBuffer<'_>; 2]>,
 ) -> Result<CandidatePair> {
     for values in [alpha, beta, dt, a] {
         validate_values(values, 48)?;
     }
     let alpha = upload(context, alpha)?;
     let beta = upload(context, beta)?;
-    let dt = upload(context, dt)?;
-    let a = upload(context, a)?;
+    let dt_owned = if resident.is_none() {
+        Some(upload(context, dt)?)
+    } else {
+        None
+    };
+    let a_owned = if resident.is_none() {
+        Some(upload(context, a)?)
+    } else {
+        None
+    };
+    let dt = resident
+        .map(|v| v[0])
+        .or(dt_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let a = resident
+        .map(|v| v[1])
+        .or(a_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
     let mut gate = allocate(context, 48)?;
     let mut sigmoid = allocate(context, 48)?;
     context
@@ -272,10 +348,16 @@ fn gates(
         .map_err(driver_error)?;
     let sigmoid_values = download(&sigmoid, 48)?;
     context
-        .gdn_gate_softplus_f32(&alpha, &dt, &a, &mut gate)
+        .gdn_gate_softplus_f32(&alpha, dt, a, &mut gate)
         .map_err(driver_error)?;
     let gate_values = download(&gate, 48)?;
-    release([alpha, beta, dt, a, gate, sigmoid])?;
+    release([alpha, beta, gate, sigmoid])?;
+    if let Some(v) = dt_owned {
+        v.release().map_err(driver_error)?;
+    }
+    if let Some(v) = a_owned {
+        v.release().map_err(driver_error)?;
+    }
     Ok((gate_values, sigmoid_values))
 }
 #[allow(clippy::too_many_arguments)] // Source-defined immutable state and six operands.
@@ -320,19 +402,28 @@ fn out_norm(
     z: &[f32],
     gamma: &[f32],
     epsilon: f32,
+    resident: Option<&DeviceBuffer<'_>>,
 ) -> Result<Box<[f32]>> {
     validate_values(input, VALUES)?;
     validate_values(z, VALUES)?;
     validate_values(gamma, 128)?;
     let input = upload(context, input)?;
     let z = upload(context, z)?;
-    let gamma = upload(context, gamma)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, gamma)?)
+    } else {
+        None
+    };
+    let gamma = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut output = allocate(context, VALUES)?;
     context
-        .gdn_out_norm_f32(&input, &z, &gamma, &mut output, epsilon)
+        .gdn_out_norm_f32(&input, &z, gamma, &mut output, epsilon)
         .map_err(driver_error)?;
     let values = download(&output, VALUES)?;
-    release([input, z, gamma, output])?;
+    release([input, z, output])?;
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
     Ok(values)
 }
 fn allocate<'a>(context: &'a Context<'_>, count: usize) -> Result<DeviceBuffer<'a>> {

@@ -358,6 +358,23 @@ struct PleState {
 #[derive(Clone)]
 pub(super) struct PlePrior(Rc<PleState>);
 impl PlePrior {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
+        self.next_position() == other.next_position()
+            && self.0.history.len() == other.0.history.len()
+            && self
+                .0
+                .history
+                .iter()
+                .zip(other.0.history.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
+        self.0.history.len().checked_mul(4)
+    }
+
     pub(super) fn zero(binding: BindingIdentity, owner: &PleOwner) -> Result<Self> {
         Ok(Self(Rc::new(PleState {
             binding,

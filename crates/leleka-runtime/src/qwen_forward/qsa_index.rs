@@ -1,6 +1,7 @@
 //! Artifact-bound QSA preparation. Immutable candidates publish only at token commit.
 #![allow(dead_code)]
 use super::contract::{Error, LayerId, Position, Result, Stage, TokenLayer};
+use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
@@ -16,7 +17,7 @@ const CONTEXT: usize = 262144;
 const Q: usize = 6144;
 const KV: usize = 512;
 const PAGE: usize = 2048;
-const DEVICE_PEAK: usize = 40 * 1024 * 1024;
+const DEVICE_PEAK: usize = 128 * 1024 * 1024;
 type PackedKv = (Box<[u8]>, Box<[u8]>);
 type QGate = (Box<[f32]>, Box<[f32]>);
 #[derive(Clone)]
@@ -46,6 +47,55 @@ struct State {
 #[derive(Clone)]
 pub(super) struct QsaPrior(Rc<State>);
 impl QsaPrior {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
+        self.layer() == other.layer()
+            && self.next_position() == other.next_position()
+            && self.0.pages.len() == other.0.pages.len()
+            && self.0.pooled.len() == other.0.pooled.len()
+            && self
+                .0
+                .pages
+                .iter()
+                .zip(other.0.pages.iter())
+                .all(|(a, b)| a.k.as_ref() == b.k.as_ref() && a.v.as_ref() == b.v.as_ref())
+            && self
+                .0
+                .pooled
+                .iter()
+                .zip(other.0.pooled.iter())
+                .all(|(a, b)| {
+                    a.iter()
+                        .zip(b.iter())
+                        .all(|(x, y)| x.to_bits() == y.to_bits())
+                })
+            && self
+                .0
+                .tail
+                .iter()
+                .zip(other.0.tail.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && self
+                .0
+                .dead
+                .iter()
+                .zip(other.0.dead.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
+        let kv = self.0.pages.len().checked_mul(2 * PAGE * 2)?;
+        let index = self
+            .0
+            .pooled
+            .len()
+            .checked_mul(128)?
+            .checked_add(384 + 128)?
+            .checked_mul(4)?;
+        kv.checked_add(index)
+    }
+
     pub(super) fn empty(
         binding: BindingIdentity,
         owner: &QsaOwner,
@@ -268,7 +318,7 @@ pub(super) struct QsaPrepared {
     gate: Box<[f32]>,
     ids: Box<[i32]>,
     candidate: QsaPrior,
-    weights: QsaWeights,
+    weights: Rc<QsaWeights>,
     pending: Option<QsaPending>,
 }
 impl QsaPrepared {
@@ -324,6 +374,7 @@ impl QsaIndexStage {
         pos: Position,
         prior: &QsaPrior,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<QsaPrepared> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), pos)?;
@@ -339,20 +390,44 @@ impl QsaIndexStage {
         validate_values(input.mixed(), 2560)?;
         let context = txn.cuda_context()?;
         admit_budget(context)?;
-        let weights = binding.qsa_weights(layer.get()).map_err(binding_error)?;
+        let resident = cache.map(|c| c.qsa(binding, layer.get())).transpose()?;
+        let weights = if let Some(r) = resident {
+            r.weights.clone()
+        } else {
+            std::rc::Rc::new(binding.qsa_weights(layer.get()).map_err(binding_error)?)
+        };
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
+        let norms = cache
+            .zip(resident)
+            .map(|(c, r)| c.qsa_norms(r))
+            .transpose()?;
         let raw = project(
             context,
             binding,
             &weights,
             QsaMatrixRole::IndexK,
             input.mixed(),
+            cache,
         )?;
-        let k = project(context, binding, &weights, QsaMatrixRole::K, input.mixed())?;
-        let v = project(context, binding, &weights, QsaMatrixRole::V, input.mixed())?;
-        let k = norm(context, &k, weights.k_norm(), Norm::K)?;
+        let k = project(
+            context,
+            binding,
+            &weights,
+            QsaMatrixRole::K,
+            input.mixed(),
+            cache,
+        )?;
+        let v = project(
+            context,
+            binding,
+            &weights,
+            QsaMatrixRole::V,
+            input.mixed(),
+            cache,
+        )?;
+        let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
         let k = rope(context, &k, p, Norm::K)?;
         let (kh, vh) = pack(context, &k, &v)?;
         let index = append(
@@ -361,12 +436,20 @@ impl QsaIndexStage {
             weights.index_k_norm(),
             &prior.raw_prior()?,
             p,
+            norms.map(|v| v[3]),
         )?;
         let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
         let candidate = pending.next.clone();
-        let full = project(context, binding, &weights, QsaMatrixRole::Q, input.mixed())?;
+        let full = project(
+            context,
+            binding,
+            &weights,
+            QsaMatrixRole::Q,
+            input.mixed(),
+            cache,
+        )?;
         let (q, gate) = split(context, &full)?;
-        let q = norm(context, &q, weights.q_norm(), Norm::Q)?;
+        let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
         let q = rope(context, &q, p, Norm::Q)?;
         let iq = project(
             context,
@@ -374,8 +457,15 @@ impl QsaIndexStage {
             &weights,
             QsaMatrixRole::IndexQ,
             input.mixed(),
+            cache,
         )?;
-        let iq = norm(context, &iq, weights.index_q_norm(), Norm::Index)?;
+        let iq = norm(
+            context,
+            &iq,
+            weights.index_q_norm(),
+            Norm::Index,
+            norms.map(|v| v[2]),
+        )?;
         let iq = rope(context, &iq, p, Norm::Index)?;
         let ids = select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?;
         validate_ids(&ids, pos.get() + 1)?;
@@ -397,18 +487,32 @@ enum Norm {
     K,
     Index,
 }
-fn norm(context: &Context<'_>, x: &[f32], gamma: &[f32], which: Norm) -> Result<Box<[f32]>> {
+fn norm(
+    context: &Context<'_>,
+    x: &[f32],
+    gamma: &[f32],
+    which: Norm,
+    resident: Option<&DeviceBuffer<'_>>,
+) -> Result<Box<[f32]>> {
     let a = upload(context, x)?;
-    let g = upload(context, gamma)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, gamma)?)
+    } else {
+        None
+    };
+    let g = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let mut y = allocate(context, x.len())?;
     match which {
-        Norm::Q => context.qsa_norm_q(&a, &g, &mut y),
-        Norm::K => context.qsa_norm_k(&a, &g, &mut y),
-        Norm::Index => context.qsa_norm_index_q(&a, &g, &mut y),
+        Norm::Q => context.qsa_norm_q(&a, g, &mut y),
+        Norm::K => context.qsa_norm_k(&a, g, &mut y),
+        Norm::Index => context.qsa_norm_index_q(&a, g, &mut y),
     }
     .map_err(driver_error)?;
     let out = download(&y, x.len())?;
-    release([a, g, y])?;
+    release([a, y])?;
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
     Ok(out)
 }
 fn rope(context: &Context<'_>, x: &[f32], p: u32, which: Norm) -> Result<Box<[f32]>> {
@@ -456,19 +560,28 @@ fn append(
     gamma: &[f32],
     prior: &[f32],
     p: u32,
+    resident: Option<&DeviceBuffer<'_>>,
 ) -> Result<Box<[f32]>> {
     validate_values(raw, 128)?;
     validate_values(gamma, 128)?;
     validate_values(prior, 512)?;
     let x = upload(context, raw)?;
-    let g = upload(context, gamma)?;
+    let owned = if resident.is_none() {
+        Some(upload(context, gamma)?)
+    } else {
+        None
+    };
+    let g = resident.or(owned.as_ref()).ok_or(Error::IdentityMismatch)?;
     let old = upload(context, prior)?;
     let mut next = allocate(context, 640)?;
     context
-        .qsa_index_append(&x, &g, &old, &mut next, p)
+        .qsa_index_append(&x, g, &old, &mut next, p)
         .map_err(driver_error)?;
     let out = download(&next, 640)?;
-    release([x, g, old, next])?;
+    release([x, old, next])?;
+    if let Some(v) = owned {
+        v.release().map_err(driver_error)?;
+    }
     Ok(out)
 }
 fn select(
@@ -511,71 +624,82 @@ pub(super) fn project(
     w: &QsaWeights,
     role: QsaMatrixRole,
     x: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
-    let (c, n) = w.shape(role);
+    let (c, r) = w.shape(role);
     validate_values(x, c)?;
     let a = upload(context, x)?;
-    let mut out = reserve(n)?;
-    for first in (0..n).step_by(64) {
-        let tile = binding
-            .qsa_matrix_block(w, role, first, (n - first).min(64))
+    let mut owned = None;
+    let (matrix, kind) = if let Some(cache) = cache {
+        let entry = cache.qsa(binding, w.layer())?;
+        cache.qsa_matrix(entry, role)?
+    } else {
+        let block = binding
+            .qsa_matrix_block(w, role, 0, r)
             .map_err(binding_error)?;
-        let mut weights = context.allocate(tile.bytes().len()).map_err(driver_error)?;
-        weights.copy_from(tile.bytes()).map_err(driver_error)?;
-        let mut y = allocate(context, tile.rows())?;
-        let r = tile.rows();
-        let c = tile.columns();
-        match tile.kind() {
-            QsaMatrixKind::Bf16 => context.bf16_f32(
-                &weights,
-                &a,
-                &mut y,
-                Bf16ProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            QsaMatrixKind::Q5K => context.q5_k_q8_1(
-                &weights,
-                &a,
-                &mut y,
-                Q5KProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            QsaMatrixKind::Q6K => context.q6_k_q8_1(
-                &weights,
-                &a,
-                &mut y,
-                Q6KProjectionShape {
-                    rows: r,
-                    columns: c,
-                },
-            ),
-            kind => context.project_q8_1(
-                &weights,
-                &a,
-                &mut y,
-                ProjectionSpec {
-                    rows: r,
-                    columns: c,
-                    kind: ProjectionKind::Dense(match kind {
-                        QsaMatrixKind::Q4K => DenseFormat::Q4_K,
-                        QsaMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
-                        _ => return Err(Error::InvalidDimension),
-                    }),
-                },
-            ),
-        }
-        .map_err(driver_error)?;
-        out.extend_from_slice(&download(&y, r)?);
-        release([weights, y])?;
+        let mut buffer = context
+            .allocate(block.bytes().len())
+            .map_err(driver_error)?;
+        buffer.copy_from(block.bytes()).map_err(driver_error)?;
+        let kind = block.kind();
+        owned = Some(buffer);
+        (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
+    };
+    let mut y = allocate(context, r)?;
+    match kind {
+        QsaMatrixKind::Bf16 => context.bf16_f32(
+            matrix,
+            &a,
+            &mut y,
+            Bf16ProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        QsaMatrixKind::Q5K => context.q5_k_q8_1(
+            matrix,
+            &a,
+            &mut y,
+            Q5KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        QsaMatrixKind::Q6K => context.q6_k_q8_1(
+            matrix,
+            &a,
+            &mut y,
+            Q6KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        kind => context.project_q8_1(
+            matrix,
+            &a,
+            &mut y,
+            ProjectionSpec {
+                rows: r,
+                columns: c,
+                kind: ProjectionKind::Dense(match kind {
+                    QsaMatrixKind::Q4K => DenseFormat::Q4_K,
+                    QsaMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                    _ => return Err(Error::InvalidDimension),
+                }),
+            },
+        ),
+    }
+    .map_err(driver_error)?;
+    let values = download(&y, r)?;
+    y.release().map_err(driver_error)?;
+    if let Some(buffer) = owned {
+        buffer.release().map_err(driver_error)?;
     }
     a.release().map_err(driver_error)?;
-    validate_values(&out, n)?;
-    Ok(out.into_boxed_slice())
+    validate_values(&values, r)?;
+    Ok(values)
 }
+
 pub(super) fn admit_budget(context: &Context<'_>) -> Result<()> {
     if context
         .allocated_bytes()

@@ -3,6 +3,7 @@
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
+use super::moe_weight_cache::MoeWeightCache;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeExpertBlock, MoeExpertSelection,
@@ -15,10 +16,12 @@ use leleka_cuda_driver::{
 const N: usize = 2560;
 const FF: usize = 640;
 const K: usize = 10;
+#[cfg(test)]
 const TILE: usize = 64;
-// Covers largest64-row Q6 matrix134400B, input/candidates/parts,
-// scalarweights and private projection scratch/status; no whole bank resident.
-const DEVICE_PEAK: usize = 512 * 1024;
+// Largest complete matrix is shared Down Q8_0 (1740800B). Including the
+// original activation, hidden, output and projection scratch/status requires
+// at most 1764564B above previously resident allocations; no bank is resident.
+const DEVICE_PEAK: usize = 2 * 1024 * 1024;
 pub(super) struct ExpertReady {
     binding: BindingIdentity,
     identity: TokenLayer,
@@ -58,6 +61,7 @@ impl MoeExpertStage {
         route: RoutedExperts,
         input: &ResidualReady,
         txn: &mut QwenStepTxn,
+        mut cache: Option<&mut MoeWeightCache<'_>>,
     ) -> Result<ExpertReady> {
         txn.validate_binding(&binding.identity())?;
         route.validate_binding(&binding.identity())?;
@@ -72,6 +76,9 @@ impl MoeExpertStage {
         txn.validate_input(txn.token(), txn.position())?;
         validate_values(input.mixed(), N)?;
         let context = txn.cuda_context()?;
+        if let Some(cache) = cache.as_deref_mut() {
+            cache.prepare_step(binding, context)?;
+        }
         admit_budget(context.allocated_bytes(), context.budget_bytes())?;
         let ids = std::array::from_fn(|i| route.experts()[i].get());
         // All seven descriptors and all ten IDs admitted before CUDA work.
@@ -82,7 +89,7 @@ impl MoeExpertStage {
             return Err(Error::IdentityMismatch);
         }
         let activation = upload_f32(context, input.mixed())?;
-        let result = execute_cuda(context, binding, &weights, &activation, &route);
+        let result = execute_cuda(context, binding, &weights, &activation, &route, cache);
         let release = activation.release().map_err(driver_error);
         let values = result?;
         release?;
@@ -95,6 +102,7 @@ fn execute_cuda(
     weights: &MoeExpertWeights,
     activation: &DeviceBuffer<'_>,
     route: &RoutedExperts,
+    mut cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
     let mut parts = Vec::new();
     parts
@@ -107,6 +115,7 @@ fn execute_cuda(
             weights,
             MoeExpertSelection::Routed { slot },
             activation,
+            cache.as_deref_mut(),
         )?;
         validate_values(&output, N)?;
         parts.extend_from_slice(&output);
@@ -117,12 +126,24 @@ fn execute_cuda(
         weights,
         MoeExpertSelection::Shared,
         activation,
+        cache.as_deref_mut(),
     )?;
     let shared_input = upload_f32(context, &shared)?;
-    let scalar_weights = upload_bytes(context, weights.shared_gate())?;
+    let owned_scalar;
+    let scalar_weights = match cache {
+        Some(cache) => {
+            owned_scalar = None;
+            cache.shared_scalar(binding, weights)?
+        }
+        None => {
+            let bytes = binding.moe_shared_scalar(weights).map_err(binding_error)?;
+            owned_scalar = Some(upload_bytes(context, &bytes)?);
+            owned_scalar.as_ref().ok_or(Error::IdentityMismatch)?
+        }
+    };
     let mut scalar = context.allocate(4).map_err(driver_error)?;
     context
-        .moe_shared_scalar_f32_bf16(activation, &scalar_weights, &mut scalar)
+        .moe_shared_scalar_f32_bf16(activation, scalar_weights, &mut scalar)
         .map_err(driver_error)?;
     let scalar_value = download_f32(&scalar, 1)?;
     if !(0.0..=1.0).contains(&scalar_value[0]) {
@@ -133,7 +154,10 @@ fn execute_cuda(
         .moe_shared_scale_f32(&shared_input, &scalar, &mut scaled)
         .map_err(driver_error)?;
     download_f32(&scaled, N)?;
-    for buffer in [scalar, scalar_weights, shared_input] {
+    if let Some(buffer) = owned_scalar {
+        buffer.release().map_err(driver_error)?;
+    }
+    for buffer in [scalar, shared_input] {
         buffer.release().map_err(driver_error)?;
     }
     let parts = upload_f32(context, &parts)?;
@@ -156,6 +180,7 @@ fn expert_mlp(
     weights: &MoeExpertWeights,
     selection: MoeExpertSelection,
     activation: &DeviceBuffer<'_>,
+    mut cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
     let gate = project_matrix(
         context,
@@ -164,6 +189,7 @@ fn expert_mlp(
         selection,
         MoeMatrixRole::Gate,
         activation,
+        cache.as_deref_mut(),
     )?;
     let up = project_matrix(
         context,
@@ -172,6 +198,7 @@ fn expert_mlp(
         selection,
         MoeMatrixRole::Up,
         activation,
+        cache.as_deref_mut(),
     )?;
     let gate = upload_f32(context, &gate)?;
     let up = upload_f32(context, &up)?;
@@ -189,6 +216,7 @@ fn expert_mlp(
         selection,
         MoeMatrixRole::Down,
         &hidden,
+        cache,
     );
     let release = hidden.release().map_err(driver_error);
     match result {
@@ -206,34 +234,52 @@ fn project_matrix(
     selection: MoeExpertSelection,
     role: MoeMatrixRole,
     activation: &DeviceBuffer<'_>,
+    cache: Option<&mut MoeWeightCache<'_>>,
 ) -> Result<Box<[f32]>> {
     let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
     let expected_kind = weights.kind(selection, role).map_err(binding_error)?;
-    collect_rows(rows, |first, count| {
-        let block: MoeExpertBlock = binding
-            .moe_expert_block(weights, selection, role, first, count)
-            .map_err(binding_error)?;
-        if block.kind() != expected_kind || block.columns() != columns || block.rows() != count {
-            return Err(Error::InvalidDimension);
+    if ![FF, N].contains(&rows) {
+        return Err(Error::InvalidDimension);
+    }
+    let owned;
+    let matrix = match cache {
+        Some(cache) => {
+            owned = None;
+            cache.validate(binding, context)?;
+            cache.matrix(binding, weights, selection, role)?
         }
-        let matrix = upload_bytes(context, block.bytes())?;
-        let mut output = context.allocate(count * 4).map_err(driver_error)?;
-        launch_projection(
-            context,
-            block.kind(),
-            &matrix,
-            activation,
-            &mut output,
-            count,
-            columns,
-        )?;
-        let result = download_f32(&output, count)?;
-        output.release().map_err(driver_error)?;
+        None => {
+            let block: MoeExpertBlock = binding
+                .moe_expert_block(weights, selection, role, 0, rows)
+                .map_err(binding_error)?;
+            if block.kind() != expected_kind || block.columns() != columns || block.rows() != rows {
+                return Err(Error::InvalidDimension);
+            }
+            owned = Some(upload_bytes(context, block.bytes())?);
+            owned.as_ref().ok_or(Error::IdentityMismatch)?
+        }
+    };
+    let output_bytes = rows.checked_mul(4).ok_or(Error::Overflow)?;
+    let mut output = context.allocate(output_bytes).map_err(driver_error)?;
+    launch_projection(
+        context,
+        expected_kind,
+        matrix,
+        activation,
+        &mut output,
+        rows,
+        columns,
+    )?;
+    let result = download_f32(&output, rows)?;
+    output.release().map_err(driver_error)?;
+    if let Some(matrix) = owned {
         matrix.release().map_err(driver_error)?;
-        Ok(result)
-    })
+    }
+    Ok(result)
 }
-// Assemble completed GPU readbacks only, never host projection/math.
+// Retained legacy 64-row transport reference for its original refusal tests.
+// Production projects the complete matrix above, without host projection/math.
+#[cfg(test)]
 fn collect_rows(
     rows: usize,
     mut read: impl FnMut(usize, usize) -> Result<Box<[f32]>>,

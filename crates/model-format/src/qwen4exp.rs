@@ -354,6 +354,17 @@ impl Qwen4ExpArtifact {
             .ok_or(BindingError::Role("not_present"))
     }
 
+    /// Recheck the retained verified source without rereading immutable weights.
+    pub fn validate_tensor_source(&mut self, role: TensorRole) -> Result<(), BindingError> {
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
+        self.shards[tensor.shard as usize]
+            .stream_tensor(tensor.tensor_number, 0, 0, |_| Ok(()))
+            .map_err(BindingError::Io)
+    }
+
     pub fn stream_row(
         &mut self,
         role: TensorRole,
@@ -391,7 +402,7 @@ impl Qwen4ExpArtifact {
             .map_err(BindingError::Io)
     }
 
-    /// Stream the encoded concatenation of 1..64 ordered rows in one tensor.
+    /// Stream 1..64 ordered rows, or one complete closed MoE matrix.
     /// The retained verified file is never reopened. All geometry and complete
     /// span checks precede the first callback; chunks may cross row boundaries
     /// and remain bounded by the 16 MiB file-stream buffer.
@@ -406,13 +417,13 @@ impl Qwen4ExpArtifact {
             .roles
             .get(&role)
             .ok_or(BindingError::Role("not_present"))?;
-        let range = plan_rows(tensor, first, count, None)?;
+        let range = plan_stream_rows(tensor, role, first, count, None)?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)
     }
 
-    /// Stream 1..64 encoded rows of one expert, never crossing into the next.
+    /// Stream 1..64 rows or one complete closed MoE matrix of one expert.
     /// Callback chunk boundaries are independent of encoded row boundaries.
     /// File-size checks and consumer-error propagation are the same as for
     /// `stream_expert_row`; no decoding or numeric operation is performed.
@@ -428,7 +439,7 @@ impl Qwen4ExpArtifact {
             .roles
             .get(&role)
             .ok_or(BindingError::Role("not_present"))?;
-        let range = plan_rows(tensor, first, count, Some(expert))?;
+        let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, range.0, range.1, consume)
             .map_err(BindingError::Io)
@@ -1238,6 +1249,90 @@ fn plan_rows(
     if !(1..=64).contains(&count) {
         return Err(BindingError::Range("row_count"));
     }
+    plan_row_span(tensor, first, count, expert)
+}
+
+/// Larger spans are restricted to one complete, source-defined matrix.
+/// Other roles and partial ranges retain the existing 64-row admission.
+fn plan_stream_rows(
+    tensor: &ResolvedTensor,
+    role: TensorRole,
+    first: u64,
+    count: u64,
+    expert: Option<u64>,
+) -> Result<(u64, u64), BindingError> {
+    if count <= 64 {
+        return plan_rows(tensor, first, count, expert);
+    }
+    use LayerRole as L;
+    let (columns, rows, routed) = match role {
+        TensorRole::Layer {
+            role: L::FfnGateExperts | L::FfnUpExperts,
+            ..
+        } => (2560, 640, true),
+        TensorRole::Layer {
+            role: L::FfnDownExperts,
+            ..
+        } => (640, 2560, true),
+        TensorRole::Layer {
+            role: L::FfnGateShared | L::FfnUpShared,
+            ..
+        } => (2560, 640, false),
+        TensorRole::Layer {
+            role: L::FfnDownShared,
+            ..
+        } => (640, 2560, false),
+        TensorRole::Layer {
+            role: L::AttnQkv, ..
+        } => (2560, 10240, false),
+        TensorRole::Layer {
+            role: L::AttnGate, ..
+        } => (2560, 6144, false),
+        TensorRole::Layer {
+            role: L::SsmConv1d, ..
+        } => (4, 10240, false),
+        TensorRole::Layer {
+            role: L::SsmOut | L::AttnOutput,
+            ..
+        } => (6144, 2560, false),
+        TensorRole::Layer { role: L::AttnQ, .. } => (2560, 12288, false),
+        TensorRole::Layer {
+            role: L::AttnK | L::AttnV | L::IndexerQProj | L::FfnGateInp,
+            ..
+        } => (2560, 512, false),
+        TensorRole::Layer {
+            role: L::IndexerKProj,
+            ..
+        } => (2560, 128, false),
+        TensorRole::Layer {
+            role: L::HcAttnDown | L::HcFfnDown,
+            ..
+        }
+        | TensorRole::Global(GlobalRole::OutputHcDown) => (10240, 320, false),
+        TensorRole::Layer {
+            role: L::HcAttnUp | L::HcFfnUp,
+            ..
+        }
+        | TensorRole::Global(GlobalRole::OutputHcUp) => (320, 10240, false),
+        _ => return Err(BindingError::Range("row_count")),
+    };
+    let expected = [columns, rows, 512];
+    if first != 0
+        || count != rows
+        || expert.is_some() != routed
+        || tensor.dimensions != expected[..if routed { 3 } else { 2 }]
+    {
+        return Err(BindingError::Range("row_count"));
+    }
+    plan_row_span(tensor, first, count, expert)
+}
+
+fn plan_row_span(
+    tensor: &ResolvedTensor,
+    first: u64,
+    count: u64,
+    expert: Option<u64>,
+) -> Result<(u64, u64), BindingError> {
     let end_row = first
         .checked_add(count)
         .ok_or(BindingError::Range("row_index"))?;
@@ -1268,3 +1363,306 @@ fn plan_rows(
 #[cfg(test)]
 #[path = "../tests/qwen_artifact_binding/mod.rs"]
 mod qwen_artifact_binding_tests;
+
+#[cfg(test)]
+mod whole_moe_matrix_sdet {
+    use super::*;
+
+    #[test]
+    fn complete_moe_spans_match_literal_legacy_tiles_and_refuse_boundary_crossing() {
+        // Independent layout literals from upstream gguf_reader.hpp:
+        // GU has ten 256-element blocks; Down has twenty 32-element
+        // blocks or ten 64-element blocks. These are logical planner
+        // descriptors, never admitted artifact identities or file fixtures.
+        // kind, routed, Down, encoded row bytes, 64-row bytes, matrix bytes.
+        let layouts = [
+            (18, true, false, 980, 62_720, 627_200),
+            (21, true, false, 1100, 70_400, 704_000),
+            (22, true, false, 820, 52_480, 524_800),
+            (23, true, false, 1360, 87_040, 870_400),
+            (20, true, true, 360, 23_040, 921_600),
+            (42, true, true, 180, 11_520, 460_800),
+            (12, false, false, 1440, 92_160, 921_600),
+            (13, false, false, 1760, 112_640, 1_126_400),
+            (14, false, false, 2100, 134_400, 1_344_000),
+            (23, false, false, 1360, 87_040, 870_400),
+            (20, false, true, 360, 23_040, 921_600),
+            (8, false, true, 680, 43_520, 1_740_800),
+        ];
+        for (kind, routed, down, stride, tile_bytes, matrix_bytes) in layouts {
+            let (columns, rows) = if down { (640, 2560) } else { (2560, 640) };
+            let dimensions = if routed {
+                vec![columns, rows, 512]
+            } else {
+                vec![columns, rows]
+            };
+            let byte_length = matrix_bytes * if routed { 512 } else { 1 };
+            let tensor = ResolvedTensor {
+                shard: 0,
+                tensor_number: 0,
+                name: "independent.logical.moe.span".to_owned(),
+                kind,
+                dimensions,
+                absolute_start: 4096,
+                byte_length,
+                file_size: 4096 + byte_length,
+            };
+            let roles: &[LayerRole] = match (routed, down) {
+                (true, false) => &[LayerRole::FfnGateExperts, LayerRole::FfnUpExperts],
+                (true, true) => &[LayerRole::FfnDownExperts],
+                (false, false) => &[LayerRole::FfnGateShared, LayerRole::FfnUpShared],
+                (false, true) => &[LayerRole::FfnDownShared],
+            };
+            let experts: &[Option<u64>] = if routed {
+                &[Some(0), Some(1), Some(511)]
+            } else {
+                &[None]
+            };
+            for &layer_role in roles {
+                let role = TensorRole::Layer {
+                    layer: 47,
+                    role: layer_role,
+                };
+                for &expert in experts {
+                    let base = expert.unwrap_or(0) * matrix_bytes;
+                    assert_eq!(
+                        plan_stream_rows(&tensor, role, 0, rows, expert).unwrap(),
+                        (base, matrix_bytes)
+                    );
+                    // The literal legacy offsets cover every byte once, in order,
+                    // with no expert transition, tail, padding or hidden gap.
+                    for tile in 0..rows / 64 {
+                        let expected = (base + tile * tile_bytes, tile_bytes);
+                        assert_eq!(plan_rows(&tensor, tile * 64, 64, expert).unwrap(), expected);
+                        assert_eq!(
+                            plan_stream_rows(&tensor, role, tile * 64, 64, expert).unwrap(),
+                            expected
+                        );
+                    }
+                    assert_eq!(
+                        plan_row(&tensor, rows - 1, expert).unwrap(),
+                        (base + matrix_bytes - stride, stride)
+                    );
+                    for (first, count) in [
+                        (0, 0),
+                        (0, 65),
+                        (0, rows - 1),
+                        (0, rows + 1),
+                        (1, rows),
+                        (rows - 63, 64),
+                        (rows, 1),
+                        (u64::MAX, 64),
+                        (1, u64::MAX),
+                    ] {
+                        assert!(plan_stream_rows(&tensor, role, first, count, expert).is_err());
+                    }
+                    let other_role = TensorRole::Layer {
+                        layer: 47,
+                        role: LayerRole::HcFfnNorm,
+                    };
+                    assert!(plan_stream_rows(&tensor, other_role, 0, rows, expert).is_err());
+                    assert!(plan_rows(&tensor, 0, rows, expert).is_err());
+
+                    let mut malformed = tensor.clone();
+                    malformed.dimensions[0] += 1;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, expert).is_err());
+                    malformed = tensor.clone();
+                    malformed.dimensions[1] -= 1;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, expert).is_err());
+                    malformed = tensor.clone();
+                    malformed.byte_length -= 1;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, expert).is_err());
+                    malformed = tensor.clone();
+                    malformed.file_size = 4096 + base + matrix_bytes - 1;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, expert).is_err());
+                    malformed = tensor.clone();
+                    malformed.absolute_start = u64::MAX - matrix_bytes + 1;
+                    malformed.file_size = u64::MAX;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, expert).is_err());
+                }
+                let wrong_selector = if routed { None } else { Some(0) };
+                assert!(plan_stream_rows(&tensor, role, 0, rows, wrong_selector).is_err());
+                if routed {
+                    assert!(plan_stream_rows(&tensor, role, 0, rows, Some(512)).is_err());
+                    let mut malformed = tensor.clone();
+                    malformed.dimensions[2] = 511;
+                    assert!(plan_stream_rows(&malformed, role, 0, rows, Some(0)).is_err());
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod whole_dense_matrix_transport_tests {
+    use super::*;
+
+    #[test]
+    fn closed_dense_spans_preserve_legacy_offsets_and_refuse_partial_matrices() {
+        use LayerRole as L;
+        // Fixed native topology, BF16 row stride; compare every legacy tile,
+        // including tails, rather than calculating expected via the new planner.
+        let shapes = [
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::AttnQkv,
+                },
+                2560,
+                10240,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::AttnGate,
+                },
+                2560,
+                6144,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::SsmOut,
+                },
+                6144,
+                2560,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::AttnQ,
+                },
+                2560,
+                12288,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::AttnK,
+                },
+                2560,
+                512,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::AttnV,
+                },
+                2560,
+                512,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::IndexerQProj,
+                },
+                2560,
+                512,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::IndexerKProj,
+                },
+                2560,
+                128,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 3,
+                    role: L::AttnOutput,
+                },
+                6144,
+                2560,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::FfnGateInp,
+                },
+                2560,
+                512,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::HcAttnDown,
+                },
+                10240,
+                320,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::HcFfnDown,
+                },
+                10240,
+                320,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::HcAttnUp,
+                },
+                320,
+                10240,
+            ),
+            (
+                TensorRole::Layer {
+                    layer: 0,
+                    role: L::HcFfnUp,
+                },
+                320,
+                10240,
+            ),
+            (TensorRole::Global(GlobalRole::OutputHcDown), 10240, 320),
+            (TensorRole::Global(GlobalRole::OutputHcUp), 320, 10240),
+        ];
+        for (role, columns, rows) in shapes {
+            let bytes = columns * rows * 2;
+            let tensor = ResolvedTensor {
+                shard: 0,
+                tensor_number: 0,
+                name: "closed.dense.test".into(),
+                kind: 30,
+                dimensions: vec![columns, rows],
+                absolute_start: 4096,
+                byte_length: bytes,
+                file_size: 4096 + bytes,
+            };
+            assert_eq!(
+                plan_stream_rows(&tensor, role, 0, rows, None).unwrap(),
+                (0, bytes)
+            );
+            let mut concatenated = 0;
+            for first in (0..rows).step_by(64) {
+                let count = (rows - first).min(64);
+                let legacy = plan_rows(&tensor, first, count, None).unwrap();
+                assert_eq!(legacy, (first * columns * 2, count * columns * 2));
+                assert_eq!(legacy.0, concatenated);
+                concatenated += legacy.1;
+            }
+            assert_eq!(concatenated, bytes);
+            for (first, count, expert) in [
+                (1, rows, None),
+                (0, rows - 1, None),
+                (0, rows + 1, None),
+                (0, rows, Some(0)),
+                (u64::MAX, rows, None),
+            ] {
+                assert!(plan_stream_rows(&tensor, role, first, count, expert).is_err());
+            }
+            let mut changed = tensor.clone();
+            changed.dimensions[0] += 1;
+            assert!(plan_stream_rows(&changed, role, 0, rows, None).is_err());
+            changed = tensor.clone();
+            changed.file_size -= 1;
+            assert!(plan_stream_rows(&changed, role, 0, rows, None).is_err());
+            let scalar_role = TensorRole::Layer {
+                layer: 0,
+                role: L::HcFfnNorm,
+            };
+            assert!(plan_stream_rows(&tensor, scalar_role, 0, rows, None).is_err());
+        }
+    }
+}

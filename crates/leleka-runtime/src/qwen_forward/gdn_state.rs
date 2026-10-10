@@ -25,6 +25,35 @@ struct State {
 #[derive(Clone)]
 pub(in crate::qwen_forward) struct GdnPrior(Rc<State>);
 impl GdnPrior {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
+        self.layer() == other.layer()
+            && self.next_position() == other.next_position()
+            && self.0.values.len() == other.0.values.len()
+            && self.0.history.len() == other.0.history.len()
+            && self
+                .0
+                .values
+                .iter()
+                .zip(other.0.values.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && self
+                .0
+                .history
+                .iter()
+                .zip(other.0.history.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(in crate::qwen_forward) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
+        self.0
+            .values
+            .len()
+            .checked_add(self.0.history.len())?
+            .checked_mul(4)
+    }
+
     pub(in crate::qwen_forward) fn zero(
         binding: BindingIdentity,
         owner: &GdnOwner,

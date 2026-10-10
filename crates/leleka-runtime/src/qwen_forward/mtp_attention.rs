@@ -1,5 +1,6 @@
 //! Sealed dense draft attention and an immutable, uncommitted K/V candidate.
 #![allow(dead_code)]
+use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Error, Result, Stage},
     mtp::{DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, reserve},
@@ -11,7 +12,7 @@ use super::{
     session::QwenSession,
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
-use leleka_cuda_driver::Context;
+use leleka_cuda_driver::{Context, DeviceBuffer};
 const N: usize = 2560;
 const Q: usize = 24 * 256;
 const KV: usize = 2 * 256;
@@ -53,6 +54,7 @@ impl MtpAttentionStage {
         input: &MtpAttentionRead,
         draft: &MtpSession,
         session: &QwenSession<'_>,
+        cache: &MoeWeightCache<'_>,
     ) -> Result<MtpAttentionReady> {
         input.frame().validate(binding, session)?;
         let prior = draft.prior(input.frame())?;
@@ -78,21 +80,41 @@ impl MtpAttentionStage {
         preflight(context, geometry.device_bytes)?;
         // Preserve the source K/V-before-query sequence. No indexer, sparse
         // selection, rotation/INT8/Q4 cache, or target QSA state is substituted.
-        let k = project(context, binding, MtpRole::KeyProjection, input.mixed())?;
-        let v = project(context, binding, MtpRole::ValueProjection, input.mixed())?;
-        let kgamma = f32_weights(binding, MtpRole::KeyNorm)?;
-        let k = norm_rope(context, &k, &kgamma, geometry.position, false)?;
+        let k = project(
+            context,
+            binding,
+            MtpRole::KeyProjection,
+            input.mixed(),
+            cache,
+        )?;
+        let v = project(
+            context,
+            binding,
+            MtpRole::ValueProjection,
+            input.mixed(),
+            cache,
+        )?;
+        let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
+        let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
+        let k = norm_rope(context, &k, &kgamma, kw, geometry.position, false)?;
         let (key, value) = pack_kv(context, &k, &v)?;
         let pending = prior.append(input.frame(), key, value)?;
         let (keys, values) = pending.window(input.frame())?;
         validate_window(&keys, &values, &geometry)?;
-        let full = project(context, binding, MtpRole::QueryProjection, input.mixed())?;
+        let full = project(
+            context,
+            binding,
+            MtpRole::QueryProjection,
+            input.mixed(),
+            cache,
+        )?;
         let (q, gate) = split(context, &full)?;
-        let qgamma = f32_weights(binding, MtpRole::QueryNorm)?;
-        let q = norm_rope(context, &q, &qgamma, geometry.position, true)?;
+        let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
+        let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
+        let q = norm_rope(context, &q, &qgamma, qw, geometry.position, true)?;
         let attention = attend(context, &q, &keys, &values, &geometry)?;
         let gated = apply_gate(context, &attention, &gate)?;
-        let output = project(context, binding, MtpRole::AttentionOutput, &gated)?;
+        let output = project(context, binding, MtpRole::AttentionOutput, &gated, cache)?;
         validate_values(&output, N)?;
         input.frame().validate(binding, session)?;
         draft.prior(input.frame())?;
@@ -178,6 +200,7 @@ fn norm_rope(
     context: &Context<'_>,
     values: &[f32],
     gamma: &[f32],
+    gamma_device: &DeviceBuffer<'_>,
     position: u32,
     query: bool,
 ) -> Result<Box<[f32]>> {
@@ -185,14 +208,13 @@ fn norm_rope(
     validate_values(values, count)?;
     validate_values(gamma, 256)?;
     let x = upload(context, values)?;
-    let gamma = upload(context, gamma)?;
     let mut norm = allocate(context, count)?;
     let mut rope = allocate(context, count)?;
     let result: Result<Box<[f32]>> = (|| {
         if query {
-            context.qsa_norm_q(&x, &gamma, &mut norm)
+            context.qsa_norm_q(&x, gamma_device, &mut norm)
         } else {
-            context.qsa_norm_k(&x, &gamma, &mut norm)
+            context.qsa_norm_k(&x, gamma_device, &mut norm)
         }
         .map_err(attention_driver_error)?;
         download(&norm, count)?;
@@ -204,7 +226,7 @@ fn norm_rope(
         .map_err(attention_driver_error)?;
         download(&rope, count)
     })();
-    let cleanup = release([x, gamma, norm, rope]);
+    let cleanup = release([x, norm, rope]);
     let result = result?;
     cleanup?;
     Ok(result)

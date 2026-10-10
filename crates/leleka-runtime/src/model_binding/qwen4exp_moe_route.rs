@@ -61,31 +61,30 @@ impl ModelBinding {
         if !weights.binding.matches(&self.identity()) {
             return Err(E::Metadata);
         }
-        validate_range(first, count)?;
+        if first != 0 || count != ROWS {
+            validate_range(first, count)?;
+        }
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let tensor = artifact.tensor(weights.role).map_err(|_| E::Geometry)?;
         validate_descriptor(tensor.kind(), tensor.dimensions(), tensor.byte_length())?;
         let limit = count.checked_mul(ROW_BYTES).ok_or(E::Geometry)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
-        for row in first..first + count {
-            let start = bytes.len();
-            artifact
-                .stream_row(weights.role, row as u64, |chunk| {
-                    if bytes
-                        .len()
-                        .checked_add(chunk.len())
-                        .is_none_or(|end| end > start + ROW_BYTES)
-                    {
-                        return Err(std::io::ErrorKind::InvalidData.into());
-                    }
-                    bytes.extend_from_slice(chunk);
-                    Ok(())
-                })
-                .map_err(|_| E::Read)?;
-            if bytes.len() != start + ROW_BYTES {
-                return Err(E::Read);
-            }
+        artifact
+            .stream_rows(weights.role, first as u64, count as u64, |chunk| {
+                if bytes
+                    .len()
+                    .checked_add(chunk.len())
+                    .is_none_or(|n| n > limit)
+                {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+                bytes.extend_from_slice(chunk);
+                Ok(())
+            })
+            .map_err(|_| E::Read)?;
+        if bytes.len() != limit {
+            return Err(E::Read);
         }
         validate_bf16(&bytes)?;
         Ok(MoeRouteWeightBlock {

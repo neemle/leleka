@@ -733,6 +733,116 @@ impl MtpWeights {
     pub(crate) fn validate_binding(&self, binding: &ModelBinding) -> InputResult<()> {
         validate_identity(&self.identity, &binding.identity())
     }
+    pub(crate) fn validate_sources(&self, binding: &ModelBinding) -> InputResult<()> {
+        self.validate_binding(binding)?;
+        if self
+            .dense
+            .metadata()
+            .map_err(|_| InputBindingError::Read)?
+            .len()
+            != DENSE_BYTES
+            || self
+                .experts
+                .metadata()
+                .map_err(|_| InputBindingError::Read)?
+                .len()
+                != EXPERT_BYTES
+        {
+            return Err(InputBindingError::Read);
+        }
+        Ok(())
+    }
+    pub(crate) fn dense_roles(&self, binding: &ModelBinding) -> InputResult<Vec<MtpRole>> {
+        self.validate_sources(binding)?;
+        let mut roles = Vec::new();
+        roles
+            .try_reserve_exact(29)
+            .map_err(|_| InputBindingError::Allocation)?;
+        for d in DESCRIPTORS {
+            if d.dense.is_some()
+                && !matches!(
+                    d.role,
+                    MtpRole::IndexProjection | MtpRole::IndexKeyNorm | MtpRole::IndexQueryNorm
+                )
+            {
+                roles.push(d.role);
+            }
+        }
+        Ok(roles)
+    }
+    pub(crate) fn dense_complete(
+        &self,
+        binding: &ModelBinding,
+        role: MtpRole,
+    ) -> InputResult<MtpRows> {
+        self.validate_sources(binding)?;
+        let d = descriptor(role)
+            .dense
+            .ok_or(InputBindingError::UnsupportedKind)?;
+        let size = usize::try_from(d.bytes).map_err(|_| InputBindingError::Range)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(size)
+            .map_err(|_| InputBindingError::Allocation)?;
+        for first in (0..d.rows).step_by(MAX_ROWS) {
+            let rows = self.dense_rows(binding, role, first, (d.rows - first).min(MAX_ROWS))?;
+            if data
+                .len()
+                .checked_add(rows.bytes().len())
+                .is_none_or(|v| v > size)
+            {
+                return Err(InputBindingError::Range);
+            }
+            data.extend_from_slice(rows.bytes());
+        }
+        if data.len() != size {
+            return Err(InputBindingError::Read);
+        }
+        self.validate_sources(binding)?;
+        Ok(MtpRows {
+            kind: d.kind,
+            rows: d.rows,
+            columns: d.columns,
+            bytes: data,
+        })
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn expert_bank(&self, binding: &ModelBinding) -> InputResult<Vec<u8>> {
+        self.validate_sources(binding)?;
+        let size = usize::try_from(EXPERT_BYTES).map_err(|_| InputBindingError::Range)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(size)
+            .map_err(|_| InputBindingError::Allocation)?;
+        data.resize(size, 0);
+        // Immutable same-FD owner was fully SHA-verified before MtpWeights.
+        // Bounded reads, no pathname reopen or weight representation changes.
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::FileExt;
+            for (i, chunk) in data.chunks_mut(8 * 1024 * 1024).enumerate() {
+                self.experts
+                    .read_exact_at(chunk, (i * 8 * 1024 * 1024) as u64)
+                    .map_err(|_| InputBindingError::Read)?;
+            }
+        }
+        for blob in data.chunks_exact(EXPERT_BLOB as usize) {
+            // These are all original used weight scales; the Q8 activation
+            // half header (which may legitimately overflow) is not this bank.
+            if blob[1_228_800..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|v| u16::from_le_bytes(*v) & 0x7c00 == 0x7c00)
+            {
+                return Err(InputBindingError::NonFinite);
+            }
+        }
+        self.validate_sources(binding)?;
+        Ok(data)
+    }
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn expert_bank(&self, _binding: &ModelBinding) -> InputResult<Vec<u8>> {
+        Err(InputBindingError::UnsupportedKind)
+    }
     pub(crate) fn dense_shape(
         &self,
         binding: &ModelBinding,

@@ -428,6 +428,146 @@ pub(crate) struct QwenSession<'driver> {
     qsa_states: [Option<QsaIndexPrior>; STATE_CAPACITY],
 }
 
+/// Test-only retained immutable numerical content, not a restore capability.
+/// No Debug implementation: failed comparisons must never dump model tensors.
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(super) struct ResetReplaySnapshot {
+    binding: BindingIdentity,
+    predecessors: [i32; 2],
+    next_position: u64,
+    layer_count: u32,
+    ple_required: bool,
+    ple: Option<PlePrior>,
+    gdn_layers: [bool; STATE_CAPACITY],
+    gdn: [Option<GdnPrior>; STATE_CAPACITY],
+    qsa_layers: [bool; STATE_CAPACITY],
+    qsa: [Option<QsaIndexPrior>; STATE_CAPACITY],
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+impl ResetReplaySnapshot {
+    pub(super) fn has_prefix(&self, next_position: u64, predecessors: [i32; 2]) -> bool {
+        self.next_position == next_position && self.predecessors == predecessors
+    }
+
+    pub(super) fn numeric_eq(&self, other: &Self) -> bool {
+        let ple_equal = match (&self.ple, &other.ple) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
+            _ => false,
+        };
+        self.binding.matches(&other.binding)
+            && self.predecessors == other.predecessors
+            && self.next_position == other.next_position
+            && self.layer_count == other.layer_count
+            && self.ple_required == other.ple_required
+            && self.gdn_layers == other.gdn_layers
+            && self.qsa_layers == other.qsa_layers
+            && ple_equal
+            && self
+                .gdn
+                .iter()
+                .zip(other.gdn.iter())
+                .all(|(a, b)| match (a, b) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
+                    _ => false,
+                })
+            && self
+                .qsa
+                .iter()
+                .zip(other.qsa.iter())
+                .all(|(a, b)| match (a, b) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
+                    _ => false,
+                })
+    }
+
+    // Charge complete arrays even where immutable pages are physically shared.
+    pub(super) fn retained_bytes(&self) -> Option<usize> {
+        let mut bytes = std::mem::size_of::<Self>();
+        if let Some(ple) = &self.ple {
+            bytes = bytes.checked_add(ple.test_reset_replay_payload_bytes()?)?;
+        }
+        for state in self.gdn.iter().flatten() {
+            bytes = bytes.checked_add(state.test_reset_replay_payload_bytes()?)?;
+        }
+        for state in self.qsa.iter().flatten() {
+            bytes = bytes.checked_add(state.test_reset_replay_payload_bytes()?)?;
+        }
+        Some(bytes)
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+impl QwenSession<'_> {
+    pub(super) fn test_reset_replay_snapshot(
+        &self,
+        binding: &ModelBinding,
+    ) -> Result<ResetReplaySnapshot> {
+        if self.owner_thread != std::thread::current().id()
+            || !self.binding.matches(&binding.identity())
+            || self.layer_count != binding.layer_count()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        let position = Position::new(
+            self.next_position,
+            Dimension::new(u64::from(binding.input_constants().context_length()))?,
+        )?;
+        let layers = Dimension::new(u64::from(self.layer_count))?;
+        match &self.ple_state {
+            Some(state) if self.ple_required && self.next_position > 0 => {
+                state.validate(&self.binding, &self.ple_owner, position)?;
+            }
+            None if self.next_position == 0 || !self.ple_required => {}
+            _ => return Err(Error::IdentityMismatch),
+        }
+        for index in 0..STATE_CAPACITY {
+            match &self.gdn_states[index] {
+                Some(state) if self.gdn_layers[index] && self.next_position > 0 => {
+                    state.validate(
+                        &self.binding,
+                        &self.gdn_owner,
+                        LayerId::new(index as u64, layers)?,
+                        position,
+                    )?;
+                }
+                None if self.next_position == 0 || !self.gdn_layers[index] => {}
+                _ => return Err(Error::IdentityMismatch),
+            }
+            match &self.qsa_states[index] {
+                Some(state) if self.qsa_layers[index] && self.next_position > 0 => {
+                    state.validate(
+                        &self.binding,
+                        &self.qsa_owner,
+                        LayerId::new(index as u64, layers)?,
+                        position,
+                    )?;
+                }
+                None if self.next_position == 0 || !self.qsa_layers[index] => {}
+                _ => return Err(Error::IdentityMismatch),
+            }
+        }
+        Ok(ResetReplaySnapshot {
+            binding: self.binding.clone(),
+            predecessors: self.predecessors,
+            next_position: self.next_position,
+            layer_count: self.layer_count,
+            ple_required: self.ple_required,
+            ple: self.ple_state.clone(),
+            gdn_layers: self.gdn_layers,
+            gdn: self.gdn_states.clone(),
+            qsa_layers: self.qsa_layers,
+            qsa: self.qsa_states.clone(),
+        })
+    }
+}
+
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn note_mtp_failure(&mut self, error: &Error) {
         if *error == Error::CudaExecution {

@@ -41,6 +41,15 @@ pub(crate) struct GdnWeights {
     epsilon: f32,
 }
 impl GdnWeights {
+    pub(crate) fn source_bytes(&self, role: GdnMatrixRole) -> InputResult<usize> {
+        let m = self.matrices[index(role)];
+        super::decode::row_bytes(m.kind, m.columns)?
+            .checked_mul(m.rows)
+            .ok_or(E::Geometry)
+    }
+    pub(crate) fn layer(&self) -> u32 {
+        self.layer
+    }
     pub(crate) fn conv(&self) -> &[f32] {
         &self.conv
     }
@@ -218,7 +227,9 @@ impl ModelBinding {
             return Err(E::Geometry);
         }
         let m = weights.matrices[index(role)];
-        block_range(first, count, m.rows)?;
+        if first != 0 || count != m.rows {
+            block_range(first, count, m.rows)?;
+        }
         let mut artifact = self.artifact.try_borrow_mut().map_err(|_| E::Busy)?;
         let d = artifact.tensor(m.role).map_err(|_| E::Geometry)?;
         if d.kind() != m.kind {
@@ -242,15 +253,33 @@ impl ModelBinding {
         bytes
             .try_reserve_exact(output_row.checked_mul(count).ok_or(E::Geometry)?)
             .map_err(|_| E::Allocation)?;
-        for row in first..first + count {
-            let packed = read_row(&mut artifact, m.role, row as u64, row_size)?;
+        let mut packed = Vec::new();
+        let limit = row_size.checked_mul(count).ok_or(E::Geometry)?;
+        packed.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+        artifact
+            .stream_rows(m.role, first as u64, count as u64, |chunk| {
+                if packed
+                    .len()
+                    .checked_add(chunk.len())
+                    .is_none_or(|n| n > limit)
+                {
+                    return Err(std::io::ErrorKind::InvalidData.into());
+                }
+                packed.extend_from_slice(chunk);
+                Ok(())
+            })
+            .map_err(|_| E::Read)?;
+        if packed.len() != limit {
+            return Err(E::Read);
+        }
+        for row in packed.chunks_exact(row_size) {
             if m.kind == 0 {
-                for word in packed.as_chunks::<4>().0 {
+                for word in row.as_chunks::<4>().0 {
                     bytes.extend_from_slice(&exact_bf16(u32::from_le_bytes(*word))?.to_le_bytes());
                 }
             } else {
-                let _finite_row = super::decode::row(m.kind, &packed, m.columns)?;
-                bytes.extend_from_slice(&packed);
+                let _finite_row = super::decode::row(m.kind, row, m.columns)?;
+                bytes.extend_from_slice(row);
             }
         }
         Ok(GdnWeightBlock {
@@ -286,15 +315,34 @@ fn read_f32(
     values
         .try_reserve_exact(columns.checked_mul(rows).ok_or(E::Geometry)?)
         .map_err(|_| E::Allocation)?;
-    for row in 0..rows {
-        let bytes = read_row(artifact, role, row as u64, columns * 4)?;
-        for word in bytes.as_chunks::<4>().0 {
-            let value = f32::from_le_bytes(*word);
-            if !value.is_finite() {
-                return Err(E::NonFinite);
+    let limit = columns
+        .checked_mul(rows)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or(E::Geometry)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(limit).map_err(|_| E::Allocation)?;
+    artifact
+        .stream_rows(role, 0, rows as u64, |chunk| {
+            if bytes
+                .len()
+                .checked_add(chunk.len())
+                .is_none_or(|n| n > limit)
+            {
+                return Err(std::io::ErrorKind::InvalidData.into());
             }
-            values.push(value);
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })
+        .map_err(|_| E::Read)?;
+    if bytes.len() != limit {
+        return Err(E::Read);
+    }
+    for word in bytes.as_chunks::<4>().0 {
+        let value = f32::from_le_bytes(*word);
+        if !value.is_finite() {
+            return Err(E::NonFinite);
         }
+        values.push(value);
     }
     Ok(values.into_boxed_slice())
 }

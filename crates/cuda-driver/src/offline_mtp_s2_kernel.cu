@@ -27,8 +27,10 @@
 // Source dp4a.hpp SHA256 05404993da1f077653a1dbf2dc54278b03821dfc3fe31ae1b963d30e94e95cf9
 // Source mtp.cpp SHA256 71d8a93f6edc18916a5df9954cba372833f3cfd4efd952e2aedaed089a8d3fb4
 // Regenerate offline only: NVCC12.8.93 -ptx -std=c++17 -O3 -arch=sm_120 --fmad=true.
-// NO --use_fast_math / --ftz=true. All five ABIs are pointer-only, dynamic shared 0.
+// NO --use_fast_math / --ftz=true. Five legacy ABIs are pointer-only; the two
+// full-bank ABIs have one fixed bounded expert scalar. Dynamic shared 0.
 // Grid/block: quant1/128, GU1/256, SwiGLU3/256, quant1/128, down1/256.
+// Full-bank GU/Down grid40/block256; fixed expert0..511, original bank bytes.
 // Code8, half2, float/Q8base4 alignment; disjoint outputs, exact extents in AD169v9.
 // Quant failure: canonical qNaN scale plus zero Q8 block; dot/postop failure: qNaN.
 // FP16 Q8 headers are unused by dots; finite FP32 scale with Inf header is valid.
@@ -180,7 +182,7 @@ __device__ __forceinline__ float warp_sum(float x, bool& valid) {
 }
 
 // Preserve GMAX8 source word-major shared stride even though T1 group has ne1.
-template<int NC, int PAIRS, int ROW_BYTES, int SCALE_COUNT, bool GU>
+template<int NC, int PAIRS, int ROW_BYTES, int SCALE_COUNT, bool GU, int OUTPUT_PAIRS = PAIRS>
 __device__ __forceinline__ void grouped(const uint8_t* __restrict__ codes,
                                        const uint16_t* __restrict__ halfscales,
                                        const uint8_t* __restrict__ q,
@@ -231,7 +233,7 @@ __device__ __forceinline__ void grouped(const uint8_t* __restrict__ codes,
         const bool bad1 = __any_sync(0xffffffffu, !valid1);
         if (lane == 0) {
             out[GU ? pp : r] = bad0 ? failure() : sum0;
-            out[GU ? PAIRS+pp : r+1] = bad1 ? failure() : sum1;
+            out[GU ? OUTPUT_PAIRS+pp : r+1] = bad1 ? failure() : sum1;
         }
     }
 }
@@ -263,4 +265,28 @@ extern "C" __global__ __launch_bounds__(256)
 void leleka_mtp_s2_down_tile(const uint8_t* codes, const uint16_t* halfscales,
                            const uint8_t* q, const float* xscales, float* out) {
     grouped<20,32,160,10,false>(codes,halfscales,q,xscales,out);
+}
+
+// Closed full-bank transport. The original per-tile arithmetic is unchanged;
+// only bank input bases and disjoint output addresses differ. Exactly40 CTAs.
+// Bank:512 original1382400B blobs, no host repacking/activation conversion.
+extern "C" __global__ __launch_bounds__(256)
+void leleka_mtp_s2_gate_up_full(const uint8_t* bank, uint32_t expert,
+                              const uint8_t* q, const float* xscales, float* out) {
+    if (expert >= 512 || blockIdx.x >= 40) return;
+    const size_t base = (size_t)expert * 1382400u;
+    const size_t tile = blockIdx.x;
+    grouped<80,16,640,40,true,640>(bank + base + tile * 20480u,
+        (const uint16_t*)(bank + base + 1228800u + tile * 2560u),
+        q, xscales, out + tile * 16u);
+}
+extern "C" __global__ __launch_bounds__(256)
+void leleka_mtp_s2_down_full(const uint8_t* bank, uint32_t expert,
+                           const uint8_t* q, const float* xscales, float* out) {
+    if (expert >= 512 || blockIdx.x >= 40) return;
+    const size_t base = (size_t)expert * 1382400u;
+    const size_t tile = blockIdx.x;
+    grouped<20,32,160,10,false>(bank + base + 819200u + tile * 10240u,
+        (const uint16_t*)(bank + base + 1331200u + tile * 1280u),
+        q, xscales, out + tile * 64u);
 }

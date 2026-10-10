@@ -26,6 +26,10 @@ pub(crate) struct OutputStage<'context, 'driver> {
     context: &'context Context<'driver>,
     binding: BindingIdentity,
     weights: DeviceBuffer<'context>,
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    reset_replay_record: std::cell::Cell<bool>,
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    reset_replay_logits: std::cell::RefCell<Option<Box<[u32]>>>,
 }
 
 /// No partially written logits are exposed. Values have passed the complete
@@ -86,6 +90,10 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             context,
             binding: binding.identity(),
             weights: device_weights,
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            reset_replay_record: std::cell::Cell::new(false),
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            reset_replay_logits: std::cell::RefCell::new(None),
         })
     }
 
@@ -94,6 +102,16 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         binding: &ModelBinding,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
+    ) -> Result<FiniteLogits> {
+        self.logits_cached(binding, residual, txn, None)
+    }
+
+    pub(super) fn logits_cached(
+        &self,
+        binding: &ModelBinding,
+        residual: &InjectedResidual,
+        txn: &mut QwenStepTxn,
+        cache: Option<&super::dense_weight_cache::DenseWeightCache<'_>>,
     ) -> Result<FiniteLogits> {
         let identity = binding.identity();
         txn.validate_binding(&identity)?;
@@ -122,7 +140,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
         // STRA-162 owns this complete final output_hc computation. This is the
         // sole call; output.rs never duplicates or reorders its GR arithmetic.
-        let mixed = GrStage::final_mix(binding, residual, txn)?;
+        let mixed = GrStage::final_mix(binding, residual, txn, cache)?;
         if mixed.len() != EMBEDDING {
             return Err(Error::InvalidDimension);
         }
@@ -238,6 +256,57 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             position,
             values: raw_logits.into_boxed_slice(),
         })
+    }
+}
+
+// The real ignored reset test opts in explicitly. Other test callers retain
+// no extra values; production builds have neither this storage nor a reader.
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+impl OutputStage<'_, '_> {
+    pub(super) fn test_reset_replay_record(&self, enabled: bool) -> Result<()> {
+        if self
+            .reset_replay_logits
+            .try_borrow()
+            .map_err(|_| Error::IdentityMismatch)?
+            .is_some()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        self.reset_replay_record.set(enabled);
+        Ok(())
+    }
+
+    pub(super) fn test_reset_replay_capture(&self, logits: &FiniteLogits) -> Result<()> {
+        if !self.reset_replay_record.get() {
+            return Ok(());
+        }
+        if !self.binding.matches(&logits.binding) || logits.values.len() != VOCABULARY {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut destination = self
+            .reset_replay_logits
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?;
+        if destination.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut words = Vec::new();
+        words
+            .try_reserve_exact(VOCABULARY)
+            .map_err(|_| Error::InputAllocation)?;
+        words.extend(logits.values.iter().map(|v| v.get().to_bits()));
+        *destination = Some(words.into_boxed_slice());
+        Ok(())
+    }
+
+    // The test calls this only after the full forward returned successful
+    // commit; a failed candidate is never accepted as a replay observation.
+    pub(super) fn test_reset_replay_take_logits(&self) -> Result<Box<[u32]>> {
+        self.reset_replay_logits
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?
+            .take()
+            .ok_or(Error::IdentityMismatch)
     }
 }
 

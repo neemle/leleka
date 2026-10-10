@@ -2,6 +2,7 @@
 //! the final mixer uses the separately selected native MMVF profile.
 //! Original MIT Strata fused_gr.cu SHA6a5547c0c58e41e964898a6b70b9a6cda8c3c3bd3462878eb732e6156dd14899.
 #![allow(dead_code)]
+use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Error, Result, Stage},
     mtp::{MtpFinalMixed, MtpFrame, MtpInput, f32_weights, preflight, project, reserve},
@@ -9,7 +10,7 @@ use super::{
     mtp_experts::MtpBlock,
     qsa_index::{
         allocate, binding_error, download, driver_error as shared_driver_error, release, upload,
-        upload_bytes, validate_values,
+        validate_values,
     },
     session::QwenSession,
 };
@@ -95,6 +96,7 @@ pub(super) fn attention_read(
     binding: &ModelBinding,
     input: &MtpInput,
     session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<MtpAttentionRead> {
     input.frame().validate(binding, session)?;
     validate_values(input.streams(), STREAMS)?;
@@ -103,6 +105,7 @@ pub(super) fn attention_read(
         binding,
         input.streams(),
         Read::Attention,
+        cache,
     )?;
     input.frame().validate(binding, session)?;
     Ok(MtpAttentionRead {
@@ -117,6 +120,7 @@ pub(super) fn mlp_read(
     binding: &ModelBinding,
     input: &MtpAttentionReady,
     session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<MtpMlpReady> {
     input.frame().validate(binding, session)?;
     validate_values(input.streams(), STREAMS)?;
@@ -130,6 +134,7 @@ pub(super) fn mlp_read(
             block: input.output(),
             inject: input.inject(),
         },
+        cache,
     )?;
     input.frame().validate(binding, session)?;
     Ok(MtpMlpReady {
@@ -167,41 +172,12 @@ fn admit_role(
     Ok(())
 }
 
-/// Byte concatenation only: no dequantization, activation rounding or CPU dot.
-fn bf16_matrix(
-    binding: &ModelBinding,
-    role: MtpRole,
-    rows: usize,
-    columns: usize,
-) -> Result<Box<[u8]>> {
-    admit_role(binding, role, (MtpKind::Bf16, rows, columns))?;
-    let pack = binding.mtp_weights().map_err(binding_error)?;
-    let size = rows
-        .checked_mul(columns)
-        .and_then(|n| n.checked_mul(2))
-        .ok_or(Error::Overflow)?;
-    let mut bytes = reserve(size)?;
-    for first in (0..rows).step_by(64) {
-        let count = (rows - first).min(64);
-        let tile = pack
-            .dense_rows(binding, role, first, count)
-            .map_err(binding_error)?;
-        if tile.bytes().len() != count * columns * 2 {
-            return Err(Error::InvalidDimension);
-        }
-        bytes.extend_from_slice(tile.bytes());
-    }
-    if bytes.len() != size {
-        return Err(Error::InvalidDimension);
-    }
-    Ok(bytes.into_boxed_slice())
-}
-
 fn fused(
     context: &Context<'_>,
     binding: &ModelBinding,
     streams: &[f32],
     read: Read<'_>,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<Candidate> {
     validate_values(streams, STREAMS)?;
     let roles = match read {
@@ -227,15 +203,11 @@ fn fused(
         admit_role(binding, role, shape)?;
     }
     preflight(context, FUSED_PEAK)?;
-    let gamma = f32_weights(binding, roles[0])?;
-    let down_bytes = bf16_matrix(binding, roles[1], H, STREAMS)?;
-    let up_bytes = bf16_matrix(binding, roles[2], STREAMS, H)?;
-    let inj_bytes = bf16_matrix(binding, roles[3], 4, STREAMS)?;
     let r = upload(context, streams)?;
-    let norm = upload(context, &gamma)?;
-    let down = upload_bytes(context, &down_bytes)?;
-    let up = upload_bytes(context, &up_bytes)?;
-    let weights = upload_bytes(context, &inj_bytes)?;
+    let (_, _, _, norm) = cache.mtp_matrix(binding, context, roles[0])?;
+    let (_, _, _, down) = cache.mtp_matrix(binding, context, roles[1])?;
+    let (_, _, _, up) = cache.mtp_matrix(binding, context, roles[2])?;
+    let (_, _, _, weights) = cache.mtp_matrix(binding, context, roles[3])?;
     let mut lo = allocate(context, H)?;
     let mut rs = allocate(context, 4)?;
     let mut injection = allocate(context, 4)?;
@@ -243,14 +215,14 @@ fn fused(
     let result = match read {
         Read::Attention => (|| {
             context
-                .mtp_gr_attention_down(&r, &norm, &down, &weights, &mut lo, &mut rs, &mut injection)
+                .mtp_gr_attention_down(&r, norm, down, weights, &mut lo, &mut rs, &mut injection)
                 .map_err(driver_error)?;
             // Validate every completed component before the up entry consumes it.
             let _ = download(&lo, H)?;
             let _ = download(&rs, 4)?;
             let inject = download(&injection, 4)?;
             context
-                .mtp_gr_attention_up(&r, &norm, &up, &lo, &rs, &mut mixed)
+                .mtp_gr_attention_up(&r, norm, up, &lo, &rs, &mut mixed)
                 .map_err(driver_error)?;
             let mut retained = reserve(STREAMS)?;
             retained.extend_from_slice(streams);
@@ -270,9 +242,9 @@ fn fused(
                         &r,
                         &bo,
                         &previous,
-                        &norm,
-                        &down,
-                        &weights,
+                        norm,
+                        down,
+                        weights,
                         &mut lo,
                         &mut rs,
                         &mut injection,
@@ -282,9 +254,7 @@ fn fused(
                 let _ = download(&rs, 4)?;
                 let inject = download(&injection, 4)?;
                 context
-                    .mtp_gr_mlp_up(
-                        &r, &bo, &previous, &norm, &up, &lo, &rs, &mut out, &mut mixed,
-                    )
+                    .mtp_gr_mlp_up(&r, &bo, &previous, norm, up, &lo, &rs, &mut out, &mut mixed)
                     .map_err(driver_error)?;
                 Ok(Candidate {
                     streams: download(&out, STREAMS)?,
@@ -296,7 +266,7 @@ fn fused(
             result.and_then(|value| cleanup.map(|()| value))
         }
     };
-    let cleanup = release([r, norm, down, up, weights, lo, rs, injection, mixed]);
+    let cleanup = release([r, lo, rs, injection, mixed]);
     result.and_then(|value| cleanup.map(|()| value))
 }
 
@@ -305,6 +275,7 @@ pub(super) fn finalize(
     block: &MtpBlock,
     input: &MtpMlpReady,
     session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
 ) -> Result<MtpDraftFinal> {
     input.frame().validate(binding, session)?;
     block.frame().validate(binding, session)?;
@@ -324,22 +295,23 @@ pub(super) fn finalize(
     let context = session.mtp_context()?;
     preflight(context, FINAL_PEAK)?;
     let streams = inject_residual(context, input.streams(), block.output(), input.inject())?;
-    let gamma = f32_weights(binding, MtpRole::FinalNorm)?;
+    let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
     let r = upload(context, &streams)?;
-    let w = upload(context, &gamma)?;
+    validate_values(&gamma, STREAMS)?;
+    let (_, _, _, w) = cache.mtp_matrix(binding, context, MtpRole::FinalNorm)?;
     let mut xn = allocate(context, STREAMS)?;
     let normalized = (|| {
         context
-            .gr_norm_f32(&r, &w, 1e-6, &mut xn)
+            .gr_norm_f32(&r, w, 1e-6, &mut xn)
             .map_err(driver_error)?;
         download(&xn, STREAMS)
     })();
-    let cleanup = release([r, w, xn]);
+    let cleanup = release([r, xn]);
     let normalized = normalized?;
     cleanup?;
-    let down = project(context, binding, MtpRole::FinalDown, &normalized)?;
+    let down = project(context, binding, MtpRole::FinalDown, &normalized, cache)?;
     let activated = down_silu(context, &down)?;
-    let gates = project(context, binding, MtpRole::FinalUp, &activated)?;
+    let gates = project(context, binding, MtpRole::FinalUp, &activated, cache)?;
     let result = final_gate(context, &normalized, &gates)?;
     input.frame().validate(binding, session)?;
     Ok(MtpDraftFinal {

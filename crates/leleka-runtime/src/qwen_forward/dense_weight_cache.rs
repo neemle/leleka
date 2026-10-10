@@ -1,0 +1,389 @@
+//! Actor-owned immutable selected-model weights. Numeric session state is separate.
+use super::contract::{Error, Result};
+use super::qsa_index::{binding_error, driver_error};
+use crate::model_binding::qwen4exp_input::{
+    BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
+    ModelBinding, QsaMatrixKind, QsaMatrixRole, QsaWeights,
+};
+use leleka_cuda_driver::{Context, DeviceBuffer};
+use std::{cell::Cell, rc::Rc};
+const RESERVE: usize = 128 * 1024 * 1024;
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DenseCacheCounters {
+    pub hits: u64,
+    pub matrices: u64,
+    pub read_bytes: u64,
+    pub upload_bytes: u64,
+}
+pub(super) struct GdnResident {
+    owner: Rc<()>,
+    pub weights: Rc<GdnWeights>,
+    matrices: [(usize, GdnMatrixKind); 5],
+    aux: [usize; 4],
+}
+pub(super) struct QsaResident {
+    owner: Rc<()>,
+    pub weights: Rc<QsaWeights>,
+    matrices: [(usize, QsaMatrixKind); 6],
+    norms: [usize; 4],
+}
+pub(super) struct GrResident {
+    owner: Rc<()>,
+    pub weights: Rc<GrWeights>,
+    buffers: [Option<usize>; 4],
+}
+pub(crate) struct DenseWeightCache<'ctx> {
+    binding: BindingIdentity,
+    owner: Rc<()>,
+    context: &'ctx Context<'ctx>,
+    buffers: Vec<DeviceBuffer<'ctx>>,
+    gdn: Vec<Option<GdnResident>>,
+    qsa: Vec<Option<QsaResident>>,
+    gr: Vec<GrResident>,
+    router: Vec<usize>,
+    counters: Cell<DenseCacheCounters>,
+}
+impl<'ctx> DenseWeightCache<'ctx> {
+    pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
+        let n = usize::try_from(binding.layer_count()).map_err(|_| Error::Overflow)?;
+        if n != 48 {
+            return Err(Error::InvalidDimension);
+        }
+        let mut result = Self {
+            binding: binding.identity(),
+            owner: Rc::new(()),
+            context,
+            buffers: Vec::new(),
+            gdn: Vec::new(),
+            qsa: Vec::new(),
+            gr: Vec::new(),
+            router: Vec::new(),
+            counters: Cell::new(DenseCacheCounters::default()),
+        };
+        result
+            .gdn
+            .try_reserve_exact(n)
+            .map_err(|_| Error::InputAllocation)?;
+        result
+            .qsa
+            .try_reserve_exact(n)
+            .map_err(|_| Error::InputAllocation)?;
+        result
+            .gr
+            .try_reserve_exact(n * 2 + 1)
+            .map_err(|_| Error::InputAllocation)?;
+        result
+            .router
+            .try_reserve_exact(n)
+            .map_err(|_| Error::InputAllocation)?;
+        for layer in binding.ordered_layers() {
+            let id = layer.index();
+            let gdn = if layer.kind() == BoundLayerKind::Gdn {
+                let weights = Rc::new(binding.gdn_weights(id).map_err(binding_error)?);
+                let mut matrices = [(0, GdnMatrixKind::Bf16); 5];
+                for (i, role) in [
+                    GdnMatrixRole::Qkv,
+                    GdnMatrixRole::Z,
+                    GdnMatrixRole::Alpha,
+                    GdnMatrixRole::Beta,
+                    GdnMatrixRole::Out,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let block = binding
+                        .gdn_matrix_block(&weights, role, 0, weights.shape(role).1)
+                        .map_err(binding_error)?;
+                    matrices[i] = (
+                        result.add(
+                            block.bytes(),
+                            weights.source_bytes(role).map_err(binding_error)?,
+                        )?,
+                        block.kind(),
+                    );
+                }
+                let aux = [
+                    result.add_f32(weights.conv())?,
+                    result.add_f32(weights.dt())?,
+                    result.add_f32(weights.a())?,
+                    result.add_f32(weights.norm())?,
+                ];
+                Some(GdnResident {
+                    owner: result.owner.clone(),
+                    weights,
+                    matrices,
+                    aux,
+                })
+            } else {
+                None
+            };
+            let qsa = if layer.kind() == BoundLayerKind::Qsa {
+                let weights = Rc::new(binding.qsa_weights(id).map_err(binding_error)?);
+                let mut matrices = [(0, QsaMatrixKind::Bf16); 6];
+                for (i, role) in [
+                    QsaMatrixRole::Q,
+                    QsaMatrixRole::K,
+                    QsaMatrixRole::V,
+                    QsaMatrixRole::IndexQ,
+                    QsaMatrixRole::IndexK,
+                    QsaMatrixRole::Out,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let block = binding
+                        .qsa_matrix_block(&weights, role, 0, weights.shape(role).1)
+                        .map_err(binding_error)?;
+                    matrices[i] = (
+                        result.add(
+                            block.bytes(),
+                            weights.source_bytes(role).map_err(binding_error)?,
+                        )?,
+                        block.kind(),
+                    );
+                }
+                let norms = [
+                    result.add_f32(weights.q_norm())?,
+                    result.add_f32(weights.k_norm())?,
+                    result.add_f32(weights.index_q_norm())?,
+                    result.add_f32(weights.index_k_norm())?,
+                ];
+                Some(QsaResident {
+                    owner: result.owner.clone(),
+                    weights,
+                    matrices,
+                    norms,
+                })
+            } else {
+                None
+            };
+            result.gdn.push(gdn);
+            result.qsa.push(qsa);
+            for role in [GrRole::Attention(id), GrRole::Ffn(id)] {
+                result.add_gr(binding, role)?;
+            }
+            let weights = binding.moe_route_weights(id).map_err(binding_error)?;
+            let block = binding
+                .moe_route_matrix_block(&weights, 0, 512)
+                .map_err(binding_error)?;
+            let index = result.add(block.bytes(), block.bytes().len())?;
+            result.router.push(index);
+        }
+        result.add_gr(binding, GrRole::Final)?;
+        result.validate(binding)?;
+        Ok(result)
+    }
+    fn add(&mut self, bytes: &[u8], source_bytes: usize) -> Result<usize> {
+        if self
+            .context
+            .allocated_bytes()
+            .checked_add(bytes.len())
+            .and_then(|n| n.checked_add(RESERVE))
+            .is_none_or(|n| n > self.context.budget_bytes())
+        {
+            return Err(Error::InputAllocation);
+        }
+        self.buffers
+            .try_reserve(1)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut b = self.context.allocate(bytes.len()).map_err(driver_error)?;
+        b.copy_from(bytes).map_err(driver_error)?;
+        let index = self.buffers.len();
+        self.buffers.push(b);
+        let mut c = self.counters.get();
+        c.matrices = c.matrices.checked_add(1).ok_or(Error::Overflow)?;
+        c.read_bytes = c
+            .read_bytes
+            .checked_add(source_bytes as u64)
+            .ok_or(Error::Overflow)?;
+        c.upload_bytes = c
+            .upload_bytes
+            .checked_add(bytes.len() as u64)
+            .ok_or(Error::Overflow)?;
+        self.counters.set(c);
+        Ok(index)
+    }
+    fn add_f32(&mut self, values: &[f32]) -> Result<usize> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+            .map_err(|_| Error::InputAllocation)?;
+        for v in values {
+            if !v.is_finite() {
+                return Err(Error::NonFinite);
+            }
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        self.add(&bytes, bytes.len())
+    }
+    fn add_bf16(&mut self, values: &[u16], source_bytes: usize) -> Result<usize> {
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(values.len().checked_mul(2).ok_or(Error::Overflow)?)
+            .map_err(|_| Error::InputAllocation)?;
+        for v in values {
+            if !f32::from_bits(u32::from(*v) << 16).is_finite() {
+                return Err(Error::NonFinite);
+            }
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        self.add(&bytes, source_bytes)
+    }
+    fn add_gr(&mut self, binding: &ModelBinding, role: GrRole) -> Result<()> {
+        let weights = Rc::new(binding.gr_weights(role).map_err(binding_error)?);
+        let source_bytes = binding.gr_source_bytes(role).map_err(binding_error)?;
+        let buffers = [
+            Some(self.add_f32(weights.norm())?),
+            Some(self.add_bf16(weights.down(), source_bytes[1])?),
+            Some(self.add_bf16(weights.up(), source_bytes[2])?),
+            weights
+                .inject()
+                .map(|v| self.add_bf16(v, source_bytes[3]))
+                .transpose()?,
+        ];
+        self.gr.push(GrResident {
+            owner: self.owner.clone(),
+            weights,
+            buffers,
+        });
+        Ok(())
+    }
+    pub(super) fn validate(&self, binding: &ModelBinding) -> Result<()> {
+        self.check(binding)?;
+        binding.validate_dense_sources().map_err(binding_error)
+    }
+    fn check(&self, binding: &ModelBinding) -> Result<()> {
+        if self.binding.matches(&binding.identity()) {
+            Ok(())
+        } else {
+            Err(Error::IdentityMismatch)
+        }
+    }
+    fn hit(&self) -> Result<()> {
+        let mut c = self.counters.get();
+        c.hits = c.hits.checked_add(1).ok_or(Error::Overflow)?;
+        self.counters.set(c);
+        Ok(())
+    }
+    pub(super) fn gdn(&self, binding: &ModelBinding, layer: u32) -> Result<&GdnResident> {
+        self.check(binding)?;
+        self.hit()?;
+        self.gdn
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)
+    }
+    pub(super) fn qsa(&self, binding: &ModelBinding, layer: u32) -> Result<&QsaResident> {
+        self.check(binding)?;
+        self.hit()?;
+        self.qsa
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)
+    }
+    pub(super) fn gr(&self, binding: &ModelBinding, role: GrRole) -> Result<&GrResident> {
+        self.check(binding)?;
+        self.hit()?;
+        let index = match role {
+            GrRole::Attention(l) if l < 48 => l as usize * 2,
+            GrRole::Ffn(l) if l < 48 => l as usize * 2 + 1,
+            GrRole::Final => 96,
+            _ => return Err(Error::InvalidLayer),
+        };
+        self.gr.get(index).ok_or(Error::InvalidLayer)
+    }
+    pub(super) fn router(&self, binding: &ModelBinding, layer: u32) -> Result<&DeviceBuffer<'ctx>> {
+        self.check(binding)?;
+        self.hit()?;
+        let i = *self.router.get(layer as usize).ok_or(Error::InvalidLayer)?;
+        self.buffer(i)
+    }
+    fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
+        self.buffers.get(index).ok_or(Error::IdentityMismatch)
+    }
+    pub(super) fn gdn_matrix(
+        &self,
+        entry: &GdnResident,
+        role: GdnMatrixRole,
+    ) -> Result<(&DeviceBuffer<'ctx>, GdnMatrixKind)> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        let i = match role {
+            GdnMatrixRole::Qkv => 0,
+            GdnMatrixRole::Z => 1,
+            GdnMatrixRole::Alpha => 2,
+            GdnMatrixRole::Beta => 3,
+            GdnMatrixRole::Out => 4,
+        };
+        let (index, kind) = entry.matrices[i];
+        Ok((self.buffer(index)?, kind))
+    }
+    pub(super) fn gdn_aux(&self, entry: &GdnResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok([
+            self.buffer(entry.aux[0])?,
+            self.buffer(entry.aux[1])?,
+            self.buffer(entry.aux[2])?,
+            self.buffer(entry.aux[3])?,
+        ])
+    }
+    pub(super) fn qsa_matrix(
+        &self,
+        entry: &QsaResident,
+        role: QsaMatrixRole,
+    ) -> Result<(&DeviceBuffer<'ctx>, QsaMatrixKind)> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        let i = match role {
+            QsaMatrixRole::Q => 0,
+            QsaMatrixRole::K => 1,
+            QsaMatrixRole::V => 2,
+            QsaMatrixRole::IndexQ => 3,
+            QsaMatrixRole::IndexK => 4,
+            QsaMatrixRole::Out => 5,
+        };
+        let (index, kind) = entry.matrices[i];
+        Ok((self.buffer(index)?, kind))
+    }
+    pub(super) fn qsa_norms(&self, entry: &QsaResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok([
+            self.buffer(entry.norms[0])?,
+            self.buffer(entry.norms[1])?,
+            self.buffer(entry.norms[2])?,
+            self.buffer(entry.norms[3])?,
+        ])
+    }
+    pub(super) fn gr_buffers(
+        &self,
+        entry: &GrResident,
+    ) -> Result<[Option<&DeviceBuffer<'ctx>>; 4]> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok([
+            entry.buffers[0].map(|i| self.buffer(i)).transpose()?,
+            entry.buffers[1].map(|i| self.buffer(i)).transpose()?,
+            entry.buffers[2].map(|i| self.buffer(i)).transpose()?,
+            entry.buffers[3].map(|i| self.buffer(i)).transpose()?,
+        ])
+    }
+    pub(crate) fn counters(&self) -> DenseCacheCounters {
+        self.counters.get()
+    }
+    pub(crate) fn close(self) -> Result<()> {
+        let mut error = None;
+        for b in self.buffers {
+            if let Err(e) = b.release() {
+                error.get_or_insert(driver_error(e));
+            }
+        }
+        error.map_or(Ok(()), Err)
+    }
+}

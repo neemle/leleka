@@ -27,6 +27,254 @@ pub(crate) struct TargetStepProduct {
     streams: Box<[f32]>,
     origin: TargetStepOrigin,
 }
+
+/// This single ignored test exercises actual reset, not two fresh requests.
+/// All helpers disappear from serving builds. No tensor words enter logs or
+/// assertion formatting; only equality and bounded counts are reported.
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod reset_replay_sdet {
+    use super::*;
+    use crate::qwen_forward::session::ResetReplaySnapshot;
+    use leleka_cuda_driver::Driver;
+    use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
+    use std::{env, path::PathBuf, rc::Rc};
+
+    const TOKENS: [u64; 4] = [0, 1, 0, 1];
+    const VOCABULARY: usize = 248_320;
+    const DEVICE_BUDGET: usize = 1024 * 1024 * 1024;
+    const HOST_RETENTION_LIMIT: usize = 1024 * 1024 * 1024;
+    // One complete pinned state at position <=4, all logits and conservative
+    // metadata. Six copies charge four baseline prefixes, live prior and one
+    // pending/replayed state, even when immutable pages are physically shared.
+    const PREFIX_BOUND: usize = 36 * (786_432 + 30_720) * 4
+        + 9 * 10_240 * 4
+        + 12 * (2 * 2048 * 2 + (128 + 384 + 128) * 4)
+        + VOCABULARY * 4
+        + 65_536;
+
+    struct CapturedStep {
+        state: ResetReplaySnapshot,
+        logits: Box<[u32]>,
+        greedy: u32,
+    }
+
+    fn capture_committed(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        greedy: TokenId,
+        index: usize,
+    ) -> CapturedStep {
+        // Called only after step_with_kar_ple_output returned commit success.
+        let logits = output
+            .test_reset_replay_take_logits()
+            .expect("committed logit observation missing");
+        assert_eq!(
+            logits.len(),
+            VOCABULARY,
+            "full vocabulary observation required"
+        );
+        assert!(
+            greedy.get() < VOCABULARY as u32,
+            "greedy outside vocabulary"
+        );
+        let state = session
+            .test_reset_replay_snapshot(binding)
+            .expect("committed numeric state snapshot refused");
+        let predecessors = if index == 0 {
+            [-1, TOKENS[0] as i32]
+        } else {
+            [TOKENS[index - 1] as i32, TOKENS[index] as i32]
+        };
+        assert!(
+            state.has_prefix((index + 1) as u64, predecessors),
+            "committed prefix metadata differs"
+        );
+        let retained = state
+            .retained_bytes()
+            .and_then(|n| n.checked_add(logits.len().checked_mul(4)?))
+            .expect("retained prefix byte extent overflow");
+        assert!(
+            retained <= PREFIX_BOUND,
+            "retained prefix exceeds predeclared bound"
+        );
+        CapturedStep {
+            state,
+            logits,
+            greedy: greedy.get(),
+        }
+    }
+
+    /// Narrow test entry can borrow an already verified/loaded operator owner.
+    /// It never opens model paths, swaps providers or reloads weights/cache.
+    pub(in crate::qwen_forward) fn check_on_loaded(
+        binding: &ModelBinding,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        cache: &mut KarPleCache<'_>,
+    ) {
+        let charged = PREFIX_BOUND
+            .checked_mul(6)
+            .expect("reset/replay retention extent overflow");
+        assert!(
+            charged <= HOST_RETENTION_LIMIT,
+            "reset/replay host budget refused"
+        );
+        assert!(
+            binding.kar_ple_binding().is_some(),
+            "explicit pinned KAR required"
+        );
+        let layer_bound = validate_layer_plan(binding).expect("verified topology refused");
+        assert_eq!(layer_bound.get(), 48, "pinned complete topology required");
+        let mut gdn_count = 0;
+        let mut qsa_count = 0;
+        for descriptor in binding.ordered_layers() {
+            match descriptor.kind() {
+                BoundLayerKind::Gdn => gdn_count += 1,
+                BoundLayerKind::Qsa => qsa_count += 1,
+            }
+            eprintln!(
+                "reset-replay disposition layer={} kind={:?}",
+                descriptor.index(),
+                descriptor.kind()
+            );
+        }
+        assert_eq!((gdn_count, qsa_count), (36, 12));
+        // The verified closed artifact/binder fixes the main vocabulary; PLE
+        // hash-table vocabularies are separate and must not be used here.
+        let vocabulary =
+            Dimension::new(u64::from(crate::model_binding::qwen4exp_input::VOCABULARY))
+                .expect("verified vocabulary refused");
+        assert_eq!(vocabulary.get(), VOCABULARY as u32);
+        let context_length = Dimension::new(u64::from(binding.input_constants().context_length()))
+            .expect("verified context refused");
+        let fresh = session
+            .test_reset_replay_snapshot(binding)
+            .expect("fresh session snapshot refused");
+        assert!(
+            fresh.has_prefix(0, [-1, -1]),
+            "already-used session refused"
+        );
+        let mut baseline = Vec::new();
+        baseline
+            .try_reserve_exact(TOKENS.len())
+            .expect("baseline retention allocation failed");
+        output
+            .test_reset_replay_record(true)
+            .expect("logit observer refused");
+        for (index, token) in TOKENS.into_iter().enumerate() {
+            let greedy = QwenForward::step_with_kar_ple_output(
+                binding,
+                TokenId::new(token, vocabulary).expect("fixed token refused"),
+                Position::new(index as u64, context_length).expect("fixed position refused"),
+                session,
+                output,
+                cache,
+            )
+            .expect("baseline full forward refused");
+            baseline.push(capture_committed(binding, session, output, greedy, index));
+        }
+
+        QwenForward::reset(session).expect("actual owner reset failed");
+        let reset = session
+            .test_reset_replay_snapshot(binding)
+            .expect("reset state snapshot refused");
+        assert!(
+            fresh.numeric_eq(&reset),
+            "reset did not clear complete committed state"
+        );
+        for (index, (token, expected)) in TOKENS.into_iter().zip(&baseline).enumerate() {
+            let greedy = QwenForward::step_with_kar_ple_output(
+                binding,
+                TokenId::new(token, vocabulary).expect("fixed replay token refused"),
+                Position::new(index as u64, context_length).expect("fixed replay position refused"),
+                session,
+                output,
+                cache,
+            )
+            .expect("replayed full forward refused");
+            let actual = capture_committed(binding, session, output, greedy, index);
+            assert!(
+                actual.greedy == expected.greedy,
+                "replay greedy mismatch at step {index}"
+            );
+            assert!(
+                actual.logits.as_ref() == expected.logits.as_ref(),
+                "full logit word mismatch at step {index}"
+            );
+            assert!(
+                actual.state.numeric_eq(&expected.state),
+                "complete committed numeric state mismatch at step {index}"
+            );
+            eprintln!("reset-replay exact comparison passed at step={index}");
+        }
+        output
+            .test_reset_replay_record(false)
+            .expect("logit observer did not drain");
+        eprintln!(
+            "reset-replay PASS tokens=4 replay=4 resets=1 logits_per_step=248320 gdn=36 qsa=12 host_retention_bound={charged}"
+        );
+    }
+
+    #[test]
+    #[ignore = "one explicitly scheduled pinned KAR model load and NVIDIA GPU; no live-load duplication"]
+    fn pinned_kar_same_session_reset_replays_all_logits_and_numeric_state() {
+        let path = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .expect("missing pinned reset/replay test path")
+        };
+        let shard0 = VerifiedGgufFile::open(
+            &path("LELEKA_STRA169_IQ3S_SHARD0"),
+            "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
+        )
+        .expect("pinned reset/replay shard0 verification failed");
+        let shard1 = VerifiedGgufFile::open(
+            &path("LELEKA_STRA169_IQ3S_SHARD1"),
+            "sha256:316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+        )
+        .expect("pinned reset/replay shard1 verification failed");
+        let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
+            .expect("pinned reset/replay artifact binding failed");
+        let binding = ModelBinding::from_artifact_with_pinned_kar_ple(
+            artifact,
+            &path("LELEKA_STRA169_KAR_ARCHIVE"),
+            &path("LELEKA_STRA169_KAR_STAGING"),
+        )
+        .expect("pinned reset/replay KAR binding failed");
+        let driver = Driver::load().expect("reset/replay CUDA driver load failed");
+        let device = driver
+            .device(0)
+            .expect("reset/replay device selection failed");
+        let context = Rc::new(
+            device
+                .create_context(DEVICE_BUDGET)
+                .expect("reset/replay Context refused"),
+        );
+        let output =
+            OutputStage::load(&binding, context.as_ref()).expect("resident head load failed");
+        let mut cache = KarPleCache::new(
+            context.as_ref(),
+            binding
+                .kar_ple_binding()
+                .expect("pinned KAR provider missing"),
+        )
+        .expect("resident KAR cache load failed");
+        let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+        check_on_loaded(&binding, &mut session, &output, &mut cache);
+        drop(session);
+        drop(cache);
+        drop(output);
+        context
+            .synchronize()
+            .expect("reset/replay final synchronization failed");
+        assert_eq!(
+            context.allocated_bytes(),
+            0,
+            "owned device buffers retained after teardown"
+        );
+    }
+}
 impl TargetStepProduct {
     pub(super) fn mtp_source<'a>(
         &'a self,
@@ -103,6 +351,7 @@ fn diagnose<T>(phase: ForwardPhase, layer: u32, pos: Position, result: Result<T>
     })
 }
 
+use super::{dense_weight_cache::DenseWeightCache, moe_weight_cache::MoeWeightCache};
 pub(crate) struct QwenForward;
 
 impl QwenForward {
@@ -148,8 +397,10 @@ impl QwenForward {
         output: Option<&OutputStage<'_, '_>>,
         kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TokenId> {
-        Self::step_core(binding, token, pos, session, output, kar_cache, false)
-            .map(|(predicted, _)| predicted)
+        Self::step_core(
+            binding, token, pos, session, output, kar_cache, None, None, false,
+        )
+        .map(|(predicted, _)| predicted)
     }
 
     /// Retain the pre-output four-stream residual only for explicit MTP use.
@@ -162,8 +413,54 @@ impl QwenForward {
         output: &OutputStage<'_, '_>,
         kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TargetStepProduct> {
-        let (predicted, streams) =
-            Self::step_core(binding, token, pos, session, Some(output), kar_cache, true)?;
+        Self::step_for_mtp_cached(binding, token, pos, session, output, kar_cache, None, None)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn step_cached(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
+        moe_cache: &mut MoeWeightCache<'_>,
+        dense_cache: &DenseWeightCache<'_>,
+    ) -> Result<TokenId> {
+        Self::step_core(
+            binding,
+            token,
+            pos,
+            session,
+            Some(output),
+            kar_cache,
+            Some(moe_cache),
+            Some(dense_cache),
+            false,
+        )
+        .map(|(token, _)| token)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn step_for_mtp_cached(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
+        moe_cache: Option<&mut MoeWeightCache<'_>>,
+        dense_cache: Option<&DenseWeightCache<'_>>,
+    ) -> Result<TargetStepProduct> {
+        let (predicted, streams) = Self::step_core(
+            binding,
+            token,
+            pos,
+            session,
+            Some(output),
+            kar_cache,
+            moe_cache,
+            dense_cache,
+            true,
+        )?;
         Ok(TargetStepProduct {
             binding: binding.identity(),
             token,
@@ -174,6 +471,7 @@ impl QwenForward {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn step_core(
         binding: &ModelBinding,
         token: TokenId,
@@ -181,6 +479,8 @@ impl QwenForward {
         session: &mut QwenSession<'_>,
         output: Option<&OutputStage<'_, '_>>,
         kar_cache: Option<&mut KarPleCache<'_>>,
+        mut moe_cache: Option<&mut MoeWeightCache<'_>>,
+        dense_cache: Option<&DenseWeightCache<'_>>,
         capture_mtp: bool,
     ) -> Result<(TokenId, Option<Box<[f32]>>)> {
         let mut streams = None;
@@ -188,6 +488,12 @@ impl QwenForward {
             // Validate the complete producer-bound descriptor sequence before
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
+            if let Some(cache) = dense_cache {
+                cache.validate(binding)?;
+            }
+            if let Some(cache) = moe_cache.as_deref_mut() {
+                cache.prepare_step(binding, txn.cuda_context()?)?;
+            }
 
             // A forward without its output head can never publish, so refuse
             // before reading any row or running any layer. Everything above
@@ -219,7 +525,7 @@ impl QwenForward {
                     ForwardPhase::ReadAttention,
                     layer.get(),
                     pos,
-                    read_layer_attention(binding, layer, previous.as_ref(), txn),
+                    read_layer_attention(binding, layer, previous.as_ref(), txn, dense_cache),
                 )?;
                 let injected = match descriptor.kind() {
                     BoundLayerKind::Gdn => {
@@ -228,7 +534,7 @@ impl QwenForward {
                             ForwardPhase::Gdn,
                             layer.get(),
                             pos,
-                            GdnStage::step(binding, layer, &residual, &prior, txn),
+                            GdnStage::step(binding, layer, &residual, &prior, txn, dense_cache),
                         )?;
                         attention.validate_origin(&binding.identity())?;
                         attention.identity().validate(token, pos, layer)?;
@@ -253,7 +559,15 @@ impl QwenForward {
                             ForwardPhase::QsaIndex,
                             layer.get(),
                             pos,
-                            QsaIndexStage::prepare(binding, layer, &residual, pos, &prior, txn),
+                            QsaIndexStage::prepare(
+                                binding,
+                                layer,
+                                &residual,
+                                pos,
+                                &prior,
+                                txn,
+                                dense_cache,
+                            ),
                         )?;
                         prepared.validate_origin(&binding.identity(), layer)?;
                         prepared.identity().validate(token, pos, layer)?;
@@ -263,7 +577,7 @@ impl QwenForward {
                             ForwardPhase::QsaAttention,
                             layer.get(),
                             pos,
-                            QsaAttentionStage::decode(binding, layer, prepared, txn),
+                            QsaAttentionStage::decode(binding, layer, prepared, txn, dense_cache),
                         )?;
                         attention.validate_origin(&binding.identity(), layer)?;
                         attention.identity().validate(token, pos, layer)?;
@@ -285,19 +599,26 @@ impl QwenForward {
                     ForwardPhase::GrFfn,
                     layer.get(),
                     pos,
-                    GrStage::read_ffn(binding, layer, &injected, txn),
+                    GrStage::read_ffn(binding, layer, &injected, txn, dense_cache),
                 )?;
                 let route = diagnose(
                     ForwardPhase::MoeRoute,
                     layer.get(),
                     pos,
-                    MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn),
+                    MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn, dense_cache),
                 )?;
                 let experts = diagnose(
                     ForwardPhase::MoeExpert,
                     layer.get(),
                     pos,
-                    MoeExpertStage::execute(binding, layer, route, &ffn, txn),
+                    MoeExpertStage::execute(
+                        binding,
+                        layer,
+                        route,
+                        &ffn,
+                        txn,
+                        moe_cache.as_deref_mut(),
+                    ),
                 )?;
                 experts.validate_origin(&binding.identity())?;
                 experts.identity().validate(token, pos, layer)?;
@@ -315,8 +636,10 @@ impl QwenForward {
                 ForwardPhase::Output,
                 binding.layer_count().saturating_sub(1),
                 pos,
-                output.logits(binding, final_residual, txn),
+                output.logits_cached(binding, final_residual, txn, dense_cache),
             )?;
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            output.test_reset_replay_capture(&logits)?;
             let predicted = txn.finish_forward(logits)?;
             if capture_mtp {
                 let mut owned = Vec::new();
@@ -345,13 +668,14 @@ fn read_layer_attention(
     layer: LayerId,
     previous: Option<&InjectedResidual>,
     txn: &mut QwenStepTxn,
+    cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<ResidualReady> {
     match layer.get() {
         0 => {
             if previous.is_some() {
                 return Err(Error::IdentityMismatch);
             }
-            GrStage::apply(binding, layer, txn)
+            GrStage::apply(binding, layer, txn, cache)
         }
         1 => {
             let previous = previous.ok_or(Error::IdentityMismatch)?;
@@ -367,13 +691,14 @@ fn read_layer_attention(
                 .validate(txn.token(), txn.position(), layer)?;
             let pending = ple.take_pending()?;
             txn.stage_ple(&prior, pending)?;
-            GrStage::read_attention_after_ple(binding, layer, &ple, txn)
+            GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
         }
         _ => GrStage::read_attention(
             binding,
             layer,
             previous.ok_or(Error::IdentityMismatch)?,
             txn,
+            cache,
         ),
     }
 }

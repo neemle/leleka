@@ -4,6 +4,7 @@
 use super::contract::{
     Dimension, Error, ExpertId, FiniteF32, LayerId, Position, Result, Stage, TokenId, TokenLayer,
 };
+use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
@@ -123,6 +124,7 @@ impl MoeRouteStage {
         layer: LayerId,
         residual: &ResidualReady,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<RoutedExperts> {
         txn.validate_binding(&binding.identity())?;
         if layer.get() >= binding.layer_count() {
@@ -146,7 +148,14 @@ impl MoeRouteStage {
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
-        let values = project_logits(context, binding, &weights, residual.mixed())?;
+        let values = project_logits(
+            context,
+            binding,
+            &weights,
+            residual.mixed(),
+            layer.get(),
+            cache,
+        )?;
         let logits = RouterLogits::from_preceding(
             binding,
             identity.token(),
@@ -204,6 +213,8 @@ fn project_logits(
     binding: &ModelBinding,
     weights: &MoeRouteWeights,
     activation: &[f32],
+    layer: u32,
+    cache: Option<&DenseWeightCache<'_>>,
 ) -> Result<[f32; EXPERTS]> {
     let mut input_bytes = [0u8; COLUMNS * 4];
     for (bytes, value) in input_bytes
@@ -218,52 +229,50 @@ fn project_logits(
         .allocate(input_bytes.len())
         .map_err(map_driver_error)?;
     input.copy_from(&input_bytes).map_err(map_driver_error)?;
-    let result = collect_logits(|first| {
+    let mut owned = None;
+    let matrix = if let Some(cache) = cache {
+        cache.router(binding, layer)?
+    } else {
         let block = binding
-            .moe_route_matrix_block(weights, first, TILE_ROWS)
+            .moe_route_matrix_block(weights, 0, EXPERTS)
             .map_err(binding_error)?;
-        let mut matrix = context
+        let mut b = context
             .allocate(block.bytes().len())
             .map_err(map_driver_error)?;
-        matrix.copy_from(block.bytes()).map_err(map_driver_error)?;
-        let mut output = context.allocate(TILE_ROWS * 4).map_err(map_driver_error)?;
-        context
-            .bf16_f32(
-                &matrix,
-                &input,
-                &mut output,
-                Bf16ProjectionShape {
-                    rows: TILE_ROWS,
-                    columns: COLUMNS,
-                },
-            )
-            .map_err(map_driver_error)?;
-        let mut bytes = [0u8; TILE_ROWS * 4];
-        output.copy_to(&mut bytes).map_err(map_driver_error)?;
-        // Completion and both successful frees precede tile admission.
-        let output_release = output.release().map_err(map_driver_error);
-        let matrix_release = matrix.release().map_err(map_driver_error);
-        output_release?;
-        matrix_release?;
-        Ok(std::array::from_fn(|i| {
-            f32::from_bits(u32::from_le_bytes(
-                bytes[i * 4..i * 4 + 4]
-                    .try_into()
-                    .expect("fixed tile extent"),
-            ))
-        }))
-    });
-    let release = input.release().map_err(map_driver_error);
-    match result {
-        Err(error) => Err(error),
-        Ok(values) => {
-            release?;
-            Ok(values)
-        }
+        b.copy_from(block.bytes()).map_err(map_driver_error)?;
+        owned = Some(b);
+        owned.as_ref().ok_or(Error::IdentityMismatch)?
+    };
+    let mut output = context.allocate(EXPERTS * 4).map_err(map_driver_error)?;
+    context
+        .bf16_f32(
+            matrix,
+            &input,
+            &mut output,
+            Bf16ProjectionShape {
+                rows: EXPERTS,
+                columns: COLUMNS,
+            },
+        )
+        .map_err(map_driver_error)?;
+    let mut bytes = [0u8; EXPERTS * 4];
+    output.copy_to(&mut bytes).map_err(map_driver_error)?;
+    output.release().map_err(map_driver_error)?;
+    if let Some(v) = owned {
+        v.release().map_err(map_driver_error)?;
     }
+    input.release().map_err(map_driver_error)?;
+    let values = std::array::from_fn(|i| {
+        f32::from_le_bytes(
+            bytes[i * 4..i * 4 + 4]
+                .try_into()
+                .expect("fixed router output"),
+        )
+    });
+    validate_logits(&values)?;
+    Ok(values)
 }
 
-// This seam assembles completed GPU readbacks only; it performs no host GEMV.
 fn collect_logits(
     mut tile: impl FnMut(usize) -> Result<[f32; TILE_ROWS]>,
 ) -> Result<[f32; EXPERTS]> {

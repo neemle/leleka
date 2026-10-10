@@ -4,8 +4,10 @@ use crate::{
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
+        dense_weight_cache::DenseWeightCache,
         executor::{QwenForward, TargetStepProduct},
         kar_ple_cache::KarPleCache,
+        moe_weight_cache::MoeWeightCache,
         mtp_decode::{MtpDecoder, MtpWindowError, MtpWindowSpec},
         output::OutputStage,
         session::QwenSession,
@@ -343,6 +345,8 @@ enum LoadPhase {
     Context,
     OutputHead,
     KarCache,
+    MoeWeightCache,
+    DenseWeightCache,
     Identity,
 }
 
@@ -545,6 +549,24 @@ fn serve_load(
                 exhausted("KAR PLE cache initialization failed"),
             )
         })?;
+    // Immutable weights borrow this actor's stable external Context. MTP pack
+    // and fixed dense stages are charged before the lazy MoE LRU can grow.
+    let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref()).map_err(|e| {
+        load_forward_failure(
+            LoadPhase::MoeWeightCache,
+            e,
+            exhausted("MoE/MTP weight cache initialization failed"),
+        )
+    })?;
+    // This fixed resident MTP charge never participates in the main LRU.
+    let mtp_resident_bytes = moe_cache.counters().upload_bytes;
+    let dense_cache = DenseWeightCache::new(&binding, context.as_ref()).map_err(|e| {
+        load_forward_failure(
+            LoadPhase::DenseWeightCache,
+            e,
+            exhausted("dense weight cache initialization failed"),
+        )
+    })?;
     // Exercise only structural session initialization; no synthetic inference
     // or repeated model/GPU qualification is performed during load.
     let initial_session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
@@ -622,10 +644,14 @@ fn serve_load(
                 }
                 let mut session =
                     QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+                let before_moe = moe_cache.counters();
+                let before_dense = dense_cache.counters();
                 let run = Generation {
                     binding: &binding,
                     output: &output,
                     kar_cache: kar_cache.as_mut(),
+                    moe_cache: &mut moe_cache,
+                    dense_cache: &dense_cache,
                     session: &mut session,
                     tokenizer: &tokenizer,
                     sink: &sink,
@@ -636,6 +662,46 @@ fn serve_load(
                     mtp: matches!(loaded.effective_mode, InferenceMode::ExperimentalMtp { .. }),
                 };
                 let result = generate(run, &prompt, request.max_output_tokens);
+                {
+                    use std::io::Write;
+                    let after_moe = moe_cache.counters();
+                    let after_dense = dense_cache.counters();
+                    let outcome = match &result {
+                        Ok(_) => "completed",
+                        Err(GenerationFailure::Cancelled) => "cancelled",
+                        Err(GenerationFailure::Backend(_)) => "failed",
+                    };
+                    // Resident main bytes are successful uploads less successful
+                    // LRU frees; eager MTP/dense weights are never eviction victims.
+                    let main_resident = after_moe
+                        .upload_bytes
+                        .saturating_sub(mtp_resident_bytes)
+                        .saturating_sub(after_moe.eviction_bytes);
+                    let _ = writeln!(
+                        std::io::stderr().lock(),
+                        "leleka-weight-cache phase=generation outcome={outcome} hits={} misses={} source_bytes={} upload_bytes={} eviction_bytes={} dense_hits={} dense_source_bytes={} dense_upload_bytes={} resident_main_bytes={} resident_dense_bytes={} resident_mtp_bytes={} context_allocated_bytes={}",
+                        after_moe.hits.saturating_sub(before_moe.hits),
+                        after_moe.misses.saturating_sub(before_moe.misses),
+                        after_moe.read_bytes.saturating_sub(before_moe.read_bytes),
+                        after_moe
+                            .upload_bytes
+                            .saturating_sub(before_moe.upload_bytes),
+                        after_moe
+                            .eviction_bytes
+                            .saturating_sub(before_moe.eviction_bytes),
+                        after_dense.hits.saturating_sub(before_dense.hits),
+                        after_dense
+                            .read_bytes
+                            .saturating_sub(before_dense.read_bytes),
+                        after_dense
+                            .upload_bytes
+                            .saturating_sub(before_dense.upload_bytes),
+                        main_resident,
+                        after_dense.upload_bytes,
+                        mtp_resident_bytes,
+                        context.allocated_bytes()
+                    );
+                }
                 let terminal = match result {
                     Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
                     Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
@@ -652,12 +718,39 @@ fn serve_load(
         }
     }
     shared.ready.store(false, Ordering::Release);
+    {
+        use std::io::Write;
+        let moe = moe_cache.counters();
+        let dense = dense_cache.counters();
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "leleka-weight-cache hits={} misses={} read_bytes={} upload_bytes={} eviction_bytes={} dense_hits={} dense_matrices={} dense_read_bytes={} dense_upload_bytes={}",
+            moe.hits,
+            moe.misses,
+            moe.read_bytes,
+            moe.upload_bytes,
+            moe.eviction_bytes,
+            dense.hits,
+            dense.matrices,
+            dense.read_bytes,
+            dense.upload_bytes
+        );
+    }
+    let moe_closed = moe_cache.close();
+    let dense_closed = dense_cache.close();
     drop(kar_cache);
     drop(output);
     let closed = Rc::try_unwrap(context)
         .map_err(|_| unavailable("native context still borrowed"))?
         .close()
         .map_err(|_| unavailable("native context cleanup failed"));
+    let closed = closed.and_then(|()| {
+        if moe_closed.is_err() || dense_closed.is_err() {
+            Err(unavailable("weight cache cleanup failed"))
+        } else {
+            Ok(())
+        }
+    });
     if closed.is_err() {
         shared.shutdown.store(true, Ordering::Release);
     }
@@ -876,6 +969,8 @@ struct Generation<'a, 'context, 'driver> {
     binding: &'a ModelBinding,
     output: &'a OutputStage<'context, 'driver>,
     kar_cache: Option<&'a mut KarPleCache<'context>>,
+    moe_cache: &'a mut MoeWeightCache<'context>,
+    dense_cache: &'a DenseWeightCache<'context>,
     session: &'a mut QwenSession<'driver>,
     tokenizer: &'a Tokenizer,
     sink: &'a GenerationSink,
@@ -914,23 +1009,16 @@ impl Generation<'_, '_, '_> {
             self.context_tokens,
             position,
         )?;
-        let forwarded = match self.kar_cache.as_mut() {
-            Some(cache) => QwenForward::step_with_kar_ple_output(
-                self.binding,
-                token,
-                position,
-                self.session,
-                self.output,
-                cache,
-            ),
-            None => QwenForward::step_with_output(
-                self.binding,
-                token,
-                position,
-                self.session,
-                self.output,
-            ),
-        };
+        let forwarded = QwenForward::step_cached(
+            self.binding,
+            token,
+            position,
+            self.session,
+            self.output,
+            self.kar_cache.as_deref_mut(),
+            self.moe_cache,
+            self.dense_cache,
+        );
         let token = forwarded.map_err(|failure| {
             // Fixed enums and numeric position only; no token/prompt/path
             // diagnostics. A stderr failure cannot replace the real error.
@@ -991,13 +1079,15 @@ impl Generation<'_, '_, '_> {
             self.context_tokens,
             position,
         )?;
-        let result = QwenForward::step_for_mtp(
+        let result = QwenForward::step_for_mtp_cached(
             self.binding,
             token,
             position,
             self.session,
             self.output,
             self.kar_cache.as_deref_mut(),
+            Some(self.moe_cache),
+            Some(self.dense_cache),
         );
         let product = result.map_err(|e| self.mtp_error(e))?;
         if self.cancelled() {
@@ -1103,7 +1193,14 @@ fn generate_mtp(
         if let Some(&next) = prompt.get(position + 1) {
             let next = TokenId::new(u64::from(next), vocab).map_err(|e| run.mtp_error(e))?;
             decoder
-                .warm(run.binding, run.session, &product, next, run.output)
+                .warm(
+                    run.binding,
+                    run.session,
+                    &product,
+                    next,
+                    run.output,
+                    run.moe_cache,
+                )
                 .map_err(|e| run.mtp_error(e))?;
         }
         latest = Some(product);
@@ -1161,6 +1258,8 @@ fn generate_mtp(
                 run.session,
                 run.output,
                 run.kar_cache.as_deref_mut(),
+                run.moe_cache,
+                run.dense_cache,
                 spec,
                 || {
                     cancel.load(Ordering::Acquire)

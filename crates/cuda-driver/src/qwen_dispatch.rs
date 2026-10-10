@@ -539,6 +539,61 @@ impl Context<'_> {
         )
     }
 
+    /// Original512-expert S2 bank; exactly640 gate then640 up results.
+    /// No row/plane slices or caller geometry are exposed.
+    pub fn mtp_s2_gate_up_full(
+        &self,
+        bank: &DeviceBuffer<'_>,
+        expert: u32,
+        q: &DeviceBuffer<'_>,
+        xscales: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.mtp_s2_full_call(Operation::MtpS2GateUpFull, bank, expert, q, xscales, out)
+    }
+
+    /// Original512-expert S2 bank; exactly2560 down results.
+    pub fn mtp_s2_down_full(
+        &self,
+        bank: &DeviceBuffer<'_>,
+        expert: u32,
+        q: &DeviceBuffer<'_>,
+        xscales: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.mtp_s2_full_call(Operation::MtpS2DownFull, bank, expert, q, xscales, out)
+    }
+
+    #[allow(clippy::too_many_arguments)] // Two closed source ABIs, no caller geometry.
+    fn mtp_s2_full_call(
+        &self,
+        operation: Operation,
+        bank: &DeviceBuffer<'_>,
+        expert: u32,
+        q: &DeviceBuffer<'_>,
+        xscales: &DeviceBuffer<'_>,
+        out: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        let layout = qwen_ffi::mtp_s2_full_layout(operation, expert)?;
+        let (asset, layout, handles) = admission(
+            self,
+            &[bank, q, xscales, out],
+            Admission {
+                operation,
+                layout: Ok(layout),
+                asset: qwen_ffi::asset(operation),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(operation, layout, handles, 0.0),
+        )
+    }
+
     #[allow(clippy::too_many_arguments)] // Fixed source ABI operands, not caller selected geometry.
     pub fn mtp_swiglu_640(
         &self,
@@ -1350,6 +1405,41 @@ impl Context<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn full_s2_bank_extent_and_output_refusals() {
+        for operation in [Operation::MtpS2GateUpFull, Operation::MtpS2DownFull] {
+            let layout = qwen_ffi::mtp_s2_full_layout(operation, 511).unwrap();
+            // Distinct synthetic ranges; no707MB host/device allocation.
+            let handles = std::array::from_fn(|i| {
+                ffi::BufferHandle::synthetic(0x1_0000_0000 * (i as u64 + 1))
+            });
+            ranges_layout(operation, layout, handles, layout.bytes, false).unwrap();
+            for i in 0..layout.count {
+                for difference in [-1i64, 1] {
+                    let mut bytes = layout.bytes;
+                    bytes[i] = (bytes[i] as i64 + difference) as usize;
+                    assert_eq!(
+                        ranges_layout(operation, layout, handles, bytes, false),
+                        Err(Error::InvalidQwenShape)
+                    );
+                }
+                if i != 3 {
+                    let mut aliased = handles;
+                    aliased[3] = handles[i];
+                    assert_eq!(
+                        ranges_layout(operation, layout, aliased, layout.bytes, false),
+                        Err(Error::OutputAliasesInput)
+                    );
+                }
+            }
+            // Full-bank slots are admitted only by their independent actual-GPU receipt.
+            qwen_ffi::asset(operation)
+                .expect("qualified full S2 asset")
+                .validate(operation)
+                .unwrap();
+        }
+    }
+
     #[test]
     fn mtp_new_ninth_output_and_scale_extent_refuse() {
         for operation in [

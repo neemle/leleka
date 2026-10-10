@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use super::contract::{Dimension, Error, LayerId, Result, Stage, TokenLayer};
+use super::dense_weight_cache::DenseWeightCache;
 use super::input::PleReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
@@ -135,6 +136,7 @@ impl GrStage {
         binding: &ModelBinding,
         layer: LayerId,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<ResidualReady> {
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
@@ -153,6 +155,7 @@ impl GrStage {
             identity,
             input.streams().values(),
             txn,
+            cache,
         )
     }
 
@@ -161,6 +164,7 @@ impl GrStage {
         layer: LayerId,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<ResidualReady> {
         residual.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         residual
@@ -172,6 +176,7 @@ impl GrStage {
             residual.identity,
             residual.streams(),
             txn,
+            cache,
         )
     }
 
@@ -180,6 +185,7 @@ impl GrStage {
         layer: LayerId,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<ResidualReady> {
         validate_layer(layer, binding.layer_count())?;
         // Layer one must consume the PLE producer's updated streams. Using
@@ -202,6 +208,7 @@ impl GrStage {
             TokenLayer::new(txn.token(), txn.position(), layer),
             residual.streams(),
             txn,
+            cache,
         )
     }
 
@@ -210,6 +217,7 @@ impl GrStage {
         layer: LayerId,
         ple: &PleReady,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<ResidualReady> {
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
@@ -225,6 +233,7 @@ impl GrStage {
             ple.identity(),
             ple.streams(),
             txn,
+            cache,
         )
     }
 
@@ -234,6 +243,7 @@ impl GrStage {
         identity: TokenLayer,
         streams: &[f32],
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<ResidualReady> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(identity.token(), identity.position())?;
@@ -241,14 +251,23 @@ impl GrStage {
         diagnose(GrPhase::Inputs, validate_streams(streams))?;
         let context = txn.cuda_context()?;
         admit_budget(context, READ_DEVICE_BYTES)?;
-        let weights = diagnose(
-            GrPhase::Weights,
-            binding.gr_weights(role).map_err(binding_error),
-        )?;
+        let resident = cache.map(|c| c.gr(binding, role)).transpose()?;
+        let weights = if let Some(r) = resident {
+            r.weights.clone()
+        } else {
+            std::rc::Rc::new(diagnose(
+                GrPhase::Weights,
+                binding.gr_weights(role).map_err(binding_error),
+            )?)
+        };
         if !weights.matches(&binding.identity(), role) {
             return Err(Error::IdentityMismatch);
         }
-        let candidate = read_cuda(context, &weights, streams, false)?;
+        let gpu = cache
+            .zip(resident)
+            .map(|(c, r)| c.gr_buffers(r))
+            .transpose()?;
+        let candidate = read_cuda(context, &weights, streams, false, gpu)?;
         let inject = candidate.inject.ok_or(Error::InvalidDimension)?;
         let mut saved = Vec::new();
         saved
@@ -269,6 +288,7 @@ impl GrStage {
         binding: &ModelBinding,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<Box<[f32]>> {
         txn.validate_binding(&binding.identity())?;
         let last = binding
@@ -283,14 +303,23 @@ impl GrStage {
         diagnose(GrPhase::Inputs, validate_streams(residual.streams()))?;
         let context = txn.cuda_context()?;
         admit_budget(context, READ_DEVICE_BYTES)?;
-        let weights = diagnose(
-            GrPhase::Weights,
-            binding.gr_weights(GrRole::Final).map_err(binding_error),
-        )?;
+        let resident = cache.map(|c| c.gr(binding, GrRole::Final)).transpose()?;
+        let weights = if let Some(r) = resident {
+            r.weights.clone()
+        } else {
+            std::rc::Rc::new(diagnose(
+                GrPhase::Weights,
+                binding.gr_weights(GrRole::Final).map_err(binding_error),
+            )?)
+        };
         if !weights.matches(&binding.identity(), GrRole::Final) || weights.inject().is_some() {
             return Err(Error::IdentityMismatch);
         }
-        let candidate = read_cuda(context, &weights, residual.streams(), true)?;
+        let gpu = cache
+            .zip(resident)
+            .map(|(c, r)| c.gr_buffers(r))
+            .transpose()?;
+        let candidate = read_cuda(context, &weights, residual.streams(), true, gpu)?;
         if candidate.inject.is_some() {
             return Err(Error::IdentityMismatch);
         }
@@ -340,11 +369,36 @@ fn read_cuda(
     weights: &GrWeights,
     streams: &[f32],
     final_mix: bool,
+    resident: Option<[Option<&DeviceBuffer<'_>>; 4]>,
 ) -> Result<ReadCandidate> {
     let residual = upload_f32(context, streams)?;
-    let gamma = upload_f32(context, weights.norm())?;
-    let down_weights = upload_bf16(context, weights.down())?;
-    let up_weights = upload_bf16(context, weights.up())?;
+    let gamma_owned = if resident.is_none() {
+        Some(upload_f32(context, weights.norm())?)
+    } else {
+        None
+    };
+    let down_owned = if resident.is_none() {
+        Some(upload_bf16(context, weights.down())?)
+    } else {
+        None
+    };
+    let up_owned = if resident.is_none() {
+        Some(upload_bf16(context, weights.up())?)
+    } else {
+        None
+    };
+    let gamma = resident
+        .and_then(|v| v[0])
+        .or(gamma_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let down_weights = resident
+        .and_then(|v| v[1])
+        .or(down_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
+    let up_weights = resident
+        .and_then(|v| v[2])
+        .or(up_owned.as_ref())
+        .ok_or(Error::IdentityMismatch)?;
     let mut xn = context.allocate(40960).map_err(driver_error)?;
     let mut down = context.allocate(1280).map_err(driver_error)?;
     let mut activated = context.allocate(1280).map_err(driver_error)?;
@@ -354,14 +408,14 @@ fn read_cuda(
     diagnose(
         GrPhase::Norm,
         context
-            .gr_norm_f32(&residual, &gamma, weights.epsilon(), &mut xn)
+            .gr_norm_f32(&residual, gamma, weights.epsilon(), &mut xn)
             .map_err(driver_error),
     )?;
     let xn_values = diagnose(GrPhase::Norm, download_f32(&xn, 10240))?;
     diagnose(
         GrPhase::Down,
         context
-            .gr_down_projection_bf16_f32(&down_weights, &xn, &mut down)
+            .gr_down_projection_bf16_f32(down_weights, &xn, &mut down)
             .map_err(driver_error),
     )?;
     let down_values = diagnose(GrPhase::Down, download_f32(&down, 320))?;
@@ -377,7 +431,7 @@ fn read_cuda(
     diagnose(
         GrPhase::Up,
         context
-            .gr_up_projection_bf16_f32(&up_weights, &activated, &mut gates)
+            .gr_up_projection_bf16_f32(up_weights, &activated, &mut gates)
             .map_err(driver_error),
     )?;
     let gate_values = diagnose(GrPhase::Up, download_f32(&gates, 10240))?;
@@ -409,12 +463,20 @@ fn read_cuda(
         if final_mix {
             return Err(Error::IdentityMismatch);
         }
-        let matrix = upload_bf16(context, values)?;
+        let owned = if resident.is_none() {
+            Some(upload_bf16(context, values)?)
+        } else {
+            None
+        };
+        let matrix = resident
+            .and_then(|v| v[3])
+            .or(owned.as_ref())
+            .ok_or(Error::IdentityMismatch)?;
         let mut output = context.allocate(16).map_err(driver_error)?;
         diagnose_extrema(
             GrPhase::InjectProjection,
             context
-                .gr_inject_projection_bf16_f32(&matrix, &xn, &mut output)
+                .gr_inject_projection_bf16_f32(matrix, &xn, &mut output)
                 .map_err(driver_error),
             &xn_values,
         )?;
@@ -430,26 +492,20 @@ fn read_cuda(
                 .map_err(|_| Error::InvalidDimension)?,
         );
         output.release().map_err(driver_error)?;
-        matrix.release().map_err(driver_error)?;
+        if let Some(v) = owned {
+            v.release().map_err(driver_error)?;
+        }
         result
     } else {
         None
     };
     drop(xn_values);
     // Successful publication includes confirmed explicit resource teardown.
-    for buffer in [
-        mixed,
-        products,
-        gates,
-        activated,
-        down,
-        xn,
-        up_weights,
-        down_weights,
-        gamma,
-        residual,
-    ] {
+    for buffer in [mixed, products, gates, activated, down, xn, residual] {
         buffer.release().map_err(driver_error)?;
+    }
+    for v in [gamma_owned, down_owned, up_owned].into_iter().flatten() {
+        v.release().map_err(driver_error)?;
     }
     Ok(ReadCandidate {
         mixed: mixed_values,
