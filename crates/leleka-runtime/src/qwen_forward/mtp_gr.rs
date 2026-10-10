@@ -16,6 +16,9 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::Context;
+use std::{cell::Cell, rc::Rc};
+#[path = "mtp_final_transport.rs"]
+mod mtp_final_transport;
 
 const N: usize = 2560;
 const STREAMS: usize = 4 * N;
@@ -271,6 +274,78 @@ fn fused(
 }
 
 pub(super) fn finalize(
+    binding: &ModelBinding,
+    block: &MtpBlock,
+    input: &MtpMlpReady,
+    session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<MtpDraftFinal> {
+    let failed = Rc::new(Cell::new(false));
+    let result = (|| {
+        let frame = input.frame().clone();
+        frame.validate(binding, session)?;
+        block.frame().validate(binding, session)?;
+        if !frame.same(block.frame()) {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(input.streams(), STREAMS)?;
+        validate_values(input.inject(), 4)?;
+        validate_values(block.output(), N)?;
+        for (role, shape) in [
+            (MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS)),
+            (MtpRole::FinalDown, (MtpKind::Bf16, H, STREAMS)),
+            (MtpRole::FinalUp, (MtpKind::Bf16, STREAMS, H)),
+        ] {
+            admit_role(binding, role, shape)?;
+        }
+        let context = session.mtp_context()?;
+        cache.validate(binding, context)?;
+        let gamma = f32_weights(binding, MtpRole::FinalNorm, cache)?;
+        let matrix = |role, expected| {
+            let (kind, rows, columns, weights) = cache.mtp_matrix(binding, context, role)?;
+            if (kind, rows, columns) != expected {
+                return Err(Error::InvalidDimension);
+            }
+            Ok(weights)
+        };
+        let matrices = [
+            matrix(MtpRole::FinalNorm, (MtpKind::F32, 1, STREAMS))?,
+            matrix(MtpRole::FinalDown, (MtpKind::Bf16, H, STREAMS))?,
+            matrix(MtpRole::FinalUp, (MtpKind::Bf16, STREAMS, H))?,
+        ];
+        let candidate = mtp_final_transport::compose(
+            context,
+            matrices,
+            &gamma,
+            mtp_final_transport::Inputs {
+                streams: input.streams(),
+                block: block.output(),
+                inject: input.inject(),
+            },
+            Rc::clone(&failed),
+        )?;
+        frame.validate(binding, session)?;
+        cache.validate(binding, context)?;
+        if !frame.same(input.frame()) || !frame.same(block.frame()) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(MtpDraftFinal {
+            mixed: MtpFinalMixed::from_native_mixer(frame, candidate.mixed)?,
+            streams: candidate.streams,
+        })
+    })();
+    if matches!(result, Err(Error::CudaExecution)) {
+        failed.set(true);
+    }
+    if failed.get() {
+        cache.note_transport_failure();
+    }
+    result
+}
+
+// Retained unchanged numerical baseline: independent fixtures run this original
+// host transfer schedule before the new retained chain, never as fallback.
+fn finalize_legacy(
     binding: &ModelBinding,
     block: &MtpBlock,
     input: &MtpMlpReady,

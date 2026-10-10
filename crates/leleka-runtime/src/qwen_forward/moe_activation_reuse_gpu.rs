@@ -256,7 +256,9 @@ fn former_fixture_domain_refusal(context: &Context<'_>) {
         .map(|value| value.abs())
         .fold(0.0f32, f32::max);
     let maximum_sum = values
-        .chunks_exact(32)
+        .as_chunks::<32>()
+        .0
+        .iter()
         .map(|warp| {
             warp.iter()
                 .map(|value| f64::from(*value))

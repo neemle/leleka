@@ -333,6 +333,8 @@ use super::gr::InjectedResidual;
 use crate::model_binding::qwen4exp_input::{GrRole, PleMatrixRole, PleWeights};
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Error as DriverError};
 use std::rc::Rc;
+#[path = "ple_transport.rs"]
+mod ple_transport;
 const PLE_HC: usize = 10240;
 const PLE_HISTORY: usize = 9 * PLE_HC;
 // Conservative simultaneous charge includes both histories, all disjoint
@@ -507,17 +509,31 @@ impl InputStage {
         if !weights.matches(&binding.identity()) {
             return Err(Error::IdentityMismatch);
         }
-        let candidate = ple_cuda(
-            context,
-            binding,
-            &weights,
-            input.ple_embedding(),
-            residual.streams(),
-            &prior.0.history,
-            cache.zip(resident),
-        )?;
         let layer1 = LayerId::new(1, Dimension::new(u64::from(binding.layer_count()))?)?;
         let identity = TokenLayer::new(txn.token(), txn.position(), layer1);
+        let candidate = if let Some((cache, entry)) = cache.zip(resident) {
+            ple_cuda_cached(
+                context,
+                binding,
+                &weights,
+                entry,
+                cache,
+                input.ple_embedding(),
+                residual.streams(),
+                &prior.0.history,
+                identity,
+            )?
+        } else {
+            ple_cuda(
+                context,
+                binding,
+                &weights,
+                input.ple_embedding(),
+                residual.streams(),
+                &prior.0.history,
+                None,
+            )?
+        };
         let pending = PlePending::new(prior, identity, candidate.history)?;
         Ok(PleReady {
             binding: binding.identity(),
@@ -530,6 +546,44 @@ impl InputStage {
 struct PleCandidate {
     streams: Box<[f32]>,
     history: Box<[f32]>,
+}
+#[allow(clippy::too_many_arguments)]
+fn ple_cuda_cached(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &Rc<PleWeights>,
+    entry: &PleResident,
+    cache: &DenseWeightCache<'_>,
+    embedding: &[f32],
+    streams: &[f32],
+    history: &[f32],
+    identity: TokenLayer,
+) -> Result<PleCandidate> {
+    // Serving admits only the existing verified resident for this invocation.
+    // No actual numeric owner crosses this call or enters a checkpoint.
+    cache.validate(binding)?;
+    let retained = cache.ple(binding, context)?;
+    if !std::ptr::eq(entry, retained)
+        || !Rc::ptr_eq(weights, &entry.weights)
+        || !weights.matches(&binding.identity())
+        || identity.layer().get() != 1
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    let context = cache.retained_context(binding, context)?;
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let key = cache.ple_key(entry)?;
+    let value = cache.ple_value(entry)?;
+    let aux = cache.ple_aux(entry)?;
+    let result = ple_transport::compose(
+        context, key, value, aux, embedding, streams, history, failed,
+    );
+    let candidate = result?;
+    cache.validate(binding)?;
+    if !weights.matches(&binding.identity()) || !Rc::ptr_eq(weights, &entry.weights) {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(candidate)
 }
 fn ple_cuda(
     context: &Context<'_>,

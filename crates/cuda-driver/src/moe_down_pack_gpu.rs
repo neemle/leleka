@@ -16,7 +16,7 @@ fn words(slot: usize, zero: bool) -> Vec<u8> {
     (0..2560)
         .flat_map(|i| {
             let value = if zero {
-                if (slot + i) % 2 == 0 { -0.0f32 } else { 0. }
+                if (slot + i).is_multiple_of(2) { -0.0f32 } else { 0. }
             } else {
                 (((slot * 17 + i * 3) % 97) as f32 - 48.) / 64.
             };

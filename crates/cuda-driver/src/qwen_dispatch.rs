@@ -1076,6 +1076,21 @@ impl Context<'_> {
         )
     }
 
+    /// Complete fixed PLE Value projection; forty CTAs preserve each serial row sum.
+    pub fn ple_value_full_bf16_f32(
+        &self,
+        embedding: &DeviceBuffer<'_>,
+        weights: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        self.qwen_call(
+            Operation::PleValueFull,
+            &[embedding, weights, output],
+            0.0,
+            false,
+        )
+    }
+
     /// Four PLE streams with the source's ordinary CUDA normalization profile.
     pub fn ple_grouped_norm_f32(
         &self,

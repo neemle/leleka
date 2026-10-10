@@ -270,7 +270,11 @@ impl VerifiedGgufFile {
             return Err("GGUF tensor exceeds indexed file".into());
         }
         self.check_size()?;
-        stream_file_span(&mut self.file, absolute, bytes, consume)?;
+        // Cached descriptor validation admits an empty span. Preserve both
+        // same-FD size checks without moving the retained reader's cursor.
+        if bytes != 0 {
+            stream_file_span(&mut self.file, absolute, bytes, consume)?;
+        }
         self.check_size()
     }
 
@@ -1671,6 +1675,43 @@ mod tests {
                 "fault {fault}"
             );
         }
+    }
+
+    #[test]
+    fn empty_owned_tensor_validation_preserves_cursor_bounds_and_size_checks() {
+        let fixture = OwnedFixture::new();
+        let mut source = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
+        source.file.seek(SeekFrom::Start(3)).unwrap();
+        source
+            .stream_tensor(0, 16, 0, |_| panic!("empty span invoked consumer"))
+            .unwrap();
+        assert_eq!(source.file.stream_position().unwrap(), 3);
+        for (number, offset) in [(2, 0), (0, 17), (0, u64::MAX)] {
+            assert!(
+                source
+                    .stream_tensor(number, offset, 0, |_| {
+                        panic!("invalid empty span invoked consumer")
+                    })
+                    .is_err()
+            );
+            assert_eq!(source.file.stream_position().unwrap(), 3);
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&fixture.path)
+            .unwrap()
+            .set_len(fixture.bytes.len() as u64 - 1)
+            .unwrap();
+        assert!(
+            source
+                .stream_tensor(0, 16, 0, |_| {
+                    panic!("changed-size empty span invoked consumer")
+                })
+                .unwrap_err()
+                .to_string()
+                .contains("size changed")
+        );
+        assert_eq!(source.file.stream_position().unwrap(), 3);
     }
 
     #[test]

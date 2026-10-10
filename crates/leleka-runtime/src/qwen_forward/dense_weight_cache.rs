@@ -43,7 +43,7 @@ pub(super) struct PleResident {
     owner: Rc<()>,
     pub weights: Rc<PleWeights>,
     key: usize,
-    value_tiles: Vec<usize>,
+    value: usize,
     aux: [usize; 4],
 }
 pub(crate) struct DenseWeightCache<'ctx> {
@@ -343,20 +343,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         let key = self.add(key_matrix.bytes(), key_matrix.bytes().len())?;
         drop(key_matrix);
-        // Value retains its specialized 64-row arithmetic and 40 GPU tiles.
+        // Value retains one whole immutable matrix; forty CTAs keep the original row arithmetic.
         let value_matrix = binding
             .ple_matrix_full(&weights, PleMatrixRole::Value)
             .map_err(binding_error)?;
         if value_matrix.rows() != 2560 || value_matrix.bytes().len() != 2560 * 2560 * 2 {
             return Err(Error::InvalidDimension);
         }
-        let mut value_tiles = Vec::new();
-        value_tiles
-            .try_reserve_exact(40)
-            .map_err(|_| Error::InputAllocation)?;
-        for tile in value_matrix.bytes().as_chunks::<{ 64 * 2560 * 2 }>().0 {
-            value_tiles.push(self.add(tile, tile.len())?);
-        }
+        let value = self.add(value_matrix.bytes(), value_matrix.bytes().len())?;
         drop(value_matrix);
         let mut conv = Vec::new();
         conv.try_reserve_exact(weights.conv().len() * 2)
@@ -377,7 +371,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             owner: self.owner.clone(),
             weights,
             key,
-            value_tiles,
+            value,
             aux,
         });
         Ok(())
@@ -569,6 +563,18 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(matrix)
     }
+    pub(super) fn ple_value(&self, entry: &PleResident) -> Result<&DeviceBuffer<'ctx>> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        let matrix = self.buffer(entry.value)?;
+        if matrix.len() != 13_107_200 {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(matrix)
+    }
+    // The genuine legacy diagnostic helper cannot borrow a subrange from the
+    // complete resident matrix. Refuse rather than manufacture a buffer view.
     pub(super) fn ple_value_tile(
         &self,
         entry: &PleResident,
@@ -577,11 +583,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) || !first.is_multiple_of(64) {
             return Err(Error::IdentityMismatch);
         }
-        let index = *entry
-            .value_tiles
-            .get(first / 64)
-            .ok_or(Error::InvalidDimension)?;
-        self.buffer(index)
+        if first >= 2560 {
+            return Err(Error::InvalidDimension);
+        }
+        Err(Error::Unsupported(super::contract::Stage::Input))
     }
     pub(super) fn ple_aux(&self, entry: &PleResident) -> Result<[&DeviceBuffer<'ctx>; 4]> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) {

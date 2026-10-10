@@ -179,7 +179,7 @@ fn rectangular_case(rows: usize, columns: usize, offset: f32) -> MatvecCase {
             .flat_map(|r| (0..columns).map(move |c| offset + r as f32 * 0.25 + c as f32 * 0.125))
             .collect(),
         vector: (0..columns)
-            .map(|c| (c as f32 + 1.0) * if c % 2 == 0 { 0.5 } else { -0.5 })
+            .map(|c| (c as f32 + 1.0) * if c.is_multiple_of(2) { 0.5 } else { -0.5 })
             .collect(),
     }
 }

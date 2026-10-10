@@ -1926,6 +1926,10 @@ impl Drop for DeviceBuffer<'_> {
 #[path = "moe_down_pack_gpu.rs"]
 mod moe_down_pack_gpu_tests;
 
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "ple_value_full_gpu.rs"]
+mod ple_value_full_gpu_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -31,7 +31,7 @@ fn activation(zero: bool) -> Vec<u8> {
     (0..COLUMNS)
         .flat_map(|i| {
             let value = if zero {
-                if i % 2 == 0 { -0.0f32 } else { 0.0 }
+                if i.is_multiple_of(2) { -0.0f32 } else { 0.0 }
             } else {
                 ((i % 31) as f32 - 15.) / 8.
             };
@@ -89,12 +89,14 @@ fn pair(context: &Context<'_>, format: RoutedFormat, block_bytes: usize, zero: b
         let actual = read(&output, OUTPUT_BYTES);
         assert_eq!(actual.len(), OUTPUT_BYTES);
         for (row, (actual, expected)) in actual
-            .chunks_exact(4)
-            .zip(expected.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<4>().0.iter())
             .enumerate()
         {
-            let actual = u32::from_le_bytes(actual.try_into().unwrap());
-            let expected = u32::from_le_bytes(expected.try_into().unwrap());
+            let actual = u32::from_le_bytes(*actual);
+            let expected = u32::from_le_bytes(*expected);
             assert!(f32::from_bits(actual).is_finite());
             assert!(f32::from_bits(expected).is_finite());
             assert_eq!(actual, expected, "{format:?} zero={zero} row={row}");

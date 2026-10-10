@@ -80,7 +80,7 @@ fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: us
     let activation: Vec<u8> = (0..columns)
         .flat_map(|i| {
             let value = if zero {
-                if i % 2 == 0 { -0.0f32 } else { 0.0 }
+                if i.is_multiple_of(2) { -0.0f32 } else { 0.0 }
             } else {
                 ((i % 31) as f32 - 15.) / 8.
             };
@@ -106,12 +106,14 @@ fn compare(c: &Context<'_>, format: Format, name: &str, rows: usize, columns: us
         tile.release().unwrap();
     }
     for (i, (a, b)) in actual
-        .chunks_exact(4)
-        .zip(legacy.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(legacy.as_chunks::<4>().0.iter())
         .enumerate()
     {
-        let a = u32::from_le_bytes(a.try_into().unwrap());
-        let b = u32::from_le_bytes(b.try_into().unwrap());
+        let a = u32::from_le_bytes(*a);
+        let b = u32::from_le_bytes(*b);
         assert!(f32::from_bits(a).is_finite(), "{name} row{i} nonfinite");
         assert_eq!(a, b, "{name} row{i} zero={zero}");
     }

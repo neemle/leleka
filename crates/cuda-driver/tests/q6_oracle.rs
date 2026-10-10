@@ -106,14 +106,14 @@ pub fn activation(n: usize, pattern: usize) -> Vec<f32> {
             2 => 0.,
             3 => -0.,
             4 => {
-                if i % 2 == 0 {
+                if i.is_multiple_of(2) {
                     1000.
                 } else {
                     -1000.
                 }
             }
             5 => {
-                if i % 2 == 0 {
+                if i.is_multiple_of(2) {
                     1. / 1_048_576.
                 } else {
                     -1. / 1_048_576.

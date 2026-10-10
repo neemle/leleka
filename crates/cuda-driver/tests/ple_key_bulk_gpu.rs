@@ -33,8 +33,8 @@ fn read(buffer: &DeviceBuffer<'_>, bytes: usize) -> Vec<u8> {
 // its F32 encoding to BF16 therefore introduces no fixture rounding ambiguity.
 fn weights() -> Vec<u8> {
     let mut encoded = vec![0; WEIGHT_BYTES];
-    for (row, bytes) in encoded.chunks_exact_mut(STRIDE).enumerate() {
-        for (column, bytes) in bytes.chunks_exact_mut(2).enumerate() {
+    for (row, bytes) in encoded.as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+        for (column, bytes) in bytes.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let value = ((row + column * 3) % 17) as f32 / 16. - 0.5;
             bytes.copy_from_slice(&((value.to_bits() >> 16) as u16).to_le_bytes());
         }
@@ -46,7 +46,11 @@ fn activation(zero: bool) -> Vec<u8> {
     (0..COLUMNS)
         .flat_map(|column| {
             let value = if zero {
-                if column % 2 == 0 { -0.0f32 } else { 0.0 }
+                if column.is_multiple_of(2) {
+                    -0.0f32
+                } else {
+                    0.0
+                }
             } else {
                 ((column % 31) as f32 - 15.) / 8.
             };
@@ -107,8 +111,10 @@ fn compare(context: &Context<'_>, whole: &DeviceBuffer<'_>, encoded: &[u8], zero
     assert_eq!(actual.len(), OUTPUT_BYTES);
     assert_eq!(legacy.len(), OUTPUT_BYTES);
     for (row, (actual, reference)) in actual
-        .chunks_exact(4)
-        .zip(legacy.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(legacy.as_chunks::<4>().0.iter())
         .enumerate()
     {
         let actual = word(actual);
@@ -149,13 +155,17 @@ fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: 
     );
     assert!(
         actual[..OUTPUT_BYTES - 4]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|bytes| f32::from_bits(word(bytes)).is_finite())
     );
     assert!(f32::from_bits(word(&actual[OUTPUT_BYTES - 4..])).is_nan());
     for (actual, reference) in actual[OUTPUT_BYTES - TILE_ROWS * 4..OUTPUT_BYTES - 4]
-        .chunks_exact(4)
-        .zip(legacy[..TILE_ROWS * 4 - 4].chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(legacy[..TILE_ROWS * 4 - 4].as_chunks::<4>().0.iter())
     {
         assert!(f32::from_bits(word(reference)).is_finite());
         assert_eq!(word(actual), word(reference));
@@ -163,7 +173,9 @@ fn late_nonfinite(context: &Context<'_>, whole: &mut DeviceBuffer<'_>, encoded: 
     assert!(f32::from_bits(word(&legacy[TILE_ROWS * 4 - 4..])).is_nan());
     assert!(
         !actual
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|bytes| f32::from_bits(word(bytes)).is_finite())
     );
     assert_eq!(read(&x, INPUT_BYTES), input);

@@ -71,14 +71,14 @@ fn case(c: &Context<'_>, paths: &OraclePaths, mode: usize, m: usize, n: usize, p
         .flat_map(|i| {
             let v: f32 = match pattern {
                 1 => {
-                    if i % 2 == 0 {
+                    if i.is_multiple_of(2) {
                         -0.0
                     } else {
                         0.0
                     }
                 }
                 2 => {
-                    if i % 2 == 0 {
+                    if i.is_multiple_of(2) {
                         1. / 1_048_576.
                     } else {
                         -1. / 1_048_576.

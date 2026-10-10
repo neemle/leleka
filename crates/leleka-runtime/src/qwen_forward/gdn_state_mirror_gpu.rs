@@ -31,7 +31,13 @@ fn inputs(seed: usize) -> Inputs {
             })
             .collect(),
         gate: std::array::from_fn(|i| -0.125 - ((i + seed) % 4) as f32 / 16.),
-        beta: std::array::from_fn(|i| if (i + seed) % 2 == 0 { 0.25 } else { 0.5 }),
+        beta: std::array::from_fn(|i| {
+            if (i + seed).is_multiple_of(2) {
+                0.25
+            } else {
+                0.5
+            }
+        }),
     }
 }
 

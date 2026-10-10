@@ -3,6 +3,7 @@ use crate::{Error, Result, ffi};
 use std::{
     ffi::{CStr, c_void},
     ptr::NonNull,
+    sync::OnceLock,
 };
 
 pub(super) const N: usize = 2560;
@@ -69,8 +70,9 @@ pub(super) enum Operation {
     MtpS2Swiglu,
     MtpS2GateUpFull,
     MtpS2DownFull,
+    PleValueFull,
 }
-pub(super) const OPERATIONS: [Operation; 57] = [
+pub(super) const OPERATIONS: [Operation; 58] = [
     Operation::Down,
     Operation::Up,
     Operation::InjectProjection,
@@ -128,6 +130,7 @@ pub(super) const OPERATIONS: [Operation; 57] = [
     Operation::MtpS2Swiglu,
     Operation::MtpS2GateUpFull,
     Operation::MtpS2DownFull,
+    Operation::PleValueFull,
 ];
 pub(super) const QSA_OPERATIONS: [Operation; 13] = [
     Operation::QsaSplit,
@@ -162,6 +165,7 @@ impl Operation {
             Self::GdnStep => c"leleka_gdn_step_f32",
             Self::GdnOutNorm => c"leleka_gdn_out_norm_f32",
             Self::PleValue => c"leleka_ple_value_bf16_f32",
+            Self::PleValueFull => c"leleka_ple_value_full_bf16_f32",
             Self::PleNorm => c"leleka_ple_grouped_norm_f32",
             Self::PleGate => c"leleka_ple_signed_gate_f32",
             Self::PleBroadcast => c"leleka_ple_broadcast_f32",
@@ -339,6 +343,7 @@ impl Operation {
             | Self::GdnStep
             | Self::GdnOutNorm => unreachable!("fixed GDN geometry above"),
             Self::PleValue
+            | Self::PleValueFull
             | Self::PleNorm
             | Self::PleGate
             | Self::PleBroadcast
@@ -733,6 +738,7 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
 fn ple_layout(operation: Operation) -> Option<Layout> {
     let (bytes, count, outputs, grid) = match operation {
         Operation::PleValue => ([10240, 327680, 256, 0, 0, 0, 0, 0, 0], 3, 4, 1),
+        Operation::PleValueFull => ([10240, 13107200, 10240, 0, 0, 0, 0, 0, 0], 3, 4, 40),
         Operation::PleNorm => ([40960, 40960, 40960, 0, 0, 0, 0, 0, 0], 3, 4, 4),
         Operation::PleGate => ([40960, 40960, 16, 0, 0, 0, 0, 0, 0], 3, 4, 4),
         Operation::PleBroadcast => ([10240, 16, 40960, 0, 0, 0, 0, 0, 0], 3, 4, 40),
@@ -742,7 +748,7 @@ fn ple_layout(operation: Operation) -> Option<Layout> {
     };
     let mut align = [4; 9];
     match operation {
-        Operation::PleValue => align[1] = 2,
+        Operation::PleValue | Operation::PleValueFull => align[1] = 2,
         Operation::PleConv => align[2] = 2,
         _ => (),
     }
@@ -979,8 +985,35 @@ pub(super) struct Asset {
     pub receipt: Receipt,
     pub pin: Receipt,
 }
+// Only immutable code bytes are memoized. GPU handles, context ownership and
+// all operation/receipt checks remain outside this process-local content proof.
+struct PtxProof {
+    ptx: &'static [u8],
+    digest: [u8; 32],
+}
+static PTX_PROOFS: [OnceLock<PtxProof>; OPERATIONS.len()] =
+    [const { OnceLock::new() }; OPERATIONS.len()];
+
+fn inspect_ptx(ptx: &'static [u8]) -> Result<[u8; 32]> {
+    if ptx.len() < 2
+        || ptx.last() != Some(&0)
+        || ptx[..ptx.len() - 1].contains(&0)
+        || !ptx.is_ascii()
+    {
+        return Err(Error::UnsupportedQwenOperation);
+    }
+    Ok(sha256(&ptx[..ptx.len() - 1]))
+}
 impl Asset {
     pub(super) fn validate(&self, operation: Operation) -> Result<()> {
+        self.validate_with_memo(operation, &PTX_PROOFS[operation as usize], inspect_ptx)
+    }
+    fn validate_with_memo(
+        &self,
+        operation: Operation,
+        memo: &OnceLock<PtxProof>,
+        inspect: impl FnOnce(&'static [u8]) -> Result<[u8; 32]>,
+    ) -> Result<()> {
         if self.operation != operation
             || self.receipt != self.pin
             || self.receipt.version != 1
@@ -997,17 +1030,37 @@ impl Asset {
             || self.receipt.compiler_flags.is_empty()
             || self.receipt.qualification_receipt.is_empty()
             || self.receipt.comparison.is_empty()
-            || self.ptx.len() < 2
-            || self.ptx.last() != Some(&0)
-            || self.ptx[..self.ptx.len() - 1].contains(&0)
-            || !self.ptx.is_ascii()
-            || sha256(&self.ptx[..self.ptx.len() - 1]) != self.receipt.ptx_sha256
         {
             return Err(Error::UnsupportedQwenOperation);
         }
+        // Slice pointer equality includes length. Equal bytes at another
+        // allocation do not inherit this proof. The static allocation cannot
+        // change through safe Rust while retained by this immutable reference.
+        if let Some(proof) = memo.get().filter(|proof| std::ptr::eq(proof.ptx, self.ptx)) {
+            return if proof.digest == self.receipt.ptx_sha256 {
+                Ok(())
+            } else {
+                Err(Error::UnsupportedQwenOperation)
+            };
+        }
+        let digest = inspect(self.ptx)?;
+        if digest != self.receipt.ptx_sha256 {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        // A racing initializer may have retained another allocation. This
+        // invocation still has its own complete successful validation, and a
+        // later call uses the proof only if its exact allocation matches.
+        let _ = memo.set(PtxProof {
+            ptx: self.ptx,
+            digest,
+        });
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "asset_validation_cache_tests.rs"]
+mod asset_validation_cache_tests;
 // Finite router component admission. This is not a full-model capability.
 const ROUTE_RECEIPT: Receipt = Receipt {
     version: 1,
@@ -1131,6 +1184,31 @@ const PLE_ASSETS: [Asset; 6] = [
     ple_asset(Operation::PleConv),
     ple_asset(Operation::PleResidual),
 ];
+// Fixed whole Value component admitted after independent original40-tile GPU comparison.
+const PLE_VALUE_FULL_RECEIPT: Receipt = Receipt {
+    source_sha256: [
+        0x07, 0x11, 0x54, 0x62, 0x3f, 0xad, 0x20, 0x57, 0x19, 0x03, 0x3f, 0x77, 0xe2, 0xab, 0x70,
+        0xf8, 0xbf, 0x24, 0xe7, 0x43, 0xf7, 0x9c, 0x7c, 0x23, 0x18, 0x7b, 0x10, 0xfb, 0x87, 0xa6,
+        0x3c, 0xa1,
+    ],
+    ptx_sha256: [
+        0x61, 0x80, 0xf3, 0xde, 0xbc, 0x74, 0x34, 0x9d, 0x62, 0xe2, 0x9c, 0x17, 0xe0, 0x75, 0x17,
+        0xac, 0x6c, 0x15, 0x1e, 0x71, 0xea, 0xe6, 0x72, 0x97, 0x85, 0x66, 0x49, 0x58, 0x84, 0x23,
+        0x25, 0xd0,
+    ],
+    compiler: "NVCC 12.8.93; CUDA 12.8.1; GPU-hidden runc; pinned image520292dbb4f755fd360766059e62956e9379485d9e073bbd2f6e3c20c270ed66; SM120",
+    compiler_flags: "-std=c++17 -O3 -ptx -arch=sm_120 --ftz=false --prec-div=true --prec-sqrt=true --fmad=true",
+    qualification_receipt: "STRA-172 workResult7ae0dd7c-ab21-4bcc-ba13-9dd69837714a; RTX5090 installedDriver595.91.07; logSHA9a96689d44d7b228a9ebbda46cf96561ac92ee12d8adff75d25560dc9c9e491c",
+    comparison: "Original40 admitted tile kernels FIRST versus whole2560 Value: 5120 finite exactF32bits ordinary/signedzero; last-row NaN with2559 unchanged prefix;6 guards; allocated0. Component only, no model/quality/performance/release claim",
+    ..PLE_RECEIPT
+};
+const PLE_VALUE_FULL_ASSET: Asset = Asset {
+    operation: Operation::PleValueFull,
+    ptx: include_bytes!("ple_value_full_fixed.ptx"),
+    receipt: PLE_VALUE_FULL_RECEIPT,
+    pin: PLE_VALUE_FULL_RECEIPT,
+};
+
 // GR component admission: norm uses predeclared primitive intervals.
 const GR_RECEIPT: Receipt = Receipt {
     version: 1,
@@ -1683,6 +1761,7 @@ pub(super) fn asset(operation: Operation) -> Option<&'static Asset> {
         Operation::Up => Some(&BF16_ASSETS[1]),
         Operation::InjectProjection => Some(&BF16_ASSETS[2]),
         Operation::Bf16 => Some(&BF16_ASSETS[3]),
+        Operation::PleValueFull => Some(&PLE_VALUE_FULL_ASSET),
         Operation::PleValue => Some(&PLE_ASSETS[0]),
         Operation::PleNorm => Some(&PLE_ASSETS[1]),
         Operation::PleGate => Some(&PLE_ASSETS[2]),
@@ -2339,7 +2418,7 @@ mod tests {
                 assert_eq!(*alignment, if packed { 2 } else { 4 });
             }
         }
-        assert_eq!(OPERATIONS.len(), 57);
+        assert_eq!(OPERATIONS.len(), 58);
         for operation in OPERATIONS.into_iter().filter(|op| {
             !QSA_OPERATIONS.contains(op)
                 && !matches!(
@@ -2470,7 +2549,7 @@ mod tests {
                 assert!((*parameters.add(count)).is_null());
             }
         }
-        assert_eq!(OPERATIONS.len(), 57);
+        assert_eq!(OPERATIONS.len(), 58);
     }
 
     #[test]
