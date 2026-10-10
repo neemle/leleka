@@ -1,6 +1,8 @@
 //! Actor-owned immutable selected-model weights. Numeric session state is separate.
 use super::contract::{Error, Result};
 use super::gdn::{ALL_MIRROR_BYTES, GdnStateMirror};
+use super::gdn::{GdnInputLease, GdnInputScratch};
+use super::gr::GrScratch;
 use super::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
@@ -51,6 +53,8 @@ pub(crate) struct DenseWeightCache<'ctx> {
     gdn: Vec<Option<GdnResident>>,
     gdn_mirrors: Vec<Option<RefCell<GdnStateMirror<'ctx>>>>,
     mirror_failed: Rc<Cell<bool>>,
+    gdn_input: Option<RefCell<GdnInputScratch<'ctx>>>,
+    gr_scratch: Option<RefCell<GrScratch<'ctx>>>,
     qsa: Vec<Option<QsaResident>>,
     gr: Vec<GrResident>,
     router: Vec<usize>,
@@ -71,6 +75,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             gdn: Vec::new(),
             gdn_mirrors: Vec::new(),
             mirror_failed: Rc::new(Cell::new(false)),
+            gdn_input: None,
+            gr_scratch: None,
             qsa: Vec::new(),
             gr: Vec::new(),
             router: Vec::new(),
@@ -78,6 +84,17 @@ impl<'ctx> DenseWeightCache<'ctx> {
             counters: Cell::new(DenseCacheCounters::default()),
         };
         let loaded = (|| -> Result<()> {
+            // Fixed activation scratch is charged before any lazy MoE growth.
+            result.gdn_input = Some(RefCell::new(GdnInputScratch::new(
+                result.binding.clone(),
+                context,
+                result.mirror_failed.clone(),
+            )?));
+            result.gr_scratch = Some(RefCell::new(GrScratch::new(
+                binding,
+                context,
+                result.mirror_failed.clone(),
+            )?));
             result
                 .gdn
                 .try_reserve_exact(n)
@@ -371,6 +388,53 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(())
     }
+    pub(super) fn retained_context(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<&'ctx Context<'ctx>> {
+        self.check(binding)?;
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(self.context)
+    }
+    pub(super) fn gr_scratch(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<RefMut<'_, GrScratch<'ctx>>> {
+        self.retained_context(binding, context)?;
+        self.gr_scratch
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)
+    }
+    pub(super) fn gdn_input<'slot, 'source>(
+        &'slot self,
+        binding: &ModelBinding,
+        layer: u32,
+        context: &Context<'_>,
+        source: &'source [f32],
+    ) -> Result<GdnInputLease<'slot, 'source, 'ctx>> {
+        self.retained_context(binding, context)?;
+        let resident = self
+            .gdn
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)?;
+        if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+        let slot = self
+            .gdn_input
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?;
+        GdnInputScratch::lease(slot, &self.binding, context, layer, source)
+    }
     fn hit(&self) -> Result<()> {
         let mut c = self.counters.get();
         c.hits = c.hits.checked_add(1).ok_or(Error::Overflow)?;
@@ -568,6 +632,16 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     pub(crate) fn close(self) -> Result<()> {
         let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
+        if let Some(slot) = self.gdn_input
+            && let Err(e) = slot.into_inner().close()
+        {
+            error.get_or_insert(e);
+        }
+        if let Some(slot) = self.gr_scratch
+            && let Err(e) = slot.into_inner().close()
+        {
+            error.get_or_insert(e);
+        }
         for mirror in self.gdn_mirrors.into_iter().flatten() {
             if let Err(e) = mirror.into_inner().close() {
                 error.get_or_insert(e);

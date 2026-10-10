@@ -10,6 +10,10 @@ use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, GrWeights, InputBindingError, ModelBinding,
 };
 use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
+use std::{
+    cell::{Cell, RefMut},
+    rc::Rc,
+};
 
 // Complete worst-case device charge: both BF16 matrices, norm and residual,
 // every disjoint intermediate, injection matrix, and four injection scalars.
@@ -61,6 +65,127 @@ fn diagnose_extrema<T>(phase: GrPhase, result: Result<T>, finite_input: &[f32]) 
 struct ReadCandidate {
     mixed: Box<[f32]>,
     inject: Option<[f32; 4]>,
+}
+
+// One eagerly charged actor-owned slot. It is immutable while leased to a
+// GR read and is fully overwritten before the next lease can use its bytes.
+pub(super) struct GrScratch<'ctx> {
+    binding: BindingIdentity,
+    context: &'ctx Context<'ctx>,
+    residual: Option<DeviceBuffer<'ctx>>,
+    failed: Rc<Cell<bool>>,
+}
+impl<'ctx> GrScratch<'ctx> {
+    pub(super) fn new(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+    ) -> Result<Self> {
+        Self::new_identity(binding.identity(), context, failed)
+    }
+    fn new_identity(
+        binding: BindingIdentity,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+    ) -> Result<Self> {
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        admit_budget(context, 40960 + 128 * 1024 * 1024)?;
+        let residual = context.allocate(40960).map_err(driver_error)?;
+        Ok(Self {
+            binding,
+            context,
+            residual: Some(residual),
+            failed,
+        })
+    }
+    fn buffer(&self, context: &Context<'_>) -> Result<&DeviceBuffer<'ctx>> {
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        let buffer = self.residual.as_ref().ok_or(Error::CudaExecution)?;
+        if buffer.len() != 40960 {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(buffer)
+    }
+    fn write(
+        &mut self,
+        binding: &BindingIdentity,
+        context: &Context<'_>,
+        streams: &[f32],
+    ) -> Result<()> {
+        if !self.binding.matches(binding) {
+            return Err(Error::IdentityMismatch);
+        }
+        self.buffer(context)?;
+        validate_streams(streams)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(40960)
+            .map_err(|_| Error::InputAllocation)?;
+        for value in streams {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        let result = self
+            .residual
+            .as_mut()
+            .ok_or(Error::CudaExecution)?
+            .copy_from(&bytes)
+            .map_err(driver_error);
+        if result.is_err() {
+            self.failed.set(true);
+        }
+        result
+    }
+    pub(super) fn close(mut self) -> Result<()> {
+        let prior = if self.failed.get() {
+            Err(Error::CudaExecution)
+        } else {
+            Ok(())
+        };
+        let result = self
+            .residual
+            .take()
+            .map_or(Ok(()), |buffer| buffer.release().map_err(driver_error));
+        if result.is_err() {
+            self.failed.set(true);
+        }
+        prior?;
+        result
+    }
+}
+
+// The host capability stays unchanged for every downstream stage. The private
+// exclusive lease couples its exact original bytes to one matching injection.
+pub(super) struct GrRead<'cache, 'ctx> {
+    ready: ResidualReady,
+    scratch: Option<RefMut<'cache, GrScratch<'ctx>>>,
+    injected: bool,
+}
+impl GrRead<'_, '_> {
+    pub(super) fn ready(&self) -> &ResidualReady {
+        &self.ready
+    }
+    pub(super) fn finish(self, result: Result<InjectedResidual>) -> Result<InjectedResidual> {
+        if result.is_ok() && !self.injected {
+            return Err(Error::IdentityMismatch);
+        }
+        if let Some(scratch) = &self.scratch
+            && result
+                .as_ref()
+                .is_err_and(|error| *error == Error::CudaExecution)
+        {
+            scratch.failed.set(true);
+        }
+        // Ending the exclusive lease releases no allocation. The eager slot
+        // remains charged until actor close, including failed/poisoned cases.
+        result
+    }
 }
 
 pub(super) struct ResidualReady {
@@ -132,12 +257,12 @@ impl InjectedResidual {
 pub(crate) struct GrStage;
 
 impl GrStage {
-    pub(super) fn apply(
+    pub(super) fn apply<'cache, 'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-    ) -> Result<ResidualReady> {
+        cache: Option<&'cache DenseWeightCache<'ctx>>,
+    ) -> Result<GrRead<'cache, 'ctx>> {
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
         let input = txn.input()?;
@@ -159,13 +284,13 @@ impl GrStage {
         )
     }
 
-    pub(super) fn read_ffn(
+    pub(super) fn read_ffn<'cache, 'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-    ) -> Result<ResidualReady> {
+        cache: Option<&'cache DenseWeightCache<'ctx>>,
+    ) -> Result<GrRead<'cache, 'ctx>> {
         residual.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         residual
             .identity
@@ -180,13 +305,13 @@ impl GrStage {
         )
     }
 
-    pub(super) fn read_attention(
+    pub(super) fn read_attention<'cache, 'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
         residual: &InjectedResidual,
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-    ) -> Result<ResidualReady> {
+        cache: Option<&'cache DenseWeightCache<'ctx>>,
+    ) -> Result<GrRead<'cache, 'ctx>> {
         validate_layer(layer, binding.layer_count())?;
         // Layer one must consume the PLE producer's updated streams. Using
         // the previous FFN residual here would silently omit the PLE block.
@@ -212,13 +337,13 @@ impl GrStage {
         )
     }
 
-    pub(super) fn read_attention_after_ple(
+    pub(super) fn read_attention_after_ple<'cache, 'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
         ple: &PleReady,
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-    ) -> Result<ResidualReady> {
+        cache: Option<&'cache DenseWeightCache<'ctx>>,
+    ) -> Result<GrRead<'cache, 'ctx>> {
         txn.validate_binding(&binding.identity())?;
         validate_layer(layer, binding.layer_count())?;
         if layer.get() != 1 {
@@ -237,14 +362,14 @@ impl GrStage {
         )
     }
 
-    fn read(
+    fn read<'cache, 'ctx>(
         binding: &ModelBinding,
         role: GrRole,
         identity: TokenLayer,
         streams: &[f32],
         txn: &mut QwenStepTxn,
-        cache: Option<&DenseWeightCache<'_>>,
-    ) -> Result<ResidualReady> {
+        cache: Option<&'cache DenseWeightCache<'ctx>>,
+    ) -> Result<GrRead<'cache, 'ctx>> {
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(identity.token(), identity.position())?;
         validate_layer(identity.layer(), binding.layer_count())?;
@@ -267,20 +392,36 @@ impl GrStage {
             .zip(resident)
             .map(|(c, r)| c.gr_buffers(r))
             .transpose()?;
-        let candidate = read_cuda(context, &weights, streams, false, gpu)?;
+        let mut scratch = cache.map(|c| c.gr_scratch(binding, context)).transpose()?;
+        let candidate = if let Some(slot) = scratch.as_mut() {
+            slot.write(&binding.identity(), context, streams)?;
+            read_cached_cuda(
+                context,
+                weights.epsilon(),
+                weights.inject().is_some(),
+                slot,
+                gpu.ok_or(Error::IdentityMismatch)?,
+            )?
+        } else {
+            read_cuda(context, &weights, streams, false, gpu)?
+        };
         let inject = candidate.inject.ok_or(Error::InvalidDimension)?;
         let mut saved = Vec::new();
         saved
             .try_reserve_exact(streams.len())
             .map_err(|_| Error::InputAllocation)?;
         saved.extend_from_slice(streams);
-        Ok(ResidualReady {
-            identity,
-            binding: binding.identity(),
-            role,
-            streams: saved.into_boxed_slice(),
-            mixed: candidate.mixed,
-            inject,
+        Ok(GrRead {
+            ready: ResidualReady {
+                identity,
+                binding: binding.identity(),
+                role,
+                streams: saved.into_boxed_slice(),
+                mixed: candidate.mixed,
+                inject,
+            },
+            scratch,
+            injected: false,
         })
     }
 
@@ -328,11 +469,15 @@ impl GrStage {
 
     pub(super) fn inject(
         binding: &ModelBinding,
-        read: &ResidualReady,
+        owner: &mut GrRead<'_, '_>,
         block_out: &[f32],
         block_identity: TokenLayer,
         txn: &mut QwenStepTxn,
     ) -> Result<InjectedResidual> {
+        if owner.injected {
+            return Err(Error::IdentityMismatch);
+        }
+        let read = &owner.ready;
         txn.validate_binding(&binding.identity())?;
         if !read.binding.matches(&binding.identity())
             || !matches!(read.role, GrRole::Attention(layer) | GrRole::Ffn(layer) if layer == read.identity.layer().get())
@@ -348,6 +493,21 @@ impl GrStage {
         validate_streams(&read.streams)?;
         validate_values(&read.inject, 4)?;
         let context = txn.cuda_context()?;
+        owner.injected = true;
+        if let Some(scratch) = owner.scratch.as_ref() {
+            if !scratch.binding.matches(&read.binding) {
+                return Err(Error::IdentityMismatch);
+            }
+            scratch.buffer(context)?;
+            let read = &owner.ready;
+            let values = inject_cached_cuda(context, scratch, block_out, &read.inject)?;
+            return InjectedResidual::from_candidates(
+                read.identity,
+                read.binding.clone(),
+                read.role,
+                values,
+            );
+        }
         admit_budget(context, 2 * 40960 + 10240 + 16)?;
         let residual = upload_f32(context, &read.streams)?;
         let output = upload_f32(context, block_out)?;
@@ -511,6 +671,221 @@ fn read_cuda(
         mixed: mixed_values,
         inject: inject_values,
     })
+}
+
+fn read_cached_cuda(
+    context: &Context<'_>,
+    epsilon: f32,
+    inject_present: bool,
+    scratch: &GrScratch<'_>,
+    resident: [Option<&DeviceBuffer<'_>>; 4],
+) -> Result<ReadCandidate> {
+    let gamma = resident[0].ok_or(Error::IdentityMismatch)?;
+    let down_weights = resident[1].ok_or(Error::IdentityMismatch)?;
+    let up_weights = resident[2].ok_or(Error::IdentityMismatch)?;
+    let (mut xn, mut down, mut activated, mut gates, mut products, mut mixed, mut output) =
+        (None, None, None, None, None, None, None);
+    let result: Result<ReadCandidate> = (|| {
+        xn = Some(context.allocate(40960).map_err(driver_error)?);
+        down = Some(context.allocate(1280).map_err(driver_error)?);
+        activated = Some(context.allocate(1280).map_err(driver_error)?);
+        gates = Some(context.allocate(40960).map_err(driver_error)?);
+        products = Some(context.allocate(40960).map_err(driver_error)?);
+        mixed = Some(context.allocate(10240).map_err(driver_error)?);
+        diagnose(
+            GrPhase::Norm,
+            context
+                .gr_norm_f32(
+                    scratch.buffer(context)?,
+                    gamma,
+                    epsilon,
+                    xn.as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(driver_error),
+        )?;
+        let xn_values = diagnose(
+            GrPhase::Norm,
+            download_f32(xn.as_ref().ok_or(Error::CudaExecution)?, 10240),
+        )?;
+        diagnose(
+            GrPhase::Down,
+            context
+                .gr_down_projection_bf16_f32(
+                    down_weights,
+                    xn.as_ref().ok_or(Error::CudaExecution)?,
+                    down.as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(driver_error),
+        )?;
+        let down_values = diagnose(
+            GrPhase::Down,
+            download_f32(down.as_ref().ok_or(Error::CudaExecution)?, 320),
+        )?;
+        diagnose_extrema(
+            GrPhase::Silu,
+            context
+                .gr_down_silu_hc_f32(
+                    down.as_ref().ok_or(Error::CudaExecution)?,
+                    activated.as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(driver_error),
+            &down_values,
+        )?;
+        diagnose_extrema(
+            GrPhase::Silu,
+            download_f32(activated.as_ref().ok_or(Error::CudaExecution)?, 320),
+            &down_values,
+        )?;
+        drop(down_values);
+        diagnose(
+            GrPhase::Up,
+            context
+                .gr_up_projection_bf16_f32(
+                    up_weights,
+                    activated.as_ref().ok_or(Error::CudaExecution)?,
+                    gates.as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(driver_error),
+        )?;
+        let gate_values = diagnose(
+            GrPhase::Up,
+            download_f32(gates.as_ref().ok_or(Error::CudaExecution)?, 10240),
+        )?;
+        diagnose_extrema(
+            GrPhase::GateProducts,
+            context
+                .gr_gate_mean_layer_fused_f32(
+                    xn.as_ref().ok_or(Error::CudaExecution)?,
+                    gates.as_ref().ok_or(Error::CudaExecution)?,
+                    products.as_mut().ok_or(Error::CudaExecution)?,
+                    mixed.as_mut().ok_or(Error::CudaExecution)?,
+                )
+                .map_err(driver_error),
+            &gate_values,
+        )?;
+        diagnose_extrema(
+            GrPhase::GateProducts,
+            download_f32(products.as_ref().ok_or(Error::CudaExecution)?, 10240),
+            &gate_values,
+        )?;
+        drop(gate_values);
+        let mixed_values = diagnose(
+            GrPhase::GateMixed,
+            download_f32(mixed.as_ref().ok_or(Error::CudaExecution)?, 2560),
+        )?;
+        let inject_values = if inject_present {
+            let matrix = resident[3].ok_or(Error::IdentityMismatch)?;
+            output = Some(context.allocate(16).map_err(driver_error)?);
+            diagnose_extrema(
+                GrPhase::InjectProjection,
+                context
+                    .gr_inject_projection_bf16_f32(
+                        matrix,
+                        xn.as_ref().ok_or(Error::CudaExecution)?,
+                        output.as_mut().ok_or(Error::CudaExecution)?,
+                    )
+                    .map_err(driver_error),
+                &xn_values,
+            )?;
+            let values = diagnose_extrema(
+                GrPhase::InjectProjection,
+                download_f32(output.as_ref().ok_or(Error::CudaExecution)?, 4),
+                &xn_values,
+            )?;
+            Some(
+                values
+                    .as_ref()
+                    .try_into()
+                    .map_err(|_| Error::InvalidDimension)?,
+            )
+        } else {
+            None
+        };
+        Ok(ReadCandidate {
+            mixed: mixed_values,
+            inject: inject_values,
+        })
+    })();
+    let cleanup = release_all([output, mixed, products, gates, activated, down, xn]);
+    if cleanup.is_err()
+        || result
+            .as_ref()
+            .is_err_and(|error| *error == Error::CudaExecution)
+    {
+        scratch.failed.set(true);
+    }
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+
+fn inject_cached_cuda(
+    context: &Context<'_>,
+    scratch: &GrScratch<'_>,
+    block_out: &[f32],
+    inject_values: &[f32; 4],
+) -> Result<Box<[f32]>> {
+    // The eager residual is already charged; account only new live buffers.
+    admit_budget(context, 40960 + 10240 + 16)?;
+    let (mut output, mut inject, mut candidate) = (None, None, None);
+    let result: Result<Box<[f32]>> = (|| {
+        output = Some(upload_cached_f32(context, block_out, &scratch.failed)?);
+        inject = Some(upload_cached_f32(context, inject_values, &scratch.failed)?);
+        candidate = Some(context.allocate(40960).map_err(driver_error)?);
+        context
+            .gr_inject_residual_f32(
+                scratch.buffer(context)?,
+                output.as_ref().ok_or(Error::CudaExecution)?,
+                inject.as_ref().ok_or(Error::CudaExecution)?,
+                candidate.as_mut().ok_or(Error::CudaExecution)?,
+            )
+            .map_err(driver_error)?;
+        download_f32(candidate.as_ref().ok_or(Error::CudaExecution)?, 10240)
+    })();
+    let cleanup = release_all([candidate, inject, output]);
+    if cleanup.is_err()
+        || result
+            .as_ref()
+            .is_err_and(|error| *error == Error::CudaExecution)
+    {
+        scratch.failed.set(true);
+    }
+    let result = result?;
+    cleanup?;
+    Ok(result)
+}
+
+fn upload_cached_f32<'ctx>(
+    context: &'ctx Context<'_>,
+    values: &[f32],
+    failed: &Cell<bool>,
+) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
+    let copy = buffer.copy_from(&bytes).map_err(driver_error);
+    if let Err(primary) = copy {
+        failed.set(true);
+        let _ = buffer.release();
+        return Err(primary);
+    }
+    Ok(buffer)
+}
+
+fn release_all<const N: usize>(buffers: [Option<DeviceBuffer<'_>>; N]) -> Result<()> {
+    let mut first = Ok(());
+    for buffer in buffers.into_iter().flatten() {
+        let result = buffer.release().map_err(driver_error);
+        if first.is_ok() {
+            first = result;
+        }
+    }
+    first
 }
 
 fn admit_budget(context: &Context<'_>, required: usize) -> Result<()> {
@@ -771,3 +1146,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gr_residual_reuse_gpu.rs"]
+mod gr_residual_reuse_gpu;

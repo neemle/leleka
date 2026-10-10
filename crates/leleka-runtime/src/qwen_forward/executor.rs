@@ -6,7 +6,7 @@
 use super::{
     contract::{Dimension, Error, LayerId, Position, Result, Stage, TokenId},
     gdn::GdnStage,
-    gr::{GrStage, InjectedResidual, ResidualReady},
+    gr::{GrRead, GrStage, InjectedResidual},
     input::InputStage,
     kar_ple_cache::KarPleCache,
     moe_expert::MoeExpertStage,
@@ -585,113 +585,146 @@ impl QwenForward {
                 #[cfg(test)]
                 eprintln!("integration: starting layer {}", descriptor.index());
                 let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-                let residual = diagnose(
+                let mut residual = diagnose(
                     ForwardPhase::ReadAttention,
                     layer.get(),
                     pos,
                     read_layer_attention(binding, layer, previous.as_ref(), txn, dense_cache),
                 )?;
-                let injected = match descriptor.kind() {
-                    BoundLayerKind::Gdn => {
-                        let prior = txn.gdn_prior(layer)?;
-                        let mut attention = diagnose(
-                            ForwardPhase::Gdn,
-                            layer.get(),
-                            pos,
-                            GdnStage::step(binding, layer, &residual, &prior, txn, dense_cache),
-                        )?;
-                        attention.validate_origin(&binding.identity())?;
-                        attention.identity().validate(token, pos, layer)?;
-                        let pending = attention.take_pending()?;
-                        txn.stage_gdn(&prior, pending)?;
-                        diagnose(
-                            ForwardPhase::GrAttentionInject,
-                            layer.get(),
-                            pos,
-                            GrStage::inject(
-                                binding,
-                                &residual,
-                                attention.output(),
-                                attention.identity(),
-                                txn,
-                            ),
-                        )?
-                    }
-                    BoundLayerKind::Qsa => {
-                        let prior = txn.qsa_prior(layer)?;
-                        let mut prepared = diagnose(
-                            ForwardPhase::QsaIndex,
-                            layer.get(),
-                            pos,
-                            QsaIndexStage::prepare(
-                                binding,
-                                layer,
-                                &residual,
+                let injected_result = (|| {
+                    let injected = match descriptor.kind() {
+                        BoundLayerKind::Gdn => {
+                            let prior = txn.gdn_prior(layer)?;
+                            let mut attention = diagnose(
+                                ForwardPhase::Gdn,
+                                layer.get(),
                                 pos,
-                                &prior,
-                                txn,
-                                dense_cache,
-                            ),
-                        )?;
-                        prepared.validate_origin(&binding.identity(), layer)?;
-                        prepared.identity().validate(token, pos, layer)?;
-                        let pending = prepared.take_pending()?;
-                        txn.stage_qsa(&prior, pending)?;
-                        let attention = diagnose(
-                            ForwardPhase::QsaAttention,
-                            layer.get(),
-                            pos,
-                            QsaAttentionStage::decode(binding, layer, prepared, txn, dense_cache),
-                        )?;
-                        attention.validate_origin(&binding.identity(), layer)?;
-                        attention.identity().validate(token, pos, layer)?;
-                        diagnose(
-                            ForwardPhase::GrAttentionInject,
-                            layer.get(),
-                            pos,
-                            GrStage::inject(
-                                binding,
-                                &residual,
-                                attention.output(),
-                                attention.identity(),
-                                txn,
-                            ),
-                        )?
-                    }
-                };
-                let ffn = diagnose(
+                                GdnStage::step(
+                                    binding,
+                                    layer,
+                                    residual.ready(),
+                                    &prior,
+                                    txn,
+                                    dense_cache,
+                                ),
+                            )?;
+                            attention.validate_origin(&binding.identity())?;
+                            attention.identity().validate(token, pos, layer)?;
+                            let pending = attention.take_pending()?;
+                            txn.stage_gdn(&prior, pending)?;
+                            diagnose(
+                                ForwardPhase::GrAttentionInject,
+                                layer.get(),
+                                pos,
+                                GrStage::inject(
+                                    binding,
+                                    &mut residual,
+                                    attention.output(),
+                                    attention.identity(),
+                                    txn,
+                                ),
+                            )?
+                        }
+                        BoundLayerKind::Qsa => {
+                            let prior = txn.qsa_prior(layer)?;
+                            let mut prepared = diagnose(
+                                ForwardPhase::QsaIndex,
+                                layer.get(),
+                                pos,
+                                QsaIndexStage::prepare(
+                                    binding,
+                                    layer,
+                                    residual.ready(),
+                                    pos,
+                                    &prior,
+                                    txn,
+                                    dense_cache,
+                                ),
+                            )?;
+                            prepared.validate_origin(&binding.identity(), layer)?;
+                            prepared.identity().validate(token, pos, layer)?;
+                            let pending = prepared.take_pending()?;
+                            txn.stage_qsa(&prior, pending)?;
+                            let attention = diagnose(
+                                ForwardPhase::QsaAttention,
+                                layer.get(),
+                                pos,
+                                QsaAttentionStage::decode(
+                                    binding,
+                                    layer,
+                                    prepared,
+                                    txn,
+                                    dense_cache,
+                                ),
+                            )?;
+                            attention.validate_origin(&binding.identity(), layer)?;
+                            attention.identity().validate(token, pos, layer)?;
+                            diagnose(
+                                ForwardPhase::GrAttentionInject,
+                                layer.get(),
+                                pos,
+                                GrStage::inject(
+                                    binding,
+                                    &mut residual,
+                                    attention.output(),
+                                    attention.identity(),
+                                    txn,
+                                ),
+                            )?
+                        }
+                    };
+                    Ok(injected)
+                })();
+                let injected = residual.finish(injected_result)?;
+                let mut ffn = diagnose(
                     ForwardPhase::GrFfn,
                     layer.get(),
                     pos,
                     GrStage::read_ffn(binding, layer, &injected, txn, dense_cache),
                 )?;
-                let route = diagnose(
-                    ForwardPhase::MoeRoute,
-                    layer.get(),
-                    pos,
-                    MoeRouteStage::route_from_ffn(binding, layer, &ffn, txn, dense_cache),
-                )?;
-                let experts = diagnose(
-                    ForwardPhase::MoeExpert,
-                    layer.get(),
-                    pos,
-                    MoeExpertStage::execute(
-                        binding,
-                        layer,
-                        route,
-                        &ffn,
-                        txn,
-                        moe_cache.as_deref_mut(),
-                    ),
-                )?;
-                experts.validate_origin(&binding.identity())?;
-                experts.identity().validate(token, pos, layer)?;
-                let completed = diagnose(
-                    ForwardPhase::GrFfnInject,
-                    layer.get(),
-                    pos,
-                    GrStage::inject(binding, &ffn, experts.output(), experts.identity(), txn),
-                )?;
+                let completed_result = (|| {
+                    let route = diagnose(
+                        ForwardPhase::MoeRoute,
+                        layer.get(),
+                        pos,
+                        MoeRouteStage::route_from_ffn(
+                            binding,
+                            layer,
+                            ffn.ready(),
+                            txn,
+                            dense_cache,
+                        ),
+                    )?;
+                    let experts = diagnose(
+                        ForwardPhase::MoeExpert,
+                        layer.get(),
+                        pos,
+                        MoeExpertStage::execute(
+                            binding,
+                            layer,
+                            route,
+                            ffn.ready(),
+                            txn,
+                            moe_cache.as_deref_mut(),
+                        ),
+                    )?;
+                    experts.validate_origin(&binding.identity())?;
+                    experts.identity().validate(token, pos, layer)?;
+                    let completed = diagnose(
+                        ForwardPhase::GrFfnInject,
+                        layer.get(),
+                        pos,
+                        GrStage::inject(
+                            binding,
+                            &mut ffn,
+                            experts.output(),
+                            experts.identity(),
+                            txn,
+                        ),
+                    )?;
+                    Ok(completed)
+                })();
+                let completed = ffn.finish(completed_result)?;
                 txn.mark_layer_complete(&completed)?;
                 previous = Some(completed);
             }
@@ -727,13 +760,13 @@ impl QwenForward {
 /// The layer-one path consumes and stages the real PLE producer before GR.
 /// This helper is also the entry for later layers when their FFN provider is
 /// connected; it cannot manufacture a missing preceding residual.
-fn read_layer_attention(
+fn read_layer_attention<'cache, 'ctx>(
     binding: &ModelBinding,
     layer: LayerId,
     previous: Option<&InjectedResidual>,
     txn: &mut QwenStepTxn,
-    cache: Option<&DenseWeightCache<'_>>,
-) -> Result<ResidualReady> {
+    cache: Option<&'cache DenseWeightCache<'ctx>>,
+) -> Result<GrRead<'cache, 'ctx>> {
     match layer.get() {
         0 => {
             if previous.is_some() {

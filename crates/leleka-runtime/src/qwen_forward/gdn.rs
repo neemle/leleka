@@ -20,6 +20,9 @@ pub(super) use state::{GdnOwner, GdnPending, GdnPrior};
 #[path = "gdn_state_mirror.rs"]
 mod mirror;
 pub(super) use mirror::{ALL_MIRROR_BYTES, GdnStateMirror};
+#[path = "gdn_input_scratch.rs"]
+mod input_scratch;
+pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 const WIDTH: usize = 128;
 const KEY_HEADS: usize = 16;
 const VALUE_HEADS: usize = 48;
@@ -91,6 +94,9 @@ impl GdnStage {
             .transpose()?;
         let mut mirror_next = None;
         let operation = (|| -> Result<GdnReady> {
+            let input_lease = cache
+                .map(|c| c.gdn_input(binding, layer.get(), context, input.mixed()))
+                .transpose()?;
             let weights = if let Some(r) = resident {
                 r.weights.clone()
             } else {
@@ -104,6 +110,7 @@ impl GdnStage {
                 GdnMatrixRole::Qkv,
                 input.mixed(),
                 cache,
+                input_lease.as_ref(),
             )?;
             let (history, h) = convolve(
                 context,
@@ -120,6 +127,7 @@ impl GdnStage {
                 GdnMatrixRole::Alpha,
                 input.mixed(),
                 cache,
+                input_lease.as_ref(),
             )?;
             let beta_raw = project(
                 context,
@@ -128,6 +136,7 @@ impl GdnStage {
                 GdnMatrixRole::Beta,
                 input.mixed(),
                 cache,
+                input_lease.as_ref(),
             )?;
             let (gate, beta) = gates(
                 context,
@@ -167,6 +176,7 @@ impl GdnStage {
                 GdnMatrixRole::Z,
                 input.mixed(),
                 cache,
+                input_lease.as_ref(),
             )?;
             let normalized = out_norm(
                 context,
@@ -183,8 +193,11 @@ impl GdnStage {
                 GdnMatrixRole::Out,
                 &normalized,
                 cache,
+                None,
             )?;
             validate_values(&output, 2560)?;
+            // No numeric/session candidate can retain the scratch borrow.
+            drop(input_lease);
             let pending = if let Some(next) = mirror_next.take() {
                 mirror
                     .as_deref_mut()
@@ -235,9 +248,26 @@ fn project(
     role: GdnMatrixRole,
     activation: &[f32],
     cache: Option<&DenseWeightCache<'_>>,
+    source: Option<&GdnInputLease<'_, '_, '_>>,
 ) -> Result<Box<[f32]>> {
     let (c, r) = weights.shape(role);
     validate_values(activation, c)?;
+    if let Some(source) = source {
+        source.buffer(
+            &binding.identity(),
+            context,
+            weights.layer(),
+            role,
+            activation,
+        )?;
+        let cache = cache.ok_or(Error::IdentityMismatch)?;
+        let entry = cache.gdn(binding, weights.layer())?;
+        if !std::ptr::eq(entry.weights.as_ref(), weights) {
+            return Err(Error::IdentityMismatch);
+        }
+        let (matrix, kind) = cache.gdn_matrix(entry, role)?;
+        return project_retained(context, matrix, kind, c, r, source);
+    }
     let a = upload(context, activation)?;
     let mut owned = None;
     let (matrix, kind) = if let Some(cache) = cache {
@@ -256,52 +286,7 @@ fn project(
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut output = allocate(context, r)?;
-    match kind {
-        GdnMatrixKind::Bf16 => context.bf16_f32(
-            matrix,
-            &a,
-            &mut output,
-            Bf16ProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        GdnMatrixKind::Q5K => context.q5_k_q8_1(
-            matrix,
-            &a,
-            &mut output,
-            Q5KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        GdnMatrixKind::Q6K => context.q6_k_q8_1(
-            matrix,
-            &a,
-            &mut output,
-            Q6KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        kind => context.project_q8_1(
-            matrix,
-            &a,
-            &mut output,
-            ProjectionSpec {
-                rows: r,
-                columns: c,
-                kind: ProjectionKind::Dense(match kind {
-                    GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
-                    GdnMatrixKind::Q4K => DenseFormat::Q4_K,
-                    GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
-                    GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
-                    _ => return Err(Error::InvalidDimension),
-                }),
-            },
-        ),
-    }
-    .map_err(driver_error)?;
+    dispatch_projection(context, matrix, &a, &mut output, kind, c, r).map_err(driver_error)?;
     let values = download(&output, r)?;
     output.release().map_err(driver_error)?;
     if let Some(buffer) = owned {
@@ -311,6 +296,107 @@ fn project(
     validate_values(&values, r)?;
     Ok(values)
 }
+
+fn dispatch_projection(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    a: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+    kind: GdnMatrixKind,
+    c: usize,
+    r: usize,
+) -> std::result::Result<(), DriverError> {
+    match kind {
+        GdnMatrixKind::Bf16 => context.bf16_f32(
+            matrix,
+            a,
+            output,
+            Bf16ProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q5K => context.q5_k_q8_1(
+            matrix,
+            a,
+            output,
+            Q5KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        GdnMatrixKind::Q6K => context.q6_k_q8_1(
+            matrix,
+            a,
+            output,
+            Q6KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        kind => context.project_q8_1(
+            matrix,
+            a,
+            output,
+            ProjectionSpec {
+                rows: r,
+                columns: c,
+                kind: ProjectionKind::Dense(match kind {
+                    GdnMatrixKind::Q8_0 => DenseFormat::Q8_0,
+                    GdnMatrixKind::Q4K => DenseFormat::Q4_K,
+                    GdnMatrixKind::Iq4Nl => DenseFormat::IQ4_NL,
+                    GdnMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                    _ => return Err(DriverError::InvalidProjectionShape),
+                }),
+            },
+        ),
+    }
+}
+
+fn project_retained(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    kind: GdnMatrixKind,
+    columns: usize,
+    rows: usize,
+    source: &GdnInputLease<'_, '_, '_>,
+) -> Result<Box<[f32]>> {
+    // The actual device input comes only from the lease, never an unrelated buffer.
+    let activation = source.activation(context, columns)?;
+    let mut output = match allocate(context, rows) {
+        Ok(output) => output,
+        Err(error) => {
+            if error == Error::CudaExecution {
+                source.poison();
+            }
+            return Err(error);
+        }
+    };
+    let operation = (|| {
+        dispatch_projection(
+            context,
+            matrix,
+            activation,
+            &mut output,
+            kind,
+            columns,
+            rows,
+        )
+        .map_err(driver_error)?;
+        download(&output, rows)
+    })();
+    let cleanup = output.release().map_err(driver_error);
+    if matches!(operation, Err(Error::CudaExecution)) || cleanup.is_err() {
+        source.poison();
+    }
+    let values = operation?;
+    cleanup?;
+    Ok(values)
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_input_scratch_gpu.rs"]
+mod input_scratch_gpu_tests;
 
 fn convolve(
     context: &Context<'_>,
