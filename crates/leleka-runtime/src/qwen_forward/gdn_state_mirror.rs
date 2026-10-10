@@ -1,0 +1,298 @@
+//! One latest device recurrence per layer; immutable host state remains canonical.
+use super::{
+    BindingIdentity, Context, DeviceBuffer, Error, GdnPending, GdnPrior, GdnStateKey, Result,
+    STATE_ELEMENTS, TokenLayer, VALUES, allocate, download, driver_error, preflight_budget,
+    validate_values,
+};
+use std::{cell::Cell, rc::Rc};
+
+pub(super) const MIRROR_BYTES: usize = STATE_ELEMENTS * 4;
+pub(in crate::qwen_forward) const ALL_MIRROR_BYTES: usize = 36 * MIRROR_BYTES;
+
+pub(in crate::qwen_forward) struct GdnStateMirror<'ctx> {
+    context: &'ctx Context<'ctx>,
+    binding: BindingIdentity,
+    layer: u32,
+    buffer: Option<DeviceBuffer<'ctx>>,
+    key: Option<GdnStateKey>,
+    failed: Rc<Cell<bool>>,
+    #[cfg(test)]
+    pub(super) hits: usize,
+    #[cfg(test)]
+    pub(super) misses: usize,
+}
+
+/// Only compute can construct this candidate. Its source stays alive until
+/// pending validation, but published mirrors retain only a weak state key.
+pub(super) struct MirrorNext<'ctx> {
+    context: &'ctx Context<'ctx>,
+    source: GdnPrior,
+    buffer: DeviceBuffer<'ctx>,
+    values: Box<[f32]>,
+}
+
+impl<'ctx> GdnStateMirror<'ctx> {
+    pub(in crate::qwen_forward) fn new(
+        binding: BindingIdentity,
+        layer: u32,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+    ) -> Result<Self> {
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if layer >= 48 {
+            return Err(Error::InvalidLayer);
+        }
+        // Charge all fixed mirrors while the actor loads, before lazy MoE can
+        // consume the scratch reserve. Uninitialized placeholders cannot hit.
+        preflight_budget(
+            context.budget_bytes(),
+            context
+                .allocated_bytes()
+                .checked_add(MIRROR_BYTES)
+                .ok_or(Error::Overflow)?,
+        )?;
+        let buffer = context.allocate(MIRROR_BYTES).map_err(driver_error)?;
+        Ok(Self {
+            context,
+            binding,
+            layer,
+            buffer: Some(buffer),
+            key: None,
+            failed,
+            #[cfg(test)]
+            hits: 0,
+            #[cfg(test)]
+            misses: 0,
+        })
+    }
+
+    pub(super) fn compute(
+        &mut self,
+        prior: &GdnPrior,
+        q: &[f32],
+        k: &[f32],
+        v: &[f32],
+        gate: &[f32],
+        beta: &[f32],
+    ) -> Result<(Box<[f32]>, MirrorNext<'ctx>)> {
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !prior.mirror_admits(&self.binding, self.layer) {
+            return Err(Error::IdentityMismatch);
+        }
+        for (values, count) in [
+            (prior.values(), STATE_ELEMENTS),
+            (q, 2048),
+            (k, 2048),
+            (v, VALUES),
+            (gate, 48),
+            (beta, 48),
+        ] {
+            validate_values(values, count)?;
+        }
+        let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
+        if resident.len() != MIRROR_BYTES {
+            return Err(Error::InvalidDimension);
+        }
+        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
+        let hit = self.key.as_ref().is_some_and(|key| key.matches(prior));
+        #[cfg(test)]
+        if hit {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
+        }
+        let mut temporary = Vec::new();
+        temporary
+            .try_reserve_exact(7)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut next = None;
+        let mut output = None;
+        let operation = (|| -> Result<super::CandidatePair> {
+            // A rollback/reset miss uploads canonical host bytes into a
+            // transient prior; it never changes the identity of the mirror.
+            if !hit {
+                temporary.push(upload_checked(self.context, prior.values(), &self.failed)?);
+            }
+            let first = temporary.len();
+            for values in [q, k, v, gate, beta] {
+                temporary.push(upload_checked(self.context, values, &self.failed)?);
+            }
+            next = Some(allocate(self.context, STATE_ELEMENTS)?);
+            output = Some(allocate(self.context, VALUES)?);
+            let state = if hit { resident } else { &temporary[0] };
+            self.context
+                .gdn_step_f32(
+                    state,
+                    &temporary[first],
+                    &temporary[first + 1],
+                    &temporary[first + 2],
+                    &temporary[first + 3],
+                    &temporary[first + 4],
+                    next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output.as_mut().ok_or(Error::IdentityMismatch)?,
+                )
+                .map_err(driver_error)?;
+            Ok((
+                download(
+                    next.as_ref().ok_or(Error::IdentityMismatch)?,
+                    STATE_ELEMENTS,
+                )?,
+                download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
+            ))
+        })();
+        let mut cleanup = None;
+        if let Some(buffer) = output
+            && let Err(error) = buffer.release()
+        {
+            self.failed.set(true);
+            cleanup.get_or_insert(driver_error(error));
+        }
+        for buffer in temporary {
+            if let Err(error) = buffer.release() {
+                self.failed.set(true);
+                cleanup.get_or_insert(driver_error(error));
+            }
+        }
+        let result = match operation {
+            Err(primary) => Err(primary),
+            Ok(values) => cleanup.map_or(Ok(values), Err),
+        };
+        match result {
+            Ok((state, readout)) => Ok((
+                readout,
+                MirrorNext {
+                    context: self.context,
+                    source: prior.clone(),
+                    buffer: next.take().ok_or(Error::IdentityMismatch)?,
+                    values: state,
+                },
+            )),
+            Err(primary) => {
+                if primary == Error::CudaExecution {
+                    self.failed.set(true);
+                }
+                if let Some(buffer) = next
+                    && buffer.release().is_err()
+                {
+                    self.failed.set(true);
+                }
+                Err(primary)
+            }
+        }
+    }
+
+    pub(super) fn discard(&mut self, next: MirrorNext<'ctx>) -> Result<()> {
+        next.buffer.release().map_err(|error| {
+            self.failed.set(true);
+            driver_error(error)
+        })
+    }
+
+    pub(super) fn publish(
+        &mut self,
+        next: MirrorNext<'ctx>,
+        identity: TokenLayer,
+        history: Box<[f32]>,
+    ) -> Result<GdnPending> {
+        let MirrorNext {
+            context,
+            source,
+            buffer,
+            values,
+        } = next;
+        let admitted = (|| -> Result<(GdnStateKey, GdnPending)> {
+            if self.failed.get() {
+                return Err(Error::CudaExecution);
+            }
+            if !std::ptr::eq(self.context, context)
+                || buffer.len() != MIRROR_BYTES
+                || !source.mirror_admits(&self.binding, self.layer)
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            // Only this producer owns the values downloaded from this exact
+            // candidate buffer. A caller cannot pair it with another payload.
+            let pending = GdnPending::new(&source, identity, values, history)?;
+            Ok((pending.mirror_next(&source)?.mirror_key(), pending))
+        })();
+        let (key, pending) = match admitted {
+            Ok(value) => value,
+            Err(primary) => {
+                let _ = self.release_buffer(buffer);
+                return Err(primary);
+            }
+        };
+        // Never publish a hit key until replacement cleanup succeeded.
+        self.key = None;
+        let old = match self.buffer.take() {
+            Some(old) => old,
+            None => {
+                let _ = self.release_buffer(buffer);
+                return Err(Error::CudaExecution);
+            }
+        };
+        if let Err(error) = old.release() {
+            self.failed.set(true);
+            let primary = driver_error(error);
+            let _ = self.release_buffer(buffer);
+            return Err(primary);
+        }
+        self.buffer = Some(buffer);
+        self.key = Some(key);
+        Ok(pending)
+    }
+
+    fn release_buffer(&mut self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
+        buffer.release().map_err(|error| {
+            self.failed.set(true);
+            driver_error(error)
+        })
+    }
+
+    pub(in crate::qwen_forward) fn close(mut self) -> Result<()> {
+        self.key = None;
+        match self.buffer.take() {
+            Some(buffer) => buffer.release().map_err(|error| {
+                self.failed.set(true);
+                driver_error(error)
+            }),
+            None if self.failed.get() => Err(Error::CudaExecution),
+            None => Ok(()),
+        }
+    }
+}
+
+fn upload_checked<'ctx>(
+    context: &'ctx Context<'ctx>,
+    values: &[f32],
+    failed: &Cell<bool>,
+) -> Result<DeviceBuffer<'ctx>> {
+    let size = values.len().checked_mul(4).ok_or(Error::Overflow)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(size)
+        .map_err(|_| Error::InputAllocation)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut buffer = context.allocate(size).map_err(driver_error)?;
+    if let Err(error) = buffer.copy_from(&bytes) {
+        let primary = driver_error(error);
+        if primary == Error::CudaExecution {
+            failed.set(true);
+        }
+        if buffer.release().is_err() {
+            failed.set(true);
+        }
+        return Err(primary);
+    }
+    Ok(buffer)
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_state_mirror_gpu.rs"]
+mod gpu_tests;

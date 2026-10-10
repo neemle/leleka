@@ -2,7 +2,7 @@
 use super::super::contract::{Error, LayerId, Position, Result, TokenLayer};
 use super::{HISTORY_ELEMENTS, STATE_ELEMENTS, validate_values};
 use crate::model_binding::qwen4exp_input::BindingIdentity;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 #[derive(Clone)]
 pub(in crate::qwen_forward) struct GdnOwner(Rc<()>);
@@ -24,7 +24,20 @@ struct State {
 }
 #[derive(Clone)]
 pub(in crate::qwen_forward) struct GdnPrior(Rc<State>);
+/// A weak, exact producer identity; numerical position is never a cache key.
+pub(super) struct GdnStateKey(Weak<State>);
+impl GdnStateKey {
+    pub(super) fn matches(&self, prior: &GdnPrior) -> bool {
+        Weak::ptr_eq(&self.0, &Rc::downgrade(&prior.0))
+    }
+}
 impl GdnPrior {
+    pub(super) fn mirror_key(&self) -> GdnStateKey {
+        GdnStateKey(Rc::downgrade(&self.0))
+    }
+    pub(super) fn mirror_admits(&self, binding: &BindingIdentity, layer: u32) -> bool {
+        self.0.binding.matches(binding) && self.layer().get() == layer
+    }
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.layer() == other.layer()
@@ -106,6 +119,10 @@ pub(in crate::qwen_forward) struct GdnPending {
     identity: TokenLayer,
 }
 impl GdnPending {
+    pub(super) fn mirror_next(&self, prior: &GdnPrior) -> Result<&GdnPrior> {
+        self.validate(prior, self.identity)?;
+        Ok(&self.next)
+    }
     pub(super) fn new(
         prior: &GdnPrior,
         identity: TokenLayer,

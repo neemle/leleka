@@ -1,12 +1,16 @@
 //! Actor-owned immutable selected-model weights. Numeric session state is separate.
 use super::contract::{Error, Result};
+use super::gdn::{ALL_MIRROR_BYTES, GdnStateMirror};
 use super::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
     ModelBinding, PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
 use leleka_cuda_driver::{Context, DeviceBuffer};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell, RefMut},
+    rc::Rc,
+};
 const RESERVE: usize = 128 * 1024 * 1024;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DenseCacheCounters {
@@ -45,6 +49,8 @@ pub(crate) struct DenseWeightCache<'ctx> {
     context: &'ctx Context<'ctx>,
     buffers: Vec<DeviceBuffer<'ctx>>,
     gdn: Vec<Option<GdnResident>>,
+    gdn_mirrors: Vec<Option<RefCell<GdnStateMirror<'ctx>>>>,
+    mirror_failed: Rc<Cell<bool>>,
     qsa: Vec<Option<QsaResident>>,
     gr: Vec<GrResident>,
     router: Vec<usize>,
@@ -63,6 +69,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
             context,
             buffers: Vec::new(),
             gdn: Vec::new(),
+            gdn_mirrors: Vec::new(),
+            mirror_failed: Rc::new(Cell::new(false)),
             qsa: Vec::new(),
             gr: Vec::new(),
             router: Vec::new(),
@@ -72,6 +80,10 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let loaded = (|| -> Result<()> {
             result
                 .gdn
+                .try_reserve_exact(n)
+                .map_err(|_| Error::InputAllocation)?;
+            result
+                .gdn_mirrors
                 .try_reserve_exact(n)
                 .map_err(|_| Error::InputAllocation)?;
             result
@@ -167,7 +179,20 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 } else {
                     None
                 };
+                let mirror = gdn
+                    .as_ref()
+                    .map(|_| {
+                        GdnStateMirror::new(
+                            result.binding.clone(),
+                            id,
+                            context,
+                            result.mirror_failed.clone(),
+                        )
+                    })
+                    .transpose()?
+                    .map(RefCell::new);
                 result.gdn.push(gdn);
+                result.gdn_mirrors.push(mirror);
                 result.qsa.push(qsa);
                 for role in [GrRole::Attention(id), GrRole::Ffn(id)] {
                     result.add_gr(binding, role)?;
@@ -181,6 +206,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
             }
             result.add_gr(binding, GrRole::Final)?;
             result.add_ple(binding)?;
+            let mirror_count = result
+                .gdn_mirrors
+                .iter()
+                .filter(|entry| entry.is_some())
+                .count();
+            if mirror_count.checked_mul(786432 * 4) != Some(ALL_MIRROR_BYTES) {
+                return Err(Error::InvalidDimension);
+            }
             result.validate(binding)?;
             Ok(())
         })();
@@ -330,11 +363,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
         binding.validate_ple_sources().map_err(binding_error)
     }
     fn check(&self, binding: &ModelBinding) -> Result<()> {
-        if self.binding.matches(&binding.identity()) {
-            Ok(())
-        } else {
-            Err(Error::IdentityMismatch)
+        if !self.binding.matches(&binding.identity()) {
+            return Err(Error::IdentityMismatch);
         }
+        if self.mirror_failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        Ok(())
     }
     fn hit(&self) -> Result<()> {
         let mut c = self.counters.get();
@@ -349,6 +384,31 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .get(layer as usize)
             .and_then(Option::as_ref)
             .ok_or(Error::InvalidLayer)
+    }
+    pub(super) fn gdn_mirror(
+        &self,
+        binding: &ModelBinding,
+        layer: u32,
+        context: &Context<'_>,
+    ) -> Result<RefMut<'_, GdnStateMirror<'ctx>>> {
+        self.check(binding)?;
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        let resident = self
+            .gdn
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)?;
+        if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+        self.gdn_mirrors
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)?
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)
     }
     pub(super) fn qsa(&self, binding: &ModelBinding, layer: u32) -> Result<&QsaResident> {
         self.check(binding)?;
@@ -507,7 +567,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.counters.get()
     }
     pub(crate) fn close(self) -> Result<()> {
-        let mut error = None;
+        let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
+        for mirror in self.gdn_mirrors.into_iter().flatten() {
+            if let Err(e) = mirror.into_inner().close() {
+                error.get_or_insert(e);
+            }
+        }
         for b in self.buffers {
             if let Err(e) = b.release() {
                 error.get_or_insert(driver_error(e));
