@@ -28,7 +28,8 @@ pub(crate) struct TargetStepProduct {
     origin: TargetStepOrigin,
 }
 
-/// This single ignored test exercises actual reset, not two fresh requests.
+/// This single ignored test compares cached forward to legacy replay across
+/// actual reset of the same session, not two fresh requests.
 /// All helpers disappear from serving builds. No tensor words enter logs or
 /// assertion formatting; only equality and bounded counts are reported.
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
@@ -41,7 +42,7 @@ mod reset_replay_sdet {
 
     const TOKENS: [u64; 4] = [0, 1, 0, 1];
     const VOCABULARY: usize = 248_320;
-    const DEVICE_BUDGET: usize = 1024 * 1024 * 1024;
+    const DEVICE_BUDGET: usize = 28 * 1024 * 1024 * 1024;
     const HOST_RETENTION_LIMIT: usize = 1024 * 1024 * 1024;
     // One complete pinned state at position <=4, all logits and conservative
     // metadata. Six copies charge four baseline prefixes, live prior and one
@@ -65,7 +66,7 @@ mod reset_replay_sdet {
         greedy: TokenId,
         index: usize,
     ) -> CapturedStep {
-        // Called only after step_with_kar_ple_output returned commit success.
+        // Called only after the selected complete forward returned commit success.
         let logits = output
             .test_reset_replay_take_logits()
             .expect("committed logit observation missing");
@@ -112,6 +113,8 @@ mod reset_replay_sdet {
         session: &mut QwenSession<'_>,
         output: &OutputStage<'_, '_>,
         cache: &mut KarPleCache<'_>,
+        moe_cache: &mut MoeWeightCache<'_>,
+        dense_cache: &DenseWeightCache<'_>,
     ) {
         let charged = PREFIX_BOUND
             .checked_mul(6)
@@ -163,17 +166,29 @@ mod reset_replay_sdet {
             .test_reset_replay_record(true)
             .expect("logit observer refused");
         for (index, token) in TOKENS.into_iter().enumerate() {
-            let greedy = QwenForward::step_with_kar_ple_output(
+            let greedy = QwenForward::step_cached(
                 binding,
                 TokenId::new(token, vocabulary).expect("fixed token refused"),
                 Position::new(index as u64, context_length).expect("fixed position refused"),
                 session,
                 output,
-                cache,
+                Some(&mut *cache),
+                moe_cache,
+                dense_cache,
             )
-            .expect("baseline full forward refused");
+            .expect("cached baseline full forward refused");
             baseline.push(capture_committed(binding, session, output, greedy, index));
         }
+        let moe_before_replay = moe_cache.counters();
+        let dense_before_replay = dense_cache.counters();
+        assert!(
+            moe_before_replay.misses > 0 && moe_before_replay.upload_bytes > 0,
+            "cached baseline did not populate selected expert weights"
+        );
+        assert!(
+            dense_before_replay.matrices > 0 && dense_before_replay.hits > 0,
+            "cached baseline did not use resident dense weights"
+        );
 
         QwenForward::reset(session).expect("actual owner reset failed");
         let reset = session
@@ -192,7 +207,7 @@ mod reset_replay_sdet {
                 output,
                 cache,
             )
-            .expect("replayed full forward refused");
+            .expect("legacy uncached full forward refused");
             let actual = capture_committed(binding, session, output, greedy, index);
             assert!(
                 actual.greedy == expected.greedy,
@@ -206,19 +221,48 @@ mod reset_replay_sdet {
                 actual.state.numeric_eq(&expected.state),
                 "complete committed numeric state mismatch at step {index}"
             );
-            eprintln!("reset-replay exact comparison passed at step={index}");
+            eprintln!("cache-reset-replay exact comparison passed at step={index}");
         }
+        // The legacy pass must not borrow the immutable dense/MoE caches.
+        // KAR remains selected and retained for both paths; its LRU contents
+        // are deliberately outside recurrent-state equality.
+        let moe_after_replay = moe_cache.counters();
+        let dense_after_replay = dense_cache.counters();
+        assert!(
+            moe_before_replay.hits == moe_after_replay.hits
+                && moe_before_replay.misses == moe_after_replay.misses
+                && moe_before_replay.read_bytes == moe_after_replay.read_bytes
+                && moe_before_replay.upload_bytes == moe_after_replay.upload_bytes
+                && moe_before_replay.eviction_bytes == moe_after_replay.eviction_bytes,
+            "legacy replay unexpectedly used the MoE weight cache"
+        );
+        assert!(
+            dense_before_replay.hits == dense_after_replay.hits
+                && dense_before_replay.matrices == dense_after_replay.matrices
+                && dense_before_replay.read_bytes == dense_after_replay.read_bytes
+                && dense_before_replay.upload_bytes == dense_after_replay.upload_bytes,
+            "legacy replay unexpectedly used the dense weight cache"
+        );
         output
             .test_reset_replay_record(false)
             .expect("logit observer did not drain");
         eprintln!(
-            "reset-replay PASS tokens=4 replay=4 resets=1 logits_per_step=248320 gdn=36 qsa=12 host_retention_bound={charged}"
+            "cache-reset-replay numerical PASS cached=4 legacy=4 resets=1 logits_per_step=248320 gdn=36 qsa=12 host_retention_bound={charged} moe_hits={} moe_misses={} read_bytes={} upload_bytes={} eviction_bytes={} dense_hits={} dense_matrices={} dense_read_bytes={} dense_upload_bytes={}",
+            moe_before_replay.hits,
+            moe_before_replay.misses,
+            moe_before_replay.read_bytes,
+            moe_before_replay.upload_bytes,
+            moe_before_replay.eviction_bytes,
+            dense_before_replay.hits,
+            dense_before_replay.matrices,
+            dense_before_replay.read_bytes,
+            dense_before_replay.upload_bytes,
         );
     }
 
     #[test]
     #[ignore = "one explicitly scheduled pinned KAR model load and NVIDIA GPU; no live-load duplication"]
-    fn pinned_kar_same_session_reset_replays_all_logits_and_numeric_state() {
+    fn pinned_kar_cached_vs_legacy_same_session_reset_replays_all_logits_and_numeric_state() {
         let path = |name| {
             env::var_os(name)
                 .map(PathBuf::from)
@@ -260,19 +304,39 @@ mod reset_replay_sdet {
                 .expect("pinned KAR provider missing"),
         )
         .expect("resident KAR cache load failed");
+        let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref())
+            .expect("actor-owned MoE weight cache load failed");
+        let dense_cache = DenseWeightCache::new(&binding, context.as_ref())
+            .expect("actor-owned dense weight cache load failed");
         let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
-        check_on_loaded(&binding, &mut session, &output, &mut cache);
+        check_on_loaded(
+            &binding,
+            &mut session,
+            &output,
+            &mut cache,
+            &mut moe_cache,
+            &dense_cache,
+        );
         drop(session);
+        // Attempt both explicit cache closes before checking either result.
+        let moe_closed = moe_cache.close();
+        let dense_closed = dense_cache.close();
         drop(cache);
         drop(output);
-        context
-            .synchronize()
-            .expect("reset/replay final synchronization failed");
-        assert_eq!(
-            context.allocated_bytes(),
-            0,
-            "owned device buffers retained after teardown"
+        let synchronized = context.synchronize();
+        let allocated = context.allocated_bytes();
+        let closed = Rc::try_unwrap(context)
+            .unwrap_or_else(|_| panic!("reset/replay Context still borrowed"))
+            .close();
+        assert!(moe_closed.is_ok(), "MoE cache teardown failed");
+        assert!(dense_closed.is_ok(), "dense cache teardown failed");
+        assert!(
+            synchronized.is_ok(),
+            "reset/replay final synchronization failed"
         );
+        assert_eq!(allocated, 0, "owned device buffers retained after teardown");
+        assert!(closed.is_ok(), "reset/replay Context teardown failed");
+        eprintln!("cache-reset-replay teardown PASS allocated_bytes=0");
     }
 }
 impl TargetStepProduct {
