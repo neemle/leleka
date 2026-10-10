@@ -35,7 +35,8 @@ pub(super) struct GrResident {
 pub(super) struct PleResident {
     owner: Rc<()>,
     pub weights: Rc<PleWeights>,
-    tiles: [Vec<usize>; 2],
+    key: usize,
+    value_tiles: Vec<usize>,
     aux: [usize; 4],
 }
 pub(crate) struct DenseWeightCache<'ctx> {
@@ -274,30 +275,31 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     fn add_ple(&mut self, binding: &ModelBinding) -> Result<()> {
         let weights = Rc::new(binding.ple_weights().map_err(binding_error)?);
-        let mut tiles = [Vec::new(), Vec::new()];
-        // One closed contiguous read per matrix. Keep the exact original
-        // 64-row compute geometry and specialized Value arithmetic unchanged.
-        for (i, role) in [PleMatrixRole::Key, PleMatrixRole::Value]
-            .into_iter()
-            .enumerate()
-        {
-            let matrix = binding
-                .ple_matrix_full(&weights, role)
-                .map_err(binding_error)?;
-            let rows = match role {
-                PleMatrixRole::Key => 10240,
-                PleMatrixRole::Value => 2560,
-            };
-            if matrix.rows() != rows || matrix.bytes().len() != rows * 2560 * 2 {
-                return Err(Error::InvalidDimension);
-            }
-            tiles[i]
-                .try_reserve_exact(rows / 64)
-                .map_err(|_| Error::InputAllocation)?;
-            for tile in matrix.bytes().as_chunks::<{ 64 * 2560 * 2 }>().0 {
-                tiles[i].push(self.add(tile, tile.len())?);
-            }
+        // Key retains one complete immutable matrix with the same total byte
+        // charge as its former 160 tiles; per-row projection math is unchanged.
+        let key_matrix = binding
+            .ple_matrix_full(&weights, PleMatrixRole::Key)
+            .map_err(binding_error)?;
+        if key_matrix.rows() != 10240 || key_matrix.bytes().len() != 52_428_800 {
+            return Err(Error::InvalidDimension);
         }
+        let key = self.add(key_matrix.bytes(), key_matrix.bytes().len())?;
+        drop(key_matrix);
+        // Value retains its specialized 64-row arithmetic and 40 GPU tiles.
+        let value_matrix = binding
+            .ple_matrix_full(&weights, PleMatrixRole::Value)
+            .map_err(binding_error)?;
+        if value_matrix.rows() != 2560 || value_matrix.bytes().len() != 2560 * 2560 * 2 {
+            return Err(Error::InvalidDimension);
+        }
+        let mut value_tiles = Vec::new();
+        value_tiles
+            .try_reserve_exact(40)
+            .map_err(|_| Error::InputAllocation)?;
+        for tile in value_matrix.bytes().as_chunks::<{ 64 * 2560 * 2 }>().0 {
+            value_tiles.push(self.add(tile, tile.len())?);
+        }
+        drop(value_matrix);
         let mut conv = Vec::new();
         conv.try_reserve_exact(weights.conv().len() * 2)
             .map_err(|_| Error::InputAllocation)?;
@@ -316,7 +318,8 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.ple = Some(PleResident {
             owner: self.owner.clone(),
             weights,
-            tiles,
+            key,
+            value_tiles,
             aux,
         });
         Ok(())
@@ -392,20 +395,26 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.hit()?;
         Ok(entry)
     }
-    pub(super) fn ple_tile(
+    pub(super) fn ple_key(&self, entry: &PleResident) -> Result<&DeviceBuffer<'ctx>> {
+        if !Rc::ptr_eq(&self.owner, &entry.owner) {
+            return Err(Error::IdentityMismatch);
+        }
+        let matrix = self.buffer(entry.key)?;
+        if matrix.len() != 52_428_800 {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(matrix)
+    }
+    pub(super) fn ple_value_tile(
         &self,
         entry: &PleResident,
-        role: PleMatrixRole,
         first: usize,
     ) -> Result<&DeviceBuffer<'ctx>> {
         if !Rc::ptr_eq(&self.owner, &entry.owner) || !first.is_multiple_of(64) {
             return Err(Error::IdentityMismatch);
         }
-        let i = match role {
-            PleMatrixRole::Key => 0,
-            PleMatrixRole::Value => 1,
-        };
-        let index = *entry.tiles[i]
+        let index = *entry
+            .value_tiles
             .get(first / 64)
             .ok_or(Error::InvalidDimension)?;
         self.buffer(index)

@@ -336,9 +336,10 @@ use std::rc::Rc;
 const PLE_HC: usize = 10240;
 const PLE_HISTORY: usize = 9 * PLE_HC;
 // Conservative simultaneous charge includes both histories, all disjoint
-// vectors, norms, convolution and the largest bounded matrix block.
+// vectors, norms, convolution, the legacy bounded matrix block and the larger
+// cached Key output. Resident weights are already charged to the Context.
 const PLE_DEVICE_PEAK: usize =
-    2 * PLE_HISTORY * 4 + 12 * PLE_HC * 4 + 64 * 2560 * 2 + 2560 * 4 + 64 * 4 + 4 * PLE_HC * 2;
+    2 * PLE_HISTORY * 4 + 12 * PLE_HC * 4 + 64 * 2560 * 2 + 2560 * 4 + PLE_HC * 4 + 4 * PLE_HC * 2;
 
 #[derive(Clone)]
 pub(super) struct PleOwner(Rc<()>);
@@ -667,6 +668,34 @@ fn ple_project(
     embedding: &DeviceBuffer<'_>,
     resident: Option<(&DenseWeightCache<'_>, &PleResident)>,
 ) -> Result<Box<[f32]>> {
+    if role == PleMatrixRole::Key
+        && let Some((cache, entry)) = resident
+    {
+        // Same fixed columns select the original per-row reduction. The full
+        // readback must be finite before any downstream PLE state is built.
+        let matrix = cache.ple_key(entry)?;
+        let mut output = context.allocate(PLE_HC * 4).map_err(ple_driver_error)?;
+        let result = (|| {
+            context
+                .bf16_f32(
+                    matrix,
+                    embedding,
+                    &mut output,
+                    Bf16ProjectionShape {
+                        rows: PLE_HC,
+                        columns: 2560,
+                    },
+                )
+                .map_err(ple_driver_error)?;
+            ple_download(&output, PLE_HC)
+        })();
+        // Attempt release even after projection/readback refusal, preserving
+        // the primary error and withholding success if cleanup fails.
+        let close = output.release().map_err(ple_driver_error);
+        let values = result?;
+        close?;
+        return Ok(values);
+    }
     let rows = if role == PleMatrixRole::Key {
         PLE_HC
     } else {
@@ -683,7 +712,7 @@ fn ple_project(
         let owned;
         let matrix = if let Some((cache, entry)) = resident {
             owned = None;
-            cache.ple_tile(entry, role, first)?
+            cache.ple_value_tile(entry, first)?
         } else {
             let block = binding
                 .ple_matrix_block(weights, role, first, 64)
