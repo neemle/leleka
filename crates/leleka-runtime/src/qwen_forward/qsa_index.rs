@@ -3,6 +3,7 @@
 use super::contract::{Error, LayerId, Position, Result, Stage, TokenLayer};
 use super::dense_weight_cache::DenseWeightCache;
 use super::gr::ResidualReady;
+use super::qsa_attention::QsaGated;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, InputBindingError, ModelBinding, QsaMatrixKind, QsaMatrixRole,
@@ -12,7 +13,10 @@ use leleka_cuda_driver::{
     Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind,
     ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
+#[path = "qsa_input_scratch.rs"]
+mod input_scratch;
+pub(super) use input_scratch::{QsaInputLease, QsaInputScratch};
 const CONTEXT: usize = 262144;
 const Q: usize = 6144;
 const KV: usize = 512;
@@ -403,29 +407,35 @@ impl QsaIndexStage {
             .zip(resident)
             .map(|(c, r)| c.qsa_norms(r))
             .transpose()?;
-        let raw = project(
+        let input_lease = cache
+            .map(|c| c.qsa_input(binding, layer.get(), context, input.mixed()))
+            .transpose()?;
+        let raw = project_input(
             context,
             binding,
             &weights,
             QsaMatrixRole::IndexK,
             input.mixed(),
             cache,
+            input_lease.as_ref(),
         )?;
-        let k = project(
+        let k = project_input(
             context,
             binding,
             &weights,
             QsaMatrixRole::K,
             input.mixed(),
             cache,
+            input_lease.as_ref(),
         )?;
-        let v = project(
+        let v = project_input(
             context,
             binding,
             &weights,
             QsaMatrixRole::V,
             input.mixed(),
             cache,
+            input_lease.as_ref(),
         )?;
         let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
         let k = rope(context, &k, p, Norm::K)?;
@@ -440,24 +450,26 @@ impl QsaIndexStage {
         )?;
         let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
         let candidate = pending.next.clone();
-        let full = project(
+        let full = project_input(
             context,
             binding,
             &weights,
             QsaMatrixRole::Q,
             input.mixed(),
             cache,
+            input_lease.as_ref(),
         )?;
         let (q, gate) = split(context, &full)?;
         let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
         let q = rope(context, &q, p, Norm::Q)?;
-        let iq = project(
+        let iq = project_input(
             context,
             binding,
             &weights,
             QsaMatrixRole::IndexQ,
             input.mixed(),
             cache,
+            input_lease.as_ref(),
         )?;
         let iq = norm(
             context,
@@ -469,6 +481,7 @@ impl QsaIndexStage {
         let iq = rope(context, &iq, p, Norm::Index)?;
         let ids = select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?;
         validate_ids(&ids, pos.get() + 1)?;
+        drop(input_lease);
         Ok(QsaPrepared {
             binding: binding.identity(),
             identity: input.identity(),
@@ -646,50 +659,7 @@ pub(super) fn project(
         (owned.as_ref().ok_or(Error::IdentityMismatch)?, kind)
     };
     let mut y = allocate(context, r)?;
-    match kind {
-        QsaMatrixKind::Bf16 => context.bf16_f32(
-            matrix,
-            &a,
-            &mut y,
-            Bf16ProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        QsaMatrixKind::Q5K => context.q5_k_q8_1(
-            matrix,
-            &a,
-            &mut y,
-            Q5KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        QsaMatrixKind::Q6K => context.q6_k_q8_1(
-            matrix,
-            &a,
-            &mut y,
-            Q6KProjectionShape {
-                rows: r,
-                columns: c,
-            },
-        ),
-        kind => context.project_q8_1(
-            matrix,
-            &a,
-            &mut y,
-            ProjectionSpec {
-                rows: r,
-                columns: c,
-                kind: ProjectionKind::Dense(match kind {
-                    QsaMatrixKind::Q4K => DenseFormat::Q4_K,
-                    QsaMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
-                    _ => return Err(Error::InvalidDimension),
-                }),
-            },
-        ),
-    }
-    .map_err(driver_error)?;
+    dispatch_projection(context, matrix, &a, &mut y, kind, c, r).map_err(driver_error)?;
     let values = download(&y, r)?;
     y.release().map_err(driver_error)?;
     if let Some(buffer) = owned {
@@ -699,6 +669,185 @@ pub(super) fn project(
     validate_values(&values, r)?;
     Ok(values)
 }
+
+fn dispatch_projection(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    a: &DeviceBuffer<'_>,
+    y: &mut DeviceBuffer<'_>,
+    kind: QsaMatrixKind,
+    c: usize,
+    r: usize,
+) -> std::result::Result<(), DriverError> {
+    match kind {
+        QsaMatrixKind::Bf16 => context.bf16_f32(
+            matrix,
+            a,
+            y,
+            Bf16ProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        QsaMatrixKind::Q5K => context.q5_k_q8_1(
+            matrix,
+            a,
+            y,
+            Q5KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        QsaMatrixKind::Q6K => context.q6_k_q8_1(
+            matrix,
+            a,
+            y,
+            Q6KProjectionShape {
+                rows: r,
+                columns: c,
+            },
+        ),
+        kind => context.project_q8_1(
+            matrix,
+            a,
+            y,
+            ProjectionSpec {
+                rows: r,
+                columns: c,
+                kind: ProjectionKind::Dense(match kind {
+                    QsaMatrixKind::Q4K => DenseFormat::Q4_K,
+                    QsaMatrixKind::Iq4Xs => DenseFormat::IQ4_XS,
+                    _ => return Err(DriverError::InvalidProjectionShape),
+                }),
+            },
+        ),
+    }
+}
+
+fn project_input(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &QsaWeights,
+    role: QsaMatrixRole,
+    x: &[f32],
+    cache: Option<&DenseWeightCache<'_>>,
+    source: Option<&QsaInputLease<'_, '_, '_>>,
+) -> Result<Box<[f32]>> {
+    let Some(source) = source else {
+        return project(context, binding, weights, role, x, cache);
+    };
+    let (columns, rows) = weights.shape(role);
+    validate_values(x, columns)?;
+    source.buffer(&binding.identity(), context, weights.layer(), role, x)?;
+    let cache = cache.ok_or(Error::IdentityMismatch)?;
+    let entry = cache.qsa(binding, weights.layer())?;
+    if !weights.matches(&binding.identity(), weights.layer())
+        || !std::ptr::eq(entry.weights.as_ref(), weights)
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = cache.qsa_matrix(entry, role)?;
+    project_input_numeric(context, matrix, kind, columns, rows, source)
+}
+
+fn project_input_numeric(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    kind: QsaMatrixKind,
+    columns: usize,
+    rows: usize,
+    source: &QsaInputLease<'_, '_, '_>,
+) -> Result<Box<[f32]>> {
+    let activation = source.activation(context, columns)?;
+    project_device(
+        context,
+        matrix,
+        activation,
+        kind,
+        columns,
+        rows,
+        source.failure_flag(),
+    )
+}
+
+pub(super) fn project_cached_out(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &QsaWeights,
+    gated: &QsaGated<'_>,
+    cache: &DenseWeightCache<'_>,
+) -> Result<Box<[f32]>> {
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let entry = cache.qsa(binding, weights.layer())?;
+    if !weights.matches(&binding.identity(), weights.layer())
+        || !std::ptr::eq(entry.weights.as_ref(), weights)
+        || weights.shape(QsaMatrixRole::Out) != (6144, 2560)
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    project_out_numeric(context, matrix, kind, gated, &failed)
+}
+
+pub(super) fn project_out_numeric(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    kind: QsaMatrixKind,
+    gated: &QsaGated<'_>,
+    failed: &Cell<bool>,
+) -> Result<Box<[f32]>> {
+    // The producer owns this buffer and its full finite readback together.
+    validate_values(gated.values(), 6144)?;
+    let activation = gated.buffer(context)?;
+    project_device(context, matrix, activation, kind, 6144, 2560, failed)
+}
+
+fn project_device(
+    context: &Context<'_>,
+    matrix: &DeviceBuffer<'_>,
+    activation: &DeviceBuffer<'_>,
+    kind: QsaMatrixKind,
+    columns: usize,
+    rows: usize,
+    failed: &Cell<bool>,
+) -> Result<Box<[f32]>> {
+    if failed.get() {
+        return Err(Error::CudaExecution);
+    }
+    let mut output = match allocate(context, rows) {
+        Ok(buffer) => buffer,
+        Err(error) => {
+            if error == Error::CudaExecution {
+                failed.set(true);
+            }
+            return Err(error);
+        }
+    };
+    let operation = (|| {
+        dispatch_projection(
+            context,
+            matrix,
+            activation,
+            &mut output,
+            kind,
+            columns,
+            rows,
+        )
+        .map_err(driver_error)?;
+        download(&output, rows)
+    })();
+    let cleanup = output.release().map_err(driver_error);
+    if matches!(operation, Err(Error::CudaExecution)) || cleanup.is_err() {
+        failed.set(true);
+    }
+    let values = operation?;
+    cleanup?;
+    Ok(values)
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "qsa_input_reuse_gpu.rs"]
+mod input_reuse_gpu_tests;
 
 pub(super) fn admit_budget(context: &Context<'_>) -> Result<()> {
     if context

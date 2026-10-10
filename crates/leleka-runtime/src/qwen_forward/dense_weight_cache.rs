@@ -3,6 +3,7 @@ use super::contract::{Error, Result};
 use super::gdn::{ALL_MIRROR_BYTES, GdnStateMirror};
 use super::gdn::{GdnInputLease, GdnInputScratch};
 use super::gr::GrScratch;
+use super::qsa_index::{QsaInputLease, QsaInputScratch};
 use super::qsa_index::{binding_error, driver_error};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
@@ -55,6 +56,7 @@ pub(crate) struct DenseWeightCache<'ctx> {
     mirror_failed: Rc<Cell<bool>>,
     gdn_input: Option<RefCell<GdnInputScratch<'ctx>>>,
     gr_scratch: Option<RefCell<GrScratch<'ctx>>>,
+    qsa_input: Option<RefCell<QsaInputScratch<'ctx>>>,
     qsa: Vec<Option<QsaResident>>,
     gr: Vec<GrResident>,
     router: Vec<usize>,
@@ -77,6 +79,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             mirror_failed: Rc::new(Cell::new(false)),
             gdn_input: None,
             gr_scratch: None,
+            qsa_input: None,
             qsa: Vec::new(),
             gr: Vec::new(),
             router: Vec::new(),
@@ -84,6 +87,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
             counters: Cell::new(DenseCacheCounters::default()),
         };
         let loaded = (|| -> Result<()> {
+            result.qsa_input = Some(RefCell::new(QsaInputScratch::new(
+                result.binding.clone(),
+                context,
+                result.mirror_failed.clone(),
+            )?));
             // Fixed activation scratch is charged before any lazy MoE growth.
             result.gdn_input = Some(RefCell::new(GdnInputScratch::new(
                 result.binding.clone(),
@@ -411,6 +419,38 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .try_borrow_mut()
             .map_err(|_| Error::IdentityMismatch)
     }
+    pub(super) fn transport_failure_flag(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<Rc<Cell<bool>>> {
+        self.retained_context(binding, context)?;
+        Ok(self.mirror_failed.clone())
+    }
+    pub(super) fn qsa_input<'slot, 'source>(
+        &'slot self,
+        binding: &ModelBinding,
+        layer: u32,
+        context: &Context<'_>,
+        source: &'source [f32],
+    ) -> Result<QsaInputLease<'slot, 'source, 'ctx>> {
+        self.retained_context(binding, context)?;
+        let resident = self
+            .qsa
+            .get(layer as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::InvalidLayer)?;
+        if !Rc::ptr_eq(&self.owner, &resident.owner) || resident.weights.layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+        let slot = self
+            .qsa_input
+            .as_ref()
+            .ok_or(Error::IdentityMismatch)?
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?;
+        QsaInputScratch::lease(slot, &self.binding, context, layer, source)
+    }
     pub(super) fn gdn_input<'slot, 'source>(
         &'slot self,
         binding: &ModelBinding,
@@ -632,6 +672,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     pub(crate) fn close(self) -> Result<()> {
         let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
+        if let Some(slot) = self.qsa_input
+            && let Err(e) = slot.into_inner().close()
+        {
+            error.get_or_insert(e);
+        }
         if let Some(slot) = self.gdn_input
             && let Err(e) = slot.into_inner().close()
         {
