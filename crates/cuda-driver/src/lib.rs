@@ -768,6 +768,49 @@ impl Context<'_> {
         }
         combine(sync, guard.finish())
     }
+    /// Copy one complete2560-F32 MoE Down result into its fixed ordered slot.
+    /// This performs no arithmetic or finite admission; callers retain the
+    /// actual producer's finite proof. Successful return attests completed copy.
+    pub fn pack_moe_down_f32(
+        &self,
+        source: &DeviceBuffer<'_>,
+        destination: &mut DeviceBuffer<'_>,
+        slot: u32,
+    ) -> Result<()> {
+        if self.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, source.context) || !std::ptr::eq(self, destination.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if source.bytes != 10_240 || destination.bytes != 102_400 || slot >= 10 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let source = source.handle.ok_or(Error::ContextPoisoned)?;
+        let destination = destination.handle.ok_or(Error::ContextPoisoned)?;
+        source.validate_projection_extent(10_240, 4)?;
+        destination.validate_projection_extent(102_400, 4)?;
+        if source.overlaps(10_240, destination, 102_400) {
+            return Err(Error::OutputAliasesInput);
+        }
+        let target = destination.moe_down_slot(slot)?;
+        let guard = match self.enter() {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.poisoned.set(true);
+                return Err(error);
+            }
+        };
+        let copy = self.driver.api.copy_moe_down(target, source);
+        // A failed copy can report earlier work. Always attempt synchronization
+        // and restore, preserving primary copy→sync→restore error precedence.
+        let sync = self.driver.api.synchronize();
+        let restore = guard.finish();
+        if copy.is_err() || sync.is_err() || restore.is_err() {
+            self.poisoned.set(true);
+        }
+        combine(combine(copy, sync), restore)
+    }
     /// Add two exact f32 byte vectors with the fixed trusted kernel. The
     /// output is usable as a computed vector only after a successful return.
     pub fn vector_add_f32(
@@ -1878,6 +1921,10 @@ impl Drop for DeviceBuffer<'_> {
         let _ = self.free();
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "moe_down_pack_gpu.rs"]
+mod moe_down_pack_gpu_tests;
 
 #[cfg(test)]
 mod tests {

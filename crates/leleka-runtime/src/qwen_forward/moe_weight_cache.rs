@@ -62,6 +62,9 @@ pub(crate) struct MoeWeightCache<'ctx> {
     mtp_hits: Cell<u64>,
 }
 impl<'ctx> MoeWeightCache<'ctx> {
+    pub(super) fn note_transport_failure(&mut self) {
+        self.failed = true;
+    }
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         let mut cache = Self {
             context,

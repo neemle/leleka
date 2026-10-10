@@ -13,6 +13,10 @@ use leleka_cuda_driver::{
     Context, DenseFormat, DeviceBuffer, Error as DriverError, ProjectionKind, ProjectionSpec,
     Q5KProjectionShape, Q6KProjectionShape, RoutedFormat, RoutedGateUpQ8,
 };
+use std::{cell::Cell, rc::Rc};
+#[path = "moe_down.rs"]
+mod moe_down;
+use moe_down::{DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
 const N: usize = 2560;
 const FF: usize = 640;
 const K: usize = 10;
@@ -20,7 +24,9 @@ const K: usize = 10;
 const TILE: usize = 64;
 // Largest complete matrix is shared Down Q8_0 (1740800B). Including the
 // original activation, hidden, output and projection scratch/status requires
-// at most 1764564B above previously resident allocations; no bank is resident.
+// at most 1764564B above previously resident allocations on the legacy path.
+// Cached Down packing adds at most 102400B + one 10240B retained Down;
+// resident matrices remain separately charged and the 2MiB gate is unchanged.
 const DEVICE_PEAK: usize = 2 * 1024 * 1024;
 pub(super) struct ExpertReady {
     binding: BindingIdentity,
@@ -132,6 +138,11 @@ fn execute_cuda(
     mut cache: Option<&mut MoeWeightCache<'_>>,
     prepared: Option<&RoutedGateUpQ8<'_>>,
 ) -> Result<Box<[f32]>> {
+    if let Some(cache) = cache.as_deref_mut() {
+        return execute_cuda_cached(
+            context, binding, weights, activation, route, cache, prepared,
+        );
+    }
     let mut parts = Vec::new();
     parts
         .try_reserve_exact(K * N)
@@ -203,6 +214,280 @@ fn execute_cuda(
         buffer.release().map_err(driver_error)?;
     }
     Ok(result)
+}
+// Provenance cannot be supplied by a downstream caller: one fresh origin is
+// created only inside the already validated current execution step.
+struct DownOrigin {
+    binding: BindingIdentity,
+    identity: TokenLayer,
+}
+struct ActualDown<'ctx> {
+    origin: Rc<DownOrigin>,
+    selection: MoeExpertSelection,
+    output: RetainedDown<'ctx>,
+}
+impl<'ctx> ActualDown<'ctx> {
+    fn take(
+        self,
+        origin: &Rc<DownOrigin>,
+        binding: &ModelBinding,
+        identity: TokenLayer,
+        selection: MoeExpertSelection,
+    ) -> Result<RetainedDown<'ctx>> {
+        if !Rc::ptr_eq(&self.origin, origin)
+            || !self.origin.binding.matches(&binding.identity())
+            || self.origin.identity != identity
+            || self.selection != selection
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(self.output.values(), N)?;
+        Ok(self.output)
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn execute_cuda_cached(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    activation: &DeviceBuffer<'_>,
+    route: &RoutedExperts,
+    cache: &mut MoeWeightCache<'_>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
+) -> Result<Box<[f32]>> {
+    cache.validate(binding, context)?;
+    route.validate_binding(&binding.identity())?;
+    if !weights.matches(&binding.identity(), route.identity().layer().get()) {
+        return Err(Error::IdentityMismatch);
+    }
+    let origin = Rc::new(DownOrigin {
+        binding: binding.identity(),
+        identity: route.identity(),
+    });
+    let failed = Rc::new(Cell::new(false));
+    let scope = DownScope::new(context, Rc::clone(&failed));
+    let mut parts = None;
+    let mut shared = None;
+    let mut scalar = None;
+    let mut scaled = None;
+    let mut route_weights = None;
+    let result = (|| {
+        // Charge the single destination before any cache miss/eviction, so
+        // the existing Context-aware room policy accounts for its lifetime.
+        parts = Some(PackedDown::new(&scope)?);
+        for slot in 0..K {
+            let selection = MoeExpertSelection::Routed { slot };
+            let down = cached_mlp_down(
+                context, binding, weights, selection, activation, cache, prepared, &scope, &origin,
+            )?;
+            parts.as_mut().ok_or(Error::IdentityMismatch)?.pack(
+                &scope,
+                down.take(&origin, binding, route.identity(), selection)?,
+            )?;
+        }
+        let selection = MoeExpertSelection::Shared;
+        shared = Some(
+            cached_mlp_down(
+                context, binding, weights, selection, activation, cache, None, &scope, &origin,
+            )?
+            .take(&origin, binding, route.identity(), selection)?,
+        );
+        let scalar_weights = cache.shared_scalar(binding, weights)?;
+        scalar = Some(scope.shared_scalar(activation, scalar_weights)?);
+        scaled = Some(
+            shared
+                .take()
+                .ok_or(Error::IdentityMismatch)?
+                .scale(&scope, scalar.as_ref().ok_or(Error::IdentityMismatch)?)?,
+        );
+        scalar.take().ok_or(Error::IdentityMismatch)?.close()?;
+        let route_values: [f32; K] = std::array::from_fn(|i| route.weights()[i].get());
+        route_weights = Some(scope.upload(&route_values)?);
+        parts.as_ref().ok_or(Error::IdentityMismatch)?.combine(
+            &scope,
+            route_weights
+                .as_ref()
+                .ok_or(Error::IdentityMismatch)?
+                .buffer()?,
+            scaled.as_ref().ok_or(Error::IdentityMismatch)?,
+        )
+    })();
+    scope.record(&result);
+    // Attempt every partial owner explicitly before selecting a primary.
+    let shared_close = shared.map_or(Ok(()), |owner| owner.close());
+    let scalar_close = scalar.map_or(Ok(()), |owner| owner.close());
+    let weights_close = route_weights.map_or(Ok(()), |owner| owner.close());
+    let parts_close = parts.map_or(Ok(()), |owner| owner.close());
+    let scaled_close = scaled.map_or(Ok(()), |owner| owner.close());
+    // Preserve the primary numeric error while fencing future cache use.
+    if failed.get() {
+        cache.note_transport_failure();
+    }
+    let values = result?;
+    shared_close?;
+    scalar_close?;
+    weights_close?;
+    parts_close?;
+    scaled_close?;
+    Ok(values)
+}
+#[allow(clippy::too_many_arguments)]
+fn cached_mlp_down<'ctx>(
+    context: &'ctx Context<'ctx>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+    activation: &DeviceBuffer<'_>,
+    cache: &mut MoeWeightCache<'_>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
+    scope: &DownScope<'ctx>,
+    origin: &Rc<DownOrigin>,
+) -> Result<ActualDown<'ctx>> {
+    if !origin.binding.matches(&binding.identity())
+        || !weights.matches(&binding.identity(), origin.identity.layer().get())
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    let gate = cached_gate_up_scoped(
+        context,
+        binding,
+        weights,
+        selection,
+        MoeMatrixRole::Gate,
+        activation,
+        cache,
+        prepared,
+        scope,
+    )?;
+    let up = match cached_gate_up_scoped(
+        context,
+        binding,
+        weights,
+        selection,
+        MoeMatrixRole::Up,
+        activation,
+        cache,
+        prepared,
+        scope,
+    ) {
+        Ok(up) => up,
+        Err(primary) => {
+            let _ = gate.close();
+            return Err(primary);
+        }
+    };
+    let mut hidden = match scope.allocate(FF * 4) {
+        Ok(hidden) => hidden,
+        Err(primary) => {
+            let _ = gate.close();
+            let _ = up.close();
+            return Err(primary);
+        }
+    };
+    let result = (|| {
+        let swiglu = context
+            .moe_swiglu_f32(gate.buffer()?, up.buffer()?, hidden.buffer_mut()?)
+            .map_err(driver_error);
+        scope.record(&swiglu);
+        swiglu?;
+        let readback = download_f32(hidden.buffer()?, FF);
+        scope.record(&readback);
+        readback?;
+        cache.validate(binding, context)?;
+        let (columns, rows) = weights
+            .shape(selection, MoeMatrixRole::Down)
+            .map_err(binding_error)?;
+        let kind = weights
+            .kind(selection, MoeMatrixRole::Down)
+            .map_err(binding_error)?;
+        if columns != FF || rows != N {
+            return Err(Error::InvalidDimension);
+        }
+        let matrix = cache.matrix(binding, weights, selection, MoeMatrixRole::Down)?;
+        let numeric_selection = match selection {
+            MoeExpertSelection::Routed { slot } => DownSelection::Routed(slot),
+            MoeExpertSelection::Shared => DownSelection::Shared,
+        };
+        scope.project(numeric_selection, |output| {
+            launch_projection(
+                context,
+                kind,
+                matrix,
+                hidden.buffer()?,
+                output,
+                rows,
+                columns,
+            )
+        })
+    })();
+    scope.record(&result);
+    let gate_close = gate.close();
+    let up_close = up.close();
+    let hidden_close = hidden.close();
+    let output = result?;
+    gate_close?;
+    up_close?;
+    hidden_close?;
+    Ok(ActualDown {
+        origin: Rc::clone(origin),
+        selection,
+        output,
+    })
+}
+#[allow(clippy::too_many_arguments)]
+fn cached_gate_up_scoped<'ctx>(
+    context: &'ctx Context<'ctx>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    selection: MoeExpertSelection,
+    role: MoeMatrixRole,
+    activation: &DeviceBuffer<'_>,
+    cache: &mut MoeWeightCache<'_>,
+    prepared: Option<&RoutedGateUpQ8<'_>>,
+    scope: &DownScope<'ctx>,
+) -> Result<TransportBuffer<'ctx>> {
+    let (columns, rows) = weights.shape(selection, role).map_err(binding_error)?;
+    let kind = weights.kind(selection, role).map_err(binding_error)?;
+    if !matches!(role, MoeMatrixRole::Gate | MoeMatrixRole::Up) || rows != FF || columns != N {
+        return Err(Error::InvalidDimension);
+    }
+    cache.validate(binding, context)?;
+    let matrix = cache.matrix(binding, weights, selection, role)?;
+    let mut output = scope.allocate(FF * 4)?;
+    let result = (|| {
+        if let Some(prepared) = prepared {
+            if !matches!(selection, MoeExpertSelection::Routed { .. }) {
+                return Err(Error::InvalidDimension);
+            }
+            let format = match kind {
+                MoeMatrixKind::Iq3Xxs => RoutedFormat::IQ3_XXS,
+                MoeMatrixKind::Iq3S => RoutedFormat::IQ3_S,
+                MoeMatrixKind::Iq2S => RoutedFormat::IQ2_S,
+                MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
+                _ => return Err(Error::Unsupported(Stage::MoeExpert)),
+            };
+            context
+                .project_routed_gate_up_prepared(matrix, prepared, output.buffer_mut()?, format)
+                .map_err(driver_error)?;
+        } else {
+            launch_projection(
+                context,
+                kind,
+                matrix,
+                activation,
+                output.buffer_mut()?,
+                rows,
+                columns,
+            )?;
+        }
+        download_f32(output.buffer()?, FF).map(|_| ())
+    })();
+    scope.record(&result);
+    if let Err(primary) = result {
+        let _ = output.close();
+        return Err(primary);
+    }
+    Ok(output)
 }
 fn expert_mlp(
     context: &Context<'_>,

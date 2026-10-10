@@ -54,6 +54,22 @@ impl BufferHandle {
         self.0 < other.0.saturating_add(other_bytes as u64)
             && other.0 < self.0.saturating_add(bytes as u64)
     }
+    // The only admitted interior address is one of ten fixed MoE Down slots.
+    pub(crate) fn moe_down_slot(self, slot: u32) -> Result<Self> {
+        if slot >= 10 {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.validate_projection_extent(102_400, 4)?;
+        let offset = u64::from(slot)
+            .checked_mul(10_240)
+            .ok_or(Error::InvalidQwenShape)?;
+        let address = self.0.checked_add(offset).ok_or(Error::InvalidQwenShape)?;
+        let end = address.checked_add(10_240).ok_or(Error::InvalidQwenShape)?;
+        if end > self.0.checked_add(102_400).ok_or(Error::InvalidQwenShape)? {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(Self(address))
+    }
     #[cfg(test)]
     pub(crate) fn synthetic(address: u64) -> Self {
         Self(address)
@@ -503,6 +519,7 @@ mod enabled {
         concat!(include_str!("q8_1_quantize.ptx"), "\0").as_bytes();
     static Q6_K_PTX: &[u8] = concat!(include_str!("q6_k_q8_1.ptx"), "\0").as_bytes();
     type MemcpyDtoHV2 = unsafe extern "C" fn(*mut c_void, CuDevicePtr, usize) -> CuResult;
+    type MemcpyDtoDV2 = unsafe extern "C" fn(CuDevicePtr, CuDevicePtr, usize) -> CuResult;
 
     struct Library(*mut c_void);
     impl Drop for Library {
@@ -530,6 +547,7 @@ mod enabled {
         free: MemFreeV2,
         copy_from: MemcpyHtoDV2,
         copy_to: MemcpyDtoHV2,
+        copy_moe_down: MemcpyDtoDV2,
         load_module: ModuleLoadData,
         get_function: ModuleGetFunction,
         unload_module: ModuleUnload,
@@ -643,6 +661,7 @@ mod enabled {
                 free: symbol!(library, c"cuMemFree_v2", MemFreeV2),
                 copy_from: symbol!(library, c"cuMemcpyHtoD_v2", MemcpyHtoDV2),
                 copy_to: symbol!(library, c"cuMemcpyDtoH_v2", MemcpyDtoHV2),
+                copy_moe_down: symbol!(library, c"cuMemcpyDtoD_v2", MemcpyDtoDV2),
                 load_module: symbol!(library, c"cuModuleLoadData", ModuleLoadData),
                 get_function: symbol!(library, c"cuModuleGetFunction", ModuleGetFunction),
                 unload_module: symbol!(library, c"cuModuleUnload", ModuleUnload),
@@ -968,6 +987,19 @@ mod enabled {
                 (self.copy_to)(owned.as_mut_ptr().cast(), buffer.0, owned.len())
             })
         }
+        pub(crate) fn copy_moe_down(
+            &self,
+            destination: BufferHandle,
+            source: BufferHandle,
+        ) -> Result<()> {
+            // SAFETY: facade admits exact same-context disjoint owned extents,
+            // a checked ten-slot destination address and exactly10240 bytes.
+            // Both allocations remain borrowed until sync and context restore;
+            // ambiguous completion poisons their context before any later free.
+            check("cuMemcpyDtoD_v2", unsafe {
+                (self.copy_moe_down)(destination.0, source.0, 10_240)
+            })
+        }
     }
 }
 #[cfg(all(
@@ -1124,6 +1156,9 @@ impl Api {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy_to(&self, _: BufferHandle, _: &mut [u8]) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn copy_moe_down(&self, _: BufferHandle, _: BufferHandle) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
 }

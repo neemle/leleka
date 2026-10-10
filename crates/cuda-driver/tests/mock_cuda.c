@@ -156,6 +156,13 @@ CUresult cuMemcpyDtoH_v2(void *host,CUdeviceptr ptr,size_t bytes) {
 }
 #endif
 
+/* Load-only ABI compatibility. This synthetic harness intentionally refuses
+   the new fixed MoE pack; its numerical proof requires the real GPU driver. */
+CUresult cuMemcpyDtoD_v2(CUdeviceptr destination,CUdeviceptr source,size_t bytes) {
+    (void)destination;(void)source;(void)bytes;
+    return 1;
+}
+
 /* Independent fixed vector ABI fixture. Arithmetic here is a CPU reference;
    it neither interprets nor executes PTX. */
 static int exact_image(const char *ptx,int matvec) {
