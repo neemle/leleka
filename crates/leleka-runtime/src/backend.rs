@@ -1,7 +1,7 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 use crate::{
-    model_binding::qwen4exp_input::{InputConstants, ModelBinding},
+    model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
         executor::{QwenForward, TargetStepProduct},
@@ -326,6 +326,58 @@ fn clear_active(shared: &Shared) {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum LoadPhase {
+    Config,
+    Selection,
+    Shard0,
+    Shard1,
+    Artifact,
+    Tokenizer,
+    Eos,
+    SelectedBinding,
+    EffectiveMode,
+    Cancellation,
+    Driver,
+    Device,
+    Context,
+    OutputHead,
+    KarCache,
+    Identity,
+}
+
+fn load_failure(phase: LoadPhase, error: BackendError) -> BackendError {
+    use std::io::Write;
+    // BackendError.message is deliberately excluded from operator diagnostics.
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "leleka-load phase={phase:?} class={:?}",
+        error.code
+    );
+    error
+}
+fn selected_binding_failure(error: InputBindingError) -> BackendError {
+    use std::io::Write;
+    let phase = LoadPhase::SelectedBinding;
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "leleka-load phase={phase:?} class={error:?}"
+    );
+    invalid("selected input binding failed")
+}
+fn load_forward_failure(
+    phase: LoadPhase,
+    error: crate::qwen_forward::contract::Error,
+    result: BackendError,
+) -> BackendError {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "leleka-load phase={phase:?} class={error:?}"
+    );
+    result
+}
+
 fn owner(config: NativeBackendConfig, rx: Receiver<Command>, shared: &Shared, instance: u64) {
     let mut serial = 0_u64;
     while !shared.shutdown.load(Ordering::Acquire) {
@@ -372,23 +424,34 @@ fn serve_load(
     reply: &Reply<LoadedModel>,
     identity: (u64, u64),
 ) -> Result<(), BackendError> {
-    validate_load(&model, &requested)?;
-    validate_kar_selection(&requested, config.kar_ple_source.is_some())?;
-    validate_mtp_selection(&requested, config.mtp_source.is_some())?;
+    validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    validate_kar_selection(&requested, config.kar_ple_source.is_some())
+        .map_err(|e| load_failure(LoadPhase::Selection, e))?;
+    validate_mtp_selection(&requested, config.mtp_source.is_some())
+        .map_err(|e| load_failure(LoadPhase::Selection, e))?;
     if requested
         .gpu_memory_limit_bytes
         .is_some_and(|limit| limit < config.gpu_budget_bytes)
     {
-        return Err(exhausted(
-            "requested memory ceiling is below native owner budget",
+        return Err(load_failure(
+            LoadPhase::Config,
+            exhausted("requested memory ceiling is below native owner budget"),
         ));
     }
-    let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0)
-        .map_err(|_| invalid("pinned shard 0 verification failed"))?;
-    let shard1 = VerifiedGgufFile::open(&config.shard1, SHARD1)
-        .map_err(|_| invalid("pinned shard 1 verification failed"))?;
+    let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|_| {
+        load_failure(
+            LoadPhase::Shard0,
+            invalid("pinned shard 0 verification failed"),
+        )
+    })?;
+    let shard1 = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| {
+        load_failure(
+            LoadPhase::Shard1,
+            invalid("pinned shard 1 verification failed"),
+        )
+    })?;
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
-        .map_err(|_| invalid("pinned model binding failed"))?;
+        .map_err(|_| load_failure(LoadPhase::Artifact, invalid("pinned model binding failed")))?;
     let metadata = artifact.tokenizer();
     let tokenizer = Tokenizer::from_vocabulary(
         &metadata.model,
@@ -397,11 +460,16 @@ fn serve_load(
         metadata.merges.clone(),
         metadata.token_types.clone(),
     )
-    .map_err(|_| invalid("verified tokenizer construction failed"))?;
+    .map_err(|_| {
+        load_failure(
+            LoadPhase::Tokenizer,
+            invalid("verified tokenizer construction failed"),
+        )
+    })?;
     let eos = *metadata
         .special_ids
         .get("tokenizer.ggml.eos_token_id")
-        .ok_or_else(|| invalid("verified EOS is absent"))?;
+        .ok_or_else(|| load_failure(LoadPhase::Eos, invalid("verified EOS is absent")))?;
     let binding = match &requested.inference_mode {
         InferenceMode::Native => ModelBinding::from_artifact(artifact),
         InferenceMode::ExperimentalKarPle { .. } => {
@@ -434,28 +502,49 @@ fn serve_load(
         }
         _ => return Err(unsupported("experimental mode is not supported")),
     }
-    .map_err(|_| invalid("selected input binding failed"))?;
+    .map_err(selected_binding_failure)?;
     let (effective_mode, mode_identity_digest) =
-        selected_bound_mode(&binding, &requested.inference_mode)?;
+        selected_bound_mode(&binding, &requested.inference_mode)
+            .map_err(|e| load_failure(LoadPhase::EffectiveMode, e))?;
     if shared.shutdown.load(Ordering::Acquire) {
-        return Err(unavailable("native load cancelled"));
+        return Err(load_failure(
+            LoadPhase::Cancellation,
+            unavailable("native load cancelled"),
+        ));
     }
-    let driver = Driver::load().map_err(|_| unavailable("CUDA driver unavailable"))?;
+    let driver = Driver::load()
+        .map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))?;
     let device = driver
         .device(config.gpu_device_ordinal as i32)
-        .map_err(|_| unavailable("CUDA device unavailable"))?;
+        .map_err(|_| load_failure(LoadPhase::Device, unavailable("CUDA device unavailable")))?;
     let context = Rc::new(
         device
             .create_context(config.gpu_budget_bytes as usize)
-            .map_err(|_| exhausted("native CUDA context unavailable"))?,
+            .map_err(|_| {
+                load_failure(
+                    LoadPhase::Context,
+                    exhausted("native CUDA context unavailable"),
+                )
+            })?,
     );
-    let output = OutputStage::load(&binding, context.as_ref())
-        .map_err(|_| exhausted("native output head initialization failed"))?;
+    let output = OutputStage::load(&binding, context.as_ref()).map_err(|e| {
+        load_forward_failure(
+            LoadPhase::OutputHead,
+            e,
+            exhausted("native output head initialization failed"),
+        )
+    })?;
     let mut kar_cache = binding
         .kar_ple_binding()
         .map(|provider| KarPleCache::new(context.as_ref(), provider))
         .transpose()
-        .map_err(|_| exhausted("KAR PLE cache initialization failed"))?;
+        .map_err(|e| {
+            load_forward_failure(
+                LoadPhase::KarCache,
+                e,
+                exhausted("KAR PLE cache initialization failed"),
+            )
+        })?;
     // Exercise only structural session initialization; no synthetic inference
     // or repeated model/GPU qualification is performed during load.
     let initial_session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
@@ -474,9 +563,17 @@ fn serve_load(
     };
     loaded
         .validate_for_load(&loaded.descriptor, &requested)
-        .map_err(|_| unavailable("native load identity failed"))?;
+        .map_err(|_| {
+            load_failure(
+                LoadPhase::Identity,
+                unavailable("native load identity failed"),
+            )
+        })?;
     if shared.shutdown.load(Ordering::Acquire) {
-        return Err(unavailable("native load cancelled"));
+        return Err(load_failure(
+            LoadPhase::Cancellation,
+            unavailable("native load cancelled"),
+        ));
     }
     shared.ready.store(true, Ordering::Release);
     if reply.send(Ok(loaded.clone())).is_err() {

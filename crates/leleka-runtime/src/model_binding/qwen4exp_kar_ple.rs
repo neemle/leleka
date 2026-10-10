@@ -90,6 +90,72 @@ fn error(error: KarError) -> InputBindingError {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum LoadPhase {
+    Profile,
+    Source,
+    Provenance,
+    Freeze,
+    Inspect,
+    Verify,
+    RootMode,
+    RootIdentity,
+    DirectoryIdentity,
+    WriterIdentity,
+    DetachIdentity,
+    ReaderLength,
+    ReaderIdentity,
+    ReaderDetached,
+    CopyAllocation,
+    CopyTrailingBytes,
+}
+
+// Every label comes from a closed source-defined class. Neither error Display
+// nor error-supplied text is included; diagnostics never alter the typed error.
+fn input_diagnostic<W: std::io::Write>(
+    sink: &mut W,
+    phase: LoadPhase,
+    error: InputBindingError,
+) -> InputBindingError {
+    let _ = writeln!(sink, "leleka-kar phase={phase:?} class={error:?}");
+    error
+}
+fn input_failure(phase: LoadPhase, error: InputBindingError) -> InputBindingError {
+    input_diagnostic(&mut std::io::stderr().lock(), phase, error)
+}
+fn kar_diagnostic<W: std::io::Write>(sink: &mut W, phase: LoadPhase, failure: &KarError) {
+    let class = match failure {
+        KarError::Allocation => "Allocation",
+        KarError::Io(_) => "Io",
+        KarError::Range(_) => "Range",
+        KarError::Format("KAR header CRC-32 mismatch") => "HeaderCrc",
+        KarError::Format(_) => "Format",
+        KarError::Integrity("KAR archive/provenance identity mismatch") => "ArchiveIdentity",
+        KarError::Integrity("KAR full archive SHA-256 mismatch") => "ArchiveSha",
+        KarError::Integrity("KAR payload CRC-32 mismatch") => "PayloadCrc",
+        KarError::Integrity("KAR archive length changed") => "ArchiveLength",
+        KarError::Integrity(_) => "Integrity",
+        KarError::Profile("KAR PLE partition missing") => "PartitionMissing",
+        KarError::Profile("KAR PLE partition/source mapping mismatch") => "PartitionMapping",
+        KarError::Profile("KAR PLE nonfinite book") => "BookFinite",
+        KarError::Profile(_) => "Profile",
+    };
+    if let KarError::Io(cause) = failure {
+        let _ = writeln!(
+            sink,
+            "leleka-kar phase={phase:?} class={class} kind={:?} errno={:?}",
+            cause.kind(),
+            cause.raw_os_error()
+        );
+    } else {
+        let _ = writeln!(sink, "leleka-kar phase={phase:?} class={class}");
+    }
+}
+fn kar_failure(phase: LoadPhase, failure: KarError) -> InputBindingError {
+    kar_diagnostic(&mut std::io::stderr().lock(), phase, &failure);
+    error(failure)
+}
+
 const NATIVE_DIGESTS: [[u8; 32]; 2] = [
     [
         76, 30, 178, 206, 180, 145, 94, 17, 146, 244, 243, 134, 2, 24, 151, 189, 229, 106, 151,
@@ -172,6 +238,65 @@ mod pinned_profile_tests {
     use super::*;
 
     #[test]
+    fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
+        struct BrokenSink;
+        impl std::io::Write for BrokenSink {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for (cause, expected, typed) in [
+            (
+                KarError::Io(std::io::Error::other("SECRET_PATH_CAPTURE")),
+                "leleka-kar phase=Verify class=Io kind=Other errno=None\n",
+                InputBindingError::Read,
+            ),
+            (
+                KarError::Io(std::io::Error::from_raw_os_error(28)),
+                "leleka-kar phase=Verify class=Io kind=StorageFull errno=Some(28)\n",
+                InputBindingError::Read,
+            ),
+            (
+                KarError::Integrity("KAR full archive SHA-256 mismatch"),
+                "leleka-kar phase=Verify class=ArchiveSha\n",
+                InputBindingError::Metadata,
+            ),
+            (
+                KarError::Profile("SECRET_PATH_CAPTURE"),
+                "leleka-kar phase=Verify class=Profile\n",
+                InputBindingError::Metadata,
+            ),
+        ] {
+            let mut bytes = Vec::new();
+            kar_diagnostic(&mut bytes, LoadPhase::Verify, &cause);
+            assert_eq!(String::from_utf8(bytes).unwrap(), expected);
+            kar_diagnostic(&mut BrokenSink, LoadPhase::Verify, &cause);
+            assert_eq!(error(cause), typed);
+        }
+        let mut bytes = Vec::new();
+        assert_eq!(
+            input_diagnostic(
+                &mut bytes,
+                LoadPhase::ReaderDetached,
+                InputBindingError::Metadata
+            ),
+            InputBindingError::Metadata
+        );
+        assert_eq!(bytes, b"leleka-kar phase=ReaderDetached class=Metadata\n");
+        assert_eq!(
+            input_diagnostic(
+                &mut BrokenSink,
+                LoadPhase::ReaderDetached,
+                InputBindingError::Metadata
+            ),
+            InputBindingError::Metadata
+        );
+    }
+
+    #[test]
     fn pins_match_independent_conversion_receipts() {
         fn hex(bytes: &[u8; 32]) -> String {
             bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -247,14 +372,18 @@ pub(crate) fn load_pinned_archive(
     source: &Path,
     owner_root: &Path,
 ) -> InputResult<VerifiedKarPleArtifact> {
-    let profile = pinned_profile()?;
-    let mut source_file = private_copy::open_regular(source, Some(55_295_529_472))?;
-    verify_pinned_provenance(source)?;
-    let reader = private_copy::freeze(&mut source_file, owner_root, 55_295_529_472)?;
-    let inspection = leleka_model_format::kar::KarInspection::inspect(reader).map_err(error)?;
+    let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
+    let mut source_file = private_copy::open_regular(source, Some(55_295_529_472))
+        .map_err(|e| input_failure(LoadPhase::Source, e))?;
+    verify_pinned_provenance(source).map_err(|e| input_failure(LoadPhase::Provenance, e))?;
+    let reader = private_copy::freeze(&mut source_file, owner_root, 55_295_529_472)
+        .map_err(|e| input_failure(LoadPhase::Freeze, e))?;
+    let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
+        .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // freeze() closed the sole writer and removed all names before inspection.
     // The trusted owner never exposes a writable descriptor for this inode.
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile).map_err(error)
+    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+        .map_err(|e| kar_failure(LoadPhase::Verify, e))
 }
 
 #[cfg(target_os = "linux")]
@@ -264,7 +393,10 @@ fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
     let mut name = source.as_os_str().to_os_string();
     name.push(".provenance.json");
     let mut file = private_copy::open_regular(Path::new(&name), None)?;
-    let length = file.metadata().map_err(|_| InputBindingError::Read)?.len();
+    let length = file
+        .metadata()
+        .map_err(private_copy::provenance_error)?
+        .len();
     if length == 0 || length > 1024 * 1024 {
         return Err(InputBindingError::Range);
     }
@@ -274,7 +406,7 @@ fn verify_pinned_provenance(source: &Path) -> InputResult<()> {
     loop {
         let count = file
             .read(&mut buffer)
-            .map_err(|_| InputBindingError::Read)?;
+            .map_err(private_copy::provenance_error)?;
         if count == 0 {
             break;
         }
@@ -300,7 +432,7 @@ pub(crate) fn load_pinned_archive(
 
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 mod private_copy {
-    use super::{InputBindingError, InputResult};
+    use super::{InputBindingError, InputResult, LoadPhase, input_failure};
     use std::{
         fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions},
         io::{Read, Write},
@@ -321,12 +453,18 @@ mod private_copy {
     fn inode(meta: &Metadata) -> Inode {
         (meta.dev(), meta.ino())
     }
-    fn read_error<T>(_: T) -> InputBindingError {
-        InputBindingError::Read
-    }
-
     #[derive(Clone, Copy, Debug)]
     enum IoPhase {
+        SourceOpen,
+        SourceMetadata,
+        Provenance,
+        RootMetadata,
+        RootCanonical,
+        Create,
+        DirectoryMetadata,
+        WriterOpen,
+        WriterMetadata,
+        DetachedMetadata,
         CopyRead,
         CopyWrite,
         CopyEof,
@@ -341,9 +479,9 @@ mod private_copy {
     fn diagnostic<W: Write>(sink: &mut W, phase: IoPhase, error: &std::io::Error) {
         let _ = writeln!(
             sink,
-            "leleka-kar phase={phase:?} kind={:?} errno={}",
+            "leleka-kar phase={phase:?} kind={:?} errno={:?}",
             error.kind(),
-            error.raw_os_error().unwrap_or(0)
+            error.raw_os_error()
         );
     }
     fn report_io(phase: IoPhase, error: &std::io::Error) {
@@ -353,14 +491,19 @@ mod private_copy {
         report_io(phase, &error);
         InputBindingError::Read
     }
+    pub(super) fn provenance_error(error: std::io::Error) -> InputBindingError {
+        phase_error(IoPhase::Provenance, error)
+    }
 
     pub(super) fn open_regular(path: &Path, bytes: Option<u64>) -> InputResult<File> {
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(SOURCE_FLAGS)
             .open(path)
-            .map_err(read_error)?;
-        let meta = file.metadata().map_err(read_error)?;
+            .map_err(|e| phase_error(IoPhase::SourceOpen, e))?;
+        let meta = file
+            .metadata()
+            .map_err(|e| phase_error(IoPhase::SourceMetadata, e))?;
         if !meta.is_file() || bytes.is_some_and(|size| meta.len() != size) {
             return Err(InputBindingError::Range);
         }
@@ -368,13 +511,23 @@ mod private_copy {
     }
 
     fn protected_root(path: &Path) -> InputResult<(PathBuf, u32)> {
-        let meta = fs::symlink_metadata(path).map_err(read_error)?;
+        let meta = fs::symlink_metadata(path).map_err(|e| phase_error(IoPhase::RootMetadata, e))?;
         if !meta.is_dir() || meta.permissions().mode() & 0o7777 != 0o700 {
-            return Err(InputBindingError::Metadata);
+            return Err(input_failure(
+                LoadPhase::RootMode,
+                InputBindingError::Metadata,
+            ));
         }
-        let canonical = path.canonicalize().map_err(read_error)?;
-        if inode(&meta) != inode(&fs::metadata(&canonical).map_err(read_error)?) {
-            return Err(InputBindingError::Metadata);
+        let canonical = path
+            .canonicalize()
+            .map_err(|e| phase_error(IoPhase::RootCanonical, e))?;
+        if inode(&meta)
+            != inode(&fs::metadata(&canonical).map_err(|e| phase_error(IoPhase::RootMetadata, e))?)
+        {
+            return Err(input_failure(
+                LoadPhase::RootIdentity,
+                InputBindingError::Metadata,
+            ));
         }
         Ok((canonical, meta.uid()))
     }
@@ -393,14 +546,15 @@ mod private_copy {
                 match DirBuilder::new().mode(0o700).create(&directory) {
                     Ok(()) => return Self::created(directory, uid),
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(read_error(e)),
+                    Err(e) => return Err(phase_error(IoPhase::Create, e)),
                 }
             }
             Err(InputBindingError::Busy)
         }
 
         fn created(directory: PathBuf, uid: u32) -> InputResult<Self> {
-            let meta = fs::symlink_metadata(&directory).map_err(read_error)?;
+            let meta = fs::symlink_metadata(&directory)
+                .map_err(|e| phase_error(IoPhase::DirectoryMetadata, e))?;
             let own = Self {
                 path: directory.join("archive.kar"),
                 directory,
@@ -408,7 +562,10 @@ mod private_copy {
                 file_inode: None,
             };
             if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o7777 != 0o700 {
-                return Err(InputBindingError::Metadata);
+                return Err(input_failure(
+                    LoadPhase::DirectoryIdentity,
+                    InputBindingError::Metadata,
+                ));
             }
             Ok(own)
         }
@@ -420,22 +577,30 @@ mod private_copy {
                 .mode(0o600)
                 .custom_flags(SOURCE_FLAGS)
                 .open(&self.path)
-                .map_err(read_error)?;
-            let meta = file.metadata().map_err(read_error)?;
+                .map_err(|e| phase_error(IoPhase::WriterOpen, e))?;
+            let meta = file
+                .metadata()
+                .map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
             self.file_inode = Some(inode(&meta));
             if !meta.is_file()
                 || meta.uid() != uid
                 || meta.mode() & 0o7777 != 0o600
                 || meta.nlink() != 1
             {
-                return Err(InputBindingError::Metadata);
+                return Err(input_failure(
+                    LoadPhase::WriterIdentity,
+                    InputBindingError::Metadata,
+                ));
             }
             Ok(file)
         }
 
         fn detach(&mut self) -> InputResult<()> {
             if !self.owns_directory() || !self.owns_file() {
-                return Err(InputBindingError::Metadata);
+                return Err(input_failure(
+                    LoadPhase::DetachIdentity,
+                    InputBindingError::Metadata,
+                ));
             }
             fs::remove_file(&self.path).map_err(|e| phase_error(IoPhase::Unlink, e))?;
             self.file_inode = None;
@@ -476,8 +641,16 @@ mod private_copy {
         let reader = checked_reader(&own, bytes)?;
         drop(writer);
         own.detach()?;
-        if reader.metadata().map_err(read_error)?.nlink() != 0 {
-            return Err(InputBindingError::Metadata);
+        if reader
+            .metadata()
+            .map_err(|e| phase_error(IoPhase::DetachedMetadata, e))?
+            .nlink()
+            != 0
+        {
+            return Err(input_failure(
+                LoadPhase::ReaderDetached,
+                InputBindingError::Metadata,
+            ));
         }
         Ok(reader)
     }
@@ -494,13 +667,19 @@ mod private_copy {
         // Preserve open_regular's exact file/length refusal separately from
         // the existing inode/mode/link checks below.
         if !meta.is_file() || meta.len() != bytes {
-            return Err(InputBindingError::Range);
+            return Err(input_failure(
+                LoadPhase::ReaderLength,
+                InputBindingError::Range,
+            ));
         }
         if Some(inode(&meta)) != own.file_inode
             || meta.mode() & 0o7777 != 0o400
             || meta.nlink() != 1
         {
-            return Err(InputBindingError::Metadata);
+            return Err(input_failure(
+                LoadPhase::ReaderIdentity,
+                InputBindingError::Metadata,
+            ));
         }
         Ok(reader)
     }
@@ -522,7 +701,7 @@ mod private_copy {
         let mut buffer = Vec::new();
         buffer
             .try_reserve_exact(COPY_BUFFER)
-            .map_err(|_| InputBindingError::Allocation)?;
+            .map_err(|_| input_failure(LoadPhase::CopyAllocation, InputBindingError::Allocation))?;
         buffer.resize(COPY_BUFFER, 0);
         let mut remaining = bytes;
         while remaining != 0 {
@@ -542,7 +721,10 @@ mod private_copy {
             InputBindingError::Read
         })? != 0
         {
-            return Err(InputBindingError::Range);
+            return Err(input_failure(
+                LoadPhase::CopyTrailingBytes,
+                InputBindingError::Range,
+            ));
         }
         Ok(())
     }
@@ -585,11 +767,11 @@ mod private_copy {
             for (error, expected) in [
                 (
                     std::io::Error::other("SECRET_OPERATOR_PATH_AND_CAPTURE"),
-                    "leleka-kar phase=CopyWrite kind=Other errno=0\n",
+                    "leleka-kar phase=CopyWrite kind=Other errno=None\n",
                 ),
                 (
                     std::io::Error::from_raw_os_error(28),
-                    "leleka-kar phase=CopyWrite kind=StorageFull errno=28\n",
+                    "leleka-kar phase=CopyWrite kind=StorageFull errno=Some(28)\n",
                 ),
             ] {
                 let mut writer = ShortWriter {
