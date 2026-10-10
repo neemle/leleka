@@ -390,6 +390,11 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         if execute {
             let inner = self.inner.clone();
             tokio::task::spawn_blocking(move || {
+                let mut guard = LifecycleGuard {
+                    inner: inner.clone(),
+                    operation_id: command.operation_id.clone(),
+                    armed: true,
+                };
                 let result = (|| {
                     let mut backend = lock(&inner.backend)?;
                     let loaded = backend
@@ -436,6 +441,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
                         operation.result.loaded = loaded;
                     }
                     state.lifecycle_busy = false;
+                    guard.armed = false;
                     publish(&inner, &mut state);
                 }
             });
@@ -473,6 +479,11 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         if execute {
             let inner = self.inner.clone();
             tokio::task::spawn_blocking(move || {
+                let mut guard = LifecycleGuard {
+                    inner: inner.clone(),
+                    operation_id: command.operation_id.clone(),
+                    armed: true,
+                };
                 let result = lock(&inner.backend)
                     .and_then(|mut b| b.unload(loaded).map_err(|e| backend_status(&e)));
                 if let Ok(mut state) = inner.state.lock() {
@@ -493,6 +504,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
                         .into();
                     }
                     state.lifecycle_busy = false;
+                    guard.armed = false;
                     publish(&inner, &mut state);
                 }
             });
@@ -662,13 +674,21 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         }
         let inner = self.inner.clone();
         let id = command.request_id.clone();
-        tokio::task::spawn_blocking(move || {
-            lock(&inner.backend)?
+        let outcome = tokio::task::spawn_blocking(move || {
+            let cancelled = lock(&inner.backend)?
                 .cancel(&id)
-                .map_err(|_| Status::internal("cancel_uncertain"))
+                .map_err(|_| Status::internal("cancel_uncertain"));
+            // The request may have reached its terminal between the active
+            // check and the backend call; a finished request is already
+            // cancelled as far as the caller can observe.
+            if cancelled.is_err() && lock(&inner.state)?.active.as_deref() != Some(id.as_str()) {
+                return Ok(());
+            }
+            cancelled
         })
         .await
-        .map_err(|_| Status::internal("cancel_uncertain"))??;
+        .map_err(|_| Status::internal("cancel_uncertain"))?;
+        outcome?;
         Ok(Response::new(proto::CancelAck {
             request_id: command.request_id,
             epoch: command.expected_epoch,
@@ -683,6 +703,35 @@ fn clear_active(inner: &Inner, id: &str) {
     {
         state.active = None;
         publish(inner, &mut state);
+    }
+}
+/// A load/unload worker that panics must not leave the lifecycle gate shut
+/// with a stale "accepted" operation: it ends as indeterminate and model
+/// admission closes, exactly like any other uncertain lifecycle outcome.
+struct LifecycleGuard {
+    inner: Arc<Inner>,
+    operation_id: String,
+    /// Disarmed under the same state lock that publishes the operation's own
+    /// completion, so a worker that finished can never touch a later operation.
+    armed: bool,
+}
+impl Drop for LifecycleGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Ok(mut state) = self.inner.state.lock()
+            && let Some(operation) = state.operations.get_mut(&self.operation_id)
+            && operation.result.state == proto::operation_result::State::Accepted as i32
+        {
+            // Only this worker's own, still-unresolved operation is ended.
+            operation.result.state = proto::operation_result::State::Indeterminate as i32;
+            operation.result.reason = "lifecycle_worker_failed".into();
+            state.lifecycle_busy = false;
+            state.loaded = None;
+            state.capabilities = api::BackendCapabilities::default();
+            publish(&self.inner, &mut state);
+        }
     }
 }
 fn close_admission(inner: &Inner) {
@@ -746,6 +795,25 @@ fn cancel_and_drain(inner: &Arc<Inner>, id: &str, source: &mut api::GenerationSt
             clear_active(inner, id);
             break;
         }
+    }
+}
+/// Releases the generation slot only for a terminal the backend really sent.
+/// A synthesized terminal (the backend channel ended without one) gives no
+/// completion proof, so the slot stays owned and model admission closes.
+fn settle(
+    inner: &Arc<Inner>,
+    id: &str,
+    source: &mut api::GenerationStream,
+    terminal: bool,
+    confirmed: bool,
+) {
+    if terminal && confirmed {
+        refresh_capabilities(inner);
+        clear_active(inner, id);
+    } else if terminal {
+        close_admission(inner);
+    } else {
+        cancel_and_drain(inner, id, source);
     }
 }
 struct GenerationResponse {
@@ -830,34 +898,15 @@ fn pump(
                 ))),
             };
             let _ = sender.blocking_send(Ok(failed));
-            if terminal {
-                refresh_capabilities(&inner);
-                clear_active(&inner, &id);
-            } else {
-                cancel_and_drain(&inner, &id, &mut source);
-            }
+            settle(&inner, &id, &mut source, terminal, confirmed);
             return;
         }
         if sender.blocking_send(Ok(frame)).is_err() {
-            if terminal {
-                refresh_capabilities(&inner);
-                clear_active(&inner, &id);
-            } else {
-                cancel_and_drain(&inner, &id, &mut source);
-            }
+            settle(&inner, &id, &mut source, terminal, confirmed);
             return;
         }
         if terminal {
-            if confirmed {
-                refresh_capabilities(&inner);
-                clear_active(&inner, &id);
-            } else if let Ok(mut state) = inner.state.lock() {
-                // An ended backend channel without its terminal gives no
-                // completion proof. Retain active ownership and close ready.
-                state.loaded = None;
-                state.capabilities = api::BackendCapabilities::default();
-                publish(&inner, &mut state);
-            }
+            settle(&inner, &id, &mut source, terminal, confirmed);
             break;
         }
     }
@@ -1160,6 +1209,11 @@ mod tests {
                 if request.prompt == "missing" {
                     return;
                 }
+                if request.prompt == "slow-missing" {
+                    // Ends without a terminal, but only after the client is gone.
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    return;
+                }
                 if request.prompt == "wait" {
                     while !cancelled.load(Ordering::SeqCst) {
                         std::thread::park_timeout(std::time::Duration::from_millis(2));
@@ -1345,6 +1399,106 @@ mod tests {
         assert!(current.model_ready);
         assert_eq!(current.loaded.unwrap().handle, handle);
         drop(stream);
+        drop(client);
+        drop(server);
+        stop.send(()).unwrap();
+        task.await.unwrap();
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn runtime_rpc_unconfirmed_terminal_after_client_loss_keeps_slot_owned() {
+        let (mut client, server, stop, task, _, _, _) = fixture().await;
+        let (epoch, handle) = load_fixture(&mut client).await;
+        let mut stream = client
+            .generate(request(&epoch, &handle, "slow-missing"))
+            .await
+            .unwrap();
+        assert!(stream.message().await.unwrap().is_some());
+        drop(stream);
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let snapshot = client.snapshot().await.unwrap();
+        // A synthesized terminal is no completion proof: the slot stays owned
+        // and model admission is closed rather than reopened.
+        assert!(!snapshot.active_request_id.is_empty());
+        assert!(!snapshot.model_ready);
+        drop(client);
+        drop(server);
+        stop.send(()).unwrap();
+        task.await.unwrap();
+    }
+    fn operation_entry(id: &str, state: proto::operation_result::State) -> Operation {
+        Operation {
+            digest: [0; 32],
+            result: proto::OperationResult {
+                operation_id: id.into(),
+                epoch: String::new(),
+                state: state as i32,
+                reason: String::new(),
+                loaded: None,
+            },
+        }
+    }
+    #[tokio::test(flavor = "current_thread")]
+    async fn lifecycle_guard_ends_only_its_own_unresolved_operation() {
+        let (client, server, stop, task, _, _, _) = fixture().await;
+        let (first, second) = (Uuid::new_v4().to_string(), Uuid::new_v4().to_string());
+        {
+            // The first worker already published its completion and disarmed
+            // nothing yet; a second operation then took the lifecycle gate.
+            let mut state = server.inner.state.lock().unwrap();
+            state.operations.insert(
+                first.clone(),
+                operation_entry(&first, proto::operation_result::State::Completed),
+            );
+            state.operations.insert(
+                second.clone(),
+                operation_entry(&second, proto::operation_result::State::Accepted),
+            );
+            state.lifecycle_busy = true;
+            state.loaded = Some(loaded());
+        }
+        // A stale armed guard of the finished first operation must be inert.
+        drop(LifecycleGuard {
+            inner: server.inner.clone(),
+            operation_id: first.clone(),
+            armed: true,
+        });
+        {
+            let state = server.inner.state.lock().unwrap();
+            assert!(state.lifecycle_busy && state.loaded.is_some());
+            assert_eq!(
+                state.operations[&second].result.state,
+                proto::operation_result::State::Accepted as i32
+            );
+        }
+        // A disarmed guard is inert even for its own unresolved operation.
+        drop(LifecycleGuard {
+            inner: server.inner.clone(),
+            operation_id: second.clone(),
+            armed: false,
+        });
+        assert!(server.inner.state.lock().unwrap().lifecycle_busy);
+        // The failed worker's own unresolved operation ends as indeterminate.
+        drop(LifecycleGuard {
+            inner: server.inner.clone(),
+            operation_id: second.clone(),
+            armed: true,
+        });
+        {
+            let state = server.inner.state.lock().unwrap();
+            assert!(!state.lifecycle_busy && state.loaded.is_none());
+            assert_eq!(
+                state.operations[&second].result.state,
+                proto::operation_result::State::Indeterminate as i32
+            );
+            assert_eq!(
+                state.operations[&second].result.reason,
+                "lifecycle_worker_failed"
+            );
+            assert_eq!(
+                state.operations[&first].result.state,
+                proto::operation_result::State::Completed as i32
+            );
+        }
         drop(client);
         drop(server);
         stop.send(()).unwrap();
