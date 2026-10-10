@@ -11,7 +11,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{
-    Bf16ProjectionShape, Context, DenseFormat, ProjectionKind, ProjectionSpec,
+    Bf16ProjectionShape, Context, DenseFormat, DeviceBuffer, ProjectionKind, ProjectionSpec,
 };
 use std::{cell::Cell, rc::Rc};
 #[path = "mtp_state.rs"]
@@ -186,12 +186,19 @@ pub(super) fn step(
     output: &super::output::OutputStage<'_, '_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<MtpStepProduct> {
+    let transport_failed = Rc::new(Cell::new(false));
     let result = (|| {
         input.frame.validate(binding, session)?;
         draft.prior(&input.frame)?;
         let read = super::mtp_gr::attention_read(binding, &input, session, cache)?;
-        let attention =
-            super::mtp_attention::MtpAttentionStage::run(binding, &read, draft, session, cache)?;
+        let attention = super::mtp_attention::MtpAttentionStage::run(
+            binding,
+            &read,
+            draft,
+            session,
+            cache,
+            Rc::clone(&transport_failed),
+        )?;
         let mlp = super::mtp_gr::mlp_read(binding, &attention, session, cache)?;
         let block = super::mtp_experts::MtpExpertStage::run(binding, &mlp, session, cache)?;
         let final_mixed = super::mtp_gr::finalize(binding, &block, &mlp, session, cache)?;
@@ -217,6 +224,9 @@ pub(super) fn step(
             streams: streams.into_boxed_slice(),
         })
     })();
+    if transport_failed.get() {
+        session.note_mtp_failure(&Error::CudaExecution);
+    }
     if let Err(error) = &result {
         session.note_mtp_failure(error);
     }
@@ -330,6 +340,65 @@ pub(super) fn project(
         download(&y, rows)
     })();
     let cleanup = release([x, y]);
+    let output = result?;
+    cleanup?;
+    Ok(output)
+}
+
+// Closed AttentionOutput consumer: only the matching actual MTP gated product
+// supplies activation. The ordinary host-vector project() above stays unchanged.
+pub(super) fn project_attention_output(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    session: &QwenSession<'_>,
+    input: &super::mtp_attention::MtpGated<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<Box<[f32]>> {
+    input.validate(binding, session)?;
+    if !std::ptr::eq(session.mtp_context()?, context) {
+        return Err(Error::IdentityMismatch);
+    }
+    let (kind, rows, columns, weights) =
+        cache.mtp_matrix(binding, context, MtpRole::AttentionOutput)?;
+    if (kind, rows, columns) != (MtpKind::Q8_0, 2560, 6144) {
+        return Err(Error::InvalidDimension);
+    }
+    project_attention_out_numeric(context, weights, input.numeric())
+}
+pub(super) fn project_attention_out_numeric(
+    context: &Context<'_>,
+    weights: &DeviceBuffer<'_>,
+    input: &super::mtp_attention::RetainedGated<'_>,
+) -> Result<Box<[f32]>> {
+    const ROWS: usize = 2560;
+    const COLUMNS: usize = 6144;
+    let activation = input.buffer(context)?;
+    // Activation is already charged by Context. Reserve the same remaining
+    // output/quantizer/status increment as the original upload-based path.
+    preflight(context, ROWS * 4 + COLUMNS / 32 * 36 + 4)?;
+    let mut y = allocate(context, ROWS)?;
+    let result = (|| {
+        context
+            .project_q8_1(
+                weights,
+                activation,
+                &mut y,
+                ProjectionSpec {
+                    rows: ROWS,
+                    columns: COLUMNS,
+                    kind: ProjectionKind::Dense(DenseFormat::Q8_0),
+                },
+            )
+            .map_err(driver_error)?;
+        download(&y, ROWS)
+    })();
+    if result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
+        input.failure_flag().set(true);
+    }
+    let cleanup = y.release().map_err(driver_error);
+    if cleanup.is_err() {
+        input.failure_flag().set(true);
+    }
     let output = result?;
     cleanup?;
     Ok(output)

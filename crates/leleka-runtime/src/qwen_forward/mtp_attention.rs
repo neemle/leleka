@@ -3,7 +3,10 @@
 use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Error, Result, Stage},
-    mtp::{DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, reserve},
+    mtp::{
+        DenseKv, MtpFrame, MtpSession, f32_weights, preflight, project, project_attention_output,
+        reserve,
+    },
     mtp_gr::MtpAttentionRead,
     qsa_index::{
         allocate, binding_error, download, download_bytes, driver_error, release, upload,
@@ -13,6 +16,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
+use std::{cell::Cell, rc::Rc};
 const N: usize = 2560;
 const Q: usize = 24 * 256;
 const KV: usize = 2 * 256;
@@ -55,6 +59,7 @@ impl MtpAttentionStage {
         draft: &MtpSession,
         session: &QwenSession<'_>,
         cache: &MoeWeightCache<'_>,
+        failed: Rc<Cell<bool>>,
     ) -> Result<MtpAttentionReady> {
         input.frame().validate(binding, session)?;
         let prior = draft.prior(input.frame())?;
@@ -112,9 +117,15 @@ impl MtpAttentionStage {
         let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
         let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
         let q = norm_rope(context, &q, &qgamma, qw, geometry.position, true)?;
-        let attention = attend(context, &q, &keys, &values, &geometry)?;
-        let gated = apply_gate(context, &attention, &gate)?;
-        let output = project(context, binding, MtpRole::AttentionOutput, &gated, cache)?;
+        let attention = attend_retained(context, &q, &keys, &values, &geometry, failed)?;
+        let gated = MtpGated {
+            frame: input.frame().clone(),
+            numeric: gate_retained(context, attention, &gate)?,
+        };
+        let result = project_attention_output(context, binding, session, &gated, cache);
+        let cleanup = gated.close();
+        let output = result?;
+        cleanup?;
         validate_values(&output, N)?;
         input.frame().validate(binding, session)?;
         draft.prior(input.frame())?;
@@ -133,6 +144,227 @@ impl MtpAttentionStage {
         })
     }
 }
+// Only the real attention/gate helpers can construct these numeric owners.
+// Host readbacks are canonical finite witnesses of these exact buffers.
+pub(super) struct MtpGated<'ctx> {
+    frame: MtpFrame,
+    numeric: RetainedGated<'ctx>,
+}
+impl MtpGated<'_> {
+    pub(super) fn validate(&self, binding: &ModelBinding, session: &QwenSession<'_>) -> Result<()> {
+        self.frame.validate(binding, session)
+    }
+    pub(super) fn numeric(&self) -> &RetainedGated<'_> {
+        &self.numeric
+    }
+    fn close(self) -> Result<()> {
+        self.numeric.close()
+    }
+}
+struct RetainedAttended<'ctx> {
+    context: &'ctx Context<'ctx>,
+    buffer: Option<DeviceBuffer<'ctx>>,
+    values: Box<[f32]>,
+    failed: Rc<Cell<bool>>,
+}
+impl RetainedAttended<'_> {
+    fn values(&self) -> &[f32] {
+        &self.values
+    }
+    #[cfg(test)]
+    fn close(mut self) -> Result<()> {
+        close_transport(self.buffer.take(), &self.failed)
+    }
+}
+impl Drop for RetainedAttended<'_> {
+    fn drop(&mut self) {
+        let _ = release_transport([self.buffer.take()], &self.failed);
+    }
+}
+pub(super) struct RetainedGated<'ctx> {
+    context: &'ctx Context<'ctx>,
+    buffer: Option<DeviceBuffer<'ctx>>,
+    values: Box<[f32]>,
+    failed: Rc<Cell<bool>>,
+}
+impl RetainedGated<'_> {
+    pub(super) fn values(&self) -> &[f32] {
+        &self.values
+    }
+    pub(super) fn buffer(&self, context: &Context<'_>) -> Result<&DeviceBuffer<'_>> {
+        if !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        let buffer = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
+        if buffer.len() != Q * 4 {
+            return Err(Error::InvalidDimension);
+        }
+        validate_values(self.values(), Q)?;
+        Ok(buffer)
+    }
+    pub(super) fn failure_flag(&self) -> &Cell<bool> {
+        &self.failed
+    }
+    pub(super) fn close(mut self) -> Result<()> {
+        close_transport(self.buffer.take(), &self.failed)
+    }
+}
+impl Drop for RetainedGated<'_> {
+    fn drop(&mut self) {
+        let _ = release_transport([self.buffer.take()], &self.failed);
+    }
+}
+fn release_transport<const C: usize>(
+    buffers: [Option<DeviceBuffer<'_>>; C],
+    failed: &Cell<bool>,
+) -> Result<()> {
+    let mut error = None;
+    for buffer in buffers.into_iter().flatten() {
+        if let Err(e) = buffer.release().map_err(attention_driver_error) {
+            failed.set(true);
+            error.get_or_insert(e);
+        }
+    }
+    error.map_or(Ok(()), Err)
+}
+fn close_transport(buffer: Option<DeviceBuffer<'_>>, failed: &Cell<bool>) -> Result<()> {
+    let primary = failed.get().then_some(Error::CudaExecution);
+    let cleanup = release_transport([buffer], failed);
+    primary.map_or(cleanup, Err)
+}
+fn note_transport<T>(result: &Result<T>, failed: &Cell<bool>) {
+    if result.as_ref().is_err_and(|e| *e == Error::CudaExecution) {
+        failed.set(true);
+    }
+}
+fn upload_transport<'ctx>(
+    context: &'ctx Context<'ctx>,
+    bytes: &[u8],
+    failed: &Cell<bool>,
+) -> Result<DeviceBuffer<'ctx>> {
+    if failed.get() {
+        return Err(Error::CudaExecution);
+    }
+    let mut buffer = context
+        .allocate(bytes.len())
+        .map_err(attention_driver_error)?;
+    let copy = buffer.copy_from(bytes).map_err(attention_driver_error);
+    note_transport(&copy, failed);
+    if let Err(primary) = copy {
+        let _ = release_transport([Some(buffer)], failed);
+        return Err(primary);
+    }
+    Ok(buffer)
+}
+fn upload_transport_f32<'ctx>(
+    context: &'ctx Context<'ctx>,
+    values: &[f32],
+    failed: &Cell<bool>,
+) -> Result<DeviceBuffer<'ctx>> {
+    let mut bytes = reserve(values.len().checked_mul(4).ok_or(Error::Overflow)?)?;
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    upload_transport(context, &bytes, failed)
+}
+fn attend_retained<'ctx>(
+    context: &'ctx Context<'ctx>,
+    query: &[f32],
+    keys: &[u8],
+    values: &[u8],
+    geometry: &DenseGeometry,
+    failed: Rc<Cell<bool>>,
+) -> Result<RetainedAttended<'ctx>> {
+    if failed.get() {
+        return Err(Error::CudaExecution);
+    }
+    validate_values(query, Q)?;
+    validate_window(keys, values, geometry)?;
+    preflight(context, geometry.device_bytes)?;
+    let (mut q, mut k, mut v, mut y) = (None, None, None, None);
+    let result = (|| {
+        q = Some(upload_transport_f32(context, query, &failed)?);
+        k = Some(upload_transport(context, keys, &failed)?);
+        v = Some(upload_transport(context, values, &failed)?);
+        y = Some(allocate(context, Q)?);
+        context
+            .mtp_dense_attend_f16(
+                q.as_ref().ok_or(Error::CudaExecution)?,
+                k.as_ref().ok_or(Error::CudaExecution)?,
+                v.as_ref().ok_or(Error::CudaExecution)?,
+                y.as_mut().ok_or(Error::CudaExecution)?,
+                geometry.position,
+            )
+            .map_err(attention_driver_error)?;
+        download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
+    })();
+    note_transport(&result, &failed);
+    let cleanup = release_transport([q, k, v], &failed);
+    if result.is_err() || cleanup.is_err() {
+        let y_cleanup = release_transport([y], &failed);
+        let _ = result?;
+        cleanup?;
+        y_cleanup?;
+        return Err(Error::CudaExecution);
+    }
+    Ok(RetainedAttended {
+        context,
+        buffer: y,
+        values: result?,
+        failed,
+    })
+}
+fn gate_retained<'ctx>(
+    context: &'ctx Context<'ctx>,
+    mut attended: RetainedAttended<'ctx>,
+    gate: &[f32],
+) -> Result<RetainedGated<'ctx>> {
+    let failed = Rc::clone(&attended.failed);
+    let (mut gate_buffer, mut gated) = (None, None);
+    let result = (|| {
+        if !std::ptr::eq(attended.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        validate_values(attended.values(), Q)?;
+        validate_values(gate, Q)?;
+        let source = attended.buffer.as_ref().ok_or(Error::CudaExecution)?;
+        if source.len() != Q * 4 {
+            return Err(Error::InvalidDimension);
+        }
+        gate_buffer = Some(upload_transport_f32(context, gate, &failed)?);
+        gated = Some(allocate(context, Q)?);
+        context
+            .qsa_gate_f32(
+                source,
+                gate_buffer.as_ref().ok_or(Error::CudaExecution)?,
+                gated.as_mut().ok_or(Error::CudaExecution)?,
+            )
+            .map_err(attention_driver_error)?;
+        download(gated.as_ref().ok_or(Error::CudaExecution)?, Q)
+    })();
+    note_transport(&result, &failed);
+    let cleanup = release_transport([attended.buffer.take(), gate_buffer], &failed);
+    if result.is_err() || cleanup.is_err() {
+        let gated_cleanup = release_transport([gated], &failed);
+        let _ = result?;
+        cleanup?;
+        gated_cleanup?;
+        return Err(Error::CudaExecution);
+    }
+    Ok(RetainedGated {
+        context,
+        buffer: gated,
+        values: result?,
+        failed,
+    })
+}
+
 fn attention_driver_error(error: leleka_cuda_driver::Error) -> Error {
     match driver_error(error) {
         Error::Unsupported(_) => Error::Unsupported(Stage::QsaAttention),
@@ -318,6 +550,10 @@ fn apply_gate(context: &Context<'_>, values: &[f32], gate: &[f32]) -> Result<Box
     cleanup?;
     Ok(result)
 }
+#[cfg(test)]
+#[path = "mtp_attention_reuse_gpu.rs"]
+mod reuse_gpu_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

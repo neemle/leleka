@@ -31,6 +31,71 @@ pub(super) struct MirrorNext<'ctx> {
     values: Box<[f32]>,
 }
 
+/// Only the recurrence producer can pair this buffer with its finite readback.
+pub(super) struct MirrorReadout<'ctx> {
+    context: &'ctx Context<'ctx>,
+    source: GdnPrior,
+    identity: Option<TokenLayer>,
+    scope: Option<Rc<()>>,
+    buffer: Option<DeviceBuffer<'ctx>>,
+    values: Option<Box<[f32]>>,
+    failed: Rc<Cell<bool>>,
+}
+impl<'ctx> MirrorReadout<'ctx> {
+    pub(super) fn into_parts(
+        mut self,
+        context: &Context<'_>,
+        failed: &Rc<Cell<bool>>,
+        prior: &GdnPrior,
+        identity: TokenLayer,
+        scope: &Rc<()>,
+    ) -> Result<(DeviceBuffer<'ctx>, Box<[f32]>)> {
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !std::ptr::eq(self.context, context)
+            || !Rc::ptr_eq(&self.failed, failed)
+            || !self.source.same_state(prior)
+            || self.identity != Some(identity)
+            || self
+                .scope
+                .as_ref()
+                .is_none_or(|key| !Rc::ptr_eq(key, scope))
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if self.buffer.as_ref().is_none_or(|b| b.len() != VALUES * 4) {
+            return Err(Error::InvalidDimension);
+        }
+        validate_values(
+            self.values.as_deref().ok_or(Error::IdentityMismatch)?,
+            VALUES,
+        )?;
+        Ok((
+            self.buffer.take().ok_or(Error::IdentityMismatch)?,
+            self.values.take().ok_or(Error::IdentityMismatch)?,
+        ))
+    }
+    fn into_host(mut self) -> Result<Box<[f32]>> {
+        if let Some(buffer) = self.buffer.take() {
+            buffer.release().map_err(|error| {
+                self.failed.set(true);
+                driver_error(error)
+            })?;
+        }
+        self.values.take().ok_or(Error::IdentityMismatch)
+    }
+}
+impl Drop for MirrorReadout<'_> {
+    fn drop(&mut self) {
+        if let Some(buffer) = self.buffer.take()
+            && buffer.release().is_err()
+        {
+            self.failed.set(true);
+        }
+    }
+}
+
 impl<'ctx> GdnStateMirror<'ctx> {
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
@@ -77,6 +142,42 @@ impl<'ctx> GdnStateMirror<'ctx> {
         gate: &[f32],
         beta: &[f32],
     ) -> Result<(Box<[f32]>, MirrorNext<'ctx>)> {
+        let (readout, next) = self.compute_inner(prior, q, k, v, gate, beta)?;
+        match readout.into_host() {
+            Ok(values) => Ok((values, next)),
+            Err(primary) => {
+                let _ = self.discard(next);
+                Err(primary)
+            }
+        }
+    }
+
+    pub(super) fn compute_retained(
+        &mut self,
+        prior: &GdnPrior,
+        identity: TokenLayer,
+        scope: Rc<()>,
+        inputs: [&[f32]; 5],
+    ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
+        if identity.layer() != prior.layer() || identity.position().get() != prior.next_position() {
+            return Err(Error::IdentityMismatch);
+        }
+        let (mut readout, next) =
+            self.compute_inner(prior, inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])?;
+        readout.identity = Some(identity);
+        readout.scope = Some(scope);
+        Ok((readout, next))
+    }
+
+    fn compute_inner(
+        &mut self,
+        prior: &GdnPrior,
+        q: &[f32],
+        k: &[f32],
+        v: &[f32],
+        gate: &[f32],
+        beta: &[f32],
+    ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
         if self.failed.get() {
             return Err(Error::CudaExecution);
         }
@@ -145,12 +246,6 @@ impl<'ctx> GdnStateMirror<'ctx> {
             ))
         })();
         let mut cleanup = None;
-        if let Some(buffer) = output
-            && let Err(error) = buffer.release()
-        {
-            self.failed.set(true);
-            cleanup.get_or_insert(driver_error(error));
-        }
         for buffer in temporary {
             if let Err(error) = buffer.release() {
                 self.failed.set(true);
@@ -163,7 +258,15 @@ impl<'ctx> GdnStateMirror<'ctx> {
         };
         match result {
             Ok((state, readout)) => Ok((
-                readout,
+                MirrorReadout {
+                    context: self.context,
+                    source: prior.clone(),
+                    identity: None,
+                    scope: None,
+                    buffer: output.take(),
+                    values: Some(readout),
+                    failed: self.failed.clone(),
+                },
                 MirrorNext {
                     context: self.context,
                     source: prior.clone(),
@@ -176,6 +279,11 @@ impl<'ctx> GdnStateMirror<'ctx> {
                     self.failed.set(true);
                 }
                 if let Some(buffer) = next
+                    && buffer.release().is_err()
+                {
+                    self.failed.set(true);
+                }
+                if let Some(buffer) = output
                     && buffer.release().is_err()
                 {
                     self.failed.set(true);

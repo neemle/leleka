@@ -23,6 +23,8 @@ pub(super) use mirror::{ALL_MIRROR_BYTES, GdnStateMirror};
 #[path = "gdn_input_scratch.rs"]
 mod input_scratch;
 pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
+#[path = "gdn_chain.rs"]
+mod chain;
 const WIDTH: usize = 128;
 const KEY_HEADS: usize = 16;
 const VALUE_HEADS: usize = 48;
@@ -88,6 +90,9 @@ impl GdnStage {
         validate_values(input.mixed(), 2560)?;
         let context = txn.cuda_context()?;
         preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
+        if let Some(cache) = cache {
+            return step_cached(binding, layer, input, prior, context, cache);
+        }
         let resident = cache.map(|c| c.gdn(binding, layer.get())).transpose()?;
         let mut mirror = cache
             .map(|c| c.gdn_mirror(binding, layer.get(), context))
@@ -231,6 +236,161 @@ impl GdnStage {
         }
         operation
     }
+}
+fn step_cached<'ctx>(
+    binding: &ModelBinding,
+    layer: LayerId,
+    input: &ResidualReady,
+    prior: &GdnPrior,
+    current_context: &Context<'_>,
+    cache: &DenseWeightCache<'ctx>,
+) -> Result<GdnReady> {
+    use chain::Role;
+    let context = cache.retained_context(binding, current_context)?;
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let resident = cache.gdn(binding, layer.get())?;
+    let weights = resident.weights.clone();
+    let aux = cache.gdn_aux(resident)?;
+    let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
+    let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
+    let mut chain = chain::Chain::new(
+        context,
+        binding.identity(),
+        input.identity(),
+        failed.clone(),
+    )?;
+    chain.validate(context, &binding.identity(), input.identity())?;
+    let mut mirror_next = None;
+    let operation = (|| -> Result<CandidatePair> {
+        let qkv = project_chain_input(
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Qkv,
+            &input_lease,
+            input.mixed(),
+            cache,
+        )?;
+        let history = chain.upload(Role::History, prior.history())?;
+        let (next_history, h) = chain.convolve(&history, &qkv, aux[0])?;
+        let qk = chain.normalize_qk(&h, weights.epsilon())?;
+        let alpha = project_chain_input(
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Alpha,
+            &input_lease,
+            input.mixed(),
+            cache,
+        )?;
+        let beta_raw = project_chain_input(
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Beta,
+            &input_lease,
+            input.mixed(),
+            cache,
+        )?;
+        let (gate, beta) = chain.gates(&alpha, &beta_raw, aux[1], aux[2])?;
+        let history = next_history.into_values();
+        let h = h.into_values();
+        let qk = qk.into_values();
+        let gate = gate.into_values();
+        let beta = beta.into_values();
+        // Recurrence's unchanged128MiB preflight sees no additional retained
+        // activation allocations. Host state/history remain the canonical proof.
+        chain.drain()?;
+        let (readout, next) = mirror.compute_retained(
+            prior,
+            input.identity(),
+            chain.scope_key(),
+            [&qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta],
+        )?;
+        mirror_next = Some(next);
+        let readout = chain.import_readout(readout, prior)?;
+        let z = project_chain_input(
+            &mut chain,
+            context,
+            binding,
+            &weights,
+            GdnMatrixRole::Z,
+            &input_lease,
+            input.mixed(),
+            cache,
+        )?;
+        let normalized = chain.out_norm(&readout, &z, aux[3], weights.epsilon())?;
+        let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
+        let output = chain.project_out(matrix, kind, &normalized)?.into_values();
+        validate_values(&output, 2560)?;
+        Ok((history, output))
+    })();
+    if matches!(operation, Err(Error::CudaExecution)) {
+        failed.set(true);
+    }
+    let cleanup = chain.finish();
+    drop(input_lease);
+    let result = operation.and_then(|values| cleanup.map(|()| values));
+    let (history, output) = match result {
+        Ok(values) => values,
+        Err(primary) => {
+            if let Some(next) = mirror_next {
+                let _ = mirror.discard(next);
+            }
+            return Err(primary);
+        }
+    };
+    let pending = mirror.publish(
+        mirror_next.take().ok_or(Error::IdentityMismatch)?,
+        input.identity(),
+        history,
+    )?;
+    Ok(GdnReady {
+        identity: input.identity(),
+        binding: binding.identity(),
+        output,
+        pending: Some(pending),
+    })
+}
+
+#[allow(clippy::too_many_arguments)] // Explicit closed provider and current input-lease checks.
+fn project_chain_input<'ctx>(
+    chain: &mut chain::Chain<'ctx>,
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &GdnWeights,
+    role: GdnMatrixRole,
+    source: &GdnInputLease<'_, '_, 'ctx>,
+    activation: &[f32],
+    cache: &DenseWeightCache<'ctx>,
+) -> Result<chain::Product> {
+    let output_role = match role {
+        GdnMatrixRole::Qkv => chain::Role::Qkv,
+        GdnMatrixRole::Alpha => chain::Role::Alpha,
+        GdnMatrixRole::Beta => chain::Role::BetaRaw,
+        GdnMatrixRole::Z => chain::Role::Z,
+        GdnMatrixRole::Out => return Err(Error::IdentityMismatch),
+    };
+    let (columns, rows) = weights.shape(role);
+    validate_values(activation, columns)?;
+    let activation = source.buffer(
+        &binding.identity(),
+        context,
+        weights.layer(),
+        role,
+        activation,
+    )?;
+    let resident = cache.gdn(binding, weights.layer())?;
+    if !std::ptr::eq(resident.weights.as_ref(), weights) {
+        return Err(Error::IdentityMismatch);
+    }
+    let (matrix, kind) = cache.gdn_matrix(resident, role)?;
+    let product = chain.project(matrix, kind, activation, output_role)?;
+    validate_values(product.values(), rows)?;
+    Ok(product)
 }
 fn preflight_budget(budget: usize, allocated: usize) -> Result<()> {
     if allocated
