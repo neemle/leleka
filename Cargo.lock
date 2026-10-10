@@ -1038,6 +1038,7 @@ dependencies = [
  "leleka-model-format",
  "leleka-quant-core",
  "leleka-tokenizer",
+ "rustix",
  "sha2",
 ]
 

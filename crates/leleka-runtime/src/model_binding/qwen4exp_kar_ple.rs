@@ -380,8 +380,8 @@ pub(crate) fn load_pinned_archive(
         .map_err(|e| input_failure(LoadPhase::Freeze, e))?;
     let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
         .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    // freeze() closed the sole writer and removed all names before inspection.
-    // The trusted owner never exposes a writable descriptor for this inode.
+    // freeze() returns an owner-controlled immutable snapshot: Linux verifies
+    // irrevocable seals; the macOS test path closes its writer and detaches names.
     VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
         .map_err(|e| kar_failure(LoadPhase::Verify, e))
 }
@@ -433,12 +433,22 @@ pub(crate) fn load_pinned_archive(
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 mod private_copy {
     use super::{InputBindingError, InputResult, LoadPhase, input_failure};
+    #[cfg(target_os = "linux")]
+    use std::io::Seek;
+    #[cfg(target_os = "macos")]
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+    #[cfg(any(target_os = "macos", test))]
     use std::{
-        fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions},
-        io::{Read, Write},
-        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        path::{Path, PathBuf},
+        fs::{self, DirBuilder},
+        os::unix::fs::DirBuilderExt,
+        path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
+    };
+    use std::{
+        fs::{File, Metadata, OpenOptions},
+        io::{Read, Write},
+        os::unix::fs::{MetadataExt, OpenOptionsExt},
+        path::Path,
     };
 
     // Linux UAPI values, with macOS values only for the tiny offline unit tests.
@@ -447,6 +457,7 @@ mod private_copy {
     #[cfg(target_os = "macos")]
     const SOURCE_FLAGS: i32 = 0x100 | 0x4; // O_NOFOLLOW | O_NONBLOCK
     const COPY_BUFFER: usize = 8 * 1024 * 1024;
+    #[cfg(any(target_os = "macos", test))]
     static SEQUENCE: AtomicU64 = AtomicU64::new(1);
     type Inode = (u64, u64);
 
@@ -510,6 +521,7 @@ mod private_copy {
         Ok(file)
     }
 
+    #[cfg(target_os = "macos")]
     fn protected_root(path: &Path) -> InputResult<(PathBuf, u32)> {
         let meta = fs::symlink_metadata(path).map_err(|e| phase_error(IoPhase::RootMetadata, e))?;
         if !meta.is_dir() || meta.permissions().mode() & 0o7777 != 0o700 {
@@ -532,12 +544,14 @@ mod private_copy {
         Ok((canonical, meta.uid()))
     }
 
+    #[cfg(target_os = "macos")]
     struct OwnedCopy {
         directory: PathBuf,
         path: PathBuf,
         directory_inode: Inode,
         file_inode: Option<Inode>,
     }
+    #[cfg(target_os = "macos")]
     impl OwnedCopy {
         fn create(root: &Path, uid: u32) -> InputResult<Self> {
             for _ in 0..128 {
@@ -616,6 +630,7 @@ mod private_copy {
                 .is_ok_and(|m| m.is_file() && Some(inode(&m)) == self.file_inode)
         }
     }
+    #[cfg(target_os = "macos")]
     impl Drop for OwnedCopy {
         fn drop(&mut self) {
             if self.owns_directory() {
@@ -627,6 +642,59 @@ mod private_copy {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) fn freeze(source: &mut File, _owner_root: &Path, bytes: u64) -> InputResult<File> {
+        use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fcntl_get_seals, memfd_create};
+        // Safe OwnedFd -> File conversion transfers ownership exactly once.
+        // No pathname, filesystem quota, permission change or privileged call
+        // is needed. Unsupported/failed sealing refuses admission outright.
+        let fd = memfd_create(
+            "leleka-kar",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .map_err(|e| phase_error(IoPhase::Create, e.into()))?;
+        let mut writer = File::from(fd);
+        copy_exact(source, &mut writer, bytes)?;
+        writer
+            .sync_all()
+            .map_err(|e| phase_error(IoPhase::Sync, e))?;
+        let required = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
+        fcntl_add_seals(&writer, required).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
+        let actual = fcntl_get_seals(&writer).map_err(|e| phase_error(IoPhase::Seal, e.into()))?;
+        if !actual.contains(required) {
+            return Err(input_failure(
+                LoadPhase::ReaderIdentity,
+                InputBindingError::Metadata,
+            ));
+        }
+        let meta = writer
+            .metadata()
+            .map_err(|e| phase_error(IoPhase::WriterMetadata, e))?;
+        if !meta.is_file() || meta.len() != bytes {
+            return Err(input_failure(
+                LoadPhase::ReaderLength,
+                InputBindingError::Range,
+            ));
+        }
+        if meta.nlink() != 0 {
+            return Err(input_failure(
+                LoadPhase::ReaderDetached,
+                InputBindingError::Metadata,
+            ));
+        }
+        // A cloned descriptor retains the same sealed inode. Its access mode
+        // cannot bypass the kernel seals. Close the copy writer before return.
+        let mut reader = writer
+            .try_clone()
+            .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+        drop(writer);
+        reader
+            .rewind()
+            .map_err(|e| phase_error(IoPhase::OpenReader, e))?;
+        Ok(reader)
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn freeze(source: &mut File, owner_root: &Path, bytes: u64) -> InputResult<File> {
         let (root, uid) = protected_root(owner_root)?;
         let mut own = OwnedCopy::create(&root, uid)?;
@@ -655,6 +723,7 @@ mod private_copy {
         Ok(reader)
     }
 
+    #[cfg(target_os = "macos")]
     fn checked_reader(own: &OwnedCopy, bytes: u64) -> InputResult<File> {
         let reader = OpenOptions::new()
             .read(true)
@@ -839,6 +908,7 @@ mod private_copy {
         }
 
         #[test]
+        #[cfg(target_os = "macos")]
         fn copy_is_unnamed_readonly_and_independent_of_source() {
             let fixture = Fixture::new();
             let source_path = fixture.0.join("source.kar");
@@ -852,6 +922,39 @@ mod private_copy {
             assert!((&copy).write_all(b"overwrite").is_err());
             fs::write(source_path, b"edited").unwrap();
             let mut content = Vec::new();
+            copy.read_to_end(&mut content).unwrap();
+            assert_eq!(content, b"frozen");
+        }
+
+        #[test]
+        #[cfg(target_os = "linux")]
+        fn linux_memfd_snapshot_is_independent_and_irrevocably_sealed() {
+            use rustix::fs::{SealFlags, fcntl_add_seals, fcntl_get_seals};
+            let fixture = Fixture::new();
+            let source_path = fixture.0.join("source.kar");
+            let mut source = fixture.source(b"frozen");
+            let source_inode = inode(&source.metadata().unwrap());
+            // A nonexistent staging root proves Linux does not depend on it.
+            let mut copy = freeze(&mut source, &fixture.0.join("absent"), 6).unwrap();
+            assert_ne!(inode(&copy.metadata().unwrap()), source_inode);
+            assert_eq!(copy.metadata().unwrap().len(), 6);
+            assert_eq!(copy.metadata().unwrap().nlink(), 0);
+            assert_eq!(fixture.children(), vec![source_path.clone()]);
+            fs::write(&source_path, b"edited").unwrap();
+            let mut content = Vec::new();
+            copy.read_to_end(&mut content).unwrap();
+            assert_eq!(content, b"frozen");
+            copy.rewind().unwrap();
+            assert!((&copy).write_all(b"changed").is_err());
+            assert!(copy.set_len(7).is_err());
+            assert!(copy.set_len(5).is_err());
+            let required = SealFlags::WRITE | SealFlags::GROW | SealFlags::SHRINK | SealFlags::SEAL;
+            assert!(fcntl_get_seals(&copy).unwrap().contains(required));
+            // Linux seals are only additive; SEAL prevents even an empty
+            // alteration request, and the full required set remains intact.
+            assert!(fcntl_add_seals(&copy, SealFlags::empty()).is_err());
+            assert!(fcntl_get_seals(&copy).unwrap().contains(required));
+            content.clear();
             copy.read_to_end(&mut content).unwrap();
             assert_eq!(content, b"frozen");
         }
@@ -888,12 +991,16 @@ mod private_copy {
             assert!(open_regular(&fixture.0.join("source.kar"), Some(2)).is_err());
             let root_link = fixture.0.join("root-link");
             symlink(&fixture.0, &root_link).unwrap();
-            assert!(protected_root(&root_link).is_err());
-            fs::set_permissions(&fixture.0, Permissions::from_mode(0o755)).unwrap();
-            assert!(protected_root(&fixture.0).is_err());
+            #[cfg(target_os = "macos")]
+            {
+                assert!(protected_root(&root_link).is_err());
+                fs::set_permissions(&fixture.0, Permissions::from_mode(0o755)).unwrap();
+                assert!(protected_root(&fixture.0).is_err());
+            }
         }
 
         #[test]
+        #[cfg(target_os = "macos")]
         fn failed_directory_cleanup_refuses_and_preserves_other_content() {
             let fixture = Fixture::new();
             let uid = fs::metadata(&fixture.0).unwrap().uid();
@@ -908,6 +1015,7 @@ mod private_copy {
         }
 
         #[test]
+        #[cfg(target_os = "macos")]
         fn cleanup_does_not_delete_replaced_file_inode() {
             let fixture = Fixture::new();
             let uid = fs::metadata(&fixture.0).unwrap().uid();

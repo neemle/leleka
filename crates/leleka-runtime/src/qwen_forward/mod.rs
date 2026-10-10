@@ -15,7 +15,7 @@ pub(crate) mod qsa_index;
 pub(crate) mod session;
 
 pub(crate) mod mtp;
-pub(crate) mod mtp_decode;
 pub(crate) mod mtp_attention;
+pub(crate) mod mtp_decode;
 pub(crate) mod mtp_experts;
 pub(crate) mod mtp_gr;
