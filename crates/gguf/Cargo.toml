@@ -1,0 +1,12 @@
+[package]
+name = "leleka-gguf"
+version = "0.1.0"
+description = "Bounded GGUF reader and per-token byte inventory for the Leleka CPU runtime (no dependencies, no unsafe)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
