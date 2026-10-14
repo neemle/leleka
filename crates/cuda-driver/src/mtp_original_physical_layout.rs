@@ -149,9 +149,11 @@ impl Layout {
             Some((27, 0)),
             Some((28, 0)),
             Some((29, 0)),
-            Some((34, 0)),
+            // 8 hit_dst, 9 parts, 10 hit_slot: the order `plan` hands moe_group
+            // (hit_dst, hit_slot) and moe_grouped_s2/combine (parts).
             Some((35, 0)),
-            Some((36, 0)),
+            Some((31, 0)),
+            Some((34, 0)),
             Some((30, 0)),
             Some((37, 0)),
             Some((38, 0)),
@@ -182,7 +184,10 @@ impl Layout {
     }
 
     pub(super) fn scalar(&self) -> Scratch {
-        let roles = [5usize, 6, 7, 8, 9, 10, 11, 18, 15, 16, 14, 12, 0, 1, 2, 19];
+        // Index 10 is the attention hyper-connection's injection: Original `inj_`
+        // (role 13). Role 14 (`inj2_`) is the MLP half's, which the tail owns
+        // (`full_role(20)`); sharing it raced inject_out against inj_prev.
+        let roles = [5usize, 6, 7, 8, 9, 10, 11, 18, 15, 16, 13, 12, 0, 1, 2, 19];
         let mut sizes = [0; 16];
         let mut offsets = [0; 16];
         for (out, role) in roles.into_iter().enumerate() {
