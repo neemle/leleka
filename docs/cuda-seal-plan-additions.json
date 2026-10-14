@@ -28,8 +28,8 @@
    "seal_length": null,
    "entries": [
     "leleka_qsa_prompt_attn_v1_i8",
-    "leleka_qsa_prompt_attn_v1_f16",
-    "leleka_qsa_prompt_attn_v1_k8v4",
+    "leleka_qsa_prompt_attn_f16",
+    "leleka_qsa_prompt_attn_k8v4",
     "leleka_qsa_prompt_guard",
     "leleka_qsa_prompt_output_guard"
    ],
