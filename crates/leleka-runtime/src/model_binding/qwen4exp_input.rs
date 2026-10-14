@@ -24,7 +24,7 @@ pub(crate) use ple::{PleMatrixRole, PleWeights};
 
 #[path = "qwen4exp_mtp.rs"]
 mod mtp;
-pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights};
+pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights, pinned_dense_bytes, rt_dense_name, rt_dense_roles, rt_dense_shape};
 
 #[path = "qwen4exp_moe_route.rs"]
 mod moe_route;

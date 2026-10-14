@@ -59,6 +59,38 @@ mod mtp_dense_kv;
 mod original_mtp_actor;
 mod original_mtp_coupled;
 mod original_mtp_loader;
+mod original_mtp_rt;
+mod original_mtp_bank;
+pub use original_mtp_bank::{
+    OriginalMtpLoadFailure, original_mtp_draft_vocab_bytes, OriginalMtpRtBank, OriginalMtpRtTensor, OriginalMtpTensorKind,
+};
+pub use original_mtp_actor::{
+    ActorRefusal as OriginalMtpActorRefusal, DraftSettings as OriginalMtpDraftSettings,
+};
+pub use original_mtp_loader::{
+    CoupledPlan as OriginalMtpCoupledPlan, KvFormat as OriginalMtpKvFormat,
+    KvMode as OriginalMtpKvMode, KvPlan as OriginalMtpKvPlan, LoaderError as OriginalMtpPlanError,
+    OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadPlan, original_mtp_bind_reserve,
+    WeightBankPlan as OriginalMtpWeightBankPlan,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_mtp_actor::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod original_mtp_draft_head;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_mtp_draft_head::OriginalMtpDraftHead;
 mod original_session_state;
 mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
@@ -262,6 +294,7 @@ impl Driver {
         Ok(Device {
             driver: self,
             handle: self.api.device(ordinal)?,
+            ordinal,
         })
     }
 }
@@ -270,6 +303,7 @@ impl Driver {
 pub struct Device<'driver> {
     driver: &'driver Driver,
     handle: i32,
+    ordinal: i32,
 }
 impl<'driver> Device<'driver> {
     pub fn create_context(&self, byte_budget: usize) -> Result<Context<'driver>> {
@@ -294,6 +328,7 @@ impl<'driver> Device<'driver> {
         Ok(Context {
             driver: self.driver,
             handle: Some(handle),
+            ordinal: self.ordinal,
             budget: byte_budget,
             allocated: Cell::new(0),
             poisoned: Cell::new(false),
@@ -323,6 +358,9 @@ impl<'driver> Device<'driver> {
 pub struct Context<'driver> {
     driver: &'driver Driver,
     handle: Option<ffi::ContextHandle>,
+    /// Ordinal given to `Driver::device`: the `cudaGetDevice` answer for work
+    /// issued under this context (MtpDrafter records it at load).
+    ordinal: i32,
     budget: usize,
     allocated: Cell<usize>,
     poisoned: Cell<bool>,
@@ -838,6 +876,10 @@ impl Context<'_> {
     }
     pub fn budget_bytes(&self) -> usize {
         self.budget
+    }
+    /// The device ordinal this context was created on.
+    pub fn device_ordinal(&self) -> i32 {
+        self.ordinal
     }
     /// Failed frees remain charged until context destruction.
     pub fn allocated_bytes(&self) -> usize {
@@ -2402,6 +2444,7 @@ mod tests {
         let context = Context {
             driver: &driver,
             handle: None,
+            ordinal: 0,
             budget: 64,
             allocated: Cell::new(12),
             poisoned: Cell::new(false),

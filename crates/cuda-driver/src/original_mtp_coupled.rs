@@ -9,22 +9,24 @@
 //!
 //! This file owns only ordinary host request/history policy. Its arrays are NOT
 //! mapped CUDA owners, and its output is NOT a device-ready/finite/source receipt.
-//! setup_device() explicitly refuses: missing dependencies are actual dedicated
-//! params/ring/scratch/inverse buffers, two mapped host owners, their capture-stream
-//! association, confirmed device setup drain and retained teardown resources.
-//! No caller bool can set coupled_ok; no fake mapped pointer or completion exists.
-//! Root must implement that closed actual owner before this module is selected.
+//! The device half of `setup_coupled` (params, history ring, split scratch and
+//! the two mapped staging areas) is carved by the retained full-forward layout
+//! when it is built `coupled`; the subset inverse map is `OriginalMtpDraftHead`.
+//! `arm` therefore accepts only a `CoupledSetupReceipt`, which exists only for
+//! the literal success path: the plan asked for device setup, the retained
+//! layout was built coupled and a device synchronize completed afterwards. No
+//! caller bool can set coupled_ok; no fake mapped pointer or completion exists.
 //!
 //! Original setup ordering: allocate params→ring→scratch→mapped params→mapped
 //! history; initialize device ring and host history to -1; optional subset D2H,
 //! first-occurrence inverse map, inverse allocation/H2D; device synchronize;
 //! only then coupled_ok=true. A zero split scratch is successful argmax fallback,
-//! not coupled-ready. Constructor error retains every already allocated owner
-//! until real drain/teardown; unknown completion retains DMA/ABI/device/mapped
-//! owners and driver, preserving primary transport error. Never free before drain.
-//! Original destructor: stream sync; graph retirement; params/ring/inverse/scratch;
-//! mapped params/history; stream destruction. This module performs none of those
-//! operations and owns no corresponding CUDA resources.
+//! not coupled-ready. Original destructor: stream sync; graph retirement;
+//! params/ring/inverse/scratch; mapped params/history; stream destruction. The
+//! retained owners perform those releases; this module owns no CUDA resource.
+//! Open: the Original `cudaMemset(cring_, 0xff)` is not repeated by the retained
+//! layout (the ring's tail slots are written by the sampler before they are
+//! read, so only a GPU run can confirm there is no observable difference).
 
 use crate::original_sampler::SamplerParams;
 
@@ -148,6 +150,23 @@ pub(crate) fn subset_inverse(vocabulary: usize, subset_ids: &[i32]) -> PolicyRes
     Ok(inverse)
 }
 
+/// Evidence that `setup_coupled` ran to its success path. Constructible only
+/// here, from facts the loader observed, never from a caller-supplied flag.
+pub(crate) struct CoupledSetupReceipt(());
+impl CoupledSetupReceipt {
+    /// `layout_coupled`: the retained full-forward layout was built with
+    /// coupled resources. `synchronized`: the `cudaDeviceSynchronize` that ends
+    /// `setup_coupled` completed. Anything else yields no receipt.
+    pub(crate) fn after_setup(
+        disposition: SetupDisposition,
+        layout_coupled: bool,
+        synchronized: bool,
+    ) -> Option<Self> {
+        (disposition == SetupDisposition::NeedsActualDeviceSetup && layout_coupled && synchronized)
+            .then_some(Self(()))
+    }
+}
+
 /// The request policy deliberately does NOT use SamplerParams::for_request or
 /// validate: Original set_draft_sampling performs no extra clamp/finite checks.
 /// In particular NaN temperature fails >0, while inactive params/history remain
@@ -165,10 +184,12 @@ impl CoupledDraftHost {
             // then set to -1 by successful original setup; no such setup here.
             history: [0; HISTORY_CAPACITY] }
     }
-    /// Missing real owner/drain prevents readiness. There is deliberately no
-    /// setter taking a readiness bool, raw addresses or caller completion.
-    pub fn setup_device(&mut self) -> PolicyResult<()> {
-        Err(CoupledError::MissingDeviceOwner)
+    /// `coupled_ok_ = true`, reachable only with the setup receipt.
+    pub fn arm(&mut self, _receipt: CoupledSetupReceipt) {
+        self.coupled_ok = true;
+    }
+    pub fn is_ready(&self) -> bool {
+        self.coupled_ok
     }
     pub fn set_draft_sampling(&mut self, params: &SamplerParams) {
         self.active = self.coupled_ok && !params.greedy && params.temperature > 0.0;
@@ -198,4 +219,148 @@ impl CoupledDraftHost {
 }
 impl Drop for CoupledDraftHost {
     fn drop(&mut self) { self.close(); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sampled(penalty_last_n: i32) -> SamplerParams {
+        let mut p = SamplerParams::default();
+        p.greedy = false;
+        p.temperature = 0.7;
+        p.penalty_last_n = penalty_last_n;
+        p
+    }
+    fn armed() -> CoupledDraftHost {
+        let mut host = CoupledDraftHost::unselected();
+        let receipt = CoupledSetupReceipt::after_setup(
+            SetupDisposition::NeedsActualDeviceSetup, true, true).unwrap();
+        host.arm(receipt);
+        host
+    }
+
+    #[test]
+    fn preference_follows_the_environment_presence_rule() {
+        for (value, enabled) in [
+            (None, false), (Some(&b""[..]), false), (Some(&b"0"[..]), false),
+            (Some(&b"1"[..]), true), (Some(&b"00"[..]), true), (Some(&b"off"[..]), true),
+            (Some(&b"0\0junk"[..]), false), (Some(&b"\0"[..]), false),
+        ] {
+            assert_eq!(CoupledPreference::from_observed_env(value).enabled(), enabled, "{value:?}");
+        }
+        let mut p = CoupledPreference::from_observed_env(None);
+        p.set(true);
+        assert!(p.enabled());
+    }
+
+    #[test]
+    fn setup_disposition_matches_the_load_plan_boundaries() {
+        let mut on = CoupledPreference::from_observed_env(Some(b"1"));
+        let off = CoupledPreference::from_observed_env(None);
+        assert_eq!(setup_disposition(&off, 1000, None), SetupDisposition::Disabled);
+        assert_eq!(setup_disposition(&on, 248_320, None), SetupDisposition::NeedsActualDeviceSetup);
+        assert_eq!(setup_disposition(&on, 262_144, None), SetupDisposition::NeedsActualDeviceSetup);
+        assert_eq!(setup_disposition(&on, 262_145, None), SetupDisposition::ArgmaxFallback);
+        assert_eq!(setup_disposition(&on, 262_145, Some(10)), SetupDisposition::NeedsActualDeviceSetup);
+        assert_eq!(setup_disposition(&on, 100, Some(0)), SetupDisposition::ArgmaxFallback);
+        on.set(false);
+        assert_eq!(setup_disposition(&on, 100, None), SetupDisposition::Disabled);
+    }
+
+    #[test]
+    fn setup_receipt_exists_only_on_the_literal_success_path() {
+        use SetupDisposition::*;
+        for (disposition, coupled_layout, synchronized, minted) in [
+            (NeedsActualDeviceSetup, true, true, true),
+            (NeedsActualDeviceSetup, false, true, false),
+            (NeedsActualDeviceSetup, true, false, false),
+            (ArgmaxFallback, true, true, false),
+            (Disabled, true, true, false),
+        ] {
+            assert_eq!(
+                CoupledSetupReceipt::after_setup(disposition, coupled_layout, synchronized).is_some(),
+                minted
+            );
+        }
+        let host = CoupledDraftHost::unselected();
+        assert!(!host.is_ready());
+        assert!(armed().is_ready());
+    }
+
+    #[test]
+    fn sampling_is_active_only_for_a_ready_sampled_request() {
+        let mut idle = CoupledDraftHost::unselected();
+        idle.set_draft_sampling(&sampled(8));
+        assert!(!idle.is_active() && idle.staged_host_values().is_none());
+        let mut host = armed();
+        let mut greedy = sampled(8);
+        greedy.greedy = true;
+        host.set_draft_sampling(&greedy);
+        assert!(!host.is_active());
+        let mut cold = sampled(8);
+        cold.temperature = 0.0;
+        host.set_draft_sampling(&cold);
+        assert!(!host.is_active());
+        let mut nan = sampled(8);
+        nan.temperature = f32::NAN; // NaN fails `> 0`, exactly as the C++ comparison
+        host.set_draft_sampling(&nan);
+        assert!(!host.is_active());
+        host.set_draft_sampling(&sampled(4));
+        let (params, history) = host.staged_host_values().unwrap();
+        assert!(!params.greedy && history.iter().all(|&id| id == -1));
+        // an inactive request leaves the previous staging alone, as Original does
+        host.set_draft_history(&[1, 2, 3], 9).unwrap();
+        host.set_draft_sampling(&greedy);
+        assert!(!host.is_active());
+        host.close();
+        assert!(!host.is_ready() && host.staged_host_values().is_none());
+    }
+
+    #[test]
+    fn history_window_keeps_the_most_recent_ids_last() {
+        let mut host = armed();
+        host.set_draft_sampling(&sampled(4));
+        host.set_draft_history(&[10, 11, 12, 13, 14], 99).unwrap();
+        let (_, history) = host.staged_host_values().unwrap();
+        assert_eq!(&history[HISTORY_CAPACITY - 4..], &[12, 13, 14, 99]);
+        assert!(history[..HISTORY_CAPACITY - 4].iter().all(|&id| id == -1));
+        // a short tail is front-padded with -1
+        host.set_draft_sampling(&sampled(4));
+        host.set_draft_history(&[7], 8).unwrap();
+        let (_, history) = host.staged_host_values().unwrap();
+        assert_eq!(&history[HISTORY_CAPACITY - 4..], &[-1, -1, 7, 8]);
+        // penalty_last_n <= 0 stages no history; > capacity is clamped
+        assert_eq!(history_length(-5), 0);
+        assert_eq!(history_length(0), 0);
+        assert_eq!(history_length(10_000), HISTORY_CAPACITY);
+        let mut out = [0i32; 3];
+        history_base(&[], 5, &mut out).unwrap();
+        assert_eq!(out, [-1, -1, 5]);
+        history_base(&[-3, 1 << 30], 5, &mut out).unwrap(); // IDs are preserved verbatim
+        assert_eq!(out, [-3, 1 << 30, 5]);
+        history_base(&[1], 2, &mut []).unwrap();
+        assert!(history_base(&[1], 2, &mut vec![0; HISTORY_CAPACITY + 1]).is_err());
+    }
+
+    #[test]
+    fn cell_counter_and_history_offsets_use_checked_arithmetic() {
+        assert_eq!(draft_cell(100, 2, 3).unwrap(), 105);
+        assert_eq!(draft_counter(104).unwrap(), 105);
+        assert_eq!(draft_cell(i64::MAX, 1, 0), Err(CoupledError::Overflow));
+        assert_eq!(draft_counter(i64::MAX), Err(CoupledError::Overflow));
+        assert_eq!(params_at_cell(&sampled(0), 41).unwrap().counter, 42);
+        assert_eq!(history_start(0, 0).unwrap(), HISTORY_CAPACITY);
+        assert_eq!(history_start(3, 5).unwrap(), HISTORY_CAPACITY + 3 - 5);
+        assert!(history_start(MAX_DRAFT_ROWS, 1).is_err());
+        assert!(history_start(0, HISTORY_CAPACITY + 1).is_err());
+    }
+
+    #[test]
+    fn subset_inverse_keeps_first_occurrence_and_ignores_out_of_range() {
+        let inverse = subset_inverse(6, &[4, 2, 4, 9, -1, 2, 0]).unwrap();
+        assert_eq!(inverse, vec![6, -1, 1, -1, 0, -1]);
+        assert_eq!(subset_inverse(3, &[]).unwrap(), vec![-1, -1, -1]);
+        assert!(subset_inverse(i32::MAX as usize + 1, &[]).is_err());
+    }
 }

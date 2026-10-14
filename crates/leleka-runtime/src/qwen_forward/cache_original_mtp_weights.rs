@@ -2,10 +2,27 @@
 //! allocations, so a per-call matrix borrow can never outlive its weight bank.
 use super::*;
 use super::super::output_native::OriginalMtpNativeHead;
+use crate::model_binding::qwen4exp_input::{pinned_dense_bytes,rt_dense_name,rt_dense_roles,rt_dense_shape};
+#[derive(Clone)]
 struct RetainedDense<'ctx>{role:MtpRole,kind:MtpKind,rows:usize,columns:usize,buffer:Rc<DeviceBuffer<'ctx>>}
+/// Where the immutable roles came from. `Pinned` is the digest-frozen pack
+/// owned by the binding; `RtDirectory` is the Original-literal `--mtp DIR`
+/// load (`Context::original_mtp_rt_bank`), whose bytes are already resident and
+/// whose kinds/shapes were matched to the role contract at construction.
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum WeightSource{Pinned,RtDirectory}
+/// Clones share the same device allocations (`Rc`); no buffer is duplicated.
+#[derive(Clone)]
 pub(in crate::qwen_forward) struct RetainedOriginalMtpWeights<'ctx>{
     binding:BindingIdentity,context:&'ctx Context<'ctx>,dense:Vec<RetainedDense<'ctx>>,
-    experts:Rc<DeviceBuffer<'ctx>>,
+    experts:Rc<DeviceBuffer<'ctx>>,source:WeightSource,
+    /// `dense.bin` length and the device bytes this owner's load itself placed
+    /// (0 for the pinned pack, whose bytes the MoE cache already charged).
+    dense_file_bytes:u64,loaded_bytes:u64,
+    /// Indexed RT tensors no role consumes (the optional indexer tensors, or
+    /// extras). Original keeps the whole `dense.bin` resident, so they stay
+    /// owned here for the life of the bank rather than being released early.
+    extras:Vec<Rc<DeviceBuffer<'ctx>>>,
 }
 impl<'ctx> MoeWeightCache<'ctx>{
     pub(in crate::qwen_forward) fn retain_original_mtp_weights(&self,binding:&ModelBinding,
@@ -23,21 +40,61 @@ impl<'ctx> MoeWeightCache<'ctx>{
         }
         let experts=Rc::clone(self.bank.as_ref().ok_or(Error::IdentityMismatch)?);
         if experts.len()!=707_788_800{return Err(Error::InvalidDimension);}
-        Ok(RetainedOriginalMtpWeights{binding:binding.identity(),context:self.context,dense,experts})
+        Ok(RetainedOriginalMtpWeights{binding:binding.identity(),context:self.context,dense,experts,source:WeightSource::Pinned,dense_file_bytes:pinned_dense_bytes(),loaded_bytes:0,extras:Vec::new()})
     }
 }
 impl<'ctx> RetainedOriginalMtpWeights<'ctx>{
+    /// Original `MtpDrafter::load` weights, taken from the loaded RT bank.
+    /// Every role of the contract must be present with exactly the retained
+    /// kind and shape (the pinned path checks the same shapes through its
+    /// descriptor table); unknown extra tensors stay in the bank, unused, as in
+    /// Original. The bank's allocations are shared, never copied.
+    pub(in crate::qwen_forward) fn from_rt_bank(binding:&ModelBinding,context:&'ctx Context<'ctx>,
+        bank:&leleka_cuda_driver::OriginalMtpRtBank<'ctx>)->Result<Self>{
+        bank.validate_context(context).map_err(driver_error)?;
+        let roles=rt_dense_roles();
+        let mut dense=Vec::new();dense.try_reserve_exact(roles.len()).map_err(|_|Error::InputAllocation)?;
+        for role in roles{
+            let name=rt_dense_name(role).ok_or(Error::IdentityMismatch)?;
+            let(kind,rows,columns)=rt_dense_shape(role).ok_or(Error::IdentityMismatch)?;
+            let tensor=bank.tensor(name,rt_kind(kind)?).ok_or(Error::InvalidDimension)?;
+            if (tensor.rows(),tensor.columns())!=(rows,columns){return Err(Error::InvalidDimension);}
+            dense.push(RetainedDense{role,kind,rows,columns,buffer:tensor.buffer()});
+        }
+        let experts=bank.experts();
+        if bank.expert_count()!=512||experts.len()!=707_788_800{return Err(Error::InvalidDimension);}
+        let mut extras=Vec::new();extras.try_reserve_exact(bank.tensors().len()).map_err(|_|Error::InputAllocation)?;
+        for tensor in bank.tensors(){
+            let buffer=tensor.buffer();
+            if !dense.iter().any(|entry|Rc::ptr_eq(&entry.buffer,&buffer)){extras.push(buffer);}
+        }
+        Ok(Self{binding:binding.identity(),context,dense,experts,source:WeightSource::RtDirectory,dense_file_bytes:bank.dense_file_bytes(),loaded_bytes:bank.vram_bytes(),extras})
+    }
+    pub(in crate::qwen_forward) fn dense_file_bytes(&self)->u64{self.dense_file_bytes}
+    pub(in crate::qwen_forward) fn loaded_bytes(&self)->u64{self.loaded_bytes}
     fn validate(&self,binding:&ModelBinding,context:&Context<'ctx>)->Result<()> {
         if self.context.is_poisoned(){return Err(Error::CudaExecution);}
         if !self.binding.matches(&binding.identity())||!std::ptr::eq(context,self.context){return Err(Error::IdentityMismatch);}
-        binding.mtp_weights().map_err(binding_error)?.validate_sources(binding).map_err(binding_error)
+        match self.source{
+            WeightSource::Pinned=>binding.mtp_weights().map_err(binding_error)?.validate_sources(binding).map_err(binding_error),
+            // The bank is device-resident and was matched at construction;
+            // re-prove that every retained allocation still belongs to this context.
+            WeightSource::RtDirectory=>{
+                if self.experts.len()!=707_788_800||self.dense.iter().any(|entry|entry.buffer.len()==0)
+                    ||self.extras.iter().any(|buffer|buffer.len()==0){return Err(Error::InvalidDimension);}
+                Ok(())
+            }
+        }
     }
     pub(in crate::qwen_forward) fn matrix(&self,binding:&ModelBinding,context:&Context<'ctx>,role:MtpRole)
         ->Result<(MtpKind,usize,usize,Rc<DeviceBuffer<'ctx>>)>{
         self.validate(binding,context)?;
         let entry=self.dense.iter().find(|entry|entry.role==role).ok_or(Error::IdentityMismatch)?;
-        if binding.mtp_weights().map_err(binding_error)?.dense_shape(binding,role).map_err(binding_error)?
-            !=(entry.kind,entry.rows,entry.columns){return Err(Error::IdentityMismatch);}
+        let expected=match self.source{
+            WeightSource::Pinned=>binding.mtp_weights().map_err(binding_error)?.dense_shape(binding,role).map_err(binding_error)?,
+            WeightSource::RtDirectory=>rt_dense_shape(role).ok_or(Error::IdentityMismatch)?,
+        };
+        if expected!=(entry.kind,entry.rows,entry.columns){return Err(Error::IdentityMismatch);}
         Ok((entry.kind,entry.rows,entry.columns,Rc::clone(&entry.buffer)))
     }
     pub(in crate::qwen_forward) fn expert_bank(&self,binding:&ModelBinding,context:&Context<'ctx>)
@@ -83,10 +140,10 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx>{
         &self,binding:&ModelBinding,context:&'ctx Context<'ctx>,
         prefix:Rc<leleka_cuda_driver::OriginalMtpRetainedPrefix<'ctx>>,
         head:&OriginalMtpNativeHead<'ctx>,id_vocab:usize,
-        subset:Option<(Rc<DeviceBuffer<'ctx>>,Rc<DeviceBuffer<'ctx>>)>,
+        draft_head:Option<&leleka_cuda_driver::OriginalMtpDraftHead<'ctx>>,
     )->Result<Rc<leleka_cuda_driver::OriginalMtpRetainedFullWeights<'ctx>>>{
         self.validate(binding,context)?;
-        if head.columns()!=2560{return Err(Error::InvalidDimension);}
+        if head.columns()!=2560||id_vocab!=head.vocabulary(){return Err(Error::InvalidDimension);}
         let acquire=|role,expected|->Result<Rc<DeviceBuffer<'ctx>>>{
             let(kind,rows,columns,owner)=self.matrix(binding,context,role)?;
             if (kind,rows,columns)!=expected{return Err(Error::InvalidDimension);}
@@ -110,8 +167,14 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx>{
             acquire(MtpRole::FfnUp,(MtpKind::Bf16,10240,320))?,
         ];
         let experts=self.expert_bank(binding,context)?;
+        // Literal bind: with a draft_vocab subset the draft head is the gathered
+        // rows (`dhead_`, `n_dvocab_` of them), else the native head itself.
+        let(head_weights,head_rows,subset)=match draft_head{
+            Some(draft)=>(draft.rows(),draft.count(),Some(draft.subset_pair())),
+            None=>(head.weights(),head.vocabulary(),None),
+        };
         let weights=leleka_cuda_driver::OriginalMtpRetainedFullWeights::retain(
-            context,prefix,roles,experts,head.weights(),head.kind(),head.vocabulary(),id_vocab,subset,head.dispatch(),
+            context,prefix,roles,experts,head_weights,head.kind(),head_rows,id_vocab,subset,head.dispatch(),
         ).map_err(driver_error)?;
         self.validate(binding,context)?;
         Ok(Rc::new(weights))
@@ -119,5 +182,40 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx>{
     pub(in crate::qwen_forward) fn metadata_bytes(&self)->Result<usize>{
         self.dense.capacity().checked_mul(std::mem::size_of::<RetainedDense<'ctx>>())
             .and_then(|n|n.checked_add(std::mem::size_of::<Self>())).ok_or(Error::Overflow)
+    }
+}
+
+fn rt_kind(kind:MtpKind)->Result<leleka_cuda_driver::OriginalMtpTensorKind>{
+    use leleka_cuda_driver::OriginalMtpTensorKind as K;
+    match kind{MtpKind::Q8_0=>Ok(K::Q8_0),MtpKind::Bf16=>Ok(K::Bf16),MtpKind::F32=>Ok(K::F32),MtpKind::Q2_0=>Err(Error::InvalidDimension)}
+}
+
+#[cfg(test)]
+mod rt_contract_tests{
+    use super::*;
+    use leleka_cuda_driver::OriginalMtpTensorKind as K;
+
+    #[test]
+    fn bank_kinds_map_one_to_one_and_q2_is_never_a_dense_kind(){
+        assert!(matches!(rt_kind(MtpKind::Q8_0),Ok(K::Q8_0)));
+        assert!(matches!(rt_kind(MtpKind::Bf16),Ok(K::Bf16)));
+        assert!(matches!(rt_kind(MtpKind::F32),Ok(K::F32)));
+        assert_eq!(rt_kind(MtpKind::Q2_0).err(),Some(Error::InvalidDimension));
+    }
+
+    #[test]
+    fn every_contract_role_has_a_unique_rt_name_kind_and_shape(){
+        let roles=rt_dense_roles();
+        assert_eq!(roles.len(),26);
+        let mut names=Vec::new();
+        for role in roles{
+            let name=rt_dense_name(role).unwrap();
+            let(kind,rows,columns)=rt_dense_shape(role).unwrap();
+            assert!(rt_kind(kind).is_ok()&&rows>0&&columns>0,"{name}");
+            names.push(name);
+        }
+        names.sort_unstable();names.dedup();
+        assert_eq!(names.len(),26);
+        assert_eq!(pinned_dense_bytes(),116_099_072);
     }
 }

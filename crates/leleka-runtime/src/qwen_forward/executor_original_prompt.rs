@@ -8,7 +8,8 @@ use super::super::session::original_prompt::{OriginalPromptTxn,OriginalSessionCh
 use super::super::qsa_index::prompt_device::resident_device::ResidentQsaLayer;
 use super::super::output::OriginalPromptSample;
 use super::super::session::original_prompt::draft::{OriginalDraftSession,OriginalDraftCheckpoint};
-use super::super::original_mtp_full_owner::{OriginalMtpFullAssembly,OriginalMtpFullOwner};
+use super::super::output_native::OriginalNativeOutput;
+use super::super::original_mtp_full_owner::{OriginalMtpFullAssembly,OriginalMtpFullOwner,OriginalMtpLoadError,OriginalMtpRequest};
 use super::super::prompt_device_rows::{OriginalDraftKvPending,OriginalPromptDraftOutcome};
 #[path="original_prompt_embedding.rs"]
 pub(in crate::qwen_forward) mod embedding;
@@ -30,6 +31,7 @@ pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx>{
     // Installed only through `install_full_mtp`: this full owner and the
     // returned draft session share the literal MtpDrafter physical ring.
     mtp_full:Option<OriginalMtpFullOwner<'ctx>>,
+    max_t:usize,
     layers:[Option<ResidentQsaLayer<'ctx>>;48],failed:bool,
 }
 enum Carrier<'w,'arena,'loan,'ctx>{
@@ -43,12 +45,23 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         session:&mut QwenSession<'ctx>,context:&'ctx Context<'ctx>,moe:&MoeWeightCache<'ctx>,
         embedding:&OriginalPromptEmbedding<'ctx>,capacity:usize,max_t:usize,fused:bool,
     )->Result<Self>{
+        // Pinned-pack source: the MoE cache already holds and charged the roles.
+        let retained=moe.retain_original_mtp_weights(binding,context)?;
+        Self::new_with_mtp_weights(binding,dense,session,context,retained,embedding,capacity,max_t,fused)
+    }
+    /// Same construction over any retained MTP role bank (the pinned pack, or
+    /// the Original-literal RT directory bank of `select_rt_mtp`).
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn new_with_mtp_weights(binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&mut QwenSession<'ctx>,context:&'ctx Context<'ctx>,retained:RetainedOriginalMtpWeights<'ctx>,
+        embedding:&OriginalPromptEmbedding<'ctx>,capacity:usize,max_t:usize,fused:bool,
+    )->Result<Self>{
         if binding.layer_count()!=48||!(1..=8192).contains(&capacity)||!(1..=8).contains(&max_t)
             ||dense.native_prompt_capacity(binding,context)?!=capacity
             ||!std::ptr::eq(context,session.mtp_context()?){return Err(Error::IdentityMismatch);}
         let mut owner=Self{context,binding:binding.identity(),capacity,fused,prompt:None,gdn:None,qsa:None,
             transport:None,attention:None,mtp_prefill:None,mtp_scalar:None,mtp_scalar_weights:None,
-            mtp_weights:None,mtp_full:None,layers:std::array::from_fn(|_|None),failed:false};
+            mtp_weights:None,mtp_full:None,max_t,layers:std::array::from_fn(|_|None),failed:false};
         let result=(||{
             owner.prompt=Some(context.original_prompt_device(capacity,PleBf16Mode::HighOnly,GrNativeProfile::HighOnly).map_err(driver_error)?);
             owner.gdn=Some(context.original_gdn_prompt_device(capacity,GrNativeProfile::HighOnly).map_err(driver_error)?);
@@ -56,7 +69,6 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             owner.transport=Some(context.original_qsa_resident_transport().map_err(driver_error)?);
             owner.attention=Some(context.original_qsa_resident_attention(capacity).map_err(driver_error)?);
             owner.mtp_prefill=Some(context.original_mtp_prefill().map_err(driver_error)?);
-            let retained=moe.retain_original_mtp_weights(binding,context)?;
             owner.mtp_scalar_weights=Some(retained.scalar_prefill_weights(binding,context,embedding)?);
             owner.mtp_weights=Some(retained);
             owner.mtp_scalar=Some(context.original_mtp_scalar_prefill(max_t,capacity).map_err(driver_error)?);
@@ -80,23 +92,74 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
     /// session before it leaves the assembly, so callers cannot pair a full
     /// graph with a separately allocated MTP ring.
     pub(in crate::qwen_forward) fn install_full_mtp(&mut self,binding:&ModelBinding,
-        session:&QwenSession<'ctx>,assembly:OriginalMtpFullAssembly<'ctx>,
-        coupled:bool,max_t:usize)->Result<OriginalDraftSession<'ctx>>{
+        session:&QwenSession<'ctx>,assembly:OriginalMtpFullAssembly<'ctx>)->Result<OriginalDraftSession<'ctx>>{
         if self.failed||self.context.is_poisoned()||!self.binding.matches(&binding.identity())
             ||!std::ptr::eq(self.context,session.mtp_context()?)||self.mtp_full.is_some(){return Err(Error::IdentityMismatch);}
         assembly.draft.checkpoint(binding,session)?;
-        assembly.owner.validate(binding,self.context,coupled,max_t)?;
+        assembly.owner.validate(binding,self.context,self.max_t)?;
         self.mtp_full=Some(assembly.owner);
         Ok(assembly.draft)
     }
-    /// The verifier adapter obtains the retained full drafter only after the
-    /// prompt executor has installed its matching canonical draft session.
-    /// The caller still borrows that ring through `with_pending_ring`, which
-    /// keeps SessionState as the sole mutable authority for its snapshot.
-    pub(in crate::qwen_forward) fn full_mtp_drafter(&mut self,binding:&ModelBinding,
-        coupled:bool,max_t:usize)->Result<&mut leleka_cuda_driver::OriginalMtpDrafter<'ctx>>{
-        self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?
-            .drafter_mut(binding,self.context,coupled,max_t)
+    /// Source-level MTP selection, the `--mtp DIR` branch of generate.cpp
+    /// (`mtp.load` ... `mtp.bind`): load the RT directory banks (dense.txt,
+    /// dense.bin, experts.bin, nine-name check), build the prompt executor over
+    /// those exact retained roles, then bind the native head (optional
+    /// draft_vocab subset), the shared scalar/full/ring layout, the coupled
+    /// setup and the actor, and install the matching draft session.
+    ///
+    /// Returns both owners; the draft session is the sole mutator of the
+    /// ring, the executor holds the actor.  Any failure releases everything
+    /// built so far through the owners' own closure order.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn select_rt_mtp(binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&mut QwenSession<'ctx>,context:&'ctx Context<'ctx>,embedding:&OriginalPromptEmbedding<'ctx>,
+        output:&OriginalNativeOutput<'ctx>,rt_directory:&std::path::Path,capacity:usize,fused:bool,
+        request:&OriginalMtpRequest)->std::result::Result<(Self,OriginalDraftSession<'ctx>),OriginalMtpLoadError>{
+        if !(1..=8).contains(&request.max_t)||request.prompt_capacity!=capacity||binding.layer_count()!=48{
+            return Err(Error::IdentityMismatch.into());}
+        let bank=context.original_mtp_rt_bank(rt_directory,binding.expert_count() as usize)?;
+        let retained=RetainedOriginalMtpWeights::from_rt_bank(binding,context,&bank)?;
+        // The bank object is only a loader receipt: every allocation it holds is
+        // shared with (or retained alongside) `retained`.
+        drop(bank);
+        let mut executor=Self::new_with_mtp_weights(binding,dense,session,context,retained.clone(),embedding,
+            capacity,request.max_t,fused)?;
+        let assembly=OriginalMtpFullOwner::assemble_rt(binding,session,context,&retained,embedding,output,request,rt_directory)?;
+        let draft=executor.install_full_mtp(binding,session,assembly)?;
+        Ok((executor,draft))
+    }
+    /// The loaded `MtpDrafter` of this executor.  The caller still borrows the
+    /// ring through the draft session (`with_pending_ring`,
+    /// `with_mtp_transition_ring`), which keeps SessionState as the sole mutable
+    /// authority for its snapshot.
+    pub(in crate::qwen_forward) fn mtp_actor(&mut self,binding:&ModelBinding)
+        ->Result<&mut leleka_cuda_driver::OriginalMtpActor<'ctx>>{
+        let(context,max_t)=(self.context,self.max_t);
+        self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?.actor_mut(binding,context,max_t)
+    }
+    /// generate.cpp `mtp.set_prompt_len(n)`.
+    pub(in crate::qwen_forward) fn set_mtp_prompt_len(&mut self,binding:&ModelBinding,n:i64)->Result<()> {
+        self.mtp_actor(binding)?.set_prompt_len(n);Ok(())
+    }
+    /// generate.cpp `mtp.set_max_drafts(S_mtp - 1)`.
+    pub(in crate::qwen_forward) fn set_mtp_max_drafts(&mut self,binding:&ModelBinding,k:i32)->Result<()> {
+        self.mtp_actor(binding)?.set_max_drafts(k);Ok(())
+    }
+    /// `MtpDrafter::idle()`: drain its own capture stream, nothing else.
+    pub(in crate::qwen_forward) fn mtp_idle(&mut self,binding:&ModelBinding)->Result<()> {
+        self.mtp_actor(binding)?.idle().map_err(driver_error)
+    }
+    /// `MtpDrafter::device()`.
+    pub(in crate::qwen_forward) fn mtp_device(&mut self,binding:&ModelBinding)->Result<i32> {
+        Ok(self.mtp_actor(binding)?.device())
+    }
+    /// generate.cpp `if (resume > 0 && reread_to <= 0) mtp.kv_restore(resume)`
+    /// on the retained ring of the CURRENT, already restored target branch.
+    pub(in crate::qwen_forward) fn mtp_kv_restore(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,upto:i64)->Result<()> {
+        let origin=session.target_origin()?;
+        let actor=self.mtp_actor(binding)?;
+        draft.with_mtp_current_ring(binding,session,&origin,|ring,prior|actor.kv_restore(ring,prior,upto).map_err(driver_error))
     }
     fn validate(&self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>)->Result<()> {
         if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
