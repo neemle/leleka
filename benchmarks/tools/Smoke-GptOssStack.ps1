@@ -3,10 +3,10 @@
   End-to-end smoke test of the gpt-oss stack: the control plane serving /v1/responses with the CPU worker.
 
 .DESCRIPTION
-  Starts strata-next with leleka-cpu-worker for the given GGUF, waits for readiness, sends four requests
+  Starts strata-next with leleka-cpu-worker (or, with -Worker leleka-igpu-worker, the GPU-prefill worker) for the given GGUF, waits for readiness, sends four requests
   (a plain question, a function call, a tool-result round trip that must reuse the cached prefix, and a
   streaming request), checks the answers' shape, and stops everything it started. Build first:
-    cargo build --release -p strata-control -p leleka-cpu-worker
+    cargo build --release -p strata-control -p leleka-cpu-worker -p leleka-igpu-worker
   It is a functional check, not a benchmark. Run it on an otherwise idle machine.
 #>
 param(
@@ -14,7 +14,9 @@ param(
   [string] $RepoRoot,
   [int] $Port = 8081,
   [int] $Context = 8192,
-  [int] $Threads = 10
+  [int] $Threads = 10,
+  [ValidateSet('leleka-cpu-worker', 'leleka-igpu-worker')] [string] $Worker = 'leleka-cpu-worker',
+  [int] $GpuMinTokens = 256
 )
 $ErrorActionPreference = 'Stop'
 if (-not $RepoRoot) { $RepoRoot = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\..')).Path }
@@ -24,8 +26,8 @@ New-Item -ItemType Directory $work | Out-Null
 $config = @{
   bind = "127.0.0.1:$Port"; model = 'gpt-oss-20b'
   engine = @{
-    executable = (Join-Path $bin 'leleka-cpu-worker.exe')
-    args = @('--model', $Model, '--ctx', "$Context", '--threads', "$Threads")
+    executable = (Join-Path $bin "$Worker.exe")
+    args = @('--model', $Model, '--ctx', "$Context", '--threads', "$Threads") + $(if ($Worker -eq 'leleka-igpu-worker') { @('--gpu-min-tokens', "$GpuMinTokens") } else { @() })
     gptoss_gguf = $Model; startup_timeout_s = 300; generation_timeout_s = 600
   }
 } | ConvertTo-Json -Depth 5
