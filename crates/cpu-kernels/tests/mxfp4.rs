@@ -290,6 +290,38 @@ fn split_q8(y: &[u8]) -> (Vec<f32>, Vec<i8>) {
     (scales, quants)
 }
 
+/// The "q8r" activation layout through the dispatch table: every level within the stated tolerance of
+/// the ggml-derived reference, and the AVX2 and AVX-VNNI four-accumulator kernels bit-identical (same
+/// accumulation structure, exact integer block sums).
+#[test]
+fn q8r_dot_is_within_tolerance_at_every_level_and_avx2_equals_vnni() {
+    let mut rng = Lcg(0xD0D0);
+    for blocks in BLOCK_COUNTS {
+        for (name, (x, y)) in [
+            ("realistic", realistic(&mut rng, blocks)),
+            ("raw", raw(&mut rng, blocks)),
+        ] {
+            let (ys, yq) = split_q8(&y);
+            let (expected, abs_sum) = reference(&x, &y);
+            let tol = tolerance(blocks, abs_sum);
+            for d in levels() {
+                let got = f64::from(d.dot_mxfp4_q8r(&x, &ys, &yq).unwrap());
+                assert!(
+                    (got - expected).abs() <= tol,
+                    "level {} {name} blocks {blocks}: got {got}, expected {expected}, tol {tol}",
+                    d.isa()
+                );
+            }
+            #[cfg(target_arch = "x86_64")]
+            if leleka_cpu_sys::avxvnni_available() {
+                let a = leleka_cpu_sys::dot_mxfp4_q8r4_avx2(&x, &ys, &yq).unwrap();
+                let v = leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni(&x, &ys, &yq).unwrap();
+                assert_eq!(a.to_bits(), v.to_bits(), "{name} blocks {blocks}");
+            }
+        }
+    }
+}
+
 #[test]
 fn bad_shapes_are_refused_at_every_level() {
     for d in levels() {

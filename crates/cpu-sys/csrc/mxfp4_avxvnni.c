@@ -70,3 +70,41 @@ void leleka_mxfp4_q8_0_isums_avxvnni(const uint8_t *x, const uint8_t *y, size_t 
         out[ib] = hsum_epi32(block_p32(x + ib * LELEKA_MXFP4_BLOCK_BYTES, y + ib * LELEKA_Q8_0_BLOCK_BYTES, table, low_mask));
     }
 }
+
+/* Leleka activation layout ("q8r"): f32 scales converted once, int8 quants contiguous. Four blocks and
+ * four accumulators per iteration. The integer block sums are exact, so the result equals the AVX2
+ * q8r4 kernel bit for bit (same accumulation structure). */
+static inline __m256i block_p32_r(const uint8_t *x, const int8_t *yq, __m256i table, __m128i low_mask) {
+    __m128i bits = _mm_loadu_si128((const __m128i *)(x + 1));
+    __m128i lo = _mm_and_si128(bits, low_mask);
+    __m128i hi = _mm_and_si128(_mm_srli_epi16(bits, 4), low_mask);
+    __m256i q4 = _mm256_shuffle_epi8(table, _mm256_set_m128i(hi, lo));
+    __m256i q8 = _mm256_loadu_si256((const __m256i *)yq);
+    return _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), _mm256_sign_epi8(q4, q4), _mm256_sign_epi8(q8, q4));
+}
+
+float leleka_dot_mxfp4_q8r4_avxvnni(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb) {
+    const __m128i table128 = _mm_loadu_si128((const __m128i *)LELEKA_KVALUES_MXFP4);
+    const __m256i table = _mm256_set_m128i(table128, table128);
+    const __m128i low_mask = _mm_set1_epi8(0x0F);
+    __m256 a0 = _mm256_setzero_ps(), a1 = a0, a2 = a0, a3 = a0;
+    size_t ib = 0;
+    for (; ib + 4 <= nb; ib += 4) {
+        const uint8_t *xb = x + ib * LELEKA_MXFP4_BLOCK_BYTES;
+        const int8_t *q = yq + ib * 32;
+        __m256i p0 = block_p32_r(xb, q, table, low_mask);
+        __m256i p1 = block_p32_r(xb + 17, q + 32, table, low_mask);
+        __m256i p2 = block_p32_r(xb + 34, q + 64, table, low_mask);
+        __m256i p3 = block_p32_r(xb + 51, q + 96, table, low_mask);
+        a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p0), _mm256_set1_ps(ys[ib] * leleka_e8m0_half(xb[0])), a0);
+        a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p1), _mm256_set1_ps(ys[ib + 1] * leleka_e8m0_half(xb[17])), a1);
+        a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p2), _mm256_set1_ps(ys[ib + 2] * leleka_e8m0_half(xb[34])), a2);
+        a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p3), _mm256_set1_ps(ys[ib + 3] * leleka_e8m0_half(xb[51])), a3);
+    }
+    for (; ib < nb; ib++) {
+        const uint8_t *xb = x + ib * LELEKA_MXFP4_BLOCK_BYTES;
+        __m256i p = block_p32_r(xb, yq + ib * 32, table, low_mask);
+        a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(ys[ib] * leleka_e8m0_half(xb[0])), a0);
+    }
+    return hsum_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+}

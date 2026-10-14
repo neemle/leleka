@@ -103,6 +103,7 @@ type DotI4 = fn(&[u8], &[i8]) -> Result<i32, KernelError>;
 type DotMx = fn(&[u8], &[u8]) -> Result<f32, KernelError>;
 type IsumsMx = fn(&[u8], &[u8], &mut [i32]) -> Result<(), KernelError>;
 type QuantQ8 = fn(&[f32], &mut [u8]) -> Result<(), KernelError>;
+type DotMxR = fn(&[u8], &[f32], &[i8]) -> Result<f32, KernelError>;
 
 /// A resolved set of kernels for one level. Cheap to copy; resolve once at startup.
 #[derive(Clone, Copy)]
@@ -113,6 +114,7 @@ pub struct Dispatch {
     dot_mxfp4_q8_0: DotMx,
     isums_mxfp4_q8_0: IsumsMx,
     quantize_q8_0: QuantQ8,
+    dot_mxfp4_q8r: DotMxR,
     dot_q8_0_q8_0: DotMx,
     isums_q8_0_q8_0: IsumsMx,
 }
@@ -142,6 +144,7 @@ impl Dispatch {
                 dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_scalar,
                 isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_scalar,
                 quantize_q8_0: leleka_cpu_sys::quantize_q8_0_scalar,
+                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r_scalar,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_scalar,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_scalar,
             },
@@ -153,6 +156,7 @@ impl Dispatch {
                 dot_mxfp4_q8_0: leleka_cpu_sys::dot_mxfp4_q8_0_avx2,
                 isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avx2,
                 quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
+                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avx2,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avx2,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avx2,
             },
@@ -165,6 +169,7 @@ impl Dispatch {
                 isums_mxfp4_q8_0: leleka_cpu_sys::mxfp4_q8_0_isums_avxvnni,
                 // The quantizer has no VNNI variant: it needs no dot-product instruction.
                 quantize_q8_0: leleka_cpu_sys::quantize_q8_0_avx2,
+                dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avxvnni,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avxvnni,
             },
@@ -219,6 +224,14 @@ impl Dispatch {
     /// quants rounded to nearest even in `[-127, 127]`. Output is identical at every level.
     pub fn quantize_q8_0(&self, x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
         (self.quantize_q8_0)(x, out)
+    }
+
+    /// MXFP4 weights times an activation in the "q8r" layout: f32 scales (the Q8_0 half scales converted
+    /// once) and contiguous int8 quants. Same maths as [`Dispatch::dot_mxfp4_q8_0`]; the SIMD levels use
+    /// four blocks and four accumulators per iteration, so results differ from it only in float summation
+    /// order, and the AVX2 and AVX-VNNI levels are bit-identical to each other.
+    pub fn dot_mxfp4_q8r(&self, x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+        (self.dot_mxfp4_q8r)(x, ys, yq)
     }
 
     /// Q8_0 weights times Q8_0 activations (both 34-byte ggml blocks); integer sums per block are

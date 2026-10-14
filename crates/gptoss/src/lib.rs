@@ -506,13 +506,21 @@ fn dequantize_q8_0_row(row: &[u8], out: &mut [f32]) {
     }
 }
 
+/// A quantized activation row in both layouts the kernels use: ggml Q8_0 blocks (for Q8_0 weights) and
+/// the "q8r" layout, f32 scales converted once plus contiguous int8 quants (for the MXFP4 experts).
+struct Act {
+    blocks: Vec<u8>,
+    scales: Vec<f32>,
+    quants: Vec<i8>,
+}
+
 /// One matrix-vector product inside a region: `rows` rows starting at `first_row` of `matrix`,
 /// against the quantized activation `act`, plus an optional bias slice.
 struct MatvecJob {
     matrix: QMatrix,
     first_row: usize,
     rows: usize,
-    act: Arc<Vec<u8>>,
+    act: Arc<Act>,
     bias: Option<Bias>,
 }
 
@@ -562,8 +570,10 @@ impl Model {
                     let row_index = job.first_row + chunk.start + r;
                     let row = &data[row_index * row_bytes..(row_index + 1) * row_bytes];
                     let dot = match job.matrix.kind {
-                        Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &job.act),
-                        Kind::Mxfp4 => dispatch.dot_mxfp4_q8_0(row, &job.act),
+                        Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &job.act.blocks),
+                        Kind::Mxfp4 => {
+                            dispatch.dot_mxfp4_q8r(row, &job.act.scales, &job.act.quants)
+                        }
                     }
                     .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
                     let bias = job
@@ -586,12 +596,22 @@ impl Model {
         Ok(outputs)
     }
 
-    fn quantize(&self, x: &[f32]) -> Result<Arc<Vec<u8>>, ModelError> {
-        let mut out = vec![0u8; x.len() / BLOCK * Q8_0_BYTES];
+    fn quantize(&self, x: &[f32]) -> Result<Arc<Act>, ModelError> {
+        let mut blocks = vec![0u8; x.len() / BLOCK * Q8_0_BYTES];
         self.dispatch
-            .quantize_q8_0(x, &mut out)
+            .quantize_q8_0(x, &mut blocks)
             .map_err(|e| ModelError::Invalid(format!("quantize: {e}")))?;
-        Ok(Arc::new(out))
+        let mut scales = Vec::with_capacity(x.len() / BLOCK);
+        let mut quants = Vec::with_capacity(x.len());
+        for block in blocks.as_chunks::<Q8_0_BYTES>().0 {
+            scales.push(half_to_f32(u16::from_le_bytes([block[0], block[1]])));
+            quants.extend(block[2..].iter().map(|q| *q as i8));
+        }
+        Ok(Arc::new(Act {
+            blocks,
+            scales,
+            quants,
+        }))
     }
 
     /// Run one token at position `pos`, fill `state.logits` and return the greedy next token.

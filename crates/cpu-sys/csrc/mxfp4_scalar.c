@@ -32,3 +32,20 @@ void leleka_mxfp4_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t n
         out[ib] = block_isum(x + ib * LELEKA_MXFP4_BLOCK_BYTES, y + ib * LELEKA_Q8_0_BLOCK_BYTES);
     }
 }
+
+/* Leleka activation layout ("q8r"): f32 scales converted once when the row is quantized and the int8
+ * quants contiguous. Portable reference for the SIMD q8r kernels; same maths as the ggml-layout dot,
+ * summed in float one block at a time. */
+float leleka_dot_mxfp4_q8r_scalar(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb) {
+    float sum = 0.0f;
+    for (size_t ib = 0; ib < nb; ib++) {
+        const uint8_t *xb = x + ib * LELEKA_MXFP4_BLOCK_BYTES;
+        const int8_t *q8 = yq + ib * 32;
+        int32_t isum = 0;
+        for (int j = 0; j < 16; j++) {
+            isum += (int32_t)LELEKA_KVALUES_MXFP4[xb[1 + j] & 0x0F] * q8[j] + (int32_t)LELEKA_KVALUES_MXFP4[xb[1 + j] >> 4] * q8[j + 16];
+        }
+        sum += (ys[ib] * leleka_e8m0_half(xb[0])) * (float)isum;
+    }
+    return sum;
+}

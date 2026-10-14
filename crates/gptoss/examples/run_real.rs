@@ -88,6 +88,19 @@ fn main() {
 
     let mut out = Vec::new();
     let mut decode_ms = Vec::new();
+    let gap = |logits: &[f32]| -> f32 {
+        let (mut a, mut b) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for l in logits {
+            if *l > a {
+                b = a;
+                a = *l;
+            } else if *l > b {
+                b = *l;
+            }
+        }
+        a - b
+    };
+    let mut margins = vec![gap(&state.logits)];
     for step in 0..new_tokens {
         let pos = prompt.len() + step;
         out.push(next);
@@ -96,9 +109,20 @@ fn main() {
         }
         let t = Instant::now();
         next = model.forward(&mut state, next, pos).expect("forward");
+        margins.push(gap(&state.logits));
         decode_ms.push(t.elapsed().as_secs_f64() * 1000.0);
     }
     println!("ids: {out:?}");
+    if std::env::var_os("LELEKA_MARGINS").is_some() {
+        println!(
+            "margin top1-top2 logit gap per generated token: {}",
+            margins
+                .iter()
+                .map(|m| format!("{m:.3}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
     println!(
         "top5 logprob (id:logprob) at first generated position: {}",
         top.join(" ")

@@ -53,6 +53,7 @@ int32_t leleka_dot_i4i8_scalar(const uint8_t *w4, const int8_t *x, size_t n);
  * and the Q8_0 scale must be a finite half (infinite or NaN scales are garbage input; the result
  * for them is unspecified). */
 float leleka_dot_mxfp4_q8_0_scalar(const uint8_t *x, const uint8_t *y, size_t nb);
+float leleka_dot_mxfp4_q8r_scalar(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 /* The exact per-block integer sums that the dot above scales and adds; used to test exactness. */
 void leleka_mxfp4_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
 
@@ -72,6 +73,9 @@ float leleka_dot_mxfp4_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
  * and contiguous int8 quants yq[nb * 32]. Same maths as the ggml-layout kernel above. */
 float leleka_dot_mxfp4_q8r_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 float leleka_dot_mxfp4_q8r4_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
+/* Portable reference for the q8r layout, and the AVX-VNNI four-accumulator kernel (bit-identical to
+ * the AVX2 q8r4 kernel). */
+float leleka_dot_mxfp4_q8r4_avxvnni(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 void leleka_mxfp4_q8_0_isums_avx2(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
 void leleka_quantize_q8_0_avx2(const float *x, uint8_t *y, size_t nb);
 float leleka_dot_q8_0_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);

@@ -28,6 +28,19 @@ mod ffi {
         pub fn leleka_cpu_abi_version() -> u32;
         pub fn leleka_dot_mxfp4_q8_0_scalar(x: *const u8, y: *const u8, nb: usize) -> f32;
         pub fn leleka_mxfp4_q8_0_isums_scalar(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        pub fn leleka_dot_mxfp4_q8r_scalar(
+            x: *const u8,
+            ys: *const f32,
+            yq: *const i8,
+            nb: usize,
+        ) -> f32;
+        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
+        pub fn leleka_dot_mxfp4_q8r4_avxvnni(
+            x: *const u8,
+            ys: *const f32,
+            yq: *const i8,
+            nb: usize,
+        ) -> f32;
         #[cfg(target_arch = "x86_64")]
         pub fn leleka_dot_mxfp4_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
         #[cfg(target_arch = "x86_64")]
@@ -253,6 +266,34 @@ pub fn dot_mxfp4_q8r4_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, Kerne
     }
     // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
     Ok(unsafe { ffi::leleka_dot_mxfp4_q8r4_avx2(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
+}
+
+/// Portable reference for the "q8r" activation layout (f32 scales, contiguous int8 quants).
+pub fn dot_mxfp4_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    let blocks = check_q8r(x, ys, yq)?;
+    // SAFETY: sizes checked above.
+    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r_scalar(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
+}
+
+/// AVX-VNNI four-accumulator kernel for the "q8r" layout; bit-identical to [`dot_mxfp4_q8r4_avx2`].
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_avxvnni(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    let blocks = check_q8r(x, ys, yq)?;
+    if !avxvnni_available() {
+        return Err(KernelError::Unsupported);
+    }
+    #[cfg(leleka_avxvnni)]
+    {
+        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
+        Ok(unsafe {
+            ffi::leleka_dot_mxfp4_q8r4_avxvnni(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks)
+        })
+    }
+    #[cfg(not(leleka_avxvnni))]
+    {
+        let _ = blocks;
+        Err(KernelError::Unsupported)
+    }
 }
 
 /// AVX-VNNI level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
