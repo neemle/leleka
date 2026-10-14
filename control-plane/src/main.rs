@@ -831,7 +831,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         ..Default::default()
     };
     if let Some(path) = config.tokenizer_dir.as_deref() {
-        state.tokenizer = Some(Arc::new(tokenizer::Tokenizer::from_assets(path)?));
+        state.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec(
+            tokenizer::Tokenizer::from_assets(path)?,
+        )));
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let worker_task = config.worker.map(|config| {

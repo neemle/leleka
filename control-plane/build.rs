@@ -5,15 +5,21 @@ fn main() {
     embed_engine().expect("invalid embedded engine build configuration");
     println!("cargo:rerun-if-changed=src/ggml_bridge.c");
     println!("cargo:rerun-if-changed=third_party/ggml");
-    cc::Build::new()
+    println!("cargo:rerun-if-changed=src/ggml_msvc_stubs.c");
+    let mut build = cc::Build::new();
+    build
         .file("third_party/ggml/ggml-quants.c")
         .file("src/ggml_bridge.c")
         .include("third_party/ggml")
         .flag_if_supported("-std=c11")
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
-        .warnings(false)
-        .compile("strata_ggml_quants");
+        .warnings(false);
+    // The MSVC linker keeps the quantizer object and needs ggml.c's four helpers; see the file.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        build.file("src/ggml_msvc_stubs.c");
+    }
+    build.compile("strata_ggml_quants");
 }
 
 fn embed_engine() -> Result<(), Box<dyn std::error::Error>> {

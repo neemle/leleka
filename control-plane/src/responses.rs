@@ -25,9 +25,9 @@ use tokio::sync::{RwLock, mpsc, oneshot};
 
 use crate::{
     app::AppState,
+    codec::{Family, TextCodec, decode_all},
     prompt::{self, Effort, Message, Role},
     response_tools::Catalog,
-    tokenizer::Tokenizer,
     tool_output::{self, Incremental, Segment},
     wire::{Event, Finish, Generate},
     worker::{GenerationCommand, GenerationResult, WorkerState},
@@ -790,7 +790,7 @@ fn parse_request(
 async fn prepare_input_tokens(
     state: &AppState,
     request: &mut CreateRequest,
-    tokenizer: Arc<Tokenizer>,
+    tokenizer: Arc<dyn TextCodec>,
 ) -> Result<Vec<u32>, Box<Response>> {
     if let Some(previous) = &request.previous_response_id {
         let history = state.response_history.read().await;
@@ -1039,20 +1039,17 @@ pub async fn create(
             _ => None,
         })
         .collect::<Vec<_>>();
-    let terminal = [
-        tokenizer.special_id("<|im_end|>"),
-        tokenizer.special_id("<|endoftext|>"),
-    ];
+    let terminal = tokenizer.terminal_ids();
     let output_ids = output_ids
-        .split(|id| terminal.contains(&Some(*id)))
+        .split(|id| terminal.contains(&*id))
         .next()
         .unwrap_or(&[])
         .to_vec();
     let tokenizer_for_decode = tokenizer.clone();
-    let thinking = reasoning_enabled(&request);
+    let thinking = reasoning_enabled(&request, tokenizer.family());
     let finish = done.finish;
     let output = match tokio::task::spawn_blocking(move || {
-        decode_generation(&tokenizer_for_decode, &output_ids, thinking, finish)
+        decode_generation(tokenizer_for_decode.as_ref(), &output_ids, thinking, finish)
     })
     .await
     {
@@ -1209,8 +1206,9 @@ fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str, &'
     }
 }
 
-fn reasoning_enabled(request: &CreateRequest) -> bool {
-    reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
+/// Whether the output starts inside a reasoning block that ends with `</think>`. gpt-oss always reasons.
+fn reasoning_enabled(request: &CreateRequest, family: Family) -> bool {
+    family == Family::GptOss || reasoning_effort(request).is_ok_and(|effort| effort != Effort::None)
 }
 
 struct DecodedGeneration {
@@ -1220,12 +1218,12 @@ struct DecodedGeneration {
 }
 
 fn decode_generation(
-    tokenizer: &Tokenizer,
+    tokenizer: &dyn TextCodec,
     ids: &[u32],
     reasoning: bool,
     finish: Finish,
 ) -> Result<DecodedGeneration, String> {
-    let bytes = tokenizer.decode_bytes(ids).map_err(|e| e.to_string())?;
+    let bytes = decode_all(tokenizer, ids)?;
     if !reasoning {
         return Ok(DecodedGeneration {
             answer: String::from_utf8_lossy(&bytes).into_owned(),
@@ -1247,11 +1245,9 @@ fn decode_generation(
     };
     let mut consumed = 0;
     let mut reasoning_tokens = 0;
+    let mut decoder = tokenizer.decoder();
     for id in ids {
-        consumed += tokenizer
-            .decode_bytes(&[*id])
-            .map_err(|e| e.to_string())?
-            .len();
+        consumed += decoder.push(*id)?.len();
         reasoning_tokens += 1;
         if consumed >= boundary + marker.len() {
             break;
@@ -1669,11 +1665,11 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
 
 fn stream_live_text(
     request: CreateRequest,
-    tokenizer: std::sync::Arc<Tokenizer>,
+    tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
     history: Option<Arc<RwLock<ResponseHistory>>>,
 ) -> Response {
-    if is_structured(&request) || reasoning_enabled(&request) {
+    if is_structured(&request) || reasoning_enabled(&request, tokenizer.family()) {
         return stream_live_buffered(request, tokenizer, source, history);
     }
     if !request.tools.is_empty() {
@@ -1713,10 +1709,8 @@ fn stream_live_text(
             }
             sequence += 1;
         }
-        let terminal = [
-            tokenizer.special_id("<|im_end|>"),
-            tokenizer.special_id("<|endoftext|>"),
-        ];
+        let terminal = tokenizer.terminal_ids();
+        let mut decoder = tokenizer.decoder();
         let mut output = String::new();
         let mut pending_bytes = Vec::new();
         let mut text_ended = false;
@@ -1729,13 +1723,11 @@ fn stream_live_text(
         } {
             match result {
                 Ok(Event::Token(id_token)) if !text_ended => {
-                    if terminal.contains(&Some(id_token)) {
+                    if terminal.contains(&id_token) {
                         text_ended = true;
                         continue;
                     }
-                    let decoded = tokenizer
-                        .decode_bytes(&[id_token])
-                        .map_err(|error| error.to_string());
+                    let decoded = decoder.push(id_token);
                     match decoded {
                         Ok(bytes) => {
                             pending_bytes.extend_from_slice(&bytes);
@@ -1840,7 +1832,7 @@ fn stream_live_text(
 // drops the live engine receiver immediately.
 fn stream_live_buffered(
     request: CreateRequest,
-    tokenizer: Arc<Tokenizer>,
+    tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
     history: Option<Arc<RwLock<ResponseHistory>>>,
 ) -> Response {
@@ -1853,7 +1845,7 @@ fn stream_live_buffered(
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     );
     let created_at = now.as_secs();
-    let thinking = reasoning_enabled(&request);
+    let thinking = reasoning_enabled(&request, tokenizer.family());
     let initial_item = if thinking {
         OutputItem::Reasoning {
             deltas: vec![],
@@ -1894,10 +1886,8 @@ fn stream_live_buffered(
             }
             sequence += 1;
         }
-        let terminal = [
-            tokenizer.special_id("<|im_end|>"),
-            tokenizer.special_id("<|endoftext|>"),
-        ];
+        let terminal = tokenizer.terminal_ids();
+        let mut decoder = tokenizer.decoder();
         let mut reasoning_stream = ReasoningStream::default();
         let mut tokens = Vec::new();
         let mut ended = false;
@@ -1910,14 +1900,14 @@ fn stream_live_buffered(
         } {
             match event {
                 Ok(Event::Token(token)) if !ended => {
-                    if terminal.contains(&Some(token)) {
+                    if terminal.contains(&token) {
                         ended = true;
                     } else {
                         if thinking {
-                            let bytes = match tokenizer.decode_bytes(&[token]) {
+                            let bytes = match decoder.push(token) {
                                 Ok(bytes) => bytes,
                                 Err(error) => {
-                                    failure = Some(error.to_string());
+                                    failure = Some(error);
                                     break;
                                 }
                             };
@@ -1944,7 +1934,7 @@ fn stream_live_buffered(
                 if !delta.is_empty() && !send_stream_event(&sender, &mut sequence, "response.reasoning_text.delta", json!({"response_id":id,"item_id":reasoning_id,"output_index":0,"content_index":0,"delta":delta})).await { return; }
             }
             let decoded = tokio::task::spawn_blocking(move || {
-                decode_generation(&tokenizer, &tokens, thinking, done.finish)
+                decode_generation(tokenizer.as_ref(), &tokens, thinking, done.finish)
             })
             .await
             .map_err(|e| e.to_string())
@@ -2141,7 +2131,7 @@ impl ToolStream {
 
 fn stream_live_tools(
     request: CreateRequest,
-    tokenizer: std::sync::Arc<Tokenizer>,
+    tokenizer: Arc<dyn TextCodec>,
     mut source: mpsc::Receiver<Result<Event, String>>,
     history: Option<Arc<RwLock<ResponseHistory>>>,
 ) -> Response {
@@ -2184,10 +2174,8 @@ fn stream_live_tools(
             }
             stream.sequence += 1;
         }
-        let terminal = [
-            tokenizer.special_id("<|im_end|>"),
-            tokenizer.special_id("<|endoftext|>"),
-        ];
+        let terminal = tokenizer.terminal_ids();
+        let mut decoder = tokenizer.decoder();
         let catalog = Catalog::new(&request.tools).expect("validated tools");
         let mut parser = Incremental::new(&catalog.flat);
         let mut pending_bytes = Vec::new();
@@ -2201,14 +2189,11 @@ fn stream_live_tools(
         } {
             match result {
                 Ok(Event::Token(token)) if !text_ended => {
-                    if terminal.contains(&Some(token)) {
+                    if terminal.contains(&token) {
                         text_ended = true;
                         continue;
                     }
-                    match tokenizer
-                        .decode_bytes(&[token])
-                        .map_err(|error| error.to_string())
-                    {
+                    match decoder.push(token) {
                         Ok(bytes) => {
                             pending_bytes.extend_from_slice(&bytes);
                             let delta = drain_utf8(&mut pending_bytes, false);
@@ -3625,7 +3610,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn test_tokenizer() -> (Arc<Tokenizer>, std::path::PathBuf) {
+    fn test_tokenizer() -> (Arc<crate::codec::QwenCodec>, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!(
             "strata-response-preview-{}-{}",
             std::process::id(),
@@ -3665,7 +3650,12 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        (Arc::new(Tokenizer::from_assets(&root).unwrap()), root)
+        (
+            Arc::new(crate::codec::qwen_codec(
+                Tokenizer::from_assets(&root).unwrap(),
+            )),
+            root,
+        )
     }
 
     #[test]
@@ -4401,7 +4391,7 @@ mod tests {
         let (tokenizer, root) = test_tokenizer();
         for special in [false, true] {
             let ids = tokenizer.encode("Reason.</think>\n\n4", special).unwrap();
-            let decoded = decode_generation(&tokenizer, &ids, true, Finish::Stop).unwrap();
+            let decoded = decode_generation(tokenizer.as_ref(), &ids, true, Finish::Stop).unwrap();
             assert_eq!(decoded.reasoning, Some(("Reason.".into(), true)));
             assert_eq!(decoded.answer, "4");
             assert_eq!(decoded.reasoning_tokens, if special { 8 } else { 15 });

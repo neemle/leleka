@@ -12,8 +12,8 @@ use serde::Serialize;
 use tokio::sync::{RwLock, mpsc};
 
 use crate::{
+    codec::TextCodec,
     responses,
-    tokenizer::Tokenizer,
     worker::{GenerationCommand, WorkerState, WorkerStatus},
 };
 
@@ -24,7 +24,7 @@ pub struct AppState {
     pub api_key: Option<Arc<crate::auth::ApiKey>>,
     pub model: Option<String>,
     pub worker: Arc<RwLock<WorkerStatus>>,
-    pub tokenizer: Option<Arc<Tokenizer>>,
+    pub tokenizer: Option<Arc<dyn TextCodec>>,
     pub generation: Option<mpsc::Sender<GenerationCommand>>,
     pub response_history: Arc<RwLock<responses::ResponseHistory>>,
 }
