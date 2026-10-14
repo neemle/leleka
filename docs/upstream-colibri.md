@@ -65,6 +65,16 @@ listed and sized only. Decisions are proposals until a port starts.
 | `crates/cpu-sys/csrc/dot_avx2.c` | `c/idot.h` AVX2 branches of both functions | own translation unit, `size_t`, shared tail semantics | Equal to the scalar level and to the i64 oracle for lengths 0 to 300 and eight larger sizes up to 131,072; also at four worst-case value pairs and for seven unaligned offsets. Windows MSVC 19.50 and Linux GCC 14.2, debug and release |
 | `crates/cpu-sys/csrc/dot_avxvnni.c` | `c/idot.h` `__AVXVNNI__` branches of both functions | own translation unit; `_mm_dpbusd_avx_epi32` (VEX) instead of `_mm_dpbusd_epi32`, because MSVC defines no `__AVXVNNI__` and the EVEX name would not select VNNI; `size_t` | Same tests as AVX2; ran on the Core Ultra 7 265U and inside the Docker VM |
 
+**Rust port (2026-10-14).** The rows above name the C translation units, which were the first port. The kernels the runtime
+runs are now Rust (`crates/cpu-sys/src/simd.rs`, `std::arch`), written operation for operation after the C versions: same
+accumulation structure, same horizontal sums, same rounding. The C files remain only behind the test-only feature
+`c-reference` (`crates/cpu-sys/src/c_reference.rs`), and `crates/cpu-sys/tests/rust_vs_c.rs` checks that every Rust kernel
+(portable, AVX2 and AVX-VNNI; dot products, per-block integer sums, quantizer, half conversions) gives bit-identical results
+to the C one, including the float dot products, on lengths 0 to 2,880 and random data (run:
+`cargo test -p leleka-cpu-sys --features c-reference --test rust_vs_c`). The adaptation lineage to `c/idot.h` is unchanged.
+Paired decode on the real model (40 tokens, 10 threads, 5 alternating rounds): median 98 ms per token for both builds, same
+tokens and same first-step log-probabilities.
+
 Finding from the port: the AVX2 and AVX-VNNI paths compute `|w| * sign(x, w)`, and `sign(-128, negative)` wraps, so an
 activation of -128 gives a different result from the scalar level. Upstream's quantizer scales by `amax/127`, so it never
 produces -128; Leleka states "activations in [-127, 127]" in `leleka_cpu.h` and a test (`activation_minus_128_is_outside_the_contract_...`)

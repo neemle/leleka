@@ -1,5 +1,6 @@
-//! Builds the C kernels, one translation unit per ISA level, each with its own flags.
-//! No CMake: the `cc` crate drives MSVC or a GNU/clang compiler.
+﻿//! Builds C code only for test features: the original C kernels (`c-reference`, one translation unit
+//! per ISA level, each with its own flags) and the pinned ggml quantizers (`ggml-oracle`). A runtime
+//! build compiles no C at all. No CMake: the `cc` crate drives MSVC or a GNU/clang compiler.
 
 fn base() -> cc::Build {
     let mut build = cc::Build::new();
@@ -12,15 +13,18 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(leleka_avxvnni)");
 
+    if std::env::var_os("CARGO_FEATURE_GGML_ORACLE").is_some() {
+        build_ggml_oracle();
+    }
+    if std::env::var_os("CARGO_FEATURE_C_REFERENCE").is_none() {
+        return;
+    }
+
     base()
         .file("csrc/dot_scalar.c")
         .file("csrc/mxfp4_scalar.c")
         .file("csrc/q8_scalar.c")
         .compile("leleka_cpu_scalar");
-
-    if std::env::var_os("CARGO_FEATURE_GGML_ORACLE").is_some() {
-        build_ggml_oracle();
-    }
 
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     if arch != "x86_64" {

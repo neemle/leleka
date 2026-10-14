@@ -1,101 +1,37 @@
-//! Checked Rust wrappers over the C kernels in `csrc/`.
+//! The kernels of the Leleka CPU runtime behind checked, safe functions.
 //!
-//! This crate is the only place in the CPU runtime that contains `unsafe`. Its wrappers are safe
-//! functions: they validate lengths and, for SIMD levels, the CPU and OS support at call time, so
-//! a caller cannot reach an illegal instruction or an out-of-bounds read. See `csrc/leleka_cpu.h`
-//! for the numeric contract (activations must stay in `[-127, 127]`).
+//! The kernels themselves are Rust (`simd`, `std::arch` intrinsics). This crate is the only place in
+//! the CPU runtime that contains `unsafe`: the intrinsics need it, the file mapping needs it, and the
+//! optional C reference needs it. Every public function here is safe: it validates operand lengths and,
+//! for SIMD levels, the CPU and OS support at call time, so a caller cannot reach an illegal
+//! instruction or an out-of-bounds read.
 //!
-//! The kernels are adapted from Colibri `c/idot.h` (Apache-2.0, see `NOTICE.colibri`).
+//! Numeric contract: activations must stay in `[-127, 127]` (the signed-to-unsigned trick used by
+//! the SIMD dot products is wrong for `-128`), Q8_0 and "q8r" scales must be finite, and vectors are
+//! at most [`MAX_DOT_LEN`] elements.
+//!
+//! The int8 and int4 dot products are adapted from Colibri `c/idot.h` (Apache-2.0, see
+//! `NOTICE.colibri`); the block formats and the MXFP4 table are ggml's (MIT).
+//!
+//! Feature `c-reference` additionally builds the original C implementation (`csrc/`, module
+//! `c_reference`) so the Rust kernels can be compared with it bit for bit; the runtime never enables it.
 
 use std::fmt;
 
+#[cfg(feature = "c-reference")]
+pub mod c_reference;
 pub mod mapping;
+pub mod simd;
 pub mod topology;
 
-/// ABI version this crate was written against; compared with the C library at run time.
-pub const ABI_VERSION: u32 = 2;
 /// Longest vector the int32 accumulators can hold exactly (`131072 * 128 * 127 < 2^31`).
 pub const MAX_DOT_LEN: usize = 131_072;
 /// Elements per MXFP4 or Q8_0 block.
 pub const BLOCK_ELEMS: usize = 32;
 /// Bytes per MXFP4 block: one E8M0 scale byte and 16 bytes of packed nibbles (ggml layout).
-pub const MXFP4_BLOCK_BYTES: usize = 17;
+pub const MXFP4_BLOCK_BYTES: usize = simd::MXFP4_BYTES;
 /// Bytes per Q8_0 block: a little-endian IEEE half scale and 32 int8 values (ggml layout).
-pub const Q8_0_BLOCK_BYTES: usize = 34;
-
-mod ffi {
-    unsafe extern "C" {
-        pub fn leleka_cpu_abi_version() -> u32;
-        pub fn leleka_dot_mxfp4_q8_0_scalar(x: *const u8, y: *const u8, nb: usize) -> f32;
-        pub fn leleka_mxfp4_q8_0_isums_scalar(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
-        pub fn leleka_dot_mxfp4_q8r_scalar(
-            x: *const u8,
-            ys: *const f32,
-            yq: *const i8,
-            nb: usize,
-        ) -> f32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_dot_mxfp4_q8r4_avxvnni(
-            x: *const u8,
-            ys: *const f32,
-            yq: *const i8,
-            nb: usize,
-        ) -> f32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_mxfp4_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_mxfp4_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
-        pub fn leleka_quantize_q8_0_scalar(x: *const f32, y: *mut u8, nb: usize);
-        pub fn leleka_dot_q8_0_q8_0_scalar(x: *const u8, y: *const u8, nb: usize) -> f32;
-        pub fn leleka_q8_0_q8_0_isums_scalar(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
-        pub fn leleka_f32_to_f16_scalar(f: f32) -> u16;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_quantize_q8_0_avx2(x: *const f32, y: *mut u8, nb: usize);
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_q8_0_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_q8_0_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_f32_to_f16_f16c(f: f32) -> u16;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_dot_q8_0_q8_0_avxvnni(x: *const u8, y: *const u8, nb: usize) -> f32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_q8_0_q8_0_isums_avxvnni(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_mxfp4_q8r_avx2(
-            x: *const u8,
-            ys: *const f32,
-            yq: *const i8,
-            nb: usize,
-        ) -> f32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_mxfp4_q8r4_avx2(
-            x: *const u8,
-            ys: *const f32,
-            yq: *const i8,
-            nb: usize,
-        ) -> f32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_dot_mxfp4_q8_0_avxvnni(x: *const u8, y: *const u8, nb: usize) -> f32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_mxfp4_q8_0_isums_avxvnni(
-            x: *const u8,
-            y: *const u8,
-            nb: usize,
-            out: *mut i32,
-        );
-        pub fn leleka_dot_i8i8_scalar(w: *const i8, x: *const i8, n: usize) -> i32;
-        pub fn leleka_dot_i4i8_scalar(w4: *const u8, x: *const i8, n: usize) -> i32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_i8i8_avx2(w: *const i8, x: *const i8, n: usize) -> i32;
-        #[cfg(target_arch = "x86_64")]
-        pub fn leleka_dot_i4i8_avx2(w4: *const u8, x: *const i8, n: usize) -> i32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_dot_i8i8_avxvnni(w: *const i8, x: *const i8, n: usize) -> i32;
-        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
-        pub fn leleka_dot_i4i8_avxvnni(w4: *const u8, x: *const i8, n: usize) -> i32;
-    }
-}
+pub const Q8_0_BLOCK_BYTES: usize = simd::Q8_0_BYTES;
 
 /// Why a kernel call was refused. Nothing is computed when an error is returned.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,10 +56,19 @@ impl fmt::Display for KernelError {
 
 impl std::error::Error for KernelError {}
 
-/// The version reported by the linked C library.
-pub fn abi_version() -> u32 {
-    // SAFETY: takes no arguments and reads nothing.
-    unsafe { ffi::leleka_cpu_abi_version() }
+/// `true` when the AVX2 level can run: AVX2, FMA and F16C (Haswell and later), with the OS
+/// register-state support, as the standard library determines them.
+#[cfg(target_arch = "x86_64")]
+pub fn avx2_available() -> bool {
+    std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma")
+        && std::arch::is_x86_feature_detected!("f16c")
+}
+
+/// `true` when the AVX-VNNI level (VEX encoded) can run.
+#[cfg(target_arch = "x86_64")]
+pub fn avxvnni_available() -> bool {
+    avx2_available() && std::arch::is_x86_feature_detected!("avxvnni")
 }
 
 fn check_i8(w: &[i8], x: &[i8]) -> Result<(), KernelError> {
@@ -146,36 +91,6 @@ fn check_i4(w4: &[u8], x: &[i8]) -> Result<(), KernelError> {
     Ok(())
 }
 
-/// Exact `sum(w[i] * x[i])`, portable reference (accepts every int8 value).
-pub fn dot_i8i8_scalar(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i8(w, x)?;
-    // SAFETY: both slices have exactly `x.len()` readable elements, checked above.
-    Ok(unsafe { ffi::leleka_dot_i8i8_scalar(w.as_ptr(), x.as_ptr(), x.len()) })
-}
-
-/// Exact dot of packed int4 weights (`value = nibble - 8`) with int8 activations, reference.
-/// `w4` must hold `ceil(x.len() / 2)` bytes; element `2k` is the low nibble of byte `k`.
-pub fn dot_i4i8_scalar(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i4(w4, x)?;
-    // SAFETY: `w4` has ceil(n/2) bytes and `x` has n elements, checked above.
-    Ok(unsafe { ffi::leleka_dot_i4i8_scalar(w4.as_ptr(), x.as_ptr(), x.len()) })
-}
-
-/// `true` when the AVX2 level can run: AVX2, FMA and F16C (Haswell and later), with the OS
-/// register-state support, as the standard library determines them.
-#[cfg(target_arch = "x86_64")]
-pub fn avx2_available() -> bool {
-    std::arch::is_x86_feature_detected!("avx2")
-        && std::arch::is_x86_feature_detected!("fma")
-        && std::arch::is_x86_feature_detected!("f16c")
-}
-
-/// `true` when the AVX-VNNI level (VEX encoded) can run and this build compiled its kernels.
-#[cfg(target_arch = "x86_64")]
-pub fn avxvnni_available() -> bool {
-    cfg!(leleka_avxvnni) && avx2_available() && std::arch::is_x86_feature_detected!("avxvnni")
-}
-
 fn check_mx(x: &[u8], y: &[u8]) -> Result<usize, KernelError> {
     if !x.len().is_multiple_of(MXFP4_BLOCK_BYTES) || !y.len().is_multiple_of(Q8_0_BLOCK_BYTES) {
         return Err(KernelError::LengthMismatch);
@@ -195,147 +110,12 @@ fn check_mx_out(blocks: usize, out: &[i32]) -> Result<(), KernelError> {
     }
 }
 
-/// MXFP4 weights (`x`, 17-byte ggml blocks) times Q8_0 activations (`y`, 34-byte ggml blocks),
-/// portable reference. Per-block integer sums are exact; blocks are added in order in float.
-pub fn dot_mxfp4_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_mx(x, y)?;
-    // SAFETY: x holds `blocks` 17-byte blocks and y holds `blocks` 34-byte blocks, checked above.
-    Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_scalar(x.as_ptr(), y.as_ptr(), blocks) })
-}
-
-/// The exact integer sum of each block, portable reference (`out.len()` must equal the blocks).
-pub fn mxfp4_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
-    let blocks = check_mx(x, y)?;
-    check_mx_out(blocks, out)?;
-    // SAFETY: operand sizes checked above; `out` has `blocks` writable elements.
-    unsafe {
-        ffi::leleka_mxfp4_q8_0_isums_scalar(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
-    };
-    Ok(())
-}
-
-/// AVX2 level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_mxfp4_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_mx(x, y)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_avx2(x.as_ptr(), y.as_ptr(), blocks) })
-}
-
-/// AVX2 level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
-#[cfg(target_arch = "x86_64")]
-pub fn mxfp4_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
-    let blocks = check_mx(x, y)?;
-    check_mx_out(blocks, out)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    unsafe { ffi::leleka_mxfp4_q8_0_isums_avx2(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
-    Ok(())
-}
-
 fn check_q8r(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<usize, KernelError> {
     let blocks = ys.len();
     if yq.len() != blocks * BLOCK_ELEMS || x.len() != blocks * MXFP4_BLOCK_BYTES {
         return Err(KernelError::LengthMismatch);
     }
     Ok(blocks)
-}
-
-/// EXPERIMENTAL: AVX2 dot with the "q8r" activation layout (f32 scales, contiguous int8 quants).
-#[cfg(target_arch = "x86_64")]
-pub fn dot_mxfp4_q8r_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
-    let blocks = check_q8r(x, ys, yq)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r_avx2(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
-}
-
-/// EXPERIMENTAL: as [`dot_mxfp4_q8r_avx2`] with four blocks and four accumulators per iteration.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_mxfp4_q8r4_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
-    let blocks = check_q8r(x, ys, yq)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r4_avx2(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
-}
-
-/// Portable reference for the "q8r" activation layout (f32 scales, contiguous int8 quants).
-pub fn dot_mxfp4_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
-    let blocks = check_q8r(x, ys, yq)?;
-    // SAFETY: sizes checked above.
-    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r_scalar(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
-}
-
-/// AVX-VNNI four-accumulator kernel for the "q8r" layout; bit-identical to [`dot_mxfp4_q8r4_avx2`].
-#[cfg(target_arch = "x86_64")]
-pub fn dot_mxfp4_q8r4_avxvnni(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
-    let blocks = check_q8r(x, ys, yq)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
-        Ok(unsafe {
-            ffi::leleka_dot_mxfp4_q8r4_avxvnni(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks)
-        })
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        let _ = blocks;
-        Err(KernelError::Unsupported)
-    }
-}
-
-/// AVX-VNNI level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_mxfp4_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_mx(x, y)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
-        Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_avxvnni(x.as_ptr(), y.as_ptr(), blocks) })
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        let _ = blocks;
-        Err(KernelError::Unsupported)
-    }
-}
-
-/// AVX-VNNI level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
-#[cfg(target_arch = "x86_64")]
-pub fn mxfp4_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
-    let blocks = check_mx(x, y)?;
-    check_mx_out(blocks, out)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
-        unsafe {
-            ffi::leleka_mxfp4_q8_0_isums_avxvnni(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
-        };
-        Ok(())
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        let _ = blocks;
-        Err(KernelError::Unsupported)
-    }
 }
 
 fn check_q8(x: &[u8], y: &[u8]) -> Result<usize, KernelError> {
@@ -353,53 +133,152 @@ fn check_quantize(x: &[f32], out: &[u8]) -> Result<usize, KernelError> {
     Ok(x.len() / BLOCK_ELEMS)
 }
 
+// ---------------------------------------------------------------------- portable level ----------
+
+/// Exact `sum(w[i] * x[i])`, portable reference (accepts every int8 value).
+pub fn dot_i8i8_scalar(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i8(w, x)?;
+    Ok(simd::dot_i8i8_scalar(w, x))
+}
+
+/// Exact dot of packed int4 weights (`value = nibble - 8`) with int8 activations, reference.
+/// `w4` must hold `ceil(x.len() / 2)` bytes; element `2k` is the low nibble of byte `k`.
+pub fn dot_i4i8_scalar(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i4(w4, x)?;
+    Ok(simd::dot_i4i8_scalar(w4, x))
+}
+
+/// MXFP4 weights (`x`, 17-byte ggml blocks) times Q8_0 activations (`y`, 34-byte ggml blocks),
+/// portable reference. Per-block integer sums are exact; blocks are added in order in float.
+pub fn dot_mxfp4_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    check_mx(x, y)?;
+    Ok(simd::dot_mxfp4_q8_0_scalar(x, y))
+}
+
+/// The exact integer sum of each block, portable reference (`out.len()` must equal the blocks).
+pub fn mxfp4_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    simd::mxfp4_q8_0_isums_scalar(x, y, out);
+    Ok(())
+}
+
+/// Portable reference for the "q8r" activation layout (f32 scales, contiguous int8 quants).
+pub fn dot_mxfp4_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    check_q8r(x, ys, yq)?;
+    Ok(simd::dot_mxfp4_q8r_scalar(x, ys, yq))
+}
+
 /// Quantize floats (a multiple of 32) to Q8_0 blocks; scale = amax / 127 as a half, quants rounded
 /// to nearest even and clamped to `[-127, 127]`. Non-finite input gives unspecified (but memory safe)
 /// output. Portable reference for the SIMD quantizer.
 pub fn quantize_q8_0_scalar(x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
-    let blocks = check_quantize(x, out)?;
-    // SAFETY: `x` has `blocks * 32` floats and `out` has `blocks * 34` writable bytes, checked above.
-    unsafe { ffi::leleka_quantize_q8_0_scalar(x.as_ptr(), out.as_mut_ptr(), blocks) };
-    Ok(())
-}
-
-/// AVX2 quantizer; bit-identical to [`quantize_q8_0_scalar`].
-#[cfg(target_arch = "x86_64")]
-pub fn quantize_q8_0_avx2(x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
-    let blocks = check_quantize(x, out)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    unsafe { ffi::leleka_quantize_q8_0_avx2(x.as_ptr(), out.as_mut_ptr(), blocks) };
+    check_quantize(x, out)?;
+    simd::quantize_q8_0_scalar(x, out);
     Ok(())
 }
 
 /// Q8_0 weights (`x`) times Q8_0 activations (`y`), portable reference.
 pub fn dot_q8_0_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_q8(x, y)?;
-    // SAFETY: both slices hold `blocks` 34-byte blocks, checked above.
-    Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_scalar(x.as_ptr(), y.as_ptr(), blocks) })
+    check_q8(x, y)?;
+    Ok(simd::dot_q8_0_q8_0_scalar(x, y))
 }
 
 /// Exact per-block integer sums of a Q8_0 x Q8_0 dot, portable reference.
 pub fn q8_0_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
     let blocks = check_q8(x, y)?;
     check_mx_out(blocks, out)?;
-    // SAFETY: sizes checked above; `out` has `blocks` writable elements.
-    unsafe { ffi::leleka_q8_0_q8_0_isums_scalar(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
+    simd::q8_0_q8_0_isums_scalar(x, y, out);
     Ok(())
+}
+
+/// Float to IEEE half bits, round to nearest even (portable implementation).
+pub fn f32_to_f16_bits_scalar(value: f32) -> u16 {
+    simd::f32_to_f16(value)
+}
+
+// ---------------------------------------------------------------------------- AVX2 level ---------
+
+/// Runs `$call` (an unsafe kernel call) after checking that the AVX2 level can run.
+#[cfg(target_arch = "x86_64")]
+macro_rules! with_avx2 {
+    ($call:expr) => {{
+        if !avx2_available() {
+            return Err(KernelError::Unsupported);
+        }
+        // SAFETY: operand lengths were checked by the caller; AVX2, FMA and F16C verified just above.
+        Ok(unsafe { $call })
+    }};
+}
+
+/// Runs `$call` (an unsafe kernel call) after checking that the AVX-VNNI level can run.
+#[cfg(target_arch = "x86_64")]
+macro_rules! with_avxvnni {
+    ($call:expr) => {{
+        if !avxvnni_available() {
+            return Err(KernelError::Unsupported);
+        }
+        // SAFETY: operand lengths were checked by the caller; AVX2, FMA, F16C and AVX-VNNI verified
+        // just above.
+        Ok(unsafe { $call })
+    }};
+}
+
+/// AVX2 version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_i8i8_avx2(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i8(w, x)?;
+    with_avx2!(simd::x86::dot_i8i8_avx2(w, x))
+}
+
+/// AVX2 version of [`dot_i4i8_scalar`]. Activations must be in `[-127, 127]` to match it.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_i4i8_avx2(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i4(w4, x)?;
+    with_avx2!(simd::x86::dot_i4i8_avx2(w4, x))
+}
+
+/// AVX2 level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    check_mx(x, y)?;
+    with_avx2!(simd::x86::dot_mxfp4_q8_0_avx2(x, y))
+}
+
+/// AVX2 level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn mxfp4_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    with_avx2!(simd::x86::mxfp4_q8_0_isums_avx2(x, y, out))
+}
+
+/// EXPERIMENTAL: AVX2 dot with the "q8r" activation layout (f32 scales, contiguous int8 quants).
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    check_q8r(x, ys, yq)?;
+    with_avx2!(simd::x86::dot_mxfp4_q8r_avx2(x, ys, yq))
+}
+
+/// EXPERIMENTAL: as [`dot_mxfp4_q8r_avx2`] with four blocks and four accumulators per iteration.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    check_q8r(x, ys, yq)?;
+    with_avx2!(simd::x86::dot_mxfp4_q8r4_avx2(x, ys, yq))
+}
+
+/// AVX2 quantizer; bit-identical to [`quantize_q8_0_scalar`].
+#[cfg(target_arch = "x86_64")]
+pub fn quantize_q8_0_avx2(x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
+    check_quantize(x, out)?;
+    with_avx2!(simd::x86::quantize_q8_0_avx2(x, out))
 }
 
 /// AVX2 level of [`dot_q8_0_q8_0_scalar`]; equal within float summation order.
 #[cfg(target_arch = "x86_64")]
 pub fn dot_q8_0_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_q8(x, y)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_avx2(x.as_ptr(), y.as_ptr(), blocks) })
+    check_q8(x, y)?;
+    with_avx2!(simd::x86::dot_q8_0_q8_0_avx2(x, y))
 }
 
 /// AVX2 level of [`q8_0_q8_0_isums_scalar`]; exactly equal.
@@ -407,60 +286,7 @@ pub fn dot_q8_0_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
 pub fn q8_0_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
     let blocks = check_q8(x, y)?;
     check_mx_out(blocks, out)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
-    unsafe { ffi::leleka_q8_0_q8_0_isums_avx2(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
-    Ok(())
-}
-
-/// AVX-VNNI level of [`dot_q8_0_q8_0_scalar`]; equal within float summation order.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_q8_0_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
-    let blocks = check_q8(x, y)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
-        Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_avxvnni(x.as_ptr(), y.as_ptr(), blocks) })
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        let _ = blocks;
-        Err(KernelError::Unsupported)
-    }
-}
-
-/// AVX-VNNI level of [`q8_0_q8_0_isums_scalar`]; exactly equal.
-#[cfg(target_arch = "x86_64")]
-pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
-    let blocks = check_q8(x, y)?;
-    check_mx_out(blocks, out)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
-        unsafe {
-            ffi::leleka_q8_0_q8_0_isums_avxvnni(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
-        };
-        Ok(())
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        let _ = blocks;
-        Err(KernelError::Unsupported)
-    }
-}
-
-/// Float to IEEE half bits, round to nearest even (portable implementation).
-pub fn f32_to_f16_bits_scalar(value: f32) -> u16 {
-    // SAFETY: pure function of its argument.
-    unsafe { ffi::leleka_f32_to_f16_scalar(value) }
+    with_avx2!(simd::x86::q8_0_q8_0_isums_avx2(x, y, out))
 }
 
 /// Float to IEEE half bits with the F16C instruction; `None` if the CPU lacks it.
@@ -470,7 +296,60 @@ pub fn f32_to_f16_bits_f16c(value: f32) -> Option<u16> {
         return None;
     }
     // SAFETY: F16C verified just above.
-    Some(unsafe { ffi::leleka_f32_to_f16_f16c(value) })
+    Some(unsafe { simd::x86::f32_to_f16_f16c(value) })
+}
+
+// ------------------------------------------------------------------------- AVX-VNNI level --------
+
+/// AVX-VNNI version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_i8i8_avxvnni(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i8(w, x)?;
+    with_avxvnni!(simd::x86::dot_i8i8_avxvnni(w, x))
+}
+
+/// AVX-VNNI version of [`dot_i4i8_scalar`]. Activations must be in `[-127, 127]` to match it.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_i4i8_avxvnni(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
+    check_i4(w4, x)?;
+    with_avxvnni!(simd::x86::dot_i4i8_avxvnni(w4, x))
+}
+
+/// AVX-VNNI level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    check_mx(x, y)?;
+    with_avxvnni!(simd::x86::dot_mxfp4_q8_0_avxvnni(x, y))
+}
+
+/// AVX-VNNI level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn mxfp4_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    with_avxvnni!(simd::x86::mxfp4_q8_0_isums_avxvnni(x, y, out))
+}
+
+/// AVX-VNNI four-accumulator kernel for the "q8r" layout; bit-identical to [`dot_mxfp4_q8r4_avx2`].
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_avxvnni(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    check_q8r(x, ys, yq)?;
+    with_avxvnni!(simd::x86::dot_mxfp4_q8r4_avxvnni(x, ys, yq))
+}
+
+/// AVX-VNNI level of [`dot_q8_0_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_q8_0_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    check_q8(x, y)?;
+    with_avxvnni!(simd::x86::dot_q8_0_q8_0_avxvnni(x, y))
+}
+
+/// AVX-VNNI level of [`q8_0_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_q8(x, y)?;
+    check_mx_out(blocks, out)?;
+    with_avxvnni!(simd::x86::q8_0_q8_0_isums_avxvnni(x, y, out))
 }
 
 /// Test-only access to the pinned ggml reference code (MIT, vendored in the control plane).
@@ -569,72 +448,9 @@ pub mod oracle {
     }
 }
 
-/// AVX2 version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_i8i8_avx2(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i8(w, x)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: lengths checked; AVX2 verified just above.
-    Ok(unsafe { ffi::leleka_dot_i8i8_avx2(w.as_ptr(), x.as_ptr(), x.len()) })
-}
-
-/// AVX2 version of [`dot_i4i8_scalar`]. Activations must be in `[-127, 127]` to match it.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_i4i8_avx2(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i4(w4, x)?;
-    if !avx2_available() {
-        return Err(KernelError::Unsupported);
-    }
-    // SAFETY: lengths checked; AVX2 verified just above.
-    Ok(unsafe { ffi::leleka_dot_i4i8_avx2(w4.as_ptr(), x.as_ptr(), x.len()) })
-}
-
-/// AVX-VNNI version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_i8i8_avxvnni(w: &[i8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i8(w, x)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: lengths checked; AVX2 and AVX-VNNI verified just above.
-        Ok(unsafe { ffi::leleka_dot_i8i8_avxvnni(w.as_ptr(), x.as_ptr(), x.len()) })
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        Err(KernelError::Unsupported)
-    }
-}
-
-/// AVX-VNNI version of [`dot_i4i8_scalar`]. Activations must be in `[-127, 127]` to match it.
-#[cfg(target_arch = "x86_64")]
-pub fn dot_i4i8_avxvnni(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
-    check_i4(w4, x)?;
-    if !avxvnni_available() {
-        return Err(KernelError::Unsupported);
-    }
-    #[cfg(leleka_avxvnni)]
-    {
-        // SAFETY: lengths checked; AVX2 and AVX-VNNI verified just above.
-        Ok(unsafe { ffi::leleka_dot_i4i8_avxvnni(w4.as_ptr(), x.as_ptr(), x.len()) })
-    }
-    #[cfg(not(leleka_avxvnni))]
-    {
-        Err(KernelError::Unsupported)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn linked_library_matches_the_declared_abi_version() {
-        assert_eq!(abi_version(), ABI_VERSION);
-    }
 
     #[test]
     fn scalar_matches_a_hand_computed_value() {
@@ -657,5 +473,29 @@ mod tests {
         );
         let big = vec![0i8; MAX_DOT_LEN + 1];
         assert_eq!(dot_i8i8_scalar(&big, &big), Err(KernelError::TooLong));
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn simd_wrappers_refuse_bad_lengths_before_touching_memory() {
+        if !avx2_available() {
+            return;
+        }
+        assert_eq!(
+            dot_i8i8_avx2(&[1], &[1, 2]),
+            Err(KernelError::LengthMismatch)
+        );
+        assert_eq!(
+            dot_mxfp4_q8_0_avx2(&[0; 16], &[0; 34]),
+            Err(KernelError::LengthMismatch)
+        );
+        assert_eq!(
+            dot_mxfp4_q8r4_avx2(&[0; 17], &[1.0], &[0; 31]),
+            Err(KernelError::LengthMismatch)
+        );
+        assert_eq!(
+            quantize_q8_0_avx2(&[0.0; 31], &mut [0; 34]),
+            Err(KernelError::LengthMismatch)
+        );
     }
 }
