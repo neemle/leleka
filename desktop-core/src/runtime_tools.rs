@@ -18,6 +18,7 @@ pub struct ToolPlan {
     pub prompt: String,
     pub max_output_tokens: u32,
     pub policy: ToolPolicy,
+    pub sampling: leleka_sampler_ref::params::FixedPoint,
 }
 
 pub enum ValidatedSegment {
@@ -400,6 +401,14 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
             "stream",
             "max_output_tokens",
             "temperature",
+            "top_p",
+            "top_k",
+            "min_p",
+            "repetition_penalty",
+            "frequency_penalty",
+            "presence_penalty",
+            "penalty_last_n",
+            "seed",
             "store",
             "tools",
             "tool_choice",
@@ -414,14 +423,12 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
         return Err("invalid_stream");
     }
     if object
-        .get("temperature")
-        .is_some_and(|v| v.as_f64() != Some(0.0))
-        || object
-            .get("store")
-            .is_some_and(|v| v != &Value::Bool(false))
+        .get("store")
+        .is_some_and(|v| v != &Value::Bool(false))
     {
         return Err("unsupported_sampling_or_store");
     }
+    let sampling = crate::runtime_sampling::from_json(object)?;
     if object
         .get("text")
         .is_some_and(|v| v != &json!({"format":{"type":"text"}}))
@@ -493,6 +500,7 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
         prompt,
         max_output_tokens: cap as u32,
         policy,
+        sampling,
     })
 }
 

@@ -11,6 +11,7 @@ pub mod remote;
 pub mod runtime_client;
 pub mod runtime_gateway;
 pub mod runtime_rpc;
+mod runtime_sampling;
 pub mod runtime_tool_response;
 pub mod runtime_tools;
 // Reuse the verified pure Rust template; no control-plane crate/C bridge link.

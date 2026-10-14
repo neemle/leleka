@@ -526,8 +526,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10000; 200000],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result),
             })
@@ -570,8 +569,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10],
                     max_new: 100,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Streaming(events),
             })
@@ -649,8 +647,12 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: Some(0.5),
-                    top_p: Some(0.9),
+                    sampling: leleka_sampler_ref::RequestSampling {
+                        temperature: Some(0.5),
+                        top_p: Some(0.9),
+                        ..Default::default()
+                    },
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -684,8 +686,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 300_000,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -745,8 +746,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -769,8 +769,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![99],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -822,8 +821,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Streaming(events_tx),
             })
@@ -846,8 +844,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![99],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -900,8 +897,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -952,8 +948,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Streaming(events_tx),
             })
@@ -984,8 +979,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![99],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result_tx),
             })
@@ -1037,8 +1031,7 @@ mod tests {
                 request: Generate {
                     token_ids,
                     max_new,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(sender),
             },
@@ -1169,8 +1162,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![10, 20],
                     max_new: 3,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Streaming(events_tx),
             })

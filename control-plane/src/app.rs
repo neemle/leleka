@@ -27,6 +27,7 @@ pub struct AppState {
     pub tokenizer: Option<Arc<Tokenizer>>,
     pub generation: Option<mpsc::Sender<GenerationCommand>>,
     pub response_history: Arc<RwLock<responses::ResponseHistory>>,
+    pub settings: Arc<crate::settings::Settings>,
 }
 
 impl Default for AppState {
@@ -40,6 +41,7 @@ impl Default for AppState {
             tokenizer: None,
             generation: None,
             response_history: Arc::new(RwLock::new(responses::ResponseHistory::default())),
+            settings: Arc::new(crate::settings::Settings::default()),
         }
     }
 }
@@ -380,8 +382,7 @@ mod tests {
                 request: crate::wire::Generate {
                     token_ids: vec![10],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: crate::worker::GenerationResult::Buffered(result),
             })
