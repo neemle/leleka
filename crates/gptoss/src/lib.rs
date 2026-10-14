@@ -655,6 +655,12 @@ pub trait PrefillAccelerator {
         pos0: usize,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError>;
+
+    /// Whether a prefill of `tokens` tokens can start now (enough free memory, say). When it cannot, this
+    /// request takes the CPU path and the accelerator stays in use for later ones.
+    fn admit(&mut self, _model: &Model, _tokens: usize) -> bool {
+        true
+    }
 }
 
 /// What [`Model::prefill_reuse`] did.
@@ -926,7 +932,7 @@ impl Model {
             .take_while(|(a, b)| a == b)
             .count();
         let reused = common.min(prompt.len() - 1);
-        if prompt.len() - reused < min_tokens {
+        if prompt.len() - reused < min_tokens || !accelerator.admit(self, prompt.len() - reused) {
             return self.prefill_reuse_with(state, prompt, progress);
         }
         state.truncate(reused);

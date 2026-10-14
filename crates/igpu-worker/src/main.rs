@@ -107,7 +107,10 @@ fn main() -> ExitCode {
                 args.gpu_batch
             );
             engine.set_accelerator(
-                Box::new(gpu.with_batch(args.gpu_batch)),
+                Box::new(
+                    gpu.with_batch(args.gpu_batch)
+                        .with_memory_probe(Box::new(available_memory)),
+                ),
                 args.gpu_min_tokens,
             );
         }
@@ -127,4 +130,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Memory the OS can hand out without paging (free plus reclaimable cache), in bytes.
+fn available_memory() -> Option<u64> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    Some(system.available_memory()).filter(|bytes| *bytes > 0)
 }

@@ -68,6 +68,10 @@ fn main() {
     if std::env::var_os("LELEKA_SKIP_CPU").is_some() {
         // GPU timing only (long prompts, where the CPU run would take minutes)
         let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
+        println!(
+            "estimated memory for this prompt: {} MiB",
+            accel.estimate_bytes(&model, prompt.len()) >> 20
+        );
         let mut state = State::new(&model.config, capacity);
         let t = Instant::now();
         let reuse = model
@@ -101,7 +105,11 @@ fn main() {
 
     // GPU
     let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
-    println!("gpu: {}, batch {batch}", accel.adapter_name());
+    println!(
+        "gpu: {}, batch {batch}, estimated memory for this prompt {} MiB",
+        accel.adapter_name(),
+        accel.estimate_bytes(&model, prompt.len()) >> 20
+    );
     let mut gpu_state = State::new(&model.config, capacity);
     let t = Instant::now();
     let gpu_reuse = model

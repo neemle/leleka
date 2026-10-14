@@ -58,7 +58,13 @@ pub struct GpuPrefill {
     gpu: Gpu,
     batch: usize,
     timings: Timings,
+    /// Free memory in bytes, when the caller can tell (see [`GpuPrefill::with_memory_probe`]).
+    memory_probe: Option<MemoryProbe>,
+    refused: usize,
 }
+
+/// Reports the memory that can be used without paging (the OS's "available" figure).
+pub type MemoryProbe = Box<dyn Fn() -> Option<u64> + Send>;
 
 fn gpu_error(e: GpuError) -> ModelError {
     ModelError::Invalid(format!("GPU: {e}"))
@@ -146,6 +152,8 @@ impl GpuPrefill {
             gpu: Gpu::new()?,
             batch: DEFAULT_BATCH,
             timings: Timings::default(),
+            memory_probe: None,
+            refused: 0,
         })
     }
 
@@ -154,6 +162,46 @@ impl GpuPrefill {
     pub fn with_batch(mut self, tokens: usize) -> Self {
         self.batch = tokens.max(1);
         self
+    }
+
+    /// Admit a GPU prefill only while `probe` reports enough free memory for it (see
+    /// [`GpuPrefill::estimate_bytes`]); otherwise the request is left to the CPU path. The GPU's memory is the
+    /// system's memory, so an unrestricted prefill could push the model's pages out.
+    pub fn with_memory_probe(mut self, probe: MemoryProbe) -> Self {
+        self.memory_probe = Some(probe);
+        self
+    }
+
+    /// Prefills refused for lack of memory so far.
+    pub fn refused(&self) -> usize {
+        self.refused
+    }
+
+    /// A conservative estimate of the memory a prefill of `tokens` tokens uses: two layers of weights (one in
+    /// use, one being built) plus the largest matrix while it is repacked, the batch scratch buffers, the
+    /// hidden states, the key and value caches of one layer, and 512 MiB of headroom.
+    pub fn estimate_bytes(&self, model: &Model, tokens: usize) -> u64 {
+        let c = &model.config;
+        let layer = model.layer_view(0);
+        let matrices = [
+            &layer.wq,
+            &layer.wk,
+            &layer.wv,
+            &layer.wo,
+            &layer.gate,
+            &layer.up,
+            &layer.down,
+        ];
+        let layer_bytes: usize = matrices.iter().map(|m| m.data.len()).sum();
+        let largest = matrices.iter().map(|m| m.data.len()).max().unwrap_or(0);
+        let batch = self.batch.min(tokens);
+        let entries = batch * c.n_expert_used;
+        let scratch = 4
+            * (batch * (2 * c.n_embd + 3 * c.q_width() + 2 * c.kv_width())
+                + entries * (2 * c.n_ff + c.n_embd));
+        let hidden = tokens * c.n_embd * 4;
+        let caches = tokens * c.kv_width() * 2 * 2;
+        (2 * layer_bytes + largest + scratch + hidden + caches + (1024 << 20)) as u64
     }
 
     pub fn adapter_name(&self) -> String {
@@ -217,6 +265,25 @@ impl PrefillAccelerator for GpuPrefill {
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         self.run(model, state, tokens, pos0, progress, false)
+    }
+    fn admit(&mut self, model: &Model, tokens: usize) -> bool {
+        let Some(probe) = self.memory_probe.as_ref() else {
+            return true;
+        };
+        let Some(available) = probe() else {
+            return true; // the probe cannot tell: do not block the GPU on that
+        };
+        let needed = self.estimate_bytes(model, tokens);
+        let admitted = available >= needed;
+        if !admitted {
+            self.refused += 1;
+            eprintln!(
+                "leleka-gptoss-igpu: GPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using the CPU for this prompt",
+                needed >> 20,
+                available >> 20
+            );
+        }
+        admitted
     }
 }
 

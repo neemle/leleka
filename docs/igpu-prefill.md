@@ -89,6 +89,11 @@ ones and all decoding run on the CPU. With no usable GPU it says so on standard 
 a GPU prefill fails the request is redone on the CPU and the GPU is not used again in that session. The control
 plane starts it like any worker (set the worker executable to this binary).
 
-Not done yet: admission by free RAM (the GPU path needs about 2 GB of device memory beside the model mapping at
-batch 512, and the repacking thread competes with the GPU for memory bandwidth), and an A/B run of a full agent
-workload through the control plane.
+Memory admission: the GPU's memory is the system's memory, so before each GPU prefill the worker compares the
+OS's "available" figure with an estimate (two layers of weights, batch scratch, hidden states, caches, 1 GiB
+headroom: about 2 GiB for a 40-token prompt, 1.6 GiB + headroom for 1024 tokens measured against 2.0 GiB peak
+private bytes) and sends the request down the CPU path, with a line on standard error, when it does not fit; the
+GPU stays in use for later requests (`PrefillAccelerator::admit`, `examples/admission_check.rs`).
+
+Not done yet: an A/B run of a full agent workload through the control plane at the charter's required
+measurement detail.
