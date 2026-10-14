@@ -97,6 +97,12 @@ fn cases() -> Vec<Value> {
     root["cases"].as_array().unwrap().clone()
 }
 
+/// Bit-exact, except that any NaN matches any NaN: an invalid YaRN config yields NaN from log(<0) and the sign of
+/// that default NaN is a platform detail (the fixture was generated on arm64: 0x7fc00000; x86 SSE produces 0xffc00000).
+fn same_f32(a: f32, b: f32) -> bool {
+    a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+}
+
 fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
     let name = c["name"].as_str().unwrap();
     // validity message, exactly
@@ -132,15 +138,17 @@ fn check_scalars(c: &Value, sc: &RopeScaling, n_rot: i32) {
         bits32(&w["freq_scale"]).to_bits(),
         "{name}: args.freq_scale"
     );
-    assert_eq!(
+    assert!(
+        same_f32(a.corr_low, bits32(&w["corr_low"])),
+        "{name}: args.corr_low: {:#010x} vs {:#010x}",
         a.corr_low.to_bits(),
-        bits32(&w["corr_low"]).to_bits(),
-        "{name}: args.corr_low"
+        bits32(&w["corr_low"]).to_bits()
     );
-    assert_eq!(
+    assert!(
+        same_f32(a.corr_high, bits32(&w["corr_high"])),
+        "{name}: args.corr_high: {:#010x} vs {:#010x}",
         a.corr_high.to_bits(),
-        bits32(&w["corr_high"]).to_bits(),
-        "{name}: args.corr_high"
+        bits32(&w["corr_high"]).to_bits()
     );
     assert_eq!(
         a.ext_factor.to_bits(),

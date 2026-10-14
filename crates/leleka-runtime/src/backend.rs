@@ -2,6 +2,9 @@
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
 pub(crate) mod original_prompt;
+#[path = "backend_original_serve.rs"]
+mod original_serve;
+pub use original_serve::{OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
@@ -14,7 +17,6 @@ use crate::{
     conversation::resident::{ResidentConversations, ResidentPolicy},
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
-        original_serve_engine::OriginalServeSettings,
         contract::{Dimension, Position, TokenId},
         dense_weight_cache::DenseWeightCache,
         executor::{QwenForward, TargetStepProduct},
@@ -121,6 +123,8 @@ struct OptimizedBackendConfig {
 struct OwnerExecution {
     kind: EvaluationExecution,
     optimized: Option<OptimizedBackendConfig>,
+    /// The Original verified-window serve path (`backend_original_serve.rs`); exclusive with `optimized`.
+    original: Option<original_serve::OriginalServeOptions>,
 }
 const OPTIMIZED_EXECUTION: &str =
     "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-v1";
@@ -132,6 +136,8 @@ const RETAINED_SCRATCH_EXECUTION: &str =
     "experimental-iq3-window256-mtp-streamed-spill-retained-gdn-qk-qsa-attention-v1";
 const STREAMED_SPILL_EXECUTION: &str =
     "experimental-iq3-window256-mtp-queued-input-compact-head-gr-batch-digest-capture-spill-floor-1gib-v1";
+const ORIGINAL_SERVE_EXECUTION: &str =
+    "experimental-original-mode17-verified-window-batched-prefill-mtp-cpu-expert-tier-v1";
 const RANKED_EXPERT_PROFILE_SHA: &str =
     "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
 const RANKED_EXPERT_PROFILE_BYTES: usize = 196632;
@@ -210,6 +216,7 @@ pub fn spawn_backend_experimental_optimized_windowed256(
         config,
         None,
         OwnerExecution {
+            original: None,
             kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
             optimized: Some(OptimizedBackendConfig { ranked_profile, policy: OptimizedOwnerPolicy::Original }),
         },
@@ -236,6 +243,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
         config,
         None,
         OwnerExecution {
+            original: None,
             kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
             optimized: Some(OptimizedBackendConfig {
                 ranked_profile: Some(ranked_profile),
@@ -260,41 +268,79 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::StreamedSpill,
         }),
     })
 }
-/// Explicit Original-literal mode17 serve operator mode: the generate.cpp serve loop
-/// (`OriginalSpecController` over `OriginalServeEngine`) instead of the Rust-native decoder.
-/// Selection builds the production controller with the literal mode17 settings, then loads
-/// fail closed until the verified-window host owners exist (see PORT-GAPS-MODE17.md rows 2/3/5:
-/// the unbound Verifier window producers, the CPU pool/PCIe plan callbacks and verified-window
-/// session publication). No default or fallback path is substituted.
-pub fn spawn_backend_experimental_original_serve(
+/// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): pure over the
+/// configuration and the build's asset probe. `Auto` picks the Original path only when it can start;
+/// `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The caller
+/// spawns the matching backend (`spawn_backend_original_serve`, or its own preview chain).
+pub fn original_serve_choice(
+    mode: OriginalServeMode,
+    config: &NativeBackendConfig,
+) -> Result<OriginalServeChoice, BackendError> {
+    let facts = original_serve::ConfigFacts {
+        kar_inherited: config.kar_ple_inherited.is_some(),
+        kar_staged: config.kar_ple_source.is_some(),
+        mtp: config.mtp_source.is_some(),
+        kar_expert: config.kar_expert_source.is_some(),
+        experimental: !config.experimental.is_off(),
+        context_tokens: config.context_tokens,
+    };
+    // The probe is only consulted when the mode could select the Original path.
+    let unsealed = if mode == OriginalServeMode::Preview { Vec::new() } else { original_serve::current_unsealed() };
+    original_serve::choose(mode, &facts, &unsealed)
+}
+/// The Original-literal mode17 serve backend: the generate.cpp serve loop (`OriginalSpecController` over
+/// `OriginalServeEngine` and the native Verifier) with the Original batched prompt read and MTP drafting,
+/// instead of the Rust-native preview decoder. `options.mode` is resolved with `original_serve_choice`;
+/// a mode that resolves to the preview path is refused here (spawn that backend instead). The expert tier
+/// is the all-CPU pool over the pinned model's mapped routed weights; selection certifies neither
+/// quality nor speed.
+pub fn spawn_backend_original_serve(
     config: NativeBackendConfig,
-    ranked_profile: RankedExpertProfileSource,
+    options: OriginalServeOptions,
 ) -> Result<Box<dyn Backend>, BackendError> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err(unsupported("Original serve CUDA owners require Linux x86_64"));
     }
-    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
-        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
-        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
-        || config.context_tokens == 0 || config.context_tokens > 262_144
-    {
-        return Err(invalid("Original serve requires inherited sealed KAR, MTP, pinned profile and a valid context"));
+    options.validate()?;
+    match original_serve_choice(options.mode, &config)? {
+        OriginalServeChoice::Original => {}
+        OriginalServeChoice::Preview { reason } => {
+            return Err(invalid_dynamic(format!(
+                "the selected backend mode resolves to the preview path ({reason}); spawn the preview backend"
+            )));
+        }
     }
-    let settings = OriginalServeSettings::mode17(
-        i64::from(config.context_tokens),
-        248_320,
-        OriginalServeSettings::coupled_from_environment(),
-    );
-    settings.controller().map_err(|_| invalid("Original serve controller configuration was refused"))?;
-    Err(unsupported(
-        "Original mode17 serve is selected but the verified-window host owners are not wired in this build",
-    ))
+    spawn_backend_configured(
+        config,
+        None,
+        OwnerExecution {
+            original: Some(options),
+            kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+            optimized: None,
+        },
+    )
+}
+/// Explicit Original-literal mode17 serve (the earlier factory name, kept for its callers): the pinned
+/// ranked profile is still validated as before but is not consumed (the Original expert tier here has no
+/// GPU residency to rank). Equivalent to `spawn_backend_original_serve` with `OriginalServeMode::Original`.
+pub fn spawn_backend_experimental_original_serve(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if ranked_profile.path.as_os_str().is_empty() || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA {
+        return Err(invalid("Original serve requires the pinned ranked profile selection"));
+    }
+    spawn_backend_original_serve(
+        config,
+        OriginalServeOptions { mode: OriginalServeMode::Original, ..OriginalServeOptions::default() },
+    )
 }
 /// Additional retained whole-buffer owners; distinct unadopted operator mode.
 pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
@@ -311,6 +357,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::RetainedScratch,
@@ -332,6 +379,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::ResidentOwners,
@@ -353,6 +401,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
@@ -379,6 +428,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, Some(observer), OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
@@ -503,6 +553,7 @@ fn spawn_backend_inner(
         config,
         observer,
         OwnerExecution {
+            original: None,
             kind: execution,
             optimized: None,
         },
@@ -526,6 +577,7 @@ fn spawn_backend_configured(
     });
     let adaptive_slots = selection.optimized.as_ref().is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
     let resident_owners = selection.optimized.as_ref().is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
+    let original_serve = selection.original.is_some();
     if config.context_tokens == 0
         || u64::from(config.context_tokens) > leleka_context::rope_scaling::MAX_CHARTER_CONTEXT
         || config.gpu_budget_bytes == 0
@@ -550,6 +602,12 @@ fn spawn_backend_configured(
     });
     let kar_configured = config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some();
     let mtp_configured = config.mtp_source.is_some();
+    let kar_experts_configured = config.kar_expert_source.is_some();
+    // The Native handle a KAR-expert Load will publish: the base Native digest
+    // mixed with the source identity (pure function of the operator config).
+    let kar_expert_native_digest = config.kar_expert_source.as_ref().map(|source| {
+        kar_expert_mode_digest(MODE_DIGEST, &crate::model_binding::kar_expert_source::config_identity_digest(source))
+    });
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
@@ -565,6 +623,8 @@ fn spawn_backend_configured(
         seen: HashSet::new(),
         kar_configured,
         mtp_configured,
+        kar_experts_configured,
+        kar_expert_native_digest,
         execution,
         optimized_execution,
         queued_owners,
@@ -572,6 +632,7 @@ fn spawn_backend_configured(
         retained_scratch,
         resident_owners,
         adaptive_slots,
+        original_serve,
     }))
 }
 
@@ -590,6 +651,8 @@ struct Proxy {
     seen: HashSet<String>,
     kar_configured: bool,
     mtp_configured: bool,
+    kar_experts_configured: bool,
+    kar_expert_native_digest: Option<String>,
     execution: EvaluationExecution,
     optimized_execution: bool,
     queued_owners: bool,
@@ -597,6 +660,7 @@ struct Proxy {
     retained_scratch: bool,
     resident_owners: bool,
     adaptive_slots: bool,
+    original_serve: bool,
 }
 type Reply<T> = SyncSender<Result<T, BackendError>>;
 enum Command {
@@ -654,7 +718,9 @@ impl Backend for Proxy {
     fn identity(&self) -> BackendIdentity {
         BackendIdentity {
             name: "leleka-native".into(),
-            implementation_version: if self.adaptive_slots {
+            implementation_version: if self.original_serve {
+                ORIGINAL_SERVE_EXECUTION.into()
+            } else if self.adaptive_slots {
                 ADAPTIVE_SLOTS_EXECUTION.into()
             } else if self.resident_owners {
                 RESIDENT_OWNERS_EXECUTION.into()
@@ -704,13 +770,9 @@ impl Backend for Proxy {
         validate_kar_selection(&config, self.kar_configured)?;
         validate_mtp_selection(&config, self.mtp_configured)?;
         self.idle()?;
-        let timeout = if requires_kar(&config.inference_mode)
-            || matches!(config.inference_mode, InferenceMode::ExperimentalMtp { .. })
-        {
-            KAR_LOAD_REPLY_TIMEOUT
-        } else {
-            REPLY_TIMEOUT
-        };
+        // A KAR expert archive (and overlay) is hashed whole during Load, after
+        // the base shards, so it gets the same cold-load budget as KAR/MTP files.
+        let timeout = load_reply_timeout(&config.inference_mode, self.kar_experts_configured);
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Load(model, config, tx))?;
         self.wait_with_timeout(rx, timeout)
@@ -721,7 +783,7 @@ impl Backend for Proxy {
         request: GenerationRequest,
     ) -> Result<GenerationStream, BackendError> {
         validate_request(&request)?;
-        validate_handle(model)?;
+        validate_handle(model, self.kar_expert_native_digest.as_deref())?;
         self.idle()?;
         if !self.shared.ready.load(Ordering::Acquire) {
             return Err(unavailable("native model is not ready"));
@@ -770,7 +832,7 @@ impl Backend for Proxy {
         }
     }
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError> {
-        validate_handle(&model)?;
+        validate_handle(&model, self.kar_expert_native_digest.as_deref())?;
         self.idle()?;
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Unload(model, tx))?;
@@ -829,6 +891,7 @@ enum LoadPhase {
     KarCache,
     MoeWeightCache,
     DenseWeightCache,
+    OriginalStack,
     Identity,
 }
 
@@ -899,6 +962,7 @@ fn owner(
                         observer.as_ref(),
                         execution,
                         selection.optimized.as_ref(),
+                        selection.original.as_ref(),
                     ),
                 ) {
                     let _ = reply.send(Err(error));
@@ -928,16 +992,42 @@ fn serve_load(
         Option<&EvaluationObserver>,
         EvaluationExecution,
         Option<&OptimizedBackendConfig>,
+        Option<&original_serve::OriginalServeOptions>,
     ),
 ) -> Result<(), BackendError> {
-    let (instance, serial, observer, execution, optimized) = identity_and_observer;
+    let (instance, serial, observer, execution, optimized, original) = identity_and_observer;
     let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    // Only the single-token step consults the KAR expert source. The MTP flow
+    // prefills prompt tiles and verifies draft windows through chunked/grouped
+    // MoE paths that read the GGUF experts, so combining them would build the
+    // KV cache from one expert set and decode from another. Refuse, not mix.
+    if config.kar_expert_source.is_some()
+        && matches!(requested.inference_mode, InferenceMode::ExperimentalMtp { .. })
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            unsupported("KAR expert source does not support the MTP flow"),
+        ));
+    }
     // Experimental modes: validate the combination with the Original's selection rules and refuse cheaply,
     // before any model byte is read, while nothing in the forward pass consumes them.
     let experimental_plan = experimental_modes::plan(&config.experimental)
         .and_then(|plan| experimental_modes::ensure_consumed(&plan).map(|()| plan))
         .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))?;
+    if original.is_some()
+        && (observer.is_some()
+            || optimized.is_some()
+            || config.kar_expert_source.is_some()
+            || experimental_plan.is_some()
+            || !matches!(&requested.inference_mode,
+                InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE))
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            invalid("Original serve requires explicit KAR PLE MTP Load without observer, optimized owners, a KAR expert source or an experimental mode"),
+        ));
+    }
     if matches!(
         execution,
         EvaluationExecution::ExperimentalResidentMmq
@@ -1127,6 +1217,11 @@ fn serve_load(
     // An experimental mode changes model outputs, so it changes the mode (all-off leaves the digest alone).
     let mode_identity_digest =
         experimental_modes::mode_digest(&mode_identity_digest, &config.experimental);
+    let mode_identity_digest = if original.is_some() {
+        original_serve_execution_digest(&mode_identity_digest)
+    } else {
+        mode_identity_digest
+    };
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(load_failure(
             LoadPhase::Cancellation,
@@ -1216,6 +1311,35 @@ fn serve_load(
         // Fail at Load, not at the first token, if the KAR level-decode PTX is
         // unpinned or does not load on this device.
         probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(options) = original {
+        let loaded = LoadedModel {
+            handle: format!("native-{}-{}-{}", std::process::id(), identity.0, identity.1),
+            descriptor: model,
+            load_config_version: LOAD_CONFIG_VERSION,
+            effective_mode,
+            mode_identity_digest,
+        };
+        loaded
+            .validate_for_load(&loaded.descriptor, &requested)
+            .map_err(|_| load_failure(LoadPhase::Identity, unavailable("native load identity failed")))?;
+        return original_serve::run(original_serve::Run {
+            context_tokens: config.context_tokens,
+            rx,
+            shared,
+            binding,
+            context,
+            tokenizer,
+            eos,
+            loaded,
+            reply,
+            options,
+        });
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    if original.is_some() {
+        return Err(load_failure(LoadPhase::Selection, unsupported("Original serve CUDA owners require Linux x86_64")));
     }
     if let Some(plan) = experimental_plan.as_ref() {
         // Fail at Load, not at the first token, if an experimental PTX is unpinned or does not load.
@@ -1796,6 +1920,16 @@ fn validate_load(model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), 
     }
     Ok(())
 }
+fn load_reply_timeout(mode: &InferenceMode, kar_experts_configured: bool) -> Duration {
+    if requires_kar(mode)
+        || kar_experts_configured
+        || matches!(mode, InferenceMode::ExperimentalMtp { .. })
+    {
+        KAR_LOAD_REPLY_TIMEOUT
+    } else {
+        REPLY_TIMEOUT
+    }
+}
 fn validate_kar_selection(
     config: &RuntimeConfig,
     source_present: bool,
@@ -2000,6 +2134,28 @@ fn streamed_spill_execution_digest(bound_digest: &str, ranked_profile: &str) -> 
     }
     result
 }
+fn original_serve_execution_digest(bound_digest: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-original-serve-execution-v1",
+        bound_digest,
+        ORIGINAL_SERVE_EXECUTION,
+        "original-generate-cpp-mode17-spec4-suffix3-verify-t6-mtp-t4",
+        "original-batched-prefill-fused-gr-high-only-bf16-mixed-force-batched",
+        "native-verifier-window-gdn-journal-qsa-journal-accepted-prefix-commit",
+        "routed-experts-all-cpu-tier-empty-gpu-plan",
+        "request-reset-to-empty-prompt-no-conversation-cache",
+    ] {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
 fn kar_expert_mode_digest(bound_digest: &str, identity: &[u8; 32]) -> String {
     let mut digest = Sha256::new();
     digest.update(b"leleka-kar-expert-mode-v1\n");
@@ -2134,14 +2290,21 @@ fn kar_mode_digest(archive: &[u8; 32], profile: &[u8; 32]) -> String {
     }
     result
 }
-fn validate_handle(model: &LoadedModel) -> Result<(), BackendError> {
+fn validate_handle(
+    model: &LoadedModel,
+    kar_expert_native_digest: Option<&str>,
+) -> Result<(), BackendError> {
     if model.handle.is_empty()
         || model.handle.len() > 128
         || model.handle.chars().any(char::is_control)
         || model.descriptor != pinned_model_descriptor()
         || model.load_config_version != LOAD_CONFIG_VERSION
         || !match &model.effective_mode {
-            InferenceMode::Native => model.mode_identity_digest == MODE_DIGEST,
+            // With a KAR expert source the Native handle carries the source
+            // identity; it must equal the digest this owner would publish.
+            InferenceMode::Native => {
+                model.mode_identity_digest == kar_expert_native_digest.unwrap_or(MODE_DIGEST)
+            }
             InferenceMode::ExperimentalKarPle { profile_id } => {
                 profile_id == KAR_PROFILE
                     && model
@@ -2944,6 +3107,12 @@ fn error(code: ErrorCode, message: &'static str) -> BackendError {
 fn invalid(message: &'static str) -> BackendError {
     error(ErrorCode::InvalidRequest, message)
 }
+fn invalid_dynamic(message: String) -> BackendError {
+    BackendError { code: ErrorCode::InvalidRequest, message, retryable: false }
+}
+fn unsupported_dynamic(message: String) -> BackendError {
+    BackendError { code: ErrorCode::UnsupportedModel, message, retryable: false }
+}
 fn unsupported(message: &'static str) -> BackendError {
     error(ErrorCode::UnsupportedModel, message)
 }
@@ -3041,9 +3210,9 @@ mod tests {
             },
             mode_identity_digest: digest,
         };
-        assert!(validate_handle(&loaded).is_ok());
+        assert!(validate_handle(&loaded, None).is_ok());
         loaded.mode_identity_digest = "sha256:bad".into();
-        assert!(validate_handle(&loaded).is_err());
+        assert!(validate_handle(&loaded, None).is_err());
     }
 
     #[test]
@@ -3089,9 +3258,24 @@ mod tests {
             effective_mode: InferenceMode::Native,
             mode_identity_digest: MODE_DIGEST.into(),
         };
-        assert!(validate_handle(&loaded).is_ok());
+        assert!(validate_handle(&loaded, None).is_ok());
+        // A KAR-expert Native Load publishes the source-bound digest, never the
+        // plain Native one; each owner accepts only its own.
+        let kar_native = kar_expert_mode_digest(MODE_DIGEST, &[7; 32]);
+        assert_ne!(kar_native, MODE_DIGEST);
+        assert!(validate_handle(&loaded, Some(&kar_native)).is_err());
+        loaded.mode_identity_digest = kar_native.clone();
+        assert!(validate_handle(&loaded, Some(&kar_native)).is_ok());
+        assert!(validate_handle(&loaded, None).is_err());
+        assert!(
+            validate_handle(&loaded, Some(&kar_expert_mode_digest(MODE_DIGEST, &[8; 32]))).is_err()
+        );
+        loaded.mode_identity_digest = MODE_DIGEST.into();
+        // The cold KAR archive hash needs the long budget even in Native mode.
+        assert_eq!(load_reply_timeout(&InferenceMode::Native, false), REPLY_TIMEOUT);
+        assert_eq!(load_reply_timeout(&InferenceMode::Native, true), KAR_LOAD_REPLY_TIMEOUT);
         loaded.handle = "x".repeat(129);
-        assert!(validate_handle(&loaded).is_err());
+        assert!(validate_handle(&loaded, None).is_err());
         let mut wrong = model;
         wrong.artifact_digest = SHARD0.into();
         assert!(validate_load(&wrong, &native_config()).is_err());
@@ -3234,6 +3418,8 @@ mod tests {
             seen: HashSet::new(),
             kar_configured: false,
             mtp_configured: false,
+            kar_experts_configured: false,
+            kar_expert_native_digest: None,
             execution: EvaluationExecution::Native,
             optimized_execution: false,
             queued_owners: false,
@@ -3241,6 +3427,7 @@ mod tests {
             retained_scratch: false,
             resident_owners: false,
             adaptive_slots: false,
+            original_serve: false,
         };
         let (reply, _) = mpsc::sync_channel(1);
         proxy
@@ -3280,6 +3467,9 @@ mod combined_prefix_numeric_sdet;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "singleload_proof.rs"]
 mod singleload_proof;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_smoke.rs"]
+mod original_serve_smoke;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "resident_mmq_model_proof.rs"]

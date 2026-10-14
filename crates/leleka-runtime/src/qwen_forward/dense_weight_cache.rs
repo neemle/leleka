@@ -27,6 +27,10 @@ use std::{
     rc::Rc,
 };
 const RESERVE: usize = 128 * 1024 * 1024;
+// Verifier-window GR/PLE and QSA weight bindings over this cache's own allocations.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "dense_original_verify.rs"]
+mod original_verify_weights;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct DenseCacheCounters {
     pub hits: u64,
@@ -1238,6 +1242,26 @@ impl<'ctx> DenseWeightCache<'ctx> {
             });
         }
         retained.try_into().map_err(|_| Error::InvalidDimension)
+    }
+    /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
+    /// indexer append re-normalizes each raw index key with exactly these cache allocations.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn original_verify_qsa_gamma<'a>(
+        &'a self,
+        binding: &ModelBinding,
+    ) -> Result<[&'a DeviceBuffer<'ctx>; 12]> {
+        self.check(binding)?;
+        let mut gamma = Vec::new();
+        gamma.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        for layer in binding.ordered_layers() {
+            if layer.kind() != BoundLayerKind::Qsa {
+                continue;
+            }
+            let resident = self.qsa(binding, layer.index())?;
+            // norms: [q, k, index q, index k]
+            gamma.push(self.qsa_norms(resident)?[3]);
+        }
+        gamma.try_into().map_err(|_| Error::InvalidDimension)
     }
     /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
     /// layers for the literal Verifier window: the cache's own allocations, borrowed.

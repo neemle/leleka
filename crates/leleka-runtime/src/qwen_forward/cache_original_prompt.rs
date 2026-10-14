@@ -62,7 +62,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
     /// Resolve genuine whole shared G/U/D/scalar buffers before lending any of
     /// them to the device program. Protect all four against cache eviction.
-    fn original_shared_layer(
+    pub(super) fn original_shared_layer(
         &mut self, binding: &ModelBinding, layer: LayerId,
     ) -> Result<[MoeWeightDescriptor; 4]> {
         let weights = binding.moe_expert_weights(layer.get(), std::array::from_fn(|i| i as u32))

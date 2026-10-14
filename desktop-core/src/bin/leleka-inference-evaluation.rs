@@ -80,6 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|(fd, provenance)| InheritedKarArchive::open(fd, provenance))
             .transpose()?,
         mtp_source: sources.mtp,
+        kar_expert_source: None,
+        experimental: Default::default(),
     };
     let policy = evaluation_measurement::EvaluationPolicy::from_environment()?;
     let observer = evaluation_measurement::observer(policy)?;

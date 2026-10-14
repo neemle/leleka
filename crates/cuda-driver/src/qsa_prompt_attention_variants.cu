@@ -22,10 +22,12 @@
 enum { kStepPos = 0, kStepNKv = 1, kStepNBid = 2, kStepWidth = 3, kStepCount = 4 };
 constexpr int KV_Q8_GROUP = 64;
 constexpr int QK4_0 = 32;
+#pragma pack(push, 1)   // as in kv_q4.hpp: 1-byte alignment (the V cell addresses are only 2-byte aligned in general)
 struct block_q4_0 {
     uint16_t d;                // fp16 scale
     uint8_t qs[QK4_0 / 2];     // element j in the low nibble of qs[j], j + 16 in the high one
 };
+#pragma pack(pop)
 static_assert(sizeof(block_q4_0) == 18, "block_q4_0 must be 18 bytes");
 // include/strata/kernels/qsa_decode_attn.hpp QsaAttnPools, only the fields this kernel reads.
 struct QsaAttnPools {

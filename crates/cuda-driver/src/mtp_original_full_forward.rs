@@ -1910,7 +1910,10 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             || t > self.inner.max_t
             || t > scalar.max_t
             || t > ring.max_t
-            || ring.slots != MTP_ORIGINAL_WINDOW / 4
+            // Window ring (mtp.cpp: ring = window + 4 * max_t + 64 cells, 4 per
+            // slot) or the Original fully-resident retry (one slot per page).
+            || (ring.slots != (MTP_ORIGINAL_WINDOW + 4 * ring.max_t + 64).div_ceil(4)
+                && ring.slots != MTP_ORIGINAL_MAX_CELLS / 4)
             || step_row
                 .checked_add(t)
                 .is_none_or(|n| n > 2 * self.inner.max_t)
@@ -2704,3 +2707,86 @@ mod session_coupling;
 pub use session_coupling::{
     OriginalMtpRopeForm, OriginalMtpSessionPlan, OriginalMtpSessionResources,
 };
+pub(crate) use session_coupling::session_assets_sealed;
+
+#[cfg(test)]
+mod role_map_tests {
+    use super::*;
+
+    /// `handle()` places every legacy TailLayout buffer at a literal MtpDrafter
+    /// role of the shared physical arena (`Layout::full_role`). Each mapped span
+    /// must fit its role and no two may overlap; a permuted table (hit_dst / parts
+    /// / hit_slot once pointed at roles 34..36) makes `handle` fail for every draft.
+    /// The scalar (prefix) view and the tail view address one arena. The only
+    /// legitimate sharing is Original's own: `step_` and `pos_` (scalar 13/14 =
+    /// tail 31/32). Anything else overlapping (it once happened to the two
+    /// injection buffers) is a data race between the two halves of a round.
+    #[test]
+    fn scalar_and_tail_views_share_only_step_and_position_records() {
+        for t in 1..=8 {
+            let tail = TailLayout::new(248_320, t, true).expect("tail layout");
+            let arena = physical_layout::Layout::new(t).expect("physical layout");
+            let view = arena.scalar();
+            let sizes = Scratch::new(t).expect("scalar layout").sizes;
+            let mut scalar: Vec<(usize, usize, usize)> = Vec::new();
+            for (index, size) in sizes.iter().copied().enumerate() {
+                assert!(size <= arena_role_size(&arena, view.offsets[index]), "scalar {index}");
+                scalar.push((index, view.offsets[index], size));
+            }
+            let mut tails: Vec<(usize, usize, usize)> = Vec::new();
+            for (index, size) in tail.sizes.iter().copied().enumerate() {
+                if let Some((role, offset)) = physical_layout::Layout::full_role(index) {
+                    tails.push((index, arena.offsets[role] + offset, size));
+                }
+            }
+            for (i, a) in scalar.iter().enumerate() {
+                for b in &scalar[..i] {
+                    assert!(a.1 + a.2 <= b.1 || b.1 + b.2 <= a.1, "scalar {} and {} overlap", a.0, b.0);
+                }
+                for b in &tails {
+                    let overlap = a.1 < b.1 + b.2 && b.1 < a.1 + a.2;
+                    let intended = matches!((a.0, b.0), (13, 31) | (14, 32));
+                    assert!(!overlap || intended, "T={t}: scalar {} overlaps tail {}", a.0, b.0);
+                }
+            }
+        }
+    }
+
+    fn arena_role_size(arena: &physical_layout::Layout, offset: usize) -> usize {
+        let role = arena.offsets.iter().position(|o| *o == offset).expect("role start");
+        arena.sizes[role]
+    }
+
+    #[test]
+    fn tail_buffers_fit_their_physical_roles_without_overlap() {
+        for t in 1..=8 {
+            for coupled in [false, true] {
+                let tail = TailLayout::new(248_320, t, coupled).expect("tail layout");
+                let arena = physical_layout::Layout::new(t).expect("physical layout");
+                let mut spans: Vec<(usize, usize, usize, usize)> = Vec::new();
+                for (index, size) in tail.sizes.iter().copied().enumerate() {
+                    let Some((role, offset)) = physical_layout::Layout::full_role(index) else {
+                        continue;
+                    };
+                    assert!(
+                        offset + size <= arena.sizes[role],
+                        "T={t} tail {index} needs {size} at {offset} of role {role} ({})",
+                        arena.sizes[role]
+                    );
+                    spans.push((index, role, offset, size));
+                }
+                for (i, a) in spans.iter().enumerate() {
+                    for b in &spans[..i] {
+                        assert!(
+                            a.1 != b.1 || a.2 + a.3 <= b.2 || b.2 + b.3 <= a.2,
+                            "T={t} tail {} and {} overlap in role {}",
+                            a.0,
+                            b.0,
+                            a.1
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

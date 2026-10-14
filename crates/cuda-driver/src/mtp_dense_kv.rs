@@ -198,6 +198,7 @@ mod gpu_tests;
 #[path = "mtp_original_int8.rs"]
 mod original_int8;
 pub use original_int8::MTP_ORIGINAL_WINDOW;
+pub(crate) use original_int8::session_assets_sealed;
 pub use original_int8::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
     MtpOriginalMixed, MtpOriginalQuery, OriginalMtpSkippedPrefix,

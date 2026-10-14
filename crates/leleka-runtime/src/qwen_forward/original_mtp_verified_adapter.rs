@@ -84,6 +84,28 @@ impl<'ctx> OriginalVerifiedMtpReceipt<'ctx>{
 }
 
 impl<'ctx> OriginalCommittedMtpReceipt<'ctx>{
+    /// The receipt of a completed verifier window whose accepted prefix the session ALREADY holds.
+    /// The serve path publishes the session when the commit event completes (the accepted state is read
+    /// back from the verifier then), so the draft is requested with the pre-window origin captured at
+    /// `run` time and the session's current (committed) origin; nothing here advances either. Exactly the
+    /// same acceptance rules as `after_target_commit`, without a `TargetStepProduct` (the native verifier
+    /// has none): same session and branch, the window started where the session stood, and the session now
+    /// stands exactly `accepted_row + 1` rows later.
+    pub(in crate::qwen_forward) fn for_published_window(binding:&ModelBinding,session:&QwenSession<'ctx>,
+        context:&'ctx Context<'ctx>,window:OriginalVerifyWindow<'ctx>,selection:NativeHeadSelection,
+        before:TargetStepOrigin,accepted_row:usize)->Result<Self>{
+        let committed=session.target_origin()?;
+        window.validate_context(context).map_err(driver_error)?;
+        window.validate_selection(&selection).map_err(driver_error)?;
+        let first=u64::try_from(window.first_position()).map_err(|_|Error::Overflow)?;
+        let expected=first.checked_add(accepted_row as u64).and_then(|n|n.checked_add(1)).ok_or(Error::Overflow)?;
+        if !std::ptr::eq(context,session.mtp_context()?)||accepted_row>=window.rows()
+            ||!before.same_session(&committed)||before.next_position()!=first||committed.next_position()!=expected{
+            return Err(Error::IdentityMismatch);
+        }
+        before.validate_projection_branch(session)?;
+        Ok(Self{binding:binding.identity(),context,window,selection,before,committed,accepted_row})
+    }
     fn validate(&self,binding:&ModelBinding,session:&QwenSession<'ctx>,context:&Context<'ctx>)->Result<()> {
         self.window.validate_context(context).map_err(driver_error)?;
         self.window.validate_selection(&self.selection).map_err(driver_error)?;

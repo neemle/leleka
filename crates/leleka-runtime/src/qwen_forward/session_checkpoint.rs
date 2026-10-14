@@ -72,6 +72,18 @@ pub(super) fn committed_origin(session: &QwenSession<'_>) -> TargetStepOrigin {
     }
 }
 
+/// The origin of the SAME branch at a later position, for lineage minted before the assignment that
+/// advances the session (verified-window publication). It only names a position; it validates nothing
+/// until `TargetStepOrigin::validate` runs against the session after that assignment.
+pub(super) fn origin_at(session: &QwenSession<'_>, next_position: u64) -> TargetStepOrigin {
+    TargetStepOrigin {
+        binding: session.binding.clone(),
+        owner: Rc::clone(&session.owner),
+        generation: session.checkpoint_generation,
+        next_position,
+    }
+}
+
 pub(in crate::qwen_forward) struct SessionCheckpoint {
     binding: BindingIdentity,
     owner: Rc<()>,

@@ -127,6 +127,51 @@ impl InputStage {
             ple_rows: rows,
         })
     }
+    /// The PLE input rows of one verifier window: for each input token, the sixteen PLE rows its
+    /// two committed predecessors select (`hash::rows`) gathered from the model's own PLE provider
+    /// (the KAR archive when the model is bound to one, else the native table). Row `i`'s
+    /// predecessors are the last two tokens of `predecessors ++ tokens[..i]`, exactly what a
+    /// per-token step would see; the result is `tokens.len() * 2560` floats, row-major.
+    pub(in crate::qwen_forward) fn original_window_ple(
+        binding: &ModelBinding,
+        mut kar: Option<&mut kar_cache::KarPleCache<'_>>,
+        context: &Context<'_>,
+        predecessors: [i32; 2],
+        tokens: &[i32],
+    ) -> Result<Vec<f32>> {
+        if tokens.is_empty() || tokens.len() > 8 {
+            return Err(Error::InvalidDimension);
+        }
+        let mut out = Vec::new();
+        out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut before = predecessors;
+        for &token in tokens {
+            if !(0..VOCABULARY as i32).contains(&token) {
+                return Err(Error::InvalidToken);
+            }
+            let rows = hash::rows(token as u32, before, binding.input_constants())?;
+            let gathered = match (binding.kar_ple_binding(), kar.as_deref_mut()) {
+                (Some(provider), Some(cache)) => {
+                    if !provider.matches(&binding.identity()) || !cache.context_matches(context) {
+                        return Err(Error::IdentityMismatch);
+                    }
+                    cache.gather(provider, &rows)?
+                }
+                (None, None) => {
+                    let pending = binding.ple_issue(&rows).map_err(|e| Error::from(InputError::Binding(e)))?;
+                    gather_ple(binding, &rows, pending).map_err(Error::from)?
+                }
+                _ => return Err(Error::IdentityMismatch),
+            };
+            if gathered.len() != EMBEDDING_VALUES {
+                return Err(Error::InvalidDimension);
+            }
+            out.extend_from_slice(&gathered);
+            before = [before[1], token];
+        }
+        Ok(out)
+    }
     fn prepare(
         binding: &ModelBinding,
         token: TokenId,
@@ -416,6 +461,32 @@ impl PlePrior {
     }
     pub(super) fn next_position(&self) -> u64 {
         self.0.next_position
+    }
+    /// The nine-slot PLE history. Read-only: the verifier journal is seeded from it at a request start.
+    pub(in crate::qwen_forward) fn history(&self) -> &[f32] {
+        &self.0.history
+    }
+    /// The PLE history after a verifier accepted-prefix commit (`capture_ple_commit` writes the accepted
+    /// row's snapshot into the journal's device history; `history` is that buffer read back after the
+    /// commit event). The position advances by exactly the accepted row count.
+    pub(in crate::qwen_forward) fn from_original_verified(
+        prior: &Self,
+        rows: usize,
+        history: Box<[f32]>,
+    ) -> Result<Self> {
+        if rows == 0 {
+            return Err(Error::InvalidDimension);
+        }
+        ple_values(&history, PLE_HISTORY)?;
+        Ok(Self(Rc::new(PleState {
+            binding: prior.0.binding.clone(),
+            owner: prior.0.owner.clone(),
+            next_position: prior
+                .next_position()
+                .checked_add(rows as u64)
+                .ok_or(Error::Overflow)?,
+            history,
+        })))
     }
 }
 pub(super) struct PlePending {

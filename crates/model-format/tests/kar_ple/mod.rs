@@ -622,3 +622,113 @@ fn fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence() {
         KarError::Integrity("KAR payload CRC-32 mismatch")
     ));
 }
+
+/// Directory/header fuzz with the digest and CRC recomputed, so the mutation
+/// reaches the structural validators instead of the integrity checks. Whatever
+/// the inspector admits must be fully consistent for the GPU path: the nested
+/// descriptor validator agrees, every planned byte range stays inside the
+/// record's own section, staging succeeds and the kernel model never panics or
+/// reports anything but a clean/non-finite status. Level-2 windows must also
+/// equal the file-backed CPU oracle bit for bit.
+#[test]
+fn recomputed_integrity_fuzz_admits_only_gpu_consistent_records() {
+    use crate::kar_kernel_model::{kernel_decode, plan_window};
+    use crate::kar_levels::stage_window;
+    let base = tiny_archive();
+    let mut seed = 0x0bad_c0de_dead_beefu64;
+    let mut next = move || {
+        seed ^= seed >> 12;
+        seed ^= seed << 25;
+        seed ^= seed >> 27;
+        seed.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    };
+    let directory = std::env::temp_dir().join(format!("kar-fuzz-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("fuzz.kar");
+    let (mut admitted, mut windows) = (0usize, 0usize);
+    // Every header field byte and every directory byte, several values each.
+    let positions: Vec<usize> = (24..160).chain(256..640).collect();
+    for &at in &positions {
+        for round in 0..10 {
+            let mut b = base.clone();
+            let old = b[at];
+            b[at] = match round {
+                0 => old ^ 1,
+                1 => old.wrapping_add(1),
+                2 => old.wrapping_sub(1),
+                3 => 0,
+                4 => 0xff,
+                5 => old ^ 0x80,
+                _ => next() as u8,
+            };
+            if b[at] == old {
+                continue;
+            }
+            directory_digest(&mut b);
+            std::fs::write(&path, &b).unwrap();
+            let Ok(inspection) = KarInspection::inspect(File::open(&path).unwrap()) else {
+                continue;
+            };
+            admitted += 1;
+            let records = inspection
+                .nested_records()
+                .unwrap_or_else(|e| panic!("inspector admitted what the descriptor rejects: byte {at} -> {e}"));
+            for record in &records {
+                let section_end = record.section_offset + record.section_bytes;
+                for _ in 0..24 {
+                    let level = 2 + (next() % 4) as u8;
+                    let start = next() % record.n_elements;
+                    let count = 1 + next() % (record.n_elements - start).min(400);
+                    let Ok(plan) = plan_window(record, level, start, count) else {
+                        continue;
+                    };
+                    for range in plan.ranges() {
+                        assert!(
+                            range.archive_offset >= record.section_offset
+                                && range.archive_offset + range.len <= section_end
+                                && section_end <= b.len() as u64,
+                            "byte {at}: range {range:?} escapes section"
+                        );
+                    }
+                    let packet = stage_window(&inspection, &plan).unwrap();
+                    let mut out = vec![0f32; count as usize];
+                    let status = kernel_decode(&plan.params, &packet, &mut out);
+                    assert!(status == 0 || status == 2, "byte {at}: status {status}");
+                    if status == 0 && level == 2 && record.group == 32 && record.planes_stored == 2
+                    {
+                        let want = inspection
+                            .clone_decode_for_fuzz(&record.name, 2, start as usize, count as usize);
+                        if let Some(want) = want {
+                            assert_eq!(
+                                out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                "byte {at} window {start}+{count}"
+                            );
+                        }
+                    }
+                    windows += 1;
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(admitted > 100 && windows > 100, "{admitted} {windows}");
+}
+impl KarInspection {
+    /// Fuzz helper: the file-backed CPU oracle with the test's L2 decoder, or
+    /// `None` when that decoder's finite-domain refuses the window.
+    fn clone_decode_for_fuzz(
+        &self,
+        name: &str,
+        level: u8,
+        start: usize,
+        count: usize,
+    ) -> Option<Vec<f32>> {
+        let index = self.sources.iter().position(|s| s.name == name)?;
+        let record: [u8; RECORD_BYTES] = self.directory[index * RECORD_BYTES..(index + 1) * RECORD_BYTES]
+            .try_into()
+            .ok()?;
+        let mut file = self.file.try_clone().ok()?;
+        decode_record_range(&mut file, &record, level, start, count, scalar).ok()
+    }
+}

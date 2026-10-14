@@ -1587,3 +1587,4 @@ pub use scalar::{
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpRetainedScalarWeights,
     OriginalMtpScalarPolicy, OriginalMtpScalarPrefill, OriginalMtpStepOutput,
 };
+pub(crate) use scalar::session_assets_sealed;

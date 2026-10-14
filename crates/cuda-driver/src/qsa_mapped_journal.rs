@@ -27,6 +27,9 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  pub fn validate_context(&self,c:&Context<'_>)->Result<()>{self.owner.validate_context(c)?;if self.is_failed(){return Err(Error::ContextPoisoned)}Ok(())}
  pub fn empty_prefix(&self)->Result<OriginalQsaMappedPrefix>{self.validate_context(self.owner.context)?;if self.end!=0{return Err(Error::InvalidQwenShape)}Ok(self.prefix())}
  fn prefix(&self)->OriginalQsaMappedPrefix{OriginalQsaMappedPrefix{origin:self.owner.owner_id(),epoch:self.epoch,coverage:self.coverage.clone(),end:self.end}}
+ /// The prefix currently reachable through this journal (its committed end), for session lineage after a
+ /// verifier accepted-prefix commit. The journal is the sole authority; this mints no append or copy.
+ pub fn current_prefix(&self)->Result<OriginalQsaMappedPrefix>{self.validate_context(self.owner.context)?;Ok(self.prefix())}
  pub fn validate_prefix(&self,p:&OriginalQsaMappedPrefix)->Result<()>{self.validate_context(self.owner.context)?;if !p.origin.same_owner(&self.owner.owner_id())||p.epoch!=self.epoch||p.end>p.coverage.end.get()||p.end>self.end||p.end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}Ok(())}
  pub fn rollback(&mut self,w:&mut NativeBatchWorkspace<'ctx>,p:&OriginalQsaMappedPrefix)->Result<()>{self.validate_prefix(p)?;w.validate_context(self.owner.context)?;
   // Every producer has drained before coverage changes. Positional rejected

@@ -36,7 +36,7 @@ Policy refusals in `apply_effective_context`: slots other than 1, KV format othe
 
 - The MTP drafter bank is frozen at 262144 cells (`MTP_ORIGINAL_MAX_CELLS`, physical layout, `mtp_original_full_round` cell guard). `ExperimentalMtp` with `context_tokens > 262144` is refused at spawn.
 - The legacy rope ops `QsaRopeQ/K/IndexQ/QsaIndexAppend` of `qwen_dispatch::qsa_call` are refused when RoPE is scaled (they bake identity).
-- `original_verify_qsa` / `OriginalVerifyRope` are not wired in the runtime; they were not changed.
+- `original_verify_qsa` / `OriginalVerifyRope` are wired by the Original serve stack (`RopeConstants::from_serving_context`: the analytic form of the serving context's RoPE arguments; `STRATA_ROPE_TABLE` tables are not supported). Not GPU-run.
 
 ## CUDA: what bakes a limit, and the PTX not yet regenerated
 

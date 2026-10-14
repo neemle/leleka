@@ -706,6 +706,38 @@ mod tests {
     }
 
     #[test]
+    fn output_is_the_greedy_text_for_every_window_shape_noise_and_stop_rule() {
+        // Output invariance: whatever the window sizes, the draft noise, the confidence floor, the suffix
+        // lookup, EOS and max_new do, the emitted tokens are the greedy continuation (cut at the first EOS or
+        // max_new) and the session ends up holding exactly the consumed tokens.
+        let p=prompt(40);
+        let full=expected(&p,64);
+        let noisy=[None,Some(0),Some(1),Some(2),Some(5)];
+        let probs:[[f32;8];3]=[[0.9;8],[0.9,0.1,0.9,0.9,0.9,0.9,0.9,0.9],[0.02;8]];
+        for max_t in 1..=8usize { for mtp in [0usize,1,2,max_t,9] { for suffix in [0usize,3] {
+            for bad in noisy { for pr in probs { for min_p in [0.0f32,0.5] { for max_new in [0usize,1,3,17] {
+                for eos_at in [None,Some(2usize),Some(9)] {
+                    let eos:Vec<i32>=eos_at.map(|i|full[i]).into_iter().collect();
+                    let mut e=Fake::new(&p[..p.len()-1]);e.bad_draft=bad;e.probs=pr.to_vec();
+                    let mut c=OriginalSpecController::new(SpecConfig::new(max_t,mtp,4096,VOCAB,suffix,false).unwrap()).unwrap();
+                    c.begin_request(&p,max_new,min_p,&eos).unwrap();
+                    let out=drive(&mut c,&mut e,&mut||false).unwrap();
+                    c.finish_request(&mut e).unwrap();
+                    let mut want=full[..max_new].to_vec();
+                    if let Some(i)=eos_at {if i<max_new {want.truncate(i+1);}}
+                    let ctx=format!("max_t {max_t} mtp {mtp} suffix {suffix} bad {bad:?} probs {:?} min_p {min_p} max_new {max_new} eos {eos_at:?}",&pr[..3]);
+                    assert_eq!(out,want,"{ctx}");
+                    assert_eq!(c.consumed().unwrap(),e.committed.as_slice(),"{ctx}");
+                    assert_eq!(e.count("begin_adaptation"),e.count("join_adaptation"),"{ctx}");
+                    assert_eq!(e.count("drain_verified"),e.count("verify"),"{ctx}");
+                    assert_eq!(e.count("drain_draft"),e.count("seed"),"{ctx}");
+                    assert_eq!(e.count("restore_target")+e.count("restore_draft"),0,"{ctx}");
+                }
+            }}}}}}
+        }
+    }
+
+    #[test]
     fn draft_first_entry_is_a_separate_literal_path_and_drains() {
         struct First{log:Vec<&'static str>,fail:bool}
         impl OriginalFirstDraftEngine<u8> for First {

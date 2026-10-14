@@ -1,0 +1,314 @@
+//! Assembly and teardown of the native Original verifier for one decode phase.
+//!
+//! The verifier owns, for the whole phase, a canonical GDN image seeded from the session's published
+//! recurrent priors, the PLE history seeded from the session's PLE prior, and the twelve resident QSA
+//! index images and mapped K/V journals handed over from the prompt executor. It records the T = 1..=max_t
+//! window graphs and the accepted-prefix commit graph over those owners (`record_all`) and is then ready to
+//! `run`. Teardown closes the graphs, which releases every aggregate's reference to the QSA journal, and
+//! returns the physical QSA owners so the executor can take them back at the session's lineage.
+//!
+//! Any producer the driver cannot capture yet fails `record_all` with its name
+//! (`UNBOUND_PRODUCERS`); that refusal surfaces here untouched, never as a substituted arithmetic.
+use super::{
+    contract::{Error, Result, Stage},
+    dense_weight_cache::DenseWeightCache,
+    gdn::GdnPrior,
+    moe_weight_cache::{MoeWeightCache, SharedKeys},
+    original_serve_config::{ExpertBlobSizes, RopeConstants, verify_geometry},
+    output_native::OriginalNativeOutput,
+    session::original_verified::OriginalVerifiedBase,
+};
+use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
+use leleka_cuda_driver::{
+    Context, DeviceBuffer, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyExpertFormats,
+    OriginalVerifyQsaJournal, OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources,
+};
+use std::rc::Rc;
+
+const PLE_HISTORY_VALUES: usize = 9 * 10240;
+pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
+
+/// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ServeFailure {
+    pub(crate) error: Error,
+    pub(crate) detail: Option<String>,
+}
+impl From<Error> for ServeFailure {
+    fn from(error: Error) -> Self {
+        Self { error, detail: None }
+    }
+}
+impl From<leleka_cuda_driver::Error> for ServeFailure {
+    fn from(driver: leleka_cuda_driver::Error) -> Self {
+        let error = driver_error(&driver);
+        let detail = match &driver {
+            leleka_cuda_driver::Error::InvalidDriverValue(message) => Some((*message).to_owned()),
+            leleka_cuda_driver::Error::UnsupportedQwenOperation => {
+                Some("a compiled asset is unsealed or the operation is not supported by this build".to_owned())
+            }
+            _ => None,
+        };
+        Self { error, detail }
+    }
+}
+impl ServeFailure {
+    /// `class=... detail=...` for the operator diagnostic line (the detail text is a fixed driver string).
+    pub(crate) fn describe(&self) -> String {
+        match &self.detail {
+            Some(detail) => format!("{:?}: {detail}", self.error),
+            None => format!("{:?}", self.error),
+        }
+    }
+}
+/// The runtime error class of a driver error (the same mapping every Original owner uses).
+pub(in crate::qwen_forward) fn driver_error(error: &leleka_cuda_driver::Error) -> Error {
+    use leleka_cuda_driver::Error as D;
+    match error {
+        D::NonFiniteMmqOutput(_) => Error::NonFinite,
+        D::BudgetExceeded | D::HostAllocation => Error::InputAllocation,
+        D::ContextMismatch | D::UnexpectedContext => Error::IdentityMismatch,
+        D::InvalidQwenShape | D::InvalidSize | D::InvalidProjectionShape => Error::InvalidDimension,
+        D::UnsupportedQwenOperation => Error::Unsupported(Stage::Session),
+        D::InvalidDriverValue(_) => Error::Unsupported(Stage::Executor),
+        _ => Error::CudaExecution,
+    }
+}
+
+type QsaOwners<'ctx> = [Option<(OriginalQsaResidentIndex<'ctx>, OriginalQsaMappedJournal<'ctx>)>; 48];
+
+/// The verifier plus the one extra reference to the QSA journal that lets the owners be recovered.
+pub(in crate::qwen_forward) struct DecodeResources<'a, 'ctx> {
+    pub(in crate::qwen_forward) verifier: OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>,
+    pub(in crate::qwen_forward) qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>,
+    /// Model layer index of journal layer `i` (the owners were handed over in ascending slot order).
+    pub(in crate::qwen_forward) slots: [usize; 12],
+}
+
+/// Why an assembly failed and whether the physical QSA owners survived it.
+pub(in crate::qwen_forward) struct AssembleFailure<'ctx> {
+    pub(in crate::qwen_forward) failure: ServeFailure,
+    /// The owners, when they could be recovered; `None` means the stack must be rebuilt.
+    pub(in crate::qwen_forward) owners: Option<QsaOwners<'ctx>>,
+}
+impl<'ctx> AssembleFailure<'ctx> {
+    fn lost(failure: impl Into<ServeFailure>) -> Self {
+        Self { failure: failure.into(), owners: None }
+    }
+}
+
+/// The GDN priors of the thirty-six recurrent layers in layer order, as the canonical image takes them.
+fn gdn_layer_priors<'p>(binding: &ModelBinding, base: &'p OriginalVerifiedBase<'_>) -> Result<Vec<&'p GdnPrior>> {
+    let mut priors = Vec::new();
+    priors.try_reserve_exact(36).map_err(|_| Error::InputAllocation)?;
+    for layer in binding.ordered_layers() {
+        if layer.kind() == BoundLayerKind::Gdn {
+            priors.push(base.gdn[layer.index() as usize].as_ref().ok_or(Error::IdentityMismatch)?);
+        }
+    }
+    if priors.len() != 36 {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(priors)
+}
+
+/// Upload the session's PLE prior into the device history image the commit graph keeps current.
+pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
+    base: &OriginalVerifiedBase<'_>,
+    ple_history: &mut DeviceBuffer<'ctx>,
+) -> std::result::Result<(), ServeFailure> {
+    let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
+    if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
+        return Err(Error::InvalidDimension.into());
+    }
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(PLE_HISTORY_BYTES).map_err(|_| Error::InputAllocation)?;
+    for value in ple.history() {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    ple_history.copy_from(&bytes)?;
+    Ok(())
+}
+
+/// The PLE history image as the commit graph left it (after the last committed window).
+pub(in crate::qwen_forward) fn read_ple_history(ple_history: &DeviceBuffer<'_>) -> Result<Box<[f32]>> {
+    if ple_history.len() != PLE_HISTORY_BYTES {
+        return Err(Error::InvalidDimension);
+    }
+    let bytes = ple_history.copy_to_owned(PLE_HISTORY_BYTES).map_err(|e| driver_error(&e))?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(PLE_HISTORY_VALUES).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+    Ok(values.into_boxed_slice())
+}
+
+/// The model weights the window graphs read in place for the whole phase, all borrowed from the caches that
+/// own them: projections, hyper-connection / PLE and QSA operands from the dense cache, router and shared
+/// experts from the MoE cache, and the PLE scratch the stack owns.
+pub(in crate::qwen_forward) struct VerifyWeights<'a, 'ctx> {
+    pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) moe: &'a MoeWeightCache<'ctx>,
+    pub(in crate::qwen_forward) shared: &'a SharedKeys,
+    pub(in crate::qwen_forward) formats: &'a OriginalVerifyExpertFormats,
+    pub(in crate::qwen_forward) ple_scratch: &'a DeviceBuffer<'ctx>,
+}
+
+/// Build the canonical GDN image from the GDN priors, the QSA journal over the handed-over owners, and
+/// record every window graph and the commit graph. `ple_history` must already hold the seeded image
+/// (`seed_ple_history`) and outlive the phase; the caller keeps its own shared reference to read it back.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
+    binding: &ModelBinding,
+    weights: &VerifyWeights<'a, 'ctx>,
+    context: &'ctx Context<'ctx>,
+    output: &OriginalNativeOutput<'ctx>,
+    base: &OriginalVerifiedBase<'ctx>,
+    owners: QsaOwners<'ctx>,
+    ple_history: &'a DeviceBuffer<'ctx>,
+    rope: &RopeConstants,
+    blobs: &ExpertBlobSizes,
+    max_t: usize,
+    max_cells: usize,
+) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+    let dense = weights.dense;
+    // Everything that can be refused WITHOUT consuming the owners is checked first.
+    let prepare = (|| -> std::result::Result<_, ServeFailure> {
+        let geometry = verify_geometry(max_t, max_cells, blobs)?;
+        blobs.layout()?;
+        let priors = gdn_layer_priors(binding, base)?;
+        let states: [&[f32]; 36] = std::array::from_fn(|i| priors[i].values());
+        let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
+        let canonical = context.original_verify_canonical_gdn(states, histories)?;
+        // PLE history: the seeded device image the commit graph keeps current.
+        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
+            return Err(Error::InvalidDimension.into());
+        }
+        let gamma = dense.original_verify_qsa_gamma(binding)?;
+        Ok((geometry, canonical, gamma))
+    })();
+    let (geometry, mut canonical, gamma) = match prepare {
+        Ok(parts) => parts,
+        Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
+    };
+    // ---- from here the owners move into the journal
+    let mut slots = Vec::new();
+    let mut indices = Vec::new();
+    let mut mapped = Vec::new();
+    for (slot, owner) in owners.into_iter().enumerate() {
+        if let Some((index, kv)) = owner {
+            slots.push(slot);
+            indices.push(index);
+            mapped.push(kv);
+        }
+    }
+    let slots: [usize; 12] = slots.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let indices: [OriginalQsaResidentIndex<'ctx>; 12] =
+        indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
+        mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
+        .map_err(AssembleFailure::lost)?;
+    let recorded = (|| -> std::result::Result<_, ServeFailure> {
+        let mut verifier = OriginalVerifier::<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>::new(context, geometry)?;
+        let built = (|| -> std::result::Result<(Vec<Option<OriginalVerifyWindowResources<'a, 'ctx>>>, OriginalVerifyWindowResources<'a, 'ctx>), ServeFailure> {
+            let mut windows = Vec::new();
+            windows.try_reserve_exact(max_t).map_err(|_| Error::InputAllocation)?;
+            let mut aggregate = |t: usize| -> std::result::Result<OriginalVerifyWindowResources<'a, 'ctx>, ServeFailure> {
+                let gdn_weights = dense.original_verify_gdn_weights(binding)?;
+                let journal = verifier.bank()?.gdn_journal(&mut canonical, gdn_weights, Some(ple_history))?;
+                let head = output.rows(binding, t)?;
+                let resources = OriginalVerifyResources::new(context, journal, Rc::clone(&qsa), head)?;
+                let embed = output.embedding(binding)?.rows(t)?;
+                let window = OriginalVerifyWindowResources::new(context, resources, embed, blobs.layout()?, t)?
+                    .with_projections(dense.original_verify_projections(binding, &geometry)?)?
+                    .with_gr(dense.original_verify_gr(binding, weights.ple_scratch, ple_history)?)?
+                    .with_qsa(dense.original_verify_qsa(binding, &geometry)?)?
+                    .with_moe(weights.moe.original_verify_moe(binding, dense, &geometry, weights.shared, weights.formats.clone())?)?;
+                Ok(window)
+            };
+            for t in 1..=max_t {
+                windows.push(Some(aggregate(t)?));
+            }
+            let commit = aggregate(max_t)?;
+            Ok((windows, commit))
+        })();
+        let (mut windows, commit) = match built {
+            Ok(parts) => parts,
+            Err(failure) => {
+                let _ = verifier.close();
+                return Err(failure);
+            }
+        };
+        let recorded = verifier.record_all(
+            OriginalVerifyWindowPolicy::mode17(),
+            |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
+            commit,
+        );
+        if let Err(error) = recorded {
+            // dropping the unused aggregates and closing the verifier releases every journal reference
+            drop(windows);
+            let _ = verifier.close();
+            return Err(error.into());
+        }
+        Ok(verifier)
+    })();
+    drop(canonical);
+    match recorded {
+        Ok(verifier) => Ok(DecodeResources { verifier, qsa, slots }),
+        Err(failure) => {
+            // every aggregate is gone: the journal can give the owners back
+            let owners = recover(qsa, slots);
+            Err(AssembleFailure { failure, owners })
+        }
+    }
+}
+
+/// Close the verifier (drains both streams, drops every graph and aggregate) and take the physical QSA
+/// owners back from the journal.
+pub(in crate::qwen_forward) fn disassemble<'a, 'ctx>(
+    resources: DecodeResources<'a, 'ctx>,
+) -> std::result::Result<QsaOwners<'ctx>, ServeFailure> {
+    let DecodeResources { verifier, qsa, slots } = resources;
+    let closed = verifier.close();
+    let recovered = recover(qsa, slots);
+    match (closed, recovered) {
+        (Ok(()), Some(owners)) => Ok(owners),
+        (Err(error), _) => Err(error.into()),
+        (Ok(()), None) => Err(Error::IdentityMismatch.into()),
+    }
+}
+
+fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize; 12]) -> Option<QsaOwners<'ctx>> {
+    let (indices, mapped) = OriginalVerifyQsaJournal::into_owners(qsa).ok()?;
+    let mut owners: QsaOwners<'ctx> = std::array::from_fn(|_| None);
+    for ((slot, index), kv) in slots.into_iter().zip(indices).zip(mapped) {
+        *owners.get_mut(slot)? = Some((index, kv));
+    }
+    Some(owners)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn driver_refusals_keep_their_words_and_a_stable_class() {
+        let unbound = leleka_cuda_driver::Error::InvalidDriverValue("Original verifier producer unbound: router");
+        let failure = ServeFailure::from(unbound);
+        assert_eq!(failure.error, Error::Unsupported(Stage::Executor));
+        assert_eq!(failure.detail.as_deref(), Some("Original verifier producer unbound: router"));
+        assert!(failure.describe().contains("router"));
+        let sealed = ServeFailure::from(leleka_cuda_driver::Error::UnsupportedQwenOperation);
+        assert_eq!(sealed.error, Error::Unsupported(Stage::Session));
+        assert!(sealed.detail.as_deref().is_some_and(|d| d.contains("unsealed")));
+        let plain = ServeFailure::from(leleka_cuda_driver::Error::ContextMismatch);
+        assert_eq!((plain.error, plain.detail), (Error::IdentityMismatch, None));
+        assert_eq!(ServeFailure::from(Error::NonFinite).describe(), "NonFinite");
+    }
+
+    #[test]
+    fn the_ple_history_image_is_nine_slots_of_the_channel_width() {
+        assert_eq!(PLE_HISTORY_VALUES, 92_160);
+        assert_eq!(PLE_HISTORY_BYTES, 368_640);
+    }
+}

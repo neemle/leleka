@@ -505,7 +505,8 @@ fn render(v: &Value) -> Result<(String, u32, FixedPoint), &'static str> {
             reasoning: None,
         })
         .collect::<Vec<_>>();
-    let prompt = runtime_prompt::render(&messages, Effort::None)?;
+    let prompt = runtime_prompt::render(&messages, Effort::None)
+        .map_err(|_| "prompt template rendering failed")?;
     if prompt.len() > 1024 * 1024 {
         return Err("prompt_limit");
     }

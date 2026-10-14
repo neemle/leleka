@@ -195,9 +195,9 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
             }
         }
         let asset = if form == OriginalMtpRopeForm::LegacyTable {
-            SESSION_LEGACY_ASSET
+            session_legacy_asset()
         } else {
-            SESSION_NATIVE_ASSET
+            session_native_asset()
         }
         .ok_or(Error::UnsupportedQwenOperation)?;
         if asset.windows(8).any(|w| w == b"UNSEALED") {
@@ -349,8 +349,14 @@ impl<'ctx> OriginalMtpSessionResources<'ctx> {
         })
     }
 }
-const SESSION_NATIVE_ASSET: Option<&[u8]> = None;
-const SESSION_LEGACY_ASSET: Option<&[u8]> = None;
+const SESSION_NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn session_native_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("mtp_original_session_native_rope.ptx"), "\0").as_bytes(), SESSION_NATIVE_ASSET_PIN)
+}
+const SESSION_LEGACY_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn session_legacy_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("mtp_original_session_legacy_rope.ptx"), "\0").as_bytes(), SESSION_LEGACY_ASSET_PIN)
+}
 const SESSION_NATIVE_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_analytic", c"mtp_session_table"];
 const SESSION_LEGACY_ENTRIES: &[&std::ffi::CStr] = &[c"mtp_session_legacy"];
 impl SessionOwned<'_> {
@@ -445,4 +451,12 @@ impl OriginalMtpSessionRopePlan<'_> {
         }
         op
     }
+}
+
+/// Sealed-state of the two compiled MTP session assets (probe only).
+pub(crate) fn session_assets_sealed() -> [(&'static str, bool); 2] {
+    [
+        ("mtp_session.native", session_native_asset().is_some()),
+        ("mtp_session.legacy", session_legacy_asset().is_some()),
+    ]
 }

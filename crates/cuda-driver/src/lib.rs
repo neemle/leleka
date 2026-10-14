@@ -3095,6 +3095,7 @@ pub use qsa_native_gate::QsaNativeGate;
 
 mod original_sampler;
 mod original_sampler_params;
+mod sealed_ptx;
 #[allow(unsafe_code)]
 mod original_sampler_ffi;
 #[allow(unsafe_code)]
@@ -3247,7 +3248,7 @@ pub use original_verify::{
     OriginalVerifyGdnProjections, OriginalVerifyGrBinding, OriginalVerifyMoeBinding,
     OriginalVerifyMoeLayerWeights, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
     OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
-    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PleBuffers, PleKeyBuffer, QsaRope,
+    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PLE_SCRATCH_BYTES, PleBuffers, PleKeyBuffer, QsaRope,
     unsealed_window_assets,
 };
 #[cfg(all(
@@ -3271,3 +3272,27 @@ pub use original_verify::{
     target_pointer_width = "64"
 ))]
 pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};
+
+// Which compiled assets the Original serve stack needs, and which of them are sealed in this build.
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod original_serve_assets;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_serve_assets::{
+    OriginalAssetKind, OriginalAssetStatus, original_serve_asset_status, original_serve_assets_sealed,
+    unsealed_original_serve_assets,
+};
+// Session-lineage reads over the verifier QSA journal (see the file header).
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod original_serve_access;

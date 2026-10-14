@@ -137,6 +137,7 @@ pub use full_forward::{
     OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
     OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpStepOutput,
 };
+pub(crate) use full_forward::session_assets_sealed;
 enum ScalarCommand {
     Kernel {
         asset: usize,

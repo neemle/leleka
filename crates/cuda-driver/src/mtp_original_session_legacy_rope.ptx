@@ -1,0 +1,2 @@
+// UNSEALED placeholder for mtp_original_session_legacy_rope.cu.
+// Build per docs/cuda-seal-plan*.json (scripts/gpu-bringup/compile_assets.py), then pin with seal_pins.py.

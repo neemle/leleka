@@ -27,6 +27,11 @@ pub(in crate::qwen_forward) mod chunk;
 #[path = "session_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
 
+// Publication of a verified Original window (the native verifier's accepted-prefix commit).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "session_original_verified.rs"]
+pub(in crate::qwen_forward) mod original_verified;
+
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
 pub(super) struct QwenStepTxn<'session, 'driver> {
@@ -462,6 +467,11 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
                 return Err(Error::Unsupported(Stage::Executor));
             }
             match output {
+                // A token callback without a produced logits/argmax is a skipped
+                // forward (Unsupported), distinct from a wrong callback token.
+                Some(_) if !self.prefill_finished && self.forward_output.is_none() => {
+                    return Err(Error::Unsupported(Stage::Executor));
+                }
                 Some(value) if !self.prefill_finished && self.forward_output == Some(value) => {}
                 None if self.prefill_finished && self.forward_output.is_none() => {}
                 _ => return Err(Error::IdentityMismatch),
@@ -504,6 +514,11 @@ pub(crate) struct QwenSession<'driver> {
     qsa_layers: [bool; STATE_CAPACITY],
     qsa_owner: QsaOwner,
     qsa_states: [Option<QsaIndexPrior>; STATE_CAPACITY],
+    /// While the native verifier owns the recurrent state of a decode phase, the session publishes only
+    /// the cheap lineage (position, predecessors, resident QSA witnesses) per committed round. The GDN and
+    /// PLE host priors then stay at this position until `publish_original_resident_state` reads the
+    /// verifier's canonical image back once; `None` means they are in step with `next_position`.
+    state_lag: Option<u64>,
     #[cfg(all(target_os="linux",target_arch="x86_64"))]
     resident_qsa_states: [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
@@ -785,6 +800,7 @@ impl<'driver> QwenSession<'driver> {
             }),
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            state_lag: None,
             #[cfg(all(target_os="linux",target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }
@@ -916,6 +932,7 @@ impl<'driver> QwenSession<'driver> {
         self.gdn_states = std::array::from_fn(|_| None);
         self.qsa_owner = QsaOwner::new();
         self.qsa_states = std::array::from_fn(|_| None);
+        self.state_lag = None;
         #[cfg(all(target_os="linux",target_arch="x86_64"))]
         {self.resident_qsa_states=std::array::from_fn(|_|None);}
         self.cuda_failed = false;
@@ -945,6 +962,7 @@ impl QwenSession<'_> {
             qsa_layers: [false; STATE_CAPACITY],
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            state_lag: None,
             #[cfg(all(target_os="linux",target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }

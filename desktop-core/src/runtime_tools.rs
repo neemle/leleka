@@ -492,7 +492,8 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
     } else {
         &policy.catalog.flat[..]
     };
-    let prompt = crate::runtime_prompt::render_with_tools(&messages, Effort::None, flat)?;
+    let prompt = crate::runtime_prompt::render_with_tools(&messages, Effort::None, flat)
+        .map_err(|_| "prompt template rendering failed")?;
     if prompt.len() > REQUEST_LIMIT {
         return Err("prompt_limit");
     }

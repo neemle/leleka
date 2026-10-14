@@ -1085,6 +1085,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             qsa_layers: self.session.qsa_layers,
             qsa_owner: self.session.qsa_owner.clone(),
             qsa_states: self.next_qsa.clone(),
+            state_lag: None,
             #[cfg(all(target_os="linux",target_arch="x86_64"))]
             resident_qsa_states:self.session.resident_qsa_states.clone(),
         })

@@ -173,6 +173,34 @@ impl<'ctx> OriginalDraftSession<'ctx>{
         if result.is_err(){self.failed=true;}
         result
     }
+    /// Roll the MTP ring back to `prior` and rebind it to the (already restored) target branch. The
+    /// serve host calls this for a failed round after the target side was repaired: both physical
+    /// restores are attempted by the caller's order (target first, then this).
+    pub(in crate::qwen_forward) fn restore_current(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&QwenSession<'ctx>,prior:&OriginalDraftCheckpoint)->Result<()> {
+        self.restore_physical(binding,dense,prior)?;
+        let actual=session.target_origin()?;
+        self.rebind_restored(prior,&actual)
+    }
+    /// A new request starts from the empty prompt: roll the ring back to the empty snapshot taken at load
+    /// (`empty`, position 0) and rebind it to the session, which must stand at position 0 again. Unlike
+    /// `restore_current` the draft's current origin is NOT required to equal the checkpoint's: the whole
+    /// previous request lies between them, and the empty ring holds no history to disagree with.
+    pub(in crate::qwen_forward) fn reset_to_empty(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&QwenSession<'ctx>,empty:&OriginalDraftCheckpoint)->Result<()> {
+        let actual=session.target_origin()?;
+        if self.failed||!self.binding.matches(&binding.identity())||!empty.binding.matches(&self.binding)
+            ||empty.origin.next_position()!=0||empty.snapshot.next_position()!=0||empty.first_materialized!=0
+            ||actual.next_position()!=0||!actual.same_session(&empty.origin)||!self.origin.same_session(&actual){
+            return Err(Error::IdentityMismatch);
+        }
+        let context=dense.retained_context(binding,self.context)?;
+        let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+        let result=self.ring.as_mut().ok_or(Error::IdentityMismatch)?.restore(&mut workspace,&empty.snapshot)
+            .map_err(draft_driver_error);
+        if result.is_err(){self.failed=true;return result;}
+        self.origin=actual;self.snapshot=empty.snapshot.clone();self.first_materialized=0;Ok(())
+    }
     pub(super) fn rebind_restored(&mut self,prior:&OriginalDraftCheckpoint,actual:&TargetStepOrigin)->Result<()> {
         if self.failed||!self.origin.same_prefix(&prior.origin)||!actual.same_session(&prior.origin)
             ||actual.next_position()!=prior.origin.next_position()

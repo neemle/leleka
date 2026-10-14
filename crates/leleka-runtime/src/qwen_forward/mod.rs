@@ -89,3 +89,19 @@ mod original_mtp_full_owner;
 mod original_mtp_verified_adapter;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 mod original_serve_native;
+
+// The routed-expert tier of the Original verifier window (all-CPU pool over the pinned mapped weights).
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_pool;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_ledger;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_config;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_verifier;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_host;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_request;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_stack;

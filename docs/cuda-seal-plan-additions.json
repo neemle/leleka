@@ -5,8 +5,8 @@
   {
    "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
    "cu_pin": {
-    "sha256": "7a3a9afcc08393086f6077bbe093747ce9cdc9e903a45b6a9368810ec59ad034",
-    "bytes": 23743
+    "sha256": "6ee7f0d468a714767f684ebe302cd2e269f68764944dd862ed92a94813c7f1e4",
+    "bytes": 23880
    },
    "ptx": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
    "flags": [
@@ -209,5 +209,117 @@
    ],
    "note": "Wired by closed_kernels_gpu.rs (ClosedKernels::s_gemv / s2_gemv over the s_gemv_legacy planners, dynamic shared memory via Api::launch_closed) behind a zero PTX pin; nothing calls it by default."
   }
- ]
+ ],
+ "flags_policy_audit": {
+  "audited": "2026-10-14 with scripts/cuda-stubs/literal_diff.py (SOURCES=1) over every crates/cuda-driver/src/*.cu, against engine/strata/CMakeLists.txt",
+  "cmake_policy": {
+   "per_source_use_fast_math": [
+    "native_mmvq",
+    "native_bf16",
+    "native_gr_norm",
+    "native_moe",
+    "native_gdn",
+    "native_gr_postops",
+    "native_router",
+    "native_gdn_preprocess",
+    "native_qsa",
+    "native_rope",
+    "native_ple_postops",
+    "native_flash_attn",
+    "native_qsa_indexer",
+    "native_qsa_score"
+   ],
+   "cmake_lines": "engine/strata/CMakeLists.txt:340-352 (strata_kernels), :965 (strata_mmq)",
+   "strata_mmq_extended_lambda_use_fast_math": [
+    "src/prefill/moe_mmq.cu",
+    "src/prefill/ggml_cuda_host.cu",
+    "ggml-cuda/quantize.cu",
+    "ggml-cuda/template-instances/mmq-instance-*.cu"
+   ],
+   "everything_else": "default nvcc flags (no --use_fast_math); strata_next_kar* add CUDA_STANDARD 17 only"
+  },
+  "unsealed_assets_without_an_entry_in_the_three_additions_files": [
+   {
+    "cu": "mmq_original_group_swiglu.cu",
+    "original": "prefill/moe_mmq.cu swiglu_kernel / copy16_kernel",
+    "required": "--extended-lambda -use_fast_math (strata_mmq). swiglu_kernel computes g / (1 + __expf(-g)) * u, so the division is rcp.approx under fast math; a precise build is NOT the Original",
+    "entries": [
+     "leleka_original_mmq_swiglu",
+     "leleka_original_mmq_gather",
+     "leleka_original_mmq_gu_finite"
+    ],
+    "note": "leleka_original_mmq_gu_finite is a port-side integer exponent scan, not an Original kernel"
+   },
+   {
+    "cu": "mmq_original_group_mul.cu / mmq_original_group_fixup.cu / mmq_original_formats.cu / mmq_original_formats_fixup.cu",
+    "original": "ggml-cuda mmq.cuh instances (strata_mmq)",
+    "required": "-use_fast_math (the .cu headers already say so); 66 mul_mat_q + 66 stream-k fixup instantiations are exactly the (type,width) set of ffi.rs mmq_original_group_function"
+   },
+   {
+    "cu": "mtp_original_scalar_gr.cu",
+    "original": "kernels/cuda/fused_gr.cu",
+    "required": "default (precise)"
+   },
+   {
+    "cu": "mtp_original_scalar_norm.cu",
+    "original": "native_qsa.cu norm<1024> + native_rope.cu apply<false>",
+    "required": "--use_fast_math"
+   },
+   {
+    "cu": "mtp_original_session_native_rope.cu",
+    "original": "native_rope.cu apply<TAB>",
+    "required": "--use_fast_math"
+   },
+   {
+    "cu": "mtp_original_session_legacy_rope.cu",
+    "original": "rope.cu rope_neox_kernel",
+    "required": "default (precise)"
+   },
+   {
+    "cu": "original_sampler.cu (= mtp_original_full_coupled.cu = native_head_sampler.cu text)",
+    "original": "kernels/cuda/sampler.cu",
+    "required": "default (precise)"
+   },
+   {
+    "cu": "native_parity.cu",
+    "original": "iq_kernels.cu",
+    "required": "default (precise); test harness only"
+   },
+   {
+    "cu": "native_head_native.cu / native_head_iq.cu / native_head_sampler.cu",
+    "original": "native_mmvq.cu / iq_kernels.cu / sampler.cu",
+    "required": "native_head_native: --use_fast_math (native_mmvq); the other two precise. These are byte/semantic twins of the sealed mtp_original_full_head_* sources and are not referenced by any Rust asset"
+   },
+   {
+    "cu": "kar_decode_levels.cu",
+    "original": "none (gpu/kar/src/kar_expert.cu pairing; spec in crates/model-format/src/kar_kernel_model.rs)",
+    "required": "precise: --ftz=false --prec-div=true --prec-sqrt=true --fmad=true; the multiply uses explicit __fmul_rn/__fadd_rn"
+   }
+  ],
+  "sealed_assets_built_precise_whose_original_is_fast_math": [
+   "mtp_original_tail (native_mmvq)",
+   "mtp_original_full_checks (native_mmvq)",
+   "mtp_original_full_head_native (native_mmvq)",
+   "mtp_original_full_bf16 (native_bf16)",
+   "mtp_original_full_router (native_router)",
+   "mtp_original_full_gr_norm (native_gr_norm)",
+   "mtp_original_full_gr_post (native_gr_postops)",
+   "mtp_original_full_combine (native_moe)",
+   "mtp_original_full_qnorm / mtp_original_full_qsa_gate / qsa_native_gate (native_qsa)",
+   "qsa_decode_postops (native_qsa norm + native_rope)",
+   "original_verify_qsa / qsa_prompt_indexer (native_qsa_indexer)",
+   "ple_native_batch / ple_prompt_device (native_ple_postops)",
+   "moe_route_top10 (native_router)",
+   "mtp_original_prefill_mmq / _fixup / _quant (strata_mmq -use_fast_math: the q8_1 quantizer divides)"
+  ],
+  "sealed_assets_whose_original_is_precise": [
+   "mtp_original_full_attention (qsa_decode_attn)",
+   "qsa_prompt_postops (prefill/kernels.cu)",
+   "qsa_prompt_select (qsa_select.cu)",
+   "mtp_original_full_router_legacy (router_top10)",
+   "mtp_original_full_fused_gr (fused_gr)",
+   "mtp_original_full_s2 / mtp_original_full_shared / mtp_original_full_verify / mtp_original_full_element / mtp_original_full_gr_write / mtp_original_full_head_iq / mtp_original_full_head_sampler / mtp_original_full_coupled / mtp_original_full_quant80"
+  ],
+  "stale_toolkit_comments": "kar_decode_levels.cu, experimental_*.cu, mmq_original_group_*.cu, mmq_original_formats*.cu say nvcc 12.8.93; deploy/cuda-toolkit.lock.json and scripts/build-original-verify-ptx.sh pin 13.0.88"
+ }
 }

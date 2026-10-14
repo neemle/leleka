@@ -124,6 +124,34 @@ impl GdnPrior {
         Ok(Self(Rc::new(State { binding: prior.0.binding.clone(), owner: prior.0.owner.clone(),
             layer: prior.layer(), next_position, values, history })))
     }
+    /// The recurrent state after a verifier accepted-prefix commit. The verifier journals the window and
+    /// the commit graph replays exactly the accepted rows into its canonical state; `values`/`history` are
+    /// that canonical layer image read back after the commit event. `rows` is the number of accepted rows
+    /// (`1..=8`); the position advances by exactly that many, never by a requested future position.
+    pub(in crate::qwen_forward) fn from_original_verified(
+        prior: &Self,
+        rows: usize,
+        values: Box<[f32]>,
+        history: Box<[f32]>,
+    ) -> Result<Self> {
+        if rows == 0 {
+            return Err(Error::InvalidDimension);
+        }
+        validate_values(&values, STATE_ELEMENTS)?;
+        validate_values(&history, HISTORY_ELEMENTS)?;
+        let next_position = prior
+            .next_position()
+            .checked_add(rows as u64)
+            .ok_or(Error::Overflow)?;
+        Ok(Self(Rc::new(State {
+            binding: prior.0.binding.clone(),
+            owner: prior.0.owner.clone(),
+            layer: prior.layer(),
+            next_position,
+            values,
+            history,
+        })))
+    }
     pub(in crate::qwen_forward) fn same_state(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }

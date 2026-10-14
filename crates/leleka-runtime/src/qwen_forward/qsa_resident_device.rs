@@ -20,13 +20,36 @@ impl ResidentQsaPrior<'_>{
  pub(in crate::qwen_forward) fn layer(&self)->LayerId{self.0.layer}
  pub(in crate::qwen_forward) fn same_prior(&self,other:&Self)->bool{Rc::ptr_eq(&self.0,&other.0)}
  pub(in crate::qwen_forward) fn validate_for_session(&self,binding:&ModelBinding,session:&QwenSession<'_>,layer:LayerId,end:u64)->Result<()>{
+  self.validate_for_identity(&binding.identity(),session,layer,end)
+ }
+ /// Same check from the model identity alone (the session carries it), for callers without a `ModelBinding`.
+ pub(in crate::qwen_forward) fn validate_for_identity(&self,identity:&BindingIdentity,session:&QwenSession<'_>,layer:LayerId,end:u64)->Result<()>{
   self.0.origin.validate_projection_branch(session)?;session.validate_resident_qsa_owner(&self.0.owner)?;
   let context=session.mtp_context()?;
-  if !self.0.binding.matches(&binding.identity())||!self.0.provider.matches(&binding.identity(),layer.get())||layer!=self.layer()||end!=self.next_position()||self.0.index.next_position()!=self.0.kv.next_position(){return Err(Error::IdentityMismatch)}
+  if !self.0.binding.matches(identity)||!self.0.provider.matches(identity,layer.get())||layer!=self.layer()||end!=self.next_position()||self.0.index.next_position()!=self.0.kv.next_position(){return Err(Error::IdentityMismatch)}
   self.0.index.validate_retained(context).map_err(device_error)?;self.0.kv.validate_retained().map_err(device_error)?;
   if context.is_poisoned(){return Err(Error::CudaExecution)}Ok(())
  }
 
+}
+impl<'ctx> ResidentQsaPrior<'ctx>{
+ /// The same layer's lineage after the native verifier committed more rows. The verifier owns the physical
+ /// index image and mapped K/V for the whole decode phase; after each commit event the runtime records where
+ /// both now end (an index checkpoint and a mapped prefix of the verifier's own journal) as the session's
+ /// resident witness. Binding, owner and weight provider are inherited, never re-derived.
+ /// The EMPTY lineage (index image and mapped K/V both at position 0) re-stamped onto another branch
+ /// generation of the same session. The empty state is content-independent by construction (no cell is
+ /// reachable), so a position-0 prior taken at load remains the exact reset target after any number of
+ /// restores; any later position is refused.
+ pub(in crate::qwen_forward) fn rebased_empty(&self,origin:TargetStepOrigin)->Result<Self>{
+  if self.0.index.next_position()!=0||self.0.kv.next_position()!=0||origin.next_position()!=0||self.0.origin.next_position()!=0
+   ||!self.0.origin.same_session(&origin){return Err(Error::IdentityMismatch)}
+  Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index:self.0.index.clone(),kv:self.0.kv.clone()})))
+ }
+ pub(in crate::qwen_forward) fn advanced(&self,origin:TargetStepOrigin,index:OriginalQsaIndexCheckpoint<'ctx>,kv:OriginalQsaMappedPrefix)->Result<Self>{
+  if index.next_position()!=kv.next_position()||(index.next_position() as u64)<self.next_position(){return Err(Error::IdentityMismatch)}
+  Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index,kv})))
+ }
 }
 pub(in crate::qwen_forward) struct ResidentQsaLayer<'ctx>{context:&'ctx Context<'ctx>,index:OriginalQsaResidentIndex<'ctx>,kv:OriginalQsaMappedJournal<'ctx>,current:ResidentQsaPrior<'ctx>}
 impl<'ctx> ResidentQsaLayer<'ctx>{
@@ -87,12 +110,30 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
  /// index and mapped K/V owners used by the prompt executor; it never clones
  /// a checkpoint or recreates state from a final image.  The returned prior
  /// remains the session lineage witness for the exact transferred prefix.
- pub(in crate::qwen_forward) fn into_verifier_owners(self)->Result<(OriginalQsaResidentIndex<'ctx>,OriginalQsaMappedJournal<'ctx>,ResidentQsaPrior<'ctx>)>{
+ pub(in crate::qwen_forward) fn check_handoff(&self)->Result<()>{
   self.index.validate_context(self.context).map_err(device_error)?;
   self.index.validate_checkpoint(&self.current.0.index).map_err(device_error)?;
   self.kv.validate_prefix(&self.current.0.kv).map_err(device_error)?;
   if self.index.next_position()!=self.current.0.index.next_position()||self.kv.next_position()!=self.current.0.kv.next_position()||self.index.next_position()!=self.kv.next_position(){return Err(Error::IdentityMismatch)}
+  Ok(())
+ }
+ pub(in crate::qwen_forward) fn into_verifier_owners(self)->Result<(OriginalQsaResidentIndex<'ctx>,OriginalQsaMappedJournal<'ctx>,ResidentQsaPrior<'ctx>)>{
+  self.check_handoff()?;
   Ok((self.index,self.kv,self.current))
+ }
+ /// The reverse of `into_verifier_owners`, after the verifier graphs have all been closed and the journal's
+ /// owners recovered: the prompt executor takes the SAME physical index and mapped K/V back at the session's
+ /// current lineage `current`. The physical owners are always rolled back to `current` (a no-op copy when the
+ /// last window committed; the repair when a window was abandoned mid-flight), so a layer never re-enters
+ /// the prompt path at a position the session does not hold.
+ #[allow(clippy::too_many_arguments)]
+ pub(in crate::qwen_forward) fn from_verifier_owners(binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>,index:OriginalQsaResidentIndex<'ctx>,kv:OriginalQsaMappedJournal<'ctx>,current:ResidentQsaPrior<'ctx>,ws:&mut NativeBatchWorkspace<'ctx>)->Result<Self>{
+  cache.validate(binding)?;let origin=session.target_origin()?;let context=cache.retained_context(binding,session.mtp_context()?)?;
+  current.validate_for_session(binding,session,current.layer(),origin.next_position())?;
+  index.validate_context(context).map_err(device_error)?;kv.validate_context(context).map_err(device_error)?;
+  let mut layer=Self{context,index,kv,current:current.clone()};
+  layer.restore(binding,cache,session,&current,ws)?;
+  Ok(layer)
  }
  pub(in crate::qwen_forward) fn close(self)->Result<()>{let index=self.index.close().map_err(device_error);let kv=self.kv.close().map_err(device_error);index?;kv}
 }
