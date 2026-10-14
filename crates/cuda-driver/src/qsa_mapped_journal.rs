@@ -141,6 +141,16 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
 }
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx>{
+ /// Fixed device addresses the captured verifier window binds for this layer's streamed INT8 KV:
+ /// (resident pools `[k_q, v_q, k_scale, v_scale]`, page table, host copy `[k_q, v_q, k_scale, v_scale]`,
+ /// resolver `[table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot]`).
+ /// Read only: no coverage, epoch or resolver state changes.
+ pub(crate) fn window_kv_addresses(&self)->Result<([u64;4],u64,[u64;4],[u64;7])>{
+  self.validate_context(self.owner.context)?;
+  let table=self.owner.pools.table()?;
+  let resolver=self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?.window_addresses(table)?;
+  Ok((self.owner.pools.addresses()?,table,self.owner.host_addresses()?,resolver))
+ }
  pub(crate) fn resolved_addresses(&mut self,w:&mut NativeBatchWorkspace<'ctx>,prefix:&OriginalQsaMappedPrefix,ids:&DeviceBuffer<'_>,steps:&DeviceBuffer<'_>,t:usize)->Result<([u64;4],u64,usize)>{
   self.validate_prefix(prefix)?;w.validate_context(self.owner.context)?;if !(1..=3).contains(&t){return Err(Error::InvalidQwenShape)}
   let ids=checked(self.owner.context,ids,t*2051*4)?;let steps=checked(self.owner.context,steps,t*16)?;

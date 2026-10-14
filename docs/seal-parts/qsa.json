@@ -1,0 +1,15 @@
+[
+  {
+    "source": "crates/cuda-driver/src/original_verify_window_qsa_gate.cu",
+    "ptx": "crates/cuda-driver/src/original_verify_window_qsa_gate.ptx",
+    "nvcc": [
+      "--ptx", "-std=c++17", "-O3", "-arch=sm_120", "--fmad=true", "--ftz=false", "--use_fast_math",
+      "-Iengine/strata/include", "-Iengine/strata/third_party/ggml",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
+    ],
+    "exports": ["verify_window_qsa_gate"],
+    "derived_from": "engine/strata/src/kernels/cuda/native_qsa.cu (kernel `gate`; CMakeLists.txt compiles native_qsa.cu with --use_fast_math)"
+  }
+]
