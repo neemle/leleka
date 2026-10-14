@@ -321,3 +321,53 @@ fn half_precision_kernels_refuse_short_buffers() {
         );
     }
 }
+
+#[test]
+fn the_expert_activation_matches_an_f64_reference_including_extremes() {
+    let mut rng = Rng(101);
+    let (alpha, limit) = (1.702f32, 7.0f32);
+    for len in [0usize, 1, 7, 8, 9, 100, 2880] {
+        let mut gate: Vec<f32> = (0..len).map(|_| rng.f32(12.0)).collect();
+        let mut up: Vec<f32> = (0..len).map(|_| rng.f32(12.0)).collect();
+        // extremes: far beyond the clamps in both directions and at the clamp edges
+        for (i, g) in [-200.0f32, 200.0, -7.0, 7.0, 0.0, -0.0, 50.0, -50.0]
+            .iter()
+            .enumerate()
+        {
+            if i < len {
+                gate[i] = *g;
+                up[i] = if i % 2 == 0 { 100.0 } else { -100.0 };
+            }
+        }
+        let mut s = vec![0f32; len];
+        sys::swiglu_oai_scalar(&gate, &up, alpha, limit, &mut s).unwrap();
+        let mut v = s.clone();
+        if sys::avx2_available() {
+            v.fill(f32::NAN);
+            sys::swiglu_oai_avx2(&gate, &up, alpha, limit, &mut v).unwrap();
+        }
+        for i in 0..len {
+            let x = f64::from(gate[i]).min(f64::from(limit));
+            let y = f64::from(up[i]).clamp(-f64::from(limit), f64::from(limit));
+            let exact = x / (1.0 + (-f64::from(alpha) * x).exp()) * (1.0 + y);
+            for (name, got) in [("scalar", s[i]), ("avx2", v[i])] {
+                let err = (f64::from(got) - exact).abs();
+                assert!(
+                    err <= 3e-6 * exact.abs() + 1e-30,
+                    "{name} len {len} #{i}: gate {} up {}: {got} vs {exact}",
+                    gate[i],
+                    up[i]
+                );
+            }
+        }
+    }
+    let mut out = [0f32; 3];
+    assert_eq!(
+        sys::swiglu_oai_scalar(&[1.0; 3], &[1.0; 2], alpha, limit, &mut out),
+        Err(sys::KernelError::LengthMismatch)
+    );
+    assert_eq!(
+        sys::swiglu_oai_scalar(&[1.0; 3], &[1.0; 3], alpha, limit, &mut out[..2]),
+        Err(sys::KernelError::LengthMismatch)
+    );
+}

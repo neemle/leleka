@@ -963,13 +963,11 @@ impl Model {
             for x in &xs {
                 ops::rms_norm(x, &layer.post_norm, c.rms_eps, &mut h);
                 let mut logits = vec![0.0f32; c.n_expert];
-                for (ex, slot) in logits.iter_mut().enumerate() {
-                    let w = &layer.router_w[ex * e..(ex + 1) * e];
-                    let mut dot = 0.0f32;
-                    for (a, b) in w.iter().zip(&h) {
-                        dot += a * b;
-                    }
-                    *slot = dot + layer.router_b[ex];
+                self.dispatch
+                    .rows_dot(&h, &layer.router_w, e, c.n_expert, &mut logits)
+                    .map_err(|err| ModelError::Invalid(format!("router kernel: {err}")))?;
+                for (slot, bias) in logits.iter_mut().zip(&layer.router_b) {
+                    *slot += bias;
                 }
                 chosen.push(ops::route_top_k(&logits, c.n_expert_used));
                 hqs.push(self.quantize(&h)?);
@@ -1015,17 +1013,21 @@ impl Model {
                 let (gate, up) = (&gu[2 * i], &gu[2 * i + 1]);
                 let na = per_expert[*ex].len();
                 let mut acts = Vec::with_capacity(na);
+                let mut act = vec![0.0f32; c.n_ff];
                 for a in 0..na {
-                    let act: Vec<f32> = (0..c.n_ff)
-                        .map(|r| {
-                            ops::swiglu_oai(
-                                gate[r * na + a],
-                                up[r * na + a],
-                                SWIGLU_ALPHA,
-                                SWIGLU_LIMIT,
-                            )
-                        })
-                        .collect();
+                    // the products come out as [row][token]: with one token the columns are contiguous
+                    let kernel = |g: &[f32], u: &[f32], out: &mut [f32]| {
+                        self.dispatch
+                            .swiglu_oai(g, u, SWIGLU_ALPHA, SWIGLU_LIMIT, out)
+                            .map_err(|err| ModelError::Invalid(format!("activation kernel: {err}")))
+                    };
+                    if na == 1 {
+                        kernel(gate, up, &mut act)?;
+                    } else {
+                        let g: Vec<f32> = (0..c.n_ff).map(|r| gate[r * na + a]).collect();
+                        let u: Vec<f32> = (0..c.n_ff).map(|r| up[r * na + a]).collect();
+                        kernel(&g, &u, &mut act)?;
+                    }
                     acts.push(self.quantize(&act)?);
                 }
                 down_jobs.push(MatvecJob {

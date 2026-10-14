@@ -108,6 +108,8 @@ type AttnScores =
     fn(&[f32], usize, &[u16], usize, usize, f32, &mut [f32]) -> Result<(), KernelError>;
 type AttnSum = fn(&[f32], usize, usize, &[u16], usize, &mut [f32]) -> Result<(), KernelError>;
 type ToHalf = fn(&[f32], &mut [u16]) -> Result<(), KernelError>;
+type RowsDot = fn(&[f32], &[f32], usize, usize, &mut [f32]) -> Result<(), KernelError>;
+type Swiglu = fn(&[f32], &[f32], f32, f32, &mut [f32]) -> Result<(), KernelError>;
 type ExpSum = fn(&mut [f32], f32) -> Result<f32, KernelError>;
 
 /// A resolved set of kernels for one level. Cheap to copy; resolve once at startup.
@@ -126,6 +128,8 @@ pub struct Dispatch {
     attn_weighted_sum: AttnSum,
     exp_shift_sum: ExpSum,
     f32_to_f16: ToHalf,
+    rows_dot: RowsDot,
+    swiglu_oai: Swiglu,
 }
 
 impl fmt::Debug for Dispatch {
@@ -159,6 +163,10 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_scalar,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
+                rows_dot: |q, rows, stride, n, out| {
+                    leleka_cpu_sys::attn_scores_scalar(q, 1, rows, stride, n, 1.0, out)
+                },
+                swiglu_oai: leleka_cpu_sys::swiglu_oai_scalar,
                 exp_shift_sum: leleka_cpu_sys::exp_shift_sum_scalar,
             },
             #[cfg(target_arch = "x86_64")]
@@ -175,6 +183,10 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+                rows_dot: |q, rows, stride, n, out| {
+                    leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out)
+                },
+                swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
                 exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
             },
             #[cfg(target_arch = "x86_64")]
@@ -193,6 +205,10 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+                rows_dot: |q, rows, stride, n, out| {
+                    leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out)
+                },
+                swiglu_oai: leleka_cpu_sys::swiglu_oai_avx2,
                 exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
             },
             #[cfg(not(target_arch = "x86_64"))]
@@ -292,6 +308,30 @@ impl Dispatch {
         out: &mut [f32],
     ) -> Result<(), KernelError> {
         (self.attn_weighted_sum)(weights, heads, n, values, stride, out)
+    }
+
+    /// `out[i] = dot(q, rows[i * stride ..][..q.len()])` for `i < n` in single precision (the router).
+    pub fn rows_dot(
+        &self,
+        q: &[f32],
+        rows: &[f32],
+        stride: usize,
+        n: usize,
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.rows_dot)(q, rows, stride, n, out)
+    }
+
+    /// The gpt-oss expert activation for `gate` and `up` (equal lengths) into `out`.
+    pub fn swiglu_oai(
+        &self,
+        gate: &[f32],
+        up: &[f32],
+        alpha: f32,
+        limit: f32,
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.swiglu_oai)(gate, up, alpha, limit, out)
     }
 
     /// Floats to half-precision bit patterns (round to nearest even); the slices must be equally long.

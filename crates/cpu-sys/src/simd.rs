@@ -265,6 +265,17 @@ pub fn attn_weighted_sum_f16_scalar(
     }
 }
 
+/// The gpt-oss expert activation ("swiglu-oai" in ggml): the gate is clamped from above, the linear
+/// part to `[-limit, limit]`, and `out = gate * sigmoid(alpha * gate) * (linear + 1)`.
+pub fn swiglu_oai_scalar(gate: &[f32], up: &[f32], alpha: f32, limit: f32, out: &mut [f32]) {
+    for ((o, g), u) in out.iter_mut().zip(gate).zip(up) {
+        let x = g.min(limit);
+        let y = u.clamp(-limit, limit);
+        let sigmoid = 1.0 / (1.0 + (alpha * -x).exp());
+        *o = x * sigmoid * (1.0 + y);
+    }
+}
+
 /// Converts floats to IEEE half bit patterns (round to nearest even), `dst.len() == src.len()`.
 pub fn f32_to_f16_slice_scalar(src: &[f32], dst: &mut [u16]) {
     for (d, s) in dst.iter_mut().zip(src) {
@@ -1472,6 +1483,33 @@ pub mod x86 {
             dst[i] = cvt_f32_f16(src[i]);
             i += 1;
         }
+    }
+
+    #[target_feature(enable = "avx2,fma")]
+    pub unsafe fn swiglu_oai_avx2(
+        gate: &[f32],
+        up: &[f32],
+        alpha: f32,
+        limit: f32,
+        out: &mut [f32],
+    ) {
+        let n = out.len().min(gate.len()).min(up.len());
+        let (lim, nlim) = (_mm256_set1_ps(limit), _mm256_set1_ps(-limit));
+        let (neg_alpha, one) = (_mm256_set1_ps(-alpha), _mm256_set1_ps(1.0));
+        let mut i = 0;
+        while i + 8 <= n {
+            let x = _mm256_min_ps(_mm256_loadu_ps(gate.as_ptr().add(i)), lim);
+            let y = _mm256_min_ps(
+                _mm256_max_ps(_mm256_loadu_ps(up.as_ptr().add(i)), nlim),
+                lim,
+            );
+            let e = exp256(_mm256_mul_ps(neg_alpha, x));
+            let sigmoid = _mm256_div_ps(one, _mm256_add_ps(one, e));
+            let r = _mm256_mul_ps(_mm256_mul_ps(x, sigmoid), _mm256_add_ps(one, y));
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), r);
+            i += 8;
+        }
+        super::swiglu_oai_scalar(&gate[i..n], &up[i..n], alpha, limit, &mut out[i..n]);
     }
 
     #[target_feature(enable = "avx2,fma")]
