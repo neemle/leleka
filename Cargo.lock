@@ -1019,8 +1019,16 @@ name = "leleka-cuda-driver"
 version = "0.1.0"
 dependencies = [
  "leleka-context",
+ "leleka-experimental-ref",
  "leleka-model-format",
  "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "leleka-experimental-ref"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 
@@ -1053,6 +1061,7 @@ dependencies = [
  "leleka-backend-api",
  "leleka-context",
  "leleka-cuda-driver",
+ "leleka-experimental-ref",
  "leleka-model-format",
  "leleka-native-cpu-expert",
  "leleka-quant-core",
