@@ -54,16 +54,29 @@
     "native_flash_attn.rs": {
      "sha256": "db43d4b64692024cc1c3647363c5a1731dca8410f160c8517ce8a1ff665a0132",
      "bytes": 10775
+    },
+    "closed_kernels.rs": {
+     "sha256": "4fdfaae52112dc60e21ec1aa5eca82baa7916bc706578018f3d941f69fcd3afa",
+     "bytes": 28979
+    },
+    "closed_kernels_gpu.rs": {
+     "sha256": "bf92ce678f4b1bee725771ac238313ea95159c9d124982902ca22069b76888da",
+     "bytes": 18057
     }
    },
-   "rust_fields_to_fill": {},
-   "encoding": "include_bytes",
+   "rust_fields_to_fill": {
+    "closed_kernels.rs": [
+     "PINS[0].source_sha256",
+     "PINS[0].ptx_sha256"
+    ]
+   },
+   "encoding": "concat_include_str",
    "seal_sha256": null,
    "seal_length": null,
    "entries": [
     "leleka_native_flash_attn_short"
    ],
-   "note": "Not wired: no Module loader/owner yet; needs a 2D block (32,4) launch, which the QSA ffi Module::launch does not offer. Grid 24, no dynamic smem."
+   "note": "Wired by closed_kernels_gpu.rs (ClosedKernels::native_flash_attn_short, grid 24, block (32, 4), no dynamic smem) behind a zero PTX pin; the (32, 4) block goes through the generic KAR launcher (Api::launch_closed). Run the closed_gpu_* ignored smokes before freezing the pin."
   },
   {
    "cu": "crates/cuda-driver/src/mmq_original_prefill_misc.cu",
@@ -114,16 +127,29 @@
     "device_arena.rs": {
      "sha256": "777a57fe571949e293e781fba254a0dae71ce2be7935ff4ad7435a3829bc23d0",
      "bytes": 8773
+    },
+    "closed_kernels.rs": {
+     "sha256": "4fdfaae52112dc60e21ec1aa5eca82baa7916bc706578018f3d941f69fcd3afa",
+     "bytes": 28979
+    },
+    "closed_kernels_gpu.rs": {
+     "sha256": "bf92ce678f4b1bee725771ac238313ea95159c9d124982902ca22069b76888da",
+     "bytes": 18057
     }
    },
-   "rust_fields_to_fill": {},
-   "encoding": "include_bytes",
+   "rust_fields_to_fill": {
+    "closed_kernels.rs": [
+     "PINS[2].source_sha256",
+     "PINS[2].ptx_sha256"
+    ]
+   },
+   "encoding": "concat_include_str",
    "seal_sha256": null,
    "seal_length": null,
    "entries": [
     "leleka_poison_f32"
    ],
-   "note": "Not wired: DeviceArena debug-poison step. 256 threads, blocks sliced at 0x7FFFFFFF."
+   "note": "Wired by closed_kernels_gpu.rs (ClosedKernels::poison_f32: 256 threads, blocks sliced at 0x7FFFFFFF) behind a zero PTX pin; nothing calls it by default."
   },
   {
    "cu": "crates/cuda-driver/src/s_gemv_legacy.cu",
@@ -143,10 +169,23 @@
     "s_gemv_legacy.rs": {
      "sha256": "bf294d7996b76ef62a5307f59ec061eb8eabbd45dd2aa8efc9a28068d354963f",
      "bytes": 36529
+    },
+    "closed_kernels.rs": {
+     "sha256": "4fdfaae52112dc60e21ec1aa5eca82baa7916bc706578018f3d941f69fcd3afa",
+     "bytes": 28979
+    },
+    "closed_kernels_gpu.rs": {
+     "sha256": "bf92ce678f4b1bee725771ac238313ea95159c9d124982902ca22069b76888da",
+     "bytes": 18057
     }
    },
-   "rust_fields_to_fill": {},
-   "encoding": "include_bytes",
+   "rust_fields_to_fill": {
+    "closed_kernels.rs": [
+     "PINS[1].source_sha256",
+     "PINS[1].ptx_sha256"
+    ]
+   },
+   "encoding": "concat_include_str",
    "seal_sha256": null,
    "seal_length": null,
    "entries": [
@@ -168,7 +207,7 @@
     "leleka_s2_gemv_fast_staged",
     "leleka_s2_gemv_fast_unstaged"
    ],
-   "note": "Not wired: s_gemv_legacy.rs plans geometry/admission; no Module owner yet. s2_gemv_fast's constant table is statically initialised in the source."
+   "note": "Wired by closed_kernels_gpu.rs (ClosedKernels::s_gemv / s2_gemv over the s_gemv_legacy planners, dynamic shared memory via Api::launch_closed) behind a zero PTX pin; nothing calls it by default."
   }
  ]
 }

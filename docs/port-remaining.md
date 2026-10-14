@@ -106,3 +106,32 @@ Call sites for the serve host (nothing in `backend.rs` or `original_serve_*.rs` 
 
 Still GPU-bound: the device sampler and verifier assets are unsealed, so nothing above has run on a device; the
 host sampler of the plain path (`step_sampler.rs`) remains the only live sampled path.
+
+## 4. Rust owners for the kernels no Rust code launched
+
+| Kernel | Pure half (existing) | New |
+| --- | --- | --- |
+| `native_flash_attn.cu` | `native_flash_attn.rs` (admission, geometry, FP64 spec) | `ClosedKernels::native_flash_attn_short`: literal `native_flash_attn::admit` on the operands, then `<<<24, (32, 4)>>>` |
+| `s_gemv.cu`, `s2_gemv*.cu` (17 entries) | `s_gemv_legacy.rs` (planners, summation-order models, shim-executed golden) | `ClosedKernels::s_gemv` / `s2_gemv` over a planner `Plan`, including the dynamic shared memory of the split kernels |
+| `device.cu` `poison_kernel` | `device_arena.rs` (`poison_launches`) | `ClosedKernels::poison_f32`, sliced at `0x7FFFFFFF` blocks, one drain |
+
+* `crates/cuda-driver/src/closed_kernels.rs` (any host): programs, zero PTX pins (`Unpinned` refusal), the entry
+  signature tables, argument slots (`flash_slots`, `s_gemv_slots`, `poison_slots`), operand byte counts. Tests check
+  every entry against the checked-in `.cu` text (parameter kinds, `__launch_bounds__`, the macro-generated S-form
+  entries) and every planner output against its entry (`crates/cuda-driver/oracle/run_closed_kernels_host_tests.sh`
+  runs them on macOS through a shim crate; on Linux they are ordinary crate tests).
+* `closed_kernels_gpu.rs` (Linux + `cuda-driver`): the driver half on the generic KAR launcher. The only FFI change
+  is `Api::launch_closed` (adds the dynamic shared-memory argument; `launch_kar_levels` calls it with 0). A block of
+  up to three dimensions was already supported there, so the "2D block" extension in the brief reduced to this.
+  `cargo check --target x86_64-unknown-linux-gnu --all-targets -p leleka-cuda-driver --features cuda-driver` passes.
+* `closed_kernels_gpu_smoke.rs`: three `#[ignore]`d smokes (`closed_gpu_*`): the poison pattern; flash attention
+  against the FP64 specification for eleven widths with and without mask plus the invalid-step refusal; the S-form
+  GEMVs replaying the shim-executed golden (bit-exact on the exact cases, 1e-4 relative otherwise, because nvcc may
+  contract the multiply-adds the host shim does not).
+* `docs/cuda-seal-plan-additions.json`: the three entries now list `closed_kernels.rs` / `closed_kernels_gpu.rs` as
+  consumers and `PINS[0..=2]` as the fields to fill. The recorded file hashes must be recomputed when sealing.
+
+Everything is OFF: no engine path selects these programs and every pin is zero, so the first `open` fails closed
+before any driver call. Not done (needs nvcc and a GPU): compiling the three `.cu` files, freezing the pins, running
+the smokes. The "misc" kernels of `mmq_original_prefill_misc.cu` already have their owner
+(`mmq_original_prefill_misc.rs`), so only the poison fill of `device.cu` was open.

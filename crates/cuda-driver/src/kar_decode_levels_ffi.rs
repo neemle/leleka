@@ -107,10 +107,23 @@ impl Api {
         block: [u32; 3],
         arguments: &mut KarLevelsArgs,
     ) -> Result<()> {
+        self.launch_closed(function, grid, block, 0, arguments)
+    }
+    /// The same closed launch with dynamic shared memory (`shared` bytes), for the legacy GEMV reductions. Every
+    /// other precondition is `launch_kar_levels`'s: the facade has validated geometry, extents and aliases, and the
+    /// parameter table stays alive through the caller's mandatory synchronization.
+    pub(crate) fn launch_closed(
+        &self,
+        function: FunctionHandle,
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+        arguments: &mut KarLevelsArgs,
+    ) -> Result<()> {
         // SAFETY: function belongs to the current context's live module; the
-        // facade has validated grid/block, buffer extents/aliases and scalar
-        // geometry, and the parameter table is raw-owned until after the
-        // caller's mandatory synchronization (or leaked on uncertainty).
+        // facade has validated grid/block/shared size, buffer extents/aliases
+        // and scalar geometry, and the parameter table is raw-owned until after
+        // the caller's mandatory synchronization (or leaked on uncertainty).
         check("cuLaunchKernel", unsafe {
             (self.launch_kernel)(
                 function.0 as *mut c_void,
@@ -120,7 +133,7 @@ impl Api {
                 block[0],
                 block[1],
                 block[2],
-                0,
+                shared,
                 std::ptr::null_mut(),
                 arguments.parameters(),
                 std::ptr::null_mut(),
