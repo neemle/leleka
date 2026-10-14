@@ -217,6 +217,18 @@ impl<'ctx> OriginalMtpRetainedFullWeights<'ctx> {
     pub fn metadata_bytes(&self) -> usize {
         std::mem::size_of::<Self>() + 19 * 2 * std::mem::size_of::<usize>()
     }
+    /// Rows of the retained draft head: the subset width, else the vocabulary.
+    pub fn head_rows(&self) -> usize {
+        self.vocab
+    }
+    /// Token-id vocabulary the draft ids index (`n_vocab_`).
+    pub fn id_vocabulary(&self) -> usize {
+        self.id_vocab
+    }
+    /// Width of the retained draft-vocab subset, when one is bound.
+    pub fn subset_rows(&self) -> Option<usize> {
+        self.subset.as_ref().map(|_| self.vocab)
+    }
 }
 /// These settings are actual Original configuration, never input authority.
 pub struct OriginalMtpFullPolicy {

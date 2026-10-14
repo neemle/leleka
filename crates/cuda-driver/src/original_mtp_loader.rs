@@ -29,7 +29,7 @@ pub(crate) const EXPERT_BLOB_BYTES: u64 = 1_382_400;
 pub(crate) const COUPLED_HISTORY: u64 = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LoaderError {
+pub enum LoaderError {
     Geometry,
     Overflow,
     /// `load` step 1: `max_t < 1 || max_t > kVerifyMaxT`.
@@ -66,7 +66,12 @@ fn aligned(n: u64, alignment: u64) -> PlanResult<u64> {
     mul(ceil(n, alignment)?, alignment)
 }
 
-/// These are actual Original loader actions in order, not performed operations.
+/// The Original `load`/`bind` actions in source order. Performed by:
+/// 1-3 `Context::original_mtp_rt_bank`; 4 its final nine-name check; 5-8 the
+/// retained `original_mtp_shared_layout_with_ring` (state, mapped staging,
+/// scratch arena, ring mode fallback); 9 its capture stream; 10
+/// `Context::original_mtp_draft_head`; 11 the coupled layout +
+/// `OriginalMtpActor::adopt`. The list is the audit order, not an executor.
 pub(crate) const LOAD_ORDER: &[&str] = &[
     "capture actual current CUDA device/session geometry",
     "dense.txt parse; whole dense.bin read; dense allocation and H2D",
@@ -94,7 +99,7 @@ pub(crate) const RELEASE_ORDER: &[&str] = &[
 /// The scalar/full-forward donor already owns role extents and GPU arithmetic.
 /// This ledger covers loader bank bytes, not copies of those retained owners.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WeightBankPlan {
+pub struct WeightBankPlan {
     pub dense_file_bytes: u64,
     pub expert_device_bytes: u64,
     pub device_bytes: u64,
@@ -146,11 +151,11 @@ pub(crate) struct KvInputs {
     pub int8: bool, pub hybrid: bool, pub q4: bool, pub int8_rotated: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KvMode { Resident, Streamed, WindowRing }
+pub enum KvMode { Resident, Streamed, WindowRing }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KvFormat { F16, Int8 { rotated: bool }, Q4 }
+pub enum KvFormat { F16, Int8 { rotated: bool }, Q4 }
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct KvPlan {
+pub struct KvPlan {
     pub mode: KvMode, pub format: KvFormat,
     pub pages: u64, pub slots: u64, pub pooled_rows: u64,
     pub effective_window: u64, pub attention_capacity: u64,
@@ -245,7 +250,7 @@ pub(crate) fn mapped_staging(max_t: u64, heads: u64) -> PlanResult<[u64; 6]> {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum CoupledPlan {
+pub enum CoupledPlan {
     Off,
     /// Literal setup_coupled succeeds without enabling it when scratch==0.
     ArgmaxVocabularyTooWide,
@@ -346,7 +351,7 @@ pub struct OriginalMtpCapture {
 /// The planned resources of one load. Immutable; admission against the actual
 /// ring and the reserve for `bind` are methods so no caller recomputes them.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct OriginalMtpLoadPlan {
+pub struct OriginalMtpLoadPlan {
     capture: OriginalMtpCapture,
     kv_inputs: KvInputs,
     bank: WeightBankPlan,
@@ -354,7 +359,7 @@ pub(crate) struct OriginalMtpLoadPlan {
     staging: [u64; 6],
 }
 impl OriginalMtpLoadPlan {
-    pub(crate) fn new(capture: OriginalMtpCapture, dense_file_bytes: u64) -> PlanResult<Self> {
+    pub fn new(capture: OriginalMtpCapture, dense_file_bytes: u64) -> PlanResult<Self> {
         if capture.max_t < 1 || capture.max_t > 8 {
             return Err(LoaderError::MaxTOutOfRange);
         }
@@ -413,26 +418,26 @@ impl OriginalMtpLoadPlan {
             staging: mapped_staging(capture.max_t, PROFILE_HEADS)?,
         })
     }
-    pub(crate) fn capture(&self) -> &OriginalMtpCapture {
+    pub fn capture(&self) -> &OriginalMtpCapture {
         &self.capture
     }
-    pub(crate) fn weight_bank(&self) -> &WeightBankPlan {
+    pub fn weight_bank(&self) -> &WeightBankPlan {
         &self.bank
     }
-    pub(crate) fn kv(&self) -> &KvPlan {
+    pub fn kv(&self) -> &KvPlan {
         &self.kv
     }
-    pub(crate) fn staging(&self) -> &[u64; 6] {
+    pub fn staging(&self) -> &[u64; 6] {
         &self.staging
     }
     /// The effective window `first_needed()` uses (`window_` of mtp.cpp:222).
-    pub(crate) fn effective_window(&self) -> i64 {
+    pub fn effective_window(&self) -> i64 {
         self.kv.effective_window as i64
     }
     /// `bind_bytes` with the capture's `max_t`/vocabulary/coupled preference.
     /// Neither the logits nor a subset are owned before bind, so this is the
     /// literal upper estimate the startup reserve subtracts.
-    pub(crate) fn bind_reserve(&self, observed_subset_file_bytes: Option<u64>, head_row_bytes: u64) -> PlanResult<u64> {
+    pub fn bind_reserve(&self, observed_subset_file_bytes: Option<u64>, head_row_bytes: u64) -> PlanResult<u64> {
         bind_bytes(BindInputs {
             max_t: self.capture.max_t,
             vocabulary: self.capture.vocabulary,
@@ -444,14 +449,20 @@ impl OriginalMtpLoadPlan {
             coupled_params_already_owned: false,
         })
     }
+    /// Whether the retained full-forward layout must be built with the coupled
+    /// resources: `setup_coupled` reaches device allocation for this subset
+    /// width (a too-wide vocabulary is the argmax fallback, not coupled).
+    pub fn coupled_layout(&self, subset_vocabulary: Option<u64>) -> PlanResult<bool> {
+        Ok(matches!(self.coupled(subset_vocabulary)?, CoupledPlan::Allocate { .. }))
+    }
     /// `setup_coupled` plan for the real subset width (None = whole vocabulary).
-    pub(crate) fn coupled(&self, subset_vocabulary: Option<u64>) -> PlanResult<CoupledPlan> {
+    pub fn coupled(&self, subset_vocabulary: Option<u64>) -> PlanResult<CoupledPlan> {
         coupled_plan(self.capture.coupled_requested, self.capture.max_t, self.capture.vocabulary, subset_vocabulary)
     }
     /// Admit the retained ring's ACTUAL mode: the window ring is the planned
     /// path; a fully resident ring is the Original retry (`ring = -1`) after a
     /// mapped-host failure, and its plan is returned instead.
-    pub(crate) fn admit_ring(&self, fully_resident: bool) -> PlanResult<KvPlan> {
+    pub fn admit_ring(&self, fully_resident: bool) -> PlanResult<KvPlan> {
         if fully_resident { self.kv_inputs.fully_resident_retry() } else { Ok(self.kv) }
     }
 }
@@ -659,5 +670,25 @@ mod tests {
         assert_eq!(LOAD_ORDER.len(), 11);
         assert_eq!(RELEASE_ORDER.len(), 13);
         assert_eq!(REQUIRED_Q8_NAMES.len(), 9);
+    }
+
+    /// The pure constants above restate the closed owners. This compile-checked
+    /// test (runs on Linux/CI, not on the macOS harness) pins them to the
+    /// session geometry and ring window the retained code actually uses.
+    #[cfg(all(
+        feature = "cuda-driver",
+        target_os = "linux",
+        target_pointer_width = "64"
+    ))]
+    #[test]
+    fn closed_profile_constants_match_the_retained_owners() {
+        let g = crate::original_session_state::OriginalSessionGeometry::original();
+        assert_eq!(g.experts as u64, PROFILE_N_EXPERT);
+        assert_eq!(g.heads as u64, PROFILE_HEADS);
+        assert_eq!(g.kv_heads as u64, PROFILE_KV_HEADS);
+        assert_eq!(g.head_dim as u64, PROFILE_HEAD_DIM);
+        assert_eq!(g.index_dim as u64, PROFILE_INDEX_DIM);
+        assert_eq!(crate::MTP_ORIGINAL_WINDOW as i64, CLOSED_WINDOW);
+        assert_eq!(EXPERT_BLOB_BYTES, 3 * (2560 * 640 * 18 / 64));
     }
 }

@@ -161,6 +161,12 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         self.validate_context(self.context)?;
         Ok(self.max_t)
     }
+    /// Whether the retained layout carries the coupled-sampler resources
+    /// (`setup_coupled` succeeded to allocation), as built by the loader.
+    pub(crate) fn loaded_coupled(&self) -> Result<bool> {
+        self.validate_context(self.context)?;
+        Ok(self.full.as_ref().ok_or(Error::ContextPoisoned)?.inner.coupled)
+    }
     /// Original header idle: no other stream, event or device-wide wait replaces
     /// cs_. Closed loaded owner always has that real stream; an unloaded actor
     /// remains the separate original_mtp_actor module.

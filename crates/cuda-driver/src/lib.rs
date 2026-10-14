@@ -64,7 +64,21 @@ mod original_mtp_bank;
 pub use original_mtp_bank::{
     OriginalMtpLoadFailure, OriginalMtpRtBank, OriginalMtpRtTensor, OriginalMtpTensorKind,
 };
-pub use original_mtp_loader::{OriginalMtpCapture, OriginalMtpKvStartup};
+pub use original_mtp_actor::{
+    ActorRefusal as OriginalMtpActorRefusal, DraftSettings as OriginalMtpDraftSettings,
+};
+pub use original_mtp_loader::{
+    CoupledPlan as OriginalMtpCoupledPlan, KvFormat as OriginalMtpKvFormat,
+    KvMode as OriginalMtpKvMode, KvPlan as OriginalMtpKvPlan, LoaderError as OriginalMtpPlanError,
+    OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadPlan,
+    WeightBankPlan as OriginalMtpWeightBankPlan,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_mtp_actor::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
