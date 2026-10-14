@@ -1,6 +1,7 @@
 //! New contiguous encoded-span gates only. Tiny verified files are private
 //! cfg(test) owners, never production model identities or numerical oracles.
 use super::*;
+use crate::gguf::with_test_stream_buffer;
 
 const ROWS: u64 = 70;
 const FORMATS: [(u32, u64); 13] = [
@@ -174,13 +175,14 @@ fn every_expert_first_tail_and_last_span_stays_in_its_own_encoded_plane() {
 }
 
 #[test]
-fn retained_fd_and_64k_chunks_preserve_large_tiles_after_both_paths_are_replaced() {
+fn retained_fd_and_chunked_streams_preserve_large_tiles_after_both_paths_are_replaced() {
     let (mut artifact, owners) = tiny_tiles();
     for owner in &owners {
         owner.replace_path();
     }
     let mut sizes = Vec::new();
     let mut actual = Vec::new();
+    // Production buffers 16 MiB, so this 128 KiB tile arrives as one chunk.
     artifact
         .stream_rows(LARGE, 0, 64, |chunk| {
             sizes.push(chunk.len());
@@ -188,6 +190,20 @@ fn retained_fd_and_64k_chunks_preserve_large_tiles_after_both_paths_are_replaced
             Ok(())
         })
         .unwrap();
+    assert_eq!(sizes, [131072]);
+    assert_eq!(actual, literal_bytes(0, 131072, 13, 0));
+    // Same retained descriptor with the stream buffer shrunk to 64 KiB.
+    sizes.clear();
+    actual.clear();
+    with_test_stream_buffer(65536, || {
+        artifact
+            .stream_rows(LARGE, 0, 64, |chunk| {
+                sizes.push(chunk.len());
+                actual.extend_from_slice(chunk);
+                Ok(())
+            })
+            .unwrap();
+    });
     assert_eq!(sizes, [65536, 65536]);
     assert_eq!(actual, literal_bytes(0, 131072, 13, 0));
     assert_eq!(
@@ -309,13 +325,16 @@ fn corrupted_complete_descriptor_extents_refuse_before_any_span_bytes() {
 fn tile_callback_error_stops_immediately_and_next_span_reseeks_exactly() {
     let (mut artifact, _owners) = tiny_tiles();
     let mut calls = 0;
-    let error = artifact
-        .stream_rows(LARGE, 0, 64, |chunk| {
-            calls += 1;
-            assert_eq!(chunk, literal_bytes(0, 65536, 13, 0));
-            Err(io::Error::other("owned tile consumer abort"))
-        })
-        .unwrap_err();
+    // 64 KiB buffer: the first of two chunks aborts and the second is never read.
+    let error = with_test_stream_buffer(65536, || {
+        artifact
+            .stream_rows(LARGE, 0, 64, |chunk| {
+                calls += 1;
+                assert_eq!(chunk, literal_bytes(0, 65536, 13, 0));
+                Err(io::Error::other("owned tile consumer abort"))
+            })
+            .unwrap_err()
+    });
     assert!(matches!(error, BindingError::Io(_)));
     assert_eq!(calls, 1);
     assert_eq!(
@@ -348,19 +367,21 @@ fn file_size_mutation_is_refused_before_and_after_contiguous_read() {
     );
     assert_eq!(calls, 0);
     let before = std::fs::metadata(&owners[0].path).unwrap().len();
-    let error = artifact
-        .stream_rows(LARGE, 0, 64, |chunk| {
-            calls += 1;
-            assert_eq!(chunk.len(), 65536);
-            if calls == 1 {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&owners[0].path)?
-                    .set_len(before + 1)?;
-            }
-            Ok(())
-        })
-        .unwrap_err();
+    let error = with_test_stream_buffer(65536, || {
+        artifact
+            .stream_rows(LARGE, 0, 64, |chunk| {
+                calls += 1;
+                assert_eq!(chunk.len(), 65536);
+                if calls == 1 {
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&owners[0].path)?
+                        .set_len(before + 1)?;
+                }
+                Ok(())
+            })
+            .unwrap_err()
+    });
     assert!(matches!(error, BindingError::Io(_)));
     assert_eq!(
         calls, 2,
