@@ -29,7 +29,7 @@ pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES 
 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::qwen_forward) struct ServeFailure {
+pub(crate) struct ServeFailure {
     pub(in crate::qwen_forward) error: Error,
     pub(in crate::qwen_forward) detail: Option<String>,
 }
@@ -53,7 +53,7 @@ impl From<leleka_cuda_driver::Error> for ServeFailure {
 }
 impl ServeFailure {
     /// `class=... detail=...` for the operator diagnostic line (the detail text is a fixed driver string).
-    pub(in crate::qwen_forward) fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> String {
         match &self.detail {
             Some(detail) => format!("{:?}: {detail}", self.error),
             None => format!("{:?}", self.error),

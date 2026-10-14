@@ -73,6 +73,20 @@ pub(in crate::qwen_forward) struct OriginalSessionCheckpoint<'driver>{
     origin:TargetStepOrigin,predecessors:[i32;2],ple:Option<PlePrior>,
     gdn:[Option<GdnPrior>;STATE_CAPACITY],qsa:[Option<ResidentQsaPrior<'driver>>;STATE_CAPACITY],
 }
+impl<'driver> OriginalSessionCheckpoint<'driver>{
+    /// The empty-prompt checkpoint taken at load, re-stamped onto the session's CURRENT branch generation
+    /// (every restore bumps it, which fences old checkpoints). Only the position-0 checkpoint can be
+    /// re-stamped: the empty lineage holds no history, so it names the same state on every branch.
+    pub(in crate::qwen_forward) fn rebased_empty(&self,session:&QwenSession<'driver>)->Result<Self>{
+        let current=session.target_origin()?;
+        if self.origin.next_position()!=0||!self.origin.same_session(&current)||self.ple.is_some()
+            ||self.gdn.iter().any(Option::is_some){return Err(Error::IdentityMismatch);}
+        let origin=super::checkpoint::origin_at(session,0);
+        let mut qsa:[Option<ResidentQsaPrior<'driver>>;STATE_CAPACITY]=std::array::from_fn(|_|None);
+        for slot in 0..STATE_CAPACITY{if let Some(prior)=&self.qsa[slot]{qsa[slot]=Some(prior.rebased_empty(origin.clone())?);}}
+        Ok(Self{origin,predecessors:[-1,-1],ple:None,gdn:std::array::from_fn(|_|None),qsa})
+    }
+}
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn original_checkpoint(&mut self,binding:&ModelBinding)->Result<OriginalSessionCheckpoint<'driver>>{
         let origin=self.target_origin()?;

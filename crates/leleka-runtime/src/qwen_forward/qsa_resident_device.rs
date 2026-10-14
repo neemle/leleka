@@ -37,6 +37,15 @@ impl<'ctx> ResidentQsaPrior<'ctx>{
  /// index image and mapped K/V for the whole decode phase; after each commit event the runtime records where
  /// both now end (an index checkpoint and a mapped prefix of the verifier's own journal) as the session's
  /// resident witness. Binding, owner and weight provider are inherited, never re-derived.
+ /// The EMPTY lineage (index image and mapped K/V both at position 0) re-stamped onto another branch
+ /// generation of the same session. The empty state is content-independent by construction (no cell is
+ /// reachable), so a position-0 prior taken at load remains the exact reset target after any number of
+ /// restores; any later position is refused.
+ pub(in crate::qwen_forward) fn rebased_empty(&self,origin:TargetStepOrigin)->Result<Self>{
+  if self.0.index.next_position()!=0||self.0.kv.next_position()!=0||origin.next_position()!=0||self.0.origin.next_position()!=0
+   ||!self.0.origin.same_session(&origin){return Err(Error::IdentityMismatch)}
+  Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index:self.0.index.clone(),kv:self.0.kv.clone()})))
+ }
  pub(in crate::qwen_forward) fn advanced(&self,origin:TargetStepOrigin,index:OriginalQsaIndexCheckpoint<'ctx>,kv:OriginalQsaMappedPrefix)->Result<Self>{
   if index.next_position()!=kv.next_position()||(index.next_position() as u64)<self.next_position(){return Err(Error::IdentityMismatch)}
   Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index,kv})))

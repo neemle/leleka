@@ -98,3 +98,7 @@ pub(crate) mod original_serve_config;
 pub(crate) mod original_serve_verifier;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_host;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_request;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_stack;

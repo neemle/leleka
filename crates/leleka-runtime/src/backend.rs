@@ -1,7 +1,7 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
-mod original_prompt;
+pub(crate) mod original_prompt;
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
     KarArchiveRef, KarExpertLevels, KarExpertSourceConfig,
