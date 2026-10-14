@@ -12,6 +12,7 @@ pub mod engine_probe;
 pub mod ggml_bridge;
 pub use leleka_model_format::gguf;
 pub mod gguf_f32_stream;
+pub mod gguf_json;
 mod history_store;
 mod immutable_directory;
 pub use leleka_quant_core::iq3_s;

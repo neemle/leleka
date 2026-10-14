@@ -51,6 +51,36 @@ def f16_bf16_vectors():
     (OUT / 'f16_bf16_vectors.golden').write_bytes(bytes(out))
 
 
+@golden
+def gguf_headers():
+    """Header-only random GGUF files (hex) with what tools/gguf_reader.py parses from each, plus its geometry table.
+    Tensor payloads are not stored: the Rust test appends zeros (header readers never read them)."""
+    import random
+    import tempfile
+    import diff_gguf_header as D
+    import gguf_reader as G
+    rng = random.Random(20261014)
+    cases = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for i in range(24):
+            path = D.rand_case(rng, root, i)
+            want = G.GGUFFile(path)
+            data = path.read_bytes()
+            cases.append({
+                'header_hex': data[:want.data_start].hex(),
+                'payload_bytes': len(data) - want.data_start,
+                'data_start': want.data_start,
+                'metadata': want.metadata,
+                'tensors': [{'name': t.name, 'dimensions': t.shape, 'type': t.type_id,
+                             'offset': want.data_start + t.offset, 'bytes': t.expected_bytes()}
+                            for t in want.tensors]})
+    geometry = {str(i): {'name': G.GGML_TYPES[i], 'elements': G.BLOCK_GEOMETRY[G.GGML_TYPES[i]][0],
+                         'bytes': G.BLOCK_GEOMETRY[G.GGML_TYPES[i]][1]}
+                for i in sorted(G.GGML_TYPES) if G.GGML_TYPES[i] in G.BLOCK_GEOMETRY}
+    (OUT / 'gguf_headers.json').write_text(json.dumps({'cases': cases, 'geometry': geometry}, separators=(',', ':')) + '\n')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)
