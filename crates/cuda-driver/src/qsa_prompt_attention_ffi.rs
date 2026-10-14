@@ -36,6 +36,7 @@ mod enabled {
     type Unload = unsafe extern "C" fn(*mut c_void) -> i32;
     type Device = unsafe extern "C" fn(*mut i32) -> i32;
     type Attr = unsafe extern "C" fn(*mut i32, i32, i32) -> i32;
+    type FuncAttr = unsafe extern "C" fn(*mut c_void, i32, i32) -> i32;
     type Launch = unsafe extern "C" fn(
         *mut c_void,
         u32,
@@ -84,6 +85,8 @@ mod enabled {
         functions: Vec<usize>,
         launch: Launch,
         unload: Unload,
+        func_attr: FuncAttr,
+        caps: [u32; 3],
     }
     impl Module {
         pub(crate) fn load(ptx: &'static [u8], entries: &'static [&'static CStr]) -> Result<Self> {
@@ -103,12 +106,21 @@ mod enabled {
             let mut device = 0;
             check("cuCtxGetDevice", unsafe { dev(&mut device) })?;
             let mut major = 0;
+            let mut minor = 0;
             let mut shared = 0;
+            let mut optin = 0;
             check("cuDeviceGetAttribute", unsafe {
                 attr(&mut major, 75, device)
             })?;
             check("cuDeviceGetAttribute", unsafe {
+                attr(&mut minor, 76, device)
+            })?;
+            check("cuDeviceGetAttribute", unsafe {
                 attr(&mut shared, 8, device)
+            })?;
+            // CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN (the Original's smpbo for the opt-in).
+            check("cuDeviceGetAttribute", unsafe {
+                attr(&mut optin, 97, device)
             })?;
             if major < 8 || shared < 45584 {
                 return Err(Error::UnsupportedQwenOperation);
@@ -116,6 +128,8 @@ mod enabled {
             let mut owner = Self {
                 launch: sym!(l, c"cuLaunchKernel", Launch),
                 unload: sym!(l, c"cuModuleUnload", Unload),
+                func_attr: sym!(l, c"cuFuncSetAttribute", FuncAttr),
+                caps: [major.max(0) as u32, minor.max(0) as u32, optin.max(0) as u32],
                 library: Some(l),
                 module: None,
                 functions: Vec::new(),
@@ -148,6 +162,10 @@ mod enabled {
             }
             Ok(owner)
         }
+        /// (compute-capability major, minor, max dynamic shared memory per block with the opt-in).
+        pub(crate) fn caps(&self) -> [u32; 3] {
+            self.caps
+        }
         pub(crate) fn launch(
             &self,
             index: usize,
@@ -159,7 +177,7 @@ mod enabled {
         ) -> Result<()> {
             if grid.contains(&0)
                 || !matches!(block, 64 | 128 | 256 | 1024)
-                || !matches!(shared, 0 | 45584)
+                || !matches!(shared, 0 | 45584 | 37904 | 46096 | 54288)
                 || stream == 0
             {
                 return Err(Error::InvalidQwenShape);
@@ -168,6 +186,13 @@ mod enabled {
                 .functions
                 .get(index)
                 .ok_or(Error::UnsupportedQwenOperation)?;
+            if shared > 48 * 1024 {
+                // The Original's cudaFuncSetAttribute(MaxDynamicSharedMemorySize) before a >48 KiB launch
+                // (CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8).
+                check("cuFuncSetAttribute", unsafe {
+                    (self.func_attr)(f as *mut c_void, 8, shared as i32)
+                })?;
+            }
             args.pointers.clear();
             for v in &mut args.values {
                 args.pointers.push(match v {
@@ -236,6 +261,9 @@ pub(crate) struct Module;
 impl Module {
     pub(crate) fn load(_: &'static [u8], _: &'static [&'static CStr]) -> Result<Self> {
         Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn caps(&self) -> [u32; 3] {
+        [0; 3]
     }
     pub(crate) fn launch(
         &self,

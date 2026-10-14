@@ -13,3 +13,5 @@ pub mod kar;
 pub mod kar_kernel_model;
 pub mod kar_levels;
 pub mod ple_reader;
+pub mod native_dense_plan;
+pub mod pinned_arena_plan;
