@@ -1,6 +1,7 @@
 //! Independent Qwen runtime. CUDA state stays inside its dedicated owner thread.
 
 pub mod backend;
+pub mod context_policy;
 pub mod memory_plan;
 pub mod rope_scaling;
 
