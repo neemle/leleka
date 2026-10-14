@@ -3156,6 +3156,15 @@ pub use original_verify::{
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
+    OriginalVerifyGdnProjections, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
+    OriginalVerifyQsaProjections,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_verify::{
     ExpertTier, HcHalf, OriginalVerifyExpertLayout, OriginalVerifyWindowResources, PlanLayout,
     Projection, QuantSource, Rows as OriginalVerifyRows, UNBOUND_PRODUCERS, WINDOW_LAYERS,
     WindowOps as OriginalVerifyWindowOps, WindowPolicy as OriginalVerifyWindowPolicy,

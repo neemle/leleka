@@ -354,6 +354,7 @@ pub use schedule::{OriginalVerifier,OriginalVerifyWindowResult,OriginalVerifyCpu
 #[path="original_verify_window_ops.rs"] mod window_ops;
 pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS};
 pub use window_record::{ExpertTier,HcHalf,Projection,QuantSource,Rows,WindowOps,WindowPolicy,record_window};
+pub use proj::{OriginalVerifyGdnProjections,OriginalVerifyNativeMatrix,OriginalVerifyProjBinding,OriginalVerifyQsaProjections};
 pub use window_plan::{PlanLayout,WINDOW_LAYERS};
 
 impl OriginalVerifyWindow<'_>{
