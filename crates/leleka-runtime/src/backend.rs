@@ -2,6 +2,10 @@
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
 mod original_prompt;
+use crate::model_binding::kar_expert_source::KarExpertSource;
+pub use crate::model_binding::kar_expert_source::{
+    KarArchiveRef, KarExpertLevels, KarExpertSourceConfig,
+};
 pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 #[path = "backend_measurement.rs"]
 mod measurement;
@@ -83,6 +87,10 @@ pub struct NativeBackendConfig {
     pub kar_ple_inherited: Option<InheritedKarArchive>,
     /// Fixed draft pack and its private staging parent, operator supplied only.
     pub mtp_source: Option<(PathBuf, PathBuf)>,
+    /// Optional KAR archive (+overlay) that supplies the routed experts at a
+    /// runtime level 2..=5 instead of the GGUF/MMQ expert path. Operator
+    /// supplied and SHA-256 pinned; exclusive with the optimized owners.
+    pub kar_expert_source: Option<KarExpertSourceConfig>,
 }
 
 /// Operator-owned immutable metadata; no file path or policy enters RPCs.
@@ -1021,6 +1029,28 @@ fn serve_load(
         _ => return Err(unsupported("experimental mode is not supported")),
     }
     .map_err(selected_binding_failure)?;
+    // Routed experts from a pinned KAR archive: verified whole (SHA-256 and
+    // every payload CRC), mapped completely, and bound before publication.
+    if let Some(kar_config) = config.kar_expert_source.as_ref() {
+        if optimized.is_some() {
+            return Err(load_failure(
+                LoadPhase::Selection,
+                invalid("KAR expert source is exclusive with the optimized owners"),
+            ));
+        }
+        let source = KarExpertSource::open(kar_config).map_err(|error| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-load phase={:?} class={error:?}",
+                LoadPhase::SelectedBinding
+            );
+            invalid("KAR expert source admission failed")
+        })?;
+        binding = binding
+            .with_kar_expert_source(source)
+            .map_err(selected_binding_failure)?;
+    }
     let (effective_mode, mode_identity_digest) =
         selected_bound_mode(&binding, &requested.inference_mode)
             .map_err(|e| load_failure(LoadPhase::EffectiveMode, e))?;
@@ -1030,6 +1060,11 @@ fn serve_load(
         } else {
             mode_identity_digest
         };
+    // The KAR expert identity changes model outputs, so it changes the mode.
+    let mode_identity_digest = match binding.kar_expert_source() {
+        Some(source) => kar_expert_mode_digest(&mode_identity_digest, source.identity_digest()),
+        None => mode_identity_digest,
+    };
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(load_failure(
             LoadPhase::Cancellation,
@@ -1115,6 +1150,11 @@ fn serve_load(
                 )
             })?,
     );
+    if binding.kar_expert_source().is_some() {
+        // Fail at Load, not at the first token, if the KAR level-decode PTX is
+        // unpinned or does not load on this device.
+        probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
+    }
     let output = if queued_owners {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         { OutputStage::load_compact(&binding, context.as_ref()) }
@@ -1839,6 +1879,34 @@ fn streamed_spill_execution_digest(bound_digest: &str, ranked_profile: &str) -> 
         let _ = write!(result, "{value:02x}");
     }
     result
+}
+fn kar_expert_mode_digest(bound_digest: &str, identity: &[u8; 32]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"leleka-kar-expert-mode-v1\n");
+    digest.update(bound_digest.as_bytes());
+    digest.update(b"\n");
+    digest.update(identity);
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
+    leleka_cuda_driver::kar_decode_levels_gpu::KarDecodeLevels::open(context)
+        .map(|_| ())
+        .map_err(|error| match error {
+            leleka_cuda_driver::kar_decode_levels::KarDecodeError::Unpinned => {
+                unsupported("KAR level-decode PTX is not pinned")
+            }
+            _ => unavailable("KAR level-decode program failed to load"),
+        })
+}
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+fn probe_kar_level_decode(_: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
+    Err(unsupported("KAR expert source requires Linux CUDA"))
 }
 fn execution_mode_digest(bound_digest: &str) -> String {
     let mut digest = Sha256::new();

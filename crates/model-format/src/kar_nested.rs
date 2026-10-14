@@ -188,3 +188,32 @@ impl KarInspection {
             .ok_or(KarError::Range("KAR tensor is RAW, not NESTED"))
     }
 }
+
+impl KarInspection {
+    /// Fused full-archive SHA-256 pin plus every payload CRC-32, over this
+    /// inspection's own retained descriptor. This is the verification a GPU
+    /// loader must pass before trusting any window read from this archive.
+    pub fn verify_archive(&mut self, pin: &[u8; 32]) -> Result<(), KarError> {
+        let bytes = self.summary.archive_bytes;
+        self.verify_integrity(bytes, pin)
+    }
+
+    /// Read `out.len()` bytes at an archive-absolute offset from the retained
+    /// descriptor. The caller keeps the owner-controlled immutability contract
+    /// of `into_owner_controlled`; the length is rechecked on every call so a
+    /// truncated or grown file fails closed.
+    #[cfg(unix)]
+    pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
+        use std::os::unix::fs::FileExt;
+        let end = offset
+            .checked_add(out.len() as u64)
+            .ok_or(KarError::Range("KAR read range overflows"))?;
+        if end > self.summary.archive_bytes {
+            return Err(KarError::Range("KAR read range exceeds the archive"));
+        }
+        if self.file.metadata().map_err(KarError::Io)?.len() != self.summary.archive_bytes {
+            return Err(KarError::Integrity("KAR archive length changed"));
+        }
+        self.file.read_exact_at(out, offset).map_err(KarError::Io)
+    }
+}

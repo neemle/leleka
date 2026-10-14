@@ -10,7 +10,7 @@
 //! STATUS: the kernel has not been compiled. `KAR_DECODE_LEVELS_PIN` is zero,
 //! so `admit_ptx` refuses every asset until Root freezes real digests.
 
-use crate::{Error, qwen_ffi};
+use crate::{Context, Error, combine, qwen_ffi};
 use std::{ffi::CStr, fmt};
 
 pub const MIN_LEVEL: u32 = 2;
@@ -30,6 +30,9 @@ pub const STATUS_NONFINITE_OUTPUT: u32 = 4;
 
 pub const ENTRY_DECODE: &CStr = c"leleka_kar_decode_levels_f32";
 pub const ENTRY_MULTIPLY: &CStr = c"leleka_kar_multiply_f32";
+pub const ENTRY_SWIGLU: &CStr = c"leleka_kar_swiglu_f32";
+/// Largest SwiGLU width (the expert intermediate size) of one launch.
+pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
 
 /// Frozen-asset bytes plus the single ABI NUL, like every other fixed asset.
 pub static KAR_DECODE_LEVELS_PTX: &[u8] =
@@ -269,6 +272,77 @@ impl MultiplyGeometry {
     }
 }
 
+/// The three loaded entries of the closed program, cached per context like
+/// every other fixed kernel (the module is unloaded by `Context::close`).
+#[derive(Clone, Copy)]
+pub(crate) struct KarLevelsKernels {
+    pub module: crate::ffi::ModuleHandle,
+    pub decode: crate::ffi::FunctionHandle,
+    pub multiply: crate::ffi::FunctionHandle,
+    pub swiglu: crate::ffi::FunctionHandle,
+}
+
+impl Context<'_> {
+    /// Unload the cached KAR level-decode module, taking the slot before the
+    /// single attempt. A poisoned context only retains the driver.
+    pub(crate) fn unload_kar_levels(&self) -> crate::Result<()> {
+        let Some(kernels) = self.kar_levels.take() else {
+            return Ok(());
+        };
+        if self.poisoned.get() {
+            std::mem::forget(std::rc::Rc::clone(&self.driver.api));
+            return Ok(());
+        }
+        let guard = match self.enter() {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.poisoned.set(true);
+                return Err(error);
+            }
+        };
+        let unload = self.driver.api.unload(kernels.module);
+        if unload.is_err() {
+            self.poisoned.set(true);
+            std::mem::forget(std::rc::Rc::clone(&self.driver.api));
+        }
+        combine(unload, guard.finish())
+    }
+}
+
+/// Shapes of one routed expert FFN: `gate`/`up` map `hidden -> ff`, `down`
+/// maps `ff -> hidden`; each matrix is `[rows][columns]` row major.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpertShape {
+    pub hidden: u32,
+    pub ff: u32,
+}
+impl ExpertShape {
+    /// Check three decode windows against one expert's shape and return it.
+    pub fn from_matrices(
+        gate: &MultiplyGeometry,
+        up: &MultiplyGeometry,
+        down: &MultiplyGeometry,
+    ) -> Result<Self> {
+        for g in [gate, up, down] {
+            g.validate()?;
+            if g.tokens != 1 {
+                return invalid("KAR expert FFN runs one token at a time");
+            }
+        }
+        if gate != up
+            || down.columns != gate.rows
+            || down.rows != gate.columns
+            || u64::from(gate.rows) > MAX_SWIGLU_VALUES
+        {
+            return invalid("KAR expert gate/up/down shapes are inconsistent");
+        }
+        Ok(Self {
+            hidden: gate.columns,
+            ff: gate.rows,
+        })
+    }
+}
+
 /// Interpret a status word read back from the device.
 pub fn check_status(bits: u32) -> Result<()> {
     if bits == 0 {
@@ -464,6 +538,41 @@ mod tests {
     }
 
     #[test]
+    fn expert_shape_requires_consistent_single_token_matrices() {
+        let m = |columns, rows| MultiplyGeometry {
+            columns,
+            rows,
+            tokens: 1,
+        };
+        let shape =
+            ExpertShape::from_matrices(&m(2560, 640), &m(2560, 640), &m(640, 2560)).unwrap();
+        assert_eq!(
+            shape,
+            ExpertShape {
+                hidden: 2560,
+                ff: 640
+            }
+        );
+        let bad: [(MultiplyGeometry, MultiplyGeometry, MultiplyGeometry); 5] = [
+            (m(2560, 640), m(2560, 641), m(640, 2560)),
+            (m(2560, 640), m(2560, 640), m(641, 2560)),
+            (m(2560, 640), m(2560, 640), m(640, 2561)),
+            (
+                m(2560, 640),
+                m(2560, 640),
+                MultiplyGeometry {
+                    tokens: 2,
+                    ..m(640, 2560)
+                },
+            ),
+            (m(0, 640), m(0, 640), m(640, 0)),
+        ];
+        for (g, u, d) in bad {
+            assert!(ExpertShape::from_matrices(&g, &u, &d).is_err());
+        }
+    }
+
+    #[test]
     fn status_word_is_fail_closed() {
         assert!(check_status(0).is_ok());
         for bits in [1, 2, 4, 3, 7] {
@@ -531,6 +640,7 @@ mod tests {
             ("kMaxCount", format!("{}u", MAX_RANGE_ELEMENTS)),
             ("kMaxTokens", MAX_TOKENS.to_string()),
             ("kMaxColumns", format!("{}u", MAX_COLUMNS)),
+            ("kMaxSwiglu", format!("{}u", MAX_SWIGLU_VALUES)),
             ("kBookRegionBytes", BOOK_REGION_BYTES.to_string()),
             ("kStatusBadArgument", STATUS_BAD_ARGUMENT.to_string()),
             ("kStatusNonfiniteInput", STATUS_NONFINITE_INPUT.to_string()),
@@ -542,7 +652,7 @@ mod tests {
             let needle = format!("{name} = {value};");
             assert!(source.contains(&needle), "missing `{needle}`");
         }
-        for entry in [ENTRY_DECODE, ENTRY_MULTIPLY] {
+        for entry in [ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU] {
             let needle = format!("__launch_bounds__(256) void {}(", entry.to_str().unwrap());
             assert!(source.contains(&needle), "missing entry {needle}");
         }

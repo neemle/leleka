@@ -471,6 +471,29 @@ pub fn kernel_multiply(
     status
 }
 
+/// Largest SwiGLU width of one launch.
+pub const MAX_SWIGLU_VALUES: u64 = 1 << 20;
+
+/// Model of `leleka_kar_swiglu_f32`: `silu(gate) * up` in binary32. The device
+/// uses `expf`, which is not guaranteed to match Rust's `exp` bit for bit; the
+/// GPU smoke compares this stage with a tolerance, never as a bit claim.
+pub fn kernel_swiglu(gate: &[f32], up: &[f32], act: &mut [f32]) -> u32 {
+    let values = gate.len();
+    if values == 0 || values as u64 > MAX_SWIGLU_VALUES || up.len() != values || act.len() < values
+    {
+        return STATUS_BAD_ARGUMENT;
+    }
+    let mut status = 0;
+    for ((out, g), u) in act.iter_mut().zip(gate).zip(up) {
+        let result = (g / (1.0 + (-g).exp())) * u;
+        if !result.is_finite() {
+            status |= STATUS_NONFINITE_OUTPUT;
+        }
+        *out = result;
+    }
+    status
+}
+
 /// Copy the planned ranges out of an in-memory archive image into a zeroed
 /// packet. Production stages from a verified mapping through the same
 /// `WindowPlan::ranges`; this is the reference stager.

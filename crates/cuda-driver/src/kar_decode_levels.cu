@@ -45,6 +45,7 @@ constexpr uint32_t kBlockThreads = 256;
 constexpr uint32_t kMaxCount = 16777216u;
 constexpr uint32_t kMaxTokens = 8;
 constexpr uint32_t kMaxColumns = 1048576u;
+constexpr uint32_t kMaxSwiglu = 1048576u;
 constexpr uint32_t kBookRegionBytes = 64;
 constexpr uint32_t kStatusBadArgument = 1;
 constexpr uint32_t kStatusNonfiniteInput = 2;
@@ -154,4 +155,23 @@ extern "C" __global__ __launch_bounds__(256) void leleka_kar_multiply_f32(
         if (!isfinite(result)) atomicOr(status, kStatusNonfiniteOutput);
         output[uint64_t(token) * rows + row] = result;
     }
+}
+
+// SwiGLU as in kar_expert.cu `activate` (silu(gate) * up), out of place so the
+// multiply outputs stay intact. expf is the device libm; this kernel is checked
+// against the CPU with a tolerance, not bit-for-bit.
+extern "C" __global__ __launch_bounds__(256) void leleka_kar_swiglu_f32(
+    const float* __restrict__ gate, const float* __restrict__ up, float* __restrict__ act,
+    uint32_t* __restrict__ status, uint32_t values) {
+    if (blockDim.x != kBlockThreads || values == 0 || values > kMaxSwiglu ||
+        gridDim.x != (values + kBlockThreads - 1) / kBlockThreads) {
+        if (blockIdx.x == 0 && threadIdx.x == 0) atomicOr(status, kStatusBadArgument);
+        return;
+    }
+    const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= values) return;
+    const float g = gate[i];
+    const float result = (g / (1.0f + expf(-g))) * up[i];
+    if (!isfinite(result)) atomicOr(status, kStatusNonfiniteOutput);
+    act[i] = result;
 }

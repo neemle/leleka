@@ -309,6 +309,7 @@ impl<'driver> Device<'driver> {
             gr_read_guard_kernel: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
+            kar_levels: Cell::new(None),
         })
     }
 }
@@ -337,6 +338,7 @@ pub struct Context<'driver> {
     gr_read_guard_kernel: Cell<Option<FixedKernel>>,
     projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
     qwen_kernels: qwen_dispatch::Cache,
+    kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -1993,6 +1995,7 @@ impl Context<'_> {
                 ),
             ),
         );
+        let unload = combine(unload, self.unload_kar_levels());
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -2414,6 +2417,7 @@ mod tests {
             gr_read_guard_kernel: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
+            kar_levels: Cell::new(None),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

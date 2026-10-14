@@ -5,6 +5,7 @@ use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
 use super::moe_weight_cache::{CachedMoeMatrix, MoeWeightCache};
 use super::session::QwenStepTxn;
+use crate::model_binding::kar_expert_source::{KarExpertSource, KarSourceError};
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeExpertBlock, MoeExpertSelection,
     MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
@@ -104,7 +105,26 @@ impl MoeExpertStage {
         let activation = upload_f32(context, input.mixed())?;
         // One immutable, step-local owner only on the explicitly selected
         // cache path. It never enters the weight cache or recurrence state.
-        let (result, prepared_close) = if cache.is_some() {
+        let (result, prepared_close) = if let Some(kar) = binding.kar_expert_source() {
+            // Routed experts come from the KAR archive; the optimized MMQ
+            // weight cache is a different owner and is refused, not mixed.
+            if cache.is_some() {
+                (Err(Error::IdentityMismatch), Ok(()))
+            } else {
+                (
+                    execute_cuda_kar(
+                        context,
+                        binding,
+                        &weights,
+                        &activation,
+                        &route,
+                        input.mixed(),
+                        (layer.get(), kar),
+                    ),
+                    Ok(()),
+                )
+            }
+        } else if cache.is_some() {
             match context.prepare_routed_gate_up_q8(&activation) {
                 Ok(prepared) => {
                     let result = execute_cuda(
@@ -167,6 +187,57 @@ fn execute_cuda(
         validate_values(&output, N)?;
         parts.extend_from_slice(&output);
     }
+    finish_with_parts(context, binding, weights, activation, route, &parts, cache)
+}
+/// Routed experts from the KAR source, then the unchanged shared expert and
+/// combine. Every routed output is checked finite before it is combined.
+fn execute_cuda_kar(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    activation: &DeviceBuffer<'_>,
+    route: &RoutedExperts,
+    host_input: &[f32],
+    (layer, kar): (u32, &KarExpertSource),
+) -> Result<Box<[f32]>> {
+    let mut parts = Vec::new();
+    parts
+        .try_reserve_exact(K * N)
+        .map_err(|_| Error::InputAllocation)?;
+    for slot in 0..K {
+        let expert = route.experts()[slot].get();
+        let output = kar
+            .routed_mlp(context, layer, expert, host_input)
+            .map_err(kar_error)?;
+        validate_values(&output, N)?;
+        parts.extend_from_slice(&output);
+    }
+    finish_with_parts(context, binding, weights, activation, route, &parts, None)
+}
+fn kar_error(error: KarSourceError) -> Error {
+    match error {
+        KarSourceError::HostAllocation | KarSourceError::Budget => Error::InputAllocation,
+        KarSourceError::Read => Error::InputRead,
+        KarSourceError::NonFinite => Error::NonFinite,
+        KarSourceError::Unsupported => Error::Unsupported(Stage::MoeExpert),
+        KarSourceError::Layout(_) | KarSourceError::Level(_) | KarSourceError::Config(_) => {
+            Error::InvalidExpert
+        }
+        KarSourceError::Open | KarSourceError::Verify => Error::IdentityMismatch,
+        KarSourceError::Device(_) => Error::CudaExecution,
+    }
+}
+/// Shared expert, router-weighted combine and readback over already computed
+/// routed expert outputs (`parts` is K*N values in router slot order).
+fn finish_with_parts(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &MoeExpertWeights,
+    activation: &DeviceBuffer<'_>,
+    route: &RoutedExperts,
+    parts: &[f32],
+    mut cache: Option<&mut MoeWeightCache<'_>>,
+) -> Result<Box<[f32]>> {
     let shared = expert_mlp(
         context,
         binding,

@@ -173,6 +173,7 @@ pub(crate) struct ModelBinding {
     expert_count: u32,
     expert_used_count: u32,
     kar_ple: Option<super::qwen4exp_kar_ple::KarPleBinding>,
+    kar_experts: Option<super::kar_expert_source::KarExpertSource>,
     mtp: Option<MtpWeights>,
 }
 impl ModelBinding {
@@ -202,6 +203,7 @@ impl ModelBinding {
             expert_count,
             expert_used_count,
             kar_ple: None,
+            kar_experts: None,
             mtp: None,
         })
     }
@@ -217,6 +219,26 @@ impl ModelBinding {
             kar,
         )?);
         Ok(binding)
+    }
+    /// Select the KAR routed-expert weight source before publishing the
+    /// binding (consuming builder; there is no setter on a loaded identity).
+    /// The map is already validated against 48 layers x 512 experts; this
+    /// additionally pins it to the artifact's own topology.
+    pub(crate) fn with_kar_expert_source(
+        mut self,
+        source: super::kar_expert_source::KarExpertSource,
+    ) -> InputResult<Self> {
+        if self.kar_experts.is_some()
+            || source.layer_count() != self.layer_count()
+            || source.expert_count() != self.expert_count()
+        {
+            return Err(InputBindingError::Geometry);
+        }
+        self.kar_experts = Some(source);
+        Ok(self)
+    }
+    pub(crate) fn kar_expert_source(&self) -> Option<&super::kar_expert_source::KarExpertSource> {
+        self.kar_experts.as_ref()
     }
     pub(crate) fn kar_ple_binding(&self) -> Option<&super::qwen4exp_kar_ple::KarPleBinding> {
         self.kar_ple.as_ref()

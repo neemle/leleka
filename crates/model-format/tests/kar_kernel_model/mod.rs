@@ -779,3 +779,30 @@ fn decode_then_multiply_matches_oracle_decode_then_multiply() {
         assert_bits_eq(&got, &want, &format!("L{level}"));
     }
 }
+
+#[test]
+fn swiglu_model_matches_silu_times_up_and_flags_nonfinite() {
+    let gate = [0.0f32, 1.0, -1.0, 2.5, -30.0, 8.0];
+    let up = [3.0f32, 0.5, 2.0, -1.0, 4.0, 0.25];
+    let mut act = [0f32; 6];
+    assert_eq!(kernel_swiglu(&gate, &up, &mut act), 0);
+    for ((a, g), u) in act.iter().zip(gate).zip(up) {
+        let silu = f64::from(g) / (1.0 + (-f64::from(g)).exp());
+        let want = silu * f64::from(u);
+        assert!(
+            (f64::from(*a) - want).abs() <= want.abs() * 1e-6 + 1e-30,
+            "{g} {u}"
+        );
+    }
+    assert_eq!(act[0], 0.0); // silu(0) = 0
+    let mut one = [0f32];
+    assert_eq!(
+        kernel_swiglu(&[f32::NAN], &[1.0], &mut one),
+        STATUS_NONFINITE_OUTPUT
+    );
+    assert_eq!(kernel_swiglu(&[], &[], &mut one), STATUS_BAD_ARGUMENT);
+    assert_eq!(
+        kernel_swiglu(&[1.0], &[1.0, 2.0], &mut one),
+        STATUS_BAD_ARGUMENT
+    );
+}

@@ -22,11 +22,33 @@ It makes no performance and no model-quality claim.
 | Pure geometry, admission, pin and error code | `crates/cuda-driver/src/kar_decode_levels.rs` |
 | Linux-gated driver wrapper and ffi include | `kar_decode_levels_gpu.rs`, `kar_decode_levels_ffi.rs` |
 | Root-only GPU smoke (`#[ignore]`) | `crates/cuda-driver/src/kar_decode_levels_gpu_smoke.rs` |
-| Policy, overlay-aware selection, byte ranges, scratch ledger | `crates/leleka-runtime/src/model_binding/kar_levels.rs` |
+| Policy, overlay-aware selection, byte ranges, stager, expert map, scratch ledger, CPU reference expert MLP | `crates/model-format/src/kar_levels.rs`, tests in `crates/model-format/tests/kar_levels/` |
+| Planner-vs-driver geometry cross-check | `crates/leleka-runtime/src/model_binding/kar_levels.rs` |
+| KAR routed-expert weight SOURCE (verify, map, stage, run) | `crates/leleka-runtime/src/model_binding/kar_expert_source.rs` |
+| Binding hook, stage branch, Load wiring | `qwen4exp_input.rs` (`with_kar_expert_source`), `qwen_forward/moe_expert.rs` (`execute_cuda_kar`), `backend.rs` (`NativeBackendConfig::kar_expert_source`) |
 
-Existing behaviour is unchanged. Edits to existing files are limited to module
-or export lines (`model-format/src/lib.rs`, `kar.rs`, `cuda-driver/src/lib.rs`,
-`ffi.rs`, `model_binding/mod.rs`) and `qwen_ffi::sha256` becoming `pub(super)`.
+Without a configured KAR expert source behaviour is unchanged. Edits to
+existing files are module/export lines (`model-format` `lib.rs`/`kar.rs`,
+`cuda-driver` `lib.rs`/`ffi.rs` include, `model_binding/mod.rs`), one
+`Context` field for the cached module (constructors and `destroy`), the
+`ModelBinding` field/builder, a `moe_expert.rs` refactor of the shared-expert
+and combine tail into `finish_with_parts` plus a KAR branch, and the
+`NativeBackendConfig` field with its Load wiring.
+
+## Wired into the engine
+
+`NativeBackendConfig::kar_expert_source` (pinned base archive, optional
+pinned overlay, base/overlay level 2..=5, scratch budget) makes `serve_load`
+open `KarExpertSource`: full SHA-256 pin and every payload CRC on the retained
+descriptor, the complete 48-layer gate/up/down map with exact shapes, and plan
+checks for the first and last expert, all before the binding is published. The
+source identity is mixed into the mode digest, the source is refused together
+with the optimized MMQ owners, and Load probes the CUDA program so an unpinned
+PTX fails at Load. In `MoeExpertStage::execute` the routed experts then come
+from `KarExpertSource::routed_mlp` (plan, budget admission, stage from the
+archive, one-drain device FFN, finite check); the shared expert, the router
+weighting and the combine are the unchanged GGUF path. The MMQ weight cache is
+not mixed in: the combination returns an identity error.
 
 ## Design
 
@@ -51,8 +73,9 @@ uncertain completion poisons the context and leaks the raw-owned argument
 tables; a device status word (bad argument, non-finite scale/book, non-finite
 product) and a host finite scan both gate returned values.
 
-## Verified (macOS, CPU only)
+## Verified
 
+macOS CPU (executed):
 - The kernel model reproduces a transcription of `kar_codec::decode_range` bit
   for bit over randomized synthetic records for levels 2..=5, group sizes 32,
   64, 96, 128, 256, 1024, partial last groups, word-unaligned ranges, multi-block
@@ -62,27 +85,36 @@ product) and a host finite scan both gate returned values.
   opens them with the shared inspector and compares kernel-model windows
   bit-for-bit with `kar::decode_tensor_range` (payload CRCs verified).
 - f16 widening matches an exact reference and `quant-core` for all 65,536 inputs.
-- Pure driver geometry, argument admission, pin and constant-drift tests
-  (the Rust constants are checked against the `.cu` source text).
-- `cargo check --all-targets --target x86_64-unknown-linux-gnu` type-checks the
-  Linux-gated wrapper, ffi include and smoke test; clippy is clean on both targets.
+- Selection, overlay consistency, budget ledger, stager (against the reference
+  stager), expert-map validation and the CPU reference expert MLP (against an
+  f64 recomputation) run in `leleka-model-format` tests.
+- Pure `cuda-driver` geometry/admission/pin tests and the planner-vs-driver
+  geometry cross-check were executed through a scratch shim crate (outside the
+  repository) because `cuda-driver` and `leleka-runtime` no longer build on
+  macOS after the source-port import.
 
-## Open
+Type-checked only (`cargo check --all-targets --target x86_64-unknown-linux-gnu`;
+clippy clean for the new files): the Linux-gated driver wrapper, ffi include,
+the ignored GPU smokes, the `leleka-runtime` source, binding hook, stage branch
+and Load wiring. The runtime-crate unit tests only compile; they were not run.
 
-- No nvcc build: `kar_decode_levels.cu` has never been compiled. The `.cu` is a
-  hand transcription of the Rust model and `kar_expert.cu`; a compile error or a
-  divergence from the model is possible.
-- The PTX is a placeholder and `KAR_DECODE_LEVELS_PIN` is zero; Root must build
-  with the pinned toolchain, run the smoke, and freeze the source and PTX digests.
-- The GPU smoke has never run. Until it passes, device behaviour (including
-  bit-exact multiply order, `atomicOr` status handling and context poisoning
-  paths) is unverified.
-- No stager exists that copies the planned archive ranges from a verified,
-  immutable mapping into pinned host memory and the device packet; the planner
-  only produces the ranges.
-- No integration into expert dispatch, scheduling, caching or the forward pass.
-- Sparse row-id gathers (`kar_decode_rows`) and a fused decode-in-GEMV kernel
-  are not implemented; the multiply reads a full F32 decode of the window.
-- No overlay provenance verification here; use `model resolve-kar-overlay` first.
-- No throughput, latency, memory or model-quality measurement exists. Do not read
-  the design as an improvement over the C++ `ResidentExpert` path.
+## Open (needs nvcc and/or a GPU)
+
+- No nvcc build: `kar_decode_levels.cu` (decode, multiply, SwiGLU) has never been
+  compiled. It is a hand transcription of the Rust model and `kar_expert.cu`; a
+  compile error or a divergence from the model is possible.
+- The PTX is a placeholder and `KAR_DECODE_LEVELS_PIN` is zero, so Load with a
+  KAR expert source fails closed (`KAR level-decode PTX is not pinned`) until
+  the source and PTX digests are frozen after a build and smoke.
+- The two ignored GPU smokes (levels 2..=5 exact decode, multiply order, fail
+  closed paths, mixed-level expert MLP within a stated tolerance) have never run.
+  Device behaviour, including `atomicOr` status handling and the poison paths,
+  is unverified.
+- The end-to-end token path with a real KAR archive is unexercised: no archive,
+  no GPU, no output comparison against the GGUF path, no model-quality result.
+- Per-token cost is untouched by design work: each routed expert re-stages three
+  windows from the archive and decodes them; there is no resident or cached
+  compressed expert bank. No throughput, latency or memory measurement exists.
+- Sparse row-id gathers (`kar_decode_rows`) and a fused decode-in-GEMV kernel are
+  not implemented; overlay provenance (`model resolve-kar-overlay`) is verified
+  outside this code and only its pinned archive SHAs are consumed.

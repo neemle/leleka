@@ -1,7 +1,8 @@
 //! Metadata-only tests: records are synthesized from the format's layout
 //! formulas, no archive bytes, GPU or physical model is involved.
 use super::*;
-use leleka_model_format::kar::KarTensorSource;
+use crate::kar::KarTensorSource;
+use crate::kar_kernel_model as model;
 
 fn round16(value: u64) -> u64 {
     value.div_ceil(16) * 16
@@ -129,7 +130,7 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     );
     let rows = selection.expert(1, 2).unwrap();
     // Expert 1 = elements 2048..4096: 64 words, 64 groups (group 32).
-    let g = rows.window.geometry;
+    let g = rows.window.plan.params;
     assert_eq!((g.level, g.count, g.head32, g.head_group), (3, 2048, 0, 0));
     assert_eq!((g.window_words, g.window_groups), (64, 64));
     assert_eq!((g.scales_offset, g.planes_offset), (64, 192));
@@ -139,11 +140,7 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     );
     assert_eq!(rows.window.plan.start, 2048);
     assert_eq!(
-        (
-            rows.multiply.columns,
-            rows.multiply.rows,
-            rows.multiply.tokens
-        ),
+        (rows.shape.columns, rows.shape.rows, rows.shape.tokens),
         (64, 32, 2)
     );
     // Source ranges: book skip (2^3-2)*2 = 12 bytes into the books section.
@@ -172,7 +169,7 @@ fn base_only_selection_hand_computed_expert_window_and_scratch() {
     assert!(selection.rows(0, 32, 9).is_err()); // more than 8 tokens
     let attn = selector.resolve("blk.3.attn_q.weight").unwrap();
     assert_eq!(attn.level, 2);
-    assert_eq!(attn.window(0, 1024).unwrap().geometry.level, 2);
+    assert_eq!(attn.window(0, 1024).unwrap().plan.params.level, 2);
     assert!(matches!(
         selector.resolve("blk.9.nothing.weight"),
         Err(KarLevelsError::UnknownTensor(_))
@@ -369,9 +366,7 @@ fn scratch_budget_reserves_releases_and_reports_reuse_peak() {
 }
 
 #[test]
-fn planner_and_driver_geometry_agree_on_random_windows() {
-    // Cross-crate drift guard: GpuWindow::new fails if cuda-driver's
-    // DecodeGeometry::for_window differs from the model-format planner.
+fn random_windows_plan_valid_device_parameters() {
     let mut seed = 0x1234_5678_9abc_def1u64;
     let mut next = move || {
         seed ^= seed >> 12;
@@ -399,10 +394,152 @@ fn planner_and_driver_geometry_agree_on_random_windows() {
             let start = next() % n;
             let count = 1 + next() % (n - start);
             let window = selection.window(start, count).unwrap();
-            assert_eq!(window.geometry.validate(), Ok(()));
-            assert_eq!(window.geometry.count as u64, count);
+            assert!(model::decode_params_valid(&window.plan.params));
+            assert_eq!(window.plan.params.count as u64, count);
             checked += 1;
         }
     }
     assert_eq!(checked, 800);
+}
+
+// ------------------------------------------------ staging and expert maps
+
+fn image_for(a: &ArchiveView, seed: u64) -> Vec<u8> {
+    let mut state = seed | 1;
+    let mut next = move || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    };
+    (0..a.archive_bytes).map(|_| next() as u8).collect()
+}
+
+/// Random bytes with every f16 scale and book entry made finite, so the
+/// image is a decodable archive body for the records of `a`.
+fn finite_image(a: &ArchiveView, seed: u64) -> Vec<u8> {
+    let mut image = image_for(a, seed);
+    for r in a.records() {
+        let scales = (r.scales_offset..r.scales_offset + r.scales_bytes).step_by(2);
+        let books = (r.books_offset..r.books_offset + r.books_bytes).step_by(2);
+        for at in scales.chain(books) {
+            let at = at as usize;
+            let bits = u16::from_le_bytes([image[at], image[at + 1]]) & 0x83ff | 0x3800;
+            image[at..at + 2].copy_from_slice(&bits.to_le_bytes());
+        }
+    }
+    image
+}
+
+#[test]
+fn stager_matches_the_reference_packet_and_refuses_short_or_changed_sources() {
+    let base = archive(1, &[(EXPERT, &[64, 32, 4], 32, 4, 2, 4)]);
+    let image = finite_image(&base, 5);
+    let selector = KarLevelSelector::new(
+        base,
+        None,
+        LevelPolicy {
+            base: uniform(4),
+            overlay: uniform(4),
+        },
+    )
+    .unwrap();
+    let rows = selector.resolve(EXPERT).unwrap().expert(3, 1).unwrap();
+    let staged = stage_window(image.as_slice(), &rows.window.plan).unwrap();
+    assert_eq!(
+        staged,
+        model::stage_packet(&rows.window.plan, &image).unwrap()
+    );
+    // Truncated source: fail closed, never a partial packet.
+    assert_eq!(
+        stage_window(&image[..2000], &rows.window.plan),
+        Err(KarLevelsError::Read)
+    );
+}
+
+#[test]
+fn expert_map_validation_and_cpu_reference_pipeline() {
+    // Two layers, tiny shapes: hidden 64, ff 32, 4 experts.
+    let (hidden, ff) = (64u64, 32u64);
+    let mut specs: Vec<Spec> = Vec::new();
+    let names: Vec<String> = (0..2)
+        .flat_map(|l| (0..3).map(move |r| expert_tensor_name(l, r)))
+        .collect();
+    let gate_dims = [hidden, ff, 4];
+    let down_dims = [ff, hidden, 4];
+    for (i, name) in names.iter().enumerate() {
+        let dims: &[u64] = if i % 3 == 2 { &down_dims } else { &gate_dims };
+        specs.push((name.as_str(), dims, 32, 5, 2, 5));
+    }
+    let base = archive(1, &specs);
+    let image = finite_image(&base, 9);
+    let selector = KarLevelSelector::new(
+        base,
+        None,
+        LevelPolicy {
+            base: uniform(3).with(TensorClass::RoutedExpert, 4).unwrap(),
+            overlay: uniform(3),
+        },
+    )
+    .unwrap();
+    selector.validate_expert_map(2, 4, hidden, ff).unwrap();
+    // Wrong geometry or a missing layer is refused at load time.
+    assert!(selector.validate_expert_map(3, 4, hidden, ff).is_err());
+    assert!(selector.validate_expert_map(2, 4, hidden + 32, ff).is_err());
+    assert!(selector.validate_expert_map(2, 5, hidden, ff).is_err());
+
+    let rows = selector.plan_expert(1, 2).unwrap();
+    assert!(rows.iter().all(|r| r.window.plan.level == 4));
+    let packets = [
+        stage_window(image.as_slice(), &rows[0].window.plan).unwrap(),
+        stage_window(image.as_slice(), &rows[1].window.plan).unwrap(),
+        stage_window(image.as_slice(), &rows[2].window.plan).unwrap(),
+    ];
+    let x: Vec<f32> = (0..hidden).map(|i| ((i % 9) as f32 - 4.0) / 8.0).collect();
+    let got = cpu_reference_mlp(&rows, &packets, &x).unwrap();
+    assert_eq!(got.len(), hidden as usize);
+    assert!(got.iter().all(|v| v.is_finite()));
+    // Independent f64 recomputation from straight decodes of the same windows.
+    let decode = |i: usize| {
+        let r = &rows[i];
+        let mut w = vec![0f32; r.window.plan.params.count as usize];
+        assert_eq!(
+            model::kernel_decode(&r.window.plan.params, &packets[i], &mut w),
+            0
+        );
+        w
+    };
+    let (wg, wu, wd) = (decode(0), decode(1), decode(2));
+    let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
+        w.chunks(cols)
+            .map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum())
+            .collect()
+    };
+    let xd: Vec<f64> = x.iter().map(|v| f64::from(*v)).collect();
+    let (g, u) = (
+        matvec(&wg, &xd, hidden as usize),
+        matvec(&wu, &xd, hidden as usize),
+    );
+    let act: Vec<f64> = g
+        .iter()
+        .zip(&u)
+        .map(|(g, u)| g / (1.0 + (-g).exp()) * u)
+        .collect();
+    let want = matvec(&wd, &act, ff as usize);
+    for (a, b) in got.iter().zip(&want) {
+        assert!(
+            (f64::from(*a) - b).abs() <= b.abs() * 1e-4 + 1e-6,
+            "{a} {b}"
+        );
+    }
+    // Scratch accounting matches the buffers the closed program allocates.
+    let scratch = expert_scratch(&rows);
+    let packet_total: u64 = rows
+        .iter()
+        .map(|r| u64::from(r.window.plan.params.packet_bytes))
+        .sum();
+    assert_eq!(
+        scratch.raw,
+        packet_total + hidden * ff * 4 + hidden * 4 + 3 * ff * 4 + hidden * 4 + 4
+    );
 }

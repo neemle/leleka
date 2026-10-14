@@ -1,9 +1,12 @@
-//! Closed CUDA program for KAR NESTED level decode (levels 2..=5) and the
-//! plain F32 row multiply that follows it. Linux 64-bit + `cuda-driver` only.
+//! Closed CUDA program for KAR NESTED level decode (levels 2..=5), the plain
+//! F32 row multiply that follows it, and a SwiGLU for routed-expert FFNs.
+//! Linux 64-bit + `cuda-driver` only.
 //!
 //! Contract, in the style of the neighbouring closed programs:
 //! - the PTX is a compiled-in asset that must match a Root-frozen pin; with the
-//!   shipped zero pin `open` fails closed before any driver call;
+//!   shipped zero pin the first use fails closed before any driver call;
+//! - the module is loaded once per context and cached like every other fixed
+//!   kernel (`Context::close` unloads it);
 //! - callers pass only admitted buffers and a validated geometry; entry names,
 //!   block size and argument layout are fixed constants;
 //! - every attempted launch sequence is drained with exactly ONE
@@ -19,22 +22,74 @@
 use crate::{
     Context, DeviceBuffer, Error, combine, ffi,
     kar_decode_levels::{
-        BLOCK_THREADS, DecodeGeometry, ENTRY_DECODE, ENTRY_MULTIPLY, KAR_DECODE_LEVELS_PIN,
-        KAR_DECODE_LEVELS_PTX, KarDecodeError, MultiplyGeometry, Result, STATUS_BYTES, admit_ptx,
-        check_status,
+        BLOCK_THREADS, DecodeGeometry, ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU, ExpertShape,
+        KAR_DECODE_LEVELS_PIN, KAR_DECODE_LEVELS_PTX, KarDecodeError, KarLevelsKernels,
+        MultiplyGeometry, Result, STATUS_BYTES, admit_ptx, check_status,
     },
 };
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 type DriverResult<T> = std::result::Result<T, Error>;
 
-/// A loaded, pin-admitted module and its two fixed entries, borrowed from one
-/// context. Dropping or closing it unloads the module under the context.
+impl Context<'_> {
+    /// Admit the PTX against the pin, then load and cache the module once.
+    /// Refuses (`Unpinned`) without touching the driver while the pin is zero.
+    pub(crate) fn kar_levels_kernels(&self) -> Result<KarLevelsKernels> {
+        if let Some(kernels) = self.kar_levels.get() {
+            return Ok(kernels);
+        }
+        admit_ptx(KAR_DECODE_LEVELS_PTX, &KAR_DECODE_LEVELS_PIN)?;
+        if self.poisoned.get() {
+            return Err(Error::ContextPoisoned.into());
+        }
+        let api = &self.driver.api;
+        let guard = self.enter()?;
+        let module = match api.load_kar_levels_module(KAR_DECODE_LEVELS_PTX) {
+            Ok(module) => module,
+            Err(error) => return Err(failure(error, guard.finish())),
+        };
+        let resolved = api
+            .kar_levels_function(module, ENTRY_DECODE)
+            .and_then(|decode| {
+                api.kar_levels_function(module, ENTRY_MULTIPLY)
+                    .map(|multiply| (decode, multiply))
+            })
+            .and_then(|(decode, multiply)| {
+                api.kar_levels_function(module, ENTRY_SWIGLU)
+                    .map(|swiglu| (decode, multiply, swiglu))
+            });
+        match resolved {
+            Ok((decode, multiply, swiglu)) => {
+                // Nothing is published until every entry resolves and the
+                // context restore succeeds (a failed pop poisons the context).
+                guard.finish()?;
+                let kernels = KarLevelsKernels {
+                    module,
+                    decode,
+                    multiply,
+                    swiglu,
+                };
+                self.kar_levels.set(Some(kernels));
+                Ok(kernels)
+            }
+            Err(error) => {
+                let cleanup = api.unload(module);
+                if cleanup.is_err() {
+                    self.poisoned.set(true);
+                    std::mem::forget(Rc::clone(api));
+                }
+                let primary =
+                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
+                Err(failure(primary, guard.finish()))
+            }
+        }
+    }
+}
+
+/// A handle to the context's cached KAR level-decode program.
 pub struct KarDecodeLevels<'c> {
     context: &'c Context<'c>,
-    module: Cell<Option<ffi::ModuleHandle>>,
-    decode: ffi::FunctionHandle,
-    multiply: ffi::FunctionHandle,
+    kernels: KarLevelsKernels,
 }
 
 struct Admitted {
@@ -44,84 +99,25 @@ struct Admitted {
 
 type Launch = (ffi::FunctionHandle, [u32; 3], [u32; 3], ffi::KarLevelsArgs);
 
+/// One expert matrix: its decode window, its multiply shape and its staged
+/// packet bytes (exactly `geometry.packet_len()`).
+pub struct KarMatrix<'a> {
+    pub geometry: DecodeGeometry,
+    pub shape: MultiplyGeometry,
+    pub packet: &'a [u8],
+}
+
 impl<'c> KarDecodeLevels<'c> {
-    /// Admit the PTX against the pin, then load it. Refuses (`Unpinned`)
-    /// without touching the driver while the pin is zero.
+    /// Load (once) and return the cached program. Fails closed with
+    /// `Unpinned` while the PTX pin is zero.
     pub fn open(context: &'c Context<'c>) -> Result<Self> {
-        admit_ptx(KAR_DECODE_LEVELS_PTX, &KAR_DECODE_LEVELS_PIN)?;
-        Self::load(context, KAR_DECODE_LEVELS_PTX)
+        let kernels = context.kar_levels_kernels()?;
+        Ok(Self { context, kernels })
     }
 
-    fn load(context: &'c Context<'c>, ptx: &'static [u8]) -> Result<Self> {
-        if context.poisoned.get() {
-            return Err(Error::ContextPoisoned.into());
-        }
-        let api = &context.driver.api;
-        let guard = context.enter()?;
-        let module = match api.load_kar_levels_module(ptx) {
-            Ok(module) => module,
-            Err(error) => return Err(failure(error, guard.finish())),
-        };
-        let resolved = api
-            .kar_levels_function(module, ENTRY_DECODE)
-            .and_then(|decode| {
-                api.kar_levels_function(module, ENTRY_MULTIPLY)
-                    .map(|multiply| (decode, multiply))
-            });
-        match resolved {
-            Ok((decode, multiply)) => {
-                // A failed pop poisons the context; the module then stays
-                // loaded until context destruction, and no handle escapes.
-                guard.finish()?;
-                Ok(Self {
-                    context,
-                    module: Cell::new(Some(module)),
-                    decode,
-                    multiply,
-                })
-            }
-            Err(error) => {
-                let cleanup = api.unload(module);
-                if cleanup.is_err() {
-                    context.poisoned.set(true);
-                    std::mem::forget(Rc::clone(api));
-                }
-                let primary =
-                    combine::<()>(Err(error), cleanup).expect_err("resolution failure is primary");
-                Err(failure(primary, guard.finish()))
-            }
-        }
-    }
-
-    /// Unload the module and report the failure. Borrow rules keep the context
-    /// alive until this program is dropped or closed.
-    pub fn close(mut self) -> Result<()> {
-        self.unload().map_err(Into::into)
-    }
-
-    fn unload(&mut self) -> DriverResult<()> {
-        // Take BEFORE the only attempt; a handle is never retried.
-        let Some(module) = self.module.take() else {
-            return Ok(());
-        };
-        let context = self.context;
-        if context.poisoned.get() {
-            std::mem::forget(Rc::clone(&context.driver.api));
-            return Ok(());
-        }
-        let guard = match context.enter() {
-            Ok(guard) => guard,
-            Err(error) => {
-                context.poisoned.set(true);
-                return Err(error);
-            }
-        };
-        let unload = context.driver.api.unload(module);
-        if unload.is_err() {
-            context.poisoned.set(true);
-            std::mem::forget(Rc::clone(&context.driver.api));
-        }
-        combine(unload, guard.finish())
+    /// The module is owned by the context and unloaded by `Context::close`.
+    pub fn close(self) -> Result<()> {
+        Ok(())
     }
 
     // ------------------------------------------------------------ admission
@@ -190,8 +186,44 @@ impl<'c> KarDecodeLevels<'c> {
             .map_err(Into::into)
     }
 
-    fn scalars(arguments: &mut Vec<ffi::KarArgument>, values: &[u32]) {
-        arguments.extend(values.iter().copied().map(ffi::KarArgument::Scalar));
+    fn arguments(pointers: &[&Admitted], scalars: &[u32]) -> Result<ffi::KarLevelsArgs> {
+        let mut all: Vec<ffi::KarArgument> = pointers
+            .iter()
+            .map(|p| ffi::KarArgument::Pointer(p.handle))
+            .collect();
+        all.extend(scalars.iter().copied().map(ffi::KarArgument::Scalar));
+        Ok(ffi::KarLevelsArgs::new(&all)?)
+    }
+
+    fn decode_launch(
+        &self,
+        packet: &Admitted,
+        output: &Admitted,
+        status: &Admitted,
+        g: &DecodeGeometry,
+    ) -> Result<Launch> {
+        Ok((
+            self.kernels.decode,
+            [g.grid(), 1, 1],
+            [BLOCK_THREADS, 1, 1],
+            Self::arguments(&[packet, output, status], &g.scalars())?,
+        ))
+    }
+
+    fn multiply_launch(
+        &self,
+        weights: &Admitted,
+        input: &Admitted,
+        output: &Admitted,
+        status: &Admitted,
+        m: &MultiplyGeometry,
+    ) -> Result<Launch> {
+        Ok((
+            self.kernels.multiply,
+            [m.rows, m.tokens, 1],
+            [BLOCK_THREADS, 1, 1],
+            Self::arguments(&[weights, input, output, status], &[m.columns, m.rows])?,
+        ))
     }
 
     /// Decode the staged packet into `output` (F32). `status` must be a zeroed
@@ -210,19 +242,8 @@ impl<'c> KarDecodeLevels<'c> {
         let output = self.admit(output, geometry.output_len(), false)?;
         let status = self.admit(status, STATUS_BYTES, true)?;
         Self::disjoint(&[&packet, &output, &status])?;
-        let mut arguments = vec![
-            ffi::KarArgument::Pointer(packet.handle),
-            ffi::KarArgument::Pointer(output.handle),
-            ffi::KarArgument::Pointer(status.handle),
-        ];
-        Self::scalars(&mut arguments, &geometry.scalars());
-        let arguments = ffi::KarLevelsArgs::new(&arguments)?;
-        self.launch_all(vec![(
-            self.decode,
-            [geometry.grid(), 1, 1],
-            [BLOCK_THREADS, 1, 1],
-            arguments,
-        )])
+        let launch = self.decode_launch(&packet, &output, &status, geometry)?;
+        self.launch_all(vec![launch])
     }
 
     /// Decode a whole-row window into `weights` and multiply it by `input`
@@ -252,35 +273,9 @@ impl<'c> KarDecodeLevels<'c> {
         let output = self.admit(output, multiply.output_len(), false)?;
         let status = self.admit(status, STATUS_BYTES, true)?;
         Self::disjoint(&[&packet, &weights, &input, &output, &status])?;
-        let mut decode_arguments = vec![
-            ffi::KarArgument::Pointer(packet.handle),
-            ffi::KarArgument::Pointer(weights.handle),
-            ffi::KarArgument::Pointer(status.handle),
-        ];
-        Self::scalars(&mut decode_arguments, &decode.scalars());
-        let decode_arguments = ffi::KarLevelsArgs::new(&decode_arguments)?;
-        let mut multiply_arguments = vec![
-            ffi::KarArgument::Pointer(weights.handle),
-            ffi::KarArgument::Pointer(input.handle),
-            ffi::KarArgument::Pointer(output.handle),
-            ffi::KarArgument::Pointer(status.handle),
-        ];
-        Self::scalars(&mut multiply_arguments, &[multiply.columns, multiply.rows]);
-        let multiply_arguments = ffi::KarLevelsArgs::new(&multiply_arguments)?;
-        self.launch_all(vec![
-            (
-                self.decode,
-                [decode.grid(), 1, 1],
-                [BLOCK_THREADS, 1, 1],
-                decode_arguments,
-            ),
-            (
-                self.multiply,
-                [multiply.rows, multiply.tokens, 1],
-                [BLOCK_THREADS, 1, 1],
-                multiply_arguments,
-            ),
-        ])
+        let first = self.decode_launch(&packet, &weights, &status, decode)?;
+        let second = self.multiply_launch(&weights, &input, &output, &status, multiply)?;
+        self.launch_all(vec![first, second])
     }
 
     /// Zero the 4-byte status word.
@@ -323,12 +318,7 @@ impl<'c> KarDecodeLevels<'c> {
             geometry,
         )?;
         let flags = self.read_status(&status_buffer)?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(geometry.output_len())
-            .map_err(|_| Error::HostAllocation)?;
-        bytes.resize(geometry.output_len(), 0);
-        output_buffer.copy_to(&mut bytes)?;
+        let bytes = download(&output_buffer, geometry.output_len())?;
         release_all([packet_buffer, output_buffer, status_buffer])?;
         check_status(flags)?;
         finite_f32(&bytes)
@@ -360,8 +350,7 @@ impl<'c> KarDecodeLevels<'c> {
         let mut output_buffer = context.allocate(multiply.output_len())?;
         let mut status_buffer = context.allocate(STATUS_BYTES)?;
         packet_buffer.copy_from(packet)?;
-        let input_bytes: Vec<u8> = input.iter().flat_map(|v| v.to_le_bytes()).collect();
-        input_buffer.copy_from(&input_bytes)?;
+        input_buffer.copy_from(&f32_bytes(input))?;
         status_buffer.copy_from(&[0; STATUS_BYTES])?;
         self.decode_multiply(
             &packet_buffer,
@@ -373,12 +362,7 @@ impl<'c> KarDecodeLevels<'c> {
             multiply,
         )?;
         let flags = self.read_status(&status_buffer)?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(multiply.output_len())
-            .map_err(|_| Error::HostAllocation)?;
-        bytes.resize(multiply.output_len(), 0);
-        output_buffer.copy_to(&mut bytes)?;
+        let bytes = download(&output_buffer, multiply.output_len())?;
         release_all([
             packet_buffer,
             weights,
@@ -389,12 +373,125 @@ impl<'c> KarDecodeLevels<'c> {
         check_status(flags)?;
         finite_f32(&bytes)
     }
+
+    /// One routed expert FFN for a single token, entirely on the device and
+    /// under one drain: `down(silu(gate(x)) * up(x))`, every matrix decoded
+    /// from KAR at its own planned level into one reused F32 scratch. Returns
+    /// the `hidden` outputs only if the device status is zero and every value
+    /// is finite. Scratch is allocated and released here (budget charged).
+    pub fn expert_mlp_to_host(
+        &self,
+        gate: &KarMatrix<'_>,
+        up: &KarMatrix<'_>,
+        down: &KarMatrix<'_>,
+        input: &[f32],
+    ) -> Result<Vec<f32>> {
+        let ExpertShape { hidden, ff } =
+            ExpertShape::from_matrices(&gate.shape, &up.shape, &down.shape)?;
+        for matrix in [gate, up, down] {
+            matrix.geometry.validate()?;
+            matrix.shape.validate()?;
+            if matrix.packet.len() != matrix.geometry.packet_len()
+                || u64::from(matrix.geometry.count)
+                    != u64::from(matrix.shape.columns) * u64::from(matrix.shape.rows)
+            {
+                return Err(KarDecodeError::Invalid(
+                    "KAR expert packet or window differs from its matrix shape",
+                ));
+            }
+        }
+        if input.len() != hidden as usize || input.iter().any(|v| !v.is_finite()) {
+            return Err(KarDecodeError::Invalid(
+                "KAR expert input must be exactly `hidden` finite values",
+            ));
+        }
+        let context = self.context;
+        let weights_bytes = [gate, up, down]
+            .iter()
+            .map(|m| m.shape.weights_len())
+            .max()
+            .unwrap_or(0);
+        let (hidden_bytes, ff_bytes) = (hidden as usize * 4, ff as usize * 4);
+        let mut packets = [
+            context.allocate(gate.geometry.packet_len())?,
+            context.allocate(up.geometry.packet_len())?,
+            context.allocate(down.geometry.packet_len())?,
+        ];
+        let weights = context.allocate(weights_bytes)?;
+        let mut x = context.allocate(hidden_bytes)?;
+        let gate_out = context.allocate(ff_bytes)?;
+        let up_out = context.allocate(ff_bytes)?;
+        let act = context.allocate(ff_bytes)?;
+        let out = context.allocate(hidden_bytes)?;
+        let mut status = context.allocate(STATUS_BYTES)?;
+        for (buffer, matrix) in packets.iter_mut().zip([gate, up, down]) {
+            buffer.copy_from(matrix.packet)?;
+        }
+        x.copy_from(&f32_bytes(input))?;
+        status.copy_from(&[0; STATUS_BYTES])?;
+
+        let [p_gate, p_up, p_down] = &packets;
+        let a_gate_p = self.admit(p_gate, gate.geometry.packet_len(), false)?;
+        let a_up_p = self.admit(p_up, up.geometry.packet_len(), false)?;
+        let a_down_p = self.admit(p_down, down.geometry.packet_len(), false)?;
+        let a_weights = self.admit(&weights, weights_bytes, false)?;
+        let a_x = self.admit(&x, hidden_bytes, false)?;
+        let a_gate_out = self.admit(&gate_out, ff_bytes, false)?;
+        let a_up_out = self.admit(&up_out, ff_bytes, false)?;
+        let a_act = self.admit(&act, ff_bytes, false)?;
+        let a_out = self.admit(&out, hidden_bytes, false)?;
+        let a_status = self.admit(&status, STATUS_BYTES, true)?;
+        Self::disjoint(&[
+            &a_gate_p,
+            &a_up_p,
+            &a_down_p,
+            &a_weights,
+            &a_x,
+            &a_gate_out,
+            &a_up_out,
+            &a_act,
+            &a_out,
+            &a_status,
+        ])?;
+        let swiglu = (
+            self.kernels.swiglu,
+            [ff.div_ceil(BLOCK_THREADS), 1, 1],
+            [BLOCK_THREADS, 1, 1],
+            Self::arguments(&[&a_gate_out, &a_up_out, &a_act, &a_status], &[ff])?,
+        );
+        // Stream order serializes the shared weight scratch: each multiply
+        // finishes reading it before the next decode overwrites it.
+        let launches = vec![
+            self.decode_launch(&a_gate_p, &a_weights, &a_status, &gate.geometry)?,
+            self.multiply_launch(&a_weights, &a_x, &a_gate_out, &a_status, &gate.shape)?,
+            self.decode_launch(&a_up_p, &a_weights, &a_status, &up.geometry)?,
+            self.multiply_launch(&a_weights, &a_x, &a_up_out, &a_status, &up.shape)?,
+            swiglu,
+            self.decode_launch(&a_down_p, &a_weights, &a_status, &down.geometry)?,
+            self.multiply_launch(&a_weights, &a_act, &a_out, &a_status, &down.shape)?,
+        ];
+        self.launch_all(launches)?;
+        let flags = self.read_status(&status)?;
+        let bytes = download(&out, hidden_bytes)?;
+        let [p0, p1, p2] = packets;
+        release_all([p0, p1, p2, weights, x, gate_out, up_out, act, out, status])?;
+        check_status(flags)?;
+        finite_f32(&bytes)
+    }
 }
 
-impl Drop for KarDecodeLevels<'_> {
-    fn drop(&mut self) {
-        let _ = self.unload();
-    }
+fn f32_bytes(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn download(buffer: &DeviceBuffer<'_>, len: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| Error::HostAllocation)?;
+    bytes.resize(len, 0);
+    buffer.copy_to(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// A primary driver failure plus the outcome of the mandatory context restore.

@@ -214,3 +214,93 @@ fn kar_levels_device_decode_matches_cpu_for_levels_2_to_5() {
     ctx.close().unwrap();
     println!("KAR_LEVELS fail_closed_paths=3 cleanup=0");
 }
+
+#[test]
+#[ignore = "Root schedules the first KAR level-decode GPU gate after nvcc build and pin freeze"]
+fn kar_levels_expert_mlp_matches_cpu_within_tolerance() {
+    use super::kar_decode_levels_gpu::KarMatrix;
+    let driver = Driver::load().unwrap();
+    let device = driver.device(0).unwrap();
+    let ctx = device.create_context(256 * 1024 * 1024).unwrap();
+    let program = KarDecodeLevels::open(&ctx).unwrap_or_else(|error| {
+        panic!("KarDecodeLevels::open failed ({error}); TODO-ROOT: build PTX and freeze the pin")
+    });
+    let mut rng = Rng(0x6a70_e49e_0002);
+    let (hidden, ff) = (256u32, 96u32);
+    // Mixed levels per matrix, as a class policy may choose.
+    let (l_gate, l_up, l_down) = (3u32, 4u32, 2u32);
+    let mut cpu_weights = Vec::new();
+    let mut packets = Vec::new();
+    let mut geometries = Vec::new();
+    for (level, count) in [
+        (l_gate, hidden * ff),
+        (l_up, hidden * ff),
+        (l_down, hidden * ff),
+    ] {
+        let t = truth(&mut rng, level, 32, count as usize);
+        let g = DecodeGeometry::for_window(level, 32, 0, u64::from(count)).unwrap();
+        packets.push(t.packet(level, &g, 0));
+        cpu_weights.push(t.expected(0, count as usize));
+        geometries.push(g);
+    }
+    let input: Vec<f32> = (0..hidden)
+        .map(|i| ((i % 13) as f32 - 6.0) / 16.0)
+        .collect();
+    let shapes = [
+        MultiplyGeometry {
+            columns: hidden,
+            rows: ff,
+            tokens: 1,
+        },
+        MultiplyGeometry {
+            columns: hidden,
+            rows: ff,
+            tokens: 1,
+        },
+        MultiplyGeometry {
+            columns: ff,
+            rows: hidden,
+            tokens: 1,
+        },
+    ];
+    let matrix = |i: usize| KarMatrix {
+        geometry: geometries[i],
+        shape: shapes[i],
+        packet: &packets[i],
+    };
+    let got = program
+        .expert_mlp_to_host(&matrix(0), &matrix(1), &matrix(2), &input)
+        .unwrap();
+    // f64 reference of silu(gate x) * (up x), then down; tolerance is relative
+    // to the L1 mass of each output (binary32 sums plus device expf), a sanity
+    // bound and not a bit claim.
+    let matvec = |w: &[f32], x: &[f64], cols: usize| -> Vec<f64> {
+        w.chunks(cols)
+            .map(|row| row.iter().zip(x).map(|(a, b)| f64::from(*a) * b).sum())
+            .collect()
+    };
+    let x: Vec<f64> = input.iter().map(|v| f64::from(*v)).collect();
+    let g = matvec(&cpu_weights[0], &x, hidden as usize);
+    let u = matvec(&cpu_weights[1], &x, hidden as usize);
+    let act: Vec<f64> = g
+        .iter()
+        .zip(&u)
+        .map(|(g, u)| g / (1.0 + (-g).exp()) * u)
+        .collect();
+    let want = matvec(&cpu_weights[2], &act, ff as usize);
+    for (row, (a, b)) in got.iter().zip(&want).enumerate() {
+        let mass: f64 = cpu_weights[2][row * ff as usize..(row + 1) * ff as usize]
+            .iter()
+            .zip(&act)
+            .map(|(w, v)| (f64::from(*w) * v).abs())
+            .sum();
+        assert!(
+            (f64::from(*a) - b).abs() <= mass * 1e-4 + 1e-6,
+            "row {row}: {a} vs {b}"
+        );
+    }
+    assert_eq!(ctx.allocated_bytes(), 0, "scratch is released");
+    println!("KAR_LEVELS expert_mlp rows={hidden} ff={ff} levels=3/4/2 tolerance=1e-4_L1");
+    program.close().unwrap();
+    ctx.close().unwrap();
+}
