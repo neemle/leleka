@@ -62,6 +62,7 @@ pub(crate) mod prompt_device_rows;
 
 // Literal Original serve draft/verification scheduling; actual device adapters own execution.
 pub(crate) mod original_spec_controller;
+pub(crate) mod original_serve_engine;
 pub(crate) mod original_spec_draft;
 pub(crate) mod original_spec_policy;
 pub(crate) mod original_spec_suffix;
