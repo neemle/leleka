@@ -485,6 +485,7 @@ pub fn prepare(request: &Value) -> Result<ToolPlan, &'static str> {
             role: *role,
             content,
             reasoning: None,
+            parts: None,
         })
         .collect::<Vec<_>>();
     let flat = if matches!(policy.choice, Choice::None) {

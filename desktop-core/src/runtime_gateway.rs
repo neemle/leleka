@@ -503,6 +503,7 @@ fn render(v: &Value) -> Result<(String, u32, FixedPoint), &'static str> {
             role: *role,
             content,
             reasoning: None,
+            parts: None,
         })
         .collect::<Vec<_>>();
     let prompt = runtime_prompt::render(&messages, Effort::None)
