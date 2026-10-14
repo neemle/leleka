@@ -748,5 +748,153 @@ class RunSmokesScript(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
 
 
+STUB_SSH = """#!/usr/bin/env bash
+# records the remote command (and stdin size) instead of connecting anywhere
+shift_args=()
+for a in "$@"; do case "$a" in -o) skip=1 ;; *) if [[ "${skip:-}" == 1 ]]; then skip=0; else shift_args+=("$a"); fi ;; esac; done
+host="${shift_args[0]}"; remote="${shift_args[*]:1}"
+printf '%s\t%s\n' "$host" "$remote" >> "$STUB_LOG"
+case "$remote" in
+  test\\ -e*SEALED-MANIFEST.json) [[ -n "${STUB_SEALED:-}" ]] ;;
+  cat\\ *SEALED-MANIFEST.json) cat "$STUB_MANIFEST" ;;
+  test\\ -d*) exit 1 ;;
+  "bash -s") cat > "$STUB_LOG.script"; echo "BUILD OK" ;;
+  cat\\ \\>*) cat > /dev/null ;;
+  *) ;;
+esac
+"""
+STUB_RSYNC = """#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_LOG.rsync"
+for a in "$@"; do case "$a" in --files-from=*) cp "${a#--files-from=}" "$STUB_LOG.filesfrom" ;; esac; done
+"""
+
+
+class RemoteSyncScript(unittest.TestCase):
+    """remote_sync.sh against stub ssh/rsync: argument construction and the safety refusals, no network."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        root = Path(self.d.name)
+        self.repo = root / "repo"
+        (self.repo / "scripts/gpu-bringup").mkdir(parents=True)
+        shutil.copy(HERE.parent / "remote_sync.sh", self.repo / "scripts/gpu-bringup/remote_sync.sh")
+        (self.repo / "tracked.txt").write_text("x\n")
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
+            subprocess.run(["git", "-C", str(self.repo), *cmd], check=True, env=env, capture_output=True)
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        for name, body in (("ssh", STUB_SSH), ("rsync", STUB_RSYNC)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.log = root / "stub.log"
+        self.manifest = root / "manifest.json"
+        self.manifest.write_text(json.dumps({"created_utc": "t", "mode": "write", "touched_files": ["crates/a.ptx", "docs/x.json"]}))
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def run_sync(self, *args, **env):
+        e = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", STUB_LOG=str(self.log), STUB_MANIFEST=str(self.manifest), **env)
+        return subprocess.run([str(self.repo / "scripts/gpu-bringup/remote_sync.sh"), *args, "--host", "h", "--remote-dir", "~/work/x"],
+                              capture_output=True, text=True, env=e)
+
+    def rsync_calls(self):
+        p = Path(str(self.log) + ".rsync")
+        return p.read_text().splitlines() if p.exists() else []
+
+    def test_dry_run_sync_uses_rsync_n_with_the_excludes_and_never_deletes(self):
+        p = self.run_sync("sync", "--dry-run")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        (call,) = self.rsync_calls()
+        for needle in (" -n", "--exclude .git", "--exclude target", "--exclude *.gguf", "--max-size=200m", "h:~/work/x/"):
+            self.assertIn(needle, call)
+        self.assertNotIn("--delete", call)
+        self.assertFalse((Path(str(self.log) + ".script")).exists())
+
+    def test_real_sync_records_the_head_and_creates_only_the_dedicated_dir(self):
+        p = self.run_sync("sync")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        log = self.log.read_text()
+        self.assertIn("mkdir -p work/x", log)
+        self.assertIn(".synced-from-head", log)
+
+    def test_unpulled_sealed_files_block_a_second_sync(self):
+        p = self.run_sync("sync", STUB_SEALED="1")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("pull-sealed", p.stderr)
+        self.assertEqual(self.rsync_calls(), [])
+        p = self.run_sync("sync", "--force-overwrite-sealed", STUB_SEALED="1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_dirty_tracked_tree_is_refused_unless_allowed(self):
+        (self.repo / "tracked.txt").write_text("changed\n")
+        p = self.run_sync("sync", "--dry-run")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("commit first", p.stderr)
+        self.assertEqual(self.run_sync("sync", "--dry-run", "--allow-dirty").returncode, 0)
+
+    def test_remote_dir_must_be_a_dedicated_dir_below_home(self):
+        for bad in ("/", "~", "~/", "/etc/x", "~/../x", "/home/para", "~/a b", "~/a;b", "~/$(x)"):
+            e = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", STUB_LOG=str(self.log))
+            p = subprocess.run([str(self.repo / "scripts/gpu-bringup/remote_sync.sh"), "sync", "--dry-run", "--host", "h", "--remote-dir", bad],
+                               capture_output=True, text=True, env=e)
+            self.assertEqual(p.returncode, 2, (bad, p.stderr))
+
+    def test_build_script_has_the_three_binaries_and_the_no_run_test_builds(self):
+        p = self.run_sync("build", "--jobs", "4")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        script = Path(str(self.log) + ".script").read_text()
+        self.assertIn("cargo build --release --locked -j 4 -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference", script)
+        self.assertIn("cargo test --no-run --locked -j 4  -p leleka-cuda-driver --features cuda-driver", script)
+        self.assertIn("-p leleka-runtime", script)
+        self.assertIn("nice -n 10", script)
+        self.assertIn("cargo fetch --locked", script)
+        self.assertNotIn("cargo run", script)
+
+    def test_pull_sealed_transfers_exactly_the_manifest_files(self):
+        p = self.run_sync("pull-sealed")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(Path(str(self.log) + ".filesfrom").read_text().split(), ["crates/a.ptx", "docs/x.json"])
+        self.manifest.write_text(json.dumps({"created_utc": "t", "touched_files": ["../../etc/passwd"]}))
+        p = self.run_sync("pull-sealed")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("unsafe path", p.stderr)
+
+
+class FakeToolkitThroughTheRealPath(unittest.TestCase):
+    """--toolkit: provenance must equal the lock; the version check runs; a mismatching nvcc is refused."""
+
+    def make_tk(self, root: Path, lock_override=None, version="13.0.88"):
+        tk = root / "tk"
+        (tk / "bin").mkdir(parents=True)
+        nvcc = tk / "bin" / "nvcc"
+        nvcc.write_text("#!/usr/bin/env bash\nif [[ \"$1\" == --version ]]; then echo 'Cuda compilation tools, release 13.0, V%s'; exit 0; fi\n"
+                        "exec %s \"$@\"\n" % (version, HERE.parent / "fake-nvcc"))
+        nvcc.chmod(0o755)
+        lock = json.loads((REPO / L.TOOLKIT_LOCK).read_text())
+        (tk / "TOOLKIT-PROVENANCE.json").write_text(json.dumps({"lock": lock_override or lock}))
+        return tk
+
+    def test_toolkit_path_with_matching_provenance_and_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            tk = self.make_tk(Path(d))
+            code, out, err = run_quiet(C.main, ["--toolkit", str(tk), "--out", str(Path(d) / "o"), "--rope-flags", "preserve", "--only", "device_poison"])
+            self.assertEqual(code, 1, out + err)  # real path: fake-nvcc output carries the FAKE marker and is rejected
+            self.assertIn("fake-nvcc output", out)
+
+    def test_wrong_provenance_and_wrong_version_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            tk = self.make_tk(Path(d), lock_override={"release": "other"})
+            with self.assertRaises(L.PlanError):
+                C.locate_nvcc(type("A", (), {"fake_nvcc": False, "nvcc": None, "toolkit": str(tk), "allow_unprovenanced": False})(), REPO)
+        with tempfile.TemporaryDirectory() as d:
+            tk = self.make_tk(Path(d), version="13.2.2")
+            code, _, err = run_quiet(C.main, ["--toolkit", str(tk), "--out", str(Path(d) / "o"), "--rope-flags", "preserve", "--only", "device_poison"])
+            self.assertEqual(code, 2)
+            self.assertIn("13.2.2", err)
+            self.assertIn("13.0.88", err)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

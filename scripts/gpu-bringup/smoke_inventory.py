@@ -34,7 +34,7 @@ CRATE_PACKAGE = {"cuda-driver": "leleka-cuda-driver", "leleka-runtime": "leleka-
                  "context": "leleka-context"}
 CRATE_FEATURES = {"cuda-driver": "cuda-driver"}
 
-GATE_WORDS = ("_RUN_", "_GPU", "REAL_GPU", "ENABLE", "MOCK_HARNESS", "RT_BANK_GPU")
+GATE_WORDS = ("_RUN_", "_GPU", "REAL_GPU", "ENABLE", "MOCK_HARNESS", "RT_BANK_GPU", "_SMOKE")
 ASSET_WORDS = ("SHARD", "PACK", "STAGING", "KAR_FD", "KAR_ARCHIVE", "PROVENANCE", "REFERENCE", "METADATA", "LAYER0_DIR", "CAPTURE_DIR",
                "EVIDENCE", "ORACLE", "TRUSTED_PTX", "REAL_INPUT", "GPU_ROOT", "PAIR_OUTPUT", "EXPERT_PROFILE", "NATIVE_ORACLE",
                "FAMILY_MODES", "FAMILY_NATIVE", "FAMILY_QUANTIZER_PTX", "FAMILY_R", "HEAD_NATIVE")

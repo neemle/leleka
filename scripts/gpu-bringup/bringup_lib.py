@@ -79,6 +79,7 @@ class Asset:
     optional: bool = False
     atomic_group: Optional[str] = None  # all members must be sealed together
     notes: List[str] = field(default_factory=list)
+    seal_fields: bool = False  # the plan entry carries seal_sha256/seal_length slots to fill
 
     @property
     def ptx_name(self) -> str:
@@ -150,6 +151,7 @@ def asset_from_assets_entry(entry: dict, plan: str, group: str) -> Asset:
         deferred=entry.get("deferred"),
         optional=bool(entry.get("optional", False)),
         atomic_group=entry.get("atomic_group"),
+        seal_fields="seal_sha256" in entry and "seal_length" in entry,
     )
     if "include_profile" in entry:
         if entry["include_profile"] != "standard":

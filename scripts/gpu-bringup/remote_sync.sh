@@ -12,6 +12,7 @@
 # Options: --host H (env LELEKA_GPU_HOST, default rnr5090)   --remote-dir D (env LELEKA_REMOTE_DIR, default
 #          ~/work/leleka-port-bringup; must live under the remote $HOME)   --dry-run   --allow-dirty
 #          --release-tests (build test binaries with --release; default debug, which is what run_gpu_smokes.sh runs)
+#          --jobs N (cargo -j N and nice -n 10, to leave CPU to a live service)
 #
 # Safety: no --delete, ever.  The host tree is a dedicated directory; the only thing `sync` can overwrite is a file
 # of that tree.  Because sealing patches files in the HOST tree, `sync` refuses while the host holds a sealed
@@ -27,6 +28,7 @@ dry=0
 allow_dirty=0
 force_sealed=0
 test_profile=""
+jobs=""
 cmd="${1:-}"
 [[ $# -gt 0 ]] && shift
 extra_args=()
@@ -38,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --allow-dirty) allow_dirty=1; shift ;;
     --force-overwrite-sealed) force_sealed=1; shift ;;
     --release-tests) test_profile="--release"; shift ;;
+    --jobs) jobs="$2"; shift 2 ;;
     -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) extra_args+=("$1"); shift ;;
@@ -106,6 +109,8 @@ do_sync() {
 }
 
 remote_build_script() {
+  local jf="" nice=""
+  [[ -n "$jobs" ]] && { [[ "$jobs" =~ ^[0-9]+$ ]] || { echo "--jobs needs a number" >&2; exit 2; }; jf="-j $jobs"; nice="nice -n 10 "; }
   cat <<EOF
 set -euo pipefail
 cd $remote_arg
@@ -121,13 +126,13 @@ rustc --version; cargo --version; cc --version | head -1
 echo "== cargo fetch (needs crates.io; fails fast if the host is offline)"
 cargo fetch --locked
 echo "== release build: leleka-cli leleka-daemon leleka-inference"
-cargo build --release --locked -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference
+${nice}cargo build --release --locked $jf -p strata-desktop-core --bin leleka-cli --bin leleka-daemon --bin leleka-inference
 echo "== test binaries (not run): cuda-driver with --features cuda-driver"
-cargo test --no-run --locked $test_profile -p leleka-cuda-driver --features cuda-driver
+${nice}cargo test --no-run --locked $jf $test_profile -p leleka-cuda-driver --features cuda-driver
 echo "== test binaries (not run): leleka-runtime"
-cargo test --no-run --locked $test_profile -p leleka-runtime
+${nice}cargo test --no-run --locked $jf $test_profile -p leleka-runtime
 echo "== test binaries (not run): native-cpu-expert (build.rs has no C++ step; Rust only)"
-cargo test --no-run --locked $test_profile -p leleka-native-cpu-expert
+${nice}cargo test --no-run --locked $jf $test_profile -p leleka-native-cpu-expert
 echo "== digests"
 sha256sum target/release/leleka-cli target/release/leleka-daemon target/release/leleka-inference | tee target/gpu-bringup/binaries.sha256
 echo "BUILD OK"
@@ -177,6 +182,12 @@ do_pull_evidence() {
   local flags=(-az --itemize-changes --human-readable)
   [[ "$dry" == 1 ]] && flags+=(-n)
   rsync "${flags[@]}" -e "ssh ${ssh_opts[*]}" "$host:$remote_dir/target/gpu-bringup/" "$dest/"
+  # parity reports must live outside the repository (bench-chat-paired.py refuses otherwise): ~/gpu-bringup-evidence
+  # shellcheck disable=SC2016  # $HOME must expand on the remote side
+  if ssh_cmd 'test -d "$HOME/gpu-bringup-evidence"' 2>/dev/null; then
+    mkdir -p "$dest/home-evidence"
+    rsync "${flags[@]}" -e "ssh ${ssh_opts[*]}" "$host:gpu-bringup-evidence/" "$dest/home-evidence/"
+  fi
   echo "evidence in $dest"
 }
 

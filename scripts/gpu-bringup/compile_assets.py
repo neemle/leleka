@@ -59,8 +59,10 @@ def select_assets(assets: List[L.Asset], args) -> List[L.Asset]:
     return out
 
 
-def nvcc_command(nvcc: str, asset: L.Asset, out_file: Path) -> List[str]:
-    return [nvcc] + asset.flags + [f"-I{d}" for d in asset.includes] + [asset.cu, "-o", str(out_file)]
+def nvcc_command(nvcc: str, asset: L.Asset, out_file: Path, ccbin: Optional[str] = None) -> List[str]:
+    # -ccbin only selects the host compiler used for preprocessing; it does not change the PTX.
+    head = [nvcc] + (["-ccbin", ccbin] if ccbin else [])
+    return head + asset.flags + [f"-I{d}" for d in asset.includes] + [asset.cu, "-o", str(out_file)]
 
 
 # ---------------------------------------------------------------------------------------- toolkit
@@ -121,7 +123,7 @@ def compile_one(root: Path, nvcc: str, asset: L.Asset, out_dir: Path, args, fake
         return rec
     rec["policy_lint_ignored"] = lint
     tmp = out_dir / (asset.ptx_name + ".tmp")
-    cmd = nvcc_command(nvcc, asset, tmp)
+    cmd = nvcc_command(nvcc, asset, tmp, args.ccbin)
     rec["command"] = cmd
     env = dict(os.environ)
     if fake:
@@ -244,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--nvcc", help="explicit nvcc binary (e.g. inside a pinned docker image)")
     ap.add_argument("--fake-nvcc", action="store_true", help="use scripts/gpu-bringup/fake-nvcc (FAKE PTX, pipeline test only)")
     ap.add_argument("--allow-unprovenanced", action="store_true")
+    ap.add_argument("--ccbin", help="host compiler for nvcc (-ccbin), e.g. /usr/bin/g++-13 if the default is too new; PTX is unaffected")
     ap.add_argument("--expect-version", help="required nvcc version (default: cuda_nvcc of deploy/cuda-toolkit.lock.json; 'any' skips)")
     ap.add_argument("--rope-flags", choices=L.ROPE_VARIANTS,
                     help="flag variant for the four rope PTX; required when they are selected (see docs/gpu-bringup.md D1)")
@@ -296,7 +299,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         for a in runnable:
             status, detail = L.check_cu_pin(root, a)
             print(f"# {a.id} [{a.group}] cu_pin={status}" + (f"  !! {detail}" if status in ("stale", "missing") else ""))
-            print(" ".join(nvcc_command(nvcc or "nvcc", a, out_dir / a.ptx_name)))
+            print(" ".join(nvcc_command(nvcc or "nvcc", a, out_dir / a.ptx_name, args.ccbin)))
         for a in deferred:
             print(f"# DEFERRED {a.id}: {a.deferred}")
         return 0

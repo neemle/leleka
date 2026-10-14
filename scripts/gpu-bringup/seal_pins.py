@@ -198,6 +198,8 @@ def seal(root: Path, ptx_dir: Path, *, allow_fake: bool, only: Optional[set], ru
                 out["patches"].append({"file": rel, "field": spec, "replacements": 1, "changed": new != text})
             if rel not in out["followup_tests"]:
                 out["followup_tests"][rel] = R.placeholder_tests(ws.orig[rel])
+        if asset.seal_fields:
+            _fill_plan_seal_fields(root, ws, asset, raw, out)
         ws.blobs[asset.ptx] = stored
         sealed.append(out)
     # --- rope ABI test: require the extended argument lists
@@ -254,7 +256,7 @@ def seal(root: Path, ptx_dir: Path, *, allow_fake: bool, only: Optional[set], ru
         "format_notes": fmt_notes,
         "after_sealing": [
             "These tests assert the placeholder state and WILL fail until updated (listed per file in followup_tests).",
-            "Run `cargo fmt -p leleka-cuda-driver -p leleka-context` if format_notes is non-empty.",
+            "Files in format_notes were not rustfmt-clean before; they are left as patched (do not run cargo fmt over the crate).",
             "Sealing is not qualification: run the GPU smokes (docs/gpu-bringup.md step e) before trusting any pin.",
         ],
     }
@@ -266,6 +268,24 @@ def manifest_file(manifest: dict, asset_id: str) -> str:
         if r["id"] == asset_id:
             return r["ptx_file"]
     raise SealError(asset_id)
+
+
+def _fill_plan_seal_fields(root: Path, ws: Workspace, asset: L.Asset, raw: bytes, out: dict) -> None:
+    """Record the seal in the plan JSON itself (seal_sha256 / seal_length of the asset's entry), text-level so the
+    file's formatting is untouched.  Assets without a Rust pin have no other in-tree record of their digest."""
+    rel = f"docs/{asset.plan}"
+    if not (root / rel).is_file():
+        return
+    text = ws.read(rel)
+    pat = re.compile(r'("ptx"\s*:\s*"' + re.escape(asset.ptx) + r'"(?:(?!"cu"\s*:).)*?"seal_sha256"\s*:\s*)(null|"[0-9a-f]{64}")'
+                     r'(\s*,\s*"seal_length"\s*:\s*)(null|\d+)', re.S)
+    ms = list(pat.finditer(text))
+    if len(ms) != 1:
+        raise SealError(f"{rel}: expected one seal_sha256/seal_length slot for {asset.ptx}, found {len(ms)}")
+    m = ms[0]
+    new = text[: m.start(2)] + f'"{L.sha256_hex(raw)}"' + m.group(3) + str(len(raw)) + text[m.end(4):]
+    ws.write(rel, new)
+    out["patches"].append({"file": rel, "field": f"seal_sha256/seal_length of {asset.id}", "replacements": 1, "changed": new != text})
 
 
 def _repin(root: Path, ws: Workspace, asset: L.Asset, old_raw: bytes, new_raw: bytes, out: dict) -> None:
