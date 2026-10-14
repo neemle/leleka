@@ -44,3 +44,23 @@ Deliberate divergences:
    server can read as an image (the bytes only reach the encoder), so run the server behind an API key.
 6. The Chat adapter is stricter than Python's: image parts only in user messages, unknown part keys rejected.
    An image beside a `tool_result` in a Messages user turn is kept (Python drops it).
+
+## 2. Reasoning budget on the live path
+
+The budget was already wired when this item started (`wire::ReasoningPlan` built by `responses.rs::reasoning_plan`,
+executed in `worker.rs::generate`: count thinking tokens with `serving_policy::reasoning::BudgetTracker`, send `STOP`
+at a clean point, discard the tokens until that pass's `DONE`, deliver the wrap-up tokens, re-submit `prompt + segment
++ wrap-up` with `max_new - generated`, report one combined `DONE`); `docs/offline-port.md` still called it open.
+What was missing was evidence on that path, because `reasoning_budget_oracle.rs` replays the pure port
+(`reasoning_budget::run`), not the worker:
+
+* `control-plane/tests/reasoning_budget_live.rs::the_live_worker_matches_python_service_run` plays the 288 non-cancel,
+  non-empty-prompt cases of the real-`Service.run` golden through the real worker supervisor and a scripted engine
+  process (`tests/fixtures/scripted_engine.rs`, compiled with `rustc` at test time; it honours `STOP` between tokens)
+  and compares every engine request (prompt, `max_new`), the finish reason, the completion tokens and the delivered
+  text with Python. A mutation of the budget comparison fails it at case 2.
+* `the_budget_applies_on_the_responses_http_path` runs `/v1/responses` (buffered and streamed) through the real router,
+  tokenizer and template: reasoning, wrap-up text, answer, `output_tokens`, and the second engine request.
+
+Not applicable: the Chat and Messages adapters pin thinking off (`reasoning: none`), so `reasoning_budget_tokens`
+has no effect there; the Python server accepts it in every dialect because it thinks by default.

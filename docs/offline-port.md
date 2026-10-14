@@ -57,11 +57,7 @@ scope. They remain Python-only until the Q2_0/AVX-512 path is brought into scope
 
 ## Open items
 
-- **The reasoning budget is not wired into the live worker.** `reasoning_budget.rs` is a tested port of the loop
-  (clean-point rule, wrap-up text, continuation prompt, room check). The Responses path buffers a whole generation and
-  the request schema does not carry `reasoning_budget_tokens` yet; wiring needs a streaming adapter over
-  `GenerationResult::Streaming` that can stop the engine, then resubmit `prompt + segment + wrap-up`. It needs a real
-  engine to validate.
+- The reasoning budget is wired into the live worker (`worker.rs` `generate`, `BudgetTracker`); see `docs/port-remaining.md` item 2 for the live-path differential.
 - The reference-parity checks use synthetic fixtures. No real IQ3_S shard, tokenizer or chat transcript was run here
   (no model downloads).
 - Thirteen worker tests in `strata-control` and four in `leleka-model-format` fail on macOS on the base branch too
