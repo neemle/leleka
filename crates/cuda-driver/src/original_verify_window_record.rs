@@ -82,6 +82,8 @@ pub struct WindowPolicy {
     pub non_int8_kv: bool,
     /// Keyless / traced / layer-split variants.
     pub variant: bool,
+    /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `STRATA_OLD_IQ_MMVQ`), fixed before capture.
+    pub dispatch: crate::NativeHeadDispatch,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -95,6 +97,7 @@ impl WindowPolicy {
             cvec: false,
             non_int8_kv: false,
             variant: false,
+            dispatch: crate::NativeHeadDispatch { multi_exact: true, old_iq: false },
         }
     }
     pub fn validate_selected(&self) -> Result<()> {

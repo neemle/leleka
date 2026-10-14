@@ -22,14 +22,15 @@ use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
 use super::window_record::{
     ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window,
 };
+use super::kernels::{AssetSpec, Launch};
+use super::proj::{self, OriginalVerifyProjBinding};
+use super::window_plan::{gdn_index, qsa_index};
 use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 
 /// Producers with no genuine capturable owner in this tree, by recorder method.
 pub const UNBOUND_PRODUCERS: &[&str] = &[
     "ple_layer1",
     "hc_read",
-    "quantize_q8_1",
-    "mmvq",
     "qsa_index_k",
     "qsa_k_norm_rope",
     "qsa_kv_append",
@@ -77,6 +78,8 @@ pub struct OriginalVerifyWindowResources<'a, 'ctx> {
     embed: OriginalNativeEmbedRows<'ctx>,
     experts: OriginalVerifyExpertLayout,
     rows: usize,
+    /// Native MMVQ projection matrices of the 36 GDN and 12 QSA layers (attached by the model adapter).
+    proj: Option<OriginalVerifyProjBinding<'a, 'ctx>>,
 }
 impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     pub fn new(
@@ -91,10 +94,34 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if !(1..=8).contains(&rows) || base.head.rows() != rows {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(Self { base, embed, experts, rows })
+        Ok(Self { base, embed, experts, rows, proj: None })
     }
     pub fn rows(&self) -> usize {
         self.rows
+    }
+    /// Attach the GDN/QSA native projection matrices (`quantize_q8_1` + `mmvq` producers).
+    pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'a, 'ctx>) -> Result<Self> {
+        let context = self.base.journal.context();
+        for i in 0..36 {
+            proj.gdn_addrs(context, &self.base.journal.geometry(), i)?;
+        }
+        for i in 0..12 {
+            proj.qsa_addrs(context, &self.base.journal.geometry(), i)?;
+        }
+        self.proj = Some(proj);
+        Ok(self)
+    }
+    /// Every sealed asset the attached producers may launch from. Loaded once, BEFORE capture
+    /// (module loading is not capturable); a missing/unsealed asset fails closed by name.
+    fn required_assets(&self) -> Vec<&'static AssetSpec> {
+        let mut assets: Vec<&'static AssetSpec> = Vec::new();
+        if let Some(proj) = &self.proj {
+            assets.extend(proj.assets());
+        }
+        assets
+    }
+    fn prepare(&self) -> Result<()> {
+        self.base.journal.ensure_window_assets(&self.required_assets())
     }
 }
 impl resources::Sealed for OriginalVerifyWindowResources<'_, '_> {}
@@ -133,6 +160,7 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'a, 'ctx> {
     resources: &'c mut OriginalVerifyWindowResources<'a, 'ctx>,
     t: usize,
     groups: usize,
+    policy: WindowPolicy,
 }
 impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     fn geometry(&self) -> OriginalVerifyGeometry {
@@ -151,6 +179,16 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     }
     fn submit(&mut self, commands: Vec<Command>) -> Result<()> {
         self.resources.base.journal.submit(self.capture, commands)
+    }
+    /// Record planned launches of any sealed asset on the capture stream, in order.
+    fn launch(&mut self, launches: Vec<Launch>) -> Result<()> {
+        self.resources.base.journal.submit_launches(self.capture, launches)
+    }
+    fn projections(&self) -> Result<&OriginalVerifyProjBinding<'a, 'ctx>> {
+        self.resources
+            .proj
+            .as_ref()
+            .ok_or(Error::InvalidDriverValue("Original verifier producer unbound: mmvq: projection weights not attached"))
     }
     /// Address of a word inside the group's device plan block (`words` int32 units).
     fn plan_word(&self, group: usize, word: usize) -> Result<u64> {
@@ -207,11 +245,35 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn hc_read(&mut self, _: usize, _: HcHalf, _: bool, _: Rows) -> Result<()> {
         unbound!("hc_read")
     }
-    fn quantize_q8_1(&mut self, _: usize, _: QuantSource, _: Rows) -> Result<()> {
-        unbound!("quantize_q8_1")
+    fn quantize_q8_1(&mut self, _layer: usize, source: QuantSource, rows: Rows) -> Result<()> {
+        let geometry = self.geometry();
+        let launch = proj::plan_window_quantize(&self.resources.base.journal, &geometry, source, rows)?;
+        self.launch(vec![launch])
     }
-    fn mmvq(&mut self, _: usize, _: Projection, _: Rows) -> Result<()> {
-        unbound!("mmvq")
+    fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
+        let geometry = self.geometry();
+        let context = self.resources.base.journal.context();
+        let binding = self.projections()?;
+        let weight = match projection {
+            Projection::GdnQkv | Projection::GdnGate | Projection::GdnOut => {
+                let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
+                binding.gdn_addrs(context, &geometry, g)?.get(projection)?
+            }
+            Projection::QsaK | Projection::QsaV | Projection::QsaQ | Projection::QsaOut => {
+                let q = qsa_index(layer).ok_or(Error::InvalidQwenShape)?;
+                binding.qsa_addrs(context, &geometry, q)?.get(projection)?
+            }
+        };
+        let launch = proj::plan_window_mmvq(
+            &self.resources.base.journal,
+            &geometry,
+            layer,
+            projection,
+            &weight,
+            rows,
+            self.policy.dispatch,
+        )?;
+        self.launch(vec![launch])
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Conv, self.capture, layer, rows.begin, rows.end)
@@ -375,9 +437,11 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             return Err(Error::InvalidQwenShape);
         }
         let ple = resources.verifier_journal().has_ple();
+        // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
+        resources.prepare()?;
         self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
-            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups };
+            let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
             record_window(&mut ops, &policy, t, groups, ple)
         })
     }
@@ -429,7 +493,7 @@ mod tests {
         let error: Result<()> = unbound!("router");
         assert_eq!(error, Err(Error::InvalidDriverValue("Original verifier producer unbound: router")));
         // the bound producers (journals, verify module, embedding) are not on the list
-        for bound in ["embed", "stamp", "gdn_conv", "gdn_alpha_beta", "gdn_recurrence", "qsa_tail_snapshot",
+        for bound in ["embed", "stamp", "quantize_q8_1", "mmvq", "gdn_conv", "gdn_alpha_beta", "gdn_recurrence", "qsa_tail_snapshot",
             "qsa_indexer_append", "doorbell", "wait_plan", "wait_copies", "pcie_stage", "wait_cpu", "copy_cpu_rows"] {
             assert!(!UNBOUND_PRODUCERS.contains(&bound), "{bound}");
         }
