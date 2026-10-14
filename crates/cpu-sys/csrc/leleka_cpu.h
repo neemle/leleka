@@ -25,7 +25,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LELEKA_CPU_ABI_VERSION 1u
+#define LELEKA_CPU_ABI_VERSION 2u
+
+/* Block formats follow ggml byte for byte so GGUF tensors are read in place:
+ *   MXFP4 block (17 bytes): uint8 e (E8M0 scale), uint8 qs[16]; element j is the low nibble of
+ *     qs[j], element j + 16 is the high nibble; value = kvalues[nibble] * 2^(e - 128); kvalues =
+ *     {0,1,2,3,4,6,8,12,0,-1,-2,-3,-4,-6,-8,-12} (twice the E2M1 value, hence the halved scale).
+ *   Q8_0 block (34 bytes): uint16 d (IEEE half scale, little endian), int8 qs[32].
+ * Block counts are in blocks of 32 elements. Pointers need no alignment. */
+#define LELEKA_MXFP4_BLOCK_BYTES 17u
+#define LELEKA_Q8_0_BLOCK_BYTES 34u
+#define LELEKA_BLOCK_ELEMS 32u
 /* 131072 * 128 * 127 = 2,130,706,432 < 2^31 - 1 */
 #define LELEKA_CPU_MAX_DOT_LEN 131072u
 
@@ -36,6 +46,24 @@ int32_t leleka_dot_i8i8_scalar(const int8_t *w, const int8_t *x, size_t n);
 /* w4 holds n nibbles, element 2k in the low nibble of byte k, 2k+1 in the high
  * nibble; weight value = nibble - 8. (n + 1) / 2 bytes are read. */
 int32_t leleka_dot_i4i8_scalar(const uint8_t *w4, const int8_t *x, size_t n);
+
+/* MXFP4 weights times Q8_0 activations over nb blocks. The per-block integer sum is exact; blocks
+ * are combined in float as sum += (d_y * d_x) * (float)isum, so levels differ only by float
+ * summation order. Activation values must be in [-127, 127] (Q8_0 quantizers never produce -128),
+ * and the Q8_0 scale must be a finite half (infinite or NaN scales are garbage input; the result
+ * for them is unspecified). */
+float leleka_dot_mxfp4_q8_0_scalar(const uint8_t *x, const uint8_t *y, size_t nb);
+/* The exact per-block integer sums that the dot above scales and adds; used to test exactness. */
+void leleka_mxfp4_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+
+#if defined(__x86_64__) || defined(_M_X64)
+/* AVX2 level = AVX2 + FMA + F16C. Callers must have verified all three. */
+float leleka_dot_mxfp4_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
+void leleka_mxfp4_q8_0_isums_avx2(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+/* Callers must have verified AVX2, FMA, F16C and AVX-VNNI. */
+float leleka_dot_mxfp4_q8_0_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb);
+void leleka_mxfp4_q8_0_isums_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+#endif
 
 #if defined(__x86_64__) || defined(_M_X64)
 /* Callers must have verified AVX2 support (OS and CPU) before calling. */

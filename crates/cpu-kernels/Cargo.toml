@@ -9,5 +9,9 @@ rust-version.workspace = true
 [dependencies]
 leleka-cpu-sys = { path = "../cpu-sys" }
 
+[dev-dependencies]
+# Tests compare against the pinned ggml reference quantizers (MIT, vendored in the control plane).
+leleka-cpu-sys = { path = "../cpu-sys", features = ["ggml-oracle"] }
+
 [lints]
 workspace = true

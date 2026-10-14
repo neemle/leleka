@@ -14,7 +14,12 @@ fn main() {
 
     base()
         .file("csrc/dot_scalar.c")
+        .file("csrc/mxfp4_scalar.c")
         .compile("leleka_cpu_scalar");
+
+    if std::env::var_os("CARGO_FEATURE_GGML_ORACLE").is_some() {
+        build_ggml_oracle();
+    }
 
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     if arch != "x86_64" {
@@ -22,21 +27,26 @@ fn main() {
     }
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
 
+    // "AVX2 level" means AVX2 + FMA + F16C (Haswell and later); MSVC's /arch:AVX2 enables all three.
     let mut avx2 = base();
-    avx2.file("csrc/dot_avx2.c");
-    avx2.flag(if msvc { "/arch:AVX2" } else { "-mavx2" });
+    avx2.file("csrc/dot_avx2.c").file("csrc/mxfp4_avx2.c");
+    if msvc {
+        avx2.flag("/arch:AVX2");
+    } else {
+        avx2.flag("-mavx2").flag("-mfma").flag("-mf16c");
+    }
     avx2.compile("leleka_cpu_avx2");
 
     // AVX-VNNI needs compiler support (MSVC with /arch:AVX2 provides the intrinsic; GCC 11+ and
     // clang 12+ need -mavxvnni). If the compiler lacks it, the level is simply not built and the
     // Rust side reports it as unsupported.
     let mut vnni = base();
-    vnni.file("csrc/dot_avxvnni.c");
+    vnni.file("csrc/dot_avxvnni.c").file("csrc/mxfp4_avxvnni.c");
     let flags_ok = if msvc {
         vnni.flag("/arch:AVX2");
         true
     } else {
-        vnni.flag("-mavx2");
+        vnni.flag("-mavx2").flag("-mfma").flag("-mf16c");
         vnni.is_flag_supported("-mavxvnni").unwrap_or(false) && {
             vnni.flag("-mavxvnni");
             true
@@ -48,4 +58,19 @@ fn main() {
     } else {
         println!("cargo:warning=compiler lacks -mavxvnni; AVX-VNNI kernels are not built");
     }
+}
+
+/// Test-only: the pinned ggml reference quantizers, compiled from the vendored copy in the control
+/// plane. Enabled by the `ggml-oracle` feature; nothing of it reaches a runtime build.
+fn build_ggml_oracle() {
+    let ggml = "../../control-plane/third_party/ggml";
+    println!("cargo:rerun-if-changed={ggml}");
+    cc::Build::new()
+        .file(format!("{ggml}/ggml-quants.c"))
+        .file("csrc/ggml_oracle.c")
+        .include(ggml)
+        .flag_if_supported("-std=c11")
+        .warnings(false)
+        .opt_level(2)
+        .compile("leleka_ggml_oracle");
 }

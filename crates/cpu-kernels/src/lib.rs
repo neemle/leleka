@@ -100,6 +100,8 @@ impl std::error::Error for DispatchError {}
 
 type DotI8 = fn(&[i8], &[i8]) -> Result<i32, KernelError>;
 type DotI4 = fn(&[u8], &[i8]) -> Result<i32, KernelError>;
+type DotMx = fn(&[u8], &[u8]) -> Result<f32, KernelError>;
+type IsumsMx = fn(&[u8], &[u8], &mut [i32]) -> Result<(), KernelError>;
 
 /// A resolved set of kernels for one level. Cheap to copy; resolve once at startup.
 #[derive(Clone, Copy)]
@@ -107,6 +109,8 @@ pub struct Dispatch {
     isa: Isa,
     dot_i8i8: DotI8,
     dot_i4i8: DotI4,
+    dot_mxfp4_q8_0: DotMx,
+    isums_mxfp4_q8_0: IsumsMx,
 }
 
 impl fmt::Debug for Dispatch {
@@ -126,25 +130,37 @@ impl Dispatch {
         if !isa.supported() {
             return Err(DispatchError::Unsupported(isa));
         }
-        let (dot_i8i8, dot_i4i8): (DotI8, DotI4) = match isa {
-            Isa::Scalar => (
-                leleka_cpu_sys::dot_i8i8_scalar,
-                leleka_cpu_sys::dot_i4i8_scalar,
-            ),
-            #[cfg(target_arch = "x86_64")]
-            Isa::Avx2 => (leleka_cpu_sys::dot_i8i8_avx2, leleka_cpu_sys::dot_i4i8_avx2),
-            #[cfg(target_arch = "x86_64")]
-            Isa::AvxVnni => (
-                leleka_cpu_sys::dot_i8i8_avxvnni,
-                leleka_cpu_sys::dot_i4i8_avxvnni,
-            ),
-            #[cfg(not(target_arch = "x86_64"))]
-            Isa::Avx2 | Isa::AvxVnni => return Err(DispatchError::Unsupported(isa)),
-        };
+        let (dot_i8i8, dot_i4i8, dot_mxfp4_q8_0, isums_mxfp4_q8_0): (DotI8, DotI4, DotMx, IsumsMx) =
+            match isa {
+                Isa::Scalar => (
+                    leleka_cpu_sys::dot_i8i8_scalar,
+                    leleka_cpu_sys::dot_i4i8_scalar,
+                    leleka_cpu_sys::dot_mxfp4_q8_0_scalar,
+                    leleka_cpu_sys::mxfp4_q8_0_isums_scalar,
+                ),
+                #[cfg(target_arch = "x86_64")]
+                Isa::Avx2 => (
+                    leleka_cpu_sys::dot_i8i8_avx2,
+                    leleka_cpu_sys::dot_i4i8_avx2,
+                    leleka_cpu_sys::dot_mxfp4_q8_0_avx2,
+                    leleka_cpu_sys::mxfp4_q8_0_isums_avx2,
+                ),
+                #[cfg(target_arch = "x86_64")]
+                Isa::AvxVnni => (
+                    leleka_cpu_sys::dot_i8i8_avxvnni,
+                    leleka_cpu_sys::dot_i4i8_avxvnni,
+                    leleka_cpu_sys::dot_mxfp4_q8_0_avxvnni,
+                    leleka_cpu_sys::mxfp4_q8_0_isums_avxvnni,
+                ),
+                #[cfg(not(target_arch = "x86_64"))]
+                Isa::Avx2 | Isa::AvxVnni => return Err(DispatchError::Unsupported(isa)),
+            };
         Ok(Self {
             isa,
             dot_i8i8,
             dot_i4i8,
+            dot_mxfp4_q8_0,
+            isums_mxfp4_q8_0,
         })
     }
 
@@ -181,6 +197,23 @@ impl Dispatch {
     /// byte `k`) with int8 activations.
     pub fn dot_i4i8(&self, w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
         (self.dot_i4i8)(w4, x)
+    }
+
+    /// MXFP4 weights (`x`: 17-byte ggml blocks) times Q8_0 activations (`y`: 34-byte ggml blocks).
+    /// The per-block integer sums are exact at every level; blocks are combined in float, so levels
+    /// differ only by float summation order (see `csrc/leleka_cpu.h`).
+    pub fn dot_mxfp4_q8_0(&self, x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+        (self.dot_mxfp4_q8_0)(x, y)
+    }
+
+    /// The exact per-block integer sums behind [`Dispatch::dot_mxfp4_q8_0`], for testing.
+    pub fn mxfp4_q8_0_block_sums(
+        &self,
+        x: &[u8],
+        y: &[u8],
+        out: &mut [i32],
+    ) -> Result<(), KernelError> {
+        (self.isums_mxfp4_q8_0)(x, y, out)
     }
 }
 

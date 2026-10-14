@@ -10,13 +10,34 @@
 use std::fmt;
 
 /// ABI version this crate was written against; compared with the C library at run time.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 /// Longest vector the int32 accumulators can hold exactly (`131072 * 128 * 127 < 2^31`).
 pub const MAX_DOT_LEN: usize = 131_072;
+/// Elements per MXFP4 or Q8_0 block.
+pub const BLOCK_ELEMS: usize = 32;
+/// Bytes per MXFP4 block: one E8M0 scale byte and 16 bytes of packed nibbles (ggml layout).
+pub const MXFP4_BLOCK_BYTES: usize = 17;
+/// Bytes per Q8_0 block: a little-endian IEEE half scale and 32 int8 values (ggml layout).
+pub const Q8_0_BLOCK_BYTES: usize = 34;
 
 mod ffi {
     unsafe extern "C" {
         pub fn leleka_cpu_abi_version() -> u32;
+        pub fn leleka_dot_mxfp4_q8_0_scalar(x: *const u8, y: *const u8, nb: usize) -> f32;
+        pub fn leleka_mxfp4_q8_0_isums_scalar(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_dot_mxfp4_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_mxfp4_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
+        pub fn leleka_dot_mxfp4_q8_0_avxvnni(x: *const u8, y: *const u8, nb: usize) -> f32;
+        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
+        pub fn leleka_mxfp4_q8_0_isums_avxvnni(
+            x: *const u8,
+            y: *const u8,
+            nb: usize,
+            out: *mut i32,
+        );
         pub fn leleka_dot_i8i8_scalar(w: *const i8, x: *const i8, n: usize) -> i32;
         pub fn leleka_dot_i4i8_scalar(w4: *const u8, x: *const i8, n: usize) -> i32;
         #[cfg(target_arch = "x86_64")]
@@ -94,19 +115,219 @@ pub fn dot_i4i8_scalar(w4: &[u8], x: &[i8]) -> Result<i32, KernelError> {
     Ok(unsafe { ffi::leleka_dot_i4i8_scalar(w4.as_ptr(), x.as_ptr(), x.len()) })
 }
 
-/// `true` when AVX2 can run: CPU feature and OS register-state support, as the standard library
-/// determines them.
+/// `true` when the AVX2 level can run: AVX2, FMA and F16C (Haswell and later), with the OS
+/// register-state support, as the standard library determines them.
 #[cfg(target_arch = "x86_64")]
 pub fn avx2_available() -> bool {
     std::arch::is_x86_feature_detected!("avx2")
+        && std::arch::is_x86_feature_detected!("fma")
+        && std::arch::is_x86_feature_detected!("f16c")
 }
 
-/// `true` when AVX-VNNI (VEX encoded) can run and this build compiled its kernels.
+/// `true` when the AVX-VNNI level (VEX encoded) can run and this build compiled its kernels.
 #[cfg(target_arch = "x86_64")]
 pub fn avxvnni_available() -> bool {
-    cfg!(leleka_avxvnni)
-        && std::arch::is_x86_feature_detected!("avx2")
-        && std::arch::is_x86_feature_detected!("avxvnni")
+    cfg!(leleka_avxvnni) && avx2_available() && std::arch::is_x86_feature_detected!("avxvnni")
+}
+
+fn check_mx(x: &[u8], y: &[u8]) -> Result<usize, KernelError> {
+    if !x.len().is_multiple_of(MXFP4_BLOCK_BYTES) || !y.len().is_multiple_of(Q8_0_BLOCK_BYTES) {
+        return Err(KernelError::LengthMismatch);
+    }
+    let blocks = x.len() / MXFP4_BLOCK_BYTES;
+    if blocks != y.len() / Q8_0_BLOCK_BYTES {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(blocks)
+}
+
+fn check_mx_out(blocks: usize, out: &[i32]) -> Result<(), KernelError> {
+    if out.len() == blocks {
+        Ok(())
+    } else {
+        Err(KernelError::LengthMismatch)
+    }
+}
+
+/// MXFP4 weights (`x`, 17-byte ggml blocks) times Q8_0 activations (`y`, 34-byte ggml blocks),
+/// portable reference. Per-block integer sums are exact; blocks are added in order in float.
+pub fn dot_mxfp4_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_mx(x, y)?;
+    // SAFETY: x holds `blocks` 17-byte blocks and y holds `blocks` 34-byte blocks, checked above.
+    Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_scalar(x.as_ptr(), y.as_ptr(), blocks) })
+}
+
+/// The exact integer sum of each block, portable reference (`out.len()` must equal the blocks).
+pub fn mxfp4_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    // SAFETY: operand sizes checked above; `out` has `blocks` writable elements.
+    unsafe {
+        ffi::leleka_mxfp4_q8_0_isums_scalar(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
+    };
+    Ok(())
+}
+
+/// AVX2 level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_mx(x, y)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_avx2(x.as_ptr(), y.as_ptr(), blocks) })
+}
+
+/// AVX2 level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn mxfp4_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    unsafe { ffi::leleka_mxfp4_q8_0_isums_avx2(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
+    Ok(())
+}
+
+/// AVX-VNNI level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_mx(x, y)?;
+    if !avxvnni_available() {
+        return Err(KernelError::Unsupported);
+    }
+    #[cfg(leleka_avxvnni)]
+    {
+        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
+        Ok(unsafe { ffi::leleka_dot_mxfp4_q8_0_avxvnni(x.as_ptr(), y.as_ptr(), blocks) })
+    }
+    #[cfg(not(leleka_avxvnni))]
+    {
+        let _ = blocks;
+        Err(KernelError::Unsupported)
+    }
+}
+
+/// AVX-VNNI level of [`mxfp4_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn mxfp4_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_mx(x, y)?;
+    check_mx_out(blocks, out)?;
+    if !avxvnni_available() {
+        return Err(KernelError::Unsupported);
+    }
+    #[cfg(leleka_avxvnni)]
+    {
+        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
+        unsafe {
+            ffi::leleka_mxfp4_q8_0_isums_avxvnni(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
+        };
+        Ok(())
+    }
+    #[cfg(not(leleka_avxvnni))]
+    {
+        let _ = blocks;
+        Err(KernelError::Unsupported)
+    }
+}
+
+/// Test-only access to the pinned ggml reference code (MIT, vendored in the control plane).
+/// Present only with the `ggml-oracle` feature; the runtime never enables it.
+#[cfg(feature = "ggml-oracle")]
+pub mod oracle {
+    use super::{BLOCK_ELEMS, MXFP4_BLOCK_BYTES, Q8_0_BLOCK_BYTES};
+
+    mod ffi {
+        unsafe extern "C" {
+            pub fn leleka_oracle_mxfp4_block_bytes() -> u32;
+            pub fn leleka_oracle_q8_0_block_bytes() -> u32;
+            pub fn leleka_oracle_dequantize_mxfp4(blocks: *const u8, out: *mut f32, k: i64);
+            pub fn leleka_oracle_quantize_mxfp4(x: *const f32, blocks: *mut u8, k: i64);
+            pub fn leleka_oracle_dequantize_q8_0(blocks: *const u8, out: *mut f32, k: i64);
+            pub fn leleka_oracle_quantize_q8_0(x: *const f32, blocks: *mut u8, k: i64);
+        }
+    }
+
+    /// Block geometry as the pinned ggml compiled it: `(mxfp4_bytes, q8_0_bytes)`.
+    pub fn block_bytes() -> (usize, usize) {
+        // SAFETY: take no arguments and read nothing.
+        unsafe {
+            (
+                ffi::leleka_oracle_mxfp4_block_bytes() as usize,
+                ffi::leleka_oracle_q8_0_block_bytes() as usize,
+            )
+        }
+    }
+
+    /// Copy to storage aligned for ggml's structs (they hold half words).
+    fn aligned(bytes: &[u8]) -> Vec<u64> {
+        let mut words = vec![0u64; bytes.len().div_ceil(8)];
+        for (i, chunk) in bytes.chunks(8).enumerate() {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            words[i] = u64::from_le_bytes(word);
+        }
+        words
+    }
+
+    fn unaligned(words: &[u64], len: usize) -> Vec<u8> {
+        let mut bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        bytes.truncate(len);
+        bytes
+    }
+
+    /// ggml's `dequantize_row_mxfp4` over whole blocks.
+    pub fn dequantize_mxfp4(blocks: &[u8]) -> Vec<f32> {
+        assert_eq!(blocks.len() % MXFP4_BLOCK_BYTES, 0);
+        let n = blocks.len() / MXFP4_BLOCK_BYTES * BLOCK_ELEMS;
+        let words = aligned(blocks);
+        let mut out = vec![0f32; n];
+        // SAFETY: `words` holds all source bytes with 8-byte alignment; `out` has `n` elements.
+        unsafe {
+            ffi::leleka_oracle_dequantize_mxfp4(words.as_ptr().cast(), out.as_mut_ptr(), n as i64)
+        };
+        out
+    }
+
+    /// ggml's `quantize_row_mxfp4_ref` of `x.len()` floats (a multiple of 32).
+    pub fn quantize_mxfp4(x: &[f32]) -> Vec<u8> {
+        assert_eq!(x.len() % BLOCK_ELEMS, 0);
+        let len = x.len() / BLOCK_ELEMS * MXFP4_BLOCK_BYTES;
+        let mut words = vec![0u64; len.div_ceil(8)];
+        // SAFETY: `words` has at least `len` writable bytes; `x` has `x.len()` floats.
+        unsafe {
+            ffi::leleka_oracle_quantize_mxfp4(x.as_ptr(), words.as_mut_ptr().cast(), x.len() as i64)
+        };
+        unaligned(&words, len)
+    }
+
+    /// ggml's `dequantize_row_q8_0` over whole blocks.
+    pub fn dequantize_q8_0(blocks: &[u8]) -> Vec<f32> {
+        assert_eq!(blocks.len() % Q8_0_BLOCK_BYTES, 0);
+        let n = blocks.len() / Q8_0_BLOCK_BYTES * BLOCK_ELEMS;
+        let words = aligned(blocks);
+        let mut out = vec![0f32; n];
+        // SAFETY: `words` holds all source bytes with 8-byte alignment; `out` has `n` elements.
+        unsafe {
+            ffi::leleka_oracle_dequantize_q8_0(words.as_ptr().cast(), out.as_mut_ptr(), n as i64)
+        };
+        out
+    }
+
+    /// ggml's `quantize_row_q8_0_ref` of `x.len()` floats (a multiple of 32).
+    pub fn quantize_q8_0(x: &[f32]) -> Vec<u8> {
+        assert_eq!(x.len() % BLOCK_ELEMS, 0);
+        let len = x.len() / BLOCK_ELEMS * Q8_0_BLOCK_BYTES;
+        let mut words = vec![0u64; len.div_ceil(8)];
+        // SAFETY: `words` has at least `len` writable bytes; `x` has `x.len()` floats.
+        unsafe {
+            ffi::leleka_oracle_quantize_q8_0(x.as_ptr(), words.as_mut_ptr().cast(), x.len() as i64)
+        };
+        unaligned(&words, len)
+    }
 }
 
 /// AVX2 version of [`dot_i8i8_scalar`]. Activations must be in `[-127, 127]` to match it.
