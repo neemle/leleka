@@ -16,7 +16,6 @@ STUBS = os.path.join(ROOT, 'scripts', 'cuda-stubs')
 SRC = os.path.join(ROOT, 'crates', 'cuda-driver', 'src')
 INCLUDES = [
     STUBS,
-    SRC,
     os.path.join(ROOT, 'engine', 'strata', 'include'),
     os.path.join(ROOT, 'engine', 'strata', 'third_party', 'ggml'),
     os.path.join(SRC, 'third_party', 'llamacpp', 'ggml-cuda'),
@@ -28,7 +27,7 @@ WARN = ['-Wall', '-Wno-unknown-pragmas', '-Wno-unused-function', '-Wno-unused-va
         '-Wno-unused-local-typedef', '-Wno-pass-failed', '-Wno-missing-braces', '-Wno-sign-compare', '-Wno-unused-value',
         '-Wno-unused-const-variable', '-Wno-deprecated-declarations', '-Wno-unknown-attributes', '-Wno-macro-redefined',
         '-Wno-pragma-once-outside-header', '-Wno-ignored-attributes', '-Wno-unused-lambda-capture', '-Wno-tautological-compare',
-        '-Wno-unused-parameter', '-Wno-sometimes-uninitialized', '-Wno-undefined-internal', '-Wno-uninitialized']
+        '-Wno-unused-parameter', '-Wno-unused-command-line-argument', '-Wno-sometimes-uninitialized', '-Wno-undefined-internal', '-Wno-uninitialized']
 ASM_RE = re.compile(r'\b(?:__asm__|__asm|asm)\b\s*(?:__volatile__|volatile)?\s*(?:goto\s*)?\(')
 
 def scan_string(s, i):

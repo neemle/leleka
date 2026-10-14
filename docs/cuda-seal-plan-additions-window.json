@@ -163,19 +163,19 @@
     "note": "engine/strata/CMakeLists.txt compiles these Original sources with --use_fast_math. The sealed Rust copies below were built with the precise flags of scripts/build-original-verify-ptx.sh (--fmad=true --ftz=false). Some copies reproduce the fast-math operations with explicit intrinsics in the .cu (e.g. mtp_original_full_shared.cu: __fdividef/__expf); the others are a numerics risk for bit-exact parity with the Original window until a per-kernel golden comparison on the GPU (or a re-seal with --use_fast_math) proves otherwise.",
     "candidate_resealed_assets": [
       {
-        "ptx": "mtp_original_full_head_native.ptx",
-        "derived_from": "native_mmvq / head_dispatch (quantize_q8_1 + MMVQ)"
+        "ptx": "mtp_original_full_head_native.ptx / mtp_original_tail.ptx / mtp_original_full_checks.ptx",
+        "derived_from": "native_mmvq (quantize_q8_1 + MMVQ)"
       },
       {
         "ptx": "mtp_original_full_bf16.ptx",
         "derived_from": "native_bf16"
       },
       {
-        "ptx": "mtp_original_full_router.ptx / mtp_original_full_router_legacy.ptx",
+        "ptx": "mtp_original_full_router.ptx",
         "derived_from": "native_router"
       },
       {
-        "ptx": "mtp_original_full_gr_norm.ptx / mtp_original_full_gr_post.ptx / mtp_original_full_fused_gr.ptx",
+        "ptx": "mtp_original_full_gr_norm.ptx / mtp_original_full_gr_post.ptx",
         "derived_from": "native_gr_norm / native_gr_postops"
       },
       {
@@ -183,13 +183,48 @@
         "derived_from": "native_moe"
       },
       {
-        "ptx": "mtp_original_full_attention.ptx / qsa_decode_postops.ptx / qsa_prompt_postops.ptx / qsa_prompt_select.ptx",
-        "derived_from": "native_flash_attn / native_qsa / native_qsa_indexer / native_qsa_score"
+        "ptx": "mtp_original_full_qnorm.ptx / mtp_original_full_qsa_gate.ptx / qsa_native_gate.ptx",
+        "derived_from": "native_qsa"
       },
       {
-        "ptx": "ple_native_batch.ptx",
+        "ptx": "qsa_decode_postops.ptx",
+        "derived_from": "native_qsa norm + native_rope"
+      },
+      {
+        "ptx": "original_verify_qsa.ptx / qsa_prompt_indexer.ptx",
+        "derived_from": "native_qsa_indexer"
+      },
+      {
+        "ptx": "ple_native_batch.ptx / ple_prompt_device.ptx",
         "derived_from": "native_ple_postops"
+      },
+      {
+        "ptx": "mtp_original_prefill_mmq.ptx / mtp_original_prefill_fixup.ptx / mtp_original_prefill_quant.ptx",
+        "derived_from": "ggml mmq instances + quantize.cu, built by the Original's strata_mmq target with -use_fast_math"
       }
-    ]
+    ],
+    "not_candidates_original_is_precise": [
+      {
+        "ptx": "mtp_original_full_attention.ptx",
+        "derived_from": "qsa_decode_attn.cu"
+      },
+      {
+        "ptx": "qsa_prompt_postops.ptx",
+        "derived_from": "prefill/kernels.cu"
+      },
+      {
+        "ptx": "qsa_prompt_select.ptx",
+        "derived_from": "qsa_select.cu (the Original verifier scores with qsa_select, not native_qsa_score)"
+      },
+      {
+        "ptx": "mtp_original_full_router_legacy.ptx",
+        "derived_from": "router_top10.cu"
+      },
+      {
+        "ptx": "mtp_original_full_fused_gr.ptx",
+        "derived_from": "fused_gr.cu"
+      }
+    ],
+    "correction": "The first version of this list named mtp_original_full_attention, qsa_prompt_postops, qsa_prompt_select, mtp_original_full_router_legacy and mtp_original_full_fused_gr; a function-level comparison against the Original shows those derive from sources that are NOT in the CMake fast-math list, and it missed the assets listed above."
   }
 }
