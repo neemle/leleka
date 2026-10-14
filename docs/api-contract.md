@@ -29,7 +29,9 @@ Supported inputs:
 - assistant `tool_calls` (`id`, `type: function`, `function.name/arguments`) and
   tool `tool_call_id`/text; complete returned assistant messages can be reused;
 - function tools, `auto`/`none`/`required` or a forced function name,
-  `parallel_tool_calls`, temperature and top_p;
+  `parallel_tool_calls`, temperature and top_p, and the sampling controls listed under
+  "Sampling controls" below (`frequency_penalty`, `presence_penalty`, `seed`, `top_k`, `min_p`,
+  `repetition_penalty`, `penalty_last_n`);
 - `max_completion_tokens` or the older `max_tokens` alias (not both), `n: 1`;
 - `response_format` text, json_object, or json_schema containing name/schema/strict
   under `json_schema`; the same native schema subset and final validation apply.
@@ -40,7 +42,7 @@ Supported inputs:
 This first subset always uses `reasoning_effort: none` (also the default here)
 and `store: false`; no hidden reasoning is requested or returned. Other efforts,
 storage, multiple choices, multimodal input/output, custom/namespace tools,
-custom stop sequences, log probabilities, nonzero presence/frequency penalties,
+custom stop sequences, log probabilities,
 schema descriptions, non-null refusal text and unknown fields are rejected before
 worker generation. It does not implement the full upstream API or stored Chat
 retrieval. Omitted optional values use existing Responses defaults, including its
@@ -74,7 +76,7 @@ Claude model or an Anthropic cloud service.
 Inputs are `model`, required positive `max_tokens`, optional `system` text/blocks,
 user/assistant `messages`, `tools` with name/description/input_schema, `tool_choice`
 (`auto`, `any`, `tool` with name, `none`) and `disable_parallel_tool_use`, `stream`,
-temperature (0..1) and top_p. Text parts join with newlines; consecutive turns of
+temperature (0..1), top_p and top_k (plus the extension controls under "Sampling controls"). Text parts join with newlines; consecutive turns of
 the same role combine. This initial subset requires first and last user messages;
 assistant prefill is rejected. Assistant `tool_use` carries an object `input` and
 ID; user `tool_result` returns the same `tool_use_id` and text or text blocks.
@@ -90,7 +92,7 @@ Tool names, arguments, results and choice policies reuse native validation.
 
 Thinking is disabled (omitted or `{"type":"disabled"}`); requests are stateless.
 Thinking/redacted signatures, images/documents, cache_control, nonempty
-stop_sequences, server tools, top_k, metadata, structured-output options,
+stop_sequences, server tools, metadata, structured-output options,
 beta headers and unknown fields are rejected before GEN. This does not implement all Messages features or certify a Claude SDK agent.
 
 `POST /v1/messages/count_tokens` follows the [token count response shape](https://platform.claude.com/docs/en/api/messages/count_tokens)
@@ -137,6 +139,70 @@ Responses (tolerance zero), reconstructs ordered JSON from named SSE, and checks
 Unicode, system/combined turns, tools/continuation, usage, headers/errors,
 admission/drain and live disconnect→STOP→fresh generation. Existing Chat/auth
 regressions run alongside it; real-model/harness/GPU qualification remains open.
+
+## Sampling controls
+
+Every route that generates (Responses, Chat Completions, Messages) takes the Original server's
+sampling fields at the top level of the request body, with the Original's defaults (an absent field
+keeps the engine's greedy default) and ranges, and fails closed on a value outside them
+(`crates/sampler-ref` `RequestSampling`, `docs/sampler-reference.md`):
+
+| Field | Range | Notes |
+| --- | --- | --- |
+| `temperature` | 0..2 | `0` is greedy (Messages: 0..1) |
+| `top_p` | 0..1 | `1` disables nucleus filtering |
+| `top_k` | integer >= 0 | the sampler keeps at most 64: `0` and values above 64 use 64 |
+| `min_p` | 0..1 | |
+| `repetition_penalty` | > 0 | `1` is off |
+| `frequency_penalty`, `presence_penalty` | -2..2 | |
+| `penalty_last_n` | 0..2147483647 | a penalty without a window uses the last 64 tokens; the kernel caps the history at 4096 |
+| `seed` | unsigned integer | `0` or absent draws a fresh clock seed per request |
+| `strata_tune` | `{pcie_frac, spec_min_p}` in 0..1 | engine settings for this request only |
+| `experimental_speed_projection` | boolean | switches a loaded control vector for this request (`cvec=0|1`) |
+| `reasoning_budget_tokens` | whole number, `0` = none | see "Reasoning budget" |
+
+The worker `GEN` line is built by the same code the Python server's `StrataEngine.sampling_keys`
+is checked against (`control-plane/tests/fixtures/golden/gen_lines.json`, produced by running that
+code). The Chat route no longer refuses nonzero presence/frequency penalties.
+
+Server-wide defaults fill what a request leaves out: the config `sampling` block, then the Chat
+settings shared through `POST /settings`; the request always wins and an explicit `temperature: 0`
+stays greedy. A shared `max_tokens` and `reasoning_effort` apply to Responses requests that carry none
+(Chat and Messages fix their own effort).
+
+### Reasoning budget
+
+With thinking on, a request's `reasoning_budget_tokens` (else the config's) caps how long the model
+may think. At the budget, on a clean token boundary (no `</think>` prefix held back, no UTF-8
+character split), the worker stops the pass, appends the Original's wrap-up text
+(`"I have thought about this long enough; time to give my answer.\n</think>\n\n"`) to the output
+and continues from `prompt + generated + wrap-up`, so the engine keeps its cached prefix. If the
+wrap-up leaves no room to answer the request ends as `length`. The client sees one token stream and
+one `DONE`: `generated` counts delivered tokens, `prompt_tokens`/`reused` are the first pass's,
+timings are summed.
+
+## Operational surface
+
+Ported from `engine/strata/serve/server.py` and replayed against the real Python handlers in
+`control-plane/tests/http_surface.rs`:
+
+- `GET /props` (llama-server compatible: default generation settings from the config and shared
+  settings, chat template, `models_autoload`, `is_sleeping`), `GET /slots`, `GET /v1/status`,
+  `GET /api/health` (the Python `/health` body; `/health` keeps the minimal liveness body);
+- `GET|POST /settings` (shared Chat settings, persisted next to the config; JSON from the server's
+  own page or a `trusted_origins` origin only);
+- `POST /load`, `POST /unload`, `POST /v1/load`, `POST /v1/unload` (own page, JSON object, `409
+  model_busy` while a request runs or waits), lazy start (`engine.lazy_load`), idle unload
+  (`engine.idle_unload_s`), reload gates (`engine.before_load`, `engine.min_free_vram_mib`); the next
+  request after an unload loads the engine again;
+- CORS for `/v1/*` (`cors_origins`, `"*"` allowed) with the preflight answered before
+  authentication; model `aliases`; unknown paths answer `{"error":{"message":"not found"}}`;
+- engine stall watchdog (`engine.stall_timeout_s`): no engine line for that long during a request
+  ends the engine, fails the request with a clear error and uses the restart budget.
+
+Differences from the Python server: authentication is Bearer on every path except `/health` and
+`/api/health` (the Messages routes also take `x-api-key`), unknown paths need authentication too, and
+error bodies of the Rust authentication layer are its own.
 
 ## Model discovery
 

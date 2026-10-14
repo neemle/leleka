@@ -10,6 +10,37 @@ pub struct EngineTune {
     pub spec_min_p: Option<f64>,
 }
 
+/// Reasoning-budget wrap-up (`reasoning_budget_tokens`, issue #123 of the Original): once the model
+/// has thought for `budget` tokens, at a clean point the worker stops the pass, appends `wrap_up`
+/// to the output and continues from `prompt + generated + wrap_up` so the engine keeps its prefix.
+#[derive(Clone)]
+pub struct ReasoningPlan {
+    pub budget: u64,
+    /// Token ids of `REASONING_WRAP_UP`.
+    pub wrap_up: Vec<u32>,
+    /// End-of-turn ids: they end the generation and are never counted as thinking.
+    pub stop_ids: Vec<u32>,
+    /// The bytes one token decodes to.
+    pub token_bytes: std::sync::Arc<dyn Fn(u32) -> Vec<u8> + Send + Sync>,
+}
+
+impl std::fmt::Debug for ReasoningPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReasoningPlan")
+            .field("budget", &self.budget)
+            .field("wrap_up", &self.wrap_up)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for ReasoningPlan {
+    fn eq(&self, other: &Self) -> bool {
+        self.budget == other.budget
+            && self.wrap_up == other.wrap_up
+            && self.stop_ids == other.stop_ids
+    }
+}
+
 /// One `GEN` / `GENI` request. Every sampling key the Original's `--serve` loop
 /// accepts is carried: `temperature`, `top_p`, `top_k`, `min_p`, the three penalties
 /// with `penalty_last_n`, and `seed` (through [`RequestSampling::gen_keys`], which is
@@ -26,6 +57,8 @@ pub struct Generate {
     pub cvec: Option<bool>,
     /// `GENI`: path of the SVE1 image-embeddings file for this request.
     pub embeddings: Option<String>,
+    /// Reasoning-budget wrap-up, executed by the worker; never sent to the engine.
+    pub reasoning: Option<ReasoningPlan>,
 }
 
 impl Generate {
@@ -285,6 +318,7 @@ mod tests {
                     .get("experimental_speed_projection")
                     .and_then(serde_json::Value::as_bool),
                 embeddings: case["embeddings"].as_str().map(str::to_owned),
+                reasoning: None,
             };
             assert_eq!(
                 request.line().unwrap(),

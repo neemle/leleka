@@ -63,4 +63,6 @@ pub mod queue;
 
 pub mod sampling;
 
+pub mod server_api;
+
 pub mod settings;

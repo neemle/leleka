@@ -28,6 +28,20 @@ pub struct Config {
     pub model: Option<String>,
     pub worker: Option<WorkerConfig>,
     pub tokenizer_dir: Option<PathBuf>,
+    /// Other names the model answers to (`aliases`).
+    pub aliases: Vec<String>,
+    /// Browser pages of these origins may call `/v1/*` (`cors_origins`; `"*"` allowed).
+    pub cors_origins: Vec<String>,
+    /// Origins that count as this server's own page (`trusted_origins`; no wildcard).
+    pub trusted_origins: Vec<String>,
+    /// The `sampling` block: defaults for what a request leaves out.
+    pub sampling: leleka_serving_policy::shared::ConfigSampling,
+    /// `reasoning_budget_tokens`: the default thinking budget (0: none).
+    pub reasoning_budget_tokens: Option<serde_json::Value>,
+    /// Where the Chat settings shared with every client are kept between starts.
+    pub shared_settings_file: Option<PathBuf>,
+    /// Unload the engine after this long without requests (`engine.idle_unload_s`).
+    pub idle_unload: Option<Duration>,
 }
 
 #[derive(Default, Deserialize)]
@@ -49,6 +63,12 @@ struct FileConfig {
     bind: Option<String>,
     model: Option<String>,
     engine: Option<FileEngine>,
+    aliases: Option<serde_json::Value>,
+    cors_origins: Option<serde_json::Value>,
+    trusted_origins: Option<serde_json::Value>,
+    sampling: Option<serde_json::Value>,
+    reasoning_budget_tokens: Option<serde_json::Value>,
+    shared_settings_file: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +81,17 @@ struct FileEngine {
     generation_timeout_s: Option<u64>,
     max_restarts: Option<u32>,
     tokenizer_dir: Option<PathBuf>,
+    /// Start unloaded; the first request loads the engine.
+    #[serde(default)]
+    lazy_load: bool,
+    /// Unload after this many idle seconds so other programs can use the GPU.
+    idle_unload_s: Option<f64>,
+    /// Reload only when this much VRAM is free (MiB).
+    min_free_vram_mib: Option<u64>,
+    /// Command run before every reload and restart (a shell line or an argv list).
+    before_load: Option<crate::worker::BeforeLoad>,
+    /// No engine line for this long during a request ends it (the stall watchdog).
+    stall_timeout_s: Option<u64>,
 }
 
 impl Config {
@@ -70,14 +101,12 @@ impl Config {
 
     /// An explicit CLI config path takes precedence over STRATA_CONFIG.
     pub fn load_with_path(path: Option<&Path>) -> Result<Self, Box<dyn std::error::Error>> {
-        let file = match path
+        let config_path = path
             .map(|p| p.as_os_str().to_owned())
             .or_else(|| env::var_os("STRATA_CONFIG"))
-        {
-            Some(path) => {
-                let path = PathBuf::from(path);
-                serde_json::from_str::<FileConfig>(&fs::read_to_string(path)?)?
-            }
+            .map(PathBuf::from);
+        let file = match &config_path {
+            Some(path) => serde_json::from_str::<FileConfig>(&fs::read_to_string(path)?)?,
             None => FileConfig::default(),
         };
 
@@ -157,6 +186,15 @@ impl Config {
         if generation_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
             return Err("generation_timeout_s must be between 1 and 86400".into());
         }
+        let engine_file = file.engine.as_ref();
+        let stall_timeout_s = engine_file.and_then(|engine| engine.stall_timeout_s);
+        if stall_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
+            return Err("stall_timeout_s must be between 1 and 86400".into());
+        }
+        let idle_unload_s = engine_file.and_then(|engine| engine.idle_unload_s);
+        if idle_unload_s.is_some_and(|seconds| !seconds.is_finite() || seconds < 0.0) {
+            return Err("idle_unload_s must be a non-negative number".into());
+        }
         let worker = match executable {
             Some(executable) if !executable.is_empty() => Some(WorkerConfig {
                 executable,
@@ -165,6 +203,12 @@ impl Config {
                 startup_timeout: Duration::from_secs(startup_timeout_s),
                 generation_timeout: generation_timeout_s.map(Duration::from_secs),
                 max_restarts,
+                lazy: engine_file.is_some_and(|engine| engine.lazy_load),
+                stall_timeout: stall_timeout_s.map(Duration::from_secs),
+                before_load: engine_file.and_then(|engine| engine.before_load.clone()),
+                min_free_vram_mib: engine_file
+                    .and_then(|engine| engine.min_free_vram_mib)
+                    .unwrap_or(0),
             }),
             Some(_) => return Err("engine executable cannot be empty".into()),
             None if !args.is_empty() => return Err("engine args require an executable".into()),
@@ -257,7 +301,63 @@ impl Config {
                 "response_history_dir must be an absolute non-root path without '..'".into(),
             );
         }
+        let aliases = match &file.aliases {
+            None => Vec::new(),
+            Some(value) => leleka_serving_policy::shared::normalize_aliases(
+                value,
+                model.as_deref().unwrap_or(""),
+            )
+            .map_err(|message| format!("config {message}"))?,
+        };
+        if aliases.iter().any(|alias| {
+            alias.len() > 180
+                || !alias
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        }) {
+            return Err(
+                "aliases require 1..180 ASCII letters, digits, dots, hyphens or underscores".into(),
+            );
+        }
+        let cors_origins = leleka_serving_policy::cors::origins_of(
+            file.cors_origins
+                .as_ref()
+                .unwrap_or(&serde_json::Value::Null),
+            "cors_origins",
+            true,
+        )?;
+        let trusted_origins = leleka_serving_policy::cors::origins_of(
+            file.trusted_origins
+                .as_ref()
+                .unwrap_or(&serde_json::Value::Null),
+            "trusted_origins",
+            false,
+        )?;
+        let sampling = leleka_serving_policy::shared::sampling_defaults_from_config(
+            file.sampling.as_ref().unwrap_or(&serde_json::Value::Null),
+        )?;
+        for ignored in &sampling.ignored {
+            eprintln!("config sampling.{ignored}: unknown key, ignored");
+        }
+        if let Some(value) = &file.reasoning_budget_tokens {
+            leleka_serving_policy::reasoning::parse_budget(None, Some(value))
+                .map_err(|message| format!("config {message}"))?;
+        }
+        let shared_settings_file = file.shared_settings_file.clone().or_else(|| {
+            config_path
+                .as_deref()
+                .map(crate::settings::default_shared_path)
+        });
         Ok(Self {
+            aliases,
+            cors_origins,
+            trusted_origins,
+            sampling,
+            reasoning_budget_tokens: file.reasoning_budget_tokens,
+            shared_settings_file,
+            idle_unload: idle_unload_s
+                .filter(|seconds| *seconds > 0.0)
+                .map(Duration::from_secs_f64),
             mtp_pack: file.mtp_pack,
             response_history_dir,
             assets: file.assets,

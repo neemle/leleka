@@ -325,6 +325,34 @@ pub fn sampling_defaults_from_config(block: &Value) -> Result<ConfigSampling, St
     Ok(out)
 }
 
+/// `Service.set_aliases`: the config's `aliases` - a list of names (or one comma-separated string), like
+/// llama-server's `--alias`. Names are trimmed; empty names, the model's own name and duplicates are
+/// dropped. `Err` for anything else.
+pub fn normalize_aliases(value: &Value, model: &str) -> Result<Vec<String>, String> {
+    let names: Vec<String> = match value {
+        Value::Null => Vec::new(),
+        Value::String(text) => text.split(',').map(str::to_owned).collect(),
+        Value::Array(items) if items.iter().all(Value::is_string) => items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        other => {
+            return Err(format!(
+                "aliases={}: expected a list of model names",
+                py_repr(other)
+            ));
+        }
+    };
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.trim().to_owned();
+        if !name.is_empty() && name != model && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
 /// The defaults a request starts from: the config block, then the shared settings on top
 /// (`{**sampling_defaults, **shared}`). The speed-projection default comes the same way.
 pub fn merged_defaults(config: &ConfigSampling, shared: &SharedDefaults) -> MergedDefaults {
@@ -478,6 +506,24 @@ mod tests {
             params,
             json!({"repeat_penalty": 1.1, "repeat_last_n": 64, "n_predict": 512})
         );
+    }
+
+    #[test]
+    fn aliases_are_trimmed_deduplicated_and_never_the_model() {
+        assert_eq!(
+            normalize_aliases(&json!([" gpt ", "gpt", "", "m", "claude"]), "m"),
+            Ok(vec!["gpt".to_owned(), "claude".to_owned()])
+        );
+        assert_eq!(
+            normalize_aliases(&json!("a, b ,a,,m"), "m"),
+            Ok(vec!["a".to_owned(), "b".to_owned()])
+        );
+        assert_eq!(normalize_aliases(&Value::Null, "m"), Ok(vec![]));
+        assert_eq!(
+            normalize_aliases(&json!([1]), "m").unwrap_err(),
+            "aliases=[1]: expected a list of model names"
+        );
+        assert!(normalize_aliases(&json!({"a": 1}), "m").is_err());
     }
 
     #[test]

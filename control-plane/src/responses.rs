@@ -834,7 +834,7 @@ fn parse_request(
     if state
         .model
         .as_ref()
-        .is_some_and(|model| model != &request.model)
+        .is_some_and(|model| model != &request.model && !state.aliases.contains(&request.model))
     {
         return Err(Box::new(api_error(
             StatusCode::NOT_FOUND,
@@ -971,6 +971,9 @@ pub async fn create(
         Ok(request) => request,
         Err(error) => return *error,
     };
+    if let Err(response) = crate::server_api::ensure_loaded(&state).await {
+        return *response;
+    }
     if state.worker.read().await.state != WorkerState::Ready {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1023,6 +1026,7 @@ pub async fn create(
         tune: request.strata_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
         embeddings: None,
+        reasoning: reasoning_plan(&request, &state, tokenizer),
     };
     if request.stream {
         let (events, received) = mpsc::channel(16);
@@ -1389,6 +1393,37 @@ impl ReasoningStream {
     fn finish(&mut self) -> String {
         drain_utf8(&mut self.pending, true)
     }
+}
+
+/// The reasoning-budget wrap-up for this request, if thinking is on and a budget is set (the
+/// request's `reasoning_budget_tokens`, else the config's).
+fn reasoning_plan(
+    request: &CreateRequest,
+    state: &AppState,
+    tokenizer: &Arc<Tokenizer>,
+) -> Option<crate::wire::ReasoningPlan> {
+    if !reasoning_enabled(request) {
+        return None;
+    }
+    let budget = leleka_serving_policy::reasoning::parse_budget(
+        request.reasoning_budget_tokens.as_ref(),
+        state.settings.reasoning_budget_default(),
+    )
+    .ok()??;
+    let wrap_up = tokenizer
+        .encode(leleka_serving_policy::reasoning::WRAP_UP, true)
+        .ok()?;
+    let stop_ids = ["<|im_end|>", "<|endoftext|>"]
+        .into_iter()
+        .filter_map(|name| tokenizer.special_id(name))
+        .collect();
+    let bytes_of = tokenizer.clone();
+    Some(crate::wire::ReasoningPlan {
+        budget,
+        wrap_up,
+        stop_ids,
+        token_bytes: Arc::new(move |id| bytes_of.decode_bytes(&[id]).unwrap_or_default()),
+    })
 }
 
 fn is_structured(request: &CreateRequest) -> bool {
@@ -4235,11 +4270,16 @@ mod tests {
         let response = route(State(state), Ok(Json(body))).await;
         let status = response.status();
         let _ = to_bytes(response.into_body(), usize::MAX).await;
-        let generate = if status.is_success() {
-            worker.await.unwrap()
-        } else {
+        // A request refused before the queue never reaches the worker; any other answer (even an
+        // error about the fake worker's output) means the worker was handed the request.
+        let generate = if matches!(
+            status,
+            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::NOT_IMPLEMENTED
+        ) {
             worker.abort();
             None
+        } else {
+            worker.await.unwrap()
         };
         fs::remove_dir_all(root).unwrap();
         (status, generate)
@@ -4335,6 +4375,47 @@ mod tests {
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
             assert!(generate.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn reasoning_budget_reaches_the_worker_only_when_thinking_is_on() {
+        let thinking = |extra: Value| {
+            merge(
+                json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "high"}}),
+                extra,
+            )
+        };
+        let (_, generate) = captured_generate(
+            Default::default(),
+            thinking(json!({"reasoning_budget_tokens": 20})),
+            create,
+        )
+        .await;
+        let plan = generate.unwrap().reasoning.expect("a plan");
+        assert_eq!(plan.budget, 20);
+        assert!(!plan.wrap_up.is_empty());
+        assert_eq!(plan.stop_ids, vec![257], "<|im_end|> of the test vocabulary");
+        assert_eq!((plan.token_bytes)(79), b"O".to_vec());
+        // Thinking off, a zero budget, or no budget at all: no plan.
+        for body in [
+            merge(
+                json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}}),
+                json!({"reasoning_budget_tokens": 20}),
+            ),
+            thinking(json!({"reasoning_budget_tokens": 0})),
+            thinking(json!({})),
+        ] {
+            let (_, generate) = captured_generate(Default::default(), body, create).await;
+            assert!(generate.unwrap().reasoning.is_none());
+        }
+        // The config's default applies, and a request can switch it off.
+        let settings = crate::settings::Settings::default().with_reasoning_budget(Some(json!(50)));
+        let (_, generate) = captured_generate(settings, thinking(json!({})), create).await;
+        assert_eq!(generate.unwrap().reasoning.unwrap().budget, 50);
+        let settings = crate::settings::Settings::default().with_reasoning_budget(Some(json!(50)));
+        let (_, generate) =
+            captured_generate(settings, thinking(json!({"reasoning_budget_tokens": 0})), create).await;
+        assert!(generate.unwrap().reasoning.is_none());
     }
 
     #[tokio::test]

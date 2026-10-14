@@ -42,6 +42,18 @@ impl Selection {
         choose(self.policy, devices, Some(std::slice::from_ref(&self.uuid))).map(|_| ())
     }
 }
+/// Free VRAM in MiB of the selected GPU, or of the freest visible one; `None` when it cannot be read
+/// (then nothing is refused, as in the Original's `free_vram_mib`).
+pub async fn free_mib(selection: Option<&Selection>) -> Option<u64> {
+    let devices = inventory().await.ok()?;
+    match selection {
+        Some(selection) => devices
+            .iter()
+            .find(|d| d.uuid == selection.uuid)
+            .map(|d| d.free),
+        None => devices.iter().map(|d| d.free).max(),
+    }
+}
 struct Device {
     uuid: String,
     free: u64,

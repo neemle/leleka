@@ -210,7 +210,259 @@ def reasoning():
                         "parse": parse}, dest="policy")
 
 
-SECTIONS = {"gen_lines": gen_lines, "shared": shared, "reasoning": reasoning}
+# ------------------------------------------------------------------------------------------------ http
+def http_surface():
+    """The operational HTTP surface of the real Python server, scenario by scenario (fake resident engine)."""
+    import http.client
+    from pathlib import Path
+    from serve.frontend import ChatTemplate
+    from serve.server import ByteTokenizer, MockEngine, Service, StrataEngine, serve
+
+    class Resident(StrataEngine):
+        def __init__(self, tok, loaded, max_context):
+            self.reply = MockEngine(tok, "Hello.", max_context=max_context)
+            self.max_context, self.info, self.last = max_context, {"version": "9.9.9"}, {}
+            self.loaded, self.unloaded, self.progress = loaded, not loaded, None
+
+        def alive(self):
+            return self.loaded
+
+        def exit_code(self):
+            return None
+
+        def restart(self):
+            self.loaded, self.unloaded = True, False
+
+        def close(self):
+            self.loaded = False
+
+        def unload(self):
+            self.close()
+            self.unloaded = True
+
+        def generate(self, *args, **kwargs):
+            yield from self.reply.generate(*args, **kwargs)
+
+    def run(setup, steps):
+        tok = ByteTokenizer()
+        engine = Resident(tok, setup.get("loaded", True), setup.get("max_context", 4096))
+        svc = Service(engine, tok, ChatTemplate(Path(ENGINE) / "serve" / "chat_template.jinja"),
+                      model_name=setup.get("model", "strata-test"),
+                      sampling_defaults=setup.get("config_sampling") or {})
+        svc.set_aliases(setup.get("aliases"))
+        svc.api_key = setup.get("api_key", "")
+        svc.cors_origins = setup.get("cors_origins", [])
+        svc.trusted_origins = setup.get("trusted_origins", [])
+        if setup.get("shared"):
+            svc.shared = dict(setup["shared"])
+        svc.idle_unload_s = setup.get("idle_unload_s", 0)
+        for key, value in (setup.get("status") or {}).items():
+            svc.status[key] = value
+        httpd = serve(svc, port=0)
+        port = httpd.server_address[1]
+        out = []
+        try:
+            for step in steps:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+                headers = dict(step.get("headers") or {})
+                body = step.get("body")
+                if body is not None and not isinstance(body, str):
+                    body = json.dumps(body)
+                    headers.setdefault("Content-Type", "application/json")
+                if body is not None:
+                    headers.setdefault("Content-Length", str(len(body.encode())))
+                conn.request(step["method"], step["path"], body=body.encode() if body is not None else None,
+                             headers=headers)
+                response = conn.getresponse()
+                raw = response.read().decode()
+                selected = {k.lower(): v for k, v in response.getheaders()
+                            if k.lower().startswith("access-control-") or k.lower() == "vary"}
+                try:
+                    parsed = json.loads(raw) if raw else None
+                except ValueError:
+                    parsed = raw
+                out.append({"request": {"method": step["method"], "path": step["path"],
+                                        "headers": step.get("headers") or {}, "body": step.get("body")},
+                            "status": response.status, "headers": selected, "body": parsed,
+                            "state": {"loaded": engine.loaded, "shared": svc.shared}})
+                conn.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        return {"setup": setup, "steps": out}
+
+    scenarios = {}
+    # ---- CORS
+    cors_steps = [
+        {"method": "OPTIONS", "path": "/v1/chat/completions",
+         "headers": {"Origin": "https://a.example", "Access-Control-Request-Headers": "authorization,content-type"}},
+        {"method": "OPTIONS", "path": "/v1/models", "headers": {"Origin": "https://evil.example"}},
+        {"method": "OPTIONS", "path": "/v1/models"},
+        {"method": "OPTIONS", "path": "/health", "headers": {"Origin": "https://a.example"}},
+        {"method": "GET", "path": "/v1/models", "headers": {"Origin": "https://a.example/"}},
+        {"method": "GET", "path": "/v1/status?x=1", "headers": {"Origin": "https://b.example"}},
+        {"method": "GET", "path": "/v1/models", "headers": {"Origin": "https://evil.example"}},
+        {"method": "GET", "path": "/v1/models"},
+        {"method": "GET", "path": "/health", "headers": {"Origin": "https://a.example"}},
+        {"method": "GET", "path": "/props", "headers": {"Origin": "https://a.example"}},
+        {"method": "GET", "path": "/v1/nothing", "headers": {"Origin": "https://a.example"}},
+    ]
+    for name, origins in (("off", []), ("any", ["*"]), ("listed", ["https://a.example", "https://b.example"])):
+        scenarios[f"cors_{name}"] = run({"cors_origins": origins}, cors_steps)
+        # (an unknown path answers 404 before authentication in the Python server; the Rust server
+        # authenticates every path first, so that one step is left out here)
+        scenarios[f"cors_{name}_with_key"] = run({"cors_origins": origins, "api_key": "k" * 40}, cors_steps[:-1])
+    # ---- own page
+    page = {"defaults": {"temperature": 0.5}}
+    own = [
+        {"method": "POST", "path": "/settings", "body": page},
+        {"method": "POST", "path": "/settings", "body": page, "headers": {"Origin": "http://127.0.0.1:1"}},
+        {"method": "POST", "path": "/settings", "body": page, "headers": {"Origin": "https://evil.example"}},
+        {"method": "POST", "path": "/settings", "body": page, "headers": {"Origin": "https://strata.example.com/"}},
+        {"method": "POST", "path": "/settings", "body": page, "headers": {"Origin": "https://strata.example.com",
+                                                                            "Host": "proxy.internal"}},
+        {"method": "POST", "path": "/settings", "body": page, "headers": {"Origin": "https://evil.example",
+                                                                            "X-Forwarded-Host": "evil.example",
+                                                                            "CF-Ray": "1"}},
+        {"method": "POST", "path": "/settings", "body": json.dumps(page), "headers": {"Content-Type": "text/plain"}},
+        {"method": "POST", "path": "/settings", "body": json.dumps(page),
+         "headers": {"Content-Type": "application/x-www-form-urlencoded"}},
+        {"method": "POST", "path": "/settings", "body": json.dumps(page),
+         "headers": {"Content-Type": "application/json; charset=utf-8"}},
+        {"method": "GET", "path": "/settings"},
+    ]
+    scenarios["own_page"] = run({"trusted_origins": ["https://strata.example.com"]}, own)
+    # ---- settings
+    settings = [
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"temperature": 0.7, "top_k": 40, "seed": 3}}},
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"temperature": 9}}},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"nonsense": 1}}},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"top_p": 0, "temperature": 1}}},
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"max_tokens": 128, "reasoning_effort": "low",
+                                                                      "experimental_speed_projection": True}}},
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": [1, 2]},
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"temperature": 0.5}}},
+        {"method": "POST", "path": "/settings", "body": {}},
+        {"method": "GET", "path": "/settings"},
+        {"method": "POST", "path": "/settings", "body": {"defaults": 5}},
+    ]
+    scenarios["settings"] = run({}, settings)
+    scenarios["settings_with_key"] = run({"api_key": "k" * 40}, [
+        {"method": "GET", "path": "/settings"},
+        {"method": "GET", "path": "/settings", "headers": {"Authorization": "Bearer " + "k" * 40}},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"top_k": 5}}},
+        {"method": "POST", "path": "/settings", "body": {"defaults": {"top_k": 5}},
+         "headers": {"Authorization": "Bearer " + "k" * 40}},
+    ])
+    # ---- props, slots, health, status
+    reads = [
+        {"method": "GET", "path": "/props"},
+        {"method": "GET", "path": "/props?model=strata-test"},
+        {"method": "GET", "path": "/props?model=alias-one"},
+        {"method": "GET", "path": "/props?model=nope"},
+        {"method": "GET", "path": "/props?model="},
+        {"method": "GET", "path": "/slots"},
+        {"method": "GET", "path": "/api/health"},
+        {"method": "GET", "path": "/v1/status"},
+    ]
+    scenarios["reads_loaded"] = run({"aliases": ["alias-one", "alias-two"]}, reads)
+    scenarios["reads_loaded_with_defaults"] = run(
+        {"config_sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 30, "min_p": 0.02, "presence_penalty": 0.2,
+                             "repetition_penalty": 1.05, "penalty_last_n": 64, "seed": 8},
+         "shared": {"temperature": 0.9, "max_tokens": 256}, "max_context": 32768}, reads)
+    scenarios["reads_unloaded"] = run({"loaded": False, "aliases": ["alias-one"]}, reads)
+    scenarios["reads_busy"] = run({"status": {"busy": True, "queued": 2}}, [
+        {"method": "GET", "path": "/slots"}, {"method": "GET", "path": "/v1/status"}])
+    scenarios["reads_with_key"] = run({"api_key": "k" * 40}, [
+        {"method": "GET", "path": "/props"}, {"method": "GET", "path": "/slots"},
+        {"method": "GET", "path": "/v1/status"}, {"method": "GET", "path": "/api/health"},
+        {"method": "GET", "path": "/health"}])
+    # ---- load / unload
+    lifecycle = [
+        {"method": "POST", "path": "/unload"},
+        {"method": "POST", "path": "/unload"},
+        {"method": "GET", "path": "/slots"},
+        {"method": "POST", "path": "/load"},
+        {"method": "POST", "path": "/load"},
+        {"method": "POST", "path": "/v1/unload", "body": {}},
+        {"method": "POST", "path": "/v1/unload", "body": {}},
+        {"method": "POST", "path": "/v1/load", "body": {"model": "other-model"}},
+        {"method": "POST", "path": "/v1/load", "body": {"model": "strata-test"}},
+        {"method": "POST", "path": "/v1/load", "body": {}},
+        {"method": "POST", "path": "/v1/load", "body": "{}", "headers": {"Content-Type": "text/plain"}},
+        {"method": "POST", "path": "/v1/unload", "body": {}, "headers": {"Origin": "https://other.example"}},
+        {"method": "POST", "path": "/v1/unload", "body": [1]},
+        {"method": "POST", "path": "/v1/unload", "body": "not json", "headers": {"Content-Type": "application/json"}},
+        {"method": "POST", "path": "/v1/unload", "body": {"model": None}},
+        {"method": "GET", "path": "/props"},
+    ]
+    scenarios["lifecycle"] = run({}, lifecycle)
+    scenarios["lifecycle_busy"] = run({"status": {"queued": 1}}, [
+        {"method": "POST", "path": "/v1/unload", "body": {}},
+        {"method": "POST", "path": "/v1/load", "body": {}},
+        {"method": "POST", "path": "/unload"},
+        {"method": "POST", "path": "/load"},
+    ])
+    scenarios["lifecycle_unloaded_then_busy"] = run({"loaded": False, "status": {"busy": True}}, [
+        {"method": "POST", "path": "/v1/load", "body": {}},
+        {"method": "POST", "path": "/unload"},
+        {"method": "POST", "path": "/load"},
+    ])
+    scenarios["lifecycle_with_key"] = run({"api_key": "k" * 40}, [
+        {"method": "POST", "path": "/unload"},
+        {"method": "POST", "path": "/v1/unload", "body": {}},
+        {"method": "POST", "path": "/v1/unload", "body": {},
+         "headers": {"Authorization": "Bearer " + "k" * 40, "Origin": "https://other.example"}},
+        {"method": "POST", "path": "/v1/unload", "body": {}, "headers": {"Authorization": "Bearer " + "k" * 40}},
+        {"method": "POST", "path": "/load", "headers": {"x-api-key": "k" * 40}},
+    ])
+    write("http_surface", {"source": "serve/server.py Handler (real code, resident fake engine)",
+                           "scenarios": scenarios})
+
+
+# ------------------------------------------------------------------------------------------------ timings
+def timings():
+    from serve.server import ByteTokenizer, MockEngine, Service, request_timings
+    from serve.frontend import ChatTemplate
+    from pathlib import Path
+
+    cases = []
+    lasts = [
+        {"prompt_ms": 250.0, "decode_ms": 1000.0, "generated": 50, "reused": 60},
+        {"prompt_ms": 0.0, "decode_ms": 0.0, "generated": 0, "reused": 0},
+        {"prompt_ms": 12.34567, "decode_ms": 98.7654, "generated": 7, "reused": None},
+        {"prompt_ms": 0.25, "decode_ms": 0.05, "generated": 3},
+        {"prompt_ms": 2.675, "decode_ms": 1234.55, "generated": 11, "reused": 5, "drafts_offered": 20, "drafts_accepted": 15},
+        {"prompt_ms": 100.0, "decode_ms": 333.3333, "generated": 0, "reused": 200},
+        {"prompt_ms": 1e-9, "decode_ms": 5e-5, "generated": 9, "reused": 0, "drafts_offered": 0, "drafts_accepted": 0},
+        {"prompt_ms": 12345.678, "decode_ms": 87654.321, "generated": 4096, "reused": 1},
+    ]
+    for last in lasts:
+        for prompt_tokens, generated in ((300, last.get("generated") or 5), (10, 10), (0, 0), (50, 7)):
+            cases.append({"last": last, "prompt_tokens": prompt_tokens, "generated": generated,
+                          "timings": request_timings(prompt_tokens, generated, last)})
+    cases.append({"last": {}, "prompt_tokens": 5, "generated": 5, "timings": request_timings(5, 5, {})})
+    aliases = []
+    tok = ByteTokenizer()
+    for value in (None, [], ["a"], [" a ", "a", "", "m", "b"], "a, b ,a,,m", ["a", 1], 5, {"a": 1}, "", [""]):
+        svc = Service(MockEngine(tok, "x"), tok, ChatTemplate(Path(ENGINE) / "serve" / "chat_template.jinja"),
+                      model_name="m")
+        try:
+            svc.set_aliases(value)
+            aliases.append({"input": value, "ok": svc.aliases})
+        except ValueError as e:
+            aliases.append({"input": value, "error": str(e)})
+    write("timings", {"source": "serve/server.py request_timings + Service.set_aliases (real code)",
+                      "timings": cases, "aliases": aliases}, dest="policy")
+
+
+SECTIONS = {"gen_lines": gen_lines, "shared": shared, "reasoning": reasoning, "http": http_surface,
+            "timings": timings}
 
 
 def main(argv):
