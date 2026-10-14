@@ -12,7 +12,10 @@ const FF: usize = 640;
 const NT: usize = 3;
 // Root seals the compiled literal asset and replaces None with the pinned bytes.
 // An unsealed source asset cannot produce a real CUDA completion.
-const SEALED_PTX: Option<&[u8]> = None;
+const SEALED_PTX_PIN: Option<(usize, [u8; 32])> = None;
+fn sealed_ptx() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("native_parity.ptx"), "\0").as_bytes(), SEALED_PTX_PIN)
+}
 fn message<T>(r: Result<T>) -> BenchResult<T> {
     r.map_err(|e| e.to_string())
 }
@@ -300,7 +303,7 @@ impl<'ctx> Context<'ctx> {
 }
 impl<'ctx> NativeParity<'ctx> {
     fn new(context: &'ctx Context<'ctx>) -> BenchResult<Self> {
-        let ptx = SEALED_PTX.ok_or("Original parity asset is unsealed")?;
+        let ptx = sealed_ptx().ok_or("Original parity asset is unsealed")?;
         let guard = message(context.enter())?;
         let api = message(Api::load())?;
         let stream = match message(api.create()) {

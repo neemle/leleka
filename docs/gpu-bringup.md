@@ -118,10 +118,7 @@ What is pending, by group (`compile_assets.py --list` prints it live):
 | mmq_group (3, optional) | `mmq_original_group_{swiglu,mul,fixup}` | `SEALED[0..3]` in `mmq_original_group.rs` |
 | deferred (3) | `mtp_original_scalar_{norm,gr}`, `native_parity` | no recipe exists; they stay fail-closed |
 
-Seven `Option<&[u8]> = None` assets are reported by `--preflight` but cannot be sealed by a pin: `native_head.rs` (3),
-`original_sampler.rs` (1), `mtp_original_session.rs` (2) and `native_parity.rs` (1). They need code wiring
-(`PORT-GAPS-MODE17.md`, `docs/original-serve.md`). Consequence: the Original serve path (`--backend-mode original`) will
-still refuse to open after tonight's sealing, and `auto` falls back to the preview path. Expect that and record it.
+The six serve-path assets formerly declared as `Option<&[u8]> = None` (`native_head.rs` x3, `original_sampler.rs`, `mtp_original_session.rs` x2) are now wired like the others: `include_str!` of a PTX placeholder behind an `Option<(usize, [u8; 32])>` pin and `crate::sealed_ptx::pinned`, so they stay absent (fail-closed) until `seal_pins.py` pins them. They are in `extra-seal-plan.json` (group `serve-assets`; the fast-math mapping for the native head and rope assets is marked UNVERIFIED there: confirm against `native_mmvq.cu`/`native_rope.cu` in `engine/strata/CMakeLists.txt` before sealing). Only `native_parity` stays deferred (no recipe). With these sealed, `--backend-mode auto` can select the Original path; the window kernels and the other assets listed above must be sealed too.
 
 ```sh
 cd $R
@@ -510,6 +507,6 @@ lifts the sync guard. Sealed does not mean qualified: pins computed by a script 
 
 Rehearsal without hardware (what the unit tests do): copy the tree, `compile_assets.py --fake-nvcc --out DIR --rope-flags preserve`,
 `seal_pins.py --ptx-dir DIR --root /tmp/copy --allow-fake --write`, then `cargo test -p leleka-context ptx_abi` in the copy.
-Verified that way on 2026-10-14: all 27 assets patch, every pin reads back, `cargo check --target x86_64-unknown-linux-gnu -p
+Verified that way on 2026-10-14: all 33 assets patch, every pin reads back, `cargo check --target x86_64-unknown-linux-gnu -p
 leleka-cuda-driver --features cuda-driver --tests` type-checks the patched copy, and the strict ABI test passes against fake
 extended PTX. None of that says anything about real nvcc output or the card.

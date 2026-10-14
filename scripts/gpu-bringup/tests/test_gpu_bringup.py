@@ -578,7 +578,7 @@ class RealTreeFakeSeal(unittest.TestCase):
                                                  "--rustfmt", "never"])
             self.assertEqual(code, 0, err)
             man = json.loads(text)
-            self.assertEqual(len(man["assets"]), 27)
+            self.assertEqual(len(man["assets"]), 33)
             self.assertEqual(man["min_driver_required"], "580.65.06")
             # the six fast-math reseals were re-pinned where the old digests lived, and the PLE length slot updated
             by = {a["id"]: a for a in man["assets"]}

@@ -17,9 +17,18 @@ use std::{
     rc::Rc,
 };
 // Only integration's pinned compiled Original assets can replace these None values.
-const NATIVE_ASSET: Option<&[u8]> = None;
-const IQ_ASSET: Option<&[u8]> = None;
-const SAMPLER_ASSET: Option<&[u8]> = None;
+const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn native_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("native_head_native.ptx"), "\0").as_bytes(), NATIVE_ASSET_PIN)
+}
+const IQ_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn iq_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("native_head_iq.ptx"), "\0").as_bytes(), IQ_ASSET_PIN)
+}
+const SAMPLER_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn sampler_asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("native_head_sampler.ptx"), "\0").as_bytes(), SAMPLER_ASSET_PIN)
+}
 const RESERVE: usize = 128 * 1024 * 1024;
 /// Actual sampling inputs, not a row, graph, or accepted-prefix certificate.
 #[derive(Clone, Copy)]
@@ -185,9 +194,9 @@ struct Kernels {
 }
 impl Kernels {
     fn load() -> Result<Self> {
-        let n = NATIVE_ASSET.ok_or(Error::UnsupportedQwenOperation)?;
-        let i = IQ_ASSET.ok_or(Error::UnsupportedQwenOperation)?;
-        let s = SAMPLER_ASSET.ok_or(Error::UnsupportedQwenOperation)?;
+        let n = native_asset().ok_or(Error::UnsupportedQwenOperation)?;
+        let i = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
+        let s = sampler_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let mut owner = Self {
             native: None,
             iq: None,
@@ -345,7 +354,7 @@ impl<'ctx> Context<'ctx> {
         }
         // Unsealed assets refuse before admission/allocation; modules have a real owner
         // before pop so an uncertain Context never drops their driver dependencies.
-        if NATIVE_ASSET.is_none() || IQ_ASSET.is_none() || SAMPLER_ASSET.is_none() {
+        if native_asset().is_none() || iq_asset().is_none() || sampler_asset().is_none() {
             return Err(Error::UnsupportedQwenOperation);
         }
         admission(
@@ -1155,7 +1164,7 @@ impl<'ctx> Context<'ctx> {
                 actual: payload.len(),
             });
         }
-        let ptx = IQ_ASSET.ok_or(Error::UnsupportedQwenOperation)?;
+        let ptx = iq_asset().ok_or(Error::UnsupportedQwenOperation)?;
         let mut owner = EmbedOwned {
             context: self,
             mapped: None,
@@ -2118,8 +2127,8 @@ impl Drop for NativeHeadProjectionFlight<'_, '_> {
 /// it allocates nothing and creates no kernel; the owners still refuse an unsealed asset themselves.
 pub(crate) fn head_assets_sealed() -> [(&'static str, bool); 3] {
     [
-        ("native_head.native", NATIVE_ASSET.is_some()),
-        ("native_head.iq", IQ_ASSET.is_some()),
-        ("native_head.sampler", SAMPLER_ASSET.is_some()),
+        ("native_head.native", native_asset().is_some()),
+        ("native_head.iq", iq_asset().is_some()),
+        ("native_head.sampler", sampler_asset().is_some()),
     ]
 }

@@ -19,7 +19,10 @@ const ENTRIES: &[&CStr] = &[
 ];
 // Root supplies only a pinned NUL-terminated compiled Original asset after integration.
 // No executable placeholder and no environment substitution.
-const ASSET: Option<&[u8]> = None;
+const ASSET_PIN: Option<(usize, [u8; 32])> = None;
+fn asset() -> Option<&'static [u8]> {
+    crate::sealed_ptx::pinned(concat!(include_str!("original_sampler.ptx"), "\0").as_bytes(), ASSET_PIN)
+}
 pub use crate::original_sampler_params::SamplerParams;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SamplerPath {
@@ -81,7 +84,7 @@ impl<'ctx> OriginalSampler<'ctx> {
         if !(1..=64).contains(&rows) || !(1..=262144).contains(&vocab) || history > HIST {
             return Err(Error::InvalidQwenShape);
         }
-        let ptx = ASSET.ok_or(Error::UnsupportedQwenOperation)?;
+        let ptx = asset().ok_or(Error::UnsupportedQwenOperation)?;
         let sizes = [
             0,
             rows * history.max(1) * 4,
@@ -752,5 +755,5 @@ impl Drop for OriginalSampler<'_> {
 
 /// Sealed-state of the compiled Original sampler asset (probe only; see `native_head::head_assets_sealed`).
 pub(crate) fn sampler_asset_sealed() -> bool {
-    ASSET.is_some()
+    asset().is_some()
 }
