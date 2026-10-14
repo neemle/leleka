@@ -92,6 +92,10 @@ mod original_mtp_draft_head;
 ))]
 pub use original_mtp_draft_head::OriginalMtpDraftHead;
 mod original_session_state;
+pub use original_session_state::{
+    OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
+    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+};
 mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
@@ -2154,6 +2158,13 @@ impl DeviceBuffer<'_> {
     /// Copy a nonempty checked subspan. Owned staging remains alive through
     /// synchronization, with the same poisoning/leak rule as whole-buffer copies.
     pub fn copy_from_range(&mut self, offset: usize, input: &[u8]) -> Result<()> {
+        self.copy_from_range_shared(offset, input)
+    }
+    /// The same transfer through a shared borrow, for arenas their single
+    /// owner thread shares between read-only views (`Rc<DeviceBuffer>`).
+    /// Ranges are checked and the copy is synchronised exactly like
+    /// `copy_from_range`; callers keep writes to disjoint spans.
+    pub(crate) fn copy_from_range_shared(&self, offset: usize, input: &[u8]) -> Result<()> {
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
@@ -2176,6 +2187,35 @@ impl DeviceBuffer<'_> {
             return combine(combine(copy, sync), guard.finish());
         }
         combine(copy, guard.finish())
+    }
+    /// Read back a nonempty checked subspan. Owned staging stays alive through
+    /// synchronization with the same poisoning/leak rule as whole-buffer reads;
+    /// a failed synchronization never returns its bytes.
+    pub fn copy_to_range(&self, offset: usize, output: &mut [u8]) -> Result<()> {
+        if self.context.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+            self.bytes,
+            offset,
+            output.len(),
+        )?;
+        let mut staging = Vec::new();
+        staging
+            .try_reserve_exact(output.len())
+            .map_err(|_| Error::HostAllocation)?;
+        staging.resize(output.len(), 0);
+        let guard = self.context.enter()?;
+        let copy = self.context.driver.api.copy_to(handle, &mut staging);
+        let sync = self.context.driver.api.synchronize();
+        if sync.is_err() {
+            self.context.poisoned.set(true);
+            std::mem::forget(staging);
+            return combine(combine(copy, sync), guard.finish());
+        }
+        combine(copy, guard.finish())?;
+        output.copy_from_slice(&staging);
+        Ok(())
     }
     pub fn copy_to(&self, output: &mut [u8]) -> Result<()> {
         let staging = self.staging(output.len())?;
