@@ -298,6 +298,19 @@ fn open_regular(path: &Path) -> Option<File> {
     if link.file_type().is_symlink() || !link.is_file() {
         return None;
     }
+    // The lstat above and this open are separate steps: on Linux the open itself
+    // refuses a symlink swapped in between (O_NOFOLLOW) and cannot block on a
+    // FIFO swapped in (O_NONBLOCK; a regular file is unaffected).
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?
+    };
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
     let file = File::open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
