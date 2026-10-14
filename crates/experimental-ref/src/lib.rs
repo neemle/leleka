@@ -12,6 +12,7 @@
 //!
 //! Nothing here claims a speed or model-quality result.
 
+pub mod cache;
 pub mod f16;
 pub mod fwht;
 pub mod kv_q8;
