@@ -735,21 +735,37 @@ Use the result with the existing engine's `--native FIRST_SHARD.gguf` option
 and `--pack` output directory, plus the pack's `tokenizer/` for native Responses.
 The quantized expert weights, native dense projections and large PLE table
 remain in the original GGUF shards: **retain those shards**. This command does
-not create `experts.bin`, add KAR compression or reduce the model's quantization.
+not create `experts.bin` unless `--experts-bin` is given, add KAR compression or
+reduce the model's quantization.
 Source shard filenames must form the engine's usual split-file family.
 
-Preparation currently accepts matching float types, exact F32-to-BF16,
-F16/BF16-to-F32 widening, and exact F32-to-F16 through the loader's index kind3.
-It rejects conversions that would round weights; there is no `--compat-bf16`
-option. Unsupported architectures, missing expert roles, incompatible shapes,
+Preparation accepts matching float types, F16/BF16-to-F32 widening, and the
+conversions the unmodified `tools/iq_pack.py` performs: F32-to-BF16 and
+F32-to-F16 round to nearest even. A rounding that overflows to infinity is
+refused (Python records an infinite error for BF16 and writes the infinity; the
+stricter refusal is deliberate). `conversions.json` records every change with `method`, `exact`,
+`max_abs_err` and `source_shards`; an inexact conversion (for example the
+PLE `ple_conv1d` weights, F32 to F16) is accepted and recorded with
+`exact: false`, as Python does. Optional switches mirror `iq_pack.py`:
+
+- `--compat-bf16` rounds F16 tensors to BF16 (writes `compat-bf16.json`);
+- `--experts-bin` additionally writes `experts.bin` and its
+  `experts.bin.src.json` source sidecar (the optional on-disk expert copy);
+- `--base DIR` reuses another pack's index and dense file and appends only the
+  tensors the base lacks to `extra.bin`.
+
+Unsupported architectures, missing expert roles, incompatible shapes,
 quantized projections requiring conversion, and non-finite converted values
-fail without publishing a pack. `conversions.json` records the exact changes
-and source tensor hashes; `source.json` records the verified shard identities.
+fail without publishing a pack. `conversions.json` records the changes
+and source tensor hashes; `source.json` records the verified shard identities;
+the receipt lists the optional files that are present.
 
 `scripts/smoke-native-pack.py` compares dense bytes, index rows and the complete
 v3/v4 expert table against the unmodified pinned `tools/iq_pack.py` oracle on
 small single/split GGUF fixtures, including per-role shard offsets. Numerical
-and byte tolerance is zero. Python/numpy are test-only dependencies. This does
+and byte tolerance is zero. `scripts/offline/diff_native_pack.py` extends this to
+thousands of generated cases plus the full CLI with `--compat-bf16`, `--base` and
+`--experts-bin` (see `docs/offline-port.md`). Python/numpy are test-only dependencies. This does
 not establish full-model GPU readiness: real-model pack parity and clean-node
 GPU startup still require their separate gates. Automatic fetch/prepare/start
 orchestration remains a subsequent integration step.
