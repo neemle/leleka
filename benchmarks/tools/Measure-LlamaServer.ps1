@@ -164,6 +164,14 @@ function Measure-OneServer([string] $label, [string] $base, [int] $round) {
     return $rows
 }
 
+function Invoke-NativeText([string] $exe, [string[]] $arguments) {
+    # Windows PowerShell 5.1 turns native stderr output into a terminating error under
+    # -ErrorAction Stop; llama-server prints its version and help to stderr, so relax it here.
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return @(& $exe @arguments 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $old }
+}
+
 function Get-EffectiveArgs([string] $engineDir, [string] $label) {
     $text = @()
     if ($BionicProfile) { $text += $BionicArgs }
@@ -171,7 +179,7 @@ function Get-EffectiveArgs([string] $engineDir, [string] $label) {
     if ($ExtraArgsByEngine.ContainsKey($label)) { $text += $ExtraArgsByEngine[$label] }
     $tokens = ($text -join ' ') -split '\s+' | Where-Object { $_ }
     # Drop flags this engine's --help does not list (versions differ), and record the drop.
-    $help = (& (Join-Path $engineDir 'llama-server.exe') --help 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    $help = (Invoke-NativeText (Join-Path $engineDir 'llama-server.exe') @('--help')) -join "`n"
     $kept = New-Object System.Collections.ArrayList
     $dropped = @()
     for ($i = 0; $i -lt $tokens.Count; $i++) {
@@ -223,7 +231,7 @@ if ($ExistingUrl) {
         $exe = Join-Path $e 'llama-server.exe'
         if (-not (Test-Path $exe)) { throw "no llama-server.exe in $e" }
         $label = Split-Path $e -Leaf
-        $ver = (& $exe --version 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -match 'version' } | Select-Object -First 1)
+        $ver = (Invoke-NativeText $exe @('--version') | Where-Object { $_ -match 'version' } | Select-Object -First 1)
         $eff = Get-EffectiveArgs $e $label
         $effective[$label] = $eff
         if ($eff.dropped.Count -gt 0) { Write-Warning "$label does not list: $($eff.dropped -join ' '); dropped" }

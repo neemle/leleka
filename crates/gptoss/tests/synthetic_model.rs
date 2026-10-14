@@ -510,7 +510,13 @@ fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
 
 fn run_decoder(w: &World, tokens: &[u32], dispatch: Dispatch, threads: usize) -> Vec<Vec<f32>> {
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
-    let model = Model::load(&w.file, &gguf, dispatch, threads).unwrap();
+    let model = Model::load(
+        std::sync::Arc::new(w.file.clone()),
+        &gguf,
+        dispatch,
+        threads,
+    )
+    .unwrap();
     let mut state = State::new(&model.config, 16);
     tokens
         .iter()
@@ -614,7 +620,13 @@ fn the_sliding_window_changes_the_result_once_the_context_exceeds_it() {
 fn context_overflow_and_bad_tokens_are_errors() {
     let w = build_world(5);
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
-    let model = Model::load(&w.file, &gguf, Dispatch::best(), 1).unwrap();
+    let model = Model::load(
+        std::sync::Arc::new(w.file.clone()),
+        &gguf,
+        Dispatch::best(),
+        1,
+    )
+    .unwrap();
     let mut state = State::new(&model.config, 2);
     assert!(model.forward(&mut state, 1, 0).is_ok());
     assert!(model.forward(&mut state, 1, 1).is_ok());
@@ -632,7 +644,13 @@ fn context_overflow_and_bad_tokens_are_errors() {
 fn greedy_generation_is_deterministic_and_respects_stop_tokens() {
     let w = build_world(6);
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
-    let model = Model::load(&w.file, &gguf, Dispatch::best(), 1).unwrap();
+    let model = Model::load(
+        std::sync::Arc::new(w.file.clone()),
+        &gguf,
+        Dispatch::best(),
+        1,
+    )
+    .unwrap();
     let mut s1 = State::new(&model.config, 16);
     let out1 = model.generate_greedy(&mut s1, &[1, 2, 3], 6, &[]).unwrap();
     let mut s2 = State::new(&model.config, 16);

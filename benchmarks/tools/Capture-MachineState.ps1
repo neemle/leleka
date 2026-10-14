@@ -115,7 +115,7 @@ function Test-QuietMachine {
     $s = Get-MachineState
     if ($s.available_mbytes -lt $MinFreeRamMB) { $reasons += "available RAM $($s.available_mbytes) MB is below $MinFreeRamMB MB" }
     if ($s.vmmemwsl_working_set_bytes -gt 0) { $reasons += "WSL/Docker VM holds $([int]($s.vmmemwsl_working_set_bytes/1MB)) MB" }
-    if ($s.browser_processes -gt 0) { $reasons += "$($s.browser_processes) browser processes hold $([int]($s.browser_working_set_bytes/1MB)) MB" }
+    if ($s.browser_working_set_bytes -gt 500MB) { $reasons += "$($s.browser_processes) browser processes hold $([int]($s.browser_working_set_bytes/1MB)) MB" }
     $u = ($s.cpu_samples | ForEach-Object { $_.utility } | Measure-Object -Average).Average
     if ($u -gt $MaxCpuUtilityPercent) { $reasons += "CPU utility averages $([int]$u) percent" }
     if ($s.ac_online -eq $false) { $reasons += 'running on battery' }

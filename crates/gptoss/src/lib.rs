@@ -1,5 +1,4 @@
-//! gpt-oss decoder on the Leleka CPU kernels. Correctness first: one token at a time, simple loops,
-//! f32 KV cache, row-parallel matrix-vector products. Speed work comes after parity with the oracle.
+//! gpt-oss decoder on the Leleka CPU kernels. One token at a time, f32 KV cache.
 //!
 //! Weights stay in the (memory-mapped) model file as ggml blocks and are read in place; only the small
 //! F32 tensors (norms, biases, router, sinks) are copied. Layer structure and constants follow
@@ -7,12 +6,19 @@
 //! grouped KV heads, learned sinks, alternating sliding-window and full layers (even layers slide),
 //! YaRN RoPE in NeoX pairing, a router with softmax over the selected logits, and experts that use a
 //! clamped gated activation, with biases everywhere.
+//!
+//! Parallelism: a persistent pool ([`pool::Pool`]) runs each group of matrix-vector products as one
+//! region; participants claim row chunks dynamically, so fast and slow cores share the work. A layer has
+//! four regions (QKV, output projection, expert gate+up, expert down) instead of one per product.
 
 pub mod ops;
+pub mod pool;
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_gguf::{Gguf, TensorInfo, TensorType};
+use pool::{ChunkCounter, Pool};
 use std::fmt;
+use std::sync::Arc;
 
 const BLOCK: usize = 32;
 const Q8_0_BYTES: usize = 34;
@@ -20,6 +26,25 @@ const MXFP4_BYTES: usize = 17;
 /// Activation constants of the experts (llama.cpp's `swiglu_oai` defaults for gpt-oss).
 const SWIGLU_ALPHA: f32 = 1.702;
 const SWIGLU_LIMIT: f32 = 7.0;
+/// Smallest chunk of rows a participant claims at once.
+const MIN_CHUNK_ROWS: usize = 16;
+
+/// The bytes of a model file: a memory mapping, or a buffer in tests.
+pub trait ModelBytes: Send + Sync + 'static {
+    fn bytes(&self) -> &[u8];
+}
+
+impl ModelBytes for Vec<u8> {
+    fn bytes(&self) -> &[u8] {
+        self
+    }
+}
+
+impl ModelBytes for leleka_cpu_sys::mapping::Mapping {
+    fn bytes(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelError {
@@ -142,16 +167,18 @@ enum Kind {
     Mxfp4,
 }
 
-/// A row-major quantized matrix viewed in place: `rows` rows of `cols` elements.
-#[derive(Clone, Copy)]
-pub struct QMatrix<'a> {
-    data: &'a [u8],
+/// A row-major quantized matrix viewed in place in the shared model bytes.
+#[derive(Clone)]
+struct QMatrix {
+    bytes: Arc<dyn ModelBytes>,
+    offset: usize,
+    len: usize,
     rows: usize,
     cols: usize,
     kind: Kind,
 }
 
-impl<'a> QMatrix<'a> {
+impl QMatrix {
     fn block_bytes(&self) -> usize {
         match self.kind {
             Kind::Q8_0 => Q8_0_BYTES,
@@ -163,58 +190,77 @@ impl<'a> QMatrix<'a> {
         self.cols / BLOCK * self.block_bytes()
     }
 
-    fn row(&self, r: usize) -> &'a [u8] {
-        let n = self.row_bytes();
-        &self.data[r * n..(r + 1) * n]
-    }
-
-    /// Rows `start..start + count` as a new view (used to slice one expert out of a stacked tensor).
-    fn slice_rows(&self, start: usize, count: usize) -> QMatrix<'a> {
-        debug_assert!(start + count <= self.rows);
-        let n = self.row_bytes();
-        QMatrix {
-            data: &self.data[start * n..(start + count) * n],
-            rows: count,
-            cols: self.cols,
-            kind: self.kind,
-        }
+    fn data(&self) -> &[u8] {
+        &self.bytes.bytes()[self.offset..self.offset + self.len]
     }
 }
 
-struct Layer<'a> {
+/// A bias vector shared between jobs, with the offset of the slice that belongs to one product.
+#[derive(Clone)]
+struct Bias {
+    data: Arc<Vec<f32>>,
+    offset: usize,
+}
+
+struct Layer {
     attn_norm: Vec<f32>,
-    wq: QMatrix<'a>,
-    wk: QMatrix<'a>,
-    wv: QMatrix<'a>,
-    wo: QMatrix<'a>,
-    bq: Vec<f32>,
-    bk: Vec<f32>,
-    bv: Vec<f32>,
-    bo: Vec<f32>,
+    wq: QMatrix,
+    wk: QMatrix,
+    wv: QMatrix,
+    wo: QMatrix,
+    bq: Arc<Vec<f32>>,
+    bk: Arc<Vec<f32>>,
+    bv: Arc<Vec<f32>>,
+    bo: Arc<Vec<f32>>,
     sinks: Vec<f32>,
     post_norm: Vec<f32>,
     router_w: Vec<f32>,
     router_b: Vec<f32>,
-    gate: QMatrix<'a>,
-    up: QMatrix<'a>,
-    down: QMatrix<'a>,
-    gate_b: Vec<f32>,
-    up_b: Vec<f32>,
-    down_b: Vec<f32>,
+    gate: QMatrix,
+    up: QMatrix,
+    down: QMatrix,
+    gate_b: Arc<Vec<f32>>,
+    up_b: Arc<Vec<f32>>,
+    down_b: Arc<Vec<f32>>,
 }
 
-/// The loaded model: configuration plus views of the weights.
-pub struct Model<'a> {
+/// The loaded model: configuration, views of the weights and the thread pool.
+pub struct Model {
     pub config: Config,
-    embd: QMatrix<'a>,
-    output: QMatrix<'a>,
+    embd: QMatrix,
+    output: QMatrix,
     output_norm: Vec<f32>,
-    layers: Vec<Layer<'a>>,
+    layers: Vec<Layer>,
     dispatch: Dispatch,
-    threads: usize,
+    pool: Pool,
 }
 
-fn f32_tensor(file: &[u8], g: &Gguf, name: &str, expect: &[u64]) -> Result<Vec<f32>, ModelError> {
+fn bytes_of(
+    file: &dyn ModelBytes,
+    g: &Gguf,
+    t: &TensorInfo,
+    name: &str,
+) -> Result<(usize, usize), ModelError> {
+    let start = usize::try_from(g.absolute_offset(t))
+        .map_err(|_| ModelError::Invalid(format!("{name}: offset")))?;
+    let len = t.bytes as usize;
+    let end = start
+        .checked_add(len)
+        .ok_or_else(|| ModelError::Invalid(format!("{name}: size")))?;
+    if end > file.bytes().len() {
+        return Err(ModelError::Invalid(format!(
+            "{name}: lies outside the file bytes"
+        )));
+    }
+    Ok((start, len))
+}
+
+fn f32_tensor(
+    file: &dyn ModelBytes,
+    g: &Gguf,
+    name: &str,
+    expect: &[u64],
+) -> Result<Vec<f32>, ModelError> {
     let t = g
         .tensor(name)
         .ok_or_else(|| ModelError::Missing(name.into()))?;
@@ -224,7 +270,8 @@ fn f32_tensor(file: &[u8], g: &Gguf, name: &str, expect: &[u64]) -> Result<Vec<f
             t.tensor_type, t.dims
         )));
     }
-    Ok(bytes_of(file, g, t, name)?
+    let (start, len) = bytes_of(file, g, t, name)?;
+    Ok(file.bytes()[start..start + len]
         .as_chunks::<4>()
         .0
         .iter()
@@ -232,29 +279,14 @@ fn f32_tensor(file: &[u8], g: &Gguf, name: &str, expect: &[u64]) -> Result<Vec<f
         .collect())
 }
 
-fn bytes_of<'a>(
-    file: &'a [u8],
-    g: &Gguf,
-    t: &TensorInfo,
-    name: &str,
-) -> Result<&'a [u8], ModelError> {
-    let start = usize::try_from(g.absolute_offset(t))
-        .map_err(|_| ModelError::Invalid(format!("{name}: offset")))?;
-    let end = start
-        .checked_add(t.bytes as usize)
-        .ok_or_else(|| ModelError::Invalid(format!("{name}: size")))?;
-    file.get(start..end)
-        .ok_or_else(|| ModelError::Invalid(format!("{name}: lies outside the file bytes")))
-}
-
-fn q_tensor<'a>(
-    file: &'a [u8],
+fn q_tensor(
+    file: &Arc<dyn ModelBytes>,
     g: &Gguf,
     name: &str,
     kind: Kind,
     cols: usize,
     rows: usize,
-) -> Result<QMatrix<'a>, ModelError> {
+) -> Result<QMatrix, ModelError> {
     let t = g
         .tensor(name)
         .ok_or_else(|| ModelError::Missing(name.into()))?;
@@ -273,62 +305,144 @@ fn q_tensor<'a>(
             t.tensor_type, t.dims
         )));
     }
+    let (offset, len) = bytes_of(file.as_ref(), g, t, name)?;
     Ok(QMatrix {
-        data: bytes_of(file, g, t, name)?,
+        bytes: file.clone(),
+        offset,
+        len,
         rows,
         cols,
         kind,
     })
 }
 
-impl<'a> Model<'a> {
-    /// Build views over `file` (the whole mapped GGUF) using the already validated `gguf` header.
+impl Model {
+    /// Build views over `file` (the whole GGUF) using the already validated `gguf` header, with a pool
+    /// of `threads` participants.
     pub fn load(
-        file: &'a [u8],
+        file: Arc<dyn ModelBytes>,
         g: &Gguf,
         dispatch: Dispatch,
         threads: usize,
     ) -> Result<Self, ModelError> {
         let c = Config::from_gguf(g)?;
         let (e, qw, kw, ff, ne) = (c.n_embd, c.q_width(), c.kv_width(), c.n_ff, c.n_expert);
+        let f = file.as_ref();
         let mut layers = Vec::with_capacity(c.blocks);
         for l in 0..c.blocks {
             let n = |s: &str| format!("blk.{l}.{s}");
             layers.push(Layer {
-                attn_norm: f32_tensor(file, g, &n("attn_norm.weight"), &[e as u64])?,
-                wq: q_tensor(file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
-                wk: q_tensor(file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
-                wv: q_tensor(file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
-                wo: q_tensor(file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
-                bq: f32_tensor(file, g, &n("attn_q.bias"), &[qw as u64])?,
-                bk: f32_tensor(file, g, &n("attn_k.bias"), &[kw as u64])?,
-                bv: f32_tensor(file, g, &n("attn_v.bias"), &[kw as u64])?,
-                bo: f32_tensor(file, g, &n("attn_output.bias"), &[e as u64])?,
-                sinks: f32_tensor(file, g, &n("attn_sinks.weight"), &[c.n_head as u64])?,
-                post_norm: f32_tensor(file, g, &n("post_attention_norm.weight"), &[e as u64])?,
-                router_w: f32_tensor(file, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
-                router_b: f32_tensor(file, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
-                gate: q_tensor(file, g, &n("ffn_gate_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-                up: q_tensor(file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
-                down: q_tensor(file, g, &n("ffn_down_exps.weight"), Kind::Mxfp4, ff, ne * e)?,
-                gate_b: f32_tensor(file, g, &n("ffn_gate_exps.bias"), &[ff as u64, ne as u64])?,
-                up_b: f32_tensor(file, g, &n("ffn_up_exps.bias"), &[ff as u64, ne as u64])?,
-                down_b: f32_tensor(file, g, &n("ffn_down_exps.bias"), &[e as u64, ne as u64])?,
+                attn_norm: f32_tensor(f, g, &n("attn_norm.weight"), &[e as u64])?,
+                wq: q_tensor(&file, g, &n("attn_q.weight"), Kind::Q8_0, e, qw)?,
+                wk: q_tensor(&file, g, &n("attn_k.weight"), Kind::Q8_0, e, kw)?,
+                wv: q_tensor(&file, g, &n("attn_v.weight"), Kind::Q8_0, e, kw)?,
+                wo: q_tensor(&file, g, &n("attn_output.weight"), Kind::Q8_0, qw, e)?,
+                bq: Arc::new(f32_tensor(f, g, &n("attn_q.bias"), &[qw as u64])?),
+                bk: Arc::new(f32_tensor(f, g, &n("attn_k.bias"), &[kw as u64])?),
+                bv: Arc::new(f32_tensor(f, g, &n("attn_v.bias"), &[kw as u64])?),
+                bo: Arc::new(f32_tensor(f, g, &n("attn_output.bias"), &[e as u64])?),
+                sinks: f32_tensor(f, g, &n("attn_sinks.weight"), &[c.n_head as u64])?,
+                post_norm: f32_tensor(f, g, &n("post_attention_norm.weight"), &[e as u64])?,
+                router_w: f32_tensor(f, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
+                router_b: f32_tensor(f, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
+                gate: q_tensor(
+                    &file,
+                    g,
+                    &n("ffn_gate_exps.weight"),
+                    Kind::Mxfp4,
+                    e,
+                    ne * ff,
+                )?,
+                up: q_tensor(&file, g, &n("ffn_up_exps.weight"), Kind::Mxfp4, e, ne * ff)?,
+                down: q_tensor(
+                    &file,
+                    g,
+                    &n("ffn_down_exps.weight"),
+                    Kind::Mxfp4,
+                    ff,
+                    ne * e,
+                )?,
+                gate_b: Arc::new(f32_tensor(
+                    f,
+                    g,
+                    &n("ffn_gate_exps.bias"),
+                    &[ff as u64, ne as u64],
+                )?),
+                up_b: Arc::new(f32_tensor(
+                    f,
+                    g,
+                    &n("ffn_up_exps.bias"),
+                    &[ff as u64, ne as u64],
+                )?),
+                down_b: Arc::new(f32_tensor(
+                    f,
+                    g,
+                    &n("ffn_down_exps.bias"),
+                    &[e as u64, ne as u64],
+                )?),
             });
         }
         Ok(Self {
-            embd: q_tensor(file, g, "token_embd.weight", Kind::Q8_0, e, c.vocab)?,
-            output: q_tensor(file, g, "output.weight", Kind::Q8_0, e, c.vocab)?,
-            output_norm: f32_tensor(file, g, "output_norm.weight", &[e as u64])?,
+            embd: q_tensor(&file, g, "token_embd.weight", Kind::Q8_0, e, c.vocab)?,
+            output: q_tensor(&file, g, "output.weight", Kind::Q8_0, e, c.vocab)?,
+            output_norm: f32_tensor(f, g, "output_norm.weight", &[e as u64])?,
             layers,
             config: c,
             dispatch,
-            threads: threads.max(1),
+            pool: Pool::new(threads),
         })
     }
 
     pub fn dispatch(&self) -> &Dispatch {
         &self.dispatch
+    }
+
+    pub fn threads(&self) -> usize {
+        self.pool.participants()
+    }
+}
+
+/// Wall time spent in each phase of the forward pass, summed over tokens (diagnostics only).
+/// Region phases include the wait for the slowest participant, so they measure what the thread
+/// pool delivers, not what one core does.
+#[derive(Clone, Debug, Default)]
+pub struct Profile {
+    pub tokens: u32,
+    pub qkv_region: std::time::Duration,
+    pub attention: std::time::Duration,
+    pub o_region: std::time::Duration,
+    pub router: std::time::Duration,
+    pub gateup_region: std::time::Duration,
+    pub activation: std::time::Duration,
+    pub down_region: std::time::Duration,
+    pub lm_head: std::time::Duration,
+}
+
+impl Profile {
+    /// Milliseconds per token for each phase, one line.
+    pub fn report(&self) -> String {
+        let n = f64::from(self.tokens.max(1));
+        let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / n;
+        let total = ms(self.qkv_region)
+            + ms(self.attention)
+            + ms(self.o_region)
+            + ms(self.router)
+            + ms(self.gateup_region)
+            + ms(self.activation)
+            + ms(self.down_region)
+            + ms(self.lm_head);
+        format!(
+            "per token ms: qkv {:.1} | attention {:.1} | o-proj {:.1} | router {:.1} | gate+up {:.1} | activation {:.1} | down {:.1} | lm-head {:.1} | total {:.1}",
+            ms(self.qkv_region),
+            ms(self.attention),
+            ms(self.o_region),
+            ms(self.router),
+            ms(self.gateup_region),
+            ms(self.activation),
+            ms(self.down_region),
+            ms(self.lm_head),
+            total
+        )
     }
 }
 
@@ -339,6 +453,8 @@ pub struct State {
     v: Vec<Vec<f32>>,
     /// Logits of the last forward pass.
     pub logits: Vec<f32>,
+    /// Phase timings accumulated over all tokens run with this state.
+    pub profile: Profile,
 }
 
 impl State {
@@ -349,6 +465,7 @@ impl State {
             k: vec![vec![0.0; per_layer]; config.blocks],
             v: vec![vec![0.0; per_layer]; config.blocks],
             logits: vec![0.0; config.vocab],
+            profile: Profile::default(),
         }
     }
 
@@ -389,49 +506,96 @@ fn dequantize_q8_0_row(row: &[u8], out: &mut [f32]) {
     }
 }
 
-/// `out[i] = dot(row(rows.start + i), activation) + bias[i]` for each row, in parallel over rows.
-fn matvec(
-    d: &Dispatch,
-    m: &QMatrix<'_>,
+/// One matrix-vector product inside a region: `rows` rows starting at `first_row` of `matrix`,
+/// against the quantized activation `act`, plus an optional bias slice.
+struct MatvecJob {
+    matrix: QMatrix,
     first_row: usize,
-    activation: &[u8],
-    bias: Option<&[f32]>,
-    out: &mut [f32],
-    threads: usize,
-) -> Result<(), ModelError> {
-    let run = |chunk_start: usize, chunk: &mut [f32]| -> Result<(), ModelError> {
-        for (i, slot) in chunk.iter_mut().enumerate() {
-            let row = m.row(first_row + chunk_start + i);
-            let dot = match m.kind {
-                Kind::Q8_0 => d.dot_q8_0_q8_0(row, activation),
-                Kind::Mxfp4 => d.dot_mxfp4_q8_0(row, activation),
-            }
-            .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
-            *slot = dot + bias.map_or(0.0, |b| b[chunk_start + i]);
-        }
-        Ok(())
-    };
-    if threads <= 1 || out.len() < 64 {
-        return run(0, out);
-    }
-    let per = out.len().div_ceil(threads);
-    std::thread::scope(|s| {
-        let handles: Vec<_> = out
-            .chunks_mut(per)
-            .enumerate()
-            .map(|(i, chunk)| {
-                let run = &run;
-                s.spawn(move || run(i * per, chunk))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .try_for_each(|h| h.join().expect("matvec worker panicked"))
-    })
+    rows: usize,
+    act: Arc<Vec<u8>>,
+    bias: Option<Bias>,
 }
 
-impl Model<'_> {
+/// A contiguous range of rows of one job, claimed by one participant at a time.
+struct Chunk {
+    job: usize,
+    start: usize,
+    rows: usize,
+}
+
+type ChunkResults = Result<Vec<(usize, Vec<f32>)>, ModelError>;
+
+impl Model {
+    /// Run a group of products as ONE parallel region. Participants claim row chunks from a shared
+    /// counter, so the region ends when the slowest chunk ends rather than the slowest thread's share.
+    fn run_region(&self, jobs: Vec<MatvecJob>) -> Result<Vec<Vec<f32>>, ModelError> {
+        let total: usize = jobs.iter().map(|j| j.rows).sum();
+        let target_chunks = (self.pool.participants() * 6).max(1);
+        let chunk_rows = (total / target_chunks).max(MIN_CHUNK_ROWS);
+        let mut chunks = Vec::new();
+        for (ji, job) in jobs.iter().enumerate() {
+            let mut start = 0;
+            while start < job.rows {
+                let rows = chunk_rows.min(job.rows - start);
+                chunks.push(Chunk {
+                    job: ji,
+                    start,
+                    rows,
+                });
+                start += rows;
+            }
+        }
+        let jobs = Arc::new(jobs);
+        let chunks = Arc::new(chunks);
+        let counter = ChunkCounter::new(chunks.len());
+        let dispatch = self.dispatch;
+        let (jobs_in, chunks_in) = (jobs.clone(), chunks.clone());
+        let parts: Vec<ChunkResults> = self.pool.broadcast(move |_| {
+            let mut done = Vec::new();
+            while let Some(ci) = counter.claim() {
+                let chunk = &chunks_in[ci];
+                let job = &jobs_in[chunk.job];
+                let data = job.matrix.data();
+                let row_bytes = job.matrix.row_bytes();
+                let mut out = Vec::with_capacity(chunk.rows);
+                for r in 0..chunk.rows {
+                    let row_index = job.first_row + chunk.start + r;
+                    let row = &data[row_index * row_bytes..(row_index + 1) * row_bytes];
+                    let dot = match job.matrix.kind {
+                        Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &job.act),
+                        Kind::Mxfp4 => dispatch.dot_mxfp4_q8_0(row, &job.act),
+                    }
+                    .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
+                    let bias = job
+                        .bias
+                        .as_ref()
+                        .map_or(0.0, |b| b.data[b.offset + chunk.start + r]);
+                    out.push(dot + bias);
+                }
+                done.push((ci, out));
+            }
+            Ok(done)
+        });
+        let mut outputs: Vec<Vec<f32>> = jobs.iter().map(|j| vec![0.0; j.rows]).collect();
+        for part in parts {
+            for (ci, values) in part? {
+                let chunk = &chunks[ci];
+                outputs[chunk.job][chunk.start..chunk.start + chunk.rows].copy_from_slice(&values);
+            }
+        }
+        Ok(outputs)
+    }
+
+    fn quantize(&self, x: &[f32]) -> Result<Arc<Vec<u8>>, ModelError> {
+        let mut out = vec![0u8; x.len() / BLOCK * Q8_0_BYTES];
+        self.dispatch
+            .quantize_q8_0(x, &mut out)
+            .map_err(|e| ModelError::Invalid(format!("quantize: {e}")))?;
+        Ok(Arc::new(out))
+    }
+
     /// Run one token at position `pos`, fill `state.logits` and return the greedy next token.
+    #[allow(unused_assignments)] // the last `lap!` resets a timer nobody reads
     pub fn forward(&self, state: &mut State, token: u32, pos: usize) -> Result<u32, ModelError> {
         let c = &self.config;
         if token as usize >= c.vocab {
@@ -443,35 +607,57 @@ impl Model<'_> {
                 capacity: state.capacity,
             });
         }
-        let d = &self.dispatch;
         let (e, hd) = (c.n_embd, c.head_dim);
         let (qw, kw) = (c.q_width(), c.kv_width());
         let group = c.n_head / c.n_head_kv;
-        let quant = |x: &[f32]| -> Result<Vec<u8>, ModelError> {
-            let mut out = vec![0u8; x.len() / BLOCK * Q8_0_BYTES];
-            d.quantize_q8_0(x, &mut out)
-                .map_err(|e| ModelError::Invalid(format!("quantize: {e}")))?;
-            Ok(out)
-        };
 
         let mut x = vec![0.0f32; e];
-        dequantize_q8_0_row(self.embd.row(token as usize), &mut x);
+        let row_bytes = self.embd.row_bytes();
+        dequantize_q8_0_row(
+            &self.embd.data()[token as usize * row_bytes..(token as usize + 1) * row_bytes],
+            &mut x,
+        );
 
         let mut rotation = vec![(0.0f32, 0.0f32); hd / 2];
         c.yarn.rotation(pos as u32, hd, &mut rotation);
         let mut h = vec![0.0f32; e];
-        let (mut q, mut k, mut v) = (vec![0.0f32; qw], vec![0.0f32; kw], vec![0.0f32; kw]);
         let mut scores = vec![0.0f32; pos + 1];
         let mut attn = vec![0.0f32; qw];
-        let mut proj = vec![0.0f32; e];
+        let mut lap_start = std::time::Instant::now();
+        macro_rules! lap {
+            ($field:ident) => {
+                state.profile.$field += lap_start.elapsed();
+                lap_start = std::time::Instant::now();
+            };
+        }
 
         for (l, layer) in self.layers.iter().enumerate() {
-            // --- attention ---
+            // --- attention: region 1 computes Q, K and V together ---
             ops::rms_norm(&x, &layer.attn_norm, c.rms_eps, &mut h);
-            let hq = quant(&h)?;
-            matvec(d, &layer.wq, 0, &hq, Some(&layer.bq), &mut q, self.threads)?;
-            matvec(d, &layer.wk, 0, &hq, Some(&layer.bk), &mut k, self.threads)?;
-            matvec(d, &layer.wv, 0, &hq, Some(&layer.bv), &mut v, self.threads)?;
+            let hq = self.quantize(&h)?;
+            let job = |m: &QMatrix, bias: &Arc<Vec<f32>>| MatvecJob {
+                matrix: m.clone(),
+                first_row: 0,
+                rows: m.rows,
+                act: hq.clone(),
+                bias: Some(Bias {
+                    data: bias.clone(),
+                    offset: 0,
+                }),
+            };
+            let mut qkv = self
+                .run_region(vec![
+                    job(&layer.wq, &layer.bq),
+                    job(&layer.wk, &layer.bk),
+                    job(&layer.wv, &layer.bv),
+                ])?
+                .into_iter();
+            let (mut q, mut k, v) = (
+                qkv.next().unwrap(),
+                qkv.next().unwrap(),
+                qkv.next().unwrap(),
+            );
+            lap!(qkv_region);
             for head in q.chunks_exact_mut(hd) {
                 ops::rope_neox(head, &rotation);
             }
@@ -488,10 +674,9 @@ impl Model<'_> {
             let (kc, vc) = (&state.k[l], &state.v[l]);
             for (head, out) in attn.chunks_exact_mut(hd).enumerate() {
                 let kvh = head / group;
-                let qh = &q[head * hd..(head + 1) * hd];
                 ops::attend_with_sink(
                     ops::Head {
-                        query: qh,
+                        query: &q[head * hd..(head + 1) * hd],
                         scale: 1.0 / (hd as f32).sqrt(),
                         sink: layer.sinks[head],
                     },
@@ -502,20 +687,25 @@ impl Model<'_> {
                     out,
                 );
             }
-            let aq = quant(&attn)?;
-            matvec(
-                d,
-                &layer.wo,
-                0,
-                &aq,
-                Some(&layer.bo),
-                &mut proj,
-                self.threads,
-            )?;
+            lap!(attention);
+            let aq = self.quantize(&attn)?;
+            let proj = self
+                .run_region(vec![MatvecJob {
+                    matrix: layer.wo.clone(),
+                    first_row: 0,
+                    rows: e,
+                    act: aq,
+                    bias: Some(Bias {
+                        data: layer.bo.clone(),
+                        offset: 0,
+                    }),
+                }])?
+                .remove(0);
             for (xi, p) in x.iter_mut().zip(&proj) {
                 *xi += p;
             }
 
+            lap!(o_region);
             // --- mixture of experts ---
             ops::rms_norm(&x, &layer.post_norm, c.rms_eps, &mut h);
             let mut logits = vec![0.0f32; c.n_expert];
@@ -528,76 +718,79 @@ impl Model<'_> {
                 *slot = dot + layer.router_b[ex];
             }
             let chosen = ops::route_top_k(&logits, c.n_expert_used);
-            let hq = quant(&h)?;
-            let mut moe = vec![0.0f32; e];
-            let mut gate = vec![0.0f32; c.n_ff];
-            let mut up = vec![0.0f32; c.n_ff];
-            let mut act = vec![0.0f32; c.n_ff];
-            let mut down = vec![0.0f32; e];
-            for (ex, weight) in chosen {
-                let b = |all: &'_ [f32], width: usize| -> Vec<f32> {
-                    all[ex * width..(ex + 1) * width].to_vec()
-                };
-                let g = layer.gate.slice_rows(ex * c.n_ff, c.n_ff);
-                let u = layer.up.slice_rows(ex * c.n_ff, c.n_ff);
-                let dn = layer.down.slice_rows(ex * e, e);
-                matvec(
-                    d,
-                    &g,
-                    0,
-                    &hq,
-                    Some(&b(&layer.gate_b, c.n_ff)),
-                    &mut gate,
-                    self.threads,
-                )?;
-                matvec(
-                    d,
-                    &u,
-                    0,
-                    &hq,
-                    Some(&b(&layer.up_b, c.n_ff)),
-                    &mut up,
-                    self.threads,
-                )?;
-                for ((a, gv), uv) in act.iter_mut().zip(&gate).zip(&up) {
-                    *a = ops::swiglu_oai(*gv, *uv, SWIGLU_ALPHA, SWIGLU_LIMIT);
+            let hq = self.quantize(&h)?;
+            // region 3: gate and up of every chosen expert
+            let mut jobs = Vec::new();
+            for (ex, _) in &chosen {
+                for (m, b) in [(&layer.gate, &layer.gate_b), (&layer.up, &layer.up_b)] {
+                    jobs.push(MatvecJob {
+                        matrix: m.clone(),
+                        first_row: ex * c.n_ff,
+                        rows: c.n_ff,
+                        act: hq.clone(),
+                        bias: Some(Bias {
+                            data: b.clone(),
+                            offset: ex * c.n_ff,
+                        }),
+                    });
                 }
-                let actq = quant(&act)?;
-                matvec(
-                    d,
-                    &dn,
-                    0,
-                    &actq,
-                    Some(&b(&layer.down_b, e)),
-                    &mut down,
-                    self.threads,
-                )?;
-                for (m, dv) in moe.iter_mut().zip(&down) {
+            }
+            lap!(router);
+            let gu = self.run_region(jobs)?;
+            lap!(gateup_region);
+            // activation per expert, then region 4: all down projections
+            let mut down_jobs = Vec::new();
+            for (i, (ex, _)) in chosen.iter().enumerate() {
+                let (gate, up) = (&gu[2 * i], &gu[2 * i + 1]);
+                let act: Vec<f32> = gate
+                    .iter()
+                    .zip(up)
+                    .map(|(g, u)| ops::swiglu_oai(*g, *u, SWIGLU_ALPHA, SWIGLU_LIMIT))
+                    .collect();
+                down_jobs.push(MatvecJob {
+                    matrix: layer.down.clone(),
+                    first_row: ex * e,
+                    rows: e,
+                    act: self.quantize(&act)?,
+                    bias: Some(Bias {
+                        data: layer.down_b.clone(),
+                        offset: ex * e,
+                    }),
+                });
+            }
+            lap!(activation);
+            let downs = self.run_region(down_jobs)?;
+            let mut moe = vec![0.0f32; e];
+            for ((_, weight), down) in chosen.iter().zip(&downs) {
+                for (m, dv) in moe.iter_mut().zip(down) {
                     *m += weight * dv;
                 }
             }
             for (xi, m) in x.iter_mut().zip(&moe) {
                 *xi += m;
             }
+            lap!(down_region);
         }
 
         ops::rms_norm(&x, &self.output_norm, c.rms_eps, &mut h);
-        let hq = quant(&h)?;
-        matvec(
-            d,
-            &self.output,
-            0,
-            &hq,
-            None,
-            &mut state.logits,
-            self.threads,
-        )?;
+        let hq = self.quantize(&h)?;
+        state.logits = self
+            .run_region(vec![MatvecJob {
+                matrix: self.output.clone(),
+                first_row: 0,
+                rows: c.vocab,
+                act: hq,
+                bias: None,
+            }])?
+            .remove(0);
         let mut best = 0usize;
         for (i, l) in state.logits.iter().enumerate() {
             if *l > state.logits[best] {
                 best = i;
             }
         }
+        lap!(lm_head);
+        state.profile.tokens += 1;
         Ok(best as u32)
     }
 

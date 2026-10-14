@@ -1,0 +1,116 @@
+//! Run the decoder on a real gpt-oss GGUF from token ids and print the greedy continuation.
+//!
+//! Run: `cargo run --release -p leleka-gptoss --example run_real -- <model.gguf> <ids,comma,separated> [new_tokens] [threads]`
+//! Output: one line `ids: [...]` with the generated token ids, the top-5 log-probabilities of the first
+//! generated position, and the per-token timings. Correctness probe, not a benchmark: it is single
+//! stream, the first tokens page the weights in, and the machine state is not controlled.
+
+use leleka_cpu_kernels::Dispatch;
+use leleka_cpu_sys::mapping::Mapping;
+use leleka_gguf::Gguf;
+use leleka_gptoss::{Model, State};
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() < 2 {
+        eprintln!("usage: run_real <model.gguf> <ids> [new_tokens] [threads]");
+        std::process::exit(2);
+    }
+    let path = Path::new(&args[0]);
+    let prompt: Vec<u32> = args[1]
+        .split(',')
+        .map(|s| s.trim().parse().expect("token ids are integers"))
+        .collect();
+    let new_tokens: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
+    let threads: usize = args
+        .get(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+
+    let size = std::fs::metadata(path).expect("model file").len();
+    let gguf = Gguf::read(
+        BufReader::with_capacity(1 << 20, File::open(path).expect("open")),
+        size,
+    )
+    .expect("valid GGUF");
+    let map = Mapping::open(path).expect("map model");
+    if std::env::var_os("LELEKA_WARM").is_some() {
+        let t = Instant::now();
+        let sum = map.touch_pages();
+        eprintln!(
+            "touched every page in {:.2} s (checksum {sum})",
+            t.elapsed().as_secs_f64()
+        );
+    }
+    let dispatch = Dispatch::from_env().expect("kernel level");
+    let t0 = Instant::now();
+    let model =
+        Model::load(std::sync::Arc::new(map), &gguf, dispatch, threads).expect("load model");
+    eprintln!(
+        "loaded in {:.2} s; kernels {}; {threads} threads; context capacity {}",
+        t0.elapsed().as_secs_f64(),
+        dispatch.isa(),
+        prompt.len() + new_tokens + 1
+    );
+
+    let mut state = State::new(&model.config, prompt.len() + new_tokens + 1);
+    let mut next = 0u32;
+    let t_prefill = Instant::now();
+    for (pos, token) in prompt.iter().enumerate() {
+        let t = Instant::now();
+        next = model.forward(&mut state, *token, pos).expect("forward");
+        eprintln!(
+            "prompt position {pos}: {:.0} ms",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
+    state.profile = Default::default(); // profile the decode steps only
+
+    // Top-5 log-probabilities of the first generated position (from the last prompt token).
+    let max = state
+        .logits
+        .iter()
+        .cloned()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let z: f64 = state.logits.iter().map(|l| f64::from(l - max).exp()).sum();
+    let mut order: Vec<usize> = (0..state.logits.len()).collect();
+    order.sort_by(|a, b| state.logits[*b].total_cmp(&state.logits[*a]));
+    let top: Vec<String> = order
+        .iter()
+        .take(5)
+        .map(|i| format!("{}:{:.4}", i, f64::from(state.logits[*i] - max) - z.ln()))
+        .collect();
+
+    let mut out = Vec::new();
+    let mut decode_ms = Vec::new();
+    for step in 0..new_tokens {
+        let pos = prompt.len() + step;
+        out.push(next);
+        if out.len() == new_tokens {
+            break;
+        }
+        let t = Instant::now();
+        next = model.forward(&mut state, next, pos).expect("forward");
+        decode_ms.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("ids: {out:?}");
+    println!(
+        "top5 logprob (id:logprob) at first generated position: {}",
+        top.join(" ")
+    );
+    let mean = decode_ms.iter().sum::<f64>() / decode_ms.len().max(1) as f64;
+    println!("{}", state.profile.report());
+    println!(
+        "prefill {} tokens in {:.0} ms; decode mean {:.0} ms per token ({:.2} tokens/s) over {} tokens (cold start, uncontrolled machine)",
+        prompt.len(),
+        prefill_ms,
+        mean,
+        1000.0 / mean.max(1e-9),
+        decode_ms.len()
+    );
+}

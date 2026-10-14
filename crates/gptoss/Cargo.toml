@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-cpu-sys = { path = "../cpu-sys" }
 leleka-gguf = { path = "../gguf" }
 
 [dev-dependencies]

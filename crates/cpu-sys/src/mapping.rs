@@ -36,6 +36,16 @@ impl Mapping {
         unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
     }
 
+    /// Read one byte of every 4 KiB page so the operating system maps the whole file into this
+    /// process now instead of on first use (a soft page fault per page otherwise). Returns a checksum
+    /// of the bytes read so the work cannot be optimised away. Does not pin the pages.
+    pub fn touch_pages(&self) -> u64 {
+        self.as_bytes()
+            .iter()
+            .step_by(4096)
+            .fold(0u64, |acc, b| acc.wrapping_add(u64::from(*b)))
+    }
+
     pub fn len(&self) -> usize {
         self.len
     }
