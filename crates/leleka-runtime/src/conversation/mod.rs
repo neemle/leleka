@@ -4,12 +4,18 @@
 //! The pure policy modules depend on `std` only, so they build and test on any
 //! host; the CUDA-owner bindings live next to the session owners.
 
+pub mod binding;
 pub mod buffer;
 pub mod cache;
 pub mod checked;
 #[cfg(test)]
 mod golden_cache;
+#[cfg(test)]
+mod golden_manager;
 pub mod kv;
+pub mod manager;
+#[cfg(test)]
+mod manager_tests;
 pub mod memory;
 pub mod model;
 pub mod retention;

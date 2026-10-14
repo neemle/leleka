@@ -17,3 +17,6 @@ $cxx $flags "$here/gen_state_golden.cpp" "$strata/src/core/conversation_state.cp
     "$strata/src/core/conversation_snapshot.cpp" -o "$tmp/gen_state"
 "$tmp/gen_state" > "$here/state_golden.json"
 echo "wrote $here/state_golden.json"
+$cxx $flags "$here/gen_manager_golden.cpp" -o "$tmp/gen_manager"
+"$tmp/gen_manager" > "$here/manager_golden.json"
+echo "wrote $here/manager_golden.json"

@@ -21,9 +21,9 @@ use super::state::{
 };
 use super::testing::HostMemory;
 
-const HYBRID: i32 = 3;
+pub(super) const HYBRID: i32 = 3;
 
-fn kv_region(layer: KvLayer, pool: KvPool, resident: bool) -> StateRegion {
+pub(super) fn kv_region(layer: KvLayer, pool: KvPool, resident: bool) -> StateRegion {
     StateRegion::Kv {
         layer,
         pool,
@@ -58,16 +58,27 @@ fn q4_per_head(g: &ModelGeometry) -> usize {
 
 /// The C++ `Fixture`: one layer's pools (device slots plus host pools for a
 /// streamed layer) registered in a [`HostMemory`].
-struct Fixture {
-    g: ModelGeometry,
-    st: QsaDesc,
-    layer: KvLayer,
-    sizes: [usize; 5],
+pub(super) struct Fixture {
+    pub(super) g: ModelGeometry,
+    pub(super) st: QsaDesc,
+    pub(super) layer: KvLayer,
+    pub(super) sizes: [usize; 5],
 }
 
 impl Fixture {
-    fn new(mem: &mut HostMemory, layer: KvLayer, fmt: i32, mode: i32) -> Self {
-        let g = ModelGeometry::default();
+    pub(super) fn new(mem: &mut HostMemory, layer: KvLayer, fmt: i32, mode: i32) -> Self {
+        Self::with_geometry(mem, layer, fmt, mode, ModelGeometry::default(), 24)
+    }
+
+    /// `n_pages` four-cell pages of the layer's K/V (`max_cells = 4 * n_pages`).
+    pub(super) fn with_geometry(
+        mem: &mut HostMemory,
+        layer: KvLayer,
+        fmt: i32,
+        mode: i32,
+        g: ModelGeometry,
+        n_pages: i64,
+    ) -> Self {
         let mut st = QsaDesc {
             kv_mode: mode,
             without_key: fmt == KV_VALUE_INT8,
@@ -76,7 +87,7 @@ impl Fixture {
             ..Default::default()
         };
         st.kv_int8 = fmt == KV_INT8 || st.without_key;
-        st.n_pages = 24;
+        st.n_pages = n_pages;
         st.n_slots = if mode != 0 { 4 } else { st.n_pages };
         st.max_cells = st.n_pages * 4;
         st.idx_pooled_rows = if mode == 2 { 2 } else { st.max_cells / 4 + 2 };
@@ -171,11 +182,11 @@ impl Fixture {
         }
     }
 
-    fn source(&self, i: usize) -> StateRegion {
+    pub(super) fn source(&self, i: usize) -> StateRegion {
         kv_region(self.layer, KvPool::ALL[i], false)
     }
 
-    fn fill(&self, mem: &mut HostMemory, salt: u8) {
+    pub(super) fn fill(&self, mem: &mut HostMemory, salt: u8) {
         for i in 0..5 {
             if self.sizes[i] == 0 {
                 continue;
@@ -190,7 +201,7 @@ impl Fixture {
         }
     }
 
-    fn fill_after(&self, mem: &mut HostMemory, salt: u8, first_dirty: i64) {
+    pub(super) fn fill_after(&self, mem: &mut HostMemory, salt: u8, first_dirty: i64) {
         for i in 0..5 {
             let offset = if i == 4 {
                 (first_dirty / 4) as usize * self.g.idx_key_dim as usize * 4

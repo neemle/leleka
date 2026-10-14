@@ -1,7 +1,7 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
-mod original_prompt;
+pub(crate) mod original_prompt;
 pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 #[path = "backend_measurement.rs"]
 mod measurement;
