@@ -106,24 +106,23 @@ impl MoeExpertStage {
         // One immutable, step-local owner only on the explicitly selected
         // cache path. It never enters the weight cache or recurrence state.
         let (result, prepared_close) = if let Some(kar) = binding.kar_expert_source() {
-            // Routed experts come from the KAR archive; the optimized MMQ
-            // weight cache is a different owner and is refused, not mixed.
-            if cache.is_some() {
-                (Err(Error::IdentityMismatch), Ok(()))
-            } else {
-                (
-                    execute_cuda_kar(
-                        context,
-                        binding,
-                        &weights,
-                        &activation,
-                        &route,
-                        input.mixed(),
-                        (layer.get(), kar),
-                    ),
-                    Ok(()),
-                )
-            }
+            // Routed experts come from the KAR archive and never touch the MMQ
+            // weight cache. The serving backend always owns a cache and hands
+            // it to every step, so a present cache cannot be a reason to
+            // refuse: it is simply not consulted for any expert here (the
+            // shared expert takes the uncached path inside the KAR branch).
+            (
+                execute_cuda_kar(
+                    context,
+                    binding,
+                    &weights,
+                    &activation,
+                    &route,
+                    input.mixed(),
+                    (layer.get(), kar),
+                ),
+                Ok(()),
+            )
         } else if cache.is_some() {
             match context.prepare_routed_gate_up_q8(&activation) {
                 Ok(prepared) => {
