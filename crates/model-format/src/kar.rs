@@ -1155,6 +1155,10 @@ impl VerifiedKarPleArtifact {
     }
 }
 
+#[path = "kar_nested.rs"]
+mod nested;
+pub use nested::{KarNestedRecord, NESTING_TOPDOWN};
+
 #[cfg(test)]
 #[path = "../tests/kar_ple/mod.rs"]
 mod tests;

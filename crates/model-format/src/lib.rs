@@ -10,3 +10,4 @@ pub mod gguf;
 pub mod qwen4exp;
 
 pub mod kar;
+pub mod kar_kernel_model;
