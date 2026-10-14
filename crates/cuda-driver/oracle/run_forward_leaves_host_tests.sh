@@ -23,8 +23,10 @@ TOML
   echo '#![allow(dead_code)]'
   while read -r name; do
     case "$name" in ''|'#'*) continue;; esac
-    echo "#[path = \"$root/crates/cuda-driver/src/$name.rs\"]"
-    echo "pub mod $name;"
+    case "$name" in
+      runtime:*) n=${name#runtime:}; echo "#[path = \"$root/crates/leleka-runtime/src/$n.rs\"]"; echo "pub mod $n;";;
+      *)         echo "#[path = \"$root/crates/cuda-driver/src/$name.rs\"]"; echo "pub mod $name;";;
+    esac
   done < "$here/pure_modules.txt"
 } > "$work/src/lib.rs"
 toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$root/rust-toolchain.toml")

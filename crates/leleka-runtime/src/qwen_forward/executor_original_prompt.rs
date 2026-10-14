@@ -262,6 +262,65 @@ impl OriginalPromptPending<'_, '_, '_>{
 impl Drop for OriginalPromptPending<'_, '_, '_>{fn drop(&mut self){if let Some(txn)=self.txn.take(){
     if txn.abort_with_draft(self.binding,self.dense,self.layers,&self.checkpoint,self.draft,&self.draft_checkpoint).is_err(){*self.failed=true;}
 }}}
+/// The three prompt actions the batched path does not own (verifier windows, the final seed, session checkpoints).
+/// Defaults refuse: those belong to the Original Verifier / serving owner, which hands its own implementation in.
+pub(in crate::qwen_forward) trait OriginalPromptHooks {
+    fn verify_window(&mut self,_first:usize,_count:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
+    fn final_seed(&mut self,_first:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
+    fn checkpoint(&mut self,_end:usize)->Result<()>{Err(Error::Unsupported(Stage::Session))}
+}
+/// Hooks that refuse everything except an all-batched plan.
+pub(in crate::qwen_forward) struct NoPromptHooks;
+impl OriginalPromptHooks for NoPromptHooks{}
+/// The Original's prompt scheduler caller: `generate.cpp`'s request loop over `Prefill::run`. A
+/// [`PromptPlan`](crate::backend::original_prompt::PromptPlan) is walked by `drive`; every `Batched` action is one
+/// real `OriginalPromptExecutor::forward` + `publish` transaction on the shared arena/session/draft, so the chunk loop
+/// of `Prefill::run` is the action sequence. This is an unselected source owner: nothing in `backend` constructs it.
+pub(in crate::qwen_forward) struct OriginalPromptComposer<'a,'arena,'ctx>{
+    pub executor:&'a mut OriginalPromptExecutor<'ctx>,
+    pub binding:&'a ModelBinding,
+    pub dense:&'a DenseWeightCache<'ctx>,
+    pub session:&'a mut QwenSession<'ctx>,
+    pub source:&'a std::rc::Rc<OriginalPromptInput>,
+    pub kar:Option<&'a mut KarPleCache<'ctx>>,
+    pub moe:&'a mut MoeWeightCache<'ctx>,
+    pub arena:&'a mut OriginalPrefillArena<'arena,'ctx>,
+    pub draft:&'a mut OriginalDraftSession<'ctx>,
+    pub embedding:&'a OriginalPromptEmbedding<'ctx>,
+    pub policy:&'a OriginalMtpScalarPolicy,
+    /// `should_stop` of the Original; also forwarded into every chunk's draft-KV recording.
+    pub cancel:&'a mut dyn FnMut()->bool,
+    pub hooks:&'a mut dyn OriginalPromptHooks,
+    /// The last chunk's publication (new origin and the known-next sample), for the caller's first decode window.
+    pub last_published:Option<(TargetStepOrigin,Option<TokenId>)>,
+}
+impl crate::backend::original_prompt::PromptRunner for OriginalPromptComposer<'_,'_,'_>{
+    type Error=Error;
+    fn cancelled(&mut self)->bool{(self.cancel)()}
+    fn batched(&mut self,action:&crate::backend::original_prompt::PromptAction)->Result<()>{
+        // `resume`/`reread_to` are scheduler operands, never certificates: the chronological session must already be
+        // exactly at the chunk's first position.
+        if self.session.target_origin()?.next_position()!=action.first as u64{return Err(Error::IdentityMismatch);}
+        let pending=self.executor.forward(self.binding,self.dense,&mut *self.session,self.source,action.count,
+            self.kar.as_deref_mut(),&mut *self.moe,&mut *self.arena,&mut *self.draft,self.embedding,self.policy,&mut *self.cancel)?;
+        self.last_published=Some(pending.publish()?);
+        Ok(())
+    }
+    fn verify_window(&mut self,action:&crate::backend::original_prompt::PromptAction)->Result<()>{self.hooks.verify_window(action.first,action.count)}
+    fn final_seed(&mut self,action:&crate::backend::original_prompt::PromptAction)->Result<()>{self.hooks.final_seed(action.first)}
+    fn checkpoint(&mut self,end:usize)->Result<()>{self.hooks.checkpoint(end)}
+}
+/// Runs `plan` to its final seed through `composer`. `admitted_capacity` is the capacity the executor, arena and cache
+/// were built for. Cancellation maps to the same refusal `forward` returns when its draft recording is cancelled.
+pub(in crate::qwen_forward) fn run_original_prompt(plan:crate::backend::original_prompt::PromptPlan<'_>,
+    admitted_capacity:usize,composer:&mut OriginalPromptComposer<'_,'_,'_>)->Result<crate::backend::original_prompt::DriveSummary>{
+    use crate::backend::original_prompt::{drive,DriveError};
+    drive(plan,admitted_capacity,composer).map_err(|e|match e{
+        DriveError::Cancelled{..}=>Error::Unsupported(Stage::Session),
+        DriveError::Contract(_)=>Error::InvalidDimension,
+        DriveError::Runner(e)=>e,
+    })
+}
 fn driver_error(error:leleka_cuda_driver::Error)->Error{
     match error{
         leleka_cuda_driver::Error::NonFiniteMmqOutput(_)=>Error::NonFinite,

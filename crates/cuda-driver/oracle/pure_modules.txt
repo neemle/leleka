@@ -1,2 +1,4 @@
 # one pure module per line (crates/cuda-driver/src/<name>.rs)
 qsa_prompt_attention_select
+original_prefill_schedule
+runtime:backend_original_prompt
