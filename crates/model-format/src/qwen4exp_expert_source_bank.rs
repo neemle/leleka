@@ -141,6 +141,7 @@ fn memory_available() -> Result<usize, ResidentExpertSourceError> {
         Err(ResidentExpertSourceError::MemoryAdmission)
     }
 }
+#[cfg(any(target_os = "linux", test))]
 fn parse_memory_available(text: &str) -> Result<usize, ResidentExpertSourceError> {
     let mut available = None;
     let mut total = None;
