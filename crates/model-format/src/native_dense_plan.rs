@@ -39,7 +39,7 @@ fn weight_block(ggml_type: u32) -> Option<(u64, u64)> {
 /// `native_mmvq_weight_bytes`; the error texts are the exceptions the Original throws.
 pub fn native_mmvq_weight_bytes(ggml_type: u32, n_in: i64, n_out: i64) -> Result<u64, &'static str> {
     let (elems, bytes) = weight_block(ggml_type).ok_or("unsupported native MMVQ GGML type")?;
-    if n_in <= 0 || n_in as u64 % elems != 0 {
+    if n_in <= 0 || !(n_in as u64).is_multiple_of(elems) {
         return Err("native MMVQ requires n_in > 0 and divisible by its block element count");
     }
     if n_out <= 0 {
@@ -183,11 +183,11 @@ pub fn plan_load(
                 return Err(shard.architecture_error.clone());
             }
             have_architecture = true;
-            if let (Some(c), Some(n), Some(t)) = (count, number, tensors) {
-                if n == 0 && c > 1 {
-                    split_count = c;
-                    split_tensors = t;
-                }
+            if let (Some(c), Some(0), Some(t)) = (count, number, tensors)
+                && c > 1
+            {
+                split_count = c;
+                split_tensors = t;
             }
         } else if !have_architecture
             || split_count == 0
@@ -201,10 +201,10 @@ pub fn plan_load(
         {
             return fail("native dense: additional shard must match the architecture-validated first shard's split metadata");
         }
-        if let Some(n) = number {
-            if !split_numbers.insert(n) {
-                return fail("native dense: duplicate split shard number");
-            }
+        if let Some(n) = number
+            && !split_numbers.insert(n)
+        {
+            return fail("native dense: duplicate split shard number");
         }
         let mut offsets: Vec<u64> = shard.tensors.iter().map(|t| t.offset).collect();
         offsets.sort_unstable();
