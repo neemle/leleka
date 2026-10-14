@@ -1,0 +1,50 @@
+#!/bin/sh
+# Run the pure-host tests of the Rust source-port that cannot build natively on macOS (leleka-cuda-driver and
+# leleka-runtime need the Linux cfg set): a throw-away crate #[path]-includes
+#   crates/cuda-driver/src/original_sampler_params.rs        (SamplerParams ABI/clamps vs the Original struct)
+#   crates/leleka-runtime/src/qwen_forward/original_sampler.rs (penalty_rows / coupled counter helpers)
+#   crates/leleka-runtime/src/qwen_forward/step_sampler.rs   (per-request host sampler)
+# and runs their unit tests against tests/fixtures/sampler_oracle.json. On Linux the same tests run in the real crates.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+work=${TMPDIR:-/tmp}/leleka_port_host_tests.$$
+mkdir -p "$work/src"
+cat > "$work/Cargo.toml" <<TOML
+[package]
+name = "shim"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+leleka-sampler-ref = { path = "$root/crates/sampler-ref" }
+[dev-dependencies]
+serde_json = "1"
+[workspace]
+TOML
+cat > "$work/src/lib.rs" <<RS
+#![allow(dead_code)]
+extern crate self as leleka_cuda_driver;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Error { InvalidQwenShape }
+pub type Result<T> = std::result::Result<T, Error>;
+#[path = "$root/crates/cuda-driver/src/original_sampler_params.rs"]
+mod original_sampler_params;
+pub use original_sampler_params::SamplerParams;
+pub mod qwen_forward {
+    pub mod contract {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum Error { InvalidToken, InvalidDimension, IdentityMismatch, Overflow, InputAllocation }
+        pub type Result<T> = std::result::Result<T, Error>;
+    }
+    #[path = "$root/crates/leleka-runtime/src/qwen_forward/original_sampler.rs"]
+    pub mod original_sampler;
+    #[path = "$root/crates/leleka-runtime/src/qwen_forward/step_sampler.rs"]
+    pub mod step_sampler;
+}
+RS
+# the repo's rust-toolchain.toml pins the compiler; honour it from outside the repo
+toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "$root/rust-toolchain.toml")
+RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$toolchain} cargo test --offline --manifest-path "$work/Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$work/target}"
+status=$?
+rm -rf "$work"
+exit $status

@@ -108,7 +108,7 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
             request_id: "public-paired-owner-generation".into(),
             prompt,
             max_output_tokens: CAP,
-            temperature_milli: 0,
+            temperature_milli: 0, sampling: Default::default(),
         };
         let ids = prepare_prompt(tokenizer, &req, 262144)
             .expect("actual pinned tokenizer refused public frame");

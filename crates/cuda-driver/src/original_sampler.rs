@@ -20,92 +20,7 @@ const ENTRIES: &[&CStr] = &[
 // Root supplies only a pinned NUL-terminated compiled Original asset after integration.
 // No executable placeholder and no environment substitution.
 const ASSET: Option<&[u8]> = None;
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SamplerParams {
-    pub top_k: i32,
-    pub top_p: f32,
-    pub min_p: f32,
-    pub temperature: f32,
-    pub min_keep: i32,
-    pub penalty_last_n: i32,
-    pub penalty_repeat: f32,
-    pub penalty_freq: f32,
-    pub penalty_present: f32,
-    padding: u32,
-    pub seed: u64,
-    pub counter: u64,
-    pub greedy: bool,
-    tail: [u8; 7],
-}
-const _: () = assert!(
-    std::mem::size_of::<SamplerParams>() == 64 && std::mem::align_of::<SamplerParams>() == 8
-);
-impl Default for SamplerParams {
-    fn default() -> Self {
-        Self {
-            top_k: 20,
-            top_p: 0.95,
-            min_p: 0.0,
-            temperature: 1.0,
-            min_keep: 1,
-            penalty_last_n: 0,
-            penalty_repeat: 1.0,
-            penalty_freq: 0.0,
-            penalty_present: 0.0,
-            padding: 0,
-            seed: 0,
-            counter: 0,
-            greedy: false,
-            tail: [0; 7],
-        }
-    }
-}
-impl SamplerParams {
-    pub fn validate(&self) -> Result<()> {
-        if ![
-            self.top_p,
-            self.min_p,
-            self.temperature,
-            self.penalty_repeat,
-            self.penalty_freq,
-            self.penalty_present,
-        ]
-        .iter()
-        .all(|v| v.is_finite())
-            || self.top_p <= 0.0
-            || self.top_p > 1.0
-            || self.top_k < 0
-        {
-            return Err(Error::InvalidQwenShape);
-        }
-        Ok(())
-    }
-    /// Original serve clamps request fields before staging; no seed synthesis here.
-    pub fn for_request(mut self) -> Result<Self> {
-        self.validate()?;
-        self.min_p = self.min_p.clamp(0.0, 1.0);
-        self.penalty_last_n = self.penalty_last_n.max(0);
-        self.greedy = self.temperature <= 0.0;
-        Ok(self)
-    }
-    pub(crate) fn bytes(self) -> [u8; 64] {
-        let mut b = [0; 64];
-        b[0..4].copy_from_slice(&self.top_k.to_le_bytes());
-        b[4..8].copy_from_slice(&self.top_p.to_le_bytes());
-        b[8..12].copy_from_slice(&self.min_p.to_le_bytes());
-        b[12..16].copy_from_slice(&self.temperature.to_le_bytes());
-        b[16..20].copy_from_slice(&self.min_keep.to_le_bytes());
-        b[20..24].copy_from_slice(&self.penalty_last_n.to_le_bytes());
-        b[24..28].copy_from_slice(&self.penalty_repeat.to_le_bytes());
-        b[28..32].copy_from_slice(&self.penalty_freq.to_le_bytes());
-        b[32..36].copy_from_slice(&self.penalty_present.to_le_bytes());
-        b[40..48].copy_from_slice(&self.seed.to_le_bytes());
-        b[48..56].copy_from_slice(&self.counter.to_le_bytes());
-        b[56] = u8::from(self.greedy);
-        b
-    }
-}
+pub use crate::original_sampler_params::SamplerParams;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SamplerPath {
     Split,
@@ -577,6 +492,9 @@ impl<'ctx> OriginalSampler<'ctx> {
         Ok(ids.into_boxed_slice())
     }
     /// Install the actual draft-head vocabulary once. Empty means whole vocabulary.
+    /// Literal `MtpDrafter::setup_coupled`: `sub_to_id` is the draft head's raw `dvocab_` array
+    /// (every entry as stored); `id_to_sub` maps a token id to its FIRST subset index, ignoring
+    /// entries outside `[0, n_vocab)` and later duplicates - neither is an error in the Original.
     pub fn set_subset(&mut self, subset: &[i32]) -> Result<()> {
         self.validate_context(self.context)?;
         if self.next_draft.is_some() || subset.len() > self.vocab {
@@ -587,18 +505,9 @@ impl<'ctx> OriginalSampler<'ctx> {
             .try_reserve_exact(self.vocab)
             .map_err(|_| Error::HostAllocation)?;
         forward.resize(self.vocab, -1i32);
-        let mut inverse = Vec::new();
-        inverse
-            .try_reserve_exact(self.vocab)
-            .map_err(|_| Error::HostAllocation)?;
-        inverse.resize(self.vocab, -1i32);
-        for (i, id) in subset.iter().enumerate() {
-            if *id < 0 || *id as usize >= self.vocab || inverse[*id as usize] >= 0 {
-                return Err(Error::InvalidQwenShape);
-            }
-            forward[i] = *id;
-            inverse[*id as usize] = i as i32;
-        }
+        forward[..subset.len()].copy_from_slice(subset);
+        let inverse = crate::original_mtp_coupled::subset_inverse(self.vocab, subset)
+            .map_err(|_| Error::InvalidQwenShape)?;
         for (slot, values) in [(7, forward), (8, inverse)] {
             let mut bytes = Vec::new();
             bytes
@@ -667,7 +576,8 @@ impl<'ctx> OriginalSampler<'ctx> {
         cell: i32,
         j: usize,
     ) -> Result<(i32, f32)> {
-        if cell < 0 || j >= DRAFTS || self.next_draft != Some(j) {
+        // cell -1 is `draft_first` for a window at p = 0 (counter 0); see coupled_draft_counter.
+        if cell < -1 || j >= DRAFTS || self.next_draft != Some(j) {
             return Err(Error::InvalidQwenShape);
         }
         let nv = self.subset.unwrap_or(self.vocab);

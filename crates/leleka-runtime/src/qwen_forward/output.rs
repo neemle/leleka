@@ -30,6 +30,8 @@ pub(crate) struct OutputStage<'context, 'driver> {
     binding: BindingIdentity,
     weights: DeviceBuffer<'context>,
     compact: std::cell::RefCell<Option<HeadGreedyWorkspace<'context>>>,
+    // Armed by the backend for one non-greedy request only; see step_sampler.rs.
+    sampler: std::cell::RefCell<Option<super::step_sampler::StepSampler>>,
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     compact_completions: std::cell::Cell<u64>,
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
@@ -94,6 +96,8 @@ impl OriginalPromptSample {
 enum LogitValues {
     Full(Box<[FiniteF32]>),
     Compact(HeadGreedySelection),
+    // The token already drawn from the complete vector by the armed request sampler.
+    Selected(TokenId),
 }
 
 impl FiniteLogits {
@@ -115,7 +119,7 @@ impl FiniteLogits {
             LogitValues::Compact(selection) => {
                 selected_token(selection)?;
             }
-            LogitValues::Full(_) => {}
+            LogitValues::Full(_) | LogitValues::Selected(_) => {}
         }
         Ok(())
     }
@@ -133,7 +137,8 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,context){return Err(Error::IdentityMismatch)}
         let mixed=GrStage::final_mix_original_prompt(binding,completed,txn,cache)?;
         if mixed.len()!=EMBEDDING||mixed.iter().any(|value|!value.is_finite()){return Err(Error::NonFinite)}
-        let logits=self.project_mixed(binding.identity(),completed.token(),completed.position(),&mixed,context)?;
+        if self.sampler_wants(completed.position())? {return Err(Error::Unsupported(Stage::Output));}
+        let logits=self.project_mixed(binding.identity(),completed.token(),completed.position(),&mixed,context,false)?;
         txn.validate_final(completed)?;logits.validate_for(&binding.identity(),completed.token(),completed.position())?;
         if matches!(&logits.values,LogitValues::Compact(_)){self.record_compact_completion()?;}
         Ok(logits)
@@ -168,6 +173,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             binding: binding.identity(),
             weights: device_weights,
             compact: std::cell::RefCell::new(None),
+            sampler: std::cell::RefCell::new(None),
             #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
             compact_completions: std::cell::Cell::new(0),
             #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
@@ -274,7 +280,19 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if super::oracle_capture::enabled() {
             super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
         }
-        let logits = self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?)?;
+        // A request sampler needs the complete vector, never the compact device argmax.
+        let sampled = self.sampler_wants(position)?;
+        let mut logits = self.project_mixed(
+            identity,
+            token,
+            position,
+            &mixed,
+            txn.cuda_context()?,
+            sampled,
+        )?;
+        if sampled {
+            logits = self.sample_complete(logits)?;
+        }
         if matches!(&logits.values, LogitValues::Compact(_)) {
             let current = binding.identity();
             txn.validate_binding(&current)?;
@@ -305,12 +323,17 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
+        // Sampling under MTP needs the coupled-draft machinery; it is not wired.
+        if self.sampler_wants(mixed.frame().position())? {
+            return Err(Error::Unsupported(Stage::Output));
+        }
         let logits = self.project_mixed(
             identity,
             mixed.frame().token(),
             mixed.frame().position(),
             mixed.values(),
             context,
+            false,
         )?;
         if matches!(&logits.values, LogitValues::Compact(_)) {
             mixed.frame().validate(binding, session)?;
@@ -331,6 +354,55 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         greedy(logits)
     }
 
+    /// Arm the per-request sampler for the plain decode path. One request at a time.
+    pub(crate) fn arm_sampler(&self, sampler: super::step_sampler::StepSampler) -> Result<()> {
+        let mut slot = self
+            .sampler
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?;
+        if slot.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        *slot = Some(sampler);
+        Ok(())
+    }
+
+    /// Disarm at request end, whatever its outcome. Never fails.
+    pub(crate) fn disarm_sampler(&self) {
+        if let Ok(mut slot) = self.sampler.try_borrow_mut() {
+            *slot = None;
+        }
+    }
+
+    fn sampler_wants(&self, position: Position) -> Result<bool> {
+        Ok(self
+            .sampler
+            .try_borrow()
+            .map_err(|_| Error::IdentityMismatch)?
+            .as_ref()
+            .is_some_and(|s| s.wants(position.get())))
+    }
+
+    /// Replace a complete finite vector by the token the armed sampler draws from it.
+    fn sample_complete(&self, logits: FiniteLogits) -> Result<FiniteLogits> {
+        let LogitValues::Full(values) = &logits.values else {
+            return Err(Error::IdentityMismatch);
+        };
+        let floats: Vec<f32> = values.iter().map(|v| v.get()).collect();
+        let token = self
+            .sampler
+            .try_borrow_mut()
+            .map_err(|_| Error::IdentityMismatch)?
+            .as_mut()
+            .ok_or(Error::IdentityMismatch)?
+            .pick(&floats, logits.position.get())?;
+        let token = TokenId::new(u64::from(token), Dimension::new(VOCABULARY as u64)?)?;
+        Ok(FiniteLogits {
+            values: LogitValues::Selected(token),
+            ..logits
+        })
+    }
+
     fn project_mixed(
         &self,
         identity: BindingIdentity,
@@ -338,6 +410,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         position: Position,
         mixed: &[f32],
         context: &Context<'_>,
+        force_full: bool,
     ) -> Result<FiniteLogits> {
         #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
@@ -348,6 +421,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             .try_borrow()
             .map_err(|_| Error::IdentityMismatch)?
             .is_some()
+            && !force_full
             && !self.full_head_observer_active()
         {
             return self.project_mixed_compact(identity, token, position, mixed, context);
@@ -581,6 +655,7 @@ impl OutputStage<'_, '_> {
     pub(super) fn test_reset_replay_capture(&self, logits: &FiniteLogits) -> Result<()> {
         let values = match &logits.values {
             LogitValues::Full(values) => values,
+            LogitValues::Selected(_) => return Err(Error::IdentityMismatch),
             LogitValues::Compact(_) => {
                 return if self.full_head_observer_active() {
                     Err(Error::IdentityMismatch)
@@ -636,6 +711,7 @@ pub(super) fn greedy(logits: FiniteLogits) -> Result<TokenId> {
     let values = match logits.values {
         LogitValues::Full(values) => values,
         LogitValues::Compact(selection) => return selected_token(&selection),
+        LogitValues::Selected(token) => return Ok(token),
     };
     if values.len() != VOCABULARY || values.is_empty() {
         return Err(Error::InvalidDimension);
