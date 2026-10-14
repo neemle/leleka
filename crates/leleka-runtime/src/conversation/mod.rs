@@ -20,6 +20,7 @@ pub mod memory;
 pub mod model;
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 pub mod original;
+pub mod resident;
 pub mod retention;
 pub mod snapshot;
 #[cfg(test)]

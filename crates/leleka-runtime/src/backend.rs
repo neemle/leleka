@@ -6,6 +6,7 @@ pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 #[path = "backend_measurement.rs"]
 mod measurement;
 use crate::{
+    conversation::resident::{ResidentConversations, ResidentPolicy},
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
@@ -1353,19 +1354,31 @@ fn serve_load(
         return Ok(());
     }
     let mut unload_reply = None;
-    let mut prefix_cache: Option<PrefixSession<'_>> = None;
+    // One live continuation, plus (operator opt-in) parked conversations with
+    // the Original's best-prefix / slot / byte-budget policy. Disabled (the
+    // default) this is exactly the former single resident prefix.
+    let mut conversations = ResidentConversations::<PrefixSession<'_>>::new(
+        ResidentPolicy::from_environment().unwrap_or_else(|reason| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-conversation configuration-rejected reason={reason}; parking disabled"
+            );
+            ResidentPolicy::disabled()
+        }),
+    );
     while !shared.shutdown.load(Ordering::Acquire) {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(_) => break,
             Ok(Command::Load(_, _, reply)) => {
-                prefix_cache = None;
+                conversations.clear();
                 let _ = reply.send(Err(exhausted(
                     "unload the existing model before another load",
                 )));
             }
             Ok(Command::Unload(candidate, reply)) => {
-                prefix_cache = None;
+                conversations.clear();
                 if candidate != loaded {
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                 } else {
@@ -1376,19 +1389,19 @@ fn serve_load(
             Ok(Command::Generate(candidate, request, cancel, reply)) => {
                 let _guard = ActiveGuard(shared);
                 if candidate != loaded {
-                    prefix_cache = None;
+                    conversations.clear();
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                     continue;
                 }
                 if !shared.ready.load(Ordering::Acquire) {
-                    prefix_cache = None;
+                    conversations.clear();
                     let _ = reply.send(Err(unavailable("native model is not ready")));
                     continue;
                 }
                 let prompt = match prepare_prompt(&tokenizer, &request, config.context_tokens) {
                     Ok(prompt) => prompt,
                     Err(error) => {
-                        prefix_cache = None;
+                        conversations.clear();
                         let _ = reply.send(Err(error));
                         continue;
                     }
@@ -1396,33 +1409,38 @@ fn serve_load(
                 let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                     .map_err(|_| unavailable("generation queue unavailable"))?;
                 if reply.send(Ok(stream)).is_err() {
-                    prefix_cache = None;
+                    conversations.clear();
                     continue;
                 }
                 // Take before attempting any work: no failed/cancelled request
-                // may leave a reusable earlier entry behind.
-                let old = prefix_cache.take().filter(|entry| {
-                    if entry.loaded != loaded
-                        || !append_compatible(&entry.continuation.tokens, &prompt)
-                    {
-                        return false;
-                    }
-                    match entry.continuation.decoder.validate_resume(
-                        &binding,
-                        &entry.session,
-                        &entry.continuation.product,
-                        &entry.continuation.tokens,
-                    ) {
-                        Ok(()) => true,
-                        Err(crate::qwen_forward::contract::Error::CudaExecution) => {
-                            // Dropping a poisoned session cannot mint a fresh
-                            // healthy session on the same actor/context.
-                            shared.ready.store(false, Ordering::Release);
-                            false
+                // may leave the entry it consumed behind. A candidate must be
+                // for this handle, a strict token-prefix of the prompt, and
+                // still validate against the device; a live session that is
+                // not the one continuing is parked (when enabled), not lost.
+                let old = conversations
+                    .take_for(&prompt, |entry| {
+                        if entry.loaded != loaded
+                            || !append_compatible(&entry.continuation.tokens, &prompt)
+                        {
+                            return false;
                         }
-                        Err(_) => false,
-                    }
-                });
+                        match entry.continuation.decoder.validate_resume(
+                            &binding,
+                            &entry.session,
+                            &entry.continuation.product,
+                            &entry.continuation.tokens,
+                        ) {
+                            Ok(()) => true,
+                            Err(crate::qwen_forward::contract::Error::CudaExecution) => {
+                                // Dropping a poisoned session cannot mint a fresh
+                                // healthy session on the same actor/context.
+                                shared.ready.store(false, Ordering::Release);
+                                false
+                            }
+                            Err(_) => false,
+                        }
+                    })
+                    .map(|resumed| resumed.session);
                 let (mut session, resume) = match old {
                     Some(entry) => (entry.session, Some(entry.continuation)),
                     None => (
@@ -1567,17 +1585,28 @@ fn serve_load(
                     }
                 }
                 if let Some(continuation) = pending_prefix {
-                    prefix_cache = Some(PrefixSession {
-                        loaded: loaded.clone(),
-                        session,
-                        continuation,
-                    });
+                    let committed = continuation.tokens.clone();
+                    conversations.publish(
+                        &committed,
+                        PrefixSession {
+                            loaded: loaded.clone(),
+                            session,
+                            continuation,
+                        },
+                    );
+                }
+                {
+                    use std::io::Write;
+                    for event in conversations.take_events() {
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-{event}");
+                    }
                 }
             }
         }
     }
     shared.ready.store(false, Ordering::Release);
-    drop(prefix_cache);
+    conversations.clear();
+    drop(conversations);
     {
         use std::io::Write;
         let moe = moe_cache.counters();
