@@ -1,5 +1,7 @@
 //! Native qwen35 byte-level BPE, matching the pinned Strata tokenizer oracle.
 
+pub mod gguf_bpe;
+
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},

@@ -1,0 +1,13 @@
+[package]
+name = "leleka-harmony"
+version = "0.1.0"
+description = "Harmony chat format for gpt-oss: prompt rendering and generated-message parsing"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/backend-api", "crates/cpu-kernels", "crates/cpu-sys", "crates/gguf", "crates/gptoss", "crates/tokenizer", "control-plane", "desktop-core"]
-default-members = ["crates/backend-api", "crates/cpu-kernels", "crates/cpu-sys", "crates/gguf", "crates/gptoss", "crates/tokenizer", "control-plane", "desktop-core"]
+members = ["crates/backend-api", "crates/cpu-kernels", "crates/cpu-sys", "crates/gguf", "crates/gptoss", "crates/harmony", "crates/tokenizer", "control-plane", "desktop-core"]
+default-members = ["crates/backend-api", "crates/cpu-kernels", "crates/cpu-sys", "crates/gguf", "crates/gptoss", "crates/harmony", "crates/tokenizer", "control-plane", "desktop-core"]
 
 [workspace.package]
 edition = "2024"

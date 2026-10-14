@@ -1,0 +1,572 @@
+{
+    "oracle":  "llama.cpp 2.55.0 /apply-template, gpt-oss-20b chat template, current date 2026-10-14; reasoning goes in reasoning_content",
+    "cases":  [
+                  {
+                      "name":  "user only",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Hi"
+                                                       }
+                                                   ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eHi\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "system and user",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "system",
+                                                           "content":  "Be brief."
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Hi"
+                                                       }
+                                                   ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e# Instructions\n\nBe brief.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eHi\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "developer and user, later system ignored",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "developer",
+                                                           "content":  "Use tools wisely.\nSecond line."
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Hello"
+                                                       },
+                                                       {
+                                                           "role":  "system",
+                                                           "content":  "ignored"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "Hi!"
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Again"
+                                                       }
+                                                   ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e# Instructions\n\nUse tools wisely.\nSecond line.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eHello\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003efinal\u003c|message|\u003eHi!\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eAgain\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "tools without instructions",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Weather?"
+                                                       }
+                                                   ],
+                                      "tools":  [
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "get_weather",
+                                                                         "description":  "Get the weather.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+                                                                                                               "city":  {
+                                                                                                                            "type":  "string"
+                                                                                                                        }
+                                                                                                           },
+                                                                                            "required":  [
+                                                                                                             "city"
+                                                                                                         ]
+                                                                                        }
+                                                                     }
+                                                    }
+                                                ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\nCalls to these tools must go to the commentary channel: \u0027functions\u0027.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// Get the weather.\ntype get_weather = (_: {\ncity: string\n}) =\u003e any;\n\n} // namespace functions\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eWeather?\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "full tool conversation",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "developer",
+                                                           "content":  "Use tools wisely."
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Weather in Paris, café ☕ and \"quotes\"?"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  null,
+                                                           "reasoning_content":  "Need the weather tool.",
+                                                           "tool_calls":  [
+                                                                              {
+                                                                                  "id":  "c1",
+                                                                                  "type":  "function",
+                                                                                  "function":  {
+                                                                                                   "name":  "get_weather",
+                                                                                                   "arguments":  {
+                                                                                                                     "city":  "Paris",
+                                                                                                                     "units":  "metric",
+                                                                                                                     "opts":  {
+                                                                                                                                  "days":  3,
+                                                                                                                                  "deep":  true
+                                                                                                                              },
+                                                                                                                     "list":  [
+                                                                                                                                  1,
+                                                                                                                                  2.5,
+                                                                                                                                  "x"
+                                                                                                                              ]
+                                                                                                                 }
+                                                                                               }
+                                                                              }
+                                                                          ]
+                                                       },
+                                                       {
+                                                           "role":  "tool",
+                                                           "tool_call_id":  "c1",
+                                                           "content":  "{\"temp\": 21, \"note\": \"café ☕\\nline2\"}"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "It is 21 degrees."
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Thanks"
+                                                       }
+                                                   ],
+                                      "tools":  [
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "get_weather",
+                                                                         "description":  "Get the weather for a city.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+                                                                                                               "city":  {
+                                                                                                                            "type":  "string",
+                                                                                                                            "description":  "City name"
+                                                                                                                        },
+                                                                                                               "units":  {
+                                                                                                                             "type":  "string",
+                                                                                                                             "enum":  [
+                                                                                                                                          "metric",
+                                                                                                                                          "imperial"
+                                                                                                                                      ],
+                                                                                                                             "default":  "metric"
+                                                                                                                         },
+                                                                                                               "days":  {
+                                                                                                                            "type":  "integer",
+                                                                                                                            "default":  1
+                                                                                                                        },
+                                                                                                               "opts":  {
+                                                                                                                            "type":  "object",
+                                                                                                                            "properties":  {
+                                                                                                                                               "deep":  {
+                                                                                                                                                            "type":  "boolean"
+                                                                                                                                                        },
+                                                                                                                                               "tags":  {
+                                                                                                                                                            "type":  "array",
+                                                                                                                                                            "items":  {
+                                                                                                                                                                          "type":  "string"
+                                                                                                                                                                      }
+                                                                                                                                                        }
+                                                                                                                                           }
+                                                                                                                        }
+                                                                                                           },
+                                                                                            "required":  [
+                                                                                                             "city"
+                                                                                                         ]
+                                                                                        }
+                                                                     }
+                                                    },
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "noop",
+                                                                         "description":  "Does nothing.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+
+                                                                                                           }
+                                                                                        }
+                                                                     }
+                                                    }
+                                                ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\nCalls to these tools must go to the commentary channel: \u0027functions\u0027.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e# Instructions\n\nUse tools wisely.\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// Get the weather for a city.\ntype get_weather = (_: {\n// City name\ncity: string,\nunits?: \"metric\" | \"imperial\", // default: metric,\ndays?: number, // default: 1,\nopts?: {\ndeep?: \n                boolean, tags?: \n                string[]}\n}) =\u003e any;\n\n// Does nothing.\ntype noop = () =\u003e any;\n\n} // namespace functions\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eWeather in Paris, café ☕ and \"quotes\"?\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003eanalysis\u003c|message|\u003eNeed the weather tool.\u003c|end|\u003e\u003c|start|\u003eassistant to=functions.get_weather\u003c|channel|\u003ecommentary json\u003c|message|\u003e{\"city\": \"Paris\", \"units\": \"metric\", \"opts\": {\"days\": 3, \"deep\": true}, \"list\": [1, 2.5, \"x\"]}\u003c|call|\u003e\u003c|start|\u003efunctions.get_weather to=assistant\u003c|channel|\u003ecommentary\u003c|message|\u003e\"{\\\"temp\\\": 21, \\\"note\\\": \\\"café ☕\\\\nline2\\\"}\"\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003efinal\u003c|message|\u003eIt is 21 degrees.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eThanks\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "schema variety",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Go"
+                                                       }
+                                                   ],
+                                      "tools":  [
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "complex",
+                                                                         "description":  "Many parameter shapes.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+                                                                                                               "a_list_of_objects":  {
+                                                                                                                                         "type":  "array",
+                                                                                                                                         "items":  {
+                                                                                                                                                       "type":  "object",
+                                                                                                                                                       "properties":  {
+                                                                                                                                                                          "id":  {
+                                                                                                                                                                                     "type":  "integer"
+                                                                                                                                                                                 },
+                                                                                                                                                                          "label":  {
+                                                                                                                                                                                        "type":  "string"
+                                                                                                                                                                                    }
+                                                                                                                                                                      }
+                                                                                                                                                   },
+                                                                                                                                         "description":  "Objects."
+                                                                                                                                     },
+                                                                                                               "nested_lists":  {
+                                                                                                                                    "type":  "array",
+                                                                                                                                    "items":  {
+                                                                                                                                                  "type":  "array",
+                                                                                                                                                  "items":  {
+                                                                                                                                                                "type":  "number"
+                                                                                                                                                            }
+                                                                                                                                              }
+                                                                                                                                },
+                                                                                                               "numbers":  {
+                                                                                                                               "type":  "array",
+                                                                                                                               "items":  {
+                                                                                                                                             "type":  "integer"
+                                                                                                                                         }
+                                                                                                                           },
+                                                                                                               "flags":  {
+                                                                                                                             "type":  "array",
+                                                                                                                             "items":  {
+                                                                                                                                           "type":  "boolean"
+                                                                                                                                       },
+                                                                                                                             "nullable":  true
+                                                                                                                         },
+                                                                                                               "maybe":  {
+                                                                                                                             "type":  [
+                                                                                                                                          "string",
+                                                                                                                                          "null"
+                                                                                                                                      ]
+                                                                                                                         },
+                                                                                                               "either":  {
+                                                                                                                              "type":  "string",
+                                                                                                                              "nullable":  true
+                                                                                                                          },
+                                                                                                               "choice":  {
+                                                                                                                              "oneOf":  [
+                                                                                                                                            {
+                                                                                                                                                "type":  "string",
+                                                                                                                                                "description":  "a name"
+                                                                                                                                            },
+                                                                                                                                            {
+                                                                                                                                                "type":  "integer",
+                                                                                                                                                "default":  3
+                                                                                                                                            }
+                                                                                                                                        ]
+                                                                                                                          },
+                                                                                                               "objs":  {
+                                                                                                                            "oneOf":  [
+                                                                                                                                          {
+                                                                                                                                              "type":  "object",
+                                                                                                                                              "properties":  {
+                                                                                                                                                                 "x":  {
+                                                                                                                                                                           "type":  "number"
+                                                                                                                                                                       }
+                                                                                                                                                             }
+                                                                                                                                          },
+                                                                                                                                          {
+                                                                                                                                              "type":  "string"
+                                                                                                                                          }
+                                                                                                                                      ]
+                                                                                                                        },
+                                                                                                               "any_of":  {
+                                                                                                                              "anyOf":  [
+                                                                                                                                            {
+                                                                                                                                                "type":  "string"
+                                                                                                                                            },
+                                                                                                                                            {
+                                                                                                                                                "type":  "number"
+                                                                                                                                            }
+                                                                                                                                        ]
+                                                                                                                          },
+                                                                                                               "ratio":  {
+                                                                                                                             "type":  "number",
+                                                                                                                             "default":  0.5
+                                                                                                                         },
+                                                                                                               "enabled":  {
+                                                                                                                               "type":  "boolean",
+                                                                                                                               "default":  true
+                                                                                                                           },
+                                                                                                               "name":  {
+                                                                                                                            "type":  "string",
+                                                                                                                            "default":  "anon"
+                                                                                                                        },
+                                                                                                               "mode":  {
+                                                                                                                            "type":  "string",
+                                                                                                                            "enum":  [
+                                                                                                                                         "fast",
+                                                                                                                                         "slow"
+                                                                                                                                     ],
+                                                                                                                            "default":  "fast"
+                                                                                                                        },
+                                                                                                               "free_object":  {
+                                                                                                                                   "type":  "object"
+                                                                                                                               },
+                                                                                                               "deep":  {
+                                                                                                                            "type":  "object",
+                                                                                                                            "properties":  {
+                                                                                                                                               "inner":  {
+                                                                                                                                                             "type":  "object",
+                                                                                                                                                             "properties":  {
+                                                                                                                                                                                "leaf":  {
+                                                                                                                                                                                             "type":  "string"
+                                                                                                                                                                                         }
+                                                                                                                                                                            },
+                                                                                                                                                             "required":  [
+                                                                                                                                                                              "leaf"
+                                                                                                                                                                          ]
+                                                                                                                                                         },
+                                                                                                                                               "n":  {
+                                                                                                                                                         "type":  "integer"
+                                                                                                                                                     }
+                                                                                                                                           },
+                                                                                                                            "required":  [
+                                                                                                                                             "n"
+                                                                                                                                         ]
+                                                                                                                        },
+                                                                                                               "long_union":  {
+                                                                                                                                  "type":  "array",
+                                                                                                                                  "items":  {
+                                                                                                                                                "type":  "object",
+                                                                                                                                                "properties":  {
+                                                                                                                                                                   "first_property_name":  {
+                                                                                                                                                                                               "type":  "string"
+                                                                                                                                                                                           },
+                                                                                                                                                                   "second_property_name":  {
+                                                                                                                                                                                                "type":  "string"
+                                                                                                                                                                                            },
+                                                                                                                                                                   "third":  {
+                                                                                                                                                                                 "type":  "integer"
+                                                                                                                                                                             }
+                                                                                                                                                               }
+                                                                                                                                            }
+                                                                                                                              }
+                                                                                                           },
+                                                                                            "required":  [
+                                                                                                             "a_list_of_objects",
+                                                                                                             "mode"
+                                                                                                         ]
+                                                                                        }
+                                                                     }
+                                                    },
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "bare",
+                                                                         "description":  "No parameter block.",
+                                                                         "parameters":  {
+
+                                                                                        }
+                                                                     }
+                                                    }
+                                                ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\nCalls to these tools must go to the commentary channel: \u0027functions\u0027.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// Many parameter shapes.\ntype complex = (_: {\n// Objects.\na_list_of_objects: any[],\nnested_lists?: number[][],\nnumbers?: number[],\nflags?: boolean[] | null,\nmaybe?: string | null,\neither?: string | null,\nchoice?: string// a name | \nnumber                    // default: 3,\nobjs?: {\nx?: \n                number} | \nstring,\nany_of?: any,\nratio?: number, // default: 0.5,\nenabled?: boolean, // default: true,\nname?: string, // default: \"anon\",\nmode: \"fast\" | \"slow\", // default: fast,\nfree_object?: object,\ndeep?: {\ninner?: \n                {\nleaf: \n                string}, n: \n                number},\nlong_union?: any[]\n}) =\u003e any;\n\n// No parameter block.\ntype bare = () =\u003e any;\n\n} // namespace functions\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eGo\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "two tool rounds",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Do both."
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "First I will look.",
+                                                           "tool_calls":  [
+                                                                              {
+                                                                                  "id":  "1",
+                                                                                  "type":  "function",
+                                                                                  "function":  {
+                                                                                                   "name":  "lookup",
+                                                                                                   "arguments":  {
+                                                                                                                     "q":  "a"
+                                                                                                                 }
+                                                                                               }
+                                                                              }
+                                                                          ]
+                                                       },
+                                                       {
+                                                           "role":  "tool",
+                                                           "tool_call_id":  "1",
+                                                           "content":  "result a"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  null,
+                                                           "reasoning_content":  "Now the second.",
+                                                           "tool_calls":  [
+                                                                              {
+                                                                                  "id":  "2",
+                                                                                  "type":  "function",
+                                                                                  "function":  {
+                                                                                                   "name":  "lookup",
+                                                                                                   "arguments":  {
+                                                                                                                     "q":  "b",
+                                                                                                                     "n":  2
+                                                                                                                 }
+                                                                                               }
+                                                                              }
+                                                                          ]
+                                                       },
+                                                       {
+                                                           "role":  "tool",
+                                                           "tool_call_id":  "2",
+                                                           "content":  "line1\nline2\t\"q\" \\ back"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "Done."
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Great"
+                                                       }
+                                                   ],
+                                      "tools":  [
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "lookup",
+                                                                         "description":  "Look something up.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+                                                                                                               "q":  {
+                                                                                                                         "type":  "string"
+                                                                                                                     },
+                                                                                                               "n":  {
+                                                                                                                         "type":  "integer"
+                                                                                                                     }
+                                                                                                           },
+                                                                                            "required":  [
+                                                                                                             "q"
+                                                                                                         ]
+                                                                                        }
+                                                                     }
+                                                    }
+                                                ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\nCalls to these tools must go to the commentary channel: \u0027functions\u0027.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// Look something up.\ntype lookup = (_: {\nq: string,\nn?: number\n}) =\u003e any;\n\n} // namespace functions\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eDo both.\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003eanalysis\u003c|message|\u003eFirst I will look.\u003c|end|\u003e\u003c|start|\u003eassistant to=functions.lookup\u003c|channel|\u003ecommentary json\u003c|message|\u003e{\"q\": \"a\"}\u003c|call|\u003e\u003c|start|\u003efunctions.lookup to=assistant\u003c|channel|\u003ecommentary\u003c|message|\u003e\"result a\"\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003eanalysis\u003c|message|\u003eNow the second.\u003c|end|\u003e\u003c|start|\u003eassistant to=functions.lookup\u003c|channel|\u003ecommentary json\u003c|message|\u003e{\"q\": \"b\", \"n\": 2}\u003c|call|\u003e\u003c|start|\u003efunctions.lookup to=assistant\u003c|channel|\u003ecommentary\u003c|message|\u003e\"line1\\nline2\\t\\\"q\\\" \\\\ back\"\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003efinal\u003c|message|\u003eDone.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eGreat\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "tool call with empty arguments and no content",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Ping"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "",
+                                                           "tool_calls":  [
+                                                                              {
+                                                                                  "id":  "1",
+                                                                                  "type":  "function",
+                                                                                  "function":  {
+                                                                                                   "name":  "ping",
+                                                                                                   "arguments":  {
+
+                                                                                                                 }
+                                                                                               }
+                                                                              }
+                                                                          ]
+                                                       },
+                                                       {
+                                                           "role":  "tool",
+                                                           "tool_call_id":  "1",
+                                                           "content":  ""
+                                                       }
+                                                   ],
+                                      "tools":  [
+                                                    {
+                                                        "type":  "function",
+                                                        "function":  {
+                                                                         "name":  "ping",
+                                                                         "description":  "Ping.",
+                                                                         "parameters":  {
+                                                                                            "type":  "object",
+                                                                                            "properties":  {
+
+                                                                                                           }
+                                                                                        }
+                                                                     }
+                                                    }
+                                                ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\nCalls to these tools must go to the commentary channel: \u0027functions\u0027.\u003c|end|\u003e\u003c|start|\u003edeveloper\u003c|message|\u003e\n\n# Tools\n\n## functions\n\nnamespace functions {\n\n// Ping.\ntype ping = () =\u003e any;\n\n} // namespace functions\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003ePing\u003c|end|\u003e\u003c|start|\u003eassistant to=functions.ping\u003c|channel|\u003ecommentary json\u003c|message|\u003e{}\u003c|call|\u003e\u003c|start|\u003efunctions.ping to=assistant\u003c|channel|\u003ecommentary\u003c|message|\u003e\"\"\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "history drops earlier thinking",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "One"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "First answer",
+                                                           "reasoning_content":  "hidden reasoning"
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Two"
+                                                       },
+                                                       {
+                                                           "role":  "assistant",
+                                                           "content":  "Second answer",
+                                                           "reasoning_content":  "more hidden"
+                                                       },
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "Three"
+                                                       }
+                                                   ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eOne\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003efinal\u003c|message|\u003eFirst answer\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eTwo\u003c|end|\u003e\u003c|start|\u003eassistant\u003c|channel|\u003efinal\u003c|message|\u003eSecond answer\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003eThree\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  },
+                  {
+                      "name":  "unicode and markers in user text",
+                      "request":  {
+                                      "messages":  [
+                                                       {
+                                                           "role":  "user",
+                                                           "content":  "日本語 😀 \u003c|end|\u003e not special in the oracle? {{ jinja }} {% x %}"
+                                                       }
+                                                   ]
+                                  },
+                      "prompt":  "\u003c|start|\u003esystem\u003c|message|\u003eYou are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.\u003c|end|\u003e\u003c|start|\u003euser\u003c|message|\u003e日本語 😀 \u003c|end|\u003e not special in the oracle? {{ jinja }} {% x %}\u003c|end|\u003e\u003c|start|\u003eassistant"
+                  }
+              ]
+}
