@@ -11,6 +11,9 @@
 #[path="original_verify_window_record.rs"] pub(crate) mod window_record;
 #[path="original_verify_window_kernels.rs"] pub(crate) mod kernels;
 #[path="original_verify_window_proj.rs"] pub(crate) mod proj;
+#[path="original_verify_window_gr.rs"] pub(crate) mod gr;
+#[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
+#[path="original_verify_window_moe.rs"] pub(crate) mod moe;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
 pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
 pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};
@@ -200,6 +203,8 @@ impl<'ctx> OriginalVerifyWindow<'ctx>{
 pub enum OriginalVerifyGdnStage{Conv=0,AlphaBeta=1,Recurrence=2}
 pub struct OriginalVerifyGdnWeights<'a,'ctx>{pub conv:&'a DeviceBuffer<'ctx>,pub alpha:&'a DeviceBuffer<'ctx>,pub beta:&'a DeviceBuffer<'ctx>,pub dt:&'a DeviceBuffer<'ctx>,pub a:&'a DeviceBuffer<'ctx>,pub norm:&'a DeviceBuffer<'ctx>}
 pub struct OriginalVerifyGdnJournal<'a,'ctx>{physical:Rc<Physical<'ctx>>,canonical:Rc<Canonical<'ctx>>,weights:[OriginalVerifyGdnWeights<'a,'ctx>;36],ple:Option<&'a DeviceBuffer<'ctx>>,commands:RefCell<Vec<Command>>}
+/// The journal resolves arena spans for the pure window plans.
+impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_, '_>{fn span(&self,name:&str,offset:usize,bytes:usize)->Result<u64>{self.physical.span(name,offset,bytes)}}
 impl resources::Sealed for OriginalVerifyGdnJournal<'_, '_>{}
 impl OriginalGraphResources for OriginalVerifyGdnJournal<'_, '_>{fn validate_context(&self,c:&Context<'_>)->Result<()>{self.physical.validate(c)?;self.canonical.validate_context(c)}}
 impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
