@@ -94,11 +94,13 @@ fn request(tokenizer: &Tokenizer) -> (GenerationRequest, Vec<u32>, Value) {
                     role: public_renderer::Role::System,
                     content: instructions,
                     reasoning: None,
+                    parts: None,
                 },
                 public_renderer::Message {
                     role: public_renderer::Role::User,
                     content: &document,
                     reasoning: None,
+                    parts: None,
                 },
             ],
             public_renderer::Effort::None,

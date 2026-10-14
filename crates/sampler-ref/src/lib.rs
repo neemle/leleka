@@ -9,6 +9,7 @@
 //! * [`coupled`] - coupled-draft counter/ring arithmetic (`coupled_draft.hpp`),
 //!   `penalty_rows` (`sampler.hpp`), the draft-side sampling with its
 //!   probability output, and the exact-match acceptance rule.
+//! * [`serve`]   - the serve loop's per-request sampling plumbing (window staging, draft history, acceptance).
 //! * [`params`]  - request-level sampling parameters: validation, the Original's
 //!   defaults, and the `GEN` wire keys (`serve/server.py` `sampling_keys`).
 //!
@@ -24,6 +25,7 @@ pub mod chain;
 pub mod coupled;
 pub mod params;
 pub mod philox;
+pub mod serve;
 
 pub use chain::{SamplerError, SamplerParams, sample_tokens};
 pub use params::{FixedPoint, RequestSampling, SamplingError, SamplingParams};

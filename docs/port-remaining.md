@@ -64,3 +64,45 @@ What was missing was evidence on that path, because `reasoning_budget_oracle.rs`
 
 Not applicable: the Chat and Messages adapters pin thinking off (`reasoning: none`), so `reasoning_budget_tokens`
 has no effect there; the Python server accepts it in every dialect because it thinks by default.
+
+## 3. MTP with non-greedy sampling (host side)
+
+Oracle: `engine/strata/src/program/generate.cpp` (the `--serve` request setup at 5362-5382, the verify loop at
+5489-5620), `include/strata/core/coupled_draft.hpp`, `MtpDrafter::set_draft_sampling/set_draft_history`.
+
+Already in the tree (not touched): Philox, the sampler chain and the coupled draft arithmetic
+(`crates/sampler-ref`, fixture-tested against the Original headers), `original_sampler.rs` host helpers, the actor's
+`CoupledDraftHost`, `OriginalSpecController` (`coupled` flag, exact-match acceptance), `OriginalServeEngine`'s
+history-staged check.
+
+New:
+
+* `crates/sampler-ref/src/serve.rs` - `ServeSampling`: `req_sp` construction (greedy iff `temperature <= 0`,
+  `seed == 0` takes one steady-clock tick, `min_p` clamped, `penalty_last_n >= 0`, `counter = 0`), `window(p,
+  consumed, window)` (counter `p`, the `T x hist_n` literal penalty rows), `draft_history_due` (the exact
+  `hist_n > 0 && mtp.coupled() && !eos && produced < max_new` condition), `draft_history` (ring base),
+  `draft_params` (`coupled_ready && !greedy && temperature > 0`), `draft_counter`, plus `window_rows` (the `T` rule
+  with the confidence floor) and `settle_window` (acceptance and the emit loop with eos and `max_new`).
+* `crates/sampler-ref/tests/serve_loop.rs` - the whole serve loop on a toy model with a noisy, optionally
+  subset-headed draft: 768 combinations of sampler settings (top_k / top_p / min_p / the four penalties up to the
+  4096 cap), prompts, window sizes, draft chains with and without a confidence floor, coupled and argmax drafts, and
+  the seed-0 clock fallback. The speculative token stream equals plain sampled decoding in every one; with a draft
+  equal to the target every coupled draft is accepted and argmax drafts are not. Mutating the window counter or the
+  draft counter (`cell + 1`) fails the suite.
+* `crates/leleka-runtime/src/qwen_forward/original_sampled_serve.rs` - `SampledServe`: the same for the cuda-driver
+  types (`SamplerParams` blob, `DriverWindow` with the history to upload), cross-checked against `original_sampler.rs`
+  (`penalty_rows`, `coupled_hist_base`, `target_params`, `request_params`). Its tests run in
+  `crates/sampler-ref/oracle/run_port_host_tests.sh` (macOS) and as ordinary crate tests on Linux.
+
+Call sites for the serve host (nothing in `backend.rs` or `original_serve_*.rs` was edited):
+
+| Where | Call |
+| --- | --- |
+| request start, after `request_sampler(..)` | `SampledServe::new(&params, clock_seed(), actor.coupled())`; `verifier.set_sampling(s.driver_params())`; `verifier.set_history(s.hist_n())`; `actor.set_draft_sampling(s.driver_params())` |
+| `OriginalServePort::run_window` | `s.window(position, consumed, inputs)` -> `NativeHeadSampling { position, params, history, history_len: hist_n, enabled: true }` |
+| `OriginalServePort::stage_draft_history` | only when `s.draft_history_due(eos, produced, max_new)`: `actor.set_draft_history(consumed, next)` |
+| `OriginalServePort::draft_committed(.., coupled)` | `coupled = s.coupled_active()` |
+| `backend.rs` `generate_mtp_resume` | drop the `sampling is unavailable with MTP` branch and pass the `request_sampler` result to the port |
+
+Still GPU-bound: the device sampler and verifier assets are unsealed, so nothing above has run on a device; the
+host sampler of the plain path (`step_sampler.rs`) remains the only live sampled path.

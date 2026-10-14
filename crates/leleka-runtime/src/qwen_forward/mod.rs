@@ -58,6 +58,9 @@ mod qsa_decode_index;
 mod qsa_decode_attention;
 
 pub(crate) mod original_sampler;
+// Sampled mode-17 serve glue: called by the serve port once it implements run_window (docs/port-remaining.md item 3).
+#[allow(dead_code)]
+pub(crate) mod original_sampled_serve;
 
 pub(crate) mod prompt_device_rows;
 

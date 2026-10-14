@@ -62,8 +62,8 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
         let instructions = format!("{prefix} Use only the public document. Preserve the requested word order.");
         let prompt = public_renderer::render(
             &[
-                public_renderer::Message { role: public_renderer::Role::System, content: &instructions, reasoning: None },
-                public_renderer::Message { role: public_renderer::Role::User, content: document, reasoning: None },
+                public_renderer::Message { role: public_renderer::Role::System, content: &instructions, reasoning: None, parts: None },
+                public_renderer::Message { role: public_renderer::Role::User, content: document, reasoning: None, parts: None },
             ], public_renderer::Effort::None,
         ).expect("actual public renderer refused frame variant");
         let req = GenerationRequest { request_id: CASE_IDS[index + 1].into(), prompt,
