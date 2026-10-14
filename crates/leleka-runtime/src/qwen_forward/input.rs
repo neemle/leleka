@@ -411,6 +411,32 @@ impl PlePrior {
     pub(super) fn next_position(&self) -> u64 {
         self.0.next_position
     }
+    /// The nine-slot PLE history. Read-only: the verifier journal is seeded from it at a request start.
+    pub(in crate::qwen_forward) fn history(&self) -> &[f32] {
+        &self.0.history
+    }
+    /// The PLE history after a verifier accepted-prefix commit (`capture_ple_commit` writes the accepted
+    /// row's snapshot into the journal's device history; `history` is that buffer read back after the
+    /// commit event). The position advances by exactly the accepted row count.
+    pub(in crate::qwen_forward) fn from_original_verified(
+        prior: &Self,
+        rows: usize,
+        history: Box<[f32]>,
+    ) -> Result<Self> {
+        if !(1..=8).contains(&rows) {
+            return Err(Error::InvalidDimension);
+        }
+        ple_values(&history, PLE_HISTORY)?;
+        Ok(Self(Rc::new(PleState {
+            binding: prior.0.binding.clone(),
+            owner: prior.0.owner.clone(),
+            next_position: prior
+                .next_position()
+                .checked_add(rows as u64)
+                .ok_or(Error::Overflow)?,
+            history,
+        })))
+    }
 }
 pub(super) struct PlePending {
     prior: PlePrior,

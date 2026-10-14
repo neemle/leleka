@@ -27,6 +27,11 @@ pub(in crate::qwen_forward) mod chunk;
 #[path = "session_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
 
+// Publication of a verified Original window (the native verifier's accepted-prefix commit).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "session_original_verified.rs"]
+pub(in crate::qwen_forward) mod original_verified;
+
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
 pub(super) struct QwenStepTxn<'session, 'driver> {
