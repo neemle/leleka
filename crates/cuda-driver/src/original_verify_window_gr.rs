@@ -1199,8 +1199,8 @@ mod tests {
             // 3. native_gr_down_silu(lo, 320, 1/4): ceil(320/256) = 2 blocks
             assert_eq!((k[2].entry, k[2].grid, k[2].block), ("mtp_full_down_silu", [2, 1, 1], [256, 1, 1]));
             assert_eq!(k[2].args, vec![A::P(lo), A::I32(320), A::F32(0.25)]);
-            // 4. bf16_gemv_fp32_mmvf(lo, up -> gated, 320 -> 10240): mmvf block 96
-            assert_eq!((k[3].entry, k[3].grid, k[3].block), ("mtp_full_mmvf96", [10_240, 1, 1], [96, 1, 1]));
+            // 4. bf16_gemv_fp32_mmvf(lo, up -> gated, 320 -> 10240): mmvf block 160 (ceil(320/320) = 1 iteration)
+            assert_eq!((k[3].entry, k[3].grid, k[3].block), ("mtp_full_mmvf160", [10_240, 1, 1], [160, 1, 1]));
             assert_eq!(k[3].args, vec![A::P(lo), A::P(0xC000), A::P(gated), A::I32(320)]);
             // 5. native_gr_pre_gated<false>(xn, gated, mixed, n, hc, 1/4): 10 blocks
             assert_eq!((k[4].entry, k[4].grid, k[4].block), ("mtp_full_pre_final", [10, 1, 1], [256, 1, 1]));

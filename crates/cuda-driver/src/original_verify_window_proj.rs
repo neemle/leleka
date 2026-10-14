@@ -515,7 +515,9 @@ mod tests {
     #[test]
     fn mmvf_block_matches_the_original_search() {
         assert_eq!(mmvf_block_size(2560), 256);
-        assert_eq!(mmvf_block_size(320), 96);
+        // 64: 3 iterations, 96: 2, 128: 2 (no gain), 160: 1 -> 160 (later candidates cannot beat one iteration)
+        assert_eq!(mmvf_block_size(320), 160);
+        assert_eq!(mmvf_block_size(192), 96);
         assert_eq!(mmvf_block_size(10240), 256);
         assert_eq!(mmvf_block_size(64), 32);
         assert_eq!(mmvf_block_size(128), 64);
