@@ -9,5 +9,13 @@ pub mod cache;
 pub mod checked;
 #[cfg(test)]
 mod golden_cache;
+pub mod kv;
 pub mod memory;
+pub mod model;
 pub mod retention;
+pub mod snapshot;
+#[cfg(test)]
+mod snapshot_tests;
+pub mod state;
+#[cfg(test)]
+pub(crate) mod testing;

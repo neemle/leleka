@@ -115,7 +115,8 @@ impl ConversationBuffer {
                 .map_or(0, |segment| segment.capacity() - segment.len());
             let extend = (n - self.size).min(spare);
             let extra = n - self.size - extend;
-            let directory = extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
+            let directory =
+                extra / SEGMENT_BYTES + usize::from(!extra.is_multiple_of(SEGMENT_BYTES));
             self.segments.try_reserve_exact(directory)?;
             if extend != 0 {
                 let back = self.segments.last_mut().expect("spare implies a segment");
