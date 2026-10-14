@@ -1,3 +1,4 @@
+pub(crate) mod kar_levels;
 pub(crate) mod qwen4exp_input;
 pub(crate) mod qwen4exp_kar_ple;
 
