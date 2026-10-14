@@ -1,0 +1,39 @@
+[
+  {
+    "source": "crates/cuda-driver/src/original_verify_window_moe_experts.cu",
+    "ptx": "crates/cuda-driver/src/original_verify_window_moe_experts.ptx",
+    "nvcc": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--ftz=false",
+      "-Iengine/strata/include",
+      "-Iengine/strata/third_party/ggml",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
+    ],
+    "exports": [
+      "window_moe_gu_16",
+      "window_moe_gu_17",
+      "window_moe_gu_18",
+      "window_moe_gu_21",
+      "window_moe_gu_22",
+      "window_moe_gu_23",
+      "window_moe_gu_29",
+      "window_moe_gu_42",
+      "window_moe_gu_12",
+      "window_moe_gu_13",
+      "window_moe_gu_8",
+      "window_moe_down_20",
+      "window_moe_down_23",
+      "window_moe_down_42",
+      "window_moe_down_7",
+      "window_moe_down_8"
+    ],
+    "derived_from": "engine/strata/src/kernels/cuda/iq_kernels.cu (native_gu_kernel, native_gu_multi_kernel, native_down_kernel, native_down_multi_kernel via native_expert_grouped / launch_gu / launch_down; textually includes crates/cuda-driver/src/mtp_original_full_head_iq.cu, the sealed copy of iq_kernels.cu; engine/strata/CMakeLists.txt gives iq_kernels.cu no per-source COMPILE_OPTIONS)",
+    "notes": "NEW source: no sealed PTX instantiates the grouped gate/up and down templates for the target's formats. The rest of native_expert_grouped (swiglu_entries_kernel, quantize_q8_1_kernel) is sealed in mtp_original_full_head_iq.ptx under mangled names. The PTX will also carry the unused head_* / dequant entries of the included file. Update EXPERTS.sha in original_verify_window_moe.rs after sealing; the build script's required-exports check should list the exports above."
+  }
+]
