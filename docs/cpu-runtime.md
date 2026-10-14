@@ -72,7 +72,6 @@ Tool-call arguments arrive in one piece when the call ends (the stream decoder b
 * The first-step log-probabilities differ slightly from llama.cpp's (0.4 vs 0.45 for the top token); the
   teacher-forced logit comparison that would explain it is still to be done. Greedy tokens agreed on the
   prompts tried, but near-ties can flip.
-* KV cache is f32 (about 98 KB per token): the default context is 16,384 tokens (1.6 GB). Long contexts
-  need f16/q8 KV and the RAM planning of STRA-204/205/210. Cold-expert streaming (KAR) is not implemented.
+* The KV cache holds half-precision keys and values (about 49 KB per token, as llama.cpp's default): the worker's default context is 32,768 tokens (1.6 GB). A 131,072-token context would take 6.4 GB; RAM planning for it with the 12 GB model (STRA-204/205/210) and cold-expert streaming (KAR) are not done.
 * One request at a time (by decision); sampling is temperature and top-p over the 1,024 best logits.
 * iGPU/NPU helpers for prefill (STRA-207) are a spike: the NPU driver is present on the reference laptop, OpenVINO is not installed yet.

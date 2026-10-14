@@ -381,7 +381,7 @@ fn check_strided(
 fn check_scores(
     q: &[f32],
     heads: usize,
-    keys: &[f32],
+    keys_len: usize,
     stride: usize,
     n: usize,
     out: &[f32],
@@ -389,7 +389,7 @@ fn check_scores(
     if heads == 0 || q.is_empty() || !q.len().is_multiple_of(heads) {
         return Err(KernelError::LengthMismatch);
     }
-    check_strided(n, stride, q.len() / heads, keys.len())?;
+    check_strided(n, stride, q.len() / heads, keys_len)?;
     if heads.checked_mul(n).is_none_or(|need| out.len() < need) {
         return Err(KernelError::LengthMismatch);
     }
@@ -400,14 +400,14 @@ fn check_weighted_sum(
     weights: &[f32],
     heads: usize,
     n: usize,
-    values: &[f32],
+    values_len: usize,
     stride: usize,
     out: &[f32],
 ) -> Result<(), KernelError> {
     if heads == 0 || out.is_empty() || !out.len().is_multiple_of(heads) {
         return Err(KernelError::LengthMismatch);
     }
-    check_strided(n, stride, out.len() / heads, values.len())?;
+    check_strided(n, stride, out.len() / heads, values_len)?;
     if heads.checked_mul(n).is_none_or(|need| weights.len() < need) {
         return Err(KernelError::LengthMismatch);
     }
@@ -426,7 +426,7 @@ pub fn attn_scores_scalar(
     scale: f32,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_scores(q, heads, keys, stride, n, out)?;
+    check_scores(q, heads, keys.len(), stride, n, out)?;
     simd::attn_scores_scalar(q, heads, keys, stride, n, scale, out);
     Ok(())
 }
@@ -442,7 +442,7 @@ pub fn attn_scores_avx2(
     scale: f32,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_scores(q, heads, keys, stride, n, out)?;
+    check_scores(q, heads, keys.len(), stride, n, out)?;
     with_avx2!(simd::x86::attn_scores_avx2(
         q, heads, keys, stride, n, scale, out
     ))
@@ -459,7 +459,7 @@ pub fn attn_weighted_sum_scalar(
     stride: usize,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values, stride, out)?;
+    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
     simd::attn_weighted_sum_scalar(weights, heads, n, values, stride, out);
     Ok(())
 }
@@ -474,12 +474,91 @@ pub fn attn_weighted_sum_avx2(
     stride: usize,
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_weighted_sum(weights, heads, n, values, stride, out)?;
+    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
     with_avx2!(simd::x86::attn_weighted_sum_avx2(
         weights, heads, n, values, stride, out
     ))
 }
 
+/// As [`attn_scores_scalar`] with the keys stored as IEEE half floats (bit patterns).
+pub fn attn_scores_f16_scalar(
+    q: &[f32],
+    heads: usize,
+    keys: &[u16],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_scores(q, heads, keys.len(), stride, n, out)?;
+    simd::attn_scores_f16_scalar(q, heads, keys, stride, n, scale, out);
+    Ok(())
+}
+
+/// AVX2 + FMA + F16C level of [`attn_scores_f16_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn attn_scores_f16_avx2(
+    q: &[f32],
+    heads: usize,
+    keys: &[u16],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_scores(q, heads, keys.len(), stride, n, out)?;
+    with_avx2!(simd::x86::attn_scores_f16_avx2(
+        q, heads, keys, stride, n, scale, out
+    ))
+}
+
+/// As [`attn_weighted_sum_scalar`] with the values stored as IEEE half floats.
+pub fn attn_weighted_sum_f16_scalar(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[u16],
+    stride: usize,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
+    simd::attn_weighted_sum_f16_scalar(weights, heads, n, values, stride, out);
+    Ok(())
+}
+
+/// AVX2 + FMA + F16C level of [`attn_weighted_sum_f16_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn attn_weighted_sum_f16_avx2(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[u16],
+    stride: usize,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_weighted_sum(weights, heads, n, values.len(), stride, out)?;
+    with_avx2!(simd::x86::attn_weighted_sum_f16_avx2(
+        weights, heads, n, values, stride, out
+    ))
+}
+
+/// Floats to IEEE half bit patterns, round to nearest even (portable). The slices must be equally long.
+pub fn f32_to_f16_slice_scalar(src: &[f32], dst: &mut [u16]) -> Result<(), KernelError> {
+    if src.len() != dst.len() {
+        return Err(KernelError::LengthMismatch);
+    }
+    simd::f32_to_f16_slice_scalar(src, dst);
+    Ok(())
+}
+
+/// F16C level of [`f32_to_f16_slice_scalar`]; bit-identical to it.
+#[cfg(target_arch = "x86_64")]
+pub fn f32_to_f16_slice_avx2(src: &[f32], dst: &mut [u16]) -> Result<(), KernelError> {
+    if src.len() != dst.len() {
+        return Err(KernelError::LengthMismatch);
+    }
+    with_avx2!(simd::x86::f32_to_f16_slice_avx2(src, dst))
+}
 /// Replaces each `x[i]` by `exp(x[i] - max)` and returns their sum (portable).
 pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> Result<f32, KernelError> {
     Ok(simd::exp_shift_sum_scalar(x, max))

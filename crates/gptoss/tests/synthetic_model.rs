@@ -390,6 +390,13 @@ fn rope_ref(head: &mut [f64], pos: usize) {
     }
 }
 
+/// A value as the half-precision cache holds it.
+fn half_round(x: f64) -> f64 {
+    f64::from(leleka_cpu_sys::simd::f16_to_f32(
+        leleka_cpu_sys::simd::f32_to_f16(x as f32),
+    ))
+}
+
 fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
     let mut ks: Vec<Vec<Vec<f64>>> = vec![Vec::new(); BLOCKS];
     let mut vs: Vec<Vec<Vec<f64>>> = vec![Vec::new(); BLOCKS];
@@ -410,8 +417,9 @@ fn reference_logits(w: &World, tokens: &[u32]) -> Vec<Vec<f64>> {
             for head in k.chunks_mut(HD) {
                 rope_ref(head, pos);
             }
-            ks[l].push(k);
-            vs[l].push(v);
+            // the decoder's cache holds half precision, so the reference does too
+            ks[l].push(k.iter().map(|x| half_round(*x)).collect());
+            vs[l].push(v.iter().map(|x| half_round(*x)).collect());
             let mut attn = vec![0.0f64; QW];
             let first = if l % 2 == 0 {
                 (pos + 1).saturating_sub(WINDOW)

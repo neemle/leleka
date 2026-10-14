@@ -217,6 +217,61 @@ pub fn attn_weighted_sum_scalar(
     }
 }
 
+/// As [`attn_scores_scalar`] with the keys stored as IEEE half floats (bit patterns).
+pub fn attn_scores_f16_scalar(
+    q: &[f32],
+    heads: usize,
+    keys: &[u16],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
+    let hd = q.len() / heads;
+    for g in 0..heads {
+        let query = &q[g * hd..(g + 1) * hd];
+        for i in 0..n {
+            let k = &keys[i * stride..i * stride + hd];
+            let mut dot = 0.0f32;
+            for (a, b) in query.iter().zip(k) {
+                dot += a * f16_to_f32(*b);
+            }
+            out[g * n + i] = dot * scale;
+        }
+    }
+}
+
+/// As [`attn_weighted_sum_scalar`] with the values stored as IEEE half floats.
+pub fn attn_weighted_sum_f16_scalar(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[u16],
+    stride: usize,
+    out: &mut [f32],
+) {
+    let hd = out.len() / heads;
+    out.fill(0.0);
+    for g in 0..heads {
+        for i in 0..n {
+            let w = weights[g * n + i];
+            for (o, v) in out[g * hd..(g + 1) * hd]
+                .iter_mut()
+                .zip(&values[i * stride..i * stride + hd])
+            {
+                *o += w * f16_to_f32(*v);
+            }
+        }
+    }
+}
+
+/// Converts floats to IEEE half bit patterns (round to nearest even), `dst.len() == src.len()`.
+pub fn f32_to_f16_slice_scalar(src: &[f32], dst: &mut [u16]) {
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = f32_to_f16(*s);
+    }
+}
+
 /// Replaces every `x[i]` by `exp(x[i] - max)` and returns the sum of the results.
 pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> f32 {
     let mut sum = 0.0f32;
@@ -1279,6 +1334,144 @@ pub mod x86 {
             _mm256_set1_epi32(127),
         )));
         _mm256_andnot_ps(underflow, _mm256_mul_ps(y, pow2))
+    }
+
+    /// Eight half floats at `p` as f32 lanes.
+    #[inline]
+    #[target_feature(enable = "avx2,f16c")]
+    unsafe fn load_f16x8(p: *const u16) -> __m256 {
+        _mm256_cvtph_ps(_mm_loadu_si128(p as *const __m128i))
+    }
+
+    #[inline]
+    #[target_feature(enable = "avx2,fma,f16c")]
+    unsafe fn attn_dot_f16(q: *const f32, k: *const u16, hd: usize) -> f32 {
+        let (mut a0, mut a1, mut a2, mut a3) = (
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+        );
+        let mut j = 0;
+        while j + 32 <= hd {
+            a0 = _mm256_fmadd_ps(_mm256_loadu_ps(q.add(j)), load_f16x8(k.add(j)), a0);
+            a1 = _mm256_fmadd_ps(_mm256_loadu_ps(q.add(j + 8)), load_f16x8(k.add(j + 8)), a1);
+            a2 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(q.add(j + 16)),
+                load_f16x8(k.add(j + 16)),
+                a2,
+            );
+            a3 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(q.add(j + 24)),
+                load_f16x8(k.add(j + 24)),
+                a3,
+            );
+            j += 32;
+        }
+        while j + 8 <= hd {
+            a0 = _mm256_fmadd_ps(_mm256_loadu_ps(q.add(j)), load_f16x8(k.add(j)), a0);
+            j += 8;
+        }
+        let mut sum = hsum_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+        while j < hd {
+            sum += *q.add(j) * super::f16_to_f32(*k.add(j));
+            j += 1;
+        }
+        sum
+    }
+
+    #[target_feature(enable = "avx2,fma,f16c")]
+    pub unsafe fn attn_scores_f16_avx2(
+        q: &[f32],
+        heads: usize,
+        keys: &[u16],
+        stride: usize,
+        n: usize,
+        scale: f32,
+        out: &mut [f32],
+    ) {
+        let hd = q.len() / heads;
+        let mut first = 0;
+        while first < n {
+            let block = (n - first).min(super::ATTN_BLOCK);
+            for g in 0..heads {
+                let query = q.as_ptr().add(g * hd);
+                for i in first..first + block {
+                    *out.get_unchecked_mut(g * n + i) =
+                        attn_dot_f16(query, keys.as_ptr().add(i * stride), hd) * scale;
+                }
+            }
+            first += block;
+        }
+    }
+
+    #[target_feature(enable = "avx2,fma,f16c")]
+    pub unsafe fn attn_weighted_sum_f16_avx2(
+        weights: &[f32],
+        heads: usize,
+        n: usize,
+        values: &[u16],
+        stride: usize,
+        out: &mut [f32],
+    ) {
+        let hd = out.len() / heads;
+        out.fill(0.0);
+        let mut col = 0;
+        while col + 8 <= hd {
+            let width = (hd - col).min(64) / 8 * 8;
+            let vectors = width / 8;
+            let mut first = 0;
+            while first < n {
+                let block = (n - first).min(super::ATTN_BLOCK);
+                for g in 0..heads {
+                    let dst = out.as_mut_ptr().add(g * hd + col);
+                    let mut acc = [_mm256_setzero_ps(); 8];
+                    for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+                        *a = _mm256_loadu_ps(dst.add(v * 8));
+                    }
+                    for i in first..first + block {
+                        let wv = _mm256_set1_ps(*weights.get_unchecked(g * n + i));
+                        let row = values.as_ptr().add(i * stride + col);
+                        for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+                            *a = _mm256_fmadd_ps(wv, load_f16x8(row.add(v * 8)), *a);
+                        }
+                    }
+                    for (v, a) in acc.iter().enumerate().take(vectors) {
+                        _mm256_storeu_ps(dst.add(v * 8), *a);
+                    }
+                }
+                first += block;
+            }
+            col += width;
+        }
+        while col < hd {
+            for g in 0..heads {
+                let mut sum = 0.0f32;
+                for i in 0..n {
+                    sum += *weights.get_unchecked(g * n + i)
+                        * super::f16_to_f32(*values.get_unchecked(i * stride + col));
+                }
+                out[g * hd + col] = sum;
+            }
+            col += 1;
+        }
+    }
+
+    /// Converts floats to half bit patterns with F16C (round to nearest even); `dst.len() == src.len()`.
+    #[target_feature(enable = "avx2,f16c")]
+    pub unsafe fn f32_to_f16_slice_avx2(src: &[f32], dst: &mut [u16]) {
+        let mut i = 0;
+        while i + 8 <= src.len() {
+            let h = _mm256_cvtps_ph::<{ _MM_FROUND_TO_NEAREST_INT }>(_mm256_loadu_ps(
+                src.as_ptr().add(i),
+            ));
+            _mm_storeu_si128(dst.as_mut_ptr().add(i) as *mut __m128i, h);
+            i += 8;
+        }
+        while i < src.len() {
+            dst[i] = cvt_f32_f16(src[i]);
+            i += 1;
+        }
     }
 
     #[target_feature(enable = "avx2,fma")]

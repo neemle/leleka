@@ -96,11 +96,11 @@ pub struct Head<'q> {
     pub sink: f32,
 }
 
-/// The attended part of a key/value cache for one KV head: both slices begin at the first attended
-/// position's slice of this head, and consecutive positions are `stride` floats apart.
+/// The attended part of a key/value cache for one KV head, stored as IEEE half floats: both slices begin
+/// at the first attended position's slice of this head, and consecutive positions are `stride` elements apart.
 pub struct KvRows<'a> {
-    pub keys: &'a [f32],
-    pub values: &'a [f32],
+    pub keys: &'a [u16],
+    pub values: &'a [u16],
     pub stride: usize,
 }
 
@@ -297,6 +297,21 @@ mod tests {
         rows.iter().flatten().copied().collect()
     }
 
+    /// Round to half precision and back: what the cache holds, so references can use the same values.
+    fn round_half(values: &[f32]) -> Vec<f32> {
+        values
+            .iter()
+            .map(|v| leleka_cpu_sys::simd::f16_to_f32(leleka_cpu_sys::simd::f32_to_f16(*v)))
+            .collect()
+    }
+
+    fn to_bits(values: &[f32]) -> Vec<u16> {
+        values
+            .iter()
+            .map(|v| leleka_cpu_sys::simd::f32_to_f16(*v))
+            .collect()
+    }
+
     /// Runs `attend_with_sink` at every kernel level this machine supports.
     fn attend_everywhere(
         query: &[f32],
@@ -307,6 +322,7 @@ mod tests {
         stride: usize,
         n: usize,
     ) -> Vec<Vec<f32>> {
+        let (keys, values) = (to_bits(keys), to_bits(values));
         let mut results = Vec::new();
         for isa in leleka_cpu_kernels::Isa::ALL {
             let Ok(dispatch) = Dispatch::with_isa(isa) else {
@@ -317,8 +333,8 @@ mod tests {
             attend_with_sink(
                 Head { query, scale, sink },
                 KvRows {
-                    keys,
-                    values,
+                    keys: &keys,
+                    values: &values,
                     stride,
                 },
                 n,
@@ -361,11 +377,11 @@ mod tests {
         let sink = 0.8f32;
         let scale = 0.125f32;
         // positions 1..6: the slices begin at position 1
-        let (kf, vf) = (flat(&ks), flat(&vs));
+        let (kf, vf) = (round_half(&flat(&ks)), round_half(&flat(&vs)));
         let logits: Vec<f64> = (1..6)
             .map(|p| {
                 (0..3)
-                    .map(|d| f64::from(q[d]) * f64::from(ks[p][d]))
+                    .map(|d| f64::from(q[d]) * f64::from(kf[p * 3 + d]))
                     .sum::<f64>()
                     * f64::from(scale)
             })
@@ -376,7 +392,7 @@ mod tests {
         for out in attend_everywhere(&q, scale, sink, &kf[3..], &vf[3..], 3, 5) {
             for d in 0..3 {
                 let expected: f64 = (1..6)
-                    .map(|p| (logits[p - 1] - m).exp() / z * f64::from(vs[p][d]))
+                    .map(|p| (logits[p - 1] - m).exp() / z * f64::from(vf[p * 3 + d]))
                     .sum();
                 assert!((f64::from(out[d]) - expected).abs() < 1e-5, "dim {d}");
             }
@@ -397,6 +413,7 @@ mod tests {
         let sinks: Vec<f32> = (0..heads).map(|_| rnd()).collect();
         let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
         let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let (ks, vs) = (to_bits(&ks), to_bits(&vs));
         for isa in leleka_cpu_kernels::Isa::ALL {
             let Ok(dispatch) = Dispatch::with_isa(isa) else {
                 continue;
@@ -455,8 +472,16 @@ mod tests {
             ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 4.0
         };
         let q: Vec<f32> = (0..hd).map(|_| rnd()).collect();
-        let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
-        let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let ks: Vec<f32> = round_half(
+            &(0..(n - 1) * stride + hd)
+                .map(|_| rnd())
+                .collect::<Vec<_>>(),
+        );
+        let vs: Vec<f32> = round_half(
+            &(0..(n - 1) * stride + hd)
+                .map(|_| rnd())
+                .collect::<Vec<_>>(),
+        );
         let results = attend_everywhere(&q, 0.125, 0.5, &ks, &vs, stride, n);
         assert!(!results.is_empty());
         for out in &results[1..] {

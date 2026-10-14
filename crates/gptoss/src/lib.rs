@@ -1,4 +1,4 @@
-//! gpt-oss decoder on the Leleka CPU kernels. Decode runs one token at a time and prefill runs chunks of\n//! tokens through the same code, so every weight row is read once per chunk. f32 KV cache.
+//! gpt-oss decoder on the Leleka CPU kernels. Decode runs one token at a time and prefill runs chunks of\n//! tokens through the same code, so every weight row is read once per chunk. half-precision KV cache.
 //!
 //! Weights stay in the (memory-mapped) model file as ggml blocks and are read in place; only the small
 //! F32 tensors (norms, biases, router, sinks) are copied. Layer structure and constants follow
@@ -460,8 +460,8 @@ impl Profile {
 /// read-write lock so the attention region can read it from pool threads; writes happen between regions.
 pub struct State {
     capacity: usize,
-    k: Vec<Arc<RwLock<Vec<f32>>>>,
-    v: Vec<Arc<RwLock<Vec<f32>>>>,
+    k: Vec<Arc<RwLock<Vec<u16>>>>,
+    v: Vec<Arc<RwLock<Vec<u16>>>>,
     /// The tokens whose keys and values are in the cache, at positions `0..tokens.len()`.
     tokens: Vec<u32>,
     /// Logits of the last forward pass.
@@ -475,7 +475,7 @@ impl State {
         let per_layer = capacity * config.kv_width();
         let cache = || -> Vec<_> {
             (0..config.blocks)
-                .map(|_| Arc::new(RwLock::new(vec![0.0; per_layer])))
+                .map(|_| Arc::new(RwLock::new(vec![0u16; per_layer])))
                 .collect()
         };
         Self {
@@ -865,15 +865,18 @@ impl Model {
                         ops::rope_neox(head, &rotations[t]);
                     }
                     let p = pos0 + t;
-                    let k_t = &mut kc[p * kw..(p + 1) * kw];
-                    let v_t = &mut vc[p * kw..(p + 1) * kw];
-                    for r in 0..kw {
-                        k_t[r] = k_out[r * n + t];
-                        v_t[r] = v_out[r * n + t];
-                    }
+                    let mut k_t: Vec<f32> = (0..kw).map(|r| k_out[r * n + t]).collect();
+                    let v_t: Vec<f32> = (0..kw).map(|r| v_out[r * n + t]).collect();
                     for head in k_t.chunks_exact_mut(hd) {
                         ops::rope_neox(head, &rotations[t]);
                     }
+                    // the cache holds half precision, as llama.cpp's default does
+                    self.dispatch
+                        .f32_to_f16(&k_t, &mut kc[p * kw..(p + 1) * kw])
+                        .map_err(|e| ModelError::Invalid(format!("cache conversion: {e}")))?;
+                    self.dispatch
+                        .f32_to_f16(&v_t, &mut vc[p * kw..(p + 1) * kw])
+                        .map_err(|e| ModelError::Invalid(format!("cache conversion: {e}")))?;
                 }
             }
             // region 2: attention, one work item per (token, KV head); the query heads that share a KV

@@ -9,7 +9,7 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const DEFAULT_CONTEXT: usize = 16_384;
+const DEFAULT_CONTEXT: usize = 32_768;
 
 struct Args {
     model: PathBuf,

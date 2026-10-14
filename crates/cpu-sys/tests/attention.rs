@@ -201,3 +201,123 @@ fn bad_shapes_are_refused_before_any_read() {
         );
     }
 }
+
+/// Round `values` to half precision and return the bit patterns and the decoded values.
+fn to_half(values: &[f32]) -> (Vec<u16>, Vec<f32>) {
+    let mut bits = vec![0u16; values.len()];
+    sys::f32_to_f16_slice_scalar(values, &mut bits).unwrap();
+    let decoded = bits.iter().map(|b| sys::simd::f16_to_f32(*b)).collect();
+    (bits, decoded)
+}
+
+#[test]
+fn half_precision_keys_and_values_match_f64_references_on_the_decoded_values() {
+    let mut rng = Rng(31);
+    for (heads, hd, stride, n) in SHAPES {
+        let q: Vec<f32> = (0..heads * hd).map(|_| rng.f32(2.0)).collect();
+        let extent = if n == 0 { 0 } else { (n - 1) * stride + hd };
+        let (keys16, keys) = to_half(&(0..extent).map(|_| rng.f32(2.0)).collect::<Vec<_>>());
+        let (values16, values) = to_half(&(0..extent).map(|_| rng.f32(3.0)).collect::<Vec<_>>());
+        let weights: Vec<f32> = (0..heads * n).map(|_| rng.f32(1.0).abs()).collect();
+
+        let mut scores_s = vec![0f32; heads * n];
+        sys::attn_scores_f16_scalar(&q, heads, &keys16, stride, n, 0.125, &mut scores_s).unwrap();
+        let mut scores_v = scores_s.clone();
+        let mut sums_s = vec![0f32; heads * hd];
+        sys::attn_weighted_sum_f16_scalar(&weights, heads, n, &values16, stride, &mut sums_s)
+            .unwrap();
+        let mut sums_v = sums_s.clone();
+        if sys::avx2_available() {
+            scores_v.fill(f32::NAN);
+            sums_v.fill(f32::NAN);
+            sys::attn_scores_f16_avx2(&q, heads, &keys16, stride, n, 0.125, &mut scores_v).unwrap();
+            sys::attn_weighted_sum_f16_avx2(&weights, heads, n, &values16, stride, &mut sums_v)
+                .unwrap();
+        }
+        for g in 0..heads {
+            for i in 0..n {
+                let terms: Vec<f64> = (0..hd)
+                    .map(|j| f64::from(q[g * hd + j]) * f64::from(keys[i * stride + j]))
+                    .collect();
+                let exact = terms.iter().sum::<f64>() * 0.125;
+                let tol = terms.iter().map(|t| t.abs()).sum::<f64>()
+                    * 0.125
+                    * (hd as f64 + 8.0)
+                    * 2f64.powi(-23);
+                for got in [scores_s[g * n + i], scores_v[g * n + i]] {
+                    assert!(
+                        (f64::from(got) - exact).abs() <= tol,
+                        "scores {heads}x{hd} head {g} #{i}"
+                    );
+                }
+            }
+            for j in 0..hd {
+                let terms: Vec<f64> = (0..n)
+                    .map(|i| f64::from(weights[g * n + i]) * f64::from(values[i * stride + j]))
+                    .collect();
+                let exact: f64 = terms.iter().sum();
+                let tol =
+                    terms.iter().map(|t| t.abs()).sum::<f64>() * (n as f64 + 8.0) * 2f64.powi(-23);
+                for got in [sums_s[g * hd + j], sums_v[g * hd + j]] {
+                    assert!(
+                        (f64::from(got) - exact).abs() <= tol,
+                        "sums {heads}x{hd} head {g} col {j}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_vector_half_conversion_is_bit_identical_to_the_portable_one() {
+    if !sys::avx2_available() {
+        return;
+    }
+    let mut rng = Rng(77);
+    for len in [0usize, 1, 7, 8, 9, 63, 64, 65, 1000] {
+        let mut src: Vec<f32> = (0..len)
+            .map(|_| f32::from_bits(rng.next() as u32))
+            .collect();
+        src.iter_mut().for_each(|v| {
+            if v.is_nan() {
+                *v = 0.5; // NaN payloads are not part of the contract
+            }
+        });
+        let (mut a, mut b) = (vec![0u16; len], vec![0u16; len]);
+        sys::f32_to_f16_slice_scalar(&src, &mut a).unwrap();
+        sys::f32_to_f16_slice_avx2(&src, &mut b).unwrap();
+        assert_eq!(a, b, "length {len}");
+    }
+    let mut short = [0u16; 3];
+    assert_eq!(
+        sys::f32_to_f16_slice_scalar(&[1.0; 4], &mut short),
+        Err(sys::KernelError::LengthMismatch)
+    );
+}
+
+#[test]
+fn half_precision_kernels_refuse_short_buffers() {
+    let q = [1.0f32; 16];
+    let keys = [0u16; 20];
+    let mut out = [0.0f32; 6];
+    assert_eq!(
+        sys::attn_scores_f16_scalar(&q, 2, &keys, 8, 3, 1.0, &mut out),
+        Err(sys::KernelError::LengthMismatch)
+    );
+    let mut o = [0.0f32; 16];
+    assert_eq!(
+        sys::attn_weighted_sum_f16_scalar(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+        Err(sys::KernelError::LengthMismatch)
+    );
+    if sys::avx2_available() {
+        assert_eq!(
+            sys::attn_scores_f16_avx2(&q, 2, &keys, 8, 3, 1.0, &mut out),
+            Err(sys::KernelError::LengthMismatch)
+        );
+        assert_eq!(
+            sys::attn_weighted_sum_f16_avx2(&[1.0; 6], 2, 3, &keys[..10], 8, &mut o),
+            Err(sys::KernelError::LengthMismatch)
+        );
+    }
+}
