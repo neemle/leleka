@@ -247,3 +247,221 @@ fn kv_stream_resolver_copy_and_ring_match_the_model() {
     map.reset();
     assert_eq!(state_hash(&map, 0) as i64, f["final_reset_state_fnv"].as_i64().unwrap());
 }
+
+// ---------------------------------------------------------------------------------- keyless routing
+
+use leleka_experimental_ref::{
+    attn,
+    cvec::{self, CvecMode, CvecTables},
+    keyless,
+};
+
+fn routing_matrices(heads: usize) -> Vec<f32> {
+    let mut m = vec![0.0f32; heads * 256 * 256];
+    for h in 0..heads {
+        for d in 0..256 {
+            for j in 0..256 {
+                let a = if d == j { 0.8f32 } else { 0.0 };
+                m[(h * 256 + d) * 256 + j] = a + ((((h * 19 + d * 3 + j * 11) % 17) as i32 - 8) as f32) * 0.001f32;
+            }
+        }
+    }
+    m
+}
+
+#[test]
+fn keyless_query_routing_kernel_matches_the_fmaf_reference_bit_for_bit() {
+    let fx = fixture("emulated_kernels.json");
+    let f = &fx["route"];
+    let (tokens, heads) = (f["tokens"].as_u64().unwrap() as usize, f["heads"].as_u64().unwrap() as usize);
+    let mut g = Lcg::new(61);
+    let mut q: Vec<f32> = (0..tokens * heads * 256).map(|_| g.soft()).collect();
+    keyless::route_query(&mut q, &routing_matrices(heads), tokens, heads).unwrap();
+    assert_hex_eq("routed", &f32_bytes(&q), &f["routed"]);
+}
+
+// ------------------------------------------------------------------------------------ control vector
+
+#[test]
+fn cvec_kernel_matches_the_reduction_tree_twin() {
+    let fx = fixture("emulated_kernels.json");
+    let f = &fx["cvec"];
+    let (n, hc, t_count, layer, l) = (
+        f["n"].as_u64().unwrap() as usize,
+        f["hc"].as_u64().unwrap() as usize,
+        f["T"].as_u64().unwrap() as usize,
+        f["layer"].as_u64().unwrap() as usize,
+        f["L"].as_u64().unwrap() as usize,
+    );
+    let unit = hex_f32(f["unit"].as_str().unwrap());
+    let add_dir = hex_f32(f["add_dir"].as_str().unwrap());
+    let r0 = hex_f32(f["r0"].as_str().unwrap());
+    let bo = hex_f32(f["bo"].as_str().unwrap());
+    let inj = hex_f32(f["inj"].as_str().unwrap());
+    // regenerate and cross-check the inputs
+    let mut g = Lcg::new(71);
+    let v: Vec<f32> = (0..n).map(|_| g.soft()).collect();
+    assert_eq!(v.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), add_dir.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
+    let r_ld = hc * n;
+    let table = |mode: CvecMode, dirv: &[f32], s_val: f32| {
+        let mut dir = vec![0.0f32; l * n];
+        let mut s = vec![0.0f32; l];
+        dir[layer * n..(layer + 1) * n].copy_from_slice(dirv);
+        s[layer] = s_val;
+        let steered = s.iter().map(|x| *x != 0.0).collect();
+        CvecTables { dir, s, mode, first: 1, last: l as i64 - 1, n_embd: n as i64, hc: hc as i64, steered, summary: String::new() }
+    };
+    let run = |t: &CvecTables, on: bool, layer_used: usize, write: bool| {
+        let mut r = r0.clone();
+        let pending = if write { Some((&bo[..], n, &inj[..], hc)) } else { None };
+        cvec::apply(&mut r, t, on, layer_used, t_count, r_ld, pending);
+        r
+    };
+    let cases: [(&str, Vec<f32>, bool); 8] = [
+        ("project_s1", run(&table(CvecMode::Project, &unit, 1.0), true, layer, false), false),
+        ("project_s2", run(&table(CvecMode::Project, &unit, 2.0), true, layer, false), false),
+        ("add", run(&table(CvecMode::Add, &add_dir, 1.0), true, layer, false), false),
+        ("off", run(&table(CvecMode::Project, &unit, 1.0), false, layer, false), false),
+        ("off_write", run(&table(CvecMode::Project, &unit, 1.0), false, layer, true), true),
+        ("project_write", run(&table(CvecMode::Project, &unit, 1.0), true, layer, true), true),
+        ("add_write", run(&table(CvecMode::Add, &add_dir, 1.0), true, layer, true), true),
+        ("no_direction_layer", run(&table(CvecMode::Project, &unit, 1.0), true, 1, false), false),
+    ];
+    for (name, got, uses_sigmoid) in cases {
+        if !uses_sigmoid {
+            // no exp involved: bit-exact, including the dot reduction tree
+            assert_hex_eq(name, &f32_bytes(&got), &f[name]);
+        } else {
+            // the pending write evaluates sigmoid(): libm expf here, the device's __expf there. The harness and
+            // this test both use the platform libm, so they agree to a few ULP, not necessarily bit for bit.
+            let want = hex_f32(f[name].as_str().unwrap());
+            let mut worst = 0.0f32;
+            for (a, b) in got.iter().zip(&want) {
+                worst = worst.max((a - b).abs() / b.abs().max(1.0));
+            }
+            assert!(worst < 1e-5, "{name}: worst relative difference {worst}");
+        }
+    }
+    assert_eq!(f32_bytes(&r0), f32_bytes(&hex_f32(f["r0"].as_str().unwrap())));
+}
+
+// ------------------------------------------------------------------------------------------ attention
+
+const CELLS: usize = 70;
+const NQ: usize = 2;
+const NH: usize = 24;
+
+fn gqa_tensors(
+    ids: &[i32],
+    deq: &dyn Fn(&[i32]) -> Vec<f32>,
+) -> Vec<f32> {
+    deq(ids)
+}
+
+fn check_attention(name: &str, got: &[f32], q: &[Vec<f32>], selections: &[Vec<i32>], k: &dyn Fn(&[i32]) -> Vec<f32>, v: &dyn Fn(&[i32]) -> Vec<f32>) {
+    assert_eq!(got.len(), NQ * NH * 256);
+    for b in 0..NQ {
+        let ids = &selections[b];
+        let want = attn::reference(&q[b], &gqa_tensors(ids, k), &gqa_tensors(ids, v), NH, 2, ids.len());
+        let (l2, max) = attn::errors(&got[b * NH * 256..(b + 1) * NH * 256], &want);
+        eprintln!("{name} query {b}: relative L2 {l2:e}, max abs {max:e}");
+        assert!(l2 < 1e-5 && max < 1e-5, "{name} query {b}: relative L2 {l2:e}, max abs {max:e}");
+    }
+}
+
+#[test]
+fn quantized_attention_kernels_match_the_double_precision_reference() {
+    let fx = fixture("emulated_kernels.json");
+    let f = &fx["attn"];
+    let table: Vec<i32> = (0..18).map(|i| (i * 5 + 3) % 18).collect();
+    let rows = 18 * S.rows_per_page();
+    let mut g = Lcg::new(81);
+    let (mut kc, mut vc) = (Vec::new(), Vec::new());
+    for _ in 0..CELLS {
+        kc.push((0..512).map(|_| g.soft() * 1.5).collect::<Vec<f32>>());
+        vc.push((0..512).map(|_| g.soft() * 1.5).collect::<Vec<f32>>());
+    }
+    let q: Vec<f32> = (0..NQ * NH * 256).map(|_| g.soft()).collect();
+    let fnv = fnv1a(&f32_bytes(&q)) ^ fnv1a(&f32_bytes(&kc[0])).wrapping_mul(3) ^ fnv1a(&f32_bytes(&vc[CELLS - 1])).wrapping_mul(5);
+    assert_eq!(fnv as i64, f["input_fnv"].as_i64().unwrap());
+    let sel_full: Vec<i32> = (0..CELLS as i32).collect();
+    let sel_short: Vec<i32> = (0..66).collect();
+    let selections = vec![sel_full, sel_short];
+    let per_q = |x: &[f32]| -> Vec<Vec<f32>> { (0..NQ).map(|b| x[b * NH * 256..(b + 1) * NH * 256].to_vec()).collect() };
+
+    // ---- mode 2: Q4_0 K and V rotated, rotated query
+    {
+        let mut pools = PoolSet::new(KvFormat::Q4_0, &S, rows).unwrap();
+        for c in 0..CELLS {
+            cache::append_cell(KvFormat::Q4_0, &mut pools, None, &table, c as i64, &rotate(&kc[c]), &rotate(&vc[c]), &S, C).unwrap();
+        }
+        let qr = per_q(&rotate(&q));
+        let got = hex_f32(f["m2"]["out"].as_str().unwrap());
+        check_attention(
+            "mode 2",
+            &got,
+            &qr,
+            &selections,
+            &|ids| cache::dequant_q4(&pools.k_q4, &table, ids, &S).unwrap(),
+            &|ids| cache::dequant_q4(&pools.v_q4, &table, ids, &S).unwrap(),
+        );
+    }
+    // ---- mode 3: INT8 K (unrotated), Q4_0 V (rotated)
+    {
+        let mut pools = PoolSet::new(KvFormat::K8V4, &S, rows).unwrap();
+        for c in 0..CELLS {
+            cache::append_cell(KvFormat::K8V4, &mut pools, None, &table, c as i64, &kc[c], &rotate(&vc[c]), &S, C).unwrap();
+        }
+        let got = hex_f32(f["m3"]["out"].as_str().unwrap());
+        check_attention(
+            "mode 3",
+            &got,
+            &per_q(&q),
+            &selections,
+            &|ids| cache::dequant_q8(&pools.k_q, &pools.k_scale, &table, ids, &S).unwrap(),
+            &|ids| cache::dequant_q4(&pools.v_q4, &table, ids, &S).unwrap(),
+        );
+    }
+    // ---- mode 4: V-only, routed + position-encoded queries, keys rebuilt from V
+    {
+        let mut pools = PoolSet::new(KvFormat::Int8Keyless, &S, rows).unwrap();
+        for c in 0..CELLS {
+            cache::append_cell(KvFormat::Int8Keyless, &mut pools, None, &table, c as i64, &kc[c], &vc[c], &S, C).unwrap();
+        }
+        let cos = hex_f32(f["cos"].as_str().unwrap());
+        let sin = hex_f32(f["sin"].as_str().unwrap());
+        let mpos: Vec<i32> = (0..CELLS).flat_map(|cell| (0..3).map(move |sector| (cell / (sector + 2)) as i32)).collect();
+        let qpos = [CELLS as i32 - 1, 51];
+        let matrices = routing_matrices(NH);
+        let kids: Vec<Vec<i32>> = qpos.iter().map(|p| (0..=*p).filter(|c| c % 3 != 1).collect()).collect();
+        for (vision, key) in [(false, "m4"), (true, "m4_mrope")] {
+            let mut routed = q.clone();
+            keyless::route_query(&mut routed, &matrices, NQ, NH).unwrap();
+            for b in 0..NQ {
+                for h in 0..NH {
+                    for d in 0..32 {
+                        let i = (b * NH + h) * 256 + d;
+                        let rp = if vision { mpos[qpos[b] as usize * 3 + d % 3] } else { qpos[b] } as usize;
+                        let (a, v2, c, s) = (routed[i], routed[i + 32], cos[rp * 32 + d], sin[rp * 32 + d]);
+                        routed[i] = a * c - v2 * s;
+                        routed[i + 32] = a * s + v2 * c;
+                    }
+                }
+            }
+            let got = hex_f32(f[key]["out"].as_str().unwrap());
+            let mrope = if vision { Some(&mpos[..]) } else { None };
+            let value = |ids: &[i32]| cache::dequant_q8(&pools.v_q, &pools.v_scale, &table, ids, &S).unwrap();
+            let keys = |ids: &[i32]| -> Vec<f32> {
+                let v = value(ids);
+                let mut out = Vec::with_capacity(v.len());
+                for (i, &cell) in ids.iter().enumerate() {
+                    for kvh in 0..2 {
+                        out.extend(keyless::key_from_value(&v[(i * 2 + kvh) * 256..][..256], cell, &cos, &sin, mrope));
+                    }
+                }
+                out
+            };
+            check_attention(key, &got, &per_q(&routed), &kids, &keys, &value);
+        }
+    }
+}

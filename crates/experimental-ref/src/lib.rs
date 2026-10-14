@@ -12,9 +12,12 @@
 //!
 //! Nothing here claims a speed or model-quality result.
 
+pub mod attn;
 pub mod cache;
+pub mod cvec;
 pub mod f16;
 pub mod fwht;
+pub mod keyless;
 pub mod kv_q8;
 pub mod kv_stream;
 pub mod layout;
