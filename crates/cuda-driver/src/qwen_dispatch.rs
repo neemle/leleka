@@ -2071,6 +2071,7 @@ mod tests {
         let context = Context {
             driver: &driver,
             handle: Some(ffi::ContextHandle::synthetic(1)),
+            ordinal: 0,
             budget: 100_000_000,
             allocated: Cell::new(67_119_176),
             poisoned: Cell::new(false),
@@ -2305,6 +2306,7 @@ mod tests {
         let context = Context {
             driver: &driver,
             handle: Some(ffi::ContextHandle::synthetic(1)),
+            ordinal: 0,
             budget: 1_000_000,
             allocated: Cell::new(99),
             poisoned: Cell::new(false),
@@ -2375,6 +2377,7 @@ mod tests {
         let make_context = || Context {
             driver: &driver,
             handle: Some(ffi::ContextHandle::synthetic(1)),
+            ordinal: 0,
             budget: 1_000_000,
             allocated: Cell::new(99),
             poisoned: Cell::new(false),
@@ -3088,6 +3091,7 @@ mod tests {
         let make_context = || Context {
             driver: &driver,
             handle: Some(ffi::ContextHandle::synthetic(1)),
+            ordinal: 0,
             budget: 100_000_000,
             allocated: Cell::new(99),
             poisoned: Cell::new(false),
@@ -3250,6 +3254,7 @@ mod tests {
         let context = Context {
             driver: &driver,
             handle: Some(ffi::ContextHandle::synthetic(1)),
+            ordinal: 0,
             budget: 100000,
             allocated: Cell::new(99),
             poisoned: Cell::new(false),

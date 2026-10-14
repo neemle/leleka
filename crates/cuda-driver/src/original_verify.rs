@@ -34,6 +34,10 @@ fn sealed_asset(asset:&'static[u8],digest:[u8;32])->Result<&'static[u8]>{
  if asset.len()<2||asset.last()!=Some(&0)||asset[..asset.len()-1].contains(&0)||crate::qwen_ffi::sha256(&asset[..asset.len()-1])!=digest{return Err(Error::UnsupportedQwenOperation)}
  Ok(asset)
 }
+/// Sealed `verify_gather_rows_*` kernels for the Original draft-head gather of
+/// `MtpDrafter::bind` (`gather_rows`, mtp.cpp:406). The caller must hold the
+/// owning context current and close the module while it still is.
+pub(crate) fn gather_rows_module()->Result<Module>{Module::load(sealed_asset(ASSET,ASSET_SHA)?,ENTRIES)}
 
 /// Real contiguous Original canonical state/history allocation. Constructor
 /// takes the ACTUAL prompt-end F32 bytes; no implicit zero/new-session relabel.
