@@ -233,6 +233,63 @@ fn unaligned_operands_give_the_same_answer() {
     }
 }
 
+/// The EXPERIMENTAL "q8r" activation layout (f32 scales, contiguous int8) must give the same maths as
+/// the ggml-layout kernels: `q8r` has the same accumulation structure as the ggml-layout AVX2 kernel,
+/// so it must be bit-identical to it; `q8r4` sums in another order, so it must meet the tolerance.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn experimental_q8r_layout_matches_the_ggml_layout_kernel() {
+    if !leleka_cpu_sys::avx2_available() {
+        return;
+    }
+    let mut rng = Lcg(0xFACE);
+    for blocks in BLOCK_COUNTS {
+        for (name, (x, y)) in [
+            ("realistic", realistic(&mut rng, blocks)),
+            ("raw", raw(&mut rng, blocks)),
+        ] {
+            let (ys, yq) = split_q8(&y);
+            let ggml_layout = leleka_cpu_sys::dot_mxfp4_q8_0_avx2(&x, &y).unwrap();
+            let r = leleka_cpu_sys::dot_mxfp4_q8r_avx2(&x, &ys, &yq).unwrap();
+            assert_eq!(
+                r.to_bits(),
+                ggml_layout.to_bits(),
+                "q8r {name} blocks {blocks}"
+            );
+            let (expected, abs_sum) = reference(&x, &y);
+            let r4 = f64::from(leleka_cpu_sys::dot_mxfp4_q8r4_avx2(&x, &ys, &yq).unwrap());
+            assert!(
+                (r4 - expected).abs() <= tolerance(blocks, abs_sum),
+                "q8r4 {name} blocks {blocks}: got {r4}, expected {expected}"
+            );
+        }
+    }
+    // Shape errors.
+    assert_eq!(
+        leleka_cpu_sys::dot_mxfp4_q8r_avx2(&[0; 17], &[1.0], &[0; 31]),
+        Err(KernelError::LengthMismatch)
+    );
+    assert_eq!(
+        leleka_cpu_sys::dot_mxfp4_q8r4_avx2(&[0; 16], &[1.0], &[0; 32]),
+        Err(KernelError::LengthMismatch)
+    );
+}
+
+/// Split ggml Q8_0 blocks into f32 scales (converted by ggml itself) and contiguous int8 quants.
+fn split_q8(y: &[u8]) -> (Vec<f32>, Vec<i8>) {
+    let mut scales = Vec::new();
+    let mut quants = Vec::new();
+    let (blocks, _) = y.as_chunks::<Q8_0_BLOCK_BYTES>();
+    for block in blocks {
+        let mut probe = block.to_vec();
+        probe[2..].fill(0);
+        probe[2] = 1; // one quant of value 1: the dequantized element is exactly the scale
+        scales.push(oracle::dequantize_q8_0(&probe)[0]);
+        quants.extend(block[2..].iter().map(|v| *v as i8));
+    }
+    (scales, quants)
+}
+
 #[test]
 fn bad_shapes_are_refused_at_every_level() {
     for d in levels() {

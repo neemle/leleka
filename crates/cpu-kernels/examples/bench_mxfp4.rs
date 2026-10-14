@@ -30,14 +30,14 @@ fn main() {
         (state >> 33) as u32
     };
     let mut weights = vec![0u8; rows * row_bytes];
-    for block in weights.chunks_exact_mut(MXFP4) {
+    for block in weights.as_chunks_mut::<MXFP4>().0.iter_mut() {
         block[0] = 112 + (next() % 16) as u8;
         for b in &mut block[1..] {
             *b = next() as u8;
         }
     }
     let mut act = vec![0u8; BLOCKS_PER_ROW * Q8];
-    for block in act.chunks_exact_mut(Q8) {
+    for block in act.as_chunks_mut::<Q8>().0.iter_mut() {
         block[..2].copy_from_slice(&0x2C00u16.to_le_bytes()); // 0.0625
         for b in &mut block[2..] {
             *b = ((next() % 255) as i64 - 127) as i8 as u8;

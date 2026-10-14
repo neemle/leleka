@@ -9,6 +9,8 @@
 
 use std::fmt;
 
+pub mod topology;
+
 /// ABI version this crate was written against; compared with the C library at run time.
 pub const ABI_VERSION: u32 = 2;
 /// Longest vector the int32 accumulators can hold exactly (`131072 * 128 * 127 < 2^31`).
@@ -29,6 +31,20 @@ mod ffi {
         pub fn leleka_dot_mxfp4_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
         #[cfg(target_arch = "x86_64")]
         pub fn leleka_mxfp4_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_dot_mxfp4_q8r_avx2(
+            x: *const u8,
+            ys: *const f32,
+            yq: *const i8,
+            nb: usize,
+        ) -> f32;
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_dot_mxfp4_q8r4_avx2(
+            x: *const u8,
+            ys: *const f32,
+            yq: *const i8,
+            nb: usize,
+        ) -> f32;
         #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
         pub fn leleka_dot_mxfp4_q8_0_avxvnni(x: *const u8, y: *const u8, nb: usize) -> f32;
         #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
@@ -190,6 +206,36 @@ pub fn mxfp4_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), 
     // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
     unsafe { ffi::leleka_mxfp4_q8_0_isums_avx2(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
     Ok(())
+}
+
+fn check_q8r(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<usize, KernelError> {
+    let blocks = ys.len();
+    if yq.len() != blocks * BLOCK_ELEMS || x.len() != blocks * MXFP4_BLOCK_BYTES {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(blocks)
+}
+
+/// EXPERIMENTAL: AVX2 dot with the "q8r" activation layout (f32 scales, contiguous int8 quants).
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    let blocks = check_q8r(x, ys, yq)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r_avx2(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
+}
+
+/// EXPERIMENTAL: as [`dot_mxfp4_q8r_avx2`] with four blocks and four accumulators per iteration.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_avx2(x: &[u8], ys: &[f32], yq: &[i8]) -> Result<f32, KernelError> {
+    let blocks = check_q8r(x, ys, yq)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    Ok(unsafe { ffi::leleka_dot_mxfp4_q8r4_avx2(x.as_ptr(), ys.as_ptr(), yq.as_ptr(), blocks) })
 }
 
 /// AVX-VNNI level of [`dot_mxfp4_q8_0_scalar`]; equal within float summation order.

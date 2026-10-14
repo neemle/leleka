@@ -59,6 +59,10 @@ void leleka_mxfp4_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t n
 #if defined(__x86_64__) || defined(_M_X64)
 /* AVX2 level = AVX2 + FMA + F16C. Callers must have verified all three. */
 float leleka_dot_mxfp4_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
+/* EXPERIMENTAL activation layout "q8r": f32 scales ys[nb] (already converted from the half scales)
+ * and contiguous int8 quants yq[nb * 32]. Same maths as the ggml-layout kernel above. */
+float leleka_dot_mxfp4_q8r_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
+float leleka_dot_mxfp4_q8r4_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 void leleka_mxfp4_q8_0_isums_avx2(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
 /* Callers must have verified AVX2, FMA, F16C and AVX-VNNI. */
 float leleka_dot_mxfp4_q8_0_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb);
