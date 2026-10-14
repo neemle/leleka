@@ -189,3 +189,33 @@ fn rt_kind(kind:MtpKind)->Result<leleka_cuda_driver::OriginalMtpTensorKind>{
     use leleka_cuda_driver::OriginalMtpTensorKind as K;
     match kind{MtpKind::Q8_0=>Ok(K::Q8_0),MtpKind::Bf16=>Ok(K::Bf16),MtpKind::F32=>Ok(K::F32),MtpKind::Q2_0=>Err(Error::InvalidDimension)}
 }
+
+#[cfg(test)]
+mod rt_contract_tests{
+    use super::*;
+    use leleka_cuda_driver::OriginalMtpTensorKind as K;
+
+    #[test]
+    fn bank_kinds_map_one_to_one_and_q2_is_never_a_dense_kind(){
+        assert!(matches!(rt_kind(MtpKind::Q8_0),Ok(K::Q8_0)));
+        assert!(matches!(rt_kind(MtpKind::Bf16),Ok(K::Bf16)));
+        assert!(matches!(rt_kind(MtpKind::F32),Ok(K::F32)));
+        assert_eq!(rt_kind(MtpKind::Q2_0).err(),Some(Error::InvalidDimension));
+    }
+
+    #[test]
+    fn every_contract_role_has_a_unique_rt_name_kind_and_shape(){
+        let roles=rt_dense_roles();
+        assert_eq!(roles.len(),26);
+        let mut names=Vec::new();
+        for role in roles{
+            let name=rt_dense_name(role).unwrap();
+            let(kind,rows,columns)=rt_dense_shape(role).unwrap();
+            assert!(rt_kind(kind).is_ok()&&rows>0&&columns>0,"{name}");
+            names.push(name);
+        }
+        names.sort_unstable();names.dedup();
+        assert_eq!(names.len(),26);
+        assert_eq!(pinned_dense_bytes(),116_099_072);
+    }
+}

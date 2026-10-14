@@ -120,6 +120,26 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         draft.publish_mtp_completion(binding,session,&receipt.before,&receipt.committed,&completed)?;
         Ok(OriginalMtpDraftReceipt{binding:binding.identity(),context:self.context,origin:receipt.committed,completed})
     }
+    /// generate.cpp `mtp.draft_first(o.spec, ss.R, x, p - 1, drafts, ...)`: the
+    /// first round after the prompt, from the single-row verifier window of the
+    /// final prompt seed (the Original repeat-row path), not `draft`'s catch-up.
+    /// Same order and receipts as `draft_committed_mtp`; `rows` is `T`.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn draft_first_committed_mtp(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,
+        receipt:OriginalCommittedMtpReceipt<'ctx>,rows:usize,min_p:f32,policy:&OriginalMtpFullPolicy)
+        ->Result<OriginalMtpDraftReceipt<'ctx>>{
+        receipt.validate(binding,session,self.context)?;
+        if !min_p.is_finite()||receipt.accepted_row!=0||receipt.window.rows()!=1{return Err(Error::InvalidDimension);}
+        let actor=self.mtp_actor(binding)?;
+        if actor.settings().max_drafts()<0{return Err(Error::InvalidDimension);}
+        let completed=draft.with_mtp_transition_ring(binding,session,&receipt.before,&receipt.committed,|ring,prior|{
+            actor.draft_first_from_verifier(ring,prior,receipt.window,receipt.selection,rows,min_p,policy)
+                .map_err(driver_error)
+        })?;
+        draft.publish_mtp_completion(binding,session,&receipt.before,&receipt.committed,&completed)?;
+        Ok(OriginalMtpDraftReceipt{binding:binding.identity(),context:self.context,origin:receipt.committed,completed})
+    }
     /// `mtp.set_draft_sampling(req_sp)` (a no-op unless coupled setup succeeded).
     pub(in crate::qwen_forward) fn set_mtp_draft_sampling(&mut self,binding:&ModelBinding,
         params:&SamplerParams)->Result<()> {

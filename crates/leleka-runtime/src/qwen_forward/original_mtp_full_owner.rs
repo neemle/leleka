@@ -225,3 +225,37 @@ fn driver_error(error:leleka_cuda_driver::Error)->Error{
         _=>Error::CudaExecution,
     }
 }
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+
+    #[test]
+    fn plan_refusals_map_to_fixed_errors_and_keep_the_original_text(){
+        let cases=[
+            (OriginalMtpPlanError::MaxTOutOfRange,Error::InvalidDimension,"mtp: max_t out of range"),
+            (OriginalMtpPlanError::Geometry,Error::InvalidDimension,"mtp: invalid geometry"),
+            (OriginalMtpPlanError::Overflow,Error::Overflow,"mtp: resource size overflow"),
+            (OriginalMtpPlanError::RingMode,Error::InvalidDimension,"mtp: the draft K/V ring does not match the planned KV mode"),
+            (OriginalMtpPlanError::ClosedProfile("draft attention window"),Error::Unsupported(Stage::Session),
+                "mtp: unsupported draft attention window for the retained Original owners"),
+        ];
+        for(plan,error,text) in cases{
+            let mapped=plan_error(plan);
+            assert_eq!(mapped.error,error);
+            assert_eq!(mapped.message.as_deref(),Some(text));
+        }
+        // a runtime-only error carries no driver text
+        assert_eq!(OriginalMtpLoadError::from(Error::IdentityMismatch),
+            OriginalMtpLoadError{error:Error::IdentityMismatch,message:None});
+    }
+
+    #[test]
+    fn default_request_is_the_original_window_over_the_int8_ring(){
+        let request=OriginalMtpRequest::ring_int8(4,512,true,20480);
+        assert_eq!((request.max_t,request.prompt_capacity,request.coupled),(4,512,true));
+        assert_eq!(request.window,32768);
+        assert_eq!(request.kv,OriginalMtpKvStartup::ring_int8(20480));
+        assert!(request.kv.int8&&!request.kv.q4&&!request.kv.hybrid&&!request.kv.ring_off&&!request.kv.main_off);
+    }
+}
