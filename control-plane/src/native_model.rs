@@ -27,6 +27,15 @@ const FILES: &[&str] = &[
     "tokenizer/chat_template.jinja",
 ];
 
+/// Files only the opt-in `iq_pack.py` modes write (`--compat-bf16`, `--base`, `--experts-bin`). A receipt lists the
+/// ones present; the default pack has none.
+const OPTIONAL_FILES: &[&str] = &[
+    "compat-bf16.json",
+    "extra.bin",
+    "experts.bin",
+    "experts.bin.src.json",
+];
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RuntimeProfile {
@@ -191,20 +200,19 @@ fn digest(path: &Path) -> Result<Entry> {
         sha256: hex::encode(hash.finalize()),
     })
 }
-fn exact_tree(output: &Path) -> Result<()> {
+fn exact_tree(output: &Path, optional: &[&str]) -> Result<()> {
+    let mut top = vec![
+        "dense.bin",
+        "index.txt",
+        "native_experts.txt",
+        "conversions.json",
+        "source.json",
+        "receipt.json",
+        "tokenizer",
+    ];
+    top.extend_from_slice(optional);
     for (dir, expected) in [
-        (
-            output.to_path_buf(),
-            vec![
-                "dense.bin",
-                "index.txt",
-                "native_experts.txt",
-                "conversions.json",
-                "source.json",
-                "receipt.json",
-                "tokenizer",
-            ],
-        ),
+        (output.to_path_buf(), top),
         (
             output.join("tokenizer"),
             vec![
@@ -238,6 +246,7 @@ fn exact_tree(output: &Path) -> Result<()> {
 pub fn write_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
     let files = FILES
         .iter()
+        .chain(OPTIONAL_FILES.iter().filter(|n| output.join(n).exists()))
         .map(|name| Ok((name.to_string(), digest(&output.join(name))?)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     let receipt = Receipt {
@@ -253,21 +262,27 @@ pub fn write_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
     Ok(())
 }
 pub fn verify_receipt(manifest: &model::Manifest, output: &Path) -> Result<()> {
-    exact_tree(output)?;
     let path = output.join("receipt.json");
     let md = fs::symlink_metadata(&path)?;
     if !md.is_file() || md.file_type().is_symlink() || md.len() > 1_048_576 {
         return Err("invalid pack receipt file".into());
     }
     let r: Receipt = serde_json::from_slice(&fs::read(path)?)?;
+    let optional = OPTIONAL_FILES
+        .iter()
+        .copied()
+        .filter(|n| r.files.contains_key(*n))
+        .collect::<Vec<_>>();
     if r.schema != 1
         || r.converter != 1
         || r.sources != sources(manifest)
-        || r.files.len() != FILES.len()
+        || r.files.len() != FILES.len() + optional.len()
+        || !FILES.iter().all(|n| r.files.contains_key(*n))
     {
         return Err("native pack receipt does not match pinned sources/converter".into());
     }
-    for name in FILES {
+    exact_tree(output, &optional)?;
+    for name in FILES.iter().chain(optional.iter()) {
         if r.files.get(*name) != Some(&digest(&output.join(name))?) {
             return Err("native pack checksum mismatch; use a new versioned output".into());
         }

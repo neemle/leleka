@@ -141,6 +141,7 @@ fn memory_available() -> Result<usize, ResidentExpertSourceError> {
         Err(ResidentExpertSourceError::MemoryAdmission)
     }
 }
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux admission path reads /proc/meminfo
 fn parse_memory_available(text: &str) -> Result<usize, ResidentExpertSourceError> {
     let mut available = None;
     let mut total = None;
