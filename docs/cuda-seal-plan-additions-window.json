@@ -190,6 +190,62 @@
         "ptx": "ple_native_batch.ptx",
         "derived_from": "native_ple_postops"
       }
-    ]
+    ],
+    "audit": {
+      "method": "For each Original source in the fast-math list that the window launches, the fast-math-sensitive operations (/ , expf, sqrtf, powf, sinf, cosf, logf) were listed from engine/strata/src/kernels/cuda/*.cu and compared with the instruction mix of the sealed PTX. A precise nvcc compile emits div.rn/rcp.rn/sqrt.rn and the multi-instruction expf sequence (fma.rn + ex2.approx.ftz + mul); --use_fast_math emits div.full, rcp.approx.ftz, sqrt.approx.ftz, ex2.approx.ftz(x*log2e), sin/cos.approx.ftz and .ftz on the arithmetic. Only qsa_decode_postops.ptx carries .ftz on its arithmetic.",
+      "sealed_precise_but_original_fast_math": [
+        {
+          "ptx": "mtp_original_full_head_native.ptx",
+          "entry": "head_quant",
+          "original": "native_mmvq.cu native_quantize_q8_1_kernel",
+          "operations": "d = amax / 127.0f and q = roundf(xi / d): two div.rn.f32 where the Original emits div.full.f32 (a 1-2 ulp quotient change can flip roundf at a half-integer, i.e. one int8 code); every q8_1 activation of the window (GDN/QSA projections, shared expert, head) goes through it. The MMVQ dot kernels have no division (FTZ-only difference)."
+        },
+        {
+          "ptx": "original_verify_qsa.ptx",
+          "entry": "verify_qsa_append_analytic (+ commit re-append)",
+          "original": "native_qsa_indexer.cu append<false> (the default; STRATA_ROPE_TABLE=1 is opt-in)",
+          "operations": "powf(theta_scale, pair), cosf(theta), sinf(theta) (and logf for YaRN) are precise here and __powf/cos.approx/sin.approx in the Original; angles reach thousands of radians so the pooled index keys differ well beyond 1 ulp. Matters once the context exceeds the 2051-cell selection width."
+        },
+        {
+          "ptx": "mtp_original_full_router.ptx",
+          "entry": "mtp_full_route",
+          "original": "native_router.cu route",
+          "operations": "expf(values - max) (precise expf sequence vs ex2.approx(x*log2e)), 1.0f / warp_sum and 1.0f / selected_sum (rcp.rn vs div.full): the routed expert weights differ in the last bits (expert ids do not)."
+        },
+        {
+          "ptx": "mtp_original_full_gr_post.ptx",
+          "entry": "mtp_full_down_silu, mtp_full_pre_final, mtp_full_native_write",
+          "original": "native_gr_postops.cu",
+          "operations": "sigmoid 1.0f / (1.0f + expf(-x)) and silu x / (1.0f + expf(-x)): precise expf and division; used by final_write and the head mix."
+        },
+        {
+          "ptx": "mtp_original_full_gr_norm.ptx",
+          "entry": "mtp_full_gr_norm",
+          "original": "native_gr_norm.cu weighted_rms_norm",
+          "operations": "mean = partial / n_cols (div.rn vs div.full) feeding rsqrtf; used by the head mix."
+        },
+        {
+          "ptx": "ple_native_batch.ptx",
+          "entry": "native PLE post-ops",
+          "original": "native_ple_postops.cu",
+          "operations": "sqrtf, expf, 1.0f / (1.0f + expf(..)), sum / (1.0f + expf(..)) and partial / N: precise vs fast; only with a PLE block."
+        }
+      ],
+      "ftz_only_difference": [
+        "mtp_original_full_bf16.ptx (native_bf16.cu)",
+        "mtp_original_full_combine.ptx (native_moe.cu)",
+        "the MMVQ kernels of mtp_original_full_head_native.ptx (native_mmvq.cu)",
+        "qsa_prompt_postops.ptx (q/gate split copy)"
+      ],
+      "matches_original": [
+        "qsa_decode_postops.ptx (fast math, native_qsa norm / native_rope)",
+        "original_verify_window_qsa_gate.cu (to be sealed with --use_fast_math)",
+        "mtp_original_full_shared.ptx (Original shared_expert.cu spells __fdividef/__expf itself)",
+        "mtp_original_full_attention.ptx (qsa_decode_attn.cu: __expf explicit, precise division)",
+        "original_verify.ptx, mtp_original_full_fused_gr.ptx, mtp_original_kv.ptx, qsa_prompt_select.ptx, qsa_prompt_resolver.ptx, mtp_original_full_element.ptx, mtp_original_full_s2.ptx, mtp_original_full_head_iq.ptx, mtp_original_full_router_legacy.ptx (all precise in the Original)"
+      ],
+      "not_in_verify_window": "native_flash_attn.cu and native_qsa_score.cu are launched only by the single-token layer.cpp path, never by verify.cpp (qsa_decode_attn_batch / qsa_block_scores are precise)",
+      "action": "Re-seal the six assets above from their existing .cu with --use_fast_math (scripts/build-original-verify-ptx.sh compiles every source with the precise flags) and update their SHA pins; none of those sources contains hand-written intrinsics that a fast-math build would double-apply. The same assets back the MTP path, so the MTP golden comparisons must be redone after the re-seal."
+    }
   }
 }
