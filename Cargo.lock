@@ -1052,6 +1052,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-backend-api",
  "leleka-cuda-driver",
+ "leleka-experimental-ref",
  "leleka-model-format",
  "leleka-native-cpu-expert",
  "leleka-quant-core",

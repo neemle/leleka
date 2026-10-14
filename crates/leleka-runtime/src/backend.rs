@@ -2,6 +2,7 @@
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
 mod original_prompt;
+use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
     KarArchiveRef, KarExpertLevels, KarExpertSourceConfig,
@@ -91,6 +92,10 @@ pub struct NativeBackendConfig {
     /// runtime level 2..=5 instead of the GGUF/MMQ expert path. Operator
     /// supplied and SHA-256 pinned; exclusive with the optimized owners.
     pub kar_expert_source: Option<KarExpertSourceConfig>,
+    /// EXPERIMENTAL Strata modes (Q4_0 / K8V4 / rotated KV, keyless V-only, KV streaming, control vectors).
+    /// `Default` is all-off and changes nothing; an enabled mode is admitted, digest-mixed and probed, and is
+    /// refused at Load until the forward pass consumes it (`experimental::FORWARD_CONSUMER_WIRED`).
+    pub experimental: ExperimentalConfig,
 }
 
 /// Operator-owned immutable metadata; no file path or policy enters RPCs.
@@ -889,6 +894,11 @@ fn serve_load(
     let (instance, serial, observer, execution, optimized) = identity_and_observer;
     let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    // Experimental modes: validate the combination with the Original's selection rules and refuse cheaply,
+    // before any model byte is read, while nothing in the forward pass consumes them.
+    let experimental_plan = experimental_modes::plan(&config.experimental)
+        .and_then(|plan| experimental_modes::ensure_consumed(&plan).map(|()| plan))
+        .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))?;
     if matches!(
         execution,
         EvaluationExecution::ExperimentalResidentMmq
@@ -1065,6 +1075,9 @@ fn serve_load(
         Some(source) => kar_expert_mode_digest(&mode_identity_digest, source.identity_digest()),
         None => mode_identity_digest,
     };
+    // An experimental mode changes model outputs, so it changes the mode (all-off leaves the digest alone).
+    let mode_identity_digest =
+        experimental_modes::mode_digest(&mode_identity_digest, &config.experimental);
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(load_failure(
             LoadPhase::Cancellation,
@@ -1154,6 +1167,11 @@ fn serve_load(
         // Fail at Load, not at the first token, if the KAR level-decode PTX is
         // unpinned or does not load on this device.
         probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
+    }
+    if let Some(plan) = experimental_plan.as_ref() {
+        // Fail at Load, not at the first token, if an experimental PTX is unpinned or does not load.
+        probe_experimental(context.as_ref(), &config.experimental, plan)
+            .map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
     let output = if queued_owners {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1917,6 +1935,40 @@ fn kar_expert_mode_digest(bound_digest: &str, identity: &[u8; 32]) -> String {
         let _ = write!(result, "{value:02x}");
     }
     result
+}
+fn experimental_error(error: experimental_modes::ExperimentalError) -> BackendError {
+    match error {
+        experimental_modes::ExperimentalError::Invalid(message) => invalid(message),
+        experimental_modes::ExperimentalError::Unsupported(message) => unsupported(message),
+    }
+}
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn probe_experimental(
+    context: &leleka_cuda_driver::Context<'_>,
+    config: &ExperimentalConfig,
+    plan: &experimental_modes::Plan,
+) -> Result<(), BackendError> {
+    use leleka_cuda_driver::experimental::ExperimentalError;
+    for program in &plan.programs {
+        leleka_cuda_driver::experimental_gpu::Experimental::open(context, *program, &config.opt_in)
+            .and_then(|opened| opened.close())
+            .map_err(|error| match error {
+                ExperimentalError::Unpinned(_) => unsupported("experimental PTX is not pinned"),
+                ExperimentalError::NotEnabled(_) | ExperimentalError::Invalid(_) => {
+                    invalid("experimental program is not enabled for this configuration")
+                }
+                ExperimentalError::Driver(_) => unavailable("experimental program failed to load"),
+            })?;
+    }
+    Ok(())
+}
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+fn probe_experimental(
+    _: &leleka_cuda_driver::Context<'_>,
+    _: &ExperimentalConfig,
+    _: &experimental_modes::Plan,
+) -> Result<(), BackendError> {
+    Err(unsupported("experimental modes require Linux CUDA"))
 }
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
