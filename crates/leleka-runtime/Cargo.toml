@@ -7,11 +7,16 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+minijinja = { version = "=2.24.0", default-features = false, features = ["builtins", "macros", "multi_template", "adjacent_loop_items", "serde", "preserve_order", "loop_controls"] }
+minijinja-contrib = { version = "=2.24.0", default-features = false, features = ["pycompat"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.11"
 leleka-backend-api = { path = "../backend-api" }
 leleka-tokenizer = { path = "../tokenizer" }
 leleka-model-format = { path = "../model-format" }
 leleka-quant-core = { path = "../quant-core" }
+leleka-experimental-ref = { path = "../experimental-ref" }
 leleka-sampler-ref = { path = "../sampler-ref" }
 leleka-context = { path = "../context" }
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }

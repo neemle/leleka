@@ -55,12 +55,13 @@ pub struct TokenizerMetadata {
 /// Bounded, owned values for the model metadata keys consumed by model-format
 /// admission. Unknown keys continue to be skipped by the GGUF reader.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum MetadataValue {
+pub enum MetadataValue {
     Unsigned(u64),
     Signed(i64),
     Boolean(bool),
     Float(f64),
     Text(String),
+    BooleanArray(Vec<bool>),
     UnsignedArray(Vec<u64>),
     SignedArray(Vec<i64>),
     FloatArray(Vec<f64>),
@@ -91,6 +92,40 @@ pub struct VerifiedGgufFile {
 }
 
 const STREAM_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    static STREAM_BUFFER_TEST_OVERRIDE: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+// Production always uses `STREAM_BUFFER_BYTES`. Tests may shrink the span
+// stream buffer on their own thread to exercise multi-chunk behaviour with
+// small fixtures (see `with_test_stream_buffer`).
+#[cfg(test)]
+fn stream_buffer_bytes() -> usize {
+    STREAM_BUFFER_TEST_OVERRIDE.with(|cell| cell.get().unwrap_or(STREAM_BUFFER_BYTES))
+}
+
+#[cfg(not(test))]
+const fn stream_buffer_bytes() -> usize {
+    STREAM_BUFFER_BYTES
+}
+
+/// Test seam: run `body` with `stream_tensor` buffering spans in `bytes`-sized
+/// chunks (1..=16 MiB) on this thread only; restored even on panic.
+#[cfg(test)]
+pub(crate) fn with_test_stream_buffer<T>(bytes: usize, body: impl FnOnce() -> T) -> T {
+    assert!(bytes > 0 && bytes <= STREAM_BUFFER_BYTES);
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STREAM_BUFFER_TEST_OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(STREAM_BUFFER_TEST_OVERRIDE.with(|cell| cell.replace(Some(bytes))));
+    body()
+}
 const FLASH_NEXT_PROFILE_KEYS: &[&str] = &[
     "qwen4exp.block_count",
     "qwen4exp.embedding_length",
@@ -181,6 +216,14 @@ impl VerifiedGgufFile {
 
     pub fn index(&self) -> &TensorIndex {
         &self.index
+    }
+
+    /// A duplicate of the retained descriptor (same open file, not a path
+    /// reopen) for positional reads. `pread` neither uses nor moves the shared
+    /// cursor. The indexed size is observed first, as for every stream.
+    pub fn duplicate_descriptor(&self) -> Result<File> {
+        self.check_size()?;
+        Ok(self.file.try_clone()?)
     }
 
     /// Digest verified when opening, not a promise of later source immutability.
@@ -371,7 +414,7 @@ fn stream_file_span(
     mut consume: impl FnMut(&[u8]) -> std::io::Result<()>,
 ) -> Result<()> {
     file.seek(SeekFrom::Start(absolute))?;
-    let length = bytes.min(STREAM_BUFFER_BYTES as u64) as usize;
+    let length = bytes.min(stream_buffer_bytes() as u64) as usize;
     let mut buffer = Vec::new();
     buffer.try_reserve_exact(length)?;
     buffer.resize(length, 0);
@@ -445,6 +488,33 @@ fn validate_flash_next_profile(snapshot: &MetadataSnapshot) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Every metadata key/value of a GGUF file, in file order, bounded like the other readers (1M entries, 1 MiB
+/// strings, 1M-element arrays, 512 MiB of array text). Duplicate keys and nested arrays are refused, and so is a
+/// string that is not valid UTF-8 (`tools/gguf_reader.py` replaces bad bytes instead). Tensor payloads are never read.
+pub fn metadata_entries(path: &Path) -> Result<Vec<(String, MetadataValue)>> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    read_index_file(&mut file, size, false)?;
+    file.seek(SeekFrom::Start(0))?;
+    let mut cursor = Cursor::new(&mut file, size);
+    cursor.skip(16)?; // magic, version, tensor count
+    let count = cursor.u64()?;
+    if count > 1_000_000 {
+        return Err("unreasonable GGUF header count".into());
+    }
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for _ in 0..count {
+        let key = cursor.string()?;
+        if !seen.insert(key.clone()) {
+            return Err(format!("duplicate GGUF metadata key: {key}").into());
+        }
+        let kind = cursor.u32()?;
+        entries.push((key, cursor.metadata_value(kind)?));
+    }
+    Ok(entries)
 }
 
 /// Read only tokenizer fields after the complete GGUF header has passed inspection.
@@ -705,6 +775,11 @@ fn read_index_file(file: &mut File, size: u64, strict: bool) -> Result<TensorInd
         match (key.as_str(), kind) {
             ("general.architecture", 8) => architecture = Some(cursor.string()?),
             ("general.alignment", 4) => alignment = u64::from(cursor.u32()?),
+            ("general.alignment", _) => {
+                // tools/gguf_reader.py accepts any integer width; llama.cpp and the C++ engine read a uint32.
+                // Silently keeping the default would place the data section at the wrong byte.
+                return Err("general.alignment must be a uint32".into());
+            }
             ("split.no", 2) => split_no = Some(u64::from(cursor.u16()?)),
             ("split.count", 2) => split_count = Some(u64::from(cursor.u16()?)),
             ("split.tensors.count", 5) => {
@@ -839,7 +914,11 @@ fn read_index_file(file: &mut File, size: u64, strict: bool) -> Result<TensorInd
 
 pub fn block_geometry(kind: u32) -> Option<(u64, u64)> {
     // Mirrors engine/strata/include/strata/artifact/gguf_reader.hpp at the
-    // upstream commit recorded in docs/upstream.md.
+    // upstream commit recorded in docs/upstream.md, plus the kinds
+    // engine/strata/tools/gguf_reader.py BLOCK_GEOMETRY knows beyond it (Q8_K 15,
+    // IQ1_S 19, F64 28, MXFP4 39, NVFP4 40). Geometry is only a byte count: a
+    // consumer that cannot decode a kind still refuses it at use. Differential:
+    // control-plane/tests/gguf_header_differential.rs.
     Some(match kind {
         0 => (1, 4),
         1 | 30 => (1, 2),
@@ -854,14 +933,19 @@ pub fn block_geometry(kind: u32) -> Option<(u64, u64)> {
         12 => (256, 144),
         13 => (256, 176),
         14 => (256, 210),
+        15 => (256, 292),
         16 => (256, 66),
         17 => (256, 74),
         18 => (256, 98),
+        19 => (256, 50),
         20 => (32, 18),
         22 => (256, 82),
         23 => (256, 136),
         24 => (1, 1),
+        28 => (1, 8),
         29 => (256, 56),
+        39 => (32, 17),
+        40 => (64, 36),
         42 => (64, 18),
         _ => return None,
     })
@@ -1037,11 +1121,18 @@ impl<R: Read + Seek> Cursor<R> {
         }
         let capacity = count as usize;
         match element {
-            0 | 7 | 2 | 4 | 10 => {
+            7 => {
+                let mut values = Vec::with_capacity(capacity);
+                for _ in 0..count {
+                    values.push(self.u8()? != 0);
+                }
+                Ok(MetadataValue::BooleanArray(values))
+            }
+            0 | 2 | 4 | 10 => {
                 let mut values = Vec::with_capacity(capacity);
                 for _ in 0..count {
                     values.push(match element {
-                        0 | 7 => u64::from(self.u8()?),
+                        0 => u64::from(self.u8()?),
                         2 => u64::from(self.u16()?),
                         4 => u64::from(self.u32()?),
                         10 => self.u64()?,

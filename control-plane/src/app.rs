@@ -27,6 +27,20 @@ pub struct AppState {
     pub tokenizer: Option<Arc<Tokenizer>>,
     pub generation: Option<mpsc::Sender<GenerationCommand>>,
     pub response_history: Arc<RwLock<responses::ResponseHistory>>,
+    pub settings: Arc<crate::settings::Settings>,
+    /// Other names of the model (`aliases` in the config), answered like the model's own.
+    pub aliases: Arc<Vec<String>>,
+    /// Browser pages of these origins may call `/v1/*`.
+    pub cors: Arc<leleka_serving_policy::cors::Cors>,
+    /// Origins that count as this server's own page for `/settings` and `/v1/load|unload`.
+    pub trusted_origins: Arc<Vec<String>>,
+    /// Administrative channel to the worker supervisor (load/unload); `None` without a worker.
+    pub control: Option<mpsc::Sender<crate::worker::Control>>,
+    pub started_at: std::time::SystemTime,
+    /// Source of the model's chat template, served by `/props`.
+    pub chat_template: Option<Arc<str>>,
+    /// The MCP servers configured for the operator (`GET /mcp`).
+    pub mcp: Option<Arc<crate::mcp::Hub>>,
 }
 
 impl Default for AppState {
@@ -40,6 +54,14 @@ impl Default for AppState {
             tokenizer: None,
             generation: None,
             response_history: Arc::new(RwLock::new(responses::ResponseHistory::default())),
+            settings: Arc::new(crate::settings::Settings::default()),
+            aliases: Arc::new(Vec::new()),
+            cors: Arc::new(Default::default()),
+            trusted_origins: Arc::new(Vec::new()),
+            control: None,
+            started_at: std::time::SystemTime::now(),
+            chat_template: None,
+            mcp: None,
         }
     }
 }
@@ -66,6 +88,20 @@ pub fn router(state: AppState) -> Router {
         .route("/ready", get(ready))
         .route("/status", get(status))
         .route("/metrics", get(metrics))
+        .route("/api/health", get(crate::server_api::api_health))
+        .route("/props", get(crate::server_api::props))
+        .route("/slots", get(crate::server_api::slots))
+        .route("/v1/status", get(crate::server_api::v1_status))
+        .route("/mcp", get(crate::server_api::mcp_status))
+        .route(
+            "/settings",
+            get(crate::server_api::settings_get).post(crate::server_api::settings_post),
+        )
+        .route("/load", post(crate::server_api::load_post))
+        .route("/unload", post(crate::server_api::unload_post))
+        .route("/v1/load", post(crate::server_api::v1_load))
+        .route("/v1/unload", post(crate::server_api::v1_unload))
+        .route("/models", get(crate::models_api::list))
         .route("/v1/models", get(crate::models_api::list))
         .route("/v1/models/{id}", get(crate::models_api::retrieve))
         .route(
@@ -118,10 +154,16 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/admin/drain", post(drain))
         .route("/admin/resume", post(resume))
+        .fallback(crate::server_api::not_found)
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
             state.api_key.clone(),
             crate::auth::authorize,
+        ))
+        // Outermost: a browser's credential-less preflight is answered before authentication.
+        .layer(middleware::from_fn_with_state(
+            state.cors.clone(),
+            crate::server_api::cors_layer,
         ))
         .with_state(state)
 }
@@ -137,7 +179,10 @@ async fn lifecycle_status(State(state): State<AppState>) -> Json<serde_json::Val
         && lifecycle.requests_in_flight == 0
         && lifecycle.generation_jobs == 0
         && worker.metrics.active_since.is_none()
-        && matches!(worker.state, WorkerState::Ready | WorkerState::Unconfigured);
+        && matches!(
+            worker.state,
+            WorkerState::Ready | WorkerState::Unconfigured | WorkerState::Unloaded
+        );
     Json(
         serde_json::json!({"service":"strata-control", "server_pid":std::process::id(), "model":state.model,
         "draining":lifecycle.draining,
@@ -380,8 +425,7 @@ mod tests {
                 request: crate::wire::Generate {
                     token_ids: vec![10],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: crate::worker::GenerationResult::Buffered(result),
             })

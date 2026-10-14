@@ -41,8 +41,6 @@ struct Request {
     store: Option<bool>,
     stop: Option<Value>,
     logprobs: Option<bool>,
-    frequency_penalty: Option<f64>,
-    presence_penalty: Option<f64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,14 +148,6 @@ impl Request {
         }
         if self.logprobs == Some(true) {
             return Err(invalid("logprobs", "log probabilities are not supported"));
-        }
-        if self.frequency_penalty.is_some_and(|x| x != 0.0)
-            || self.presence_penalty.is_some_and(|x| x != 0.0)
-        {
-            return Err(invalid(
-                "frequency_penalty",
-                "nonzero frequency/presence penalties are not supported",
-            ));
         }
         if !self.stream && self.stream_options.is_some() {
             return Err(invalid(
@@ -389,6 +379,8 @@ pub async fn create(
         Ok(body) => body,
         Err(e) => return error(e.status(), "invalid_json", None, &e.to_string()),
     };
+    // Sampling extensions (top_k, min_p, penalties, seed, ...) are validated once, by the native request.
+    let (body, extensions) = crate::sampling::split_extensions(body);
     let request: Request = match serde_json::from_value(body) {
         Ok(r) => r,
         Err(e) => {
@@ -400,7 +392,7 @@ pub async fn create(
             );
         }
     };
-    let (request, stream, include_usage) = match request.into_responses() {
+    let (mut request, stream, include_usage) = match request.into_responses() {
         Ok(r) => r,
         Err((p, m)) => {
             return error(
@@ -411,6 +403,9 @@ pub async fn create(
             );
         }
     };
+    for (key, value) in extensions {
+        request[key] = value;
+    }
     let response = responses::create(State(state), Ok(Json(request))).await;
     if stream && response.status().is_success() {
         return stream_response(response.into_body(), include_usage);

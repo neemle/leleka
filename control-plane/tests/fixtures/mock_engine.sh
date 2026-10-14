@@ -113,6 +113,46 @@ case "$2" in
       esac
     done
     ;;
+  lifecycle)
+    printf 'boot\n' >> "$3/boots"
+    printf 'INFO engine=mock\nREADY %s stop\n' "${4:-4096}"
+    while IFS= read -r line; do
+      case "$line" in
+        'GEN 2 1,2') printf 'T 31\nT 32\nDONE 2 2 1.0 2.0 stop 0 0 0 0 0\n' ;;
+        QUIT) printf 'quit\n' >> "$3/quits"; exit 0 ;;
+        *) printf 'ERR unexpected request\n' ;;
+      esac
+    done
+    ;;
+  budget)
+    printf 'READY 4096 stop\n'
+    while IFS= read -r line; do
+      case "$line" in
+        'GEN 40 temperature=0.7 10,20')
+          printf '%s\n' "$line" >> "$3/requests"
+          printf 'PP 2 2 1 2.0\nT 31\nT 32\nT 33\nT 34\nT 35\n'
+          IFS= read -r stop || exit 3
+          [ "$stop" = STOP ] || exit 4
+          printf 'DONE 5 2 1.0 2.0 cancel 0 0 0 4 8\n' ;;
+        'GEN 35 temperature=0.7 10,20,31,32,33,90,91')
+          printf '%s\n' "$line" >> "$3/requests"
+          printf 'PP 7 7 1 2.0\nT 40\nT 41\nDONE 2 7 3.0 4.0 stop 0 0 5 1 2\n' ;;
+        'GEN 5 temperature=0.7 10,20')
+          printf '%s\n' "$line" >> "$3/requests"
+          printf 'T 31\nT 32\nT 33\nT 34\n'
+          IFS= read -r stop || exit 3
+          [ "$stop" = STOP ] || exit 4
+          printf 'DONE 4 2 1.0 2.0 cancel\n' ;;
+        QUIT) exit 0 ;;
+        *) printf 'ERR unexpected request\n' ;;
+      esac
+    done
+    ;;
+  stall)
+    printf 'READY 4096 stop\n'
+    IFS= read -r line || exit 3
+    sleep 30
+    ;;
   restart-loop)
     printf 'boot\n' >> "$3/boots"
     printf 'READY 262144 stop\n'

@@ -3,6 +3,14 @@ use super::*;
 impl<'ctx> QsaPromptAttention<'ctx>{
     pub(crate) fn attend_original_arena(&mut self,w:&mut NativeBatchWorkspace<'ctx>,stage:&QsaPromptStage<'ctx>,kv:&QsaPromptKv<'ctx>,snapshot:&QsaKvSnapshot,inputs:&crate::qsa_prompt_index::OriginalQsaDeviceSelection<'_, '_, '_, 'ctx>)->Result<()>{
         let t=inputs.rows();
+        // Original qsa_prompt_attn_batch choice over the resident INT8 pools: v2 on every sm_80+ card unless the
+        // STRATA_PROMPT_ATTN_V1 debug arm was requested through `set_switches`.
+        let(variants,guard_ix,attn_ix,scan_ix,shared)=match self.selected_kernel()?{
+            PromptAttnKernel::Int8V2=>(false,0,1,2,PromptAttnKernel::Int8V2.smem_bytes()),
+            PromptAttnKernel::Int8V1=>(true,0,1,4,PromptAttnKernel::Int8V1.smem_bytes()),
+            PromptAttnKernel::Fp16|PromptAttnKernel::HybridK8V4=>return Err(Error::UnsupportedQwenOperation),
+        };
+        if variants{self.ensure_variants()?;}
         self.validate()?;
         w.validate_context(self.context)?;
         stage.validate(self.context)?;
@@ -38,7 +46,7 @@ impl<'ctx> QsaPromptAttention<'ctx>{
             Arg::I32(end as i32),
             Arg::U64(status),
         ])?;
-        self.run(w, 0, [64, 1, 1], 256, 0, guard)?;
+        self.run_in(variants, w, guard_ix, [64, 1, 1], 256, 0, guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);
@@ -61,13 +69,13 @@ impl<'ctx> QsaPromptAttention<'ctx>{
             Arg::U64(out),
             Arg::I32(2051),
         ])?;
-        self.run(w, 1, [t as u32, 2, 1], 128, 45584, args)?;
+        self.run_in(variants, w, attn_ix, [t as u32, 2, 1], 128, shared, args)?;
         let scan = Arguments::new(vec![
             Arg::U64(out),
             Arg::I32((t * 6144) as i32),
             Arg::U64(status),
         ])?;
-        self.run(w, 2, [64, 1, 1], 256, 0, scan)?;
+        self.run_in(variants, w, scan_ix, [64, 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }

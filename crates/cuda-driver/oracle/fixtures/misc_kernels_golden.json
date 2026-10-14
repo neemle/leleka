@@ -1,0 +1,8 @@
+{
+"strata_q2":{"seed":"5eed01","blob_hash":"11cbd86f2c4b821b","gu_hash":"187f42429e4e5479","dn_hash":"c8c1b54c31f9b5f1"},
+"copy16":{"seed":"c0b16","half_bytes":4096,"down_bytes":2048,"ab_hash":"7b3ed8b4781251ca","c_hash":"1c0a6b50a4ad7da0"},
+"copy1":{"seed":"c0b01","half_bytes":1001,"down_bytes":77,"ab_hash":"b7a0ff492683b6f6","c_hash":"2df1dc5d99715f0c"},
+"iota":{"n":1000,"hash":"d2bbea23c68c8f13","tail_untouched":true},
+"swiglu":{"worst_relative_error":1.461e-07},
+"poison":{"bytes":4000,"words":1100,"max_blocks":3,"hash":"f30c0cc095e72873"}
+}

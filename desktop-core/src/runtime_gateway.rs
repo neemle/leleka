@@ -13,6 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use leleka_sampler_ref::params::FixedPoint;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, net::SocketAddr, sync::Arc, time::Duration};
@@ -418,12 +419,12 @@ async fn status(State(r): State<Registry>, h: HeaderMap) -> Response {
     }
     Json(json!({"schema_version":1,"runtimes":states})).into_response()
 }
-fn render(v: &Value) -> Result<(String, u32), &'static str> {
+fn render(v: &Value) -> Result<(String, u32, FixedPoint), &'static str> {
     let o = v.as_object().ok_or("invalid_json")?;
     for (key, value) in o {
         match key.as_str() {
             "model" | "input" | "instructions" | "stream" | "max_output_tokens" => {}
-            "temperature" if value.as_f64() == Some(0.0) => {}
+            key if leleka_serving_policy::fixed::SAMPLING_KEYS.contains(&key) => {}
             "store" if value == &Value::Bool(false) => {}
             "tools" if value.as_array().is_some_and(Vec::is_empty) => {}
             "text" if value == &json!({"format":{"type":"text"}}) => {}
@@ -433,6 +434,7 @@ fn render(v: &Value) -> Result<(String, u32), &'static str> {
     if o.get("stream").is_some_and(|v| !v.is_boolean()) {
         return Err("invalid_stream");
     }
+    let sampling = crate::runtime_sampling::from_json(o)?;
     let cap = o
         .get("max_output_tokens")
         .map(|v| v.as_u64().ok_or("invalid_output_limit"))
@@ -507,7 +509,7 @@ fn render(v: &Value) -> Result<(String, u32), &'static str> {
     if prompt.len() > 1024 * 1024 {
         return Err("prompt_limit");
     }
-    Ok((prompt, cap as u32))
+    Ok((prompt, cap as u32, sampling))
 }
 fn response_value(id: &str, model: &str, text: &str, status: &str, usage: &proto::Usage) -> Value {
     json!({"id":id,"object":"response","created_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0,|v|v.as_secs()),"model":model,"status":status,"output":[{"id":format!("msg_{id}"),"type":"message","role":"assistant","status":status,"content":[{"type":"output_text","text":text,"annotations":[]}]}],"usage":{"input_tokens":usage.input_tokens,"output_tokens":usage.output_tokens,"total_tokens":usage.input_tokens.saturating_add(usage.output_tokens),"input_tokens_details":{"cached_tokens":usage.reused_input_tokens}},"error":null,"incomplete_details":if status=="incomplete"{json!({"reason":"max_output_tokens"})}else{Value::Null}})
@@ -638,7 +640,7 @@ async fn responses(State(r): State<Registry>, h: HeaderMap, body: Bytes) -> Resp
     if r.0.experimental_native_tools && needs_tool_adapter(&v) {
         return tool_responses(r, index, v).await;
     }
-    let (prompt, cap) = match render(&v) {
+    let (prompt, cap, sampling) = match render(&v) {
         Ok(v) => v,
         Err(e) => return error(StatusCode::BAD_REQUEST, e),
     };
@@ -649,19 +651,16 @@ async fn responses(State(r): State<Registry>, h: HeaderMap, body: Bytes) -> Resp
         return error(StatusCode::SERVICE_UNAVAILABLE, "model_not_ready");
     };
     let request_id = uuid::Uuid::new_v4().to_string();
-    let stream = match accepted(
-        &mut client,
-        proto::GenerateRequest {
-            request_id: request_id.clone(),
-            expected_epoch: snapshot.epoch,
-            handle: loaded.handle,
-            prompt,
-            max_output_tokens: cap,
-            temperature_milli: 0,
-        },
-    )
-    .await
-    {
+    let mut generate = proto::GenerateRequest {
+        request_id: request_id.clone(),
+        expected_epoch: snapshot.epoch,
+        handle: loaded.handle,
+        prompt,
+        max_output_tokens: cap,
+        ..Default::default()
+    };
+    crate::runtime_sampling::apply(&mut generate, &sampling);
+    let stream = match accepted(&mut client, generate).await {
         Ok(s) => s,
         Err(_) => return error(StatusCode::BAD_GATEWAY, "runtime_dispatch_failed"),
     };
@@ -869,14 +868,15 @@ async fn tool_responses(registry: Registry, index: usize, value: Value) -> Respo
         return error(StatusCode::SERVICE_UNAVAILABLE, "model_not_ready");
     };
     let request_id = uuid::Uuid::new_v4().to_string();
-    let request = proto::GenerateRequest {
+    let mut request = proto::GenerateRequest {
         request_id: request_id.clone(),
         expected_epoch: snapshot.epoch,
         handle: loaded.handle,
         prompt: plan.prompt.clone(),
         max_output_tokens: plan.max_output_tokens,
-        temperature_milli: 0,
+        ..Default::default()
     };
+    crate::runtime_sampling::apply(&mut request, &plan.sampling);
     let stream = match accepted(&mut client, request.clone()).await {
         Ok(stream) => stream,
         Err(_) => return error(StatusCode::BAD_GATEWAY, "runtime_dispatch_failed"),
@@ -943,9 +943,15 @@ async fn tool_responses(registry: Registry, index: usize, value: Value) -> Respo
 mod tests {
     use super::*;
     #[test]
-    fn runtime_gateway_refuses_silent_sampling_tools_and_state() {
+    fn runtime_gateway_refuses_tools_state_and_out_of_contract_sampling() {
         for extra in [
-            json!({"temperature":0.5}),
+            json!({"temperature":2.5}),
+            json!({"temperature":0.1234}),
+            json!({"top_p":1.5}),
+            json!({"top_k":1.5}),
+            json!({"seed":-1}),
+            json!({"repetition_penalty":0}),
+            json!({"stop":["x"]}),
             json!({"tools":[{"type":"function","name":"run"}]}),
             json!({"previous_response_id":"resp_x"}),
             json!({"store":true}),
@@ -958,11 +964,37 @@ mod tests {
                 .extend(extra.as_object().unwrap().clone());
             assert!(render(&value).is_err());
         }
-        let (prompt, limit) =
+        let (prompt, limit, greedy) =
             render(&json!({"model":"native","input":"hello","max_output_tokens":2,"store":false}))
                 .unwrap();
         assert_eq!(limit, 2);
+        assert_eq!(greedy, FixedPoint::default());
         assert!(prompt.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
+    }
+    #[test]
+    fn runtime_gateway_forwards_the_full_sampling_contract_to_the_runtime_request() {
+        let (_, _, fixed) = render(&json!({
+            "model":"native","input":"hello","temperature":0.7,"top_p":0.9,"top_k":40,"min_p":0.05,
+            "repetition_penalty":1.1,"frequency_penalty":0.25,"presence_penalty":-0.5,
+            "penalty_last_n":128,"seed":42
+        }))
+        .unwrap();
+        let mut request = proto::GenerateRequest::default();
+        crate::runtime_sampling::apply(&mut request, &fixed);
+        assert_eq!(request.temperature_milli, 700);
+        assert_eq!(request.top_p_micro, Some(900_000));
+        assert_eq!(request.top_k, Some(40));
+        assert_eq!(request.min_p_micro, Some(50_000));
+        assert_eq!(request.repetition_penalty_micro, Some(1_100_000));
+        assert_eq!(request.frequency_penalty_micro, Some(250_000));
+        assert_eq!(request.presence_penalty_micro, Some(-500_000));
+        assert_eq!(request.penalty_last_n, Some(128));
+        assert_eq!(request.seed, Some(42));
+        let backend = crate::runtime_sampling::to_backend(&request).unwrap();
+        assert_eq!(backend.top_p_micro, Some(900_000));
+        assert_eq!(backend.seed, Some(42));
+        request.top_p_micro = Some(1_000_001);
+        assert!(crate::runtime_sampling::to_backend(&request).is_err());
     }
     fn trace() -> Trace {
         Trace {

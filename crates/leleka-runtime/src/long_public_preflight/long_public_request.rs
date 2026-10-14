@@ -63,7 +63,7 @@ fn encoded(tokenizer: &Tokenizer, repeats: usize) -> io::Result<(String, String,
         ],
         public_renderer::Effort::None,
     )
-    .map_err(refused)?;
+    .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
     if prompt.len() > BYTE_CAP {
         return Err(refused("framed prompt exceeds byte cap"));
     }

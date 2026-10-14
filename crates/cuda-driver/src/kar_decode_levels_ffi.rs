@@ -6,11 +6,14 @@
 // scalars. No caller-selected symbol, executable or geometry reaches here.
 const _: () = assert!(cfg!(target_endian = "little"));
 
-pub(crate) const KAR_LEVELS_MAX_ARGUMENTS: usize = 16;
+// 24 covers the widest closed experimental entry (18 parameters, experimental.rs); KAR's own entries use <= 8.
+pub(crate) const KAR_LEVELS_MAX_ARGUMENTS: usize = 24;
 
 pub(crate) enum KarArgument {
     Pointer(BufferHandle),
     Scalar(u32),
+    // A 64-bit integer parameter (`long long`); an optional pointer left null is `Scalar64(0)`.
+    Scalar64(u64),
 }
 
 struct KarLevelsStorage {
@@ -35,6 +38,7 @@ impl KarLevelsArgs {
             *slot = match argument {
                 KarArgument::Pointer(handle) => handle.qwen_address(),
                 KarArgument::Scalar(value) => u64::from(*value),
+                KarArgument::Scalar64(value) => *value,
             };
         }
         let storage = Box::into_raw(Box::new(KarLevelsStorage {

@@ -78,12 +78,17 @@ pub fn observer_adaptive_slots(path: PathBuf) -> Result<EvaluationObserver, &'st
     if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
         return Err("explicit_public_evaluation_required");
     }
-    let nonce = std::env::var("LELEKA_EVALUATION_NONCE")
-        .map_err(|_| "evaluation_nonce_required")?;
-    if nonce.len() != 36 || !nonce.bytes().enumerate().all(|(i, b)| {
-        if [8, 13, 18, 23].contains(&i) { b == b'-' }
-        else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }
-    }) {
+    let nonce =
+        std::env::var("LELEKA_EVALUATION_NONCE").map_err(|_| "evaluation_nonce_required")?;
+    if nonce.len() != 36
+        || !nonce.bytes().enumerate().all(|(i, b)| {
+            if [8, 13, 18, 23].contains(&i) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+            }
+        })
+    {
         return Err("invalid_evaluation_nonce");
     }
     observer_output(

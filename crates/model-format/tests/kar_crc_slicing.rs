@@ -64,7 +64,6 @@ fn scalar_integrity_stream(
     Ok(())
 }
 
-
 struct Counted<'a> {
     bytes: &'a [u8],
     position: usize,
@@ -102,15 +101,29 @@ fn compare_stream(
     fail_at: Option<usize>,
     expected: &str,
 ) {
-    let reader = || Counted { bytes, position: 0, limit: chunk, fail_at, calls: 0 };
+    let reader = || Counted {
+        bytes,
+        position: 0,
+        limit: chunk,
+        fail_at,
+        calls: 0,
+    };
     let mut old = reader();
     let old_result = outcome(scalar_integrity_stream(
-        &mut old, sections, expected_bytes, pin, &mut vec![0; chunk],
+        &mut old,
+        sections,
+        expected_bytes,
+        pin,
+        &mut vec![0; chunk],
     ));
     assert_eq!(old_result, expected);
     let mut changed = reader();
     let changed_result = outcome(verify_integrity_stream(
-        &mut changed, sections, expected_bytes, pin, &mut vec![0; chunk],
+        &mut changed,
+        sections,
+        expected_bytes,
+        pin,
+        &mut vec![0; chunk],
     ));
     assert_eq!(changed_result, old_result);
     assert_eq!(changed.position, old.position);
@@ -170,11 +183,16 @@ fn original_first_crc_slicing_states_tails_splits_and_stream_precedence() {
     let bytes = &domain[..187];
     let pin: [u8; 32] = Sha256::digest(bytes).into();
     let bounds = [17usize, 18, 25, 33, 42, 73, 106, 187];
-    let sections = || bounds.windows(2).map(|pair| Section {
-        offset: pair[0] as u64,
-        bytes: (pair[1] - pair[0]) as u64,
-        crc32: !scalar_step(!0, &bytes[pair[0]..pair[1]]),
-    }).collect::<Vec<_>>();
+    let sections = || {
+        bounds
+            .windows(2)
+            .map(|pair| Section {
+                offset: pair[0] as u64,
+                bytes: (pair[1] - pair[0]) as u64,
+                crc32: !scalar_step(!0, &bytes[pair[0]..pair[1]]),
+            })
+            .collect::<Vec<_>>()
+    };
     let sha_failure = "Integrity(\"KAR full archive SHA-256 mismatch\")";
     let crc_failure = "Integrity(\"KAR payload CRC-32 mismatch\")";
     let range_failure = "Range(\"KAR integrity section bounds\")";
@@ -210,10 +228,19 @@ fn original_first_crc_slicing_states_tails_splits_and_stream_precedence() {
         compare_stream(bytes, &overflow, 187, &pin, chunk, Some(0), range_failure);
         stream_comparisons += 15;
     }
-    compare_stream(bytes, &sections(), 187, &pin, 0, None,
-        "Range(\"KAR integrity buffer is empty\")");
+    compare_stream(
+        bytes,
+        &sections(),
+        187,
+        &pin,
+        0,
+        None,
+        "Range(\"KAR integrity buffer is empty\")",
+    );
     stream_comparisons += 1;
     assert_eq!(comparisons, 163792);
     assert_eq!(stream_comparisons, 196);
-    eprintln!("CRC-SLICING: scalar-first rolling_comparisons={comparisons} stream_comparisons={stream_comparisons} exact_required=true performance_measured=false");
+    eprintln!(
+        "CRC-SLICING: scalar-first rolling_comparisons={comparisons} stream_comparisons={stream_comparisons} exact_required=true performance_measured=false"
+    );
 }

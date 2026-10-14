@@ -5,6 +5,7 @@ pub(crate) mod original_prompt;
 #[path = "backend_original_serve.rs"]
 mod original_serve;
 pub use original_serve::{OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
+use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
     KarArchiveRef, KarExpertLevels, KarExpertSourceConfig,
@@ -13,6 +14,7 @@ pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
 #[path = "backend_measurement.rs"]
 mod measurement;
 use crate::{
+    conversation::resident::{ResidentConversations, ResidentPolicy},
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
         contract::{Dimension, Position, TokenId},
@@ -94,6 +96,10 @@ pub struct NativeBackendConfig {
     /// runtime level 2..=5 instead of the GGUF/MMQ expert path. Operator
     /// supplied and SHA-256 pinned; exclusive with the optimized owners.
     pub kar_expert_source: Option<KarExpertSourceConfig>,
+    /// EXPERIMENTAL Strata modes (Q4_0 / K8V4 / rotated KV, keyless V-only, KV streaming, control vectors).
+    /// `Default` is all-off and changes nothing; an enabled mode is admitted, digest-mixed and probed, and is
+    /// refused at Load until the forward pass consumes it (`experimental::FORWARD_CONSUMER_WIRED`).
+    pub experimental: ExperimentalConfig,
 }
 
 /// Operator-owned immutable metadata; no file path or policy enters RPCs.
@@ -282,6 +288,7 @@ pub fn original_serve_choice(
         kar_staged: config.kar_ple_source.is_some(),
         mtp: config.mtp_source.is_some(),
         kar_expert: config.kar_expert_source.is_some(),
+        experimental: !config.experimental.is_off(),
         context_tokens: config.context_tokens,
     };
     // The probe is only consulted when the mode could select the Original path.
@@ -985,16 +992,22 @@ fn serve_load(
     let (instance, serial, observer, execution, optimized, original) = identity_and_observer;
     let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    // Experimental modes: validate the combination with the Original's selection rules and refuse cheaply,
+    // before any model byte is read, while nothing in the forward pass consumes them.
+    let experimental_plan = experimental_modes::plan(&config.experimental)
+        .and_then(|plan| experimental_modes::ensure_consumed(&plan).map(|()| plan))
+        .map_err(|e| load_failure(LoadPhase::Config, experimental_error(e)))?;
     if original.is_some()
         && (observer.is_some()
             || optimized.is_some()
             || config.kar_expert_source.is_some()
+            || experimental_plan.is_some()
             || !matches!(&requested.inference_mode,
                 InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE))
     {
         return Err(load_failure(
             LoadPhase::Selection,
-            invalid("Original serve requires explicit KAR PLE MTP Load without observer, optimized owners or a KAR expert source"),
+            invalid("Original serve requires explicit KAR PLE MTP Load without observer, optimized owners, a KAR expert source or an experimental mode"),
         ));
     }
     if matches!(
@@ -1183,6 +1196,9 @@ fn serve_load(
         Some(source) => kar_expert_mode_digest(&mode_identity_digest, source.identity_digest()),
         None => mode_identity_digest,
     };
+    // An experimental mode changes model outputs, so it changes the mode (all-off leaves the digest alone).
+    let mode_identity_digest =
+        experimental_modes::mode_digest(&mode_identity_digest, &config.experimental);
     let mode_identity_digest = if original.is_some() {
         original_serve_execution_digest(&mode_identity_digest)
     } else {
@@ -1306,6 +1322,11 @@ fn serve_load(
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     if original.is_some() {
         return Err(load_failure(LoadPhase::Selection, unsupported("Original serve CUDA owners require Linux x86_64")));
+    }
+    if let Some(plan) = experimental_plan.as_ref() {
+        // Fail at Load, not at the first token, if an experimental PTX is unpinned or does not load.
+        probe_experimental(context.as_ref(), &config.experimental, plan)
+            .map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
     let output = if queued_owners {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1545,19 +1566,31 @@ fn serve_load(
         return Ok(());
     }
     let mut unload_reply = None;
-    let mut prefix_cache: Option<PrefixSession<'_>> = None;
+    // One live continuation, plus (operator opt-in) parked conversations with
+    // the Original's best-prefix / slot / byte-budget policy. Disabled (the
+    // default) this is exactly the former single resident prefix.
+    let mut conversations = ResidentConversations::<PrefixSession<'_>>::new(
+        ResidentPolicy::from_environment().unwrap_or_else(|reason| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-conversation configuration-rejected reason={reason}; parking disabled"
+            );
+            ResidentPolicy::disabled()
+        }),
+    );
     while !shared.shutdown.load(Ordering::Acquire) {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(_) => break,
             Ok(Command::Load(_, _, reply)) => {
-                prefix_cache = None;
+                conversations.clear();
                 let _ = reply.send(Err(exhausted(
                     "unload the existing model before another load",
                 )));
             }
             Ok(Command::Unload(candidate, reply)) => {
-                prefix_cache = None;
+                conversations.clear();
                 if candidate != loaded {
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                 } else {
@@ -1568,19 +1601,19 @@ fn serve_load(
             Ok(Command::Generate(candidate, request, cancel, reply)) => {
                 let _guard = ActiveGuard(shared);
                 if candidate != loaded {
-                    prefix_cache = None;
+                    conversations.clear();
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                     continue;
                 }
                 if !shared.ready.load(Ordering::Acquire) {
-                    prefix_cache = None;
+                    conversations.clear();
                     let _ = reply.send(Err(unavailable("native model is not ready")));
                     continue;
                 }
                 let prompt = match prepare_prompt(&tokenizer, &request, config.context_tokens) {
                     Ok(prompt) => prompt,
                     Err(error) => {
-                        prefix_cache = None;
+                        conversations.clear();
                         let _ = reply.send(Err(error));
                         continue;
                     }
@@ -1588,33 +1621,38 @@ fn serve_load(
                 let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                     .map_err(|_| unavailable("generation queue unavailable"))?;
                 if reply.send(Ok(stream)).is_err() {
-                    prefix_cache = None;
+                    conversations.clear();
                     continue;
                 }
                 // Take before attempting any work: no failed/cancelled request
-                // may leave a reusable earlier entry behind.
-                let old = prefix_cache.take().filter(|entry| {
-                    if entry.loaded != loaded
-                        || !append_compatible(&entry.continuation.tokens, &prompt)
-                    {
-                        return false;
-                    }
-                    match entry.continuation.decoder.validate_resume(
-                        &binding,
-                        &entry.session,
-                        &entry.continuation.product,
-                        &entry.continuation.tokens,
-                    ) {
-                        Ok(()) => true,
-                        Err(crate::qwen_forward::contract::Error::CudaExecution) => {
-                            // Dropping a poisoned session cannot mint a fresh
-                            // healthy session on the same actor/context.
-                            shared.ready.store(false, Ordering::Release);
-                            false
+                // may leave the entry it consumed behind. A candidate must be
+                // for this handle, a strict token-prefix of the prompt, and
+                // still validate against the device; a live session that is
+                // not the one continuing is parked (when enabled), not lost.
+                let old = conversations
+                    .take_for(&prompt, |entry| {
+                        if entry.loaded != loaded
+                            || !append_compatible(&entry.continuation.tokens, &prompt)
+                        {
+                            return false;
                         }
-                        Err(_) => false,
-                    }
-                });
+                        match entry.continuation.decoder.validate_resume(
+                            &binding,
+                            &entry.session,
+                            &entry.continuation.product,
+                            &entry.continuation.tokens,
+                        ) {
+                            Ok(()) => true,
+                            Err(crate::qwen_forward::contract::Error::CudaExecution) => {
+                                // Dropping a poisoned session cannot mint a fresh
+                                // healthy session on the same actor/context.
+                                shared.ready.store(false, Ordering::Release);
+                                false
+                            }
+                            Err(_) => false,
+                        }
+                    })
+                    .map(|resumed| resumed.session);
                 let (mut session, resume) = match old {
                     Some(entry) => (entry.session, Some(entry.continuation)),
                     None => (
@@ -1784,17 +1822,28 @@ fn serve_load(
                     }
                 }
                 if let Some(continuation) = pending_prefix {
-                    prefix_cache = Some(PrefixSession {
-                        loaded: loaded.clone(),
-                        session,
-                        continuation,
-                    });
+                    let committed = continuation.tokens.clone();
+                    conversations.publish(
+                        &committed,
+                        PrefixSession {
+                            loaded: loaded.clone(),
+                            session,
+                            continuation,
+                        },
+                    );
+                }
+                {
+                    use std::io::Write;
+                    for event in conversations.take_events() {
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-{event}");
+                    }
                 }
             }
         }
     }
     shared.ready.store(false, Ordering::Release);
-    drop(prefix_cache);
+    conversations.clear();
+    drop(conversations);
     {
         use std::io::Write;
         let moe = moe_cache.counters();
@@ -2091,6 +2140,40 @@ fn kar_expert_mode_digest(bound_digest: &str, identity: &[u8; 32]) -> String {
         let _ = write!(result, "{value:02x}");
     }
     result
+}
+fn experimental_error(error: experimental_modes::ExperimentalError) -> BackendError {
+    match error {
+        experimental_modes::ExperimentalError::Invalid(message) => invalid(message),
+        experimental_modes::ExperimentalError::Unsupported(message) => unsupported(message),
+    }
+}
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+fn probe_experimental(
+    context: &leleka_cuda_driver::Context<'_>,
+    config: &ExperimentalConfig,
+    plan: &experimental_modes::Plan,
+) -> Result<(), BackendError> {
+    use leleka_cuda_driver::experimental::ExperimentalError;
+    for program in &plan.programs {
+        leleka_cuda_driver::experimental_gpu::Experimental::open(context, *program, &config.opt_in)
+            .and_then(|opened| opened.close())
+            .map_err(|error| match error {
+                ExperimentalError::Unpinned(_) => unsupported("experimental PTX is not pinned"),
+                ExperimentalError::NotEnabled(_) | ExperimentalError::Invalid(_) => {
+                    invalid("experimental program is not enabled for this configuration")
+                }
+                ExperimentalError::Driver(_) => unavailable("experimental program failed to load"),
+            })?;
+    }
+    Ok(())
+}
+#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+fn probe_experimental(
+    _: &leleka_cuda_driver::Context<'_>,
+    _: &ExperimentalConfig,
+    _: &experimental_modes::Plan,
+) -> Result<(), BackendError> {
+    Err(unsupported("experimental modes require Linux CUDA"))
 }
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {

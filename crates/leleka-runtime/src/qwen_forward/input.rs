@@ -158,7 +158,10 @@ impl InputStage {
                     }
                     cache.gather(provider, &rows)?
                 }
-                (None, None) => gather_ple(binding, &rows).map_err(Error::from)?,
+                (None, None) => {
+                    let pending = binding.ple_issue(&rows).map_err(|e| Error::from(InputError::Binding(e)))?;
+                    gather_ple(binding, &rows, pending).map_err(Error::from)?
+                }
                 _ => return Err(Error::IdentityMismatch),
             };
             if gathered.len() != EMBEDDING_VALUES {
@@ -183,10 +186,13 @@ impl InputStage {
         let prior = txn.input_predecessors().map_err(InputError::Validation)?;
         let rows = hash::rows(token.get(), prior, binding.input_constants())
             .map_err(InputError::Validation)?;
+        // The 16 rows depend only on the token and its predecessors: start the
+        // SSD reads now so they overlap the embedding read.
+        let pending = binding.ple_issue(&rows).map_err(InputError::Binding)?;
         let embedding = binding
             .embedding_row(token.get())
             .map_err(InputError::Binding)?;
-        let ple = gather_ple(binding, &rows)?;
+        let ple = gather_ple(binding, &rows, pending)?;
         let streams = ResidualStreams::broadcast(&embedding).map_err(InputError::Validation)?;
         Ok(InputReady {
             binding: binding.identity(),
@@ -215,8 +221,11 @@ fn validate_ids(
 fn gather_ple(
     binding: &ModelBinding,
     rows: &[u64; 16],
+    pending: crate::model_binding::qwen4exp_input::PlePending,
 ) -> std::result::Result<Box<[f32]>, InputError> {
-    gather_rows(rows, |row| binding.ple_row(row))
+    let decoded = binding.ple_collect(pending).map_err(InputError::Binding)?;
+    let mut decoded = decoded.into_iter();
+    gather_rows(rows, |_| decoded.next().ok_or(InputBindingError::Read))
 }
 fn gather_rows(
     rows: &[u64; 16],

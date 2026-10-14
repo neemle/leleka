@@ -98,16 +98,16 @@ pub async fn verify(manifest: &Manifest, output: &Path) -> Result<()> {
     Ok(())
 }
 
-pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
-    fs::create_dir_all(output).await?;
-    preflight_space(manifest, output).await?;
+/// The HTTP client every acquisition path uses: HTTPS with the bundled root set, loopback HTTP for local mirrors and
+/// tests, no redirects to other schemes or with credentials.
+pub(crate) fn http_client() -> Result<Client> {
     // A scratch image and a standalone musl binary may have no host CA store.
     // Keep certificate and hostname verification, with a root set in the binary.
     let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
         .map(|der| reqwest::Certificate::from_der(der.as_ref()))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let client = Client::builder()
+    Ok(Client::builder()
         .tls_certs_only(roots)
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(120))
@@ -128,7 +128,13 @@ pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
                 attempt.error("refusing a non-HTTPS model redirect")
             }
         }))
-        .build()?;
+        .build()?)
+}
+
+pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
+    fs::create_dir_all(output).await?;
+    preflight_space(manifest, output).await?;
+    let client = http_client()?;
     let hub_token = match std::env::var("HF_TOKEN") {
         Ok(token) if token.is_empty() => None,
         Ok(token) if token.chars().any(char::is_whitespace) => {

@@ -1,0 +1,8 @@
+# one pure module per line (crates/cuda-driver/src/<name>.rs)
+qsa_prompt_attention_select
+original_prefill_schedule
+runtime:backend_original_prompt
+mmq_original_prefill_misc
+device_arena
+native_flash_attn
+s_gemv_legacy

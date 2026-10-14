@@ -770,11 +770,12 @@ fn sec_uc143_both_replaced_paths_preserve_owned_metadata_and_rank2_rank3_ple_byt
 }
 
 #[test]
-fn large_rows_chunk_at_64k_abort_immediately_then_recover_exact_cursor() {
+fn large_rows_chunk_by_stream_buffer_abort_immediately_then_recover_exact_cursor() {
     let (mut artifact, fixtures) = miniature();
     let role = TensorRole::Global(GlobalRole::Output);
     let mut sizes = Vec::new();
     let mut actual = Vec::new();
+    // Production buffers 16 MiB, so a 128 KiB row arrives as one chunk.
     artifact
         .stream_row(role, 1, |chunk| {
             sizes.push(chunk.len());
@@ -782,19 +783,35 @@ fn large_rows_chunk_at_64k_abort_immediately_then_recover_exact_cursor() {
             Ok(())
         })
         .unwrap();
+    assert_eq!(sizes, [131072]);
+    assert_eq!(actual, fixtures[0].payloads[14][131072..262144]);
+    // Shrink the stream buffer to 64 KiB so each row spans two chunks.
+    sizes.clear();
+    actual.clear();
+    crate::gguf::with_test_stream_buffer(65536, || {
+        artifact
+            .stream_row(role, 1, |chunk| {
+                sizes.push(chunk.len());
+                actual.extend_from_slice(chunk);
+                Ok(())
+            })
+            .unwrap();
+    });
     assert_eq!(sizes, [65536, 65536]);
     assert_eq!(actual, fixtures[0].payloads[14][131072..262144]);
     let mut callbacks = 0;
-    let error = artifact
-        .stream_row(role, 0, |chunk| {
-            callbacks += 1;
-            assert_eq!(chunk, &fixtures[0].payloads[14][..65536]);
-            Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "synthetic callback abort",
-            ))
-        })
-        .unwrap_err();
+    let error = crate::gguf::with_test_stream_buffer(65536, || {
+        artifact
+            .stream_row(role, 0, |chunk| {
+                callbacks += 1;
+                assert_eq!(chunk, &fixtures[0].payloads[14][..65536]);
+                Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "synthetic callback abort",
+                ))
+            })
+            .unwrap_err()
+    });
     assert_eq!(callbacks, 1);
     assert!(matches!(error, BindingError::Io(_)));
     assert_eq!(

@@ -92,7 +92,7 @@ fn original_stream_first_digest_capture_bytes_priority_coverage_and_source_owner
         .copy_resident_tensor(&resident, 3, vec![0; 17].into_boxed_slice())
         .unwrap();
     assert_eq!(&*out, &expected[3..20]);
-    let mut foreign = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
+    let foreign = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
     assert!(
         foreign
             .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())

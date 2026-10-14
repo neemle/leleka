@@ -22,10 +22,12 @@ accepted-prefix commit. The preview path (the Rust-native decoder chain) is unch
 
 `leleka-inference ... [--backend-mode auto|original|preview] [--original-prefill-capacity N] [--mtp-rt-dir PATH] [--spec-min-p F]`
 
-* `auto` (default): the Original path when every compiled asset and every verifier window producer it needs
-  is present in the build (`leleka_cuda_driver::unsealed_original_serve_assets()`) **and** the configuration
-  can feed it (inherited sealed KAR archive, MTP pack, no KAR expert source, context within the trained
-  size); otherwise the preview path, with the reason on stderr. An `--experimental-*` flag selects preview
+* `auto` (default): the Original path when every compiled asset and every verifier window asset/producer it
+  needs is present in the build (`leleka_cuda_driver::unsealed_original_serve_assets()`: native head,
+  sampler, verifier and MTP-session PTX, the window kernels `unsealed_window_assets()`, and any producer in
+  `UNBOUND_PRODUCERS`) **and** the configuration can feed it (inherited sealed KAR archive, MTP pack, no KAR
+  expert source, no experimental mode, context within the trained size); otherwise the preview path, with the
+  reason on stderr. An `--experimental-*` flag selects preview
   unless the mode is given explicitly.
 * `original`: never falls back. Refuses naming what is missing, e.g. the unbound window producers or an
   unsealed PTX; refuses a KAR expert source (the Original executors read the pinned model's own mapped
@@ -75,8 +77,11 @@ first missing producer's name; that is the expected result until they are bound.
 
 ## Open items
 
-* The verifier window producers in `UNBOUND_PRODUCERS` (bound by other work); the compiled assets the probe
-  lists as unsealed (native head, sampler, MTP session PTX).
+* The compiled assets the probe lists as unsealed: native head, sampler, MTP session PTX and the two window
+  kernels (`original_verify_window_moe_experts.ptx`, `original_verify_window_qsa_gate.ptx`), which fail the
+  whole window before capture until Root seals them. All 21 former window producers are bound by the
+  planner; the runtime attaches projections, hyper-connection/PLE, QSA and router/shared-expert operands
+  (`dense_original_verify.rs`, `cache_original_verify.rs`) to every window graph.
 * A new `OriginalVerifier` is assembled and its graphs captured for every request (the QSA owners move one
   way into its journal); keeping one alive across requests needs a re-seed path.
 * Routed experts run on the all-CPU pool; there is no GPU expert residency or PCIe plan (the driver publishes

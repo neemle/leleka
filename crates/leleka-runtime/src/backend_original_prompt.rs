@@ -211,6 +211,104 @@ impl Iterator for PromptPlan<'_> {
     }
 }
 
+/// What the serving owner executes for each action of a [`PromptPlan`]. The Original's `Prefill::run` chunks a
+/// `Batched` action internally (`for c0 += m.T`); here one action is one chunk, `count <= capacity`, so the owner
+/// runs exactly one `OriginalPromptExecutor::forward` + publish per action.
+pub(crate) trait PromptRunner {
+    type Error;
+    /// `should_stop()` of the Original, checked before every action.
+    fn cancelled(&mut self) -> bool;
+    /// `Prefill::run` over `action.first .. action.first + action.count` (a real target+draft transaction).
+    fn batched(&mut self, action: &PromptAction) -> core::result::Result<(), Self::Error>;
+    /// Short segments: verifier windows of at most `verify_width` rows.
+    fn verify_window(&mut self, action: &PromptAction) -> core::result::Result<(), Self::Error>;
+    /// The last prompt token alone, left to the first decode window.
+    fn final_seed(&mut self, action: &PromptAction) -> core::result::Result<(), Self::Error>;
+    /// Only at a real segment end (`checkpoint_after`), after the completed commit/drain; `end` is the first
+    /// position NOT covered by the checkpointed prefix.
+    fn checkpoint(&mut self, end: usize) -> core::result::Result<(), Self::Error>;
+}
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct DriveSummary {
+    pub batched_chunks: usize,
+    pub batched_rows: usize,
+    pub verify_windows: usize,
+    pub verify_rows: usize,
+    pub checkpoints: usize,
+    pub final_seed: bool,
+    /// First position the plan covered, and one past the last (the prompt length).
+    pub first: usize,
+    pub end: usize,
+}
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum DriveError<E> {
+    Cancelled { at: usize },
+    /// The plan skipped or repeated positions, or a batched action exceeds the admitted capacity.
+    Contract(&'static str),
+    Runner(E),
+}
+/// The prompt scheduler caller: walks a plan to its end, checking the contract the Original relies on between
+/// `generate.cpp` and `Prefill::run` (contiguous positions, `count <= capacity`, one final seed, checkpoints only on
+/// segment ends) and delegating every action to the runner. Stops at the first runner error.
+pub(crate) fn drive<R: PromptRunner>(
+    plan: PromptPlan<'_>,
+    admitted_capacity: usize,
+    runner: &mut R,
+) -> core::result::Result<DriveSummary, DriveError<R::Error>> {
+    let mut summary = DriveSummary::default();
+    let mut cursor: Option<usize> = None;
+    for action in plan {
+        if runner.cancelled() {
+            return Err(DriveError::Cancelled { at: action.first });
+        }
+        if action.count == 0 || action.first.checked_add(action.count).is_none() {
+            return Err(DriveError::Contract("empty or overflowing action"));
+        }
+        if cursor.is_some_and(|expected| expected != action.first) {
+            return Err(DriveError::Contract("plan positions are not contiguous"));
+        }
+        if cursor.is_none() {
+            summary.first = action.first;
+        }
+        let end = action.first + action.count;
+        match action.path {
+            PromptPath::Batched { capacity } => {
+                if action.count > capacity || capacity > admitted_capacity {
+                    return Err(DriveError::Contract("batched chunk exceeds the admitted capacity"));
+                }
+                runner.batched(&action).map_err(DriveError::Runner)?;
+                summary.batched_chunks += 1;
+                summary.batched_rows += action.count;
+            }
+            PromptPath::Verify => {
+                runner.verify_window(&action).map_err(DriveError::Runner)?;
+                summary.verify_windows += 1;
+                summary.verify_rows += action.count;
+            }
+            PromptPath::FinalSeed => {
+                if summary.final_seed || action.count != 1 {
+                    return Err(DriveError::Contract("the final seed is one row, once"));
+                }
+                runner.final_seed(&action).map_err(DriveError::Runner)?;
+                summary.final_seed = true;
+            }
+        }
+        if action.checkpoint_after {
+            if matches!(action.path, PromptPath::FinalSeed) {
+                return Err(DriveError::Contract("checkpoint after the final seed"));
+            }
+            runner.checkpoint(end).map_err(DriveError::Runner)?;
+            summary.checkpoints += 1;
+        }
+        cursor = Some(end);
+        summary.end = end;
+    }
+    if !summary.final_seed {
+        return Err(DriveError::Contract("the plan never reached the final seed"));
+    }
+    Ok(summary)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,5 +400,64 @@ mod tests {
         assert!(PromptPlan::new(&frame,0,None,Some(&pictures[..201]),o,8192).is_err());
         assert!(PromptPlan::new(&frame,0,None,None,o,0).is_err());
         assert!(choose_auto_capacity(262144,8192,128,85,|_|Ok(1)).unwrap().is_none());
+    }
+
+    struct Recorder {
+        log: Vec<(&'static str, usize, usize)>,
+        stop_after: Option<usize>,
+        fail_on: Option<&'static str>,
+    }
+    impl PromptRunner for Recorder {
+        type Error = &'static str;
+        fn cancelled(&mut self) -> bool { self.stop_after.is_some_and(|n| self.log.len() >= n) }
+        fn batched(&mut self, a: &PromptAction) -> core::result::Result<(), Self::Error> {
+            if self.fail_on == Some("batched") { return Err("batched failed"); }
+            self.log.push(("batched", a.first, a.count)); Ok(())
+        }
+        fn verify_window(&mut self, a: &PromptAction) -> core::result::Result<(), Self::Error> { self.log.push(("verify", a.first, a.count)); Ok(()) }
+        fn final_seed(&mut self, a: &PromptAction) -> core::result::Result<(), Self::Error> { self.log.push(("seed", a.first, a.count)); Ok(()) }
+        fn checkpoint(&mut self, end: usize) -> core::result::Result<(), Self::Error> { self.log.push(("checkpoint", end, 0)); Ok(()) }
+    }
+
+    #[test]
+    fn drive_executes_a_plan_in_order_with_checkpoints_and_the_final_seed() {
+        let o = PromptOptions::original_mode17(262144);
+        let mut frame = vec![17; 202];
+        for i in [0, 17, 195] { frame[i] = 248045; }
+        let plan = PromptPlan::new(&frame, 0, None, None, o, 8192).unwrap();
+        let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
+        let s = drive(plan, 8192, &mut r).unwrap();
+        assert_eq!(r.log, vec![("batched", 0, 195), ("checkpoint", 195, 0), ("verify", 195, 4), ("verify", 199, 2), ("seed", 201, 1)]);
+        assert_eq!((s.batched_chunks, s.batched_rows, s.verify_windows, s.verify_rows, s.checkpoints, s.final_seed, s.first, s.end),
+                   (1, 195, 2, 6, 1, true, 0, 202));
+        // a long segment is cut into admitted-capacity chunks
+        let long = vec![7; 20000];
+        let plan = PromptPlan::new(&long, 0, None, None, o, 8192).unwrap();
+        let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
+        let s = drive(plan, 8192, &mut r).unwrap();
+        assert_eq!(r.log.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(), vec![("batched", 8192), ("batched", 8192), ("batched", 3615), ("seed", 1)]);
+        assert_eq!((s.batched_rows, s.end), (19999, 20000));
+        // resume from a cached prefix: positions start there and stay contiguous
+        let plan = PromptPlan::new(&long, 12000, None, None, o, 8192).unwrap();
+        let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
+        let s = drive(plan, 8192, &mut r).unwrap();
+        assert_eq!(s.first, 12000);
+        assert_eq!(r.log.first().map(|e| e.1), Some(12000));
+    }
+
+    #[test]
+    fn drive_stops_on_cancel_runner_error_and_contract_violations() {
+        let o = PromptOptions::original_mode17(262144);
+        let tokens = vec![7; 20000];
+        let mut r = Recorder { log: vec![], stop_after: Some(1), fail_on: None };
+        assert_eq!(drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 8192, &mut r), Err(DriveError::Cancelled { at: 8192 }));
+        assert_eq!(r.log.len(), 1);
+        let mut r = Recorder { log: vec![], stop_after: None, fail_on: Some("batched") };
+        assert_eq!(drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 8192, &mut r), Err(DriveError::Runner("batched failed")));
+        // an executor built for a smaller capacity than the plan was admitted with
+        let mut r = Recorder { log: vec![], stop_after: None, fail_on: None };
+        assert_eq!(drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 4096, &mut r),
+                   Err(DriveError::Contract("batched chunk exceeds the admitted capacity")));
+        assert!(r.log.is_empty());
     }
 }

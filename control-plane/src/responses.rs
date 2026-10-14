@@ -500,6 +500,17 @@ pub struct CreateRequest {
     pub tool_choice: Option<Value>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    /// Original-server sampling extensions (top level, like `serve/server.py`): see `sampling`.
+    pub top_k: Option<i64>,
+    pub min_p: Option<f64>,
+    pub repetition_penalty: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub penalty_last_n: Option<i64>,
+    pub seed: Option<u64>,
+    pub strata_tune: Option<crate::sampling::Tune>,
+    pub experimental_speed_projection: Option<bool>,
+    pub reasoning_budget_tokens: Option<Value>,
     pub truncation: Option<String>,
     pub metadata: Option<Map<String, Value>>,
     pub store: Option<bool>,
@@ -528,6 +539,53 @@ pub enum TextFormat {
 }
 
 impl CreateRequest {
+    /// The request's sampling fields as the Original's serving layer reads them.
+    pub fn sampling(&self) -> leleka_sampler_ref::RequestSampling {
+        leleka_sampler_ref::RequestSampling {
+            temperature: self.temperature,
+            top_p: self.top_p,
+            top_k: self.top_k,
+            min_p: self.min_p,
+            repetition_penalty: self.repetition_penalty,
+            frequency_penalty: self.frequency_penalty,
+            presence_penalty: self.presence_penalty,
+            penalty_last_n: self.penalty_last_n,
+            seed: self.seed,
+        }
+    }
+
+    /// Fill what the request left out from the server defaults: the config's `sampling` block,
+    /// then the shared Chat settings (`{**config, **shared}`, request fields win, an explicit
+    /// `temperature: 0` stays greedy), the shared `max_tokens`, and the shared reasoning effort.
+    pub fn apply_defaults(&mut self, settings: &crate::settings::Settings) {
+        let merged = settings.merged();
+        let shared = settings.shared();
+        let effective =
+            leleka_sampler_ref::RequestSampling::overlay(&merged.sampling, &self.sampling());
+        self.temperature = effective.temperature;
+        self.top_p = effective.top_p;
+        self.top_k = effective.top_k;
+        self.min_p = effective.min_p;
+        self.repetition_penalty = effective.repetition_penalty;
+        self.frequency_penalty = effective.frequency_penalty;
+        self.presence_penalty = effective.presence_penalty;
+        self.penalty_last_n = effective.penalty_last_n;
+        self.seed = effective.seed;
+        self.experimental_speed_projection = self
+            .experimental_speed_projection
+            .or(merged.experimental_speed_projection);
+        if self.max_output_tokens.is_none()
+            && let Some(limit) = shared.max_tokens
+        {
+            self.max_output_tokens = Some(limit.min(u64::from(u32::MAX)) as u32);
+        }
+        if self.reasoning.is_none()
+            && let Some(effort) = &shared.reasoning_effort
+        {
+            self.reasoning = Some(json!({"effort": effort}));
+        }
+    }
+
     fn forced_tool(&self) -> Option<&str> {
         self.tool_choice
             .as_ref()
@@ -608,17 +666,20 @@ impl CreateRequest {
         if self.max_output_tokens == Some(0) {
             return Err(("max_output_tokens", "max_output_tokens must be positive"));
         }
-        if self
-            .temperature
-            .is_some_and(|value| !value.is_finite() || !(0.0..=2.0).contains(&value))
-        {
-            return Err(("temperature", "temperature must be between 0 and 2"));
+        crate::sampling::validate(&self.sampling())?;
+        if let Some(tune) = &self.strata_tune {
+            crate::sampling::validate_tune(tune)?;
         }
-        if self
-            .top_p
-            .is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value))
+        if leleka_serving_policy::reasoning::parse_budget(
+            self.reasoning_budget_tokens.as_ref(),
+            None,
+        )
+        .is_err()
         {
-            return Err(("top_p", "top_p must be between 0 and 1"));
+            return Err((
+                "reasoning_budget_tokens",
+                "reasoning_budget_tokens must be a whole number of tokens (0: no budget)",
+            ));
         }
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { name, schema, .. },
@@ -773,7 +834,7 @@ fn parse_request(
     if state
         .model
         .as_ref()
-        .is_some_and(|model| model != &request.model)
+        .is_some_and(|model| model != &request.model && !state.aliases.contains(&request.model))
     {
         return Err(Box::new(api_error(
             StatusCode::NOT_FOUND,
@@ -910,6 +971,9 @@ pub async fn create(
         Ok(request) => request,
         Err(error) => return *error,
     };
+    if let Err(response) = crate::server_api::ensure_loaded(&state).await {
+        return *response;
+    }
     if state.worker.read().await.state != WorkerState::Ready {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -937,6 +1001,7 @@ pub async fn create(
             message,
         );
     }
+    request.apply_defaults(&state.settings);
     let token_ids = match prepare_input_tokens(&state, &mut request, tokenizer.clone()).await {
         Ok(ids) => ids,
         Err(error) => return *error,
@@ -957,8 +1022,11 @@ pub async fn create(
         max_new: request
             .max_output_tokens
             .unwrap_or(32768.min(remaining).max(1)),
-        temperature: request.temperature,
-        top_p: request.top_p,
+        sampling: request.sampling(),
+        tune: request.strata_tune.map(Into::into),
+        cvec: request.experimental_speed_projection,
+        embeddings: None,
+        reasoning: reasoning_plan(&request, &state, tokenizer),
     };
     if request.stream {
         let (events, received) = mpsc::channel(16);
@@ -1327,6 +1395,37 @@ impl ReasoningStream {
     }
 }
 
+/// The reasoning-budget wrap-up for this request, if thinking is on and a budget is set (the
+/// request's `reasoning_budget_tokens`, else the config's).
+fn reasoning_plan(
+    request: &CreateRequest,
+    state: &AppState,
+    tokenizer: &Arc<Tokenizer>,
+) -> Option<crate::wire::ReasoningPlan> {
+    if !reasoning_enabled(request) {
+        return None;
+    }
+    let budget = leleka_serving_policy::reasoning::parse_budget(
+        request.reasoning_budget_tokens.as_ref(),
+        state.settings.reasoning_budget_default(),
+    )
+    .ok()??;
+    let wrap_up = tokenizer
+        .encode(leleka_serving_policy::reasoning::WRAP_UP, true)
+        .ok()?;
+    let stop_ids = ["<|im_end|>", "<|endoftext|>"]
+        .into_iter()
+        .filter_map(|name| tokenizer.special_id(name))
+        .collect();
+    let bytes_of = tokenizer.clone();
+    Some(crate::wire::ReasoningPlan {
+        budget,
+        wrap_up,
+        stop_ids,
+        token_bytes: Arc::new(move |id| bytes_of.decode_bytes(&[id]).unwrap_or_default()),
+    })
+}
+
 fn is_structured(request: &CreateRequest) -> bool {
     request
         .text
@@ -1664,7 +1763,6 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
             &catalog.flat
         },
     )
-    .map_err(str::to_owned)
 }
 
 fn stream_live_text(
@@ -4113,6 +4211,264 @@ mod tests {
         );
         worker.await.unwrap();
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Run one request through `route` against a fake worker and return the `Generate` it was handed.
+    async fn captured_generate<F, Fut>(
+        settings: crate::settings::Settings,
+        body: Value,
+        route: F,
+    ) -> (StatusCode, Option<Generate>)
+    where
+        F: FnOnce(
+            State<AppState>,
+            Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+        ) -> Fut,
+        Fut: std::future::Future<Output = Response>,
+    {
+        let (tokenizer, root) = test_tokenizer();
+        let (sender, mut receiver) = mpsc::channel(1);
+        let mut state = AppState::default();
+        state.worker.write().await.state = WorkerState::Ready;
+        state.tokenizer = Some(tokenizer);
+        state.generation = Some(sender);
+        state.settings = Arc::new(settings);
+        let worker = tokio::spawn(async move {
+            let command: GenerationCommand = receiver.recv().await?;
+            let request = command.request.clone();
+            let prompt_tokens = command.request.token_ids.len() as u64;
+            let events = vec![
+                Event::Token(79),
+                Event::Token(75),
+                Event::Done(Done {
+                    generated: 2,
+                    prompt_tokens,
+                    prompt_ms: 1.0,
+                    decode_ms: 2.0,
+                    finish: Finish::Stop,
+                    drafts_accepted: None,
+                    drafts_offered: None,
+                    reused: Some(0),
+                    expert_hits: None,
+                    expert_lookups: None,
+                }),
+            ];
+            match command.result {
+                GenerationResult::Buffered(result) => {
+                    let _ = result.send(Ok(events));
+                }
+                GenerationResult::Streaming(sender) => {
+                    for event in events {
+                        let _ = sender.send(Ok(event)).await;
+                    }
+                }
+                GenerationResult::Finished => {}
+            }
+            Some(request)
+        });
+        let response = route(State(state), Ok(Json(body))).await;
+        let status = response.status();
+        let _ = to_bytes(response.into_body(), usize::MAX).await;
+        // A request refused before the queue never reaches the worker; any other answer (even an
+        // error about the fake worker's output) means the worker was handed the request.
+        let generate = if matches!(
+            status,
+            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND | StatusCode::NOT_IMPLEMENTED
+        ) {
+            worker.abort();
+            None
+        } else {
+            worker.await.unwrap()
+        };
+        fs::remove_dir_all(root).unwrap();
+        (status, generate)
+    }
+
+    fn all_sampling_fields() -> Value {
+        json!({"temperature": 0.7, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
+            "repetition_penalty": 1.1, "frequency_penalty": 0.25, "presence_penalty": 0.5,
+            "penalty_last_n": 128, "seed": 42,
+            "strata_tune": {"pcie_frac": 0.0, "spec_min_p": 0.25}, "experimental_speed_projection": false})
+    }
+
+    const FULL_KEYS: &str = " temperature=0.7 top_p=0.9 top_k=40 min_p=0.05 penalty_repeat=1.1 penalty_freq=0.25 penalty_present=0.5 penalty_last_n=128 seed=42 pcie_frac=0.0 spec_min_p=0.25 cvec=0";
+
+    fn merge(mut base: Value, extra: Value) -> Value {
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        base
+    }
+
+    #[tokio::test]
+    async fn responses_forward_every_original_gen_field() {
+        for stream in [false, true] {
+            let body = merge(
+                json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}, "stream": stream}),
+                all_sampling_fields(),
+            );
+            let (status, generate) = captured_generate(Default::default(), body, create).await;
+            assert_eq!(status, StatusCode::OK);
+            let line = generate.unwrap().line().unwrap();
+            assert!(
+                line.starts_with(&format!("GEN 32768{FULL_KEYS} ")),
+                "{line}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn chat_completions_forward_penalties_and_extensions() {
+        let body = merge(
+            json!({"model": "strata-local", "messages": [{"role": "user", "content": "Hello"}]}),
+            all_sampling_fields(),
+        );
+        let (status, generate) =
+            captured_generate(Default::default(), body, crate::chat::create).await;
+        assert_eq!(status, StatusCode::OK);
+        let line = generate.unwrap().line().unwrap();
+        assert!(
+            line.starts_with(&format!("GEN 32768{FULL_KEYS} ")),
+            "{line}"
+        );
+    }
+
+    #[tokio::test]
+    async fn messages_forward_anthropic_top_k_and_extensions() {
+        let body = json!({"model": "strata-local", "max_tokens": 64,
+            "messages": [{"role": "user", "content": "Hello"}],
+            "temperature": 0.5, "top_p": 0.8, "top_k": 30, "seed": 9, "repetition_penalty": 1.2});
+        let (status, generate) =
+            captured_generate(Default::default(), body, crate::messages::create).await;
+        assert_eq!(status, StatusCode::OK);
+        let line = generate.unwrap().line().unwrap();
+        assert!(
+            line.starts_with(
+                "GEN 64 temperature=0.5 top_p=0.8 top_k=30 penalty_repeat=1.2 penalty_last_n=64 seed=9 "
+            ),
+            "{line}"
+        );
+    }
+
+    #[tokio::test]
+    async fn out_of_range_sampling_is_refused_before_the_worker() {
+        for bad in [
+            json!({"temperature": 2.5}),
+            json!({"top_p": 1.5}),
+            json!({"top_k": -1}),
+            json!({"min_p": 1.5}),
+            json!({"repetition_penalty": 0}),
+            json!({"frequency_penalty": 3}),
+            json!({"presence_penalty": -3}),
+            json!({"penalty_last_n": -1}),
+            json!({"seed": -1}),
+            json!({"strata_tune": {"pcie_frac": 2}}),
+            json!({"strata_tune": {"unknown": 1}}),
+            json!({"reasoning_budget_tokens": "many"}),
+        ] {
+            let body = merge(
+                json!({"model": "strata-local", "input": "Hello"}),
+                bad.clone(),
+            );
+            let (status, generate) = captured_generate(Default::default(), body, create).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert!(generate.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn reasoning_budget_reaches_the_worker_only_when_thinking_is_on() {
+        let thinking = |extra: Value| {
+            merge(
+                json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "high"}}),
+                extra,
+            )
+        };
+        let (_, generate) = captured_generate(
+            Default::default(),
+            thinking(json!({"reasoning_budget_tokens": 20})),
+            create,
+        )
+        .await;
+        let plan = generate.unwrap().reasoning.expect("a plan");
+        assert_eq!(plan.budget, 20);
+        assert!(!plan.wrap_up.is_empty());
+        assert_eq!(
+            plan.stop_ids,
+            vec![257],
+            "<|im_end|> of the test vocabulary"
+        );
+        assert_eq!((plan.token_bytes)(79), b"O".to_vec());
+        // Thinking off, a zero budget, or no budget at all: no plan.
+        for body in [
+            merge(
+                json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}}),
+                json!({"reasoning_budget_tokens": 20}),
+            ),
+            thinking(json!({"reasoning_budget_tokens": 0})),
+            thinking(json!({})),
+        ] {
+            let (_, generate) = captured_generate(Default::default(), body, create).await;
+            assert!(generate.unwrap().reasoning.is_none());
+        }
+        // The config's default applies, and a request can switch it off.
+        let settings = crate::settings::Settings::default().with_reasoning_budget(Some(json!(50)));
+        let (_, generate) = captured_generate(settings, thinking(json!({})), create).await;
+        assert_eq!(generate.unwrap().reasoning.unwrap().budget, 50);
+        let settings = crate::settings::Settings::default().with_reasoning_budget(Some(json!(50)));
+        let (_, generate) = captured_generate(
+            settings,
+            thinking(json!({"reasoning_budget_tokens": 0})),
+            create,
+        )
+        .await;
+        assert!(generate.unwrap().reasoning.is_none());
+    }
+
+    #[tokio::test]
+    async fn server_defaults_fill_what_the_request_leaves_out() {
+        use leleka_serving_policy::shared::sampling_defaults_from_config;
+        let config =
+            sampling_defaults_from_config(&json!({"temperature": 0.3, "min_p": 0.1, "top_k": 10}))
+                .unwrap();
+        let settings = crate::settings::Settings::new(config);
+        settings
+            .set_shared(&json!({"temperature": 0.9, "seed": 4, "max_tokens": 77}))
+            .unwrap();
+        let body =
+            json!({"model": "strata-local", "input": "Hello", "reasoning": {"effort": "none"}});
+        let (_, generate) = captured_generate(settings, body.clone(), create).await;
+        let generate = generate.unwrap();
+        assert_eq!(generate.max_new, 77);
+        assert!(
+            generate
+                .line()
+                .unwrap()
+                .starts_with("GEN 77 temperature=0.9 top_k=10 min_p=0.1 seed=4 "),
+            "{}",
+            generate.line().unwrap()
+        );
+        // The request wins, and an explicit 0 stays greedy.
+        let settings = crate::settings::Settings::default();
+        settings
+            .set_shared(&json!({"temperature": 0.9, "max_tokens": 77}))
+            .unwrap();
+        let (_, generate) = captured_generate(
+            settings,
+            merge(body, json!({"temperature": 0, "max_output_tokens": 5})),
+            create,
+        )
+        .await;
+        assert_eq!(
+            generate
+                .unwrap()
+                .line()
+                .unwrap()
+                .split(' ')
+                .take(2)
+                .collect::<Vec<_>>(),
+            ["GEN", "5"]
+        );
     }
 
     #[tokio::test]

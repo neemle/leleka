@@ -57,7 +57,7 @@ fn row_bytes(kind: u32, n: usize) -> Option<usize> {
         30 => (1, 2),
         _ => return None,
     };
-    if n % b != 0 {
+    if !n.is_multiple_of(b) {
         return None;
     }
     (n / b).checked_mul(k)
@@ -175,7 +175,7 @@ impl NativeHeadGgufModel {
             || vocab == 0
             || n > i32::MAX as usize
             || vocab > i32::MAX as usize
-            || n % 256 != 0
+            || !n.is_multiple_of(256)
         {
             return Err("native head positive int32/whole256 dimensions".into());
         }

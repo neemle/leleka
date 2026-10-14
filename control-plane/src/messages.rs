@@ -415,14 +415,19 @@ pub async fn create(
         Ok(v) => v,
         Err(e) => return error(e.status(), &e.to_string()),
     };
+    // Anthropic's own top_k plus the Original server's extensions go to the native request as written.
+    let (value, extensions) = crate::sampling::split_extensions(value);
     let r: Request = match serde_json::from_value(value) {
         Ok(r) => r,
         Err(e) => return error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
-    let (r, stream) = match r.into_responses() {
+    let (mut r, stream) = match r.into_responses() {
         Ok(r) => r,
         Err(e) => return error(StatusCode::BAD_REQUEST, &e),
     };
+    for (key, value) in extensions {
+        r[key] = value;
+    }
     let response = responses::create(State(state), Ok(Json(r))).await;
     if !response.status().is_success() {
         return response;

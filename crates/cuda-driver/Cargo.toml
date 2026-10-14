@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 leleka-model-format = { path = "../model-format" }
 leleka-context = { path = "../context" }
+leleka-experimental-ref = { path = "../experimental-ref" }
 
 [features]
 default = []

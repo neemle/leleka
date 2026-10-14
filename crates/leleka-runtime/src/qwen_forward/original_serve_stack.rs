@@ -20,13 +20,13 @@ use super::{
     kar_ple_cache::KarPleCache,
     moe_weight_cache::MoeWeightCache,
     original_mtp_full_owner::{OriginalMtpFullOwner, OriginalMtpRequest},
-    original_serve_config::{mtp_full_policy, mtp_scalar_policy, prefill_layout_options, ExpertBlobSizes, RopeConstants},
+    original_serve_config::{expert_formats, mtp_full_policy, mtp_scalar_policy, prefill_layout_options, ExpertBlobSizes, RopeConstants},
     original_serve_engine::{serve_request, OriginalServeEngine, OriginalServeSettings, ServeOutcome},
     original_serve_host::{HostOwners, OriginalServeHost, RequestSampling},
     original_serve_native::NativeServePort,
     original_serve_pool::CpuExpertPool,
     original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
-    original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, PLE_HISTORY_BYTES},
+    original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, VerifyWeights, PLE_HISTORY_BYTES},
     original_spec_controller::{OriginalSpecController, SpecError},
     output_native::{OriginalNativeOutput, OriginalNativePenaltyHistory},
     session::{
@@ -38,6 +38,7 @@ use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, Prom
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeHeadDispatch, OriginalMtpFullPolicy, OriginalMtpScalarPolicy, OriginalPrefillArena,
+    OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
@@ -105,6 +106,7 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     max_cells: usize,
     rope: RopeConstants,
     blobs: ExpertBlobSizes,
+    formats: OriginalVerifyExpertFormats,
     full_policy: OriginalMtpFullPolicy,
     scalar_policy: OriginalMtpScalarPolicy,
     controller: OriginalSpecController,
@@ -116,6 +118,7 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
+    ple_scratch: DeviceBuffer<'ctx>,
     arena: OriginalPrefillArena<'ctx, 'ctx>,
     executor: OriginalPromptExecutor<'ctx>,
     draft: super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
@@ -161,6 +164,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let controller = settings.controller()?;
         let rope = RopeConstants::from_serving_context();
         let blobs = ExpertBlobSizes::from_binding(binding)?;
+        let formats = expert_formats(binding)?;
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
         let embedding = OriginalPromptEmbedding::load(binding, context)?;
@@ -192,6 +196,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let arena = context.original_prefill_arena(layout)?;
         let history = OriginalNativePenaltyHistory::new(binding, context)?;
         let ple_history = context.allocate(PLE_HISTORY_BYTES)?;
+        let ple_scratch = context.allocate(PLE_SCRATCH_BYTES)?;
         let pool = CpuExpertPool::new(binding, config.cpu_workers)?;
         let empty_session = executor.checkpoint_session(binding, &mut session)?;
         let empty_draft = draft.checkpoint(binding, &session)?;
@@ -205,12 +210,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             max_cells,
             rope,
             blobs,
+            formats,
             controller,
             broken: None,
             empty_session,
             empty_draft,
             history,
             ple_history,
+            ple_scratch,
             arena,
             executor,
             draft,
@@ -242,7 +249,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
-        let Self { history, ple_history, arena, executor, draft, session, pool, kar, moe, dense, output, embedding, .. } = self;
+        let Self { history, ple_history, ple_scratch, arena, executor, draft, session, pool, kar, moe, dense, output, embedding, .. } = self;
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
@@ -251,6 +258,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         note(history.close());
         note(ple_history.release().map_err(|_| Error::CudaExecution));
+        note(ple_scratch.release().map_err(|_| Error::CudaExecution));
         drop(arena);
         note(executor.close());
         note(draft.close());
@@ -281,15 +289,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             max_cells,
             rope,
             blobs,
+            formats,
             full_policy,
             controller,
             history,
             ple_history,
+            ple_scratch,
             executor,
             draft,
             session,
             pool,
             kar,
+            moe,
             dense,
             output,
             broken,
@@ -308,10 +319,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             return Err(Error::IdentityMismatch.into());
         }
         seed_ple_history(&base, ple_history).map_err(|f| SpecError::Forward(f.error))?;
+        // the window reads the shared experts of all 48 layers in place: load/refresh them together first
+        let shared = moe.ensure_original_verify_shared(binding)?;
         let owners = executor.take_qsa_owners()?;
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
+        let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
         let assembled = assemble(
-            binding, &*dense, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
+            binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
         );
         let resources = match assembled {
             Ok(resources) => resources,

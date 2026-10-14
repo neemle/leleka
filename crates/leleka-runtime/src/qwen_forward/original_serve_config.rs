@@ -77,6 +77,31 @@ impl ExpertBlobSizes {
     }
 }
 
+/// The routed experts' ggml types per layer (`expert_layout().fmt[l]`), from the binding's own expert
+/// descriptors (expert 0 of each layer; every expert of a layer has the same shape and type). Gate and up
+/// share one type, as the verifier's grouped expert kernels require.
+pub(in crate::qwen_forward) fn expert_formats(binding: &ModelBinding) -> Result<leleka_cuda_driver::OriginalVerifyExpertFormats> {
+    if binding.layer_count() != 48 {
+        return Err(Error::InvalidDimension);
+    }
+    let mut formats = [(0u32, 0u32); 48];
+    for layer in 0..48u32 {
+        let kind = |role: MoeMatrixRole| -> Result<u32> {
+            let d = binding.moe_preload_descriptor(layer, 0, role).map_err(|_| Error::IdentityMismatch)?;
+            if d.layer != layer || d.expert != Some(0) {
+                return Err(Error::IdentityMismatch);
+            }
+            Ok(d.raw_kind)
+        };
+        let (gate, up, down) = (kind(MoeMatrixRole::Gate)?, kind(MoeMatrixRole::Up)?, kind(MoeMatrixRole::Down)?);
+        if gate != up {
+            return Err(Error::Unsupported(super::contract::Stage::Executor));
+        }
+        formats[layer as usize] = (gate, down);
+    }
+    leleka_cuda_driver::OriginalVerifyExpertFormats::new(formats, 2560, 640).map_err(|_| Error::Unsupported(super::contract::Stage::Executor))
+}
+
 /// The RoPE constants of the draft K/V append and the verifier's QSA indexer append: the analytic form
 /// the Original uses unless `STRATA_ROPE_TABLE=1` registers a table (not supported here, so the table
 /// pointers stay absent). `theta_scale = powf(freq_base, -2 / n_rot)` in f32 as in `native_qsa_indexer.cu`.

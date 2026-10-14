@@ -275,6 +275,18 @@ impl ResolvedTensor {
     }
 }
 
+/// A row table inside a verified shard, readable by position.
+#[derive(Debug)]
+pub struct RowTableSource {
+    pub file: std::fs::File,
+    /// Absolute byte offset of row 0.
+    pub table_offset: u64,
+    pub n_rows: u64,
+    pub row_bytes: u64,
+    /// The size the shard was verified at.
+    pub file_size: u64,
+}
+
 /// Fully admitted model-specific view. File owners are retained for the entire
 /// lifetime of locations and row streams.
 pub struct Qwen4ExpArtifact {
@@ -367,6 +379,41 @@ impl Qwen4ExpArtifact {
             .map_err(BindingError::Io)
     }
 
+    /// Geometry and a duplicated descriptor of a 2-D row table, for positional
+    /// batched reads that must return exactly the bytes `stream_row` would.
+    /// Row 0 and the last row pass the single-row planner's admission.
+    pub fn row_table_source(&self, role: TensorRole) -> Result<RowTableSource, BindingError> {
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
+        if tensor.dimensions.len() != 2 {
+            return Err(BindingError::Role("rank_mismatch"));
+        }
+        let n_rows = tensor.dimensions[1];
+        let (first, row_bytes) = plan_row(tensor, 0, None)?;
+        let (last, _) = plan_row(
+            tensor,
+            n_rows
+                .checked_sub(1)
+                .ok_or(BindingError::Range("row_index"))?,
+            None,
+        )?;
+        if first != 0 || last != (n_rows - 1) * row_bytes {
+            return Err(BindingError::Geometry("row_stride"));
+        }
+        let file = self.shards[tensor.shard as usize]
+            .duplicate_descriptor()
+            .map_err(BindingError::Io)?;
+        Ok(RowTableSource {
+            file,
+            table_offset: tensor.absolute_start,
+            n_rows,
+            row_bytes,
+            file_size: tensor.file_size,
+        })
+    }
+
     pub fn stream_row(
         &mut self,
         role: TensorRole,
@@ -387,13 +434,19 @@ impl Qwen4ExpArtifact {
 
     /// Whole native token table from the same retained verified GGUF owner.
     /// This closed global source does not widen the expert/row planners.
-    pub fn stream_token_embedding(&mut self,consume:impl FnMut(&[u8])->io::Result<()>)->Result<(),BindingError>{
-        let tensor=self.roles.get(&TensorRole::Global(GlobalRole::TokenEmbedding))
+    pub fn stream_token_embedding(
+        &mut self,
+        consume: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), BindingError> {
+        let tensor = self
+            .roles
+            .get(&TensorRole::Global(GlobalRole::TokenEmbedding))
             .ok_or(BindingError::Role("not_present"))?;
-        if tensor.shard!=0||tensor.dimensions!=[2560,248320]||tensor.byte_length==0{
+        if tensor.shard != 0 || tensor.dimensions != [2560, 248320] || tensor.byte_length == 0 {
             return Err(BindingError::Range("token_embedding_extent"));
         }
-        self.shards[tensor.shard as usize].stream_tensor(tensor.tensor_number,0,tensor.byte_length,consume)
+        self.shards[tensor.shard as usize]
+            .stream_tensor(tensor.tensor_number, 0, tensor.byte_length, consume)
             .map_err(BindingError::Io)
     }
 
@@ -426,7 +479,10 @@ impl Qwen4ExpArtifact {
         count: u64,
         bytes: Box<[u8]>,
     ) -> Result<Box<[u8]>, BindingError> {
-        let tensor = self.roles.get(&role).ok_or(BindingError::Role("not_present"))?;
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
         let range = plan_stream_rows(tensor, role, first, count, Some(expert))?;
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));
@@ -1852,34 +1908,49 @@ impl RoutedMoeSourceScope<'_> {
         bytes: Box<[u8]>,
     ) -> Result<Box<[u8]>, BindingError> {
         let tensor_role = self.role(role)?;
-        let tensor = self.roles.get(&tensor_role).ok_or(BindingError::Role("not_present"))?;
+        let tensor = self
+            .roles
+            .get(&tensor_role)
+            .ok_or(BindingError::Role("not_present"))?;
         if tensor.shard != 0 {
             return Err(BindingError::Geometry("routed_moe_source_shard"));
         }
-        let rows = if role == LayerRole::FfnDownExperts { 2560 } else { 640 };
+        let rows = if role == LayerRole::FfnDownExperts {
+            2560
+        } else {
+            640
+        };
         let range = plan_stream_rows(tensor, tensor_role, 0, rows, Some(u64::from(self.expert)))?;
         if range.1 != bytes.len() as u64 {
             return Err(BindingError::Range("owned_expert_extent"));
         }
         if let Some(bank) = self.resident_experts {
             let resident = bank.tensor(tensor_role, tensor)?;
-            let bytes = self.source.copy_resident_tensor(resident, range.0, bytes)
+            let bytes = self
+                .source
+                .copy_resident_tensor(resident, range.0, bytes)
                 .map_err(BindingError::Io)?;
             bank.note_copy(bytes.len());
             Ok(bytes)
         } else {
-            self.source.read_tensor_owned(tensor.tensor_number, range.0, bytes)
+            self.source
+                .read_tensor_owned(tensor.tensor_number, range.0, bytes)
                 .map_err(BindingError::Io)
         }
     }
 
     /// No-copy, fixed expert span of the actual retained catalog. The source
     /// fence stays held; completion still requires explicit finish.
-    pub fn resident_matrix_span(&self, role: LayerRole) -> Result<ResidentExpertBankSpan, BindingError> {
+    pub fn resident_matrix_span(
+        &self,
+        role: LayerRole,
+    ) -> Result<ResidentExpertBankSpan, BindingError> {
         let tensor_role = self.role(role)?;
         let tensor = self.tensor(role)?;
         self.validate_descriptor(role)?;
-        let bank = self.resident_experts.ok_or(BindingError::Role("resident_expert_source_absent"))?;
+        let bank = self
+            .resident_experts
+            .ok_or(BindingError::Role("resident_expert_source_absent"))?;
         bank.span(tensor_role, tensor, self.expert)
     }
 
@@ -1923,7 +1994,10 @@ impl Qwen4ExpArtifact {
 
 #[path = "qwen4exp_expert_source_bank.rs"]
 mod expert_source_bank;
-pub use expert_source_bank::{ResidentExpertSourceReport, ResidentExpertSourceError, ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan};
+pub use expert_source_bank::{
+    ResidentExpertBankLease, ResidentExpertBankMember, ResidentExpertBankSpan,
+    ResidentExpertSourceError, ResidentExpertSourceReport,
+};
 
 #[cfg(test)]
 pub(crate) use expert_source_bank::test_resident_source_memory_admission;
@@ -1932,4 +2006,4 @@ pub use expert_source_bank::ProvisionalExpertSource;
 
 #[path = "qwen4exp_file_expert_source.rs"]
 mod file_expert_source;
-pub use file_expert_source::{FileExpertSourceLease, FileExpertExtent};
+pub use file_expert_source::{FileExpertExtent, FileExpertSourceLease};

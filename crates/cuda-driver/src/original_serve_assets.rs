@@ -12,6 +12,9 @@ pub enum OriginalAssetKind {
     CompiledAsset,
     /// A Verifier window producer with no capturable Rust owner yet (`record_all` names it).
     WindowProducer,
+    /// A window kernel asset that is a placeholder or fails its SHA-256 pin (`unsealed_window_assets`);
+    /// the window refuses to be recorded before capture while any is unsealed.
+    WindowAsset,
 }
 /// One thing the Original serve path cannot run without.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +39,11 @@ pub fn original_serve_asset_status() -> Vec<OriginalAssetStatus> {
     status.extend(crate::UNBOUND_PRODUCERS.iter().map(|&name| OriginalAssetStatus {
         name,
         kind: OriginalAssetKind::WindowProducer,
+        sealed: false,
+    }));
+    status.extend(crate::unsealed_window_assets().into_iter().map(|name| OriginalAssetStatus {
+        name,
+        kind: OriginalAssetKind::WindowAsset,
         sealed: false,
     }));
     status
@@ -80,9 +88,12 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), count, "an asset is listed twice");
         // The three native-head assets, the sampler, the two verifier PTX and the two MTP session assets,
-        // then one entry per window producer the recorder still cannot capture.
-        assert_eq!(count, 8 + crate::UNBOUND_PRODUCERS.len());
-        assert!(status.iter().filter(|a| a.kind == OriginalAssetKind::WindowProducer).all(|a| !a.sealed));
+        // then one entry per window producer the recorder still cannot capture and per unsealed window asset.
+        assert_eq!(count, 8 + crate::UNBOUND_PRODUCERS.len() + crate::unsealed_window_assets().len());
+        assert!(status
+            .iter()
+            .filter(|a| matches!(a.kind, OriginalAssetKind::WindowProducer | OriginalAssetKind::WindowAsset))
+            .all(|a| !a.sealed));
         assert_eq!(original_serve_assets_sealed(), status.iter().all(|a| a.sealed));
     }
 }

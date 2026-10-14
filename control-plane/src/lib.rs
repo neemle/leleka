@@ -12,6 +12,7 @@ pub mod engine_probe;
 pub mod ggml_bridge;
 pub use leleka_model_format::gguf;
 pub mod gguf_f32_stream;
+pub mod gguf_json;
 mod history_store;
 mod immutable_directory;
 pub use leleka_quant_core::iq3_s;
@@ -30,6 +31,7 @@ pub mod metrics;
 pub mod model;
 pub mod model_pipeline;
 pub mod models_api;
+pub mod mtp_fetch;
 pub mod mtp_pack;
 pub mod native_model;
 pub mod native_pack;
@@ -60,3 +62,12 @@ pub mod cuda_memory;
 pub mod service_switch;
 
 pub mod queue;
+
+pub mod sampling;
+
+pub mod server_api;
+
+pub mod settings;
+
+pub mod mcp;
+pub mod reasoning_budget;

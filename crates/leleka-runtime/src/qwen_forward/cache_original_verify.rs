@@ -1,0 +1,82 @@
+//! Router and shared-expert operands of the Original verifier window, borrowed from the MoE cache.
+//!
+//! The window reads the router matrix and the shared expert (gate, up, down and the shared scalar) of all
+//! 48 layers at once, in place, for the whole decode phase. The prompt path loads exactly the same raw
+//! tensors layer by layer (`original_shared_layer`); `ensure_original_verify_shared` runs that loader for
+//! every layer and then proves all 192 tensors are resident together (a load of a later layer may not have
+//! evicted an earlier one), and `original_verify_moe` lends them. Nothing is copied or re-encoded: the
+//! routed experts are not here (the verifier's expert tier is the pool callback).
+use super::*;
+use crate::qwen_forward::{
+    contract::{Dimension, LayerId},
+    dense_weight_cache::DenseWeightCache,
+};
+use leleka_cuda_driver::{
+    OriginalVerifyExpertFormats, OriginalVerifyGeometry, OriginalVerifyMoeBinding, OriginalVerifyMoeLayerWeights,
+};
+
+/// Descriptors of one layer's shared gate, up, down and the shared scalar, in that order.
+pub(in crate::qwen_forward) type SharedKeys = Vec<[MoeWeightDescriptor; 4]>;
+
+impl<'ctx> MoeWeightCache<'ctx> {
+    /// Make the shared expert tensors of every layer resident together. Misses fill from the model through the
+    /// cache's own loader; hits only refresh their LRU age.
+    pub(in crate::qwen_forward) fn ensure_original_verify_shared(&mut self, binding: &ModelBinding) -> Result<SharedKeys> {
+        self.validate(binding, self.context)?;
+        let mut all = Vec::new();
+        all.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
+        for layer in 0..48u64 {
+            let id = LayerId::new(layer, Dimension::new(48)?)?;
+            all.push(self.original_shared_layer(binding, id)?);
+        }
+        for keys in &all {
+            if keys.iter().any(|key| !self.main.contains_key(key)) {
+                return Err(Error::InputAllocation);
+            }
+        }
+        Ok(all)
+    }
+
+    /// The router and shared-expert operands of the 48 layers plus the routed experts' formats.
+    pub(in crate::qwen_forward) fn original_verify_moe<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        dense: &'a DenseWeightCache<'ctx>,
+        geometry: &OriginalVerifyGeometry,
+        shared: &SharedKeys,
+        formats: OriginalVerifyExpertFormats,
+    ) -> Result<OriginalVerifyMoeBinding<'a, 'ctx>> {
+        self.validate(binding, self.context)?;
+        if shared.len() != 48 {
+            return Err(Error::InvalidLayer);
+        }
+        let raw = |key: &MoeWeightDescriptor| -> Result<&'a DeviceBuffer<'ctx>> {
+            let entry = self.main.get(key).ok_or(Error::IdentityMismatch)?;
+            if entry.charged_bytes != key.bytes {
+                return Err(Error::IdentityMismatch);
+            }
+            match &entry.weight {
+                EncodedWeight::Raw(buffer) => Ok(buffer),
+                _ => Err(Error::IdentityMismatch),
+            }
+        };
+        let mut layers = Vec::new();
+        layers.try_reserve_exact(48).map_err(|_| Error::InputAllocation)?;
+        for (layer, keys) in shared.iter().enumerate() {
+            if keys.iter().any(|key| key.layer as usize != layer) {
+                return Err(Error::IdentityMismatch);
+            }
+            layers.push(OriginalVerifyMoeLayerWeights {
+                router: dense.router(binding, layer as u32)?,
+                gate_inp_shexp: raw(&keys[3])?,
+                gate_shexp: raw(&keys[0])?,
+                gate_shexp_type: keys[0].raw_kind,
+                up_shexp: raw(&keys[1])?,
+                up_shexp_type: keys[1].raw_kind,
+                down_shexp: raw(&keys[2])?,
+                down_shexp_type: keys[2].raw_kind,
+            });
+        }
+        OriginalVerifyMoeBinding::new(self.context, geometry, layers, formats).map_err(driver_error)
+    }
+}

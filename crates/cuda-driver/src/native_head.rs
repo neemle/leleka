@@ -31,7 +31,7 @@ pub struct NativeHeadSampling<'a, 'ctx> {
     pub path: SamplerPath,
     pub enabled: bool,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeHeadDispatch {
     pub multi_exact: bool,
     pub old_iq: bool,

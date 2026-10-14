@@ -81,6 +81,15 @@ impl BufferHandle {
         self.0 < other.0.saturating_add(other_bytes as u64)
             && other.0 < self.0.saturating_add(bytes as u64)
     }
+    // A pointer `offset` bytes into an allocation the facade already admitted whole (experimental attention
+    // scratch: three partial buffers share one allocation). Overflow refuses.
+    pub(super) fn experimental_offset(self, offset: u64) -> Result<Self> {
+        Ok(Self(
+            self.0
+                .checked_add(offset)
+                .ok_or(Error::InvalidProjectionShape)?,
+        ))
+    }
     pub(super) fn moe_group_column(self, total: usize, index: usize) -> Result<Self> {
         if !(1..=64).contains(&total) || index >= total {
             return Err(Error::InvalidProjectionShape);

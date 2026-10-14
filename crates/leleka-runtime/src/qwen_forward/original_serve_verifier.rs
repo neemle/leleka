@@ -13,13 +13,14 @@ use super::{
     contract::{Error, Result, Stage},
     dense_weight_cache::DenseWeightCache,
     gdn::GdnPrior,
+    moe_weight_cache::{MoeWeightCache, SharedKeys},
     original_serve_config::{ExpertBlobSizes, RopeConstants, verify_geometry},
     output_native::OriginalNativeOutput,
     session::original_verified::OriginalVerifiedBase,
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier,
+    Context, DeviceBuffer, OriginalQsaMappedJournal, OriginalQsaResidentIndex, OriginalVerifier, OriginalVerifyExpertFormats,
     OriginalVerifyQsaJournal, OriginalVerifyResources, OriginalVerifyWindowPolicy, OriginalVerifyWindowResources,
 };
 use std::rc::Rc;
@@ -141,13 +142,24 @@ pub(in crate::qwen_forward) fn read_ple_history(ple_history: &DeviceBuffer<'_>) 
     Ok(values.into_boxed_slice())
 }
 
+/// The model weights the window graphs read in place for the whole phase, all borrowed from the caches that
+/// own them: projections, hyper-connection / PLE and QSA operands from the dense cache, router and shared
+/// experts from the MoE cache, and the PLE scratch the stack owns.
+pub(in crate::qwen_forward) struct VerifyWeights<'a, 'ctx> {
+    pub(in crate::qwen_forward) dense: &'a DenseWeightCache<'ctx>,
+    pub(in crate::qwen_forward) moe: &'a MoeWeightCache<'ctx>,
+    pub(in crate::qwen_forward) shared: &'a SharedKeys,
+    pub(in crate::qwen_forward) formats: &'a OriginalVerifyExpertFormats,
+    pub(in crate::qwen_forward) ple_scratch: &'a DeviceBuffer<'ctx>,
+}
+
 /// Build the canonical GDN image from the GDN priors, the QSA journal over the handed-over owners, and
 /// record every window graph and the commit graph. `ple_history` must already hold the seeded image
 /// (`seed_ple_history`) and outlive the phase; the caller keeps its own shared reference to read it back.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     binding: &ModelBinding,
-    dense: &'a DenseWeightCache<'ctx>,
+    weights: &VerifyWeights<'a, 'ctx>,
     context: &'ctx Context<'ctx>,
     output: &OriginalNativeOutput<'ctx>,
     base: &OriginalVerifiedBase<'ctx>,
@@ -158,6 +170,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     max_t: usize,
     max_cells: usize,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
+    let dense = weights.dense;
     // Everything that can be refused WITHOUT consuming the owners is checked first.
     let prepare = (|| -> std::result::Result<_, ServeFailure> {
         let geometry = verify_geometry(max_t, max_cells, blobs)?;
@@ -201,12 +214,17 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             let mut windows = Vec::new();
             windows.try_reserve_exact(max_t).map_err(|_| Error::InputAllocation)?;
             let mut aggregate = |t: usize| -> std::result::Result<OriginalVerifyWindowResources<'a, 'ctx>, ServeFailure> {
-                let weights = dense.original_verify_gdn_weights(binding)?;
-                let journal = verifier.bank()?.gdn_journal(&mut canonical, weights, Some(ple_history))?;
+                let gdn_weights = dense.original_verify_gdn_weights(binding)?;
+                let journal = verifier.bank()?.gdn_journal(&mut canonical, gdn_weights, Some(ple_history))?;
                 let head = output.rows(binding, t)?;
                 let resources = OriginalVerifyResources::new(context, journal, Rc::clone(&qsa), head)?;
                 let embed = output.embedding(binding)?.rows(t)?;
-                Ok(OriginalVerifyWindowResources::new(context, resources, embed, blobs.layout()?, t)?)
+                let window = OriginalVerifyWindowResources::new(context, resources, embed, blobs.layout()?, t)?
+                    .with_projections(dense.original_verify_projections(binding, &geometry)?)?
+                    .with_gr(dense.original_verify_gr(binding, weights.ple_scratch, ple_history)?)?
+                    .with_qsa(dense.original_verify_qsa(binding, &geometry)?)?
+                    .with_moe(weights.moe.original_verify_moe(binding, dense, &geometry, weights.shared, weights.formats.clone())?)?;
+                Ok(window)
             };
             for t in 1..=max_t {
                 windows.push(Some(aggregate(t)?));

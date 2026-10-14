@@ -105,6 +105,15 @@ impl<'ctx> Resolver<'ctx> {
         )?;
         Ok(())
     }
+    /// The seven resolver device addresses in the order `leleka_qsa_resolve` takes them
+    /// (page table, slot block, slot stamp, slot ref, ctl, miss block, miss slot), for the
+    /// captured verifier window; the miss copy kernel takes entries 4..7.
+    pub(crate) fn window_addresses(&self, table: u64) -> Result<[u64; 7]> {
+        self.validate()?;
+        let slot = |i: usize| checked(self.context, self.slots[i].as_ref().ok_or(Error::ContextPoisoned)?, 32768);
+        let ctl = checked(self.context, self.ctl.as_ref().ok_or(Error::ContextPoisoned)?, 64)?;
+        Ok([table, slot(0)?, slot(1)?, slot(2)?, ctl, slot(3)?, slot(4)?])
+    }
     fn addresses(&self, table: u64) -> Result<Vec<Arg>> {
         self.validate()?;
         let mut v = Vec::new();

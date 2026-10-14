@@ -15,6 +15,31 @@ fn record(id: &str) -> Value {
     json!({"id":id,"object":"model","created":0,"owned_by":"local"})
 }
 
+/// The model and each configured alias (`alias_of` names the model), like the Original; an engine
+/// that is unloaded on purpose says so (`status`) and still lists: it loads on use.
+async fn records(state: &AppState) -> Vec<Value> {
+    let unloaded = state.worker.read().await.state == crate::worker::WorkerState::Unloaded;
+    let mark = |mut value: Value| {
+        if unloaded {
+            value["status"] = json!({"value": "unloaded"});
+        }
+        value
+    };
+    let Some(model) = state.model.as_deref() else {
+        return Vec::new();
+    };
+    let mut out = vec![mark(record(model))];
+    if !state.aliases.is_empty() {
+        out[0]["aliases"] = json!(*state.aliases);
+    }
+    for alias in state.aliases.iter() {
+        let mut value = mark(record(alias));
+        value["alias_of"] = json!(model);
+        out.push(value);
+    }
+    out
+}
+
 fn query_error(query: Option<String>) -> Option<Response> {
     query.filter(|q| !q.is_empty()).map(|_| {
         (
@@ -32,7 +57,7 @@ pub async fn list(State(state): State<AppState>, RawQuery(query): RawQuery) -> R
     if let Some(error) = query_error(query) {
         return error;
     }
-    let data: Vec<_> = state.model.as_deref().map(record).into_iter().collect();
+    let data = records(&state).await;
     Json(json!({"object":"list","data":data})).into_response()
 }
 
@@ -44,8 +69,12 @@ pub async fn retrieve(
     if let Some(error) = query_error(query) {
         return error;
     }
-    if state.model.as_deref() == Some(id.as_str()) {
-        return Json(record(&id)).into_response();
+    if let Some(found) = records(&state)
+        .await
+        .into_iter()
+        .find(|value| value["id"] == id.as_str())
+    {
+        return Json(found).into_response();
     }
     (
         StatusCode::NOT_FOUND,

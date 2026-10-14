@@ -2,6 +2,9 @@
 //! Completion attests real full scans and a drained actual stream, not row provenance.
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_kv::{QsaKvSnapshot, QsaPromptKv, QsaPromptStage, checked};
+use crate::qsa_prompt_attention_select::{
+    DeviceCaps, PoolPresence, PromptAttnKernel, SelectSwitches, Shapes, VARIANT_ENTRIES, select,
+};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 /// Actual whole borrowed producer buffers; never a selection/finite certificate.
 pub struct QsaAttentionInputs<'loan, 'buffers> {
@@ -33,6 +36,10 @@ pub struct QsaPromptAttention<'ctx> {
     output: Option<DeviceBuffer<'ctx>>,
     status: Option<DeviceBuffer<'ctx>>,
     module: Option<Module>,
+    /// `qsa_prompt_attention_variants.ptx` (v1 / FP16 / K8V4 kernels), loaded on first use only; the default v2
+    /// path never touches it and stays byte-for-byte what it was.
+    variants: Option<Module>,
+    switches: SelectSwitches,
     failed: bool,
 }
 pub struct QsaPromptAttentionCompletion<'loan, 'ctx> {
@@ -93,6 +100,8 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             output: None,
             status: None,
             module: Some(m),
+            variants: None,
+            switches: SelectSwitches::default(),
             failed: false,
         };
         let r = (|| {
@@ -143,8 +152,10 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             b.try_into().map_err(|_| Error::InvalidSize)?,
         ))
     }
-    fn run(
+    #[allow(clippy::too_many_arguments)]
+    fn run_in(
         &mut self,
+        variants: bool,
         w: &mut NativeBatchWorkspace<'ctx>,
         index: usize,
         grid: [u32; 3],
@@ -157,7 +168,9 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         let g = self.context.enter()?;
         let dependency = self.context.driver.api.synchronize();
         let op = dependency.and_then(|()| {
-            self.module.as_ref().ok_or(Error::ContextPoisoned)?.launch(
+            (if variants { self.variants.as_ref() } else { self.module.as_ref() })
+                .ok_or(Error::ContextPoisoned)?
+                .launch(
                 index,
                 grid,
                 block,
@@ -189,6 +202,81 @@ impl<'ctx> QsaPromptAttention<'ctx> {
         snapshot: &'loan QsaKvSnapshot,
         inputs: &QsaAttentionInputs<'_, '_>,
     ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        self.attend_kernel(PromptAttnKernel::Int8V2, w, stage, kv, snapshot, inputs)
+    }
+    /// The Original's `qsa_prompt_attn_batch` kernel choice over these INT8 pools (v2 cp.async by default; the v1
+    /// kernel on a pre-sm_80 card or with `STRATA_PROMPT_ATTN_V1`), decided by [`select`] from the actual device.
+    /// A `None` selection (an unsupported card) is a refusal here: the decode-kernel fallback is a different owner.
+    pub fn attend_selected<'loan>(
+        &'loan mut self,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        stage: &'loan QsaPromptStage<'ctx>,
+        kv: &QsaPromptKv<'ctx>,
+        snapshot: &'loan QsaKvSnapshot,
+        inputs: &QsaAttentionInputs<'_, '_>,
+        switches: SelectSwitches,
+    ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
+        let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
+        let kernel = select(PoolPresence::int8(), Shapes::QWEN, 2051, true, device, switches)
+            .ok_or(Error::UnsupportedQwenOperation)?;
+        self.attend_kernel(kernel, w, stage, kv, snapshot, inputs)
+    }
+    /// Explicit replacement of the Original's `STRATA_QSA_WARP` / `STRATA_PROMPT_ATTN_V1` environment reads; the
+    /// library never reads the environment on its own. The default keeps the v2 kernel on every admitted card.
+    pub fn set_switches(&mut self, switches: SelectSwitches) {
+        self.switches = switches;
+    }
+    pub(crate) fn selected_kernel(&self) -> Result<PromptAttnKernel> {
+        let caps = self.module.as_ref().ok_or(Error::ContextPoisoned)?.caps();
+        let device = DeviceCaps { cc_major: caps[0], cc_minor: caps[1], max_shared_optin: caps[2] };
+        select(PoolPresence::int8(), Shapes::QWEN, 2051, true, device, self.switches)
+            .ok_or(Error::UnsupportedQwenOperation)
+    }
+    fn ensure_variants(&mut self) -> Result<()> {
+        if self.variants.is_some() {
+            return Ok(());
+        }
+        let g = self.context.enter()?;
+        let load = Module::load(
+            include_bytes!("qsa_prompt_attention_variants.ptx"),
+            &VARIANT_ENTRIES,
+        );
+        let pop = g.finish();
+        match load {
+            Ok(m) => {
+                if let Err(e) = pop {
+                    self.context.poisoned.set(true);
+                    std::mem::forget(m);
+                    return Err(e);
+                }
+                self.variants = Some(m);
+                Ok(())
+            }
+            Err(e) => combine(Err(e), pop),
+        }
+    }
+    fn attend_kernel<'loan>(
+        &'loan mut self,
+        kernel: PromptAttnKernel,
+        w: &mut NativeBatchWorkspace<'ctx>,
+        stage: &'loan QsaPromptStage<'ctx>,
+        kv: &QsaPromptKv<'ctx>,
+        snapshot: &'loan QsaKvSnapshot,
+        inputs: &QsaAttentionInputs<'_, '_>,
+    ) -> Result<QsaPromptAttentionCompletion<'loan, 'ctx>> {
+        // (module, guard entry, attention entry, output-guard entry, dynamic shared bytes)
+        let (variants, guard_ix, attn_ix, scan_ix, shared) = match kernel {
+            PromptAttnKernel::Int8V2 => (false, 0, 1, 2, kernel.smem_bytes()),
+            // the FP16 / hybrid pools have no Rust owner on this resident INT8 stage
+            PromptAttnKernel::Int8V1 => (true, 0, 1, 4, kernel.smem_bytes()),
+            PromptAttnKernel::Fp16 | PromptAttnKernel::HybridK8V4 => {
+                return Err(Error::UnsupportedQwenOperation);
+            }
+        };
+        if variants {
+            self.ensure_variants()?;
+        }
         let (q, ids, steps, t) = (inputs.q, inputs.ids, inputs.steps, inputs.t);
         self.validate()?;
         w.validate_context(self.context)?;
@@ -252,7 +340,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Arg::I32(end as i32),
             Arg::U64(status),
         ])?;
-        self.run(w, 0, [64, 1, 1], 256, 0, guard)?;
+        self.run_in(variants, w, guard_ix, [64, 1, 1], 256, 0, guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);
@@ -275,13 +363,13 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Arg::U64(out),
             Arg::I32(2051),
         ])?;
-        self.run(w, 1, [t as u32, 2, 1], 128, 45584, args)?;
+        self.run_in(variants, w, attn_ix, [t as u32, 2, 1], 128, shared, args)?;
         let scan = Arguments::new(vec![
             Arg::U64(out),
             Arg::I32((t * 6144) as i32),
             Arg::U64(status),
         ])?;
-        self.run(w, 2, [64, 1, 1], 256, 0, scan)?;
+        self.run_in(variants, w, scan_ix, [64, 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }
@@ -310,6 +398,22 @@ impl<'ctx> QsaPromptAttention<'ctx> {
                     Err(e) => {
                         std::mem::forget(m);
                         r = Err(e);
+                    }
+                }
+            }
+        }
+        if let Some(m) = self.variants.take() {
+            if self.context.is_poisoned() {
+                std::mem::forget(m);
+                r = combine(r, Err(Error::ContextPoisoned));
+            } else {
+                match self.context.enter() {
+                    Ok(g) => {
+                        r = combine(r, combine(m.close(), g.finish()));
+                    }
+                    Err(e) => {
+                        std::mem::forget(m);
+                        r = combine(r, Err(e));
                     }
                 }
             }

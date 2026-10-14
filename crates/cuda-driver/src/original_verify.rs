@@ -9,6 +9,13 @@
 #[path="original_verify_logits.rs"] mod logits;
 #[path="original_verify_window_plan.rs"] pub(crate) mod window_plan;
 #[path="original_verify_window_record.rs"] pub(crate) mod window_record;
+#[path="original_verify_window_kernels.rs"] pub(crate) mod kernels;
+#[path="original_verify_window_proj.rs"] pub(crate) mod proj;
+#[path="original_verify_window_gr.rs"] pub(crate) mod gr;
+#[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
+#[path="original_verify_window_moe.rs"] pub(crate) mod moe;
+#[path="original_verify_window_planner.rs"] pub(crate) mod planner;
+#[cfg(test)] #[path="original_verify_window_gpu.rs"] mod window_gpu;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
 pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
 pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};
@@ -80,12 +87,45 @@ impl OriginalVerifyCanonicalGdn<'_>{
  pub fn close(self)->Result<()>{match Rc::try_unwrap(self.inner){Ok(mut owner)=>owner.close_inner(),Err(_)=>Err(Error::InvalidQwenShape)}}
 }
 
-struct Physical<'ctx>{context:&'ctx Context<'ctx>,layout:OriginalVerifyLayout,arena:Option<DeviceBuffer<'ctx>>,prof:Option<DeviceBuffer<'ctx>>,mapped:[RefCell<Option<MappedAllocation>>;15],module:Option<Module>,qsa_module:Option<Module>,generation:Cell<u64>,failed:Cell<bool>}
+struct Physical<'ctx>{context:&'ctx Context<'ctx>,layout:OriginalVerifyLayout,arena:Option<DeviceBuffer<'ctx>>,prof:Option<DeviceBuffer<'ctx>>,mapped:[RefCell<Option<MappedAllocation>>;15],module:Option<Module>,qsa_module:Option<Module>,window:RefCell<Vec<(&'static str,Module,Vec<&'static str>)>>,generation:Cell<u64>,failed:Cell<bool>}
 impl Physical<'_>{
  fn validate(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}if self.failed.get()||c.is_poisoned()||self.module.is_none()||self.qsa_module.is_none(){return Err(Error::ContextPoisoned)}admit(c,self.arena.as_ref().ok_or(Error::ContextPoisoned)?,self.layout.bytes).map(|_|())}
  fn span(&self,name:&str,offset:usize,bytes:usize)->Result<u64>{self.validate(self.context)?;let s=self.layout.span(name)?;let b=self.arena.as_ref().ok_or(Error::ContextPoisoned)?;if bytes==0||offset.checked_add(bytes).is_none_or(|n|n>s.bytes){return Err(Error::InvalidSize)}Ok(handle(b)?.checked_subspan(b.len(),s.offset+offset,bytes)?.qwen_address())}
+ /// Load (once) the sealed PTX modules a window producer launches from. Runs before any capture
+ /// (module loading is not capturable). Specs naming the same PTX file share one module (entries
+ /// unioned). Every sealed module is loaded; the first unsealed one fails closed AFTER that, by name.
+ fn ensure_window_assets(&self,specs:&[&'static kernels::AssetSpec])->Result<()>{
+  self.validate(self.context)?;
+  let mut groups:Vec<(&'static str,&'static kernels::AssetSpec,Vec<&'static str>)>=Vec::new();
+  for s in specs{match groups.iter_mut().find(|g|g.0==s.key()){Some(g)=>{for e in s.entries{if !g.2.contains(e){g.2.push(e)}}},None=>groups.push((s.key(),s,s.entries.to_vec()))}}
+  let mut ready=Vec::new();let mut unsealed:Result<()>=Ok(());
+  {let loaded=self.window.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+   for(key,spec,entries)in groups{
+    if let Some((_,_,have))=loaded.iter().find(|(n,_,_)|*n==key){if entries.iter().all(|e|have.contains(e)){continue}return Err(Error::InvalidDriverValue("Original verifier window module is already loaded without an entry a later graph needs"))}
+    match spec.sealed(){Ok(ptx)=>ready.push((key,ptx,entries)),Err(error)=>{if unsealed.is_ok(){unsealed=Err(error)}}}
+   }}
+  if ready.is_empty(){return unsealed}
+  let guard=self.context.enter()?;let mut result=Ok(());
+  for(key,ptx,entries)in ready{match Module::load(ptx,&entries){Ok(m)=>{match self.window.try_borrow_mut(){Ok(mut w)=>w.push((key,m,entries)),Err(_)=>{result=combine(result,Err(Error::InvalidQwenShape));break}}},Err(error)=>{result=combine(result,Err(error));break}}}
+  let pop=guard.finish();if result.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}combine(combine(result,pop),unsealed)
+ }
+ /// `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` of loaded window entries, once, before any capture
+ /// (what Original does for the fused GR down kernels).
+ fn configure_window_shared(&self,attrs:&[(&'static kernels::AssetSpec,&'static str,usize)])->Result<()>{
+  self.validate(self.context)?;if attrs.is_empty(){return Ok(())}
+  let guard=self.context.enter()?;let mut result=Ok(());
+  {let loaded=self.window.try_borrow().map_err(|_|Error::InvalidQwenShape)?;for(spec,entry,bytes)in attrs{match loaded.iter().find(|(n,_,_)|*n==spec.key()){Some((_,m,_))=>{result=combine(result,m.set_max_dynamic_shared(entry,*bytes))},None=>{result=combine(result,Err(Error::InvalidDriverValue(spec.unsealed)))}}}}
+  let pop=guard.finish();if result.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}combine(result,pop)
+ }
+ /// `cuDeviceGetAttribute` of the verifier context's device (compute capability and shared-memory limits that Original
+ /// reads when it picks kernel variants).
+ fn window_device_attribute(&self,attribute:i32)->Result<i32>{
+  self.validate(self.context)?;let guard=self.context.enter()?;
+  let value=match self.module.as_ref(){Some(m)=>m.device_attribute(attribute),None=>Err(Error::ContextPoisoned)};
+  let pop=guard.finish();if value.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}pop?;value
+ }
  fn mapped_address(&self,i:usize,offset:usize,bytes:usize)->Result<u64>{self.mapped.get(i).ok_or(Error::InvalidQwenShape)?.try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.address(offset,bytes)}
- fn close(&mut self)->Result<()>{if self.arena.is_none()&&self.prof.is_none()&&self.module.is_none()&&self.qsa_module.is_none(){return Ok(())}self.failed.set(true);if self.context.is_poisoned(){if let Some(b)=self.arena.take(){std::mem::forget(b)}if let Some(b)=self.prof.take(){std::mem::forget(b)}if let Some(m)=self.module.take(){std::mem::forget(m)}if let Some(m)=self.qsa_module.take(){std::mem::forget(m)}for m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){std::mem::forget(m)}return Err(Error::ContextPoisoned)}let sync=self.context.synchronize();if sync.is_err(){poison(self.context);return combine(sync,self.close())}let mut result=combine(self.arena.take().map_or(Ok(()),DeviceBuffer::release),self.prof.take().map_or(Ok(()),DeviceBuffer::release));if self.context.is_poisoned(){return combine(result,self.close())}let guard=match self.context.enter(){Ok(g)=>g,Err(e)=>return combine(combine(result,Err(e)),self.close())};for mut m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){result=combine(result,m.close());if result.is_err(){std::mem::forget(m)}}let unload=combine(self.module.take().map_or(Ok(()),Module::close),self.qsa_module.take().map_or(Ok(()),Module::close));let pop=guard.finish();if unload.is_err()||pop.is_err(){poison(self.context)}combine(combine(result,unload),pop)}
+ fn close(&mut self)->Result<()>{if self.arena.is_none()&&self.prof.is_none()&&self.module.is_none()&&self.qsa_module.is_none()&&self.window.get_mut().is_empty(){return Ok(())}self.failed.set(true);if self.context.is_poisoned(){if let Some(b)=self.arena.take(){std::mem::forget(b)}if let Some(b)=self.prof.take(){std::mem::forget(b)}if let Some(m)=self.module.take(){std::mem::forget(m)}if let Some(m)=self.qsa_module.take(){std::mem::forget(m)}for(_,m,_)in self.window.get_mut().drain(..){std::mem::forget(m)}for m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){std::mem::forget(m)}return Err(Error::ContextPoisoned)}let sync=self.context.synchronize();if sync.is_err(){poison(self.context);return combine(sync,self.close())}let mut result=combine(self.arena.take().map_or(Ok(()),DeviceBuffer::release),self.prof.take().map_or(Ok(()),DeviceBuffer::release));if self.context.is_poisoned(){return combine(result,self.close())}let guard=match self.context.enter(){Ok(g)=>g,Err(e)=>return combine(combine(result,Err(e)),self.close())};for mut m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){result=combine(result,m.close());if result.is_err(){std::mem::forget(m)}}let mut unload=combine(self.module.take().map_or(Ok(()),Module::close),self.qsa_module.take().map_or(Ok(()),Module::close));for(_,m,_)in self.window.get_mut().drain(..){unload=combine(unload,m.close());}let pop=guard.finish();if unload.is_err()||pop.is_err(){poison(self.context)}combine(combine(result,unload),pop)}
 }
 impl Drop for Physical<'_>{fn drop(&mut self){let _=self.close();}}
 /// One genuine fixed max-T bank. Root keeps this in every captured graph's
@@ -94,7 +134,7 @@ pub struct OriginalVerifyBank<'ctx>{physical:Rc<Physical<'ctx>>,last_t:usize,las
 impl<'ctx> OriginalVerifyBank<'ctx>{
  fn new(context:&'ctx Context<'ctx>,geometry:OriginalVerifyGeometry)->Result<Self>{
   let layout=OriginalVerifyLayout::new(geometry)?;let asset=sealed_asset(ASSET,ASSET_SHA)?;let qsa_asset=sealed_asset(QSA_ASSET,QSA_ASSET_SHA)?;admission(context,layout.bytes)?;
-  let mut owner=Physical{context,layout,arena:None,prof:None,mapped:std::array::from_fn(|_|RefCell::new(None)),module:None,qsa_module:None,generation:Cell::new(0),failed:Cell::new(false)};
+  let mut owner=Physical{context,layout,arena:None,prof:None,mapped:std::array::from_fn(|_|RefCell::new(None)),module:None,qsa_module:None,window:RefCell::new(Vec::new()),generation:Cell::new(0),failed:Cell::new(false)};
   let operation=(||{
    let guard=context.enter()?;
    let loaded=(||{
@@ -187,6 +227,8 @@ impl<'ctx> OriginalVerifyWindow<'ctx>{
 pub enum OriginalVerifyGdnStage{Conv=0,AlphaBeta=1,Recurrence=2}
 pub struct OriginalVerifyGdnWeights<'a,'ctx>{pub conv:&'a DeviceBuffer<'ctx>,pub alpha:&'a DeviceBuffer<'ctx>,pub beta:&'a DeviceBuffer<'ctx>,pub dt:&'a DeviceBuffer<'ctx>,pub a:&'a DeviceBuffer<'ctx>,pub norm:&'a DeviceBuffer<'ctx>}
 pub struct OriginalVerifyGdnJournal<'a,'ctx>{physical:Rc<Physical<'ctx>>,canonical:Rc<Canonical<'ctx>>,weights:[OriginalVerifyGdnWeights<'a,'ctx>;36],ple:Option<&'a DeviceBuffer<'ctx>>,commands:RefCell<Vec<Command>>}
+/// The journal resolves arena spans for the pure window plans.
+impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_, '_>{fn span(&self,name:&str,offset:usize,bytes:usize)->Result<u64>{self.physical.span(name,offset,bytes)}}
 impl resources::Sealed for OriginalVerifyGdnJournal<'_, '_>{}
 impl OriginalGraphResources for OriginalVerifyGdnJournal<'_, '_>{fn validate_context(&self,c:&Context<'_>)->Result<()>{self.physical.validate(c)?;self.canonical.validate_context(c)}}
 impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
@@ -195,6 +237,19 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
   capture.validate_context(self.physical.context)?;let stream=capture.stream_handle(self.physical.context)?;let module=self.physical.qsa_module.as_ref().ok_or(Error::ContextPoisoned)?;
   for c in &commands{module.admit(c)?;}let mut retained=self.commands.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;retained.try_reserve_exact(commands.len()).map_err(|_|Error::HostAllocation)?;let first=retained.len();retained.extend(commands);check_commands(&retained)?;
   for c in &mut retained[first..]{if let Err(error)=module.launch(stream,c){if transport(&error){self.physical.failed.set(true);poison(self.physical.context)}return Err(error)}}Ok(())
+ }
+ /// Pre-capture: load the sealed PTX assets the window producers will launch from.
+ pub(crate) fn ensure_window_assets(&self,specs:&[&'static kernels::AssetSpec])->Result<()>{self.physical.ensure_window_assets(specs)}
+ pub(crate) fn configure_window_shared(&self,attrs:&[(&'static kernels::AssetSpec,&'static str,usize)])->Result<()>{self.physical.configure_window_shared(attrs)}
+ pub(crate) fn window_device_attribute(&self,attribute:i32)->Result<i32>{self.physical.window_device_attribute(attribute)}
+ /// Launch window kernels (any loaded sealed asset) on the capture stream, in order.
+ pub(crate) fn submit_launches(&self,capture:&mut OriginalCapture<'_, 'ctx>,launches:Vec<kernels::Launch>)->Result<()>{
+  capture.validate_context(self.physical.context)?;let stream=capture.stream_handle(self.physical.context)?;
+  let mut commands=Vec::new();commands.try_reserve_exact(launches.len()).map_err(|_|Error::HostAllocation)?;for l in &launches{commands.push(l.command()?)}
+  let modules=self.physical.window.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+  for(l,c)in launches.iter().zip(&commands){let m=modules.iter().find(|(n,_,_)|*n==l.asset.key()).ok_or(Error::InvalidDriverValue(l.asset.unsealed))?;m.1.admit(c)?}
+  let mut retained=self.commands.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;retained.try_reserve_exact(commands.len()).map_err(|_|Error::HostAllocation)?;let first=retained.len();retained.extend(commands);check_commands(&retained)?;
+  for(i,c)in retained[first..].iter_mut().enumerate(){let m=modules.iter().find(|(n,_,_)|*n==launches[i].asset.key()).ok_or(Error::InvalidDriverValue(launches[i].asset.unsealed))?;if let Err(e)=m.1.launch(stream,c){if transport(&e){self.physical.failed.set(true);poison(self.physical.context)}return Err(e)}}Ok(())
  }
  pub(crate) fn context(&self)->&'ctx Context<'ctx>{self.physical.context}
  pub(crate) fn address(&self,name:&str,offset:usize,bytes:usize)->Result<u64>{self.physical.span(name,offset,bytes)}
@@ -316,6 +371,7 @@ impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResou
 
 impl OriginalVerifyGdnJournal<'_, '_>{
  pub(crate) fn has_ple(&self)->bool{self.ple.is_some()}
+ pub(crate) fn ple_history_address(&self)->Result<Option<u64>>{self.ple.map(|b|Ok(handle(b)?.qwen_address())).transpose()}
  pub(crate) fn canonical_identity(&self)->usize{Rc::as_ptr(&self.canonical)as usize}
  pub(crate) fn geometry(&self)->OriginalVerifyGeometry{self.physical.layout.geometry}
  pub fn validate_bank(&self,bank:&OriginalVerifyBank<'_>)->Result<()>{if !Rc::ptr_eq(&self.physical,&bank.physical){return Err(Error::InvalidQwenShape)}self.validate_context(self.physical.context)}
@@ -323,8 +379,12 @@ impl OriginalVerifyGdnJournal<'_, '_>{
 #[path="original_verify_schedule.rs"] mod schedule;
 pub use schedule::{OriginalVerifier,OriginalVerifyWindowResult,OriginalVerifyCpuRows,OriginalVerifyCpuSink};
 #[path="original_verify_window_ops.rs"] mod window_ops;
-pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS};
+pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS,unsealed_window_assets};
+pub use gr::{HcHalfBuffers,HcLayerBuffers,HcOutputBuffers,OriginalVerifyGrBinding,PleBuffers,PleKeyBuffer,PLE_SCRATCH_BYTES};
+pub use moe::{OriginalVerifyExpertFormats,OriginalVerifyMoeBinding,OriginalVerifyMoeLayerWeights};
+pub use qsa::{OriginalVerifyQsaBinding,OriginalVerifyQsaKvBinding,OriginalVerifyQsaLayerWeights,OriginalVerifyQsaPolicy,QsaRope};
 pub use window_record::{ExpertTier,HcHalf,Projection,QuantSource,Rows,WindowOps,WindowPolicy,record_window};
+pub use proj::{OriginalVerifyGdnProjections,OriginalVerifyNativeMatrix,OriginalVerifyProjBinding,OriginalVerifyQsaProjections};
 pub use window_plan::{PlanLayout,WINDOW_LAYERS};
 
 impl OriginalVerifyWindow<'_>{

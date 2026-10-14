@@ -50,9 +50,10 @@ Requests without a seed take a clock seed (the Original's `seed = 0`).
   have never run. The serving path therefore samples on the host from the Q6 head's full logits. Switching it to the
   GPU sampler is a later step once the asset is pinned; the token contract is the same.
 * Sampling with MTP is refused on the preview path (`sampling is unavailable with MTP`). The Original serve path (`--backend-mode original|auto`, docs/original-serve.md) accepts the sampled request: the request parameters reach the native head sampler with the literal penalty-history rows, picks are verified by equality, and the drafter samples coupled only with `STRATA_SPEC_COUPLED`. Not GPU-run.
-* The desktop gRPC protocol still carries only `temperature_milli`; top_p/top_k/min_p/penalties/seed need a proto bump.
-  The control plane's C++ worker wire (`wire.rs`) still forwards only temperature and top_p; `RequestSampling::gen_keys`
-  is the tested replacement.
+* ~~The desktop gRPC protocol still carries only `temperature_milli`~~ -- done: `runtime.proto` `GenerateRequest` carries
+  top_p/top_k/min_p/penalties/penalty_last_n/seed (fixed point), `desktop-core` validates and forwards them, the
+  gateway no longer refuses `temperature != 0`; the control plane's `wire.rs` builds `GEN`/`GENI` lines with
+  `RequestSampling::gen_keys` (golden-tested against the Python server). See `docs/api-contract.md`.
 * Float caveat: `exp`/`ln` use the platform libm. Device `exp` (f64) and `logf` can differ by 1 ulp from the host and
   nvcc `--fmad=true` may contract `count*freq + flag*present`; these can change a pick only on cumulative-boundary
   or threshold ties. Compare GPU output with the fixtures and report disagreements; do not treat them as noise.

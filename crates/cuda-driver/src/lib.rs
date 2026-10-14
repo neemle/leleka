@@ -92,6 +92,10 @@ mod original_mtp_draft_head;
 ))]
 pub use original_mtp_draft_head::OriginalMtpDraftHead;
 mod original_session_state;
+pub use original_session_state::{
+    OriginalGeometryFacts, OriginalHostKv, OriginalIdxKind, OriginalKvLayer, OriginalKvPool, OriginalQsaFacts,
+    OriginalRegion, OriginalSessionBytes, OriginalSessionControl, OriginalSessionFacts,
+};
 mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
@@ -110,7 +114,34 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
+pub mod experimental;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub mod experimental_gpu;
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "experimental_gpu_smoke.rs"]
+mod experimental_gpu_smoke;
 pub mod kar_decode_levels;
+// Pure selection/geometry half of the Original QSA prompt-attention variants (any host).
+pub mod qsa_prompt_attention_select;
+// Pure scheduling model of the Original Prefill::run (expert stream plan, PLE read-ahead, fusion, hand-off).
+pub mod original_prefill_schedule;
+// Pure halves of small Original kernels/host files: prefill/moe_mmq.cu copy1/strata_q2/iota, core/device.cu.
+pub mod mmq_original_prefill_misc;
+pub mod device_arena;
+// Pure half of the Original native_flash_attn.cu (admission, geometry, step rule, FP64 specification).
+pub mod native_flash_attn;
+pub mod s_gemv_legacy;
+#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+mod original_prefill_schedule_crosscheck;
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
@@ -350,6 +381,7 @@ impl<'driver> Device<'driver> {
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
+            experimental: std::array::from_fn(|_| Cell::new(None)),
         })
     }
 }
@@ -382,6 +414,7 @@ pub struct Context<'driver> {
     projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
     qwen_kernels: qwen_dispatch::Cache,
     kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
+    experimental: [Cell<Option<experimental::LoadedProgram>>; 6],
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -2043,6 +2076,7 @@ impl Context<'_> {
             ),
         );
         let unload = combine(unload, self.unload_kar_levels());
+        let unload = combine(unload, self.unload_experimental());
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -2154,6 +2188,13 @@ impl DeviceBuffer<'_> {
     /// Copy a nonempty checked subspan. Owned staging remains alive through
     /// synchronization, with the same poisoning/leak rule as whole-buffer copies.
     pub fn copy_from_range(&mut self, offset: usize, input: &[u8]) -> Result<()> {
+        self.copy_from_range_shared(offset, input)
+    }
+    /// The same transfer through a shared borrow, for arenas their single
+    /// owner thread shares between read-only views (`Rc<DeviceBuffer>`).
+    /// Ranges are checked and the copy is synchronised exactly like
+    /// `copy_from_range`; callers keep writes to disjoint spans.
+    pub(crate) fn copy_from_range_shared(&self, offset: usize, input: &[u8]) -> Result<()> {
         if self.context.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
@@ -2176,6 +2217,35 @@ impl DeviceBuffer<'_> {
             return combine(combine(copy, sync), guard.finish());
         }
         combine(copy, guard.finish())
+    }
+    /// Read back a nonempty checked subspan. Owned staging stays alive through
+    /// synchronization with the same poisoning/leak rule as whole-buffer reads;
+    /// a failed synchronization never returns its bytes.
+    pub fn copy_to_range(&self, offset: usize, output: &mut [u8]) -> Result<()> {
+        if self.context.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+            self.bytes,
+            offset,
+            output.len(),
+        )?;
+        let mut staging = Vec::new();
+        staging
+            .try_reserve_exact(output.len())
+            .map_err(|_| Error::HostAllocation)?;
+        staging.resize(output.len(), 0);
+        let guard = self.context.enter()?;
+        let copy = self.context.driver.api.copy_to(handle, &mut staging);
+        let sync = self.context.driver.api.synchronize();
+        if sync.is_err() {
+            self.context.poisoned.set(true);
+            std::mem::forget(staging);
+            return combine(combine(copy, sync), guard.finish());
+        }
+        combine(copy, guard.finish())?;
+        output.copy_from_slice(&staging);
+        Ok(())
     }
     pub fn copy_to(&self, output: &mut [u8]) -> Result<()> {
         let staging = self.staging(output.len())?;
@@ -2466,6 +2536,7 @@ mod tests {
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
+            experimental: std::array::from_fn(|_| Cell::new(None)),
         };
         let make = |handle| DeviceBuffer {
             context: &context,
@@ -3150,6 +3221,19 @@ pub use original_verify::{
     OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_verify::{
+    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyExpertFormats,
+    OriginalVerifyGdnProjections, OriginalVerifyGrBinding, OriginalVerifyMoeBinding,
+    OriginalVerifyMoeLayerWeights, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
+    OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
+    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PLE_SCRATCH_BYTES, PleBuffers, PleKeyBuffer, QsaRope,
+    unsealed_window_assets,
+};
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",

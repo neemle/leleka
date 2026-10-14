@@ -81,6 +81,8 @@ pub(super) struct ConfigFacts {
     pub(super) kar_staged: bool,
     pub(super) mtp: bool,
     pub(super) kar_expert: bool,
+    /// Any experimental mode (`NativeBackendConfig::experimental`) is enabled.
+    pub(super) experimental: bool,
     pub(super) context_tokens: u32,
 }
 
@@ -90,6 +92,9 @@ fn ineligible(facts: &ConfigFacts) -> Option<&'static str> {
         return Some(
             "a KAR expert source is configured: the Original executors read the pinned model's own mapped routed experts, not a KAR level decode",
         );
+    }
+    if facts.experimental {
+        return Some("an experimental mode is configured and the Original path does not consume it");
     }
     if !facts.kar_inherited || facts.kar_staged {
         return Some("the Original path needs the inherited sealed KAR archive (no staged KAR source)");
@@ -480,7 +485,7 @@ mod tests {
     use super::*;
 
     fn facts() -> ConfigFacts {
-        ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, context_tokens: 32768 }
+        ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, experimental: false, context_tokens: 32768 }
     }
 
     #[test]
@@ -504,6 +509,7 @@ mod tests {
             ConfigFacts { kar_staged: true, ..facts() },
             ConfigFacts { mtp: false, ..facts() },
             ConfigFacts { kar_expert: true, ..facts() },
+            ConfigFacts { experimental: true, ..facts() },
             ConfigFacts { context_tokens: 0, ..facts() },
             ConfigFacts { context_tokens: 262_145, ..facts() },
         ] {

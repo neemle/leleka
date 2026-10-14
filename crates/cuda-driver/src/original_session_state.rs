@@ -5,6 +5,12 @@
 #[path="original_session_rope.rs"] mod rope;
 pub(crate) use rope::{OriginalRopeScaling, OriginalRopeScalingType, OriginalRopeTable, OriginalRopeUpload};
 #[path="original_session_qsa_init.rs"] mod qsa_init;
+#[allow(dead_code)]
+#[path="original_conversation_state.rs"] mod conversation;
+#[allow(unused_imports)]
+pub use conversation::{OriginalGeometryFacts,OriginalHostKv,OriginalIdxKind,OriginalKvLayer,OriginalKvPool,OriginalQsaFacts,OriginalRegion,OriginalSessionBytes,OriginalSessionControl,OriginalSessionFacts};
+#[allow(unused_imports)]
+pub(crate) use conversation::OriginalConversationAccess;
 use crate::{Context, DeviceBuffer, Error, Result, combine};
 use std::rc::Rc;
 

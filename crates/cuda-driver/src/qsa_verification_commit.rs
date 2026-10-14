@@ -16,6 +16,8 @@ impl OriginalVerifyRope<'_, '_>{fn validate(&self,c:&Context<'_>,capacity:usize)
 }}
 fn whole(c:&Context<'_>,b:&DeviceBuffer<'_>,bytes:usize)->Result<u64>{if !std::ptr::eq(c,b.context){return Err(Error::ContextMismatch)}if b.len()!=bytes{return Err(Error::ShapeMismatch{expected:bytes,actual:b.len()})}let h=b.handle.ok_or(Error::ContextPoisoned)?;h.validate_projection_extent(bytes,4)?;Ok(h.qwen_address())}
 fn overlaps(a:&DeviceBuffer<'_>,b:&DeviceBuffer<'_>)->Result<bool>{Ok(a.handle.ok_or(Error::ContextPoisoned)?.overlaps(a.len(),b.handle.ok_or(Error::ContextPoisoned)?,b.len()))}
+/// Addresses of one QSA layer's fixed owners (see `OriginalVerifyQsaJournal::window_addresses`).
+pub(crate) struct OriginalVerifyQsaWindowAddresses{pub resident:[u64;4],pub table:u64,pub host:[u64;4],pub resolver:[u64;7],pub pooled:u64,pub pooled_bytes:usize,pub dead:u64,pub dead_bytes:usize}
 struct Live{generation:u64,position:usize,rows:usize,armed:bool}
 /// Actual source gamma references, table owners and index images stay alive
 /// through ALL graph captures/replays and accepted-prefix commits.
@@ -40,6 +42,19 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  /// Access to the genuine mapped K/V owner is restricted to the driver graph
  /// bridge.  A caller cannot mint a prefix from an index snapshot.
  pub(crate) fn with_committed_mapped<R>(&self,layer:usize,consume:impl FnOnce(&mut OriginalQsaMappedJournal<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12||self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}let mut m=self.mapped[layer].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;consume(&mut m)}
+ /// The resolved Original RoPE constants and optional retained tables (read only).
+ pub(crate) fn rope(&self)->OriginalVerifyRope<'a,'ctx>{self.rope}
+ /// Fixed device addresses the captured window kernels of one QSA layer bind: the streamed INT8 KV
+ /// (resident pools, page table, host copy, resolver) and the index image's pooled keys and spare key.
+ /// Read only; the window recorder may call it while a window is armed because no state changes.
+ pub(crate) fn window_addresses(&self,layer:usize)->Result<OriginalVerifyQsaWindowAddresses>{
+  self.validate_context(self.context)?;if layer>=12{return Err(Error::InvalidQwenShape)}
+  let (resident,table,host,resolver)=self.mapped[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?.window_kv_addresses()?;
+  let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+  let pooled=i.image[0].as_ref().ok_or(Error::ContextPoisoned)?;let dead=i.image[2].as_ref().ok_or(Error::ContextPoisoned)?;
+  let address=|b:&DeviceBuffer<'ctx>|->Result<u64>{Ok(b.handle.ok_or(Error::ContextPoisoned)?.qwen_address())};
+  Ok(OriginalVerifyQsaWindowAddresses{resident,table,host,resolver,pooled:address(pooled)?,pooled_bytes:pooled.len(),dead:address(dead)?,dead_bytes:dead.len()})
+ }
  pub fn allocated_bytes(&self)->usize{self.indices.iter().map(|i|i.borrow().allocated_bytes()).sum::<usize>()+self.mapped.iter().map(|m|m.borrow().allocated_bytes()).sum::<usize>()}
  pub(crate) fn begin_window(&self,bank:&OriginalVerifyBank<'ctx>)->Result<()>{
   self.validate_context(self.context)?;bank.validate_context(self.context)?;let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;if live.armed{return Err(Error::InvalidQwenShape)}

@@ -35,6 +35,11 @@ mod cache_strata_adaptive;
 #[path = "cache_original_prompt.rs"]
 mod cache_original_prompt;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "cache_original_verify.rs"]
+mod cache_original_verify;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_ephemeral_routed::observe_cancel;
 use std::collections::HashMap;
 use std::rc::Rc;
