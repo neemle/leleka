@@ -1,0 +1,1658 @@
+{
+ "generator": "strata-plan built from engine/strata/src/plan/plan_main.cpp (unmodified) + extracted layer.cpp kv_pool_bytes",
+ "state_bytes_default": 117669888,
+ "cli": [
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        11.614943 GB  (8402 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        15.614943 GB  (11295 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        23.614943 GB  (17082 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        31.614943 GB  (22869 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        33.974682 GB  (24576 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        47.614943 GB  (34443 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        11.026692 GB  (7976 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        15.026692 GB  (10870 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        23.026692 GB  (16657 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        31.026692 GB  (22444 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        33.386430 GB  (24151 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "65536",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 65536\n  KV + indexer keys   0.855638 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        47.026692 GB  (34018 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        10.171054 GB  (7357 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        14.171054 GB  (10251 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        22.171054 GB  (16038 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        30.171054 GB  (21825 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        32.530792 GB  (23532 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "131072",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 131072\n  KV + indexer keys   1.711276 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        46.171054 GB  (33399 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        8.459778 GB  (6119 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        12.459778 GB  (9013 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        20.459778 GB  (14800 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        28.459778 GB  (20587 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        30.819516 GB  (22294 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        44.459778 GB  (32161 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        6.748502 GB  (4881 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        10.748502 GB  (7775 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        18.748502 GB  (13562 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        26.748502 GB  (19349 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        29.108240 GB  (21056 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "393216",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 393216\n  KV + indexer keys   5.133828 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        42.748502 GB  (30923 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "12000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        5.037226 GB  (3643 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "16000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        9.037226 GB  (6537 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "24000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        17.037226 GB  (12324 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "32000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        25.037226 GB  (18111 slots of 1,382,400 B)\n  VRAM pool           32.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "34359738368"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        27.396964 GB  (19818 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "48000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        41.037226 GB  (29685 slots of 1,382,400 B)\n  VRAM pool           48.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "16000000000",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        9.037226 GB  (6537 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "16000000000",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 524288 needs 11762774016 B of the 11500000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "24000000000",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        17.037226 GB  (12324 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "24000000000",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        7.737226 GB  (5596 slots of 1,382,400 B)\n  VRAM pool           19.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "34359738368",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        27.396964 GB  (19818 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "34359738368",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        18.096964 GB  (13090 slots of 1,382,400 B)\n  VRAM pool           29.859738 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "16000000000",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        8.919556 GB  (6452 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "16000000000",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 524288 needs 11880443904 B of the 11500000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "24000000000",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        16.919556 GB  (12239 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "24000000000",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        7.619556 GB  (5511 slots of 1,382,400 B)\n  VRAM pool           19.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "34359738368",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        27.279294 GB  (19733 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "34359738368",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        17.979294 GB  (13005 slots of 1,382,400 B)\n  VRAM pool           29.859738 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "16000000000",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        12.459778 GB  (9013 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "16000000000",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        3.159778 GB  (2285 slots of 1,382,400 B)\n  VRAM pool           11.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "24000000000",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        20.459778 GB  (14800 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "24000000000",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        11.159778 GB  (8072 slots of 1,382,400 B)\n  VRAM pool           19.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "34359738368",
+    "--state",
+    "117669888"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        30.819516 GB  (22294 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "34359738368",
+    "--state",
+    "117669888",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        21.519516 GB  (15566 slots of 1,382,400 B)\n  VRAM pool           29.859738 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "16000000000",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        12.342108 GB  (8928 slots of 1,382,400 B)\n  VRAM pool           16.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "16000000000",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        3.042108 GB  (2200 slots of 1,382,400 B)\n  VRAM pool           11.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "24000000000",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        20.342108 GB  (14715 slots of 1,382,400 B)\n  VRAM pool           24.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "24000000000",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        11.042108 GB  (7987 slots of 1,382,400 B)\n  VRAM pool           19.500000 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "34359738368",
+    "--state",
+    "235339776"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        30.701847 GB  (22209 slots of 1,382,400 B)\n  VRAM pool           34.359738 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "34359738368",
+    "--state",
+    "235339776",
+    "--dense",
+    "4000000000",
+    "--embd",
+    "500000000",
+    "--workspace",
+    "300000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.235340 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        21.401847 GB  (15481 slots of 1,382,400 B)\n  VRAM pool           29.859738 GB\n  expert arena (DRAM) 4.500000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "3000000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 262144 needs 3540221952 B of the 3000000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "4000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        0.459778 GB  (332 slots of 1,382,400 B)\n  VRAM pool           4.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "6000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        2.459778 GB  (1779 slots of 1,382,400 B)\n  VRAM pool           6.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "262144",
+    "--vram",
+    "7000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 262144\n  KV + indexer keys   3.422552 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        3.459778 GB  (2502 slots of 1,382,400 B)\n  VRAM pool           7.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "3000000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 524288 needs 6962774016 B of the 3000000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "4000000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 524288 needs 6962774016 B of the 4000000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "6000000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 524288 needs 6962774016 B of the 6000000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "524288",
+    "--vram",
+    "7000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 524288\n  KV + indexer keys   6.845104 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        0.037226 GB  (26 slots of 1,382,400 B)\n  VRAM pool           7.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "4096",
+    "--vram",
+    "5000000000",
+    "--dense",
+    "6000000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 4096 needs 6171147264 B of the 5943000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "20480"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        11.614943 GB  (8402 slots of 1,382,400 B)\n  VRAM pool           12.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--pool",
+    "5943000000",
+    "--max-context",
+    "20480"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 20480\n  KV + indexer keys   0.267387 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        5.557943 GB  (4020 slots of 1,382,400 B)\n  VRAM pool           5.943000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--pool",
+    "3000000000",
+    "--max-context",
+    "100000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 100000\n  KV + indexer keys   1.305600 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        1.576730 GB  (1140 slots of 1,382,400 B)\n  VRAM pool           3.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--pool",
+    "20000000000",
+    "--max-context",
+    "100000",
+    "--dense",
+    "5000000000",
+    "--embd",
+    "1000000000"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 100000\n  KV + indexer keys   1.305600 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        6.576730 GB  (4757 slots of 1,382,400 B)\n  VRAM pool           14.000000 GB\n  expert arena (DRAM) 6.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "1000",
+    "--vram",
+    "1000000"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: max-context 1000 needs 130725888 B of the 1000000 B VRAM pool; reduce --max-context\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "1",
+    "--vram",
+    "119065343"
+   ],
+   "exit": 1,
+   "stdout": "",
+   "stderr": "strata-plan: no room for even one expert cache slot at max-context 1\n"
+  },
+  {
+   "args": [
+    "--max-context",
+    "1",
+    "--vram",
+    "119065344"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 1\n  KV + indexer keys   0.000013 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        0.001382 GB  (1 slots of 1,382,400 B)\n  VRAM pool           0.119065 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "100",
+    "--vram",
+    "10000000000",
+    "--state",
+    "0"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 100\n  KV + indexer keys   0.001306 GB\n  recurrent state     0.000000 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        9.998694 GB  (7232 slots of 1,382,400 B)\n  VRAM pool           10.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--max-context",
+    "100",
+    "--vram",
+    "10000000000",
+    "--workspace",
+    "123456789"
+   ],
+   "exit": 0,
+   "stdout": "memory plan  --max-context 100\n  KV + indexer keys   0.001306 GB\n  recurrent state     0.117670 GB  (GDN recurrence + conv history, NOT evictable)\n  expert cache        9.757568 GB  (7058 slots of 1,382,400 B)\n  VRAM pool           10.000000 GB\n  expert arena (DRAM) 0.000000 GB\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--help"
+   ],
+   "exit": 0,
+   "stdout": "usage: strata-plan [--max-context N] [--vram BYTES] [--dense B] [--embd B]\n                   [--workspace B] [--state B] [--pool B]\n  --state defaults to the geometry's own GDN recurrence + conv history, NOT to 0:\n  the flag used to default to zero and nothing passed it, so the planner silently\n  planned without 117.7 MB (85 expert slots) of non-evictable state.\n",
+   "stderr": ""
+  },
+  {
+   "args": [
+    "--bogus"
+   ],
+   "exit": 2,
+   "stdout": "",
+   "stderr": "unknown argument: --bogus\n"
+  },
+  {
+   "args": [
+    "--max-context"
+   ],
+   "exit": 2,
+   "stdout": "",
+   "stderr": "--max-context needs a value\n"
+  }
+ ],
+ "kv_pool": [
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "fp16",
+   "pages": 1,
+   "bytes": 8192
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "fp16",
+   "pages": 7,
+   "bytes": 57344
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "fp16",
+   "pages": 131072,
+   "bytes": 1073741824
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "fp16",
+   "pages": 262144,
+   "bytes": 2147483648
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8",
+   "pages": 1,
+   "bytes": 4288
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8",
+   "pages": 7,
+   "bytes": 29632
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8",
+   "pages": 131072,
+   "bytes": 553648192
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8",
+   "pages": 262144,
+   "bytes": 1107296320
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "q4_0",
+   "pages": 1,
+   "bytes": 2368
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "q4_0",
+   "pages": 7,
+   "bytes": 16192
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "q4_0",
+   "pages": 131072,
+   "bytes": 301989952
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "q4_0",
+   "pages": 262144,
+   "bytes": 603979840
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "k8v4",
+   "pages": 1,
+   "bytes": 3328
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "k8v4",
+   "pages": 7,
+   "bytes": 22912
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "k8v4",
+   "pages": 131072,
+   "bytes": 427819072
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "k8v4",
+   "pages": 262144,
+   "bytes": 855638080
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8-keyless",
+   "pages": 1,
+   "bytes": 2176
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8-keyless",
+   "pages": 7,
+   "bytes": 14848
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8-keyless",
+   "pages": 131072,
+   "bytes": 276824128
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 4,
+   "format": "int8-keyless",
+   "pages": 262144,
+   "bytes": 553648192
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 1,
+   "bytes": 2048
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 7,
+   "bytes": 14336
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 131072,
+   "bytes": 268435456
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 262144,
+   "bytes": 536870912
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 1,
+   "bytes": 1120
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 7,
+   "bytes": 7456
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 131072,
+   "bytes": 138412096
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 262144,
+   "bytes": 276824128
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 1,
+   "bytes": 640
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 7,
+   "bytes": 4096
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 131072,
+   "bytes": 75497536
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 262144,
+   "bytes": 150995008
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 1,
+   "bytes": 880
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 7,
+   "bytes": 5776
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 131072,
+   "bytes": 106954816
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 262144,
+   "bytes": 213909568
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 1,
+   "bytes": 592
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 7,
+   "bytes": 3760
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 131072,
+   "bytes": 69206080
+  },
+  {
+   "n_head_kv": 4,
+   "head_dim": 128,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 262144,
+   "bytes": 138412096
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 1,
+   "bytes": 2048
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 7,
+   "bytes": 14336
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 131072,
+   "bytes": 268435456
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "fp16",
+   "pages": 262144,
+   "bytes": 536870912
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 1,
+   "bytes": 1120
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 7,
+   "bytes": 7456
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 131072,
+   "bytes": 138412096
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8",
+   "pages": 262144,
+   "bytes": 276824128
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 1,
+   "bytes": 640
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 7,
+   "bytes": 4096
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 131072,
+   "bytes": 75497536
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "q4_0",
+   "pages": 262144,
+   "bytes": 150995008
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 1,
+   "bytes": 880
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 7,
+   "bytes": 5776
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 131072,
+   "bytes": 106954816
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "k8v4",
+   "pages": 262144,
+   "bytes": 213909568
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 1,
+   "bytes": 592
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 7,
+   "bytes": 3760
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 131072,
+   "bytes": 69206080
+  },
+  {
+   "n_head_kv": 2,
+   "head_dim": 256,
+   "page_size": 1,
+   "format": "int8-keyless",
+   "pages": 262144,
+   "bytes": 138412096
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "fp16",
+   "pages": 1,
+   "bytes": 2048
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "fp16",
+   "pages": 7,
+   "bytes": 14336
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "fp16",
+   "pages": 131072,
+   "bytes": 268435456
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "fp16",
+   "pages": 262144,
+   "bytes": 536870912
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8",
+   "pages": 1,
+   "bytes": 1120
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8",
+   "pages": 7,
+   "bytes": 7456
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8",
+   "pages": 131072,
+   "bytes": 138412096
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8",
+   "pages": 262144,
+   "bytes": 276824128
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "q4_0",
+   "pages": 1,
+   "bytes": 640
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "q4_0",
+   "pages": 7,
+   "bytes": 4096
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "q4_0",
+   "pages": 131072,
+   "bytes": 75497536
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "q4_0",
+   "pages": 262144,
+   "bytes": 150995008
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "k8v4",
+   "pages": 1,
+   "bytes": 880
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "k8v4",
+   "pages": 7,
+   "bytes": 5776
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "k8v4",
+   "pages": 131072,
+   "bytes": 106954816
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "k8v4",
+   "pages": 262144,
+   "bytes": 213909568
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8-keyless",
+   "pages": 1,
+   "bytes": 592
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8-keyless",
+   "pages": 7,
+   "bytes": 3760
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8-keyless",
+   "pages": 131072,
+   "bytes": 69206080
+  },
+  {
+   "n_head_kv": 1,
+   "head_dim": 64,
+   "page_size": 8,
+   "format": "int8-keyless",
+   "pages": 262144,
+   "bytes": 138412096
+  }
+ ]
+}
