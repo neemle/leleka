@@ -67,6 +67,8 @@ inline float __half2float(__half h) { return h.to_float(); }
 inline __half __ushort_as_half(unsigned short v) { __half h; h.bits = v; return h; }
 inline __half2 __floats2half2_rn(float a, float b) { return {__float2half_rn(a), __float2half_rn(b)}; }
 inline __half2 __halves2half2(__half a, __half b) { return {a, b}; }
+inline float __low2float(__half2 h) { return __half2float(h.x); }
+inline float __high2float(__half2 h) { return __half2float(h.y); }
 inline float2 __half22float2(__half2 h) { return {__half2float(h.x), __half2float(h.y)}; }
 inline __half2 __hsub2(__half2 a, __half2 b) {
     return {__float2half_rn(__half2float(a.x) - __half2float(b.x)), __float2half_rn(__half2float(a.y) - __half2float(b.y))};
@@ -135,6 +137,9 @@ template <typename T> inline T shim_shfl(T v, int src_of_lane_fn_dummy, int mode
     if (mode == 0) {   // xor
         src = lane ^ arg;
         if ((src & ~(width - 1)) != (lane & ~(width - 1))) src = lane;
+    } else if (mode == 2) {   // down: lane + delta, out of the width segment -> own value
+        src = lane + arg;
+        if (src >= (lane & ~(width - 1)) + width) src = lane;
     } else {           // idx
         src = (lane & ~(width - 1)) + (arg & (width - 1));
     }
@@ -144,6 +149,7 @@ template <typename T> inline T shim_shfl(T v, int src_of_lane_fn_dummy, int mode
 }
 template <typename T> inline T __shfl_xor_sync(unsigned, T v, int lane_mask, int width = 32) { return shim_shfl(v, 0, 0, lane_mask, width); }
 template <typename T> inline T __shfl_sync(unsigned, T v, int src_lane, int width = 32) { return shim_shfl(v, 0, 1, src_lane, width); }
+template <typename T> inline T __shfl_down_sync(unsigned, T v, unsigned delta, int width = 32) { return shim_shfl(v, 0, 2, (int) delta, width); }
 
 // ---- launch: grid blocks run one after another, each CUDA thread on its own std::thread
 template <typename F>

@@ -5,3 +5,4 @@ runtime:backend_original_prompt
 mmq_original_prefill_misc
 device_arena
 native_flash_attn
+s_gemv_legacy
