@@ -62,3 +62,4 @@ pub mod cuda_memory;
 pub mod service_switch;
 
 pub mod queue;
+pub mod reasoning_budget;

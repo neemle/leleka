@@ -299,6 +299,162 @@ def chat_template_oracle():
                                                    encoding='utf-8')
 
 
+class _Vocab:
+    """A byte-level toy vocabulary for the reasoning-budget differential: ids 0-255 are single bytes, then specials and
+    a few multi-byte pieces.  encode() is greedy longest-match over the pieces (all the wrap-up text needs)."""
+
+    def __init__(self):
+        self.pieces = [bytes([i]) for i in range(256)]
+        for text in ('</think>', '<|im_end|>', '<|endoftext|>', '</', 'think', '\n\n', '>\n\n', '</think>\n\n', 'I have',
+                     ' thought', ' about', ' this', ' long', ' enough', '; time', ' to', ' give', ' my', ' answer',
+                     '.\n', '你', '好'):
+            self.pieces.append(text.encode())
+        self.by_bytes = {}
+        for i, piece in enumerate(self.pieces):
+            self.by_bytes.setdefault(piece, i)
+        self.longest = max(len(p) for p in self.pieces)
+
+    def token_bytes(self, i):
+        return self.pieces[i]
+
+    def encode(self, text, parse_special=False):
+        data, out, at = text.encode(), [], 0
+        while at < len(data):
+            for size in range(min(self.longest, len(data) - at), 0, -1):
+                i = self.by_bytes.get(data[at:at + size])
+                if i is not None:
+                    out.append(i)
+                    at += size
+                    break
+        return out
+
+    def decode(self, ids):
+        return b''.join(self.pieces[i] for i in ids).decode('utf-8', 'replace')
+
+
+@golden
+def reasoning_budget_oracle():
+    """Service.reasoning_budget over request/default values, and Service.run (the unmodified one, a scripted engine)
+    over generated token streams: the engine's calls (prompt, max_new), the ids generated, the finish reason, the
+    completion tokens and the text the output parser was fed."""
+    import contextlib
+    import io
+    import random
+    import threading
+    sys.path.insert(0, str(REPO / 'engine/strata/serve'))
+    import frontend
+    import server
+    vocab = _Vocab()
+
+    # -- reasoning_budget ------------------------------------------------------------------------------------------
+    odd_strings = ['abc', "it's", 'a"b', 'both \' and "', 'new\nline', 'tab\t', '\x00', 'é', '你', '​',
+                   ' ', ' ', '\U0001f600', 'back\\slash', '', '12']
+    values = [0, 1, 7, -1, -10 ** 12, 2 ** 40, 2 ** 63, 2 ** 64 - 1, 3.0, 0.0, -2.0, 1e15, 1e20, 1.5, 0.5, 1e-5, 2.5e-7,
+              True, False, None, [], [1, 'a', None], {'a': 1, 'b': [True, 2.5]}] + odd_strings
+    parse_cases = []
+    svc = server.Service(object(), vocab, None)
+    for default in (0, 5, 2.0, 1.25, True, 'x'):
+        svc.reasoning_budget_tokens = default
+        for value in [*values, '__absent__', '__not_an_object__']:
+            if value == '__absent__':
+                req = {'other': 1}
+            elif value == '__not_an_object__':
+                req = [1, 2]
+            else:
+                req = {'reasoning_budget_tokens': value}
+            try:
+                case = {'request': req, 'default': default, 'ok': svc.reasoning_budget(req)}
+            except ValueError as e:
+                case = {'request': req, 'default': default, 'error': str(e)}
+            parse_cases.append(case)
+    case = {'request': None, 'default': 3}
+    svc.reasoning_budget_tokens = 3
+    case['ok'] = svc.reasoning_budget(None)
+    parse_cases.append(case)
+
+    # -- Service.run -----------------------------------------------------------------------------------------------
+    rng = random.Random(20261014)
+    ID = {t: vocab.encode(t)[0] for t in ('</think>', '<|im_end|>', '</', 'think', '>\n\n', '你', '好')}
+    letters = list(b'abcdefgh ,.\n')
+
+    class Engine:
+        def __init__(self, streams):
+            self.streams, self.calls = streams, []
+
+        def generate(self, prompt, max_new, sampling, cancel):
+            self.calls.append([list(prompt), max_new])
+            stream = self.streams[len(self.calls) - 1] if len(self.calls) <= len(self.streams) else []
+            return (t for t in stream[:max_new])
+
+    class Recorder(frontend.OutputParser):
+        deltas = []
+
+        def feed(self, delta):
+            Recorder.deltas.append(delta)
+            return super().feed(delta)
+
+    def thinking_stream():
+        out = []
+        for _ in range(rng.randint(0, 40)):
+            r = rng.random()
+            if r < .55:
+                out.append(rng.choice(letters))
+            elif r < .65:
+                out.append(ord('<'))
+            elif r < .72:
+                out.append(ord('/'))
+            elif r < .78:
+                out += [0xE4, 0xBD, 0xA0][:rng.randint(1, 3)]
+            elif r < .84:
+                out += [ID['</'], ID['think']]
+            elif r < .88:
+                out.append(ID['你'])
+            elif r < .9:
+                out.append(0xFF)
+            elif r < .93:
+                out.append(ID['</think>'])
+            elif r < .96:
+                out += [ord('<'), ord('/'), ord('t'), ord('h'), ord('i'), ord('n'), ord('k'), ord('>')]
+            else:
+                out.append(ID['<|im_end|>'])
+        return out
+
+    run_cases = []
+    for _ in range(400):
+        streams = [thinking_stream(), [rng.choice(letters) for _ in range(rng.randint(0, 12))]
+                   + ([ID['<|im_end|>']] if rng.random() < .5 else [])]
+        case = {'prompt': [rng.randrange(256) for _ in range(rng.randint(0, 4))],
+                'thinking': rng.random() < .85,
+                'sampling': {} if rng.random() < .5 else {'reasoning_budget_tokens': rng.choice([None, 0, 1, 2, 3, 5, 8, 13, 40])},
+                'default': rng.choice([0, 0, 2, 4, 9]),
+                'max_new': rng.choice([1, 2, 5, 10, 20, 31, 32, 33, 40, 60, 100]),
+                'cancel': rng.random() < .08,
+                'streams': streams}
+        svc = server.Service(Engine(streams), vocab, None)
+        svc.reasoning_budget_tokens = case['default']
+        server.OutputParser = Recorder
+        Recorder.deltas = []
+        cancel = threading.Event()
+        if case['cancel']:
+            cancel.set()
+        done, events = None, 0
+        with contextlib.redirect_stdout(io.StringIO()):
+            for kind, payload in svc.run(case['prompt'], case['thinking'], None, case['max_new'], case['sampling'],
+                                         cancel):
+                if kind == 'done':
+                    done = payload
+        case['expect'] = {'calls': svc.engine.calls, 'finish': done['finish'],
+                          'completion_tokens': done['completion_tokens'], 'text': ''.join(Recorder.deltas)}
+        run_cases.append(case)
+    server.OutputParser = frontend.OutputParser
+
+    out = {'vocab': [p.hex() for p in vocab.pieces], 'wrap_up_ids': vocab.encode(server.REASONING_WRAP_UP),
+           'wrap_up': server.REASONING_WRAP_UP, 'stop_ids': sorted(server.Service(object(), vocab, None).stop_ids),
+           'budget': parse_cases, 'run': run_cases}
+    (OUT / 'reasoning_budget_oracle.json').write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n',
+                                                      encoding='utf-8')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)
