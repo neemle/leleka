@@ -1,0 +1,174 @@
+{
+ "schema": 1,
+ "note": "Additions to CUDA-SEAL-PLAN.json (schema 1, see stra169 plan) for the .cu assets added on claude/port-forward-leaves. Same fields; seal_sha256/seal_length are filled by the sealing session after nvcc. None of these needs -I/work/include (they include only cuda_fp16.h/cuda_runtime.h/libc headers). Verify each compiled entry list with `cuobjdump -sass`/`grep .entry` against `entries` before pinning. Flags follow engine/strata/CMakeLists.txt: --use_fast_math only for files in the native_* fast-math list.",
+ "assets": [
+  {
+   "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
+   "cu_pin": {
+    "sha256": "7a3a9afcc08393086f6077bbe093747ce9cdc9e903a45b6a9368810ec59ad034",
+    "bytes": 23743
+   },
+   "ptx": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "policy": "Original qsa_prompt_attn.cu precise (not in CMake fast-math list); v1 template kernel modes 0 fp16 / 1 int8 / 3 K8V4",
+   "direct_original_headers": [],
+   "rust_consumers": {
+    "qsa_prompt_attention.rs": {
+     "sha256": "464e6f0ec82736c5337b540e6015e946b1651a278329c9dc19e29e17d17d3a2d",
+     "bytes": 17896
+    }
+   },
+   "rust_fields_to_fill": {},
+   "encoding": "include_bytes",
+   "seal_sha256": null,
+   "seal_length": null,
+   "entries": [
+    "leleka_qsa_prompt_attn_v1_i8",
+    "leleka_qsa_prompt_attn_v1_f16",
+    "leleka_qsa_prompt_attn_v1_k8v4",
+    "leleka_qsa_prompt_guard",
+    "leleka_qsa_prompt_output_guard"
+   ],
+   "note": "Wired: qsa_prompt_attention.rs loads it lazily (only for non-default pools / debug switches). Dynamic smem 54288 / 37904 / 46096 B; the v1 launcher opts in via cuFuncSetAttribute (allowlist in qsa_prompt_attention_ffi.rs)."
+  },
+  {
+   "cu": "crates/cuda-driver/src/native_flash_attn.cu",
+   "cu_pin": {
+    "sha256": "5cb73b5892c94238ae3a4470aa71585550c1526983ea0b5655281f294f354734",
+    "bytes": 8955
+   },
+   "ptx": "crates/cuda-driver/src/native_flash_attn.ptx",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "policy": "Original native_flash_attn.cu fastmath (CMake fast-math list); short-context Q24x256/KV2x256 F16 only",
+   "direct_original_headers": [],
+   "rust_consumers": {
+    "native_flash_attn.rs": {
+     "sha256": "db43d4b64692024cc1c3647363c5a1731dca8410f160c8517ce8a1ff665a0132",
+     "bytes": 10775
+    }
+   },
+   "rust_fields_to_fill": {},
+   "encoding": "include_bytes",
+   "seal_sha256": null,
+   "seal_length": null,
+   "entries": [
+    "leleka_native_flash_attn_short"
+   ],
+   "note": "Not wired: no Module loader/owner yet; needs a 2D block (32,4) launch, which the QSA ffi Module::launch does not offer. Grid 24, no dynamic smem."
+  },
+  {
+   "cu": "crates/cuda-driver/src/mmq_original_prefill_misc.cu",
+   "cu_pin": {
+    "sha256": "da4cc72e19ca1ad694f4be807d6c0c1337ecfd8ca553fe31dd4c5185ed24cf4a",
+    "bytes": 3072
+   },
+   "ptx": "crates/cuda-driver/src/mmq_original_prefill_misc.ptx",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "policy": "Original prefill/moe_mmq.cu copy1/strata_q2/iota; integer only so precise and -use_fast_math PTX are identical",
+   "direct_original_headers": [],
+   "rust_consumers": {
+    "mmq_original_prefill_misc.rs": {
+     "sha256": "3dbfa2bb94a8c2adeb231c970ed3726de5fd43dbeaceeb105bb9ff166b79a093",
+     "bytes": 9943
+    }
+   },
+   "rust_fields_to_fill": {},
+   "encoding": "include_bytes",
+   "seal_sha256": null,
+   "seal_length": null,
+   "entries": [
+    "leleka_original_mmq_copy1",
+    "leleka_original_mmq_strata_q2",
+    "leleka_original_mmq_iota"
+   ],
+   "note": "Not wired: launched by the prompt composer hooks (executor_original_prompt.rs OriginalPromptHooks) once the MMQ owner loads it. 256 threads, ceil(n/256) blocks."
+  },
+  {
+   "cu": "crates/cuda-driver/src/device_poison.cu",
+   "cu_pin": {
+    "sha256": "6b2ca992ac39d5b6b1820a744ad8bca03f6426302bc178c0d3089e4f767b610e",
+    "bytes": 914
+   },
+   "ptx": "crates/cuda-driver/src/device_poison.ptx",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "policy": "Original core/device.cu poison_kernel; device.cu is not in the CMake fast-math list",
+   "direct_original_headers": [],
+   "rust_consumers": {
+    "device_arena.rs": {
+     "sha256": "777a57fe571949e293e781fba254a0dae71ce2be7935ff4ad7435a3829bc23d0",
+     "bytes": 8773
+    }
+   },
+   "rust_fields_to_fill": {},
+   "encoding": "include_bytes",
+   "seal_sha256": null,
+   "seal_length": null,
+   "entries": [
+    "leleka_poison_f32"
+   ],
+   "note": "Not wired: DeviceArena debug-poison step. 256 threads, blocks sliced at 0x7FFFFFFF."
+  },
+  {
+   "cu": "crates/cuda-driver/src/s_gemv_legacy.cu",
+   "cu_pin": {
+    "sha256": "0922bb96ca3b2f1110509adab242cf76fa1f910cde859d1e4e4150c607b51952",
+    "bytes": 51423
+   },
+   "ptx": "crates/cuda-driver/src/s_gemv_legacy.ptx",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "policy": "Original s_gemv.cu / s2_gemv*.cu precise (none is in the CMake fast-math list); legacy S2/S4/S8 canonical-form GEMVs",
+   "direct_original_headers": [],
+   "rust_consumers": {
+    "s_gemv_legacy.rs": {
+     "sha256": "bf294d7996b76ef62a5307f59ec061eb8eabbd45dd2aa8efc9a28068d354963f",
+     "bytes": 36529
+    }
+   },
+   "rust_fields_to_fill": {},
+   "encoding": "include_bytes",
+   "seal_sha256": null,
+   "seal_length": null,
+   "entries": [
+    "leleka_s_gemv_2",
+    "leleka_s_gemv_4",
+    "leleka_s_gemv_8",
+    "leleka_s_gemv_split_2",
+    "leleka_s_gemv_split_4",
+    "leleka_s_gemv_split_8",
+    "leleka_s_gemv_q8k_4",
+    "leleka_s_gemv_q8k_8",
+    "leleka_s_gemv_q8k_split_4",
+    "leleka_s_gemv_q8k_split_8",
+    "leleka_s_gemv_q8_0_split_4",
+    "leleka_s_gemv_q8_0_split_8",
+    "leleka_s2_gemv",
+    "leleka_s2_gemv_quads",
+    "leleka_s2_gemv_q8",
+    "leleka_s2_gemv_fast_staged",
+    "leleka_s2_gemv_fast_unstaged"
+   ],
+   "note": "Not wired: s_gemv_legacy.rs plans geometry/admission; no Module owner yet. s2_gemv_fast's constant table is statically initialised in the source."
+  }
+ ]
+}
