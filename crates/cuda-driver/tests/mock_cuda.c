@@ -162,6 +162,12 @@ CUresult cuMemcpyDtoD_v2(CUdeviceptr destination,CUdeviceptr source,size_t bytes
     (void)destination;(void)source;(void)bytes;
     return 1;
 }
+/* Driver::load now resolves cuMemsetD8_v2 eagerly (the `zero` entry point). Same
+   load-only policy: this synthetic harness never exercises device zeroing. */
+CUresult cuMemsetD8_v2(CUdeviceptr destination,unsigned char value,size_t bytes) {
+    (void)destination;(void)value;(void)bytes;
+    return 1;
+}
 
 /* Independent fixed vector ABI fixture. Arithmetic here is a CPU reference;
    it neither interprets nor executes PTX. */

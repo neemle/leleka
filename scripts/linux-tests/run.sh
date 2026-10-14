@@ -5,6 +5,7 @@
 #   scripts/linux-tests/run.sh -p leleka-runtime            # selected crate(s)
 #   scripts/linux-tests/run.sh -- <libtest args>            # e.g. -- conversation::
 #   LELEKA_TEST_FILTER=conversation:: scripts/linux-tests/run.sh -p leleka-runtime
+#   scripts/linux-tests/run.sh --mocks         # also run the CPU fake-libcuda #[ignore]d mock gates
 #   LELEKA_TEST_CLEAN=1 ...                    # wipe the cached target volume first
 #
 # Requirements: Docker; on Apple Silicon, x86_64 emulation (Docker Desktop
@@ -26,8 +27,10 @@ target_vol="${LELEKA_TEST_TARGET_VOLUME:-leleka-linux-tests-target}"
 
 packages=()
 extra=()
+mocks=0
 while (( $# )); do
   case "$1" in
+    --mocks) mocks=1; shift ;;
     -p|--package) packages+=("$2"); shift 2 ;;
     --) shift; extra=("$@"); break ;;
     *) echo "unknown argument: $1 (use -p <crate> and/or -- <libtest args>)" >&2; exit 2 ;;
@@ -64,6 +67,14 @@ docker_run() {
     "$image" "$@"
 }
 
+if (( mocks )); then
+  # CPU-only fake-libcuda ELF protocol gates (the repo's #[ignore]d *_mock tests).
+  docker_run bash /src/scripts/linux-tests/mocks-inside.sh 2>&1 | tee "$logdir/mocks.log" | awk -v v="${LELEKA_TEST_VERBOSE:-}" 'v { print; next } /^warning/ { skip=1 } /^$/ { skip=0 } !skip { print }'
+  status=${PIPESTATUS[0]}
+  grep -E '^=== mock gate|^test result|^!!! FAILED' "$logdir/mocks.log" | cut -c1-160
+  (( status == 0 )) && echo "RESULT: PASS (mock gates)" || echo "RESULT: FAIL (mock gates)"
+  exit "$status"
+fi
 echo "== toolchain: $(docker_run rustc --version) ; arch: $(docker_run uname -m)"
 echo "== (no GPU: #[ignore]d tests are skipped; libcuda.so.1 absent by design)"
 
