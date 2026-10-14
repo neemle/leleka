@@ -116,6 +116,7 @@ def resolve_assets(root: Path, manifest: dict) -> Dict[str, L.Asset]:
     if has_rope and manifest.get("rope_flags") not in L.ROPE_VARIANTS:
         raise SealError("manifest holds rope assets but no valid rope_flags")
     assets, _ = L.load_all_assets(root, manifest["rope_flags"] if has_rope else None)
+    L.apply_flag_overrides(assets, manifest.get("flag_overrides", []))
     return {a.id: a for a in assets}
 
 
@@ -242,6 +243,18 @@ def seal(root: Path, ptx_dir: Path, *, allow_fake: bool, only: Optional[set], ru
                 if not R.read_field(ws.text[rel], spec, v):
                     raise SealError(f"{rel} {spec}: pin does not read back after formatting")
     placeholders_after = sorted(placeholders_before - {s["ptx"] for s in sealed})
+    # ISA inventory of the tree AFTER this seal: the driver on the GPU host must support the highest version
+    isa: Dict[str, List[str]] = {k: list(v) for k, v in L.isa_inventory(root).items()}
+    for s_ in sealed:
+        v = L.ptx_isa_version((ptx_dir / manifest_file(manifest, s_["id"])).read_bytes())
+        name = Path(s_["ptx"]).name
+        for k in isa:
+            if name in isa[k]:
+                isa[k].remove(name)
+        if v:
+            isa.setdefault(v, []).append(name)
+    isa = {k: sorted(v) for k, v in isa.items() if v}
+    top_isa, min_driver = L.min_driver_for(isa)
     result = {
         "schema": 1,
         "tool": "scripts/gpu-bringup/seal_pins.py",
@@ -253,6 +266,9 @@ def seal(root: Path, ptx_dir: Path, *, allow_fake: bool, only: Optional[set], ru
         "assets": sealed,
         "touched_files": ws.touched(),
         "unsealed_placeholders_remaining": placeholders_after,
+        "ptx_isa_inventory": {k: len(v) for k, v in sorted(isa.items())},
+        "highest_ptx_isa": top_isa,
+        "min_driver_required": min_driver,
         "format_notes": fmt_notes,
         "after_sealing": [
             "These tests assert the placeholder state and WILL fail until updated (listed per file in followup_tests).",

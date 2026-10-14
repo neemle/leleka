@@ -80,6 +80,8 @@ class Asset:
     atomic_group: Optional[str] = None  # all members must be sealed together
     notes: List[str] = field(default_factory=list)
     seal_fields: bool = False  # the plan entry carries seal_sha256/seal_length slots to fill
+    entries_from_symbols: bool = False  # entry names live in crates/cuda-driver/src/mtp_original_full_symbols.rs
+    flag_overrides: List[str] = field(default_factory=list)  # operator overrides applied (recorded in the manifest)
 
     @property
     def ptx_name(self) -> str:
@@ -152,6 +154,8 @@ def asset_from_assets_entry(entry: dict, plan: str, group: str) -> Asset:
         optional=bool(entry.get("optional", False)),
         atomic_group=entry.get("atomic_group"),
         seal_fields="seal_sha256" in entry and "seal_length" in entry,
+        entries_from_symbols=bool(entry.get("entries_from_symbols", False)),
+        repin_expect={k: int(v) for k, v in (entry.get("repin_expect") or {}).items()},
     )
     if "include_profile" in entry:
         if entry["include_profile"] != "standard":
@@ -556,3 +560,100 @@ def fill_derived_entries(root: Path, asset: Asset) -> None:
         return
     asset.entries = derive_entries(root, asset)
     asset.entries_derived = True
+
+
+SYMBOLS_FILE = "crates/cuda-driver/src/mtp_original_full_symbols.rs"
+
+
+def symbols_entries(root: Path, ptx_name: str) -> List[str]:
+    """Entry names the Rust side loads from `ptx_name` (mtp_original_full_symbols.rs table)."""
+    text = (root / SYMBOLS_FILE).read_text(encoding="utf-8")
+    m = re.search(r'include_bytes!\("' + re.escape(ptx_name) + r'"\)\s*,\s*&\[([^\]]*)\]', text)
+    if not m:
+        raise PlanError(f"{ptx_name}: no entry table in {SYMBOLS_FILE}")
+    names = re.findall(r'c"([^"]+)"', m.group(1))
+    if not names:
+        raise PlanError(f"{ptx_name}: empty entry table in {SYMBOLS_FILE}")
+    return names
+
+
+def fill_derived_entries(root: Path, asset: Asset) -> None:  # noqa: F811 - supersedes the earlier definition
+    if asset.deferred or asset.entries or asset.entry_prefix_counts:
+        return
+    if asset.entries_from_symbols:
+        asset.entries = symbols_entries(root, asset.ptx_name)
+        return
+    asset.entries = derive_entries(root, asset)
+    asset.entries_derived = True
+
+
+def apply_flag_overrides(assets: List[Asset], specs: List[str]) -> None:
+    """Operator flag overrides, `ID:+FLAG` (add) / `ID:-FLAG` (remove); recorded on the asset.
+
+    The policy note is replaced because the plan's own note no longer describes the build; the fast-math lint
+    still rejects contradictory flag sets (--use_fast_math with --ftz=false/--prec-div=true/--prec-sqrt=true)."""
+    by_id = {a.id: a for a in assets}
+    for spec in specs:
+        m = re.fullmatch(r"([\w.\-]+):([+-])(-.+)", spec)
+        if not m:
+            raise PlanError(f"bad --flag-override {spec!r}; expected ID:+--flag or ID:---flag")
+        a = by_id.get(m.group(1))
+        if a is None:
+            raise PlanError(f"--flag-override: unknown asset {m.group(1)!r}")
+        flag = m.group(3)
+        if m.group(2) == "+":
+            if flag not in a.flags:
+                a.flags.append(flag)
+        else:
+            if flag not in a.flags:
+                raise PlanError(f"--flag-override {spec}: {a.id} does not have {flag}")
+            a.flags.remove(flag)
+        a.flag_overrides.append(spec)
+        a.policy = "operator flag override"
+
+
+# ---------------------------------------------------------------------------------- PTX ISA / driver
+
+# PTX ISA version -> minimum NVIDIA driver able to JIT it.  8.7 is CUDA 12.8 (R570); 9.0 is CUDA 13.0 (R580,
+# GA 580.65.06, deploy/README.md).  An unknown version is an error: extend this table, do not guess.
+ISA_MIN_DRIVER = {"7.0": "450.80", "8.0": "525.60", "8.7": "570.26", "9.0": "580.65.06"}
+
+
+def ptx_isa_version(data: bytes) -> Optional[str]:
+    m = re.search(rb"(?m)^\.version\s+(\d+\.\d+)", data[:8192])
+    return m.group(1).decode() if m else None
+
+
+def isa_inventory(root: Path) -> Dict[str, List[str]]:
+    """{ISA version: [ptx names]} over the real (non-placeholder) PTX in crates/cuda-driver/src."""
+    out: Dict[str, List[str]] = {}
+    for p in sorted((root / "crates/cuda-driver/src").glob("*.ptx")):
+        data = p.read_bytes()
+        if b"UNSEALED" in data[:4096] or b"PLACEHOLDER" in data[:4096]:
+            continue
+        v = ptx_isa_version(data)
+        if v:
+            out.setdefault(v, []).append(p.name)
+    return out
+
+
+def version_tuple(v: str) -> Tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+def min_driver_for(isa_versions) -> Tuple[str, str]:
+    """(highest ISA, minimum driver) for a set of ISA versions."""
+    versions = sorted(set(isa_versions), key=version_tuple)
+    if not versions:
+        raise PlanError("no PTX ISA versions given")
+    for v in versions:
+        if v not in ISA_MIN_DRIVER:
+            raise PlanError(f"unknown PTX ISA version {v}: add it to ISA_MIN_DRIVER with its minimum driver")
+    top = max(versions, key=lambda v: version_tuple(ISA_MIN_DRIVER[v]))
+    return top, ISA_MIN_DRIVER[top]
+
+
+def driver_ok(driver: str, isa_versions) -> Tuple[bool, str]:
+    top, need = min_driver_for(isa_versions)
+    ok = version_tuple(driver) >= version_tuple(need)
+    return ok, (f"driver {driver} {'supports' if ok else 'is too old for'} PTX ISA {top} (needs >= {need})")

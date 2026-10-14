@@ -4,7 +4,7 @@ This is the one-shot runbook for the first evening on the Linux RTX 5090 host: c
 build, run the Root-only GPU smokes, and prepare the Original-vs-Rust parity run. It was written without access to
 the host and without a GPU: **nothing here has been executed on the card**, and no number in this file is a
 measurement. Everything the scripts can verify on a Mac (pin logic, patching, the runner's stop/skip rules) is
-covered by `python3 scripts/gpu-bringup/tests/test_gpu_bringup.py` (60 tests; also run in a Linux container).
+covered by `python3 scripts/gpu-bringup/tests/test_gpu_bringup.py` (75 tests; also run in a Linux container).
 
 Owner decision on record: there is no Root/Codex handoff; this work owns the sealing, the smokes and the parity run.
 Rules from `AGENTS.md` apply throughout: no weights, captures, credentials or generated artifacts in Git; no lossy
@@ -18,10 +18,11 @@ cd /Users/para/work/leleka-claude-port-bringup              # branch claude/port
 python3 scripts/gpu-bringup/tests/test_gpu_bringup.py       # expect: OK (skipped=1 is fine)
 python3 scripts/gpu-bringup/compile_assets.py --preflight   # expect: PREFLIGHT OK
 scripts/gpu-bringup/remote_sync.sh check --host rnr5090     # prints the build plan; no network
+scripts/linux-tests/run.sh                                   # step d': docker x86_64 harness, the non-GPU tests (761 passed when it landed)
 ssh -o BatchMode=yes rnr5090 true && echo ssh-ok            # the only network touch; skip if unsure
 ```
 
-`remote_sync.sh` refuses to sync a tree with modified tracked files, so commit first.
+`remote_sync.sh` refuses to sync a tree with modified tracked files, so commit first. `scripts/linux-tests/run.sh` (Docker, x86_64, no GPU; see its header) is the pre-host build/test baseline: if it is red on the commit you are about to sync, the host build will be too. Re-run it after pulling the sealed files home (step g) before committing them.
 
 ## Decisions to take (the scripts force them; none is silently defaulted)
 
@@ -32,6 +33,7 @@ ssh -o BatchMode=yes rnr5090 true && echo ssh-ok            # the only network t
 | D3 | `RUSTFLAGS` for the build. | None (Cargo default release, as the earlier Linux binaries). `native-cpu-expert` selects its AVX-512 paths with `cfg!(target_feature = ...)`, so a default build uses the baseline paths. Record whichever you choose in `env.json`; do not mix builds inside one A/B. |
 | D4 | Seal the optional `mmq_group` (3 PTX, recipe unverified)? | Not tonight unless an MMQ-group smoke needs it (they are in the model-assets group). Flags are quoted from the `.cu` headers, not from CMake. Opt in with `--include-optional`. |
 | D5 | Stopping the live Strata service for the GPU phases. | Yours. The scripts never stop, kill or restart anything. Compile/build (b-d) do not use the GPU; smokes (e) and parity (f) need it free (`run_gpu_smokes.sh` refuses a busy card). |
+| D6 | Fast-math reseal of six already-sealed PTX (step c, below). | **Mandatory, not optional**: the verifier review found them sealed with the build script's non-fast flags while the Original compiles their sources with `--use_fast_math`. The compiler and sealer do it by default; refusing it means the verifier window and the MTP path are not bit-comparable to the Original. |
 
 ## 1. Timeline and checkpoints
 
@@ -40,6 +42,7 @@ ssh -o BatchMode=yes rnr5090 true && echo ssh-ok            # the only network t
 | a | host sanity (read-only) | no FAIL | nothing changed |
 | b | rsync tree, bootstrap toolkit 13.0.88 | `nvcc --version` says `V13.0.88` | `rm -rf $TK`; tree: delete `$R` |
 | c | compile PTX, seal pins | compile report all `ok`; seal dry-run reviewed | restore from `pre-seal.tgz` or re-sync from the Mac |
+| d' | `scripts/linux-tests/run.sh` on the Mac (docker x86_64) before the host build | green on the commit being synced | n/a |
 | d | release build + test binaries | `BUILD OK`; only the listed placeholder tests fail | `rm -rf $R/target` |
 | e | GPU smokes in dependency order | `driver-basic` passes before anything else | none needed (smokes are read-only) |
 | f | Original vs Rust parity | self-determinism first, then equality | none |
@@ -61,7 +64,7 @@ ssh $HOST 'bash -s' < scripts/gpu-bringup/host_sanity.sh | tee /tmp/host-sanity-
 ```
 
 Reads `nvidia-smi`, driver, disk/RAM/CPU, tool versions, processes and units, and reachability of NVIDIA / crates.io /
-rust-lang. Go if there is no `[FAIL]` (driver >= 580.65, Linux x86_64, `libcuda.so.1`, >= 20 GiB free, python3 >= 3.11,
+rust-lang. Go if there is no `[FAIL]` (driver >= 580.65.06 because the tree mixes PTX ISA 9.0 from CUDA 13.0 with ISA 8.7 from 12.8, Linux x86_64, `libcuda.so.1`, >= 20 GiB free, python3 >= 3.11,
 a C/C++ compiler, 6 GiB RAM). `[WARN]` lines need a human look:
 
 * a compute process on the GPU or a running `strata`/`leleka` process is **the live service or someone's job**. Leave it.
@@ -110,6 +113,7 @@ What is pending, by group (`compile_assets.py --list` prints it live):
 | experimental (6) | `experimental_{kv_q4,kv_q8,kv_stream,keyless,qsa_attn,cvec}` | `experimental.rs` `PINS[0..6]` (`source_sha256`, `ptx_sha256`) |
 | window (2) | `original_verify_window_moe_experts`, `original_verify_window_qsa_gate` | `AssetSpec.sha` of `EXPERTS` / `GATE` |
 | kar (1) | `kar_decode_levels` | `KAR_DECODE_LEVELS_PIN` |
+| reseal-fastmath (6, **mandatory**) | `mtp_original_full_head_native`, `original_verify_qsa`, `mtp_original_full_router`, `mtp_original_full_gr_post`, `mtp_original_full_gr_norm`, `ple_native_batch` | their old digests (7 spots: `original_verify_window_{proj,moe,gr}.rs`, `original_verify.rs`, `ple_batch_queue.rs` + its `PTX_BYTES`, hex in the window plan) |
 | rope (4, regenerate) | `qsa_prompt_indexer`, `qsa_prompt_postops`, `qsa_decode_postops`, `qsa_prompt_resolver` | decimal digests in `original_verify_window_qsa.rs` (3), hex digests in the window plan, and `crates/context/src/ptx_abi.rs` (test must now require `Extended`) |
 | mmq_group (3, optional) | `mmq_original_group_{swiglu,mul,fixup}` | `SEALED[0..3]` in `mmq_original_group.rs` |
 | deferred (3) | `mtp_original_scalar_{norm,gr}`, `native_parity` | no recipe exists; they stay fail-closed |
@@ -122,6 +126,7 @@ still refuse to open after tonight's sealing, and `auto` falls back to the previ
 ```sh
 cd $R
 python3 scripts/gpu-bringup/compile_assets.py --preflight           # pins, includes, fast-math lint, sealed shas; OK
+python3 scripts/gpu-bringup/compile_assets.py --isa-inventory --driver-check   # tree has ISA 9.0 and 8.7 PTX; the driver must be >= 580.65.06
 mkdir -p $G && PTX=$G/ptx-1
 python3 scripts/gpu-bringup/compile_assets.py --dry-run --rope-flags preserve --toolkit $TK --out $PTX | head -40   # eyeball flags
 python3 scripts/gpu-bringup/compile_assets.py --toolkit $TK --out $PTX --rope-flags preserve --jobs 4 2>&1 | tee $G/compile-1.log
@@ -169,6 +174,47 @@ them (`followup_tests`, per file): `placeholder_assets_are_well_formed_but_unpin
 and `expert_launches_are_refused_while_the_asset_is_unsealed` (window moe), `the_new_gate_asset_is_an_unsealed_placeholder_with_a_matching_source`
 (window qsa). Flip them to "sealed" expectations on the Mac after the session (step g); any *other* failure is a real problem.
 
+### c2. Mandatory: fast-math reseal of six sealed PTX (and the golden comparison after it)
+
+The verifier review (`docs/cuda-seal-plan-additions-window.json`, `numerics_risk_fast_math.audit`) found six sealed PTX
+that `scripts/build-original-verify-ptx.sh` compiled with `--fmad=true --ftz=false` while the Original compiles the
+corresponding sources with `--use_fast_math` (`engine/strata/CMakeLists.txt` fast-math list). They are part of the default
+compile set (group `reseal-fastmath`, one atomic group: all six or none). Each has its own flag list in
+`scripts/gpu-bringup/extra-seal-plan.json`; the seal replaces `--ftz=false` by `--use_fast_math` and never passes both:
+
+| PTX | Original source (CMake list) | what differs in the old copy (audit) |
+| --- | --- | --- |
+| `mtp_original_full_head_native` (`head_quant`) | `native_mmvq.cu` | two `div.rn.f32` where the Original emits `div.full.f32`; flips an int8 code at a rounding tie; feeds every q8_1 activation |
+| `original_verify_qsa` (`verify_qsa_append_analytic`) | `native_qsa_indexer.cu` | `powf/cosf/sinf` vs `__powf/cos.approx/sin.approx`: index keys differ well beyond 1 ulp past 2051 cells |
+| `mtp_original_full_router` (`mtp_full_route`) | `native_router.cu` | `expf`, reciprocal: expert weights differ in the last bits (ids do not) |
+| `mtp_original_full_gr_post` | `native_gr_postops.cu` | sigmoid/silu `expf` and division |
+| `mtp_original_full_gr_norm` | `native_gr_norm.cu` | `mean = partial / n_cols` |
+| `ple_native_batch` | `native_ple_postops.cu` | `sqrtf`, `expf`, divisions (only with a PLE block); recipe is the stra169 one (`-ptx -O3 -arch=sm_120`) plus `--use_fast_math` |
+
+The old digests are found and re-pinned wherever they live: `original_verify_window_proj.rs` (head_native),
+`original_verify.rs` (qsa), `original_verify_window_moe.rs` (router), `original_verify_window_gr.rs` (gr_post, gr_norm, ple),
+`ple_batch_queue.rs` (ple digest **and** its `PTX_BYTES` length) and the hex digests in the window plan; the sealer refuses
+if a digest is pinned anywhere else or a pin is missing. `original_verify_qsa` and `ple_native_batch` are stored without a NUL
+(`concat!(include_str!(..), "\0")`), the other four with one. `mtp_original_full_attention`, `qsa_decode_postops` and the
+other assets the audit lists as matching the Original are **not** touched. Ad-hoc per-asset overrides exist too
+(`compile_assets.py --flag-override ID:+--use_fast_math` / `ID:---flag`, recorded in the manifest and re-applied by the
+sealer), but the six above need no override.
+
+These six also back the MTP path, so **the MTP golden comparisons must be redone after the reseal**, and the reseal is not
+accepted until the Original-vs-port golden comparison below has run:
+
+1. Per kernel, same inputs, bitwise: Original kernel output (the Original's own parity executables built from `engine/strata`:
+   `quantize_act_parity` and `mmvq_multi_parity` for `head_quant`, `router_top10_parity`, `gr_parity`, `ple_parity`,
+   `rope_parity`/`qsa_parity` for the indexer append; confirm each with `--help`) against the port kernel launched with the same
+   inputs. **No harness in this tree feeds Original inputs to the port PTX yet.** That is a gap to close on the Mac; tonight's
+   executable substitute is 2-4.
+2. The smokes of step e after the reseal (`seal-loads`, `transport`, `gr`, `moe-mmq`, `ple`, `mtp`, `runtime-*`): they prove the
+   re-pinned modules load and run, not that they match the Original.
+3. Greedy parity (step f) in `--backend-mode original` and `preview`, with the MTP path on; any divergence found there is
+   attributed first to these six assets, then to the rope PTX.
+4. Record per asset: old and new digest (sealed manifest `repins`), flags, and whether the golden comparison was run (yes, harness
+   name / no, gap). Until a bitwise result exists, write "resealed fast-math, not golden-compared" in the ledger.
+
 Rope numerics (open item from `docs/rope-and-memory-plan.md`): there is no harness that runs old and new PTX on identical
 inputs. Minimum evidence tonight: `diff <(grep -v '^//' old.ptx) <(grep -v '^//' new.ptx)` for `qsa_prompt_postops` and
 `qsa_prompt_resolver` (old copies are in `pre-seal.tgz`) should show only ISA/version header and register-numbering churn
@@ -177,6 +223,14 @@ under 13.0; plus the QSA smokes in step e.
 If a source does not compile: do not hack the host tree. Note the failing asset and error from `<id>.nvcc.log`, seal the rest
 with `--only a,b,c` (atomic groups must be complete), and fix the rest on the Mac; the next sync is blocked until `pull-sealed`
 (or `--force-overwrite-sealed`).
+
+## d'. Linux test harness (Mac, before the host build)
+
+`scripts/linux-tests/run.sh` runs the Linux x86_64-gated CPU tests of `leleka-cuda-driver`, `leleka-runtime` and
+`leleka-native-cpu-expert` in Docker (no GPU, ignored tests stay ignored; 761 non-GPU tests passed when it landed on
+`claude/port-main`). Run it on the exact commit you sync, and again on the commit that contains the sealed files after step g.
+Expect, after sealing, only the placeholder tests listed in step c to need flipping; any other red here is a defect in
+the tree, not in the host.
 
 ## d. Build
 
@@ -341,7 +395,7 @@ scripts/gpu-bringup/run_gpu_smokes.sh --run --run-dir $G/smokes-3
 
 Semantics: groups run in dependency order; the first failing test stops its group (later tests are `NOT-RUN`); groups that
 depend on a failed group are `SKIPPED-DEP`; independent groups still run; a cargo filter that matches no test counts as a
-failure (it means the test is cfg-gated away or was renamed); the runner refuses to start while another process holds the
+failure (it means the test is cfg-gated away or was renamed); the runner first checks the driver against the highest PTX ISA in the tree and refuses (exit 3) if it is too old, then refuses to start while another process holds the
 GPU or less than 8 GiB VRAM is free (`--allow-busy-gpu`, `MIN_FREE_MIB`), never kills anything, and writes per test logs,
 `results.tsv`, `run-info.txt`, `gpu-timeline.csv` (nvidia-smi at run start, around every group and at the end) and
 `nvidia-smi.before.txt` / `.after.txt` under the run dir. Per-test timeout 900 s (`SMOKE_TIMEOUT`). To repeat one test:
@@ -351,7 +405,7 @@ inherited descriptor: `exec 9<archive; export LELEKA_STRA169_KAR_FD=9`); tests w
 
 How to read results: a smoke proves the pinned PTX loads on the card and the listed entries run; it is not a numerical
 qualification of the Original (the window GPU test says so itself). Typical failures: `Unpinned`/`unsealed` => step c missed
-an asset; `CUDA_ERROR_INVALID_PTX` / `UNSUPPORTED_PTX_VERSION` => toolkit/driver mismatch (D2); `NO_BINARY_FOR_GPU` => wrong
+an asset; `CUDA_ERROR_INVALID_PTX` / `UNSUPPORTED_PTX_VERSION` => the driver does not know the PTX ISA in the tree (9.0 needs >= 580.65.06; `compile_assets.py --isa-inventory --driver-check`), see D2; `NO_BINARY_FOR_GPU` => wrong
 `-arch`; launch/shared-memory errors => a real kernel problem to log, not to patch on the host.
 
 ## f. Original17 parity plan (greedy equality)
@@ -456,6 +510,6 @@ lifts the sync guard. Sealed does not mean qualified: pins computed by a script 
 
 Rehearsal without hardware (what the unit tests do): copy the tree, `compile_assets.py --fake-nvcc --out DIR --rope-flags preserve`,
 `seal_pins.py --ptx-dir DIR --root /tmp/copy --allow-fake --write`, then `cargo test -p leleka-context ptx_abi` in the copy.
-Verified that way on 2026-10-14: all 21 assets patch, every pin reads back, `cargo check --target x86_64-unknown-linux-gnu -p
+Verified that way on 2026-10-14: all 27 assets patch, every pin reads back, `cargo check --target x86_64-unknown-linux-gnu -p
 leleka-cuda-driver --features cuda-driver --tests` type-checks the patched copy, and the strict ABI test passes against fake
 extended PTX. None of that says anything about real nvcc output or the card.

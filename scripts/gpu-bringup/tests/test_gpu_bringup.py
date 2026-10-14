@@ -525,6 +525,31 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(run_quiet(S.main, base)[0], 0)
         self.assertEqual((self.root / "crates/cuda-driver/src/cons.rs").read_text(), snap)
 
+    def test_flag_override_is_recorded_and_checked_by_the_sealer(self):
+        code, out, _ = self.compile("--flag-override", "b:-clearly-not-there")
+        self.assertEqual(code, 2)
+        shutil.rmtree(self.out, ignore_errors=True)
+        code, out, err = self.compile("--flag-override", "a:+--use_fast_math")
+        self.assertEqual(code, 0, out + err)
+        m = json.loads((self.out / "build-manifest.json").read_text())
+        self.assertEqual(m["flag_overrides"], ["a:+--use_fast_math"])
+        rec = next(r for r in m["assets"] if r["id"] == "a")
+        self.assertIn("--use_fast_math", rec["flags"])
+        self.assertEqual(rec["flag_overrides"], ["a:+--use_fast_math"])
+        base = ["--ptx-dir", str(self.out), "--root", str(self.root), "--allow-fake", "--rustfmt", "never"]
+        self.assertEqual(run_quiet(S.main, base)[0], 0)  # the sealer re-applies the recorded overrides
+        man = json.loads((self.out / "build-manifest.json").read_text())
+        man["flag_overrides"] = []
+        (self.out / "build-manifest.json").write_text(json.dumps(man))
+        code, _, err = run_quiet(S.main, base)
+        self.assertEqual(code, 1)
+        self.assertIn("compiled with flags", err)
+
+    def test_contradictory_override_is_stopped_by_the_lint(self):
+        code, out, _ = self.compile("--flag-override", "b:+--ftz=false")
+        self.assertEqual(code, 1)
+        self.assertIn("contradicts itself", out)
+
     def test_atomic_groups_must_move_together(self):
         plan = json.loads((self.root / "docs/cuda-seal-plan-mini.json").read_text())
         for a in plan["assets"]:
@@ -553,7 +578,20 @@ class RealTreeFakeSeal(unittest.TestCase):
                                                  "--rustfmt", "never"])
             self.assertEqual(code, 0, err)
             man = json.loads(text)
-            self.assertEqual(len(man["assets"]), 21)
+            self.assertEqual(len(man["assets"]), 27)
+            self.assertEqual(man["min_driver_required"], "580.65.06")
+            # the six fast-math reseals were re-pinned where the old digests lived, and the PLE length slot updated
+            by = {a["id"]: a for a in man["assets"]}
+            resealed = [a for a in man["assets"] if a["group"] == "reseal-fastmath"]
+            self.assertEqual(len(resealed), 6)
+            self.assertTrue(all("--use_fast_math" in a["flags"] and "--ftz=false" not in a["flags"] for a in resealed))
+            self.assertEqual(sum(r["replacements"] for a in resealed for r in a["repins"] if r.get("kind") == "decimal"), 7)
+            ple = by["ple_native_batch"]
+            queue = (scratch / "crates/cuda-driver/src/ple_batch_queue.rs").read_text()
+            self.assertEqual(R.read_plain(queue, "PTX_BYTES"), ple["raw_bytes"])
+            self.assertEqual(R.read_plain(queue, "PTX_SHA256"), bytes.fromhex(ple["raw_sha256"]))
+            gr = (scratch / "crates/cuda-driver/src/original_verify_window_gr.rs").read_text()
+            self.assertEqual(len(R.find_decimal_pins(gr, bytes.fromhex(ple["raw_sha256"]))), 1)
             # idempotent on the second run of identical output
             code, _, err = run_quiet(S.main, ["--ptx-dir", str(out), "--root", str(scratch), "--allow-fake", "--write",
                                               "--rustfmt", "never"])
@@ -653,6 +691,7 @@ echo "test $name ... ok"; echo "test result: ok. 1 passed; 0 failed; 0 ignored; 
 """
 STUB_SMI = """#!/usr/bin/env bash
 case "$*" in
+  *query-gpu=driver_version\\ *) echo "${STUB_DRIVER:-595.91.07}" ;;
   *query-compute-apps*) [[ -n "${STUB_BUSY:-}" ]] && echo "4242, strata, 1000 MiB" ;;
   *memory.free*) echo "${STUB_FREE:-32000}" ;;
   *query-gpu*) echo "2026/10/14 20:00:00.000, NVIDIA GeForce RTX 5090, 595.91, 100 MiB, 32607 MiB, 40, 30.0 W, 210 MHz, 405 MHz, 0 %" ;;
@@ -725,6 +764,13 @@ class RunSmokesScript(unittest.TestCase):
         self.assertEqual(self.status("driver-basic"), "FAIL")
         self.assertEqual({self.status(g) for g in ("seal-loads", "new-pins", "transport", "gr")}, {"SKIPPED-DEP"})
 
+    def test_old_driver_is_refused_because_the_tree_holds_ptx_isa_9_0(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_DRIVER="575.28")
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("ISA 9.0", p.stdout)
+        self.assertIn("too old", p.stdout)
+        self.assertFalse(self.run_dir.exists())
+
     def test_busy_gpu_and_low_vram_are_refused_without_touching_anything(self):
         p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_BUSY="1")
         self.assertEqual(p.returncode, 3)
@@ -767,6 +813,28 @@ STUB_RSYNC = """#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG.rsync"
 for a in "$@"; do case "$a" in --files-from=*) cp "${a#--files-from=}" "$STUB_LOG.filesfrom" ;; esac; done
 """
+
+
+class DriverIsaChecks(unittest.TestCase):
+    def test_table_and_checks(self):
+        self.assertEqual(L.min_driver_for(["8.7", "9.0"]), ("9.0", "580.65.06"))
+        self.assertEqual(L.driver_ok("595.91.07", ["8.7", "9.0"])[0], True)
+        self.assertEqual(L.driver_ok("580.65.06", ["9.0"])[0], True)
+        self.assertEqual(L.driver_ok("580.65.05", ["9.0"])[0], False)
+        self.assertEqual(L.driver_ok("570.26", ["8.7"])[0], True)
+        with self.assertRaises(L.PlanError):
+            L.min_driver_for(["9.9"])
+
+    def test_the_tree_really_mixes_8_7_and_9_0(self):
+        inv = L.isa_inventory(REPO)
+        self.assertIn("8.7", inv)
+        self.assertIn("9.0", inv)
+
+    def test_cli_exit_codes(self):
+        code, out, _ = run_quiet(C.main, ["--isa-inventory", "--driver-check", "--driver-version", "575.0"])
+        self.assertEqual(code, 1)
+        self.assertIn("too old", out)
+        self.assertEqual(run_quiet(C.main, ["--isa-inventory", "--driver-check", "--driver-version", "595.91.07"])[0], 0)
 
 
 class RemoteSyncScript(unittest.TestCase):

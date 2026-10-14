@@ -100,13 +100,46 @@ def nvcc_version(nvcc: str) -> Dict[str, str]:
             "version": m.group(2) if m else ""}
 
 
+# ------------------------------------------------------------------------------------ driver / ISA
+
+
+def installed_driver() -> Optional[str]:
+    """Driver version from nvidia-smi, or None if there is no NVIDIA driver on this machine."""
+    try:
+        p = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = [x.strip() for x in p.stdout.splitlines() if x.strip()]
+    return lines[0] if p.returncode == 0 and lines else None
+
+
+def driver_report(root: Path, extra_isa=(), override: Optional[str] = None, require: bool = False) -> int:
+    """Print the PTX ISA inventory of the tree and check the installed driver can JIT the highest one."""
+    inv = L.isa_inventory(root)
+    for v in extra_isa:
+        inv.setdefault(v, [])
+    print("PTX ISA versions in crates/cuda-driver/src (real PTX only):")
+    for v in sorted(inv, key=L.version_tuple):
+        print(f"  ISA {v}: {len(inv[v]):>3} files   (driver >= {L.ISA_MIN_DRIVER.get(v, '?')})")
+    top, need = L.min_driver_for(inv)
+    print(f"highest ISA {top} => the driver must be >= {need}")
+    drv = override or installed_driver()
+    if drv is None:
+        print("no NVIDIA driver visible here (nvidia-smi absent): cannot check; the GPU host must satisfy the line above")
+        return 1 if require else 0
+    ok, msg = L.driver_ok(drv, inv)
+    print(("OK: " if ok else "FAIL: ") + msg)
+    return 0 if ok else 1
+
+
 # ------------------------------------------------------------------------------------------ compile
 
 
 def compile_one(root: Path, nvcc: str, asset: L.Asset, out_dir: Path, args, fake: bool) -> dict:
     rec: dict = {"id": asset.id, "group": asset.group, "cu": asset.cu, "ptx": asset.ptx,
                  "ptx_file": asset.ptx_name, "encoding": asset.encoding, "flags": asset.flags + [f"-I{d}" for d in asset.includes],
-                 "plan": asset.plan, "status": "failed", "problems": []}
+                 "plan": asset.plan, "status": "failed", "problems": [], "flag_overrides": list(asset.flag_overrides)}
     status, detail = L.check_cu_pin(root, asset)
     rec["cu_pin_status"] = status
     if status in ("stale", "missing"):
@@ -156,7 +189,7 @@ def compile_one(root: Path, nvcc: str, asset: L.Asset, out_dir: Path, args, fake
         tmp.replace(out_dir / (asset.ptx_name + ".rejected"))
         return rec
     tmp.replace(final)
-    rec.update({"status": "ok", "raw_bytes": len(raw), "raw_sha256": L.sha256_hex(raw),
+    rec.update({"status": "ok", "ptx_isa": L.ptx_isa_version(raw), "raw_bytes": len(raw), "raw_sha256": L.sha256_hex(raw),
                 "stored_bytes": len(L.stored_bytes(raw, asset.encoding)),
                 "entries_checked": len(asset.entries) + sum(asset.entry_prefix_counts.values()),
                 "fake": fake})
@@ -223,6 +256,8 @@ def preflight(root: Path, assets: List[L.Asset], everything: List[L.Asset]) -> i
     bad += len(cov["uncovered_placeholders"])
     exp = L.toolkit_expected_version(root)
     print(f"== toolkit lock pins nvcc {exp}")
+    print("== PTX ISA / driver")
+    driver_report(root)
     print("PREFLIGHT " + ("FAILED" if bad else "OK"))
     return 1 if bad else 0
 
@@ -262,18 +297,27 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per nvcc invocation")
     ap.add_argument("--fail-fast", action="store_true")
     ap.add_argument("--ignore-policy-lint", action="store_true")
+    ap.add_argument("--flag-override", action="append", default=[], metavar="ID:+FLAG|ID:-FLAG",
+                    help="per-asset nvcc flag override, e.g. mtp_original_full_router:+--use_fast_math (recorded in the manifest)")
+    ap.add_argument("--isa-inventory", action="store_true", help="print PTX ISA versions of the tree and the minimum driver")
+    ap.add_argument("--driver-check", action="store_true", help="with --isa-inventory: fail if the installed driver is too old / absent")
+    ap.add_argument("--driver-version", help=argparse.SUPPRESS)
+    ap.add_argument("--skip-driver-check", action="store_true", help="do not refuse to compile on a host whose driver is too old")
     return ap
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     root = Path(args.root).resolve()
+    if args.isa_inventory:
+        return driver_report(root, override=args.driver_version, require=args.driver_check)
     list_only = args.list or args.preflight
     if list_only:
         args.include_optional = True
     rope_variant = None if args.no_rope else (args.rope_flags or ("precise" if list_only else None))
     try:
         assets, _ = L.load_all_assets(root, rope_variant)
+        L.apply_flag_overrides(assets, args.flag_override)
         selected = select_assets(assets, args)
     except L.PlanError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -325,6 +369,11 @@ def main(argv: Optional[List[str]] = None) -> int:
               f"       Use --expect-version {version['version']} (or any) only if the owner accepted that toolchain.", file=sys.stderr)
         return 2
     print(f"nvcc: {version['banner']} ({nvcc}){' [FAKE]' if fake else ''}")
+    # the tree mixes CUDA 13.0 PTX (ISA 9.0) with 12.8 PTX (ISA 8.7): the driver that will load them must know 9.0
+    if not fake and not args.skip_driver_check and driver_report(root, extra_isa=("9.0",), override=args.driver_version) != 0:
+        print("error: this host's driver cannot load ISA 9.0 PTX. Compiling here is pointless for the GPU session;\n"
+              "       fix the driver or pass --skip-driver-check if you only compile here and run elsewhere.", file=sys.stderr)
+        return 2
     records: List[dict] = []
     failed = False
 
@@ -354,6 +403,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         "nvcc": {"path": nvcc, **version},
         "toolkit_lock_nvcc": L.toolkit_expected_version(root),
         "rope_flags": args.rope_flags,
+        "flag_overrides": list(args.flag_override),
+        "ptx_isa_versions": sorted({r["ptx_isa"] for r in records if r.get("ptx_isa")}),
         "assets": records,
         "deferred": [{"id": a.id, "reason": a.deferred} for a in deferred],
         "coverage": coverage_report(root, selected),

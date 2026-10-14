@@ -16,6 +16,7 @@
 #     around every group;
 #   * nothing here starts a model run: the model-assets group (tests that read shard/pack/oracle paths) runs only
 #     with --allow-model-runs AND only when the caller already exported every variable it needs;
+#   * it refuses to start if the driver is older than the highest PTX ISA in the tree (9.0 needs >= 580.65.06);
 #   * the script never kills a process and refuses to start while another process holds the GPU
 #     (--allow-busy-gpu overrides, e.g. for a deliberately shared card).
 #
@@ -106,6 +107,11 @@ fi
 command -v nvidia-smi >/dev/null || { echo "nvidia-smi not found: no NVIDIA driver on this machine" >&2; exit 2; }
 command -v cargo >/dev/null || { echo "cargo not on PATH (source ~/.cargo/env)" >&2; exit 2; }
 
+# the tree mixes CUDA 13.0 PTX (ISA 9.0) with 12.8 PTX (ISA 8.7): the driver must be able to JIT the highest ISA
+if ! python3 "$here/compile_assets.py" --root "$repo" --isa-inventory --driver-check; then
+  echo "refusing to start: the installed NVIDIA driver cannot load the PTX in this tree (see above)" >&2
+  exit 3
+fi
 busy="$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader 2>/dev/null || true)"
 if [[ -n "${busy//[[:space:]]/}" && "$allow_busy" != 1 ]]; then
   echo "refusing to start: other processes hold the GPU (not touching them):" >&2
