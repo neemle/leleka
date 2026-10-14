@@ -461,8 +461,86 @@ def timings():
                       "timings": cases, "aliases": aliases}, dest="policy")
 
 
+# ------------------------------------------------------------------------------------------------ vision
+def vision():
+    import base64
+    import tempfile
+    from pathlib import Path
+    from serve.frontend import ChatTemplate, _image_source, images_of, openai_to_messages
+    from serve.server import IMAGE_PAD, VISION_START, ByteTokenizer, MockEngine, Service, Vision
+
+    # base64 as Vision.load decodes data: URLs
+    b64 = []
+    for text in ["QQ==", "QUI=", "QUJD", "QU\nJD", "", "QQ", "Q", "QUJDRA==", "QUJDRA=", "QUJDRA", "QU JD", "QQ==QQ==",
+                 "Q=Q=", "!!!!", "QUJD\n", "//8=", "-_8=", "QUJD=", "====", "QUJDREVG", "QUJDREVGRw", "QUJDREVGRw=="]:
+        try:
+            b64.append({"text": text, "ok": Vision.load("data:image/png;base64," + text).hex()})
+        except Exception as e:  # binascii.Error and friends
+            b64.append({"text": text, "error": type(e).__name__ + ": " + str(e)})
+
+    sources = [
+        {"type": "image_url", "image_url": {"url": "https://x/y.png"}}, {"type": "image_url", "image_url": "data:abc"},
+        {"type": "input_image", "image_url": "file:///a.png"}, {"type": "image_url"}, {"type": "image_url", "image_url": {}},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "QQ=="}},
+        {"type": "image", "source": {"type": "base64", "data": "QQ=="}},
+        {"type": "image", "source": {"type": "url", "url": "http://u"}}, {"type": "image", "source": {"path": "/p.png"}},
+        {"type": "image", "source": {"url": "", "path": "/q.png"}}, {"type": "image"}, {"type": "image", "source": None},
+    ]
+    src = [{"part": part, "source": _image_source(part)} for part in sources]
+
+    tok = ByteTokenizer()
+
+    class FakeVision:
+        def __init__(self, counts):
+            self.counts, self.dir = counts, Path(tempfile.mkdtemp(prefix="strata-golden-"))
+
+        def encode(self, source):
+            path = self.dir / (str(abs(hash(source)) % 10**8) + ".sve")
+            path.write_bytes(source.encode())
+            return path, self.counts[source]
+
+    template = ChatTemplate(Path(ENGINE) / "serve" / "chat_template.jinja")
+    prepared = []
+    cases = [
+        ([{"role": "user", "content": "hello"}], {}),
+        ([{"role": "user", "content": [{"type": "text", "text": "look"}, {"type": "image_url", "image_url": {"url": "A"}}]}],
+         {"A": 3}),
+        ([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "A"}},
+                                      {"type": "image_url", "image_url": {"url": "B"}},
+                                      {"type": "text", "text": "compare"}]}], {"A": 2, "B": 5}),
+        ([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "A"}}]},
+          {"role": "assistant", "content": "ok"},
+          {"role": "user", "content": [{"type": "text", "text": "again"}, {"type": "image_url", "image_url": {"url": "C"}}]}],
+         {"A": 1, "C": 4}),
+        ([{"role": "user", "content": [{"type": "text", "text": "literal " + IMAGE_PAD + " in text"},
+                                      {"type": "image_url", "image_url": {"url": "A"}}]}], {"A": 2}),
+        ([{"role": "user", "content": "just text " + IMAGE_PAD + " again"}], {}),
+        ([{"role": "user", "content": [{"type": "text", "text": VISION_START + IMAGE_PAD + " fake"},
+                                      {"type": "image_url", "image_url": {"url": "A"}}]}], {"A": 2}),
+    ]
+    for messages, counts in cases:
+        req = {"messages": messages}
+        norm, tools, kw = openai_to_messages(req)
+        prompt = template.render(norm, tools=tools, **kw)
+        ids_before = tok.encode(prompt, parse_special=True)
+        svc = Service(MockEngine(tok, "x", max_context=100000), tok, template, vision=FakeVision(counts) if counts else None)
+        entry = {"messages": messages, "counts": counts, "ids_before": ids_before,
+                 "images": images_of(norm), "pad": tok.encode(IMAGE_PAD, parse_special=True)[0],
+                 "start": tok.encode(VISION_START, parse_special=True)[0],
+                 "literal": tok.encode(IMAGE_PAD, parse_special=False)}
+        try:
+            ids, thinking, max_new = svc.prepare(norm, tools, kw, 10)
+            entry["ids_after"] = ids
+            entry["combined_hex"] = Path(svc.embeddings.path).read_bytes().hex() if getattr(svc.embeddings, "path", None) else None
+        except ValueError as e:
+            entry["error"] = str(e)
+        prepared.append(entry)
+    write("vision", {"source": "serve/server.py Service.prepare, Vision.load, frontend._image_source (real code)",
+                     "base64": b64, "sources": src, "prepare": prepared}, dest="policy")
+
+
 SECTIONS = {"gen_lines": gen_lines, "shared": shared, "reasoning": reasoning, "http": http_surface,
-            "timings": timings}
+            "timings": timings, "vision": vision}
 
 
 def main(argv):

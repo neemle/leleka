@@ -92,6 +92,129 @@ struct FileEngine {
     before_load: Option<crate::worker::BeforeLoad>,
     /// No engine line for this long during a request ends it (the stall watchdog).
     stall_timeout_s: Option<u64>,
+    /// A control vector on the residual stream (steering); requests switch it per request.
+    control_vector: Option<ControlVector>,
+}
+
+/// `--control-vector-scaled`, `--cvec-mode`, `--cvec-dir`, `--control-vector-layer-range`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlVector {
+    files: Vec<ControlVectorFile>,
+    /// `add` (default) or `project`.
+    mode: Option<String>,
+    /// `per-layer` (default) or `single:L` (project mode).
+    dir: Option<String>,
+    /// First and last steered layer, inclusive.
+    layer_range: Option<[i32; 2]>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlVectorFile {
+    path: PathBuf,
+    scale: f32,
+}
+
+impl ControlVector {
+    /// The engine arguments for this vector after checking the files (GGUF control vectors with
+    /// F32 `direction.<layer>` tensors of one width), so a typo stops the start, not the load.
+    fn engine_args(&self) -> Result<Vec<String>, String> {
+        if self.files.is_empty() || self.files.len() > 16 {
+            return Err("control_vector.files needs 1 to 16 files".into());
+        }
+        let mode = match self.mode.as_deref() {
+            None => leleka_serving_policy::cvec::Mode::Add,
+            Some(text) => leleka_serving_policy::cvec::parse_mode(text)?,
+        };
+        let single = match self.dir.as_deref() {
+            None => -1,
+            Some(text) => leleka_serving_policy::cvec::parse_dir(text)?,
+        };
+        if single >= 0 && mode != leleka_serving_policy::cvec::Mode::Project {
+            return Err("control_vector.dir single:L needs mode project".into());
+        }
+        let mut width: Option<u64> = None;
+        let mut list = Vec::new();
+        for file in &self.files {
+            if !file.path.is_absolute()
+                || file.path.to_str().is_none_or(|p| p.contains([',', '\n']))
+            {
+                return Err("control_vector file paths must be absolute, without commas".into());
+            }
+            if !file.scale.is_finite() {
+                return Err("control_vector scale must be finite".into());
+            }
+            let metadata = fs::metadata(&file.path)
+                .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?;
+            if !metadata.is_file() || metadata.len() > 256 * 1024 * 1024 {
+                return Err(format!(
+                    "control_vector {} must be a regular file of at most 256 MiB",
+                    file.path.display()
+                ));
+            }
+            let parsed = leleka_serving_policy::cvec::parse_gguf(
+                &fs::read(&file.path)
+                    .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?,
+            )
+            .map_err(|error| format!("control_vector {}: {error}", file.path.display()))?;
+            if parsed.architecture.as_deref() != Some("controlvector") {
+                return Err(format!(
+                    "control_vector {}: not a control vector GGUF (general.architecture is not 'controlvector')",
+                    file.path.display()
+                ));
+            }
+            let mut found = false;
+            for tensor in parsed
+                .tensors
+                .iter()
+                .filter(|t| t.name.starts_with("direction."))
+            {
+                if tensor.kind != 0 {
+                    return Err(format!(
+                        "control_vector {}: {} must be f32",
+                        file.path.display(),
+                        tensor.name
+                    ));
+                }
+                if *width.get_or_insert(tensor.elements) != tensor.elements {
+                    return Err(format!(
+                        "control_vector {}: direction tensors differ in width",
+                        file.path.display()
+                    ));
+                }
+                found = true;
+            }
+            if !found {
+                return Err(format!(
+                    "control_vector {}: no direction.<layer> tensors",
+                    file.path.display()
+                ));
+            }
+            list.push(format!("{}:{}", file.path.display(), file.scale));
+        }
+        let mut args = vec!["--control-vector-scaled".to_owned(), list.join(",")];
+        args.extend([
+            "--cvec-mode".to_owned(),
+            if mode == leleka_serving_policy::cvec::Mode::Project {
+                "project"
+            } else {
+                "add"
+            }
+            .to_owned(),
+        ]);
+        if let Some(dir) = &self.dir {
+            args.extend(["--cvec-dir".to_owned(), dir.clone()]);
+        }
+        if let Some([first, last]) = self.layer_range {
+            args.extend([
+                "--control-vector-layer-range".to_owned(),
+                first.to_string(),
+                last.to_string(),
+            ]);
+        }
+        Ok(args)
+    }
 }
 
 impl Config {
@@ -187,6 +310,16 @@ impl Config {
             return Err("generation_timeout_s must be between 1 and 86400".into());
         }
         let engine_file = file.engine.as_ref();
+        let mut args = args;
+        if let Some(vector) = engine_file.and_then(|engine| engine.control_vector.as_ref()) {
+            if args
+                .iter()
+                .any(|arg| arg.starts_with("--control-vector") || arg.starts_with("--cvec-"))
+            {
+                return Err("control_vector owns the --control-vector*/--cvec-* arguments; remove them from engine args".into());
+            }
+            args.extend(vector.engine_args()?);
+        }
         let stall_timeout_s = engine_file.and_then(|engine| engine.stall_timeout_s);
         if stall_timeout_s.is_some_and(|seconds| !(1..=86400).contains(&seconds)) {
             return Err("stall_timeout_s must be between 1 and 86400".into());
@@ -463,5 +596,192 @@ fn optional_env(name: &str) -> Result<Option<String>, env::VarError> {
         Ok(value) => Ok(Some(value)),
         Err(env::VarError::NotPresent) => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("strata-config-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn load(dir: &Path, value: serde_json::Value) -> Result<Config, String> {
+        let path = dir.join("config.json");
+        fs::write(&path, value.to_string()).unwrap();
+        Config::load_with_path(Some(&path)).map_err(|e| e.to_string())
+    }
+
+    fn control_vector_file(
+        dir: &Path,
+        name: &str,
+        architecture: &str,
+        kind: u32,
+        elements: u64,
+    ) -> PathBuf {
+        let mut bytes = b"GGUF".to_vec();
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"general.architecture";
+        bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(key);
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        bytes.extend_from_slice(&(architecture.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(architecture.as_bytes());
+        let tensor = b"direction.1";
+        bytes.extend_from_slice(&(tensor.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(tensor);
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&elements.to_le_bytes());
+        bytes.extend_from_slice(&kind.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        while !bytes.len().is_multiple_of(32) {
+            bytes.push(0);
+        }
+        bytes.extend(std::iter::repeat_n(0u8, elements as usize * 4));
+        let path = dir.join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn serving_settings_are_read_and_checked_at_start() {
+        let dir = temp("serving");
+        let config = load(
+            &dir,
+            json!({
+                "model": "strata-test",
+                "aliases": ["gpt-local", " strata-test ", "gpt-local"],
+                "cors_origins": ["https://chat.example.com/", "*"],
+                "trusted_origins": "https://strata.example.com",
+                "sampling": {"temperature": 0.6, "top_k": 30, "nonsense": 1},
+                "reasoning_budget_tokens": 128,
+                "engine": {"executable": "/bin/engine", "lazy_load": true, "idle_unload_s": 90,
+                           "min_free_vram_mib": 20000, "before_load": "echo hook",
+                           "stall_timeout_s": 120}
+            }),
+        )
+        .unwrap();
+        assert_eq!(config.aliases, vec!["gpt-local"]);
+        assert_eq!(config.cors_origins, vec!["https://chat.example.com", "*"]);
+        assert_eq!(config.trusted_origins, vec!["https://strata.example.com"]);
+        assert_eq!(config.sampling.sampling.top_k, Some(30));
+        assert_eq!(config.sampling.ignored, vec!["nonsense"]);
+        assert_eq!(config.idle_unload, Some(Duration::from_secs(90)));
+        assert_eq!(
+            config.shared_settings_file,
+            Some(dir.join("config.shared-settings.json"))
+        );
+        let worker = config.worker.unwrap();
+        assert!(worker.lazy);
+        assert_eq!(worker.min_free_vram_mib, 20000);
+        assert_eq!(worker.stall_timeout, Some(Duration::from_secs(120)));
+        assert_eq!(
+            worker.before_load,
+            Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn bad_serving_settings_stop_the_start() {
+        let dir = temp("serving-bad");
+        for (name, value) in [
+            ("sampling", json!({"sampling": {"top_k": 100}})),
+            ("cors", json!({"cors_origins": ["https://a.example/path"]})),
+            ("trusted", json!({"trusted_origins": ["*"]})),
+            ("aliases", json!({"aliases": [1]})),
+            ("alias charset", json!({"aliases": ["has space"]})),
+            ("budget", json!({"reasoning_budget_tokens": "many"})),
+            (
+                "stall",
+                json!({"engine": {"executable": "/bin/e", "stall_timeout_s": 0}}),
+            ),
+            (
+                "idle",
+                json!({"engine": {"executable": "/bin/e", "idle_unload_s": -1}}),
+            ),
+        ] {
+            assert!(load(&dir, value).is_err(), "{name}");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
+        let dir = temp("cvec");
+        let good = control_vector_file(&dir, "good.gguf", "controlvector", 0, 8);
+        let config = load(
+            &dir,
+            json!({"engine": {"executable": "/bin/engine", "args": ["--max-context", "4096"],
+                "control_vector": {"files": [{"path": good, "scale": 0.5}], "mode": "project",
+                                   "dir": "single:3", "layer_range": [2, 40]}}}),
+        )
+        .unwrap();
+        let args = config.worker.unwrap().args;
+        assert_eq!(args[..2], ["--max-context", "4096"]);
+        assert_eq!(args[2], "--control-vector-scaled");
+        assert_eq!(args[3], format!("{}:0.5", good.display()));
+        assert_eq!(
+            args[4..],
+            [
+                "--cvec-mode",
+                "project",
+                "--cvec-dir",
+                "single:3",
+                "--control-vector-layer-range",
+                "2",
+                "40"
+            ]
+        );
+        for (name, value) in [
+            (
+                "wrong arch",
+                control_vector_file(&dir, "arch.gguf", "llama", 0, 8),
+            ),
+            (
+                "f16",
+                control_vector_file(&dir, "f16.gguf", "controlvector", 1, 8),
+            ),
+        ] {
+            let result = load(
+                &dir,
+                json!({"engine": {"executable": "/bin/e", "control_vector": {"files": [{"path": value, "scale": 1.0}]}}}),
+            );
+            assert!(result.is_err(), "{name}");
+        }
+        for bad in [
+            json!({"files": []}),
+            json!({"files": [{"path": "relative.gguf", "scale": 1.0}]}),
+            json!({"files": [{"path": dir.join("missing.gguf"), "scale": 1.0}]}),
+            json!({"files": [{"path": good, "scale": 1.0}], "dir": "single:2"}),
+            json!({"files": [{"path": good, "scale": 1.0}], "mode": "mix"}),
+            json!({"files": [{"path": good, "scale": 1.0}], "dir": "everywhere"}),
+        ] {
+            assert!(
+                load(
+                    &dir,
+                    json!({"engine": {"executable": "/bin/e", "control_vector": bad}})
+                )
+                .is_err(),
+                "{bad}"
+            );
+        }
+        assert!(
+            load(
+                &dir,
+                json!({"engine": {"executable": "/bin/e", "args": ["--cvec-mode", "add"],
+                    "control_vector": {"files": [{"path": good, "scale": 1.0}]}}})
+            )
+            .is_err(),
+            "owned arguments"
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 }

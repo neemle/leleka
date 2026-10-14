@@ -5,10 +5,12 @@
 //! that code (see `control-plane/tests/golden/gen_goldens.py` and `oracle/`).
 
 pub mod cors;
+pub mod cvec;
 pub mod fixed;
 pub mod idle;
 pub mod reasoning;
 pub mod shared;
 pub mod stride;
 pub mod timings;
+pub mod vision;
 pub mod watchdog;
