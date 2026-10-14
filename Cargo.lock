@@ -1321,6 +1321,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-igpu-worker"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-worker",
+ "leleka-gptoss-igpu",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
