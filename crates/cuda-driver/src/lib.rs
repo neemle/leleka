@@ -2939,6 +2939,7 @@ mod qsa_native_gate;
 pub use qsa_native_gate::QsaNativeGate;
 
 mod original_sampler;
+mod original_sampler_params;
 #[allow(unsafe_code)]
 mod original_sampler_ffi;
 #[allow(unsafe_code)]

@@ -19,6 +19,8 @@
 #include "strata/core/coupled_draft.hpp"
 
 #include <cinttypes>
+#include <cstddef>
+#include <new>
 
 namespace {
 
@@ -382,6 +384,31 @@ int main(int argc, char** argv) {
         }
     }
     std::fputs("\n],\n", out);
+
+    // ---------------- ABI of strata::kernels::SamplerParams (the 64-byte blob every Original kernel takes by value) ----------------
+    std::fprintf(out, "\"abi\":{\"size\":%zu,\"align\":%zu,\"offsets\":{", sizeof(SamplerParams), alignof(SamplerParams));
+    std::fprintf(out, "\"top_k\":%zu,\"top_p\":%zu,\"min_p\":%zu,\"temperature\":%zu,\"min_keep\":%zu,\"penalty_last_n\":%zu,"
+                      "\"penalty_repeat\":%zu,\"penalty_freq\":%zu,\"penalty_present\":%zu,\"seed\":%zu,\"counter\":%zu,\"greedy\":%zu},\"samples\":[",
+                 offsetof(SamplerParams, top_k), offsetof(SamplerParams, top_p), offsetof(SamplerParams, min_p),
+                 offsetof(SamplerParams, temperature), offsetof(SamplerParams, min_keep), offsetof(SamplerParams, penalty_last_n),
+                 offsetof(SamplerParams, penalty_repeat), offsetof(SamplerParams, penalty_freq), offsetof(SamplerParams, penalty_present),
+                 offsetof(SamplerParams, seed), offsetof(SamplerParams, counter), offsetof(SamplerParams, greedy));
+    first_item = true;
+    for (int rep = 0; rep < 12; ++rep) {
+        SamplerParams p = rep == 0 ? SamplerParams() : make_params(g, true);
+        alignas(SamplerParams) unsigned char raw[sizeof(SamplerParams)];
+        std::memset(raw, 0, sizeof raw);
+        SamplerParams* q = new (raw) SamplerParams();   // default member initialisers, padding left as the memset made it
+        q->top_k = p.top_k; q->top_p = p.top_p; q->min_p = p.min_p; q->temperature = p.temperature; q->min_keep = p.min_keep;
+        q->penalty_last_n = p.penalty_last_n; q->penalty_repeat = p.penalty_repeat; q->penalty_freq = p.penalty_freq;
+        q->penalty_present = p.penalty_present; q->seed = p.seed; q->counter = p.counter; q->greedy = p.greedy;
+        comma();
+        std::fputs("\n{\"params\":", out); put_params(p);
+        std::fputs(",\"bytes\":[", out);
+        for (size_t i = 0; i < sizeof raw; ++i) std::fprintf(out, i ? ",%u" : "%u", (unsigned) raw[i]);
+        std::fputs("]}", out);
+    }
+    std::fputs("\n]},\n", out);
 
     // ---------------- counters (coupled_draft.hpp, verbatim header functions) ----------------
     std::fputs("\"counters\":{\"cells\":[", out);

@@ -16,6 +16,9 @@ cuda-driver = []
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 libc = "=0.2.190"
 
+[dev-dependencies]
+serde_json = "1"
+
 # The workspace unsafe forbid remains unchanged. Only private ffi.rs may allow
 # unsafe code; all other modules deny it, and unsafe operations require blocks.
 [lints.rust]

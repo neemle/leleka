@@ -1013,6 +1013,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-model-format",
  "libc",
+ "serde_json",
 ]
 
 [[package]]
@@ -1046,6 +1047,7 @@ dependencies = [
  "leleka-model-format",
  "leleka-native-cpu-expert",
  "leleka-quant-core",
+ "leleka-sampler-ref",
  "leleka-tokenizer",
  "rustix",
  "serde_json",
