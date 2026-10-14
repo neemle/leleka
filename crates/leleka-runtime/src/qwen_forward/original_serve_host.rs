@@ -218,10 +218,6 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             position,
         }
     }
-    /// The physical QSA owners were rolled back to the session's lineage.
-    pub(in crate::qwen_forward) fn committed_len(&self) -> usize {
-        self.ledger.committed().len()
-    }
 }
 
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {

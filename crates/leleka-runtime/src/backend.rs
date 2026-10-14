@@ -3332,6 +3332,9 @@ mod combined_prefix_numeric_sdet;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "singleload_proof.rs"]
 mod singleload_proof;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_smoke.rs"]
+mod original_serve_smoke;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "resident_mmq_model_proof.rs"]

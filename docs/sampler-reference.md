@@ -49,7 +49,7 @@ Requests without a seed take a clock seed (the Original's `seed = 0`).
 * nvcc/PTX: `ASSET`/`SAMPLER_ASSET` stay `None`; no PTX exists, so the GPU `OriginalSampler` and the NativeHead sampler
   have never run. The serving path therefore samples on the host from the Q6 head's full logits. Switching it to the
   GPU sampler is a later step once the asset is pinned; the token contract is the same.
-* Sampling with MTP is refused (`sampling is unavailable with MTP`): coupled draft sampling is not wired into the actor.
+* Sampling with MTP is refused on the preview path (`sampling is unavailable with MTP`). The Original serve path (`--backend-mode original|auto`, docs/original-serve.md) accepts the sampled request: the request parameters reach the native head sampler with the literal penalty-history rows, picks are verified by equality, and the drafter samples coupled only with `STRATA_SPEC_COUPLED`. Not GPU-run.
 * The desktop gRPC protocol still carries only `temperature_milli`; top_p/top_k/min_p/penalties/seed need a proto bump.
   The control plane's C++ worker wire (`wire.rs`) still forwards only temperature and top_p; `RequestSampling::gen_keys`
   is the tested replacement.

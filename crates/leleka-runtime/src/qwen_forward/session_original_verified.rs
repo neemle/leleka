@@ -112,6 +112,25 @@ impl<'driver> QwenSession<'driver> {
         Ok(qsa)
     }
 
+    /// After a verifier phase the resident layers were rolled back to this session's witnesses and now hold
+    /// fresh witness objects of the same lineage (`ResidentQsaLayer::restore` mints one per layer). The
+    /// session adopts exactly those objects: each must name the session's own position and the right layer,
+    /// and every one is validated before the first is assigned.
+    pub(in crate::qwen_forward) fn adopt_original_qsa_witnesses(
+        &mut self,
+        restored: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
+    ) -> Result<()> {
+        self.target_origin()?;
+        if self.layer_count != 48 {
+            return Err(Error::IdentityMismatch);
+        }
+        self.check_qsa(&restored, self.next_position)?;
+        self.complete_cuda()?;
+        self.qsa_states = std::array::from_fn(|_| None);
+        self.resident_qsa_states = restored;
+        Ok(())
+    }
+
     /// The two committed tokens before the next input, oldest first (-1 = absent): the hash context of the
     /// next window's first PLE row.
     pub(in crate::qwen_forward) fn original_predecessors(&self) -> Result<[i32; 2]> {

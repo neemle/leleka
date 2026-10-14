@@ -144,8 +144,17 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         config: StackConfig,
     ) -> std::result::Result<Self, ServeFailure> {
         config.validate()?;
-        if !std::ptr::eq(context, &*shared) || binding.layer_count() != 48 || !binding.has_mtp() {
+        if !std::ptr::eq(context, &*shared) {
             return Err(failure(Error::IdentityMismatch));
+        }
+        if binding.layer_count() != 48 {
+            return Err(ServeFailure { error: Error::IdentityMismatch, detail: Some("the Original serve stack serves the 48-layer model only".to_owned()) });
+        }
+        if !binding.has_mtp() {
+            return Err(ServeFailure {
+                error: Error::Unsupported(super::contract::Stage::Session),
+                detail: Some("the binding carries no MTP pack: the Original serve loop drafts with the MTP layer".to_owned()),
+            });
         }
         let max_cells = usize::try_from(super::contract::serving_cells()).map_err(|_| failure(Error::Overflow))?;
         let settings = OriginalServeSettings::mode17(config.max_context, VOCABULARY, config.coupled);
@@ -309,7 +318,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             Err(lost) => {
                 operator_line("assemble", &lost.failure);
                 if let Some(owners) = lost.owners {
-                    if let Err(error) = executor.adopt_qsa_owners(binding, &*dense, &*session, owners) {
+                    if let Err(error) = executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners) {
                         broken.get_or_insert(error);
                     }
                 } else {
@@ -379,7 +388,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // the session's lineage; an abandoned window is rolled back there.
         match disassemble(DecodeResources { verifier, qsa, slots }) {
             Ok(owners) => {
-                if let Err(error) = executor.adopt_qsa_owners(binding, &*dense, &*session, owners) {
+                if let Err(error) = executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners) {
                     broken.get_or_insert(error);
                 }
             }
