@@ -1,0 +1,23 @@
+[package]
+name = "leleka-native-cpu-expert"
+version = "0.1.0"
+description = "Closed native CPU routed-miss numerical owner"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Runtime retains the workspace forbid. Only private instruction/platform/pool
+# leaves permit audited unsafe operations; the public coordinator is safe Rust.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
+
+[[bin]]
+name = "native_expert_parity"
+path = "src/bin/native_expert_parity.rs"

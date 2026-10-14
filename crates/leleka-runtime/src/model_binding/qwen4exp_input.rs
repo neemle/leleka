@@ -34,6 +34,8 @@ pub(crate) use moe_route::MoeRouteWeights;
 mod moe_expert;
 #[path = "qwen4exp_qsa.rs"]
 mod qsa;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
     MoeWeightDescriptor,
@@ -324,6 +326,19 @@ impl ModelBinding {
         )?;
         decode::row(self.embedding_kind, &bytes, EMBEDDING_VALUES)
     }
+    pub(crate) fn native_embedding_layout(&self)->InputResult<(u32,usize,usize,usize)>{
+        let artifact=self.artifact.try_borrow().map_err(|_|InputBindingError::Busy)?;
+        let tensor=artifact.tensor(TensorRole::Global(GlobalRole::TokenEmbedding)).map_err(|_|InputBindingError::Geometry)?;
+        let total=self.embedding_bytes.checked_mul(VOCABULARY as usize).ok_or(InputBindingError::Geometry)?;
+        if tensor.shard()!=0||tensor.kind()!=self.embedding_kind||tensor.dimensions()!=[2560,248320]
+            ||tensor.byte_length()!=total as u64{return Err(InputBindingError::Geometry);}
+        Ok((self.embedding_kind,self.embedding_bytes,VOCABULARY as usize,total))
+    }
+    pub(crate) fn stream_native_embedding(&self,consume:impl FnMut(&[u8])->std::io::Result<()>)->InputResult<()> {
+        self.native_embedding_layout()?;
+        self.artifact.try_borrow_mut().map_err(|_|InputBindingError::Busy)?
+            .stream_token_embedding(consume).map_err(|_|InputBindingError::Read)
+    }
     pub(crate) fn ple_row(&self, row: u64) -> InputResult<Box<[f32]>> {
         if row >= PLE_ROWS {
             return Err(InputBindingError::Range);
@@ -476,3 +491,16 @@ mod tests {
         assert!(!first.matches(&second));
     }
 }
+
+#[path = "qwen4exp_resident_expert_source.rs"]
+mod resident_expert_source;
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[path="qwen4exp_original_file_source.rs"]
+mod original_file_expert_source;
+
+#[cfg(all(target_os="linux",target_pointer_width="64"))]
+#[path="qwen4exp_native_head.rs"]
+mod native_output;
+#[cfg(all(target_os="linux",target_pointer_width="64"))]
+pub(crate) use native_output::NativeOutputRole;

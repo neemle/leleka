@@ -3,7 +3,7 @@
 use super::contract::{Error, LayerId, Result, Stage, TokenLayer};
 use super::gr::ResidualReady;
 use super::moe_route::RoutedExperts;
-use super::moe_weight_cache::MoeWeightCache;
+use super::moe_weight_cache::{CachedMoeMatrix, MoeWeightCache};
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, GrRole, InputBindingError, ModelBinding, MoeExpertBlock, MoeExpertSelection,
@@ -17,6 +17,9 @@ use std::{cell::Cell, rc::Rc};
 #[path = "moe_down.rs"]
 mod moe_down;
 use moe_down::{DownScope, DownSelection, PackedDown, RetainedDown, TransportBuffer};
+#[path = "moe_group_chunk.rs"]
+mod grouped;
+pub(in crate::qwen_forward) use grouped::PreparedMoeRow;
 const N: usize = 2560;
 const FF: usize = 640;
 const K: usize = 10;
@@ -69,6 +72,10 @@ impl MoeExpertStage {
         txn: &mut QwenStepTxn,
         mut cache: Option<&mut MoeWeightCache<'_>>,
     ) -> Result<ExpertReady> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Moe,
+        );
         txn.validate_binding(&binding.identity())?;
         route.validate_binding(&binding.identity())?;
         route.validate_for(txn.token(), txn.position(), layer)?;
@@ -225,6 +232,22 @@ struct ActualDown<'ctx> {
     origin: Rc<DownOrigin>,
     selection: MoeExpertSelection,
     output: RetainedDown<'ctx>,
+}
+// A genuine validated row mints this packet origin once. Grouped copies can
+// publish slot coverage only while this exact row/binding remains current.
+struct ActualSlotPacket<'ctx> {
+    origin: Rc<DownOrigin>,
+    packet: moe_down::ResidentPackedDown<'ctx>,
+}
+impl<'ctx> ActualSlotPacket<'ctx> {
+    fn validate(&self, origin: &Rc<DownOrigin>, binding: &ModelBinding,
+        identity: TokenLayer) -> Result<()> {
+        if !Rc::ptr_eq(&self.origin, origin)
+            || !self.origin.binding.matches(&binding.identity())
+            || self.origin.identity != identity
+        { return Err(Error::IdentityMismatch); }
+        Ok(())
+    }
 }
 impl<'ctx> ActualDown<'ctx> {
     fn take(
@@ -409,7 +432,7 @@ fn cached_mlp_down<'ctx>(
             MoeExpertSelection::Shared => DownSelection::Shared,
         };
         scope.project(numeric_selection, |output| {
-            launch_projection(
+            launch_cached_projection(
                 context,
                 kind,
                 matrix,
@@ -466,11 +489,9 @@ fn cached_gate_up_scoped<'ctx>(
                 MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
                 _ => return Err(Error::Unsupported(Stage::MoeExpert)),
             };
-            context
-                .project_routed_gate_up_prepared(matrix, prepared, output.buffer_mut()?, format)
-                .map_err(driver_error)?;
+            launch_cached_prepared(context, matrix, prepared, output.buffer_mut()?, format)?;
         } else {
-            launch_projection(
+            launch_cached_projection(
                 context,
                 kind,
                 matrix,
@@ -617,11 +638,9 @@ fn project_cached_gate_up<'ctx>(
                 MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
                 _ => return Err(Error::Unsupported(Stage::MoeExpert)),
             };
-            context
-                .project_routed_gate_up_prepared(matrix, prepared, output, format)
-                .map_err(driver_error)
+            launch_cached_prepared(context, matrix, prepared, output, format)
         } else {
-            launch_projection(context, kind, matrix, activation, output, rows, columns)
+            launch_cached_projection(context, kind, matrix, activation, output, rows, columns)
         }
     })
 }
@@ -705,7 +724,7 @@ fn project_matrix(
                 return Err(Error::InvalidDimension);
             }
             owned = Some(upload_bytes(context, block.bytes())?);
-            owned.as_ref().ok_or(Error::IdentityMismatch)?
+            CachedMoeMatrix::Raw(owned.as_ref().ok_or(Error::IdentityMismatch)?)
         }
     };
     let output_bytes = rows.checked_mul(4).ok_or(Error::Overflow)?;
@@ -726,11 +745,9 @@ fn project_matrix(
                 MoeMatrixKind::RoutedIq4Xs => RoutedFormat::IQ4_XS,
                 _ => return Err(Error::Unsupported(Stage::MoeExpert)),
             };
-            context
-                .project_routed_gate_up_prepared(matrix, prepared, &mut output, format)
-                .map_err(driver_error)?;
+            launch_cached_prepared(context, matrix, prepared, &mut output, format)?;
         } else {
-            launch_projection(
+            launch_cached_projection(
                 context,
                 expected_kind,
                 matrix,
@@ -773,6 +790,82 @@ fn collect_rows(
         candidate.extend_from_slice(&values);
     }
     Ok(candidate.into_boxed_slice())
+}
+fn dual_format_kind(format: leleka_cuda_driver::MmqFormat) -> (MoeMatrixKind, usize, usize) {
+    use leleka_cuda_driver::MmqFormat as F;
+    match format {
+        F::Iq3XxsGateUp => (MoeMatrixKind::Iq3Xxs, FF, N),
+        F::Iq2SGateUp => (MoeMatrixKind::Iq2S, FF, N),
+        F::Iq3SGateUp => (MoeMatrixKind::Iq3S, FF, N),
+        F::Iq4XsGateUp => (MoeMatrixKind::RoutedIq4Xs, FF, N),
+        F::Iq4NlGateUp => (MoeMatrixKind::RoutedIq4Nl, FF, N),
+        F::Iq4NlDown => (MoeMatrixKind::RoutedIq4Nl, N, FF),
+        F::Q2Down => (MoeMatrixKind::Q2_0, N, FF),
+    }
+}
+fn dual_routed_format(format: leleka_cuda_driver::MmqFormat) -> RoutedFormat {
+    use leleka_cuda_driver::MmqFormat as F;
+    match format {
+        F::Iq3XxsGateUp => RoutedFormat::IQ3_XXS,
+        F::Iq2SGateUp => RoutedFormat::IQ2_S,
+        F::Iq3SGateUp => RoutedFormat::IQ3_S,
+        F::Iq4XsGateUp => RoutedFormat::IQ4_XS,
+        F::Iq4NlGateUp => RoutedFormat::IQ4_NL,
+        F::Iq4NlDown => RoutedFormat::IQ4_NL,
+        F::Q2Down => RoutedFormat::Q2_0,
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn launch_cached_projection(
+    context: &Context<'_>,
+    kind: MoeMatrixKind,
+    matrix: CachedMoeMatrix<'_, '_>,
+    activation: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>,
+    rows: usize,
+    columns: usize,
+) -> Result<()> {
+    match matrix {
+        CachedMoeMatrix::Raw(raw) => {
+            launch_projection(context, kind, raw, activation, output, rows, columns)
+        }
+        CachedMoeMatrix::Dual(format, owner) => {
+            if dual_format_kind(format) != (kind, rows, columns) {
+                return Err(Error::IdentityMismatch);
+            }
+            owner.native_q8_1(activation, output).map_err(driver_error)
+        }
+    }
+}
+fn launch_cached_prepared(
+    context: &Context<'_>,
+    matrix: CachedMoeMatrix<'_, '_>,
+    prepared: &RoutedGateUpQ8<'_>,
+    output: &mut DeviceBuffer<'_>,
+    format: RoutedFormat,
+) -> Result<()> {
+    match matrix {
+        CachedMoeMatrix::Raw(raw) => context
+            .project_routed_gate_up_prepared(raw, prepared, output, format)
+            .map_err(driver_error),
+        CachedMoeMatrix::Dual(actual, owner) => {
+            if dual_routed_format(actual) != format
+                || !matches!(
+                    actual,
+                    leleka_cuda_driver::MmqFormat::Iq3XxsGateUp
+                        | leleka_cuda_driver::MmqFormat::Iq2SGateUp
+                        | leleka_cuda_driver::MmqFormat::Iq3SGateUp
+                        | leleka_cuda_driver::MmqFormat::Iq4XsGateUp
+                        | leleka_cuda_driver::MmqFormat::Iq4NlGateUp
+                )
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            owner
+                .native_gate_up_prepared(prepared, output)
+                .map_err(driver_error)
+        }
+    }
 }
 fn launch_projection(
     context: &Context<'_>,

@@ -7,7 +7,10 @@ use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
     BindingIdentity, ModelBinding, OutputBindingError, OutputWeights,
 };
-use leleka_cuda_driver::{Context, DeviceBuffer, Q6KProjectionShape};
+use leleka_cuda_driver::{
+    Context, DeviceBuffer, HeadGreedySelection, HeadGreedyWorkspace, Q6KProjectionShape,
+    HEAD_GREEDY_WORKSPACE_BYTES,
+};
 
 const VOCABULARY: usize = 248_320;
 const EMBEDDING: usize = 2_560;
@@ -26,23 +29,75 @@ pub(crate) struct OutputStage<'context, 'driver> {
     context: &'context Context<'driver>,
     binding: BindingIdentity,
     weights: DeviceBuffer<'context>,
+    compact: std::cell::RefCell<Option<HeadGreedyWorkspace<'context>>>,
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    compact_completions: std::cell::Cell<u64>,
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     reset_replay_record: std::cell::Cell<bool>,
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     reset_replay_logits: std::cell::RefCell<Option<Box<[u32]>>>,
 }
 
-/// No partially written logits are exposed. Values have passed the complete
-/// vocabulary-length and finite checks and are bound to this token step.
+/// No partially written logits are exposed. The complete vocabulary has
+/// passed finite checks; full values or the genuine selected result belong to
+/// this token step.
 pub(super) struct FiniteLogits {
     binding: BindingIdentity,
     token: TokenId,
     position: Position,
-    values: Box<[FiniteF32]>,
+    values: LogitValues,
+}
+
+/// Authentic selected head result for one real pending final row. The private
+/// constructor below consumes a completed vocabulary witness; callers cannot
+/// substitute an arbitrary token as the MTP shifted final input.
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(in crate::qwen_forward) struct OriginalPromptSample {
+    binding:BindingIdentity,
+    phase:std::rc::Rc<super::session::original_prompt::OriginalPromptPhase>,
+    token:TokenId,position:Position,next:TokenId,
+    conditioning:bool,
+}
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+impl OriginalPromptSample {
+    pub(in crate::qwen_forward) fn greedy(binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
+        txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>,logits:FiniteLogits)->Result<Self>{
+        txn.validate_final(completed)?;
+        logits.validate_for(&binding.identity(),completed.token(),completed.position())?;
+        let next=greedy(logits)?;
+        txn.validate_final(completed)?;
+        if txn.known_prompt_next()?.is_some(){return Err(Error::IdentityMismatch);}
+        Ok(Self{binding:binding.identity(),phase:txn.phase(),token:completed.token(),position:completed.position(),next,conditioning:false})
+    }
+    pub(in crate::qwen_forward) fn conditioning(binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
+        txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>)->Result<Self>{
+        txn.validate_final(completed)?;
+        let next=txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
+        completed.validate_conditioning(next)?;
+        Ok(Self{binding:binding.identity(),phase:txn.phase(),token:completed.token(),position:completed.position(),next,conditioning:true})
+    }
+    pub(in crate::qwen_forward) fn validate(&self,binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
+        txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>)->Result<()> {
+        txn.validate_final(completed)?;
+        if !self.binding.matches(&binding.identity())||!self.phase.same(&txn.phase())
+            ||self.token!=completed.token()||self.position!=completed.position(){return Err(Error::IdentityMismatch);}
+        if self.conditioning {if txn.known_prompt_next()!=Ok(Some(self.next)){return Err(Error::IdentityMismatch);}completed.validate_conditioning(self.next)?;}
+        else if txn.known_prompt_next()?.is_some(){return Err(Error::IdentityMismatch);}
+        Ok(())
+    }
+    pub(in crate::qwen_forward) fn next(&self)->TokenId{self.next}
+    pub(in crate::qwen_forward) fn emitted(&self)->Option<TokenId>{if self.conditioning{None}else{Some(self.next)}}
+}
+
+// Both alternatives are completed provider products. Compact never stands in
+// for an empty vector: it owns the driver's genuine full-vocabulary witness.
+enum LogitValues {
+    Full(Box<[FiniteF32]>),
+    Compact(HeadGreedySelection),
 }
 
 impl FiniteLogits {
-    /// Confirm that this opaque, fully decoded result belongs to the exact
+    /// Confirm that this opaque, completed result belongs to the exact
     /// bound token step before the session accepts it as a completed forward.
     pub(super) fn validate_for(
         &self,
@@ -53,14 +108,36 @@ impl FiniteLogits {
         if !self.binding.matches(binding) || self.token != token || self.position != position {
             return Err(Error::IdentityMismatch);
         }
-        if self.values.len() != VOCABULARY {
-            return Err(Error::InvalidDimension);
+        match &self.values {
+            LogitValues::Full(values) if values.len() != VOCABULARY => {
+                return Err(Error::InvalidDimension);
+            }
+            LogitValues::Compact(selection) => {
+                selected_token(selection)?;
+            }
+            LogitValues::Full(_) => {}
         }
         Ok(())
     }
 }
 
 impl<'context, 'driver> OutputStage<'context, 'driver> {
+    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    pub(in crate::qwen_forward) fn logits_original_prompt(
+        &self,binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
+        txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>,
+        cache:&super::dense_weight_cache::DenseWeightCache<'_>,
+    )->Result<FiniteLogits>{
+        txn.validate_final(completed)?;
+        let context=txn.context()?;
+        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,context){return Err(Error::IdentityMismatch)}
+        let mixed=GrStage::final_mix_original_prompt(binding,completed,txn,cache)?;
+        if mixed.len()!=EMBEDDING||mixed.iter().any(|value|!value.is_finite()){return Err(Error::NonFinite)}
+        let logits=self.project_mixed(binding.identity(),completed.token(),completed.position(),&mixed,context)?;
+        txn.validate_final(completed)?;logits.validate_for(&binding.identity(),completed.token(),completed.position())?;
+        if matches!(&logits.values,LogitValues::Compact(_)){self.record_compact_completion()?;}
+        Ok(logits)
+    }
     /// Validate and upload the one fixed output tensor once for this context.
     /// The caller retains this stage for subsequent tokens; no per-token head
     /// re-read or matrix transfer occurs.
@@ -90,11 +167,56 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             context,
             binding: binding.identity(),
             weights: device_weights,
+            compact: std::cell::RefCell::new(None),
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            compact_completions: std::cell::Cell::new(0),
             #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
             reset_replay_record: std::cell::Cell::new(false),
             #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
             reset_replay_logits: std::cell::RefCell::new(None),
         })
+    }
+
+    // Explicit private qualification factory only. The fixed owner is charged
+    // before the existing head load and before the caller's profile preload.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) fn load_compact(
+        binding: &ModelBinding,
+        context: &'context Context<'driver>,
+    ) -> Result<Self> {
+        let required = context
+            .allocated_bytes()
+            .checked_add(OUTPUT_STAGE_BUDGET)
+            .and_then(|bytes| bytes.checked_add(HEAD_GREEDY_WORKSPACE_BYTES))
+            .ok_or(Error::Overflow)?;
+        let physical = HEAD_GREEDY_WORKSPACE_BYTES
+            .checked_add(128 * 1024 * 1024)
+            .ok_or(Error::Overflow)?;
+        if required > context.budget_bytes() {
+            return Err(Error::InputAllocation);
+        }
+        let (free, _) = context.memory_info().map_err(driver_error)?;
+        if free < physical {
+            return Err(Error::InputAllocation);
+        }
+        let workspace = context.head_greedy_workspace().map_err(driver_error)?;
+        if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
+            let primary = Error::InvalidDimension;
+            let _ = workspace.close();
+            return Err(primary);
+        }
+        match Self::load(binding, context) {
+            Ok(mut stage) => {
+                *stage.compact.get_mut() = Some(workspace);
+                Ok(stage)
+            }
+            Err(primary) => {
+                // All workspace resources are attempted; its actual Context
+                // retains uncertainty. The source/load error remains primary.
+                let _ = workspace.close();
+                Err(primary)
+            }
+        }
     }
 
     pub(super) fn logits(
@@ -148,7 +270,27 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             return Err(Error::NonFinite);
         }
 
-        self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?)
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        if super::oracle_capture::enabled() {
+            super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
+        }
+        let logits = self.project_mixed(identity, token, position, &mixed, txn.cuda_context()?)?;
+        if matches!(&logits.values, LogitValues::Compact(_)) {
+            let current = binding.identity();
+            txn.validate_binding(&current)?;
+            txn.validate_input(token, position)?;
+            residual.identity().validate(token, position, layer)?;
+            let context = txn.cuda_context()?;
+            if !std::ptr::eq(self.context, context) {
+                return Err(Error::IdentityMismatch);
+            }
+            if context.is_poisoned() {
+                return Err(Error::CudaExecution);
+            }
+            logits.validate_for(&current, token, position)?;
+            self.record_compact_completion()?;
+        }
+        Ok(logits)
     }
 
     pub(super) fn mtp_greedy(
@@ -163,13 +305,30 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
-        greedy(self.project_mixed(
+        let logits = self.project_mixed(
             identity,
             mixed.frame().token(),
             mixed.frame().position(),
             mixed.values(),
             context,
-        )?)
+        )?;
+        if matches!(&logits.values, LogitValues::Compact(_)) {
+            mixed.frame().validate(binding, session)?;
+            let current = session.mtp_context()?;
+            if !std::ptr::eq(self.context, current) {
+                return Err(Error::IdentityMismatch);
+            }
+            if current.is_poisoned() {
+                return Err(Error::CudaExecution);
+            }
+            logits.validate_for(
+                &binding.identity(),
+                mixed.frame().token(),
+                mixed.frame().position(),
+            )?;
+            self.record_compact_completion()?;
+        }
+        greedy(logits)
     }
 
     fn project_mixed(
@@ -180,6 +339,19 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         mixed: &[f32],
         context: &Context<'_>,
     ) -> Result<FiniteLogits> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Head,
+        );
+        if self
+            .compact
+            .try_borrow()
+            .map_err(|_| Error::IdentityMismatch)?
+            .is_some()
+            && !self.full_head_observer_active()
+        {
+            return self.project_mixed_compact(identity, token, position, mixed, context);
+        }
         if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
             return Err(Error::IdentityMismatch);
         }
@@ -254,7 +426,125 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             binding: identity,
             token,
             position,
-            values: raw_logits.into_boxed_slice(),
+            values: LogitValues::Full(raw_logits.into_boxed_slice()),
+        })
+    }
+
+    // Called only after the producer's cleanup and the genuine target txn or
+    // draft frame has been revalidated. An attempted selection is not counted.
+    fn record_compact_completion(&self) -> Result<()> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        self.compact_completions.set(
+            self.compact_completions
+                .get()
+                .checked_add(1)
+                .ok_or(Error::Overflow)?,
+        );
+        Ok(())
+    }
+
+    fn full_head_observer_active(&self) -> bool {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        {
+            self.reset_replay_record.get()
+                || super::oracle_capture::enabled()
+                || super::mtp_decode::batch_gpu::collecting()
+        }
+        #[cfg(not(all(test, target_os = "linux", target_arch = "x86_64")))]
+        {
+            false
+        }
+    }
+
+    fn project_mixed_compact(
+        &self,
+        identity: BindingIdentity,
+        token: TokenId,
+        position: Position,
+        mixed: &[f32],
+        context: &Context<'_>,
+    ) -> Result<FiniteLogits> {
+        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if mixed.len() != EMBEDDING {
+            return Err(Error::InvalidDimension);
+        }
+        if mixed.iter().any(|v| !v.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        let required = context
+            .allocated_bytes()
+            .checked_add(OUTPUT_STAGE_BUDGET - OUTPUT_WEIGHT_BYTES)
+            .ok_or(Error::Overflow)?;
+        if required > context.budget_bytes() {
+            return Err(Error::InputAllocation);
+        }
+        // This limit was preflighted at load() as the persistent head plus all
+        // transient buffers and the Q6 driver's fixed scratch/status bytes.
+        let activation_bytes = encode_activation(mixed)?;
+        let mut activation = context.allocate(ACTIVATION_BYTES).map_err(driver_error)?;
+        if let Err(error) = activation.copy_from(&activation_bytes) {
+            let primary = driver_error(error);
+            return combine(Err(primary), activation.release().map_err(driver_error));
+        }
+
+        let mut candidate = match context.allocate(LOGIT_BYTES) {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                let primary = driver_error(error);
+                return combine(Err(primary), activation.release().map_err(driver_error));
+            }
+        };
+
+        let projection = context.q6_k_q8_1(
+            &self.weights,
+            &activation,
+            &mut candidate,
+            Q6KProjectionShape {
+                rows: VOCABULARY,
+                columns: EMBEDDING,
+            },
+        );
+        let mut selection = None;
+        let mut result = projection.map_err(driver_error);
+        if result.is_ok() {
+            result = (|| {
+                // The exclusive loan ends before either source buffer is
+                // released. No immutable weight/cache callback is reentered.
+                let mut owner = self
+                    .compact
+                    .try_borrow_mut()
+                    .map_err(|_| Error::IdentityMismatch)?;
+                let workspace = owner.as_mut().ok_or(Error::IdentityMismatch)?;
+                if workspace.allocated_bytes() != HEAD_GREEDY_WORKSPACE_BYTES {
+                    return Err(Error::InvalidDimension);
+                }
+                selection = workspace.select(&candidate).map_err(driver_error)?;
+                if selection.is_none() {
+                    return Err(Error::NonFinite);
+                }
+                Ok(())
+            })();
+        }
+        let candidate_release = candidate.release().map_err(driver_error);
+        let activation_release = activation.release().map_err(driver_error);
+        let result = combine(result, candidate_release);
+        let result = combine(result, activation_release);
+        result?;
+        if !self.binding.matches(&identity) || !std::ptr::eq(self.context, context) {
+            return Err(Error::IdentityMismatch);
+        }
+        if context.is_poisoned() {
+            return Err(Error::CudaExecution);
+        }
+        let selection = selection.ok_or(Error::NonFinite)?;
+        selected_token(&selection)?;
+        Ok(FiniteLogits {
+            binding: identity,
+            token,
+            position,
+            values: LogitValues::Compact(selection),
         })
     }
 }
@@ -263,7 +553,19 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 // no extra values; production builds have neither this storage nor a reader.
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 impl OutputStage<'_, '_> {
-    pub(super) fn test_reset_replay_record(&self, enabled: bool) -> Result<()> {
+    // Prefix diagnostic drains a prior target observation before the next
+    // actual target step. Existing executor reset/replay observers stay one-shot.
+    pub(crate) fn test_prefix_begin_target(&self) -> Result<()> {
+        if self.reset_replay_record.get() {
+            self.reset_replay_logits
+                .try_borrow_mut()
+                .map_err(|_| Error::IdentityMismatch)?
+                .take();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn test_reset_replay_record(&self, enabled: bool) -> Result<()> {
         if self
             .reset_replay_logits
             .try_borrow()
@@ -277,10 +579,26 @@ impl OutputStage<'_, '_> {
     }
 
     pub(super) fn test_reset_replay_capture(&self, logits: &FiniteLogits) -> Result<()> {
+        let values = match &logits.values {
+            LogitValues::Full(values) => values,
+            LogitValues::Compact(_) => {
+                return if self.full_head_observer_active() {
+                    Err(Error::IdentityMismatch)
+                } else {
+                    Ok(())
+                };
+            }
+        };
+        // Separate bounded observer; the old single-slot observer stays exact.
+        crate::qwen_forward::mtp_decode::batch_gpu::collect_head(
+            logits.token,
+            logits.position,
+            values.iter().map(|v| v.get().to_bits()),
+        )?;
         if !self.reset_replay_record.get() {
             return Ok(());
         }
-        if !self.binding.matches(&logits.binding) || logits.values.len() != VOCABULARY {
+        if !self.binding.matches(&logits.binding) || values.len() != VOCABULARY {
             return Err(Error::IdentityMismatch);
         }
         let mut destination = self
@@ -294,14 +612,18 @@ impl OutputStage<'_, '_> {
         words
             .try_reserve_exact(VOCABULARY)
             .map_err(|_| Error::InputAllocation)?;
-        words.extend(logits.values.iter().map(|v| v.get().to_bits()));
+        words.extend(values.iter().map(|v| v.get().to_bits()));
         *destination = Some(words.into_boxed_slice());
         Ok(())
     }
 
+    pub(crate) fn test_compact_completions(&self) -> u64 {
+        self.compact_completions.get()
+    }
+
     // The test calls this only after the full forward returned successful
     // commit; a failed candidate is never accepted as a replay observation.
-    pub(super) fn test_reset_replay_take_logits(&self) -> Result<Box<[u32]>> {
+    pub(crate) fn test_reset_replay_take_logits(&self) -> Result<Box<[u32]>> {
         self.reset_replay_logits
             .try_borrow_mut()
             .map_err(|_| Error::IdentityMismatch)?
@@ -311,15 +633,19 @@ impl OutputStage<'_, '_> {
 }
 
 pub(super) fn greedy(logits: FiniteLogits) -> Result<TokenId> {
-    if logits.values.len() != VOCABULARY || logits.values.is_empty() {
+    let values = match logits.values {
+        LogitValues::Full(values) => values,
+        LogitValues::Compact(selection) => return selected_token(&selection),
+    };
+    if values.len() != VOCABULARY || values.is_empty() {
         return Err(Error::InvalidDimension);
     }
     let mut best_index = 0_usize;
-    let mut best_value = logits.values[0].get();
+    let mut best_value = values[0].get();
     if !best_value.is_finite() {
         return Err(Error::NonFinite);
     }
-    for (index, value) in logits.values.iter().enumerate().skip(1) {
+    for (index, value) in values.iter().enumerate().skip(1) {
         let value = value.get();
         if !value.is_finite() {
             return Err(Error::NonFinite);
@@ -331,6 +657,11 @@ pub(super) fn greedy(logits: FiniteLogits) -> Result<TokenId> {
     }
     let vocabulary = Dimension::new(VOCABULARY as u64)?;
     TokenId::new(best_index as u64, vocabulary)
+}
+
+fn selected_token(selection: &HeadGreedySelection) -> Result<TokenId> {
+    let vocabulary = Dimension::new(VOCABULARY as u64)?;
+    TokenId::new(u64::from(selection.vocabulary_index()), vocabulary)
 }
 
 fn validate_weight_owner(weights: &OutputWeights, binding: &BindingIdentity) -> Result<()> {
@@ -439,7 +770,7 @@ mod tests {
             binding: BindingIdentity::test_identity(),
             token: TokenId::new(7, vocabulary).expect("bounded token"),
             position: Position::new(0, vocabulary).expect("bounded position"),
-            values: values.into_boxed_slice(),
+            values: LogitValues::Full(values.into_boxed_slice()),
         }
     }
 
@@ -481,7 +812,9 @@ mod tests {
     fn greedy_refuses_an_incomplete_vector() {
         let values = finite_values(0.0);
         let mut incomplete = logits(values);
-        incomplete.values = incomplete.values[..VOCABULARY - 1].into();
+        if let LogitValues::Full(values) = &mut incomplete.values {
+            *values = values[..VOCABULARY - 1].into();
+        }
         assert_eq!(greedy(incomplete), Err(Error::InvalidDimension));
     }
 

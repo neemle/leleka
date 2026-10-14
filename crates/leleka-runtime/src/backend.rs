@@ -1,6 +1,10 @@
 //! Native and explicitly selected experimental CUDA owner actor.
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
+#[path = "backend_original_prompt.rs"]
+mod original_prompt;
 pub use crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive;
+#[path = "backend_measurement.rs"]
+mod measurement;
 use crate::{
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
@@ -23,6 +27,9 @@ use leleka_backend_api::{
 use leleka_cuda_driver::Driver;
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
 use leleka_tokenizer::Tokenizer;
+pub use measurement::{
+    CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, WindowWitness,
+};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -48,6 +55,8 @@ const MODE_DIGEST: &str = "sha256:82b774f9c0daaf4290ae96b079224efea7da49dae74770
 const KAR_PROFILE: &str = "qwen-iq3-s-l2-v4-ple";
 const NATIVE_MTP_PROFILE: &str = "qwen4exp-native-mtp-v1";
 const KAR_MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
+const INTEGER_WINDOWED_EXECUTION: &str =
+    "experimental-native-integer-iq3-native-down-windowed256-retained-gr-native-t1";
 const PROMPT_LIMIT: usize = 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024;
 const OUTPUT_LIMIT: u32 = 4096;
@@ -76,6 +85,42 @@ pub struct NativeBackendConfig {
     pub mtp_source: Option<(PathBuf, PathBuf)>,
 }
 
+/// Operator-owned immutable metadata; no file path or policy enters RPCs.
+pub struct RankedExpertProfileSource {
+    pub path: PathBuf,
+    pub sha256: String,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptimizedOwnerPolicy {
+    Original,
+    QueuedOwners,
+    StreamedSpill,
+    RetainedScratch,
+    ResidentOwners,
+    AdaptiveSlots,
+}
+struct OptimizedBackendConfig {
+    ranked_profile: Option<RankedExpertProfileSource>,
+    policy: OptimizedOwnerPolicy,
+}
+struct OwnerExecution {
+    kind: EvaluationExecution,
+    optimized: Option<OptimizedBackendConfig>,
+}
+const OPTIMIZED_EXECUTION: &str =
+    "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-v1";
+const QUEUED_OWNERS_EXECUTION: &str =
+    "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-pinned-profile-queued-input-compact-head-gr-batch-v1";
+const ADAPTIVE_SLOTS_EXECUTION: &str = "experimental-iq3-window256-mtp-strata-adapt4-96-shared192-cpu-miss-event-refill-gdn-journal-incremental-prompt-gpu-seed-singleton-original-group16-v6";
+const RESIDENT_OWNERS_EXECUTION: &str = "experimental-iq3-window256-mtp-learned-main-shared192-gdn-device-journal-incremental-capture-original-v2";
+const RETAINED_SCRATCH_EXECUTION: &str =
+    "experimental-iq3-window256-mtp-streamed-spill-retained-gdn-qk-qsa-attention-v1";
+const STREAMED_SPILL_EXECUTION: &str =
+    "experimental-iq3-window256-mtp-queued-input-compact-head-gr-batch-digest-capture-spill-floor-1gib-v1";
+const RANKED_EXPERT_PROFILE_SHA: &str =
+    "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
+const RANKED_EXPERT_PROFILE_BYTES: usize = 196632;
+
 /// Provenance only: this descriptor does not attest a successful load.
 pub fn pinned_model_descriptor() -> ModelDescriptor {
     ModelDescriptor {
@@ -86,7 +131,356 @@ pub fn pinned_model_descriptor() -> ModelDescriptor {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EvaluationExecution {
+    Native,
+    ExperimentalResidentMmq,
+    ExperimentalNativeResidentMmq,
+    ExperimentalNativeIntegerIq3Mmq,
+    ExperimentalWindowed256RetainedGr,
+    ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+}
+impl EvaluationExecution {
+    fn prefill_tile_cap(self) -> usize {
+        match self {
+            Self::ExperimentalWindowed256RetainedGr
+            | Self::ExperimentalNativeIntegerIq3Windowed256RetainedGr => 256,
+            _ => 64,
+        }
+    }
+}
+
 pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, BackendError> {
+    spawn_backend_inner(config, None, EvaluationExecution::Native)
+}
+/// Explicit operator-selected experiment. Selection is fixed for this owner
+/// lifetime and does not certify quality, speed or long-context completion.
+/// The existing typed KAR PLE MTP Load remains mandatory; no observer is needed.
+pub fn spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr(
+    config: NativeBackendConfig,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "IQ3 windowed256 retained GR experiment requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        None,
+        EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+    )
+}
+/// Separately selected optimized experiment. Default and earlier experiment
+/// factories remain unchanged; this selection certifies neither speed nor quality.
+pub fn spawn_backend_experimental_optimized_windowed256(
+    config: NativeBackendConfig,
+    ranked_profile: Option<RankedExpertProfileSource>,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported(
+            "optimized CUDA execution requires Linux x86_64",
+        ));
+    }
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+        || ranked_profile.as_ref().is_some_and(|source| {
+            source.path.as_os_str().is_empty() || source.sha256 != RANKED_EXPERT_PROFILE_SHA
+        })
+    {
+        return Err(invalid("invalid optimized KAR PLE MTP profile selection"));
+    }
+    spawn_backend_configured(
+        config,
+        None,
+        OwnerExecution {
+            kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+            optimized: Some(OptimizedBackendConfig { ranked_profile, policy: OptimizedOwnerPolicy::Original }),
+        },
+    )
+}
+/// Separately opt-in pinned-profile owner. This prepares the configured candidate
+/// factories for serving; selection does not certify quality or performance.
+/// The earlier optimized route and Native defaults remain unchanged.
+pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("queued CUDA owners require Linux x86_64"));
+    }
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+        || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("invalid queued-owner KAR PLE MTP profile selection"));
+    }
+    spawn_backend_configured(
+        config,
+        None,
+        OwnerExecution {
+            kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+            optimized: Some(OptimizedBackendConfig {
+                ranked_profile: Some(ranked_profile),
+                policy: OptimizedOwnerPolicy::QueuedOwners,
+            }),
+        },
+    )
+}
+/// Explicit inherited-KAR operator experiment. Original and queued-owner
+/// factories preserve their previous meanings. Qualification is separate.
+pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    spawn_backend_configured(config, None, OwnerExecution {
+        kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+        optimized: Some(OptimizedBackendConfig {
+            ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::StreamedSpill,
+        }),
+    })
+}
+/// Additional retained whole-buffer owners; distinct unadopted operator mode.
+pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    spawn_backend_configured(config, None, OwnerExecution {
+        kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+        optimized: Some(OptimizedBackendConfig {
+            ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::RetainedScratch,
+        }),
+    })
+}
+/// Separate experimental owner policy; actual model qualification required.
+pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    spawn_backend_configured(config, None, OwnerExecution {
+        kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+        optimized: Some(OptimizedBackendConfig {
+            ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::ResidentOwners,
+        }),
+    })
+}
+/// Authentic adaptive slot policy; experimental until paired quality/time gates.
+pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    spawn_backend_configured(config, None, OwnerExecution {
+        kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+        optimized: Some(OptimizedBackendConfig {
+            ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
+        }),
+    })
+}
+/// Explicit PUBLIC-FIXTURE attachment to the identical adaptive policy.
+/// No token IDs enter the public RPC schema; only the operator observer sees them.
+pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
+        return Err(invalid("explicit public evaluation required"));
+    }
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+    {
+        return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
+    }
+    spawn_backend_configured(config, Some(observer), OwnerExecution {
+        kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+        optimized: Some(OptimizedBackendConfig {
+            ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
+        }),
+    })
+}
+/// Explicit public evaluation only. Normal serving has no observer and never
+/// exposes token IDs; this does not change the RPC or backend protocol.
+pub fn spawn_backend_observed(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    spawn_backend_inner(config, Some(observer), EvaluationExecution::Native)
+}
+/// Private evaluation candidate only: fixed operator selection for subsequent
+/// typed model Load. Neither RPCs nor normal spawns can choose this policy.
+/// Still experimental; selection is not a quality/performance certificate.
+pub fn spawn_backend_observed_resident_mmq(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "resident MMQ evaluation requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        Some(observer),
+        EvaluationExecution::ExperimentalResidentMmq,
+    )
+}
+/// Explicit evaluation-only native-certified activation policy. This retains
+/// original MMQ tensor kernels and does not certify model quality or speed.
+pub fn spawn_backend_observed_native_resident_mmq(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "native-certified resident MMQ evaluation requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        Some(observer),
+        EvaluationExecution::ExperimentalNativeResidentMmq,
+    )
+}
+/// Explicit operator evaluation candidate only: IQ3 GU integer MMA with native
+/// integer truncation/order. Ineligible GU layers use actual native execution.
+/// Down retains existing candidate arithmetic; no quality/performance admission.
+/// Normal spawns, RPCs, configuration and production defaults cannot select it.
+pub fn spawn_backend_observed_native_integer_iq3_mmq(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "IQ3 integer MMA evaluation requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        Some(observer),
+        EvaluationExecution::ExperimentalNativeIntegerIq3Mmq,
+    )
+}
+/// Explicit private evaluation: real outer256 with bounded64 kernels and
+/// retained GR transport. Native MoE arithmetic and normal serving are kept.
+/// This selection is experimental, not a quality or performance certificate.
+pub fn spawn_backend_observed_windowed256_retained_gr(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "windowed256 retained GR evaluation requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        Some(observer),
+        EvaluationExecution::ExperimentalWindowed256RetainedGr,
+    )
+}
+/// Explicit private evaluation composition: outer256 retained GR transport,
+/// IQ3-only native-order integer GU, and native whole-layer fallback for other GU.
+/// Down keeps existing candidate arithmetic. No quality/performance admission;
+/// normal spawns, RPCs and production configuration cannot select this policy.
+pub fn spawn_backend_observed_native_integer_iq3_windowed256_retained_gr(
+    config: NativeBackendConfig,
+    observer: EvaluationObserver,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
+        || config.mtp_source.is_none()
+    {
+        return Err(invalid(
+            "IQ3 windowed256 retained GR evaluation requires KAR PLE and MTP sources",
+        ));
+    }
+    spawn_backend_inner(
+        config,
+        Some(observer),
+        EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+    )
+}
+fn spawn_backend_inner(
+    config: NativeBackendConfig,
+    observer: Option<EvaluationObserver>,
+    execution: EvaluationExecution,
+) -> Result<Box<dyn Backend>, BackendError> {
+    spawn_backend_configured(
+        config,
+        observer,
+        OwnerExecution {
+            kind: execution,
+            optimized: None,
+        },
+    )
+}
+fn spawn_backend_configured(
+    config: NativeBackendConfig,
+    observer: Option<EvaluationObserver>,
+    selection: OwnerExecution,
+) -> Result<Box<dyn Backend>, BackendError> {
+    let execution = selection.kind;
+    let optimized_execution = selection.optimized.is_some();
+    let queued_owners = selection.optimized.as_ref().is_some_and(|options| {
+        options.policy != OptimizedOwnerPolicy::Original
+    });
+    let streamed_spill = selection.optimized.as_ref().is_some_and(|options| {
+        matches!(options.policy, OptimizedOwnerPolicy::StreamedSpill | OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots)
+    });
+    let retained_scratch = selection.optimized.as_ref().is_some_and(|options| {
+        matches!(options.policy, OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots)
+    });
+    let adaptive_slots = selection.optimized.as_ref().is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
+    let resident_owners = selection.optimized.as_ref().is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
     if config.context_tokens == 0
         || config.context_tokens > 262_144
         || config.gpu_budget_bytes == 0
@@ -110,7 +504,7 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         .name("leleka-cuda-owner".into())
         .spawn(move || {
             let _guard = OwnerGuard(Arc::clone(&worker_shared));
-            owner(config, rx, &worker_shared, instance);
+            owner(config, rx, &worker_shared, instance, observer, selection);
         })
         .map_err(|_| unavailable("native owner thread unavailable"))?;
     Ok(Box::new(Proxy {
@@ -119,6 +513,13 @@ pub fn spawn_backend(config: NativeBackendConfig) -> Result<Box<dyn Backend>, Ba
         seen: HashSet::new(),
         kar_configured,
         mtp_configured,
+        execution,
+        optimized_execution,
+        queued_owners,
+        streamed_spill,
+        retained_scratch,
+        resident_owners,
+        adaptive_slots,
     }))
 }
 
@@ -137,6 +538,13 @@ struct Proxy {
     seen: HashSet<String>,
     kar_configured: bool,
     mtp_configured: bool,
+    execution: EvaluationExecution,
+    optimized_execution: bool,
+    queued_owners: bool,
+    streamed_spill: bool,
+    retained_scratch: bool,
+    resident_owners: bool,
+    adaptive_slots: bool,
 }
 type Reply<T> = SyncSender<Result<T, BackendError>>;
 enum Command {
@@ -194,7 +602,25 @@ impl Backend for Proxy {
     fn identity(&self) -> BackendIdentity {
         BackendIdentity {
             name: "leleka-native".into(),
-            implementation_version: "0.1.0-fp16-qsa-explicit-modes".into(),
+            implementation_version: if self.adaptive_slots {
+                ADAPTIVE_SLOTS_EXECUTION.into()
+            } else if self.resident_owners {
+                RESIDENT_OWNERS_EXECUTION.into()
+            } else if self.retained_scratch {
+                RETAINED_SCRATCH_EXECUTION.into()
+            } else if self.streamed_spill {
+                STREAMED_SPILL_EXECUTION.into()
+            } else if self.queued_owners {
+                QUEUED_OWNERS_EXECUTION.into()
+            } else if self.optimized_execution {
+                OPTIMIZED_EXECUTION.into()
+            } else if self.execution
+                == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
+            {
+                INTEGER_WINDOWED_EXECUTION.into()
+            } else {
+                "0.1.0-fp16-qsa-explicit-modes".into()
+            },
             api_version: BACKEND_API_VERSION,
         }
     }
@@ -386,7 +812,15 @@ fn load_forward_failure(
     result
 }
 
-fn owner(config: NativeBackendConfig, rx: Receiver<Command>, shared: &Shared, instance: u64) {
+fn owner(
+    config: NativeBackendConfig,
+    rx: Receiver<Command>,
+    shared: &Shared,
+    instance: u64,
+    observer: Option<EvaluationObserver>,
+    selection: OwnerExecution,
+) {
+    let execution = selection.kind;
     let mut serial = 0_u64;
     while !shared.shutdown.load(Ordering::Acquire) {
         let command = match rx.recv_timeout(Duration::from_millis(100)) {
@@ -407,7 +841,13 @@ fn owner(config: NativeBackendConfig, rx: Receiver<Command>, shared: &Shared, in
                     model,
                     requested,
                     &reply,
-                    (instance, serial),
+                    (
+                        instance,
+                        serial,
+                        observer.as_ref(),
+                        execution,
+                        selection.optimized.as_ref(),
+                    ),
                 ) {
                     let _ = reply.send(Err(error));
                 }
@@ -430,9 +870,50 @@ fn serve_load(
     model: ModelDescriptor,
     requested: RuntimeConfig,
     reply: &Reply<LoadedModel>,
-    identity: (u64, u64),
+    identity_and_observer: (
+        u64,
+        u64,
+        Option<&EvaluationObserver>,
+        EvaluationExecution,
+        Option<&OptimizedBackendConfig>,
+    ),
 ) -> Result<(), BackendError> {
+    let (instance, serial, observer, execution, optimized) = identity_and_observer;
+    let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    if matches!(
+        execution,
+        EvaluationExecution::ExperimentalResidentMmq
+            | EvaluationExecution::ExperimentalNativeResidentMmq
+            | EvaluationExecution::ExperimentalNativeIntegerIq3Mmq
+    ) && (!matches!(&requested.inference_mode,
+            InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)
+        || observer.is_none())
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            invalid("resident MMQ evaluation requires explicit KAR PLE MTP Load"),
+        ));
+    }
+    if execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
+        && !matches!(&requested.inference_mode,
+            InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            invalid("IQ3 windowed256 retained GR experiment requires explicit KAR PLE MTP Load"),
+        ));
+    }
+    if execution == EvaluationExecution::ExperimentalWindowed256RetainedGr
+        && (!matches!(&requested.inference_mode,
+            InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE)
+            || observer.is_none())
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            invalid("windowed256 retained GR evaluation requires explicit KAR PLE MTP Load"),
+        ));
+    }
     validate_kar_selection(
         &requested,
         config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some(),
@@ -449,12 +930,28 @@ fn serve_load(
             exhausted("requested memory ceiling is below native owner budget"),
         ));
     }
-    let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|_| {
-        load_failure(
-            LoadPhase::Shard0,
-            invalid("pinned shard 0 verification failed"),
-        )
-    })?;
+    let streamed_spill = optimized.is_some_and(|options| {
+        matches!(options.policy, OptimizedOwnerPolicy::StreamedSpill | OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots)
+    });
+    let retained_scratch = optimized.is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
+    let adaptive_slots = optimized.is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
+    let resident_owners = optimized.is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
+    let (shard0, expert_capture) = (if resident_owners {
+        Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(
+            &config.shard0, SHARD0,
+            config.kar_ple_inherited.as_ref().map(InheritedKarArchive::expert_capture_observation),
+        ).map(|(shard, capture)| (shard, Some(capture)))
+    } else if streamed_spill {
+        // Borrow metadata only from the operator's actual owned sealed archive.
+        // Capture's provisional errors remain deferred to the old bank boundary;
+        // original whole SHA/index failure order still determines model validity.
+        Qwen4ExpArtifact::open_shard0_with_expert_capture(
+            &config.shard0, SHARD0,
+            config.kar_ple_inherited.as_ref().map(InheritedKarArchive::expert_capture_observation),
+        ).map(|(shard, capture)| (shard, Some(capture)))
+    } else {
+        VerifiedGgufFile::open(&config.shard0, SHARD0).map(|shard| (shard, None))
+    }).map_err(|_| load_failure(LoadPhase::Shard0, invalid("pinned shard 0 verification failed")))?;
     let shard1 = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| {
         load_failure(
             LoadPhase::Shard1,
@@ -481,7 +978,7 @@ fn serve_load(
         .special_ids
         .get("tokenizer.ggml.eos_token_id")
         .ok_or_else(|| load_failure(LoadPhase::Eos, invalid("verified EOS is absent")))?;
-    let binding = match &requested.inference_mode {
+    let mut binding = match &requested.inference_mode {
         InferenceMode::Native => ModelBinding::from_artifact(artifact),
         InferenceMode::ExperimentalKarPle { .. } => {
             if let Some(source) = config.kar_ple_inherited.as_ref() {
@@ -527,11 +1024,81 @@ fn serve_load(
     let (effective_mode, mode_identity_digest) =
         selected_bound_mode(&binding, &requested.inference_mode)
             .map_err(|e| load_failure(LoadPhase::EffectiveMode, e))?;
+    let mode_identity_digest =
+        if execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr {
+            execution_mode_digest(&mode_identity_digest)
+        } else {
+            mode_identity_digest
+        };
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(load_failure(
             LoadPhase::Cancellation,
             unavailable("native load cancelled"),
         ));
+    }
+    // Only a bounded, pinned metadata file is read here. Complete source SHA
+    // admission precedes Driver/Context allocation and cannot change on RPCs.
+    let ranked_profile = optimized
+        .and_then(|options| options.ranked_profile.as_ref())
+        .map(read_ranked_expert_profile)
+        .transpose()
+        .map_err(|e| load_failure(LoadPhase::Selection, e))?;
+    let queued_owners = optimized.is_some_and(|options| {
+        options.policy != OptimizedOwnerPolicy::Original
+    });
+    let mode_identity_digest = if let Some(options) = optimized {
+        if queued_owners {
+            let source = options.ranked_profile.as_ref().ok_or_else(|| {
+                load_failure(LoadPhase::Selection, invalid("queued owners require ranked profile"))
+            })?;
+            if adaptive_slots {
+                adaptive_slots_execution_digest(&mode_identity_digest, &source.sha256)
+            } else if resident_owners {
+                resident_owners_execution_digest(&mode_identity_digest, &source.sha256)
+            } else if retained_scratch {
+                retained_scratch_execution_digest(&mode_identity_digest, &source.sha256)
+            } else if streamed_spill {
+                streamed_spill_execution_digest(&mode_identity_digest, &source.sha256)
+            } else {
+                queued_owners_execution_digest(&mode_identity_digest, &source.sha256)
+            }
+        } else {
+            optimized_execution_digest(
+                &mode_identity_digest,
+                options
+                    .ranked_profile
+                    .as_ref()
+                    .map(|source| source.sha256.as_str()),
+            )
+        }
+    } else {
+        mode_identity_digest
+    };
+    // Only this fresh unpublished selected binding can gain the raw RAM bank.
+    // Complete GGUF/KAR/MTP admission already finished; no sessions or Ready exist.
+    if optimized.is_some() {
+        (if streamed_spill {
+            binding.adopt_resident_expert_capture(expert_capture.ok_or_else(|| {
+                load_failure(LoadPhase::SelectedBinding, invalid("streamed expert capture absent"))
+            })?)
+        } else {
+            binding.load_resident_expert_source()
+        }).map_err(|error| {
+            load_failure(
+                LoadPhase::SelectedBinding,
+                match error {
+                    InputBindingError::Allocation => exhausted("resident expert RAM unavailable"),
+                    InputBindingError::Read => unavailable("resident expert source read failed"),
+                    _ => invalid("resident expert source admission failed"),
+                },
+            )
+        })?;
+        if shared.shutdown.load(Ordering::Acquire) {
+            return Err(load_failure(
+                LoadPhase::Cancellation,
+                unavailable("native load cancelled"),
+            ));
+        }
     }
     let driver = Driver::load()
         .map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))?;
@@ -548,7 +1115,14 @@ fn serve_load(
                 )
             })?,
     );
-    let output = OutputStage::load(&binding, context.as_ref()).map_err(|e| {
+    let output = if queued_owners {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        { OutputStage::load_compact(&binding, context.as_ref()) }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        { return Err(unsupported("queued CUDA owners require Linux x86_64")); }
+    } else {
+        OutputStage::load(&binding, context.as_ref())
+    }.map_err(|e| {
         load_forward_failure(
             LoadPhase::OutputHead,
             e,
@@ -568,7 +1142,147 @@ fn serve_load(
         })?;
     // Immutable weights borrow this actor's stable external Context. MTP pack
     // and fixed dense stages are charged before the lazy MoE LRU can grow.
-    let mut moe_cache = MoeWeightCache::new(&binding, context.as_ref()).map_err(|e| {
+    // The ranked cache may preload only after every dense/router eager charge.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let mut optimized_dense = if optimized.is_some() {
+        Some(
+            (if resident_owners {
+                DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(&binding, context.as_ref())
+            } else if retained_scratch {
+                DenseWeightCache::new_qsa_selected_router_gr_batch_qk_attention(&binding, context.as_ref())
+            } else if queued_owners {
+                DenseWeightCache::new_qsa_selected_router_gr_batch(&binding, context.as_ref())
+            } else {
+                DenseWeightCache::new_qsa_selected_router(&binding, context.as_ref())
+            }).map_err(|e| {
+                load_forward_failure(
+                    LoadPhase::DenseWeightCache,
+                    e,
+                    exhausted("optimized dense initialization failed"),
+                )
+            })?,
+        )
+    } else {
+        None
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let mut optimized_dense: Option<DenseWeightCache<'_>> = None;
+    let moe_result = if optimized.is_some() {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            match ranked_profile.as_deref() {
+                Some(bytes) if adaptive_slots => {
+                    MoeWeightCache::new_native_strata_adaptive_shared_permanent_mapped(&binding, context.as_ref(), bytes)
+                        .and_then(|cache| {
+                            match cache.strata_adaptive_witness(&binding) {
+                                Ok(w) if w.initial_slots > 0 && w.resident_slots == w.initial_slots
+                                    && w.pending_swaps == 0 && w.verified_windows == 0
+                                    && w.routed_occurrences == 0 && w.resident_occurrences == 0 && w.cpu_occurrences == 0
+                                    && w.completed_swaps == 0 && w.completed_swap_upload_bytes == 0
+                                    && w.preload_upload_bytes == w.raw_slot_bytes as u64 => Ok(cache),
+                                Ok(_) => { let _ = cache.close(); Err(crate::qwen_forward::contract::Error::IdentityMismatch) },
+                                Err(primary) => { let _ = cache.close(); Err(primary) }
+                            }
+                        })
+                }
+                Some(bytes) if resident_owners => {
+                    MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
+                        &binding, context.as_ref(), bytes,
+                    ).and_then(|cache| {
+                        match cache.learned_main_witness(&binding) {
+                            Ok(w) => {
+                                let check = (|| {
+                                    let s = cache.shared_permanent_witness()?;
+                                    if w.shared_matrices != 192 || s.descriptors != w.shared_matrices
+                                        || s.bytes != w.shared_bytes || w.routed_matrices == 0
+                                        || w.routed_bytes.checked_add(w.shared_bytes) != Some(w.main_bytes)
+                                        || w.main_bytes > (24usize << 30) || w.metadata_bytes > (16usize << 20)
+                                        || w.routed_matrices.checked_add(w.shared_matrices).is_none_or(|n| n > w.main_slot_limit)
+                                        || w.historical_prefix == 0 || w.historical_routed_preload_bytes != w.routed_bytes
+                                        || w.age < u64::try_from(w.routed_matrices + w.shared_matrices).map_err(|_| crate::qwen_forward::contract::Error::Overflow)?
+                                        || s.roles != s.preload_roles
+                                        || s.request_roles != [Default::default(); 7] || !s.successful_bytes_reconcile {
+                                        return Err(crate::qwen_forward::contract::Error::IdentityMismatch);
+                                    }
+                                    let totals = s.roles.iter().try_fold([0u64; 5], |mut totals, c| {
+                                        for (i, value) in [c.hits, c.fills, c.source_read_bytes, c.upload_bytes, c.eviction_bytes].into_iter().enumerate() {
+                                            totals[i] = totals[i].checked_add(value).ok_or(crate::qwen_forward::contract::Error::Overflow)?;
+                                        }
+                                        Ok::<_, crate::qwen_forward::contract::Error>(totals)
+                                    })?;
+                                    if totals[0] != s.inclusive_hits || totals[1] != s.inclusive_misses
+                                        || totals[2] != s.inclusive_source_read_bytes
+                                        || totals[3] != s.inclusive_upload_bytes
+                                        || totals[4] != s.inclusive_eviction_bytes {
+                                        return Err(crate::qwen_forward::contract::Error::IdentityMismatch);
+                                    }
+                                    Ok(())
+                                })();
+                                match check { Ok(()) => Ok(cache), Err(primary) => { let _ = cache.close(); Err(primary) } }
+                            },
+                            Err(primary) => { let _ = cache.close(); Err(primary) }
+                        }
+                    })
+                }
+                Some(bytes) if streamed_spill => {
+                    MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor(
+                        &binding, context.as_ref(), bytes,
+                    )
+                }
+                Some(bytes) if queued_owners => {
+                    MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input(
+                        &binding,
+                        context.as_ref(),
+                        bytes,
+                    )
+                }
+                Some(bytes) => {
+                    MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile(
+                        &binding,
+                        context.as_ref(),
+                        bytes,
+                    )
+                }
+                None => MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(
+                    &binding,
+                    context.as_ref(),
+                ),
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        {
+            let _ = &ranked_profile;
+            return Err(unsupported(
+                "optimized CUDA execution requires Linux x86_64",
+            ));
+        }
+    } else {
+        match execution {
+            EvaluationExecution::Native
+            | EvaluationExecution::ExperimentalWindowed256RetainedGr => {
+                MoeWeightCache::new(&binding, context.as_ref())
+            }
+            EvaluationExecution::ExperimentalResidentMmq => {
+                MoeWeightCache::new_mmq(&binding, context.as_ref())
+            }
+            EvaluationExecution::ExperimentalNativeResidentMmq => {
+                MoeWeightCache::new_native_mmq(&binding, context.as_ref())
+            }
+            EvaluationExecution::ExperimentalNativeIntegerIq3Mmq => {
+                MoeWeightCache::new_native_integer_iq3_mmq(&binding, context.as_ref())
+            }
+            EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr => {
+                MoeWeightCache::new_native_integer_iq3_mmq_retained_mtp_kv(
+                    &binding,
+                    context.as_ref(),
+                )
+            }
+        }
+    };
+    let mut moe_cache = moe_result.map_err(|e| {
+        if let Some(dense) = optimized_dense.take() {
+            let _ = dense.close();
+        }
         load_forward_failure(
             LoadPhase::MoeWeightCache,
             e,
@@ -576,14 +1290,33 @@ fn serve_load(
         )
     })?;
     // This fixed resident MTP charge never participates in the main LRU.
-    let mtp_resident_bytes = moe_cache.counters().upload_bytes;
-    let dense_cache = DenseWeightCache::new(&binding, context.as_ref()).map_err(|e| {
-        load_forward_failure(
-            LoadPhase::DenseWeightCache,
-            e,
-            exhausted("dense weight cache initialization failed"),
-        )
-    })?;
+    // Fixed MTP and ranked main-cache preload are reported separately.
+    let initial_cache_upload_bytes = moe_cache.counters().upload_bytes;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let profile_preload_bytes = moe_cache.profile_preload_upload_bytes();
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let profile_preload_bytes = 0;
+    let mtp_resident_bytes = initial_cache_upload_bytes
+        .checked_sub(profile_preload_bytes)
+        .ok_or_else(|| {
+            load_failure(
+                LoadPhase::MoeWeightCache,
+                invalid("cache preload accounting mismatch"),
+            )
+        })?;
+    let dense_cache = if let Some(dense) = optimized_dense.take() {
+        dense
+    } else {
+        DenseWeightCache::new(&binding, context.as_ref()).map_err(|e| {
+            load_forward_failure(
+                LoadPhase::DenseWeightCache,
+                e,
+                exhausted("dense weight cache initialization failed"),
+            )
+        })?
+    };
+    // The optional staging owner is empty after take; end its Context borrow.
+    drop(optimized_dense);
     // Exercise only structural session initialization; no synthetic inference
     // or repeated model/GPU qualification is performed during load.
     let initial_session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
@@ -620,16 +1353,19 @@ fn serve_load(
         return Ok(());
     }
     let mut unload_reply = None;
+    let mut prefix_cache: Option<PrefixSession<'_>> = None;
     while !shared.shutdown.load(Ordering::Acquire) {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(_) => break,
             Ok(Command::Load(_, _, reply)) => {
+                prefix_cache = None;
                 let _ = reply.send(Err(exhausted(
                     "unload the existing model before another load",
                 )));
             }
             Ok(Command::Unload(candidate, reply)) => {
+                prefix_cache = None;
                 if candidate != loaded {
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                 } else {
@@ -640,16 +1376,19 @@ fn serve_load(
             Ok(Command::Generate(candidate, request, cancel, reply)) => {
                 let _guard = ActiveGuard(shared);
                 if candidate != loaded {
+                    prefix_cache = None;
                     let _ = reply.send(Err(invalid("unknown loaded model handle")));
                     continue;
                 }
                 if !shared.ready.load(Ordering::Acquire) {
+                    prefix_cache = None;
                     let _ = reply.send(Err(unavailable("native model is not ready")));
                     continue;
                 }
                 let prompt = match prepare_prompt(&tokenizer, &request, config.context_tokens) {
                     Ok(prompt) => prompt,
                     Err(error) => {
+                        prefix_cache = None;
                         let _ = reply.send(Err(error));
                         continue;
                     }
@@ -657,13 +1396,52 @@ fn serve_load(
                 let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                     .map_err(|_| unavailable("generation queue unavailable"))?;
                 if reply.send(Ok(stream)).is_err() {
+                    prefix_cache = None;
                     continue;
                 }
-                let mut session =
-                    QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
+                // Take before attempting any work: no failed/cancelled request
+                // may leave a reusable earlier entry behind.
+                let old = prefix_cache.take().filter(|entry| {
+                    if entry.loaded != loaded
+                        || !append_compatible(&entry.continuation.tokens, &prompt)
+                    {
+                        return false;
+                    }
+                    match entry.continuation.decoder.validate_resume(
+                        &binding,
+                        &entry.session,
+                        &entry.continuation.product,
+                        &entry.continuation.tokens,
+                    ) {
+                        Ok(()) => true,
+                        Err(crate::qwen_forward::contract::Error::CudaExecution) => {
+                            // Dropping a poisoned session cannot mint a fresh
+                            // healthy session on the same actor/context.
+                            shared.ready.store(false, Ordering::Release);
+                            false
+                        }
+                        Err(_) => false,
+                    }
+                });
+                let (mut session, resume) = match old {
+                    Some(entry) => (entry.session, Some(entry.continuation)),
+                    None => (
+                        QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context)),
+                        None,
+                    ),
+                };
+                let mut pending_prefix = None;
                 let before_moe = moe_cache.counters();
                 let before_dense = dense_cache.counters();
+                let measured = observer.map(|_| {
+                    std::cell::RefCell::new(measurement::Recorder::new(
+                        &prompt,
+                        request.max_output_tokens,
+                    ))
+                });
                 let run = Generation {
+                    measurement: measured.as_ref(),
+                    execution,
                     binding: &binding,
                     output: &output,
                     kar_cache: kar_cache.as_mut(),
@@ -678,7 +1456,21 @@ fn serve_load(
                     eos,
                     mtp: matches!(loaded.effective_mode, InferenceMode::ExperimentalMtp { .. }),
                 };
-                let result = generate(run, &prompt, request.max_output_tokens);
+                let result = if !shared.ready.load(Ordering::Acquire) {
+                    Err(GenerationFailure::Backend(unavailable(
+                        "resident prefix unavailable",
+                    )))
+                } else if run.mtp {
+                    generate_mtp_resume(
+                        run,
+                        &prompt,
+                        request.max_output_tokens,
+                        resume,
+                        &mut pending_prefix,
+                    )
+                } else {
+                    generate(run, &prompt, request.max_output_tokens)
+                };
                 {
                     use std::io::Write;
                     let after_moe = moe_cache.counters();
@@ -719,6 +1511,18 @@ fn serve_load(
                         context.allocated_bytes()
                     );
                 }
+                // Length truncation is not admitted as a reusable public result.
+                let completed = matches!(&result, Ok((FinishReason::Stop, _)));
+                let measured_usage = match &result {
+                    Ok((_, usage)) => Some((
+                        usage.input_tokens,
+                        usage.output_tokens,
+                        usage.reused_input_tokens,
+                    )),
+                    Err(_) => None,
+                };
+                let measured_completed = result.is_ok();
+                let measured_stopped = completed;
                 let terminal = match result {
                     Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
                     Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
@@ -730,11 +1534,50 @@ fn serve_load(
                 };
                 // Terminal publication is bounded too; after transport loss,
                 // closing without a terminal is reported as MissingTerminal.
-                let _ = emit_terminal(&sink, terminal);
+                let terminal_published = emit_terminal(&sink, terminal).is_ok();
+                let pending_prefix = terminal_admit(
+                    pending_prefix,
+                    completed,
+                    terminal_published,
+                    cancel.load(Ordering::Acquire),
+                    shared.shutdown.load(Ordering::Acquire),
+                    sink.is_closed(),
+                    shared.ready.load(Ordering::Acquire),
+                );
+                if let (Some(observer), Some(measured)) = (observer, measured) {
+                    let snapshot = |m: crate::qwen_forward::moe_weight_cache::WeightCacheCounters, d: crate::qwen_forward::dense_weight_cache::DenseCacheCounters| CacheCounts {
+                        expert_hits:m.hits, expert_misses:m.misses, expert_source_bytes:m.read_bytes, expert_upload_bytes:m.upload_bytes, expert_eviction_bytes:m.eviction_bytes,
+                        dense_hits:d.hits,dense_source_bytes:d.read_bytes,dense_upload_bytes:d.upload_bytes,
+                    };
+                    let record = measured.into_inner().finish(
+                        snapshot(before_moe, before_dense),
+                        snapshot(moe_cache.counters(), dense_cache.counters()),
+                        measured_completed,
+                        measured_stopped,
+                        terminal_published,
+                        measured_usage,
+                    );
+                    if !measurement::notify(observer, record) {
+                        use std::io::Write;
+                        // Fixed delivery status only; no request, IDs, paths or data.
+                        let _ = writeln!(
+                            std::io::stderr().lock(),
+                            "leleka-evaluation observation-delivery=failed"
+                        );
+                    }
+                }
+                if let Some(continuation) = pending_prefix {
+                    prefix_cache = Some(PrefixSession {
+                        loaded: loaded.clone(),
+                        session,
+                        continuation,
+                    });
+                }
             }
         }
     }
     shared.ready.store(false, Ordering::Release);
+    drop(prefix_cache);
     {
         use std::io::Write;
         let moe = moe_cache.counters();
@@ -833,6 +1676,186 @@ fn selected_bound_mode(
         }
         _ => Ok((base, base_digest)),
     }
+}
+fn read_ranked_expert_profile(source: &RankedExpertProfileSource) -> Result<Vec<u8>, BackendError> {
+    use std::io::Read;
+    if source.sha256 != RANKED_EXPERT_PROFILE_SHA {
+        return Err(invalid("unrecognized ranked expert profile"));
+    }
+    let file = std::fs::File::open(&source.path)
+        .map_err(|_| invalid("ranked expert profile unavailable"))?;
+    if file
+        .metadata()
+        .map_err(|_| invalid("ranked expert profile unavailable"))?
+        .len()
+        != RANKED_EXPERT_PROFILE_BYTES as u64
+    {
+        return Err(invalid("ranked expert profile extent mismatch"));
+    }
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(RANKED_EXPERT_PROFILE_BYTES + 1)
+        .map_err(|_| exhausted("ranked expert profile metadata unavailable"))?;
+    file.take((RANKED_EXPERT_PROFILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid("ranked expert profile read failed"))?;
+    let mut actual_digest = String::with_capacity(64);
+    for value in Sha256::digest(&bytes) {
+        use std::fmt::Write;
+        let _ = write!(actual_digest, "{value:02x}");
+    }
+    if bytes.len() != RANKED_EXPERT_PROFILE_BYTES || actual_digest != source.sha256 {
+        return Err(invalid("ranked expert profile digest mismatch"));
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&bytes)
+            .map_err(|_| invalid("ranked expert profile domain mismatch"))?;
+        Ok(bytes)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        Err(unsupported(
+            "optimized CUDA execution requires Linux x86_64",
+        ))
+    }
+}
+fn optimized_execution_digest(bound_digest: &str, ranked_profile: Option<&str>) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-optimized-execution-v2",
+        "bounded-resident-raw-expert-source-52gib-headroom8gib-v1",
+        "complete-routed-gpu-finite-guard-v1",
+        bound_digest,
+        OPTIMIZED_EXECUTION,
+        if ranked_profile.is_some() {
+            "ranked-pinned-prefix-bounded-spill-v1"
+        } else {
+            "original-matrix-lru-index-v1"
+        },
+        ranked_profile.unwrap_or("none"),
+    ] {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
+// Fixed actor policy and profile identity; no caller-controlled mode field.
+fn queued_owners_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-optimized-queued-owners-execution-v1",
+        "bounded-resident-raw-expert-source-52gib-headroom8gib-v1",
+        "complete-routed-gpu-finite-guard-v1",
+        bound_digest,
+        QUEUED_OWNERS_EXECUTION,
+        "ranked-pinned-prefix-bounded-spill-v1",
+        ranked_profile,
+        "compact-head-finite-greedy-v1",
+        "gr-batch-inject-t1-t3-v1",
+        "mtp-admitted-input-prefix-v1",
+    ] {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
+fn adaptive_slots_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in ["leleka-strata-adaptive-slots-v6-original-group16-prompt", &retained_scratch_execution_digest(bound_digest, ranked_profile),
+        ADAPTIVE_SLOTS_EXECUTION, "adapt4-max96-gain1.5-decay0.7-whole-raw-triplet-event-completed",
+        "shared192-raw24g-reserve128m-three-allocations-all-host-bank",
+        "prompt-all-used-nonresident-gpu-ascending-expert-id-single16-real-whole-triplets",
+        "verification-private-first-occurrence-last-floor-nmiss-times141-div256-single16-owner-real-whole-triplets",
+        "first-window-real-current-source-seed-reuse-coupled-target-draft-rollback",
+        "adaptive-final-singleton-joint-chunk-fresh-tail-one-shortens-prior-tile-final-pair",
+        "ephemeral-host16m-actual-preparation-owned-capacities-and-metadata",
+        "whole-output-t1-to64-four-roles-256owners37273600-plus-working-reserve128m",
+        "request-host512m-cpu48m-ephemeral16m-real-dynamic-prefix-and-journal-charge",
+        "native-cpu-original-3cf03257-upto8-rows-concurrent-owned-jobs",
+        "model-pool160m-source52g-real8g-headroom-request16jobs48m-outer64-native-qsa-ledger",
+        "gdn-journal18350596-all36-accepted-prefix-replay-t3-host512m",
+        "original-moe-prompt-gu1280-group16-down2560-actual-maxr-tile-streamk-bounds-d4-down20-42",
+        "original-mmq-group-bank-explicit-admitted-model-prompt-capacity1-to8192",
+        "native-qsa-page4-int8-clock-original-decode-fastmath-norm256-rope-text",
+        "original-fused-gdn-t1-native-bf16-conv-ab-stepnorm-precise",
+        "incremental-capacity52g-pretouch-future-plus8g-full-sha-index-before-publication"] {
+        digest.update(field.as_bytes()); digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() { use std::fmt::Write; let _ = write!(result, "{value:02x}"); }
+    result
+}
+fn resident_owners_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in ["leleka-resident-owners-v2-original-prompt", &retained_scratch_execution_digest(bound_digest, ranked_profile),
+        RESIDENT_OWNERS_EXECUTION, "shared192-main-lru24g-preload-floor1g-reserve128m-metadata16m",
+        "gdn-journal18350596-all36-accepted-prefix-replay-t3-host512m",
+        "original-moe-prompt-gu1280-group16-down2560-actual-maxr-tile-streamk-bounds-d4-down20-42",
+        "original-mmq-group-bank-explicit-admitted-model-prompt-capacity1-to8192",
+        "native-qsa-page4-int8-clock-original-decode-fastmath-norm256-rope-text",
+        "original-fused-gdn-t1-native-bf16-conv-ab-stepnorm-precise",
+        "incremental-capacity52g-pretouch-future-plus8g-full-sha-index-before-publication"] {
+        digest.update(field.as_bytes()); digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() { use std::fmt::Write; let _ = write!(result, "{value:02x}"); }
+    result
+}
+fn retained_scratch_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in ["leleka-retained-gdn-qk-qsa-scratch-v1", &streamed_spill_execution_digest(bound_digest, ranked_profile),
+        RETAINED_SCRATCH_EXECUTION, "whole-qk40960-tail6144-positive-zero-fullfinite-v1",
+        "qsa-five-actual-owners108544-three-fullfinite-v1", "eager149504-before-profile-128mib-guard-v1"] {
+        digest.update(field.as_bytes()); digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() { use std::fmt::Write; let _ = write!(result, "{value:02x}"); }
+    result
+}
+fn streamed_spill_execution_digest(bound_digest: &str, ranked_profile: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in ["leleka-streamed-spill-queued-owners-execution-v1", bound_digest,
+        STREAMED_SPILL_EXECUTION, "same-fd-full-sha-opaque-capture-adopt-v1",
+        "bounded-resident-raw-expert-source-52gib-headroom8gib-v1",
+        "complete-routed-gpu-finite-guard-v1", "ranked-prefix-spill-floor-1073741824-v1",
+        ranked_profile, "compact-head-finite-greedy-v1", "gr-batch-inject-t1-t3-v1",
+        "mtp-admitted-input-prefix-v1"] {
+        digest.update(field.as_bytes()); digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
+fn execution_mode_digest(bound_digest: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-execution-v1",
+        bound_digest,
+        INTEGER_WINDOWED_EXECUTION,
+    ] {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
 }
 fn mtp_mode_digest(base: &str, profile: &str, pins: [&str; 3]) -> String {
     let mut digest = Sha256::new();
@@ -982,13 +2005,51 @@ fn native_position(
     Position::new(value, bound).map_err(|_| exhausted("native model context exhausted"))
 }
 
+/// One actual successful resident numeric prefix. Actor/model lifetime is
+/// the lifecycle fence; LoadedModel adds handle/mode/config identity.
+struct PrefixSession<'driver> {
+    loaded: LoadedModel,
+    session: QwenSession<'driver>,
+    continuation: MtpContinuation,
+}
+struct MtpContinuation {
+    decoder: MtpDecoder,
+    product: TargetStepProduct,
+    /// Exactly target-committed IDs, never a speculative or merely emitted ID.
+    tokens: Vec<u32>,
+}
+fn append_compatible(committed: &[u32], incoming: &[u32]) -> bool {
+    !committed.is_empty()
+        && committed.len() <= 262144
+        && incoming.len() <= 262144
+        && incoming.starts_with(committed)
+}
+
+/// Completion is the conjunction of numeric success, bounded terminal queue
+/// publication and a still-live serving lifecycle. Failed gates drop ownership.
+fn terminal_admit<T>(
+    candidate: Option<T>,
+    completed: bool,
+    published: bool,
+    cancelled: bool,
+    shutdown: bool,
+    closed: bool,
+    ready: bool,
+) -> Option<T> {
+    candidate.filter(|_| completed && published && !cancelled && !shutdown && !closed && ready)
+}
+
 struct Generation<'a, 'context, 'driver> {
+    execution: EvaluationExecution,
+    measurement: Option<&'a std::cell::RefCell<measurement::Recorder>>,
     binding: &'a ModelBinding,
     output: &'a OutputStage<'context, 'driver>,
     kar_cache: Option<&'a mut KarPleCache<'context>>,
     moe_cache: &'a mut MoeWeightCache<'context>,
     dense_cache: &'a DenseWeightCache<'context>,
-    session: &'a mut QwenSession<'driver>,
+    // The cache and session share the actual actor Context lifetime. Driver
+    // ownership remains separate in OutputStage; no reference is extended.
+    session: &'a mut QwenSession<'context>,
     tokenizer: &'a Tokenizer,
     sink: &'a GenerationSink,
     cancel: &'a AtomicBool,
@@ -1007,6 +2068,11 @@ impl From<BackendError> for GenerationFailure {
     }
 }
 impl Generation<'_, '_, '_> {
+    fn observe(&self, f: impl FnOnce(&mut measurement::Recorder)) {
+        if let Some(recorder) = self.measurement {
+            f(&mut recorder.borrow_mut());
+        }
+    }
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
             || self.shared.shutdown.load(Ordering::Acquire)
@@ -1069,6 +2135,8 @@ impl Generation<'_, '_, '_> {
     }
     fn mtp_error(&self, failure: crate::qwen_forward::contract::Error) -> GenerationFailure {
         use crate::qwen_forward::contract::Error;
+        #[cfg(test)]
+        eprintln!("PUBLIC MTP contract failure={failure:?}");
         self.shared.ready.store(false, Ordering::Release);
         let error = match failure {
             Error::InputAllocation => exhausted("MTP allocation failed"),
@@ -1107,6 +2175,103 @@ impl Generation<'_, '_, '_> {
             Some(self.dense_cache),
         );
         let product = result.map_err(|e| self.mtp_error(e))?;
+        if self.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        Ok(product)
+    }
+    fn prefill_tile_cap(&self) -> usize {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        // The selected native prompt admits its actual simultaneous index,
+        // INT8 KV and FFN owners under the unchanged request host ceiling.
+        if self.moe_cache.uses_strata_adaptive_experts() { return 64; }
+        self.execution.prefill_tile_cap()
+    }
+    fn prefill_chunk(
+        &mut self,
+        tokens: &[u32],
+        position: usize,
+        known_next: Option<u32>,
+        draft: &mut MtpDecoder,
+        started: Instant,
+    ) -> Result<Option<TargetStepProduct>, GenerationFailure> {
+        if self.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        if started.elapsed() > GENERATION_TIMEOUT {
+            return Err(unavailable("generation deadline exceeded").into());
+        }
+        if tokens.is_empty() || tokens.len() > self.prefill_tile_cap() {
+            return Err(invalid("invalid prefill tile").into());
+        }
+        let vocabulary = Dimension::new(248320).map_err(|e| self.mtp_error(e))?;
+        let mut typed = Vec::new();
+        typed
+            .try_reserve_exact(tokens.len())
+            .map_err(|_| exhausted("prefill tile allocation failed"))?;
+        for (offset, &token) in tokens.iter().enumerate() {
+            let actual = position
+                .checked_add(offset)
+                .ok_or_else(|| exhausted("MTP context exhausted"))?;
+            let _ = native_position(self.binding.input_constants(), self.context_tokens, actual)?;
+            typed.push(TokenId::new(u64::from(token), vocabulary).map_err(|e| self.mtp_error(e))?);
+        }
+        let next = known_next
+            .map(|token| TokenId::new(u64::from(token), vocabulary))
+            .transpose()
+            .map_err(|e| self.mtp_error(e))?;
+        let cancel = self.cancel;
+        let shared = self.shared;
+        let sink = self.sink;
+        let stopped = || {
+            cancel.load(Ordering::Acquire)
+                || shared.shutdown.load(Ordering::Acquire)
+                || sink.is_closed()
+                || started.elapsed() > GENERATION_TIMEOUT
+        };
+        // This is an incremental transaction cap, not an unbounded host pool.
+        // Verified model and already committed KV/cache owners stay outside it.
+        let forward = match self.execution {
+            EvaluationExecution::Native => QwenForward::prefill_chunk_cached_joint,
+            EvaluationExecution::ExperimentalWindowed256RetainedGr => {
+                QwenForward::prefill_chunk_windowed256_retained_gr_joint
+            }
+            EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr => {
+                QwenForward::prefill_chunk_native_integer_iq3_windowed256_retained_gr_joint
+            }
+            EvaluationExecution::ExperimentalResidentMmq
+            | EvaluationExecution::ExperimentalNativeResidentMmq
+            | EvaluationExecution::ExperimentalNativeIntegerIq3Mmq => {
+                QwenForward::prefill_chunk_mmq_joint
+            }
+        };
+        let host_remaining = draft
+            .prefill_host_remaining(512 * 1024 * 1024)
+            .map_err(|e| self.mtp_error(e))?;
+        let result = forward(
+            self.binding,
+            &typed,
+            next,
+            self.session,
+            draft,
+            self.output,
+            self.kar_cache.as_deref_mut(),
+            self.moe_cache,
+            self.dense_cache,
+            host_remaining,
+            stopped,
+        );
+        let product = match result {
+            Err(crate::qwen_forward::contract::Error::Unsupported(
+                crate::qwen_forward::contract::Stage::Executor,
+            )) if stopped() => {
+                if started.elapsed() > GENERATION_TIMEOUT {
+                    return Err(unavailable("generation deadline exceeded").into());
+                }
+                return Err(GenerationFailure::Cancelled);
+            }
+            other => other.map_err(|e| self.mtp_error(e))?,
+        };
         if self.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
@@ -1151,6 +2316,7 @@ fn generate(
         }
         next = run.step(token, position)?;
     }
+    run.observe(|r| r.prefilled());
     let mut utf8 = Utf8Pending::default();
     let mut count = 0;
     for index in 0..max {
@@ -1160,6 +2326,7 @@ fn generate(
         if run.cancelled() {
             return Err(GenerationFailure::Cancelled);
         }
+        run.observe(|r| r.token(next));
         if next == run.eos {
             utf8.finish()?;
             let usage = Usage {
@@ -1168,6 +2335,7 @@ fn generate(
                 reused_input_tokens: 0,
             };
             run.emit(GenerationEvent::Usage(usage.clone()))?;
+            run.observe(|r| r.decoded());
             return Ok((FinishReason::Stop, usage));
         }
         let bytes = run
@@ -1182,47 +2350,126 @@ fn generate(
             next = run.step(next, prompt.len() + index as usize)?;
         }
     }
-    utf8.finish()?;
+    utf8.finish_length(|text| run.emit(GenerationEvent::TextDelta { text }))?;
     let usage = Usage {
         input_tokens: prompt.len() as u64,
         output_tokens: count,
         reused_input_tokens: 0,
     };
     run.emit(GenerationEvent::Usage(usage.clone()))?;
+    run.observe(|r| r.decoded());
     Ok((FinishReason::Length, usage))
 }
 
 fn generate_mtp(
-    mut run: Generation<'_, '_, '_>,
+    run: Generation<'_, '_, '_>,
     prompt: &[u32],
     max: u32,
 ) -> Result<(FinishReason, Usage), GenerationFailure> {
+    generate_mtp_resume(run, prompt, max, None, &mut None)
+}
+
+fn generate_mtp_resume(
+    mut run: Generation<'_, '_, '_>,
+    prompt: &[u32],
+    max: u32,
+    resume: Option<MtpContinuation>,
+    publish: &mut Option<MtpContinuation>,
+) -> Result<(FinishReason, Usage), GenerationFailure> {
+    *publish = None;
     let start = Instant::now();
-    let mut decoder = MtpDecoder::new(run.binding).map_err(|e| run.mtp_error(e))?;
-    let vocab = Dimension::new(248320).map_err(|e| run.mtp_error(e))?;
-    let eos = TokenId::new(u64::from(run.eos), vocab).map_err(|e| run.mtp_error(e))?;
-    let mut latest = None;
-    for (position, &token) in prompt.iter().enumerate() {
+    let (mut decoder, mut latest, reused, mut committed) = match resume {
+        Some(old) => {
+            if !append_compatible(&old.tokens, prompt) {
+                return Err(invalid("resident MTP prefix mismatch").into());
+            }
+            old.decoder
+                .validate_resume(run.binding, run.session, &old.product, &old.tokens)
+                .map_err(|e| run.mtp_error(e))?;
+            let reused = old.tokens.len();
+            (old.decoder, Some(old.product), reused, old.tokens)
+        }
+        None => (
+            if run.execution
+                == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
+            {
+                MtpDecoder::new_kv_prefill(run.binding, run.session, prompt)
+            } else {
+                MtpDecoder::new(run.binding)
+            }
+            .map_err(|e| run.mtp_error(e))?,
+            None,
+            0,
+            Vec::new(),
+        ),
+    };
+    run.observe(|r| r.retained(reused));
+    let vocabulary = Dimension::new(248320).map_err(|e| run.mtp_error(e))?;
+    let eos = TokenId::new(u64::from(run.eos), vocabulary).map_err(|e| run.mtp_error(e))?;
+    let capacity = prompt
+        .len()
+        .checked_add(max as usize)
+        .filter(|n| *n <= run.context_tokens as usize)
+        .ok_or_else(|| exhausted("resident MTP prefix exceeds context"))?;
+    committed
+        .try_reserve(capacity.saturating_sub(committed.len()))
+        .map_err(|_| exhausted("resident MTP prefix allocation failed"))?;
+    // The retained draft ends immediately before the retained last target
+    // cell. Its known-next edge must be warmed before advancing that target.
+    if let Some(&next) = prompt.get(reused)
+        && let Some(product) = latest.as_ref()
+    {
+        if run.cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        let next = TokenId::new(u64::from(next), vocabulary).map_err(|e| run.mtp_error(e))?;
+        decoder
+            .warm_retained(run.binding, run.session, product, next, run.moe_cache)
+            .map_err(|e| run.mtp_error(e))?;
+    }
+    // Each tile preserves the genuine last-known-next edge. A final tile
+    // obtains its actual head product; no intermediate greedy IDs are minted.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let adaptive_prefill = run.moe_cache.uses_strata_adaptive_experts();
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let adaptive_prefill = false;
+    let mut position = reused;
+    while position < prompt.len() {
         if start.elapsed() > GENERATION_TIMEOUT {
             return Err(unavailable("generation deadline exceeded").into());
         }
-        let product = run.target_step(token, position)?;
-        if let Some(&next) = prompt.get(position + 1) {
-            let next = TokenId::new(u64::from(next), vocab).map_err(|e| run.mtp_error(e))?;
-            decoder
-                .warm(
-                    run.binding,
-                    run.session,
-                    &product,
-                    next,
-                    run.output,
-                    run.moe_cache,
-                )
-                .map_err(|e| run.mtp_error(e))?;
+        let mut end = position
+            .saturating_add(run.prefill_tile_cap())
+            .min(prompt.len());
+        // Keep the last known-next edge and final head in one joint tile.
+        // A completed fresh KV warmer cannot admit a second final tile.
+        if adaptive_prefill && prompt.len() - end == 1 && end - position > 1 {
+            end -= 1;
         }
-        latest = Some(product);
+        let next = prompt.get(end).copied();
+        let product = if end - position == 1 && next.is_none() && !adaptive_prefill {
+            // Other policies keep the original lone-row actual-head producer.
+            Some(run.target_step(prompt[position], position)?)
+        } else {
+            run.prefill_chunk(&prompt[position..end], position, next, &mut decoder, start)?
+        };
+        if next.is_none() {
+            latest = Some(product.ok_or_else(|| invalid("missing final prefill source"))?);
+        } else if product.is_some() {
+            return Err(invalid("unexpected intermediate prefill head").into());
+        }
+        committed.extend_from_slice(&prompt[position..end]);
+        position = end;
     }
     let mut product = latest.ok_or_else(|| invalid("empty MTP prompt"))?;
+    if reused == 0
+        && run.execution == EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr
+    {
+        decoder
+            .finish_kv_prefill(run.binding, run.session, &product, &committed)
+            .map_err(|e| run.mtp_error(e))?;
+    }
+    run.observe(|r| r.prefilled());
     let mut utf8 = Utf8Pending::default();
     let mut count = 0_u64;
     let reason = loop {
@@ -1239,10 +2486,12 @@ fn generate_mtp(
             .predicted(run.session)
             .map_err(|e| run.mtp_error(e))?;
         if authoritative == eos {
+            run.observe(|r| r.token(eos.get()));
             count += 1;
             break FinishReason::Stop;
         }
         if count + 1 == u64::from(max) {
+            run.observe(|r| r.token(authoritative.get()));
             // The last public token is already authoritative. As in Native,
             // no draft or unused next-position target step runs at max output.
             let bytes = run
@@ -1301,11 +2550,25 @@ fn generate_mtp(
                 window.tokens().len()
             );
         }
+        let draft_steps = window.draft_steps();
         let (tokens, next, stopped) = window.into_parts();
+        run.observe(|r| {
+            let mut ids = [0; 4];
+            if tokens.len() <= ids.len() {
+                for (slot, token) in ids.iter_mut().zip(&tokens) {
+                    *slot = token.get();
+                }
+                r.window(draft_steps, &ids[..tokens.len()], stopped);
+            } else {
+                r.window(draft_steps, &[u32::MAX; 5], stopped);
+            }
+        });
         if tokens.is_empty() && !stopped {
             return Err(run.mtp_error(crate::qwen_forward::contract::Error::IdentityMismatch));
         }
         for token in tokens {
+            run.observe(|r| r.token(token.get()));
+            committed.push(token.get());
             let bytes = run
                 .tokenizer
                 .decode_bytes(&[token.get()])
@@ -1320,17 +2583,34 @@ fn generate_mtp(
             break FinishReason::Length;
         }
         if stopped {
+            run.observe(|r| r.token(eos.get()));
             count += 1; // Authoritative EOS, as in the ordinary mode.
             break FinishReason::Stop;
         }
     };
-    utf8.finish()?;
+    if matches!(reason, FinishReason::Length) {
+        utf8.finish_length(|text| run.emit(GenerationEvent::TextDelta { text }))?;
+    } else {
+        utf8.finish()?;
+    }
     let usage = Usage {
         input_tokens: prompt.len() as u64,
         output_tokens: count,
-        reused_input_tokens: 0,
+        reused_input_tokens: reused as u64,
     };
     run.emit(GenerationEvent::Usage(usage.clone()))?;
+    decoder
+        .validate_resume(run.binding, run.session, &product, &committed)
+        .map_err(|e| run.mtp_error(e))?;
+    if run.cancelled() {
+        return Err(GenerationFailure::Cancelled);
+    }
+    run.observe(|r| r.decoded());
+    *publish = Some(MtpContinuation {
+        decoder,
+        product,
+        tokens: committed,
+    });
     Ok((reason, usage))
 }
 #[derive(Default)]
@@ -1362,6 +2642,23 @@ impl Utf8Pending {
             .to_owned();
         self.0.drain(..valid);
         Ok(Some(text))
+    }
+    /// Length may cut a valid code point between tokens. Match the existing
+    /// tokenizer/daemon terminal replacement without advancing model state.
+    fn finish_length(
+        &mut self,
+        emit: impl FnOnce(String) -> Result<(), GenerationFailure>,
+    ) -> Result<(), GenerationFailure> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        match std::str::from_utf8(&self.0) {
+            Err(error) if error.error_len().is_none() && error.valid_up_to() == 0 => {}
+            _ => return Err(unavailable("native token contains invalid UTF8").into()),
+        }
+        emit("\u{fffd}".to_owned())?;
+        self.0.clear();
+        Ok(())
     }
     fn finish(&self) -> Result<(), BackendError> {
         if self.0.is_empty() {
@@ -1407,6 +2704,37 @@ fn unavailable(message: &'static str) -> BackendError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn queued_owner_identity_is_distinct_and_binds_profile_and_actual_bound_mode() {
+        let old_fields = [
+            "leleka-optimized-execution-v2",
+            "bounded-resident-raw-expert-source-52gib-headroom8gib-v1",
+            "complete-routed-gpu-finite-guard-v1",
+            "sanitized-bound-mode",
+            OPTIMIZED_EXECUTION,
+            "ranked-pinned-prefix-bounded-spill-v1",
+            RANKED_EXPERT_PROFILE_SHA,
+        ];
+        let mut oracle = Sha256::new();
+        for field in old_fields {
+            oracle.update(field.as_bytes());
+            oracle.update(b"\n");
+        }
+        let mut expected_old = String::from("sha256:");
+        for byte in oracle.finalize() {
+            use std::fmt::Write;
+            let _ = write!(expected_old, "{byte:02x}");
+        }
+        let original = optimized_execution_digest("sanitized-bound-mode", Some(RANKED_EXPERT_PROFILE_SHA));
+        assert_eq!(original, expected_old);
+        let queued = queued_owners_execution_digest("sanitized-bound-mode", RANKED_EXPERT_PROFILE_SHA);
+        assert_ne!(queued, original);
+        assert_ne!(queued, optimized_execution_digest("sanitized-bound-mode", None));
+        assert_ne!(queued, queued_owners_execution_digest("different-bound-mode", RANKED_EXPERT_PROFILE_SHA));
+        assert_ne!(queued, queued_owners_execution_digest("sanitized-bound-mode", "different-profile"));
+        assert_ne!(QUEUED_OWNERS_EXECUTION, OPTIMIZED_EXECUTION);
+    }
+
     fn native_config() -> RuntimeConfig {
         RuntimeConfig {
             load_config_version: LOAD_CONFIG_VERSION,
@@ -1539,6 +2867,64 @@ mod tests {
         assert!(pending.push(&[0xff]).is_err());
     }
     #[test]
+    fn utf8_length_replaces_incomplete_unicode_suffix_once() {
+        for suffix in [&[0xe2][..], &[0xf0, 0x9f, 0x98][..]] {
+            let mut pending = Utf8Pending::default();
+            let mut deltas = vec![pending.push(b"a").unwrap().unwrap()];
+            assert_eq!(pending.push(suffix).unwrap(), None);
+            assert!(
+                pending
+                    .finish_length(|text| {
+                        deltas.push(text);
+                        Ok(())
+                    })
+                    .is_ok()
+            );
+            let mut original = b"a".to_vec();
+            original.extend_from_slice(suffix);
+            assert_eq!(deltas.concat(), String::from_utf8_lossy(&original));
+            assert!(pending.finish().is_ok());
+            assert!(
+                pending
+                    .finish_length(|_| panic!("completed suffix emitted twice"))
+                    .is_ok()
+            );
+        }
+    }
+    #[test]
+    fn utf8_length_preserves_completed_split_unicode() {
+        let mut pending = Utf8Pending::default();
+        let first = pending.push(&[b'a', 0xf0]).unwrap().unwrap();
+        assert_eq!(pending.push(&[0x9f, 0x98]).unwrap(), None);
+        let last = pending.push(&[0x80]).unwrap().unwrap();
+        assert!(
+            pending
+                .finish_length(|_| panic!("complete Unicode emitted a replacement"))
+                .is_ok()
+        );
+        assert_eq!(first + &last, "a😀");
+        assert!(pending.finish().is_ok());
+    }
+    #[test]
+    fn utf8_stop_keeps_incomplete_unicode_refusal() {
+        for suffix in [&[0xe2][..], &[0xf0, 0x9f, 0x98][..]] {
+            let mut pending = Utf8Pending::default();
+            assert_eq!(pending.push(suffix).unwrap(), None);
+            assert!(pending.finish().is_err());
+            assert_eq!(pending.0, suffix);
+        }
+    }
+    #[test]
+    fn utf8_interior_invalid_remains_refused_at_push() {
+        let mut pending = Utf8Pending::default();
+        assert!(pending.push(&[b'a', 0xff, b'b']).is_err());
+        assert!(
+            pending
+                .finish_length(|_| panic!("invalid interior bytes emitted a replacement"))
+                .is_err()
+        );
+    }
+    #[test]
     fn utf8_frame_bound_refuses_before_growth() {
         let mut pending = Utf8Pending::default();
         assert!(pending.push(&vec![b'x'; FRAME_LIMIT + 1]).is_err());
@@ -1562,6 +2948,13 @@ mod tests {
             seen: HashSet::new(),
             kar_configured: false,
             mtp_configured: false,
+            execution: EvaluationExecution::Native,
+            optimized_execution: false,
+            queued_owners: false,
+            streamed_spill: false,
+            retained_scratch: false,
+            resident_owners: false,
+            adaptive_slots: false,
         };
         let (reply, _) = mpsc::sync_channel(1);
         proxy
@@ -1585,5 +2978,71 @@ mod tests {
         let mut r = request();
         r.prompt.clear();
         assert!(prepare_prompt(&tokenizer, &r, 2).is_err());
+    }
+}
+
+#[cfg(test)]
+#[path = "backend_measurement_sdet.rs"]
+mod backend_measurement_sdet;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "combined_prefix_numeric.rs"]
+mod combined_prefix_numeric;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "combined_prefix_numeric_sdet.rs"]
+mod combined_prefix_numeric_sdet;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "singleload_proof.rs"]
+mod singleload_proof;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "resident_mmq_model_proof.rs"]
+mod resident_mmq_model_proof;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "native_resident_mmq_model_proof.rs"]
+mod native_resident_mmq_model_proof;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "layer0_native_mmq_proof.rs"]
+mod layer0_native_mmq_proof;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "combined_changed_boundary_proof.rs"]
+mod combined_changed_boundary_proof;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "native_down_public_pair.rs"]
+mod native_down_public_pair;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "native_down_candidate_only.rs"]
+mod native_down_candidate_only;
+
+#[cfg(test)]
+mod streamed_spill_policy_tests {
+    use super::*;
+    #[test]
+    fn streamed_spill_identity_is_distinct_and_binds_actual_mode_and_profile() {
+        let old = queued_owners_execution_digest("sanitized-bound-mode", RANKED_EXPERT_PROFILE_SHA);
+        let new = streamed_spill_execution_digest("sanitized-bound-mode", RANKED_EXPERT_PROFILE_SHA);
+        assert_ne!(old, new);
+        assert_ne!(new, streamed_spill_execution_digest("different-bound-mode", RANKED_EXPERT_PROFILE_SHA));
+        assert_ne!(new, streamed_spill_execution_digest("sanitized-bound-mode", "different-profile"));
+        assert_eq!(new, streamed_spill_execution_digest("sanitized-bound-mode", RANKED_EXPERT_PROFILE_SHA));
+        assert_ne!(STREAMED_SPILL_EXECUTION, QUEUED_OWNERS_EXECUTION);
+    }
+}
+
+#[cfg(test)]
+mod retained_scratch_policy_tests {
+    use super::*;
+    #[test]
+    fn retained_scratch_identity_distinctly_binds_bound_mode_profile_and_eager_owners() {
+        let new=retained_scratch_execution_digest("sanitized",RANKED_EXPERT_PROFILE_SHA);
+        assert_ne!(new,streamed_spill_execution_digest("sanitized",RANKED_EXPERT_PROFILE_SHA));
+        assert_ne!(new,retained_scratch_execution_digest("other",RANKED_EXPERT_PROFILE_SHA));
+        assert_ne!(new,retained_scratch_execution_digest("sanitized","other"));
+        assert_eq!(new,retained_scratch_execution_digest("sanitized",RANKED_EXPERT_PROFILE_SHA));
     }
 }

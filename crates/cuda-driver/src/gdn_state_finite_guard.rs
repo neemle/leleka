@@ -1,0 +1,188 @@
+//! Closed complete finite witness for the canonical GDN next-state allocation.
+//! Reuses the pinned integer exponent scan; performs no floating-point arithmetic.
+use super::*;
+
+const STATE_BYTES: usize = 3_145_728;
+const STATE_WORDS: u32 = 786_432;
+const STATUS_BYTES: usize = 4;
+
+/// Thread-confined guard owning one persistent helper module and four status bytes.
+/// Create and charge it before lazy expert-cache growth. Module memory is implicit
+/// CUDA memory, separate from the four bytes exposed by `allocated_bytes`.
+pub struct GdnStateFiniteGuard<'ctx> {
+    context: &'ctx Context<'ctx>,
+    status: Option<DeviceBuffer<'ctx>>,
+    module: Option<ffi::ModuleHandle>,
+    functions: Option<[ffi::FunctionHandle; 2]>,
+    failed: bool,
+}
+
+impl Context<'_> {
+    /// Construct a closed guard for the exact canonical 786,432-F32 GDN state.
+    pub fn gdn_state_finite_guard(&self) -> Result<GdnStateFiniteGuard<'_>> {
+        GdnStateFiniteGuard::new(self)
+    }
+}
+
+impl<'ctx> GdnStateFiniteGuard<'ctx> {
+    fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
+        if context.is_poisoned() || context.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if context
+            .allocated_bytes()
+            .checked_add(STATUS_BYTES)
+            .is_none_or(|n| n > context.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        let mut owner = Self {
+            context,
+            status: None,
+            module: None,
+            functions: None,
+            failed: false,
+        };
+        let result = (|| {
+            owner.status = Some(context.allocate(STATUS_BYTES)?);
+            let guard = context.enter()?;
+            let load = (|| {
+                // This existing loader validates the immutable asset digest/NUL.
+                let module = context.driver.api.load_mmq_resident()?;
+                owner.module = Some(module);
+                owner.functions = Some([
+                    context.driver.api.mmq_resident_function(module, 0)?,
+                    context.driver.api.mmq_resident_function(module, 1)?,
+                ]);
+                Ok(())
+            })();
+            let pop = guard.finish();
+            if pop.is_err() {
+                context.poisoned.set(true);
+            }
+            combine(load, pop)
+        })();
+        if let Err(error) = result {
+            return combine(Err(error), owner.close());
+        }
+        Ok(owner)
+    }
+
+    /// Actual private status allocation; no state buffer is allocated here.
+    pub fn allocated_bytes(&self) -> usize {
+        self.status.as_ref().map_or(0, |status| status.bytes)
+    }
+
+    /// Scan every next-state word. `false` is a completed numerical refusal;
+    /// `Err` retains driver/admission errors, with CUDA uncertainty fenced.
+    /// No capability asserting causal origin or committed state is minted here.
+    pub fn check_next_state(&mut self, next: &DeviceBuffer<'_>) -> Result<bool> {
+        if self.failed || self.context.is_poisoned() || self.context.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        let functions = self.functions.ok_or(Error::ContextPoisoned)?;
+        if self.module.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        let status_buffer = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
+        if !std::ptr::eq(self.context, next.context)
+            || !std::ptr::eq(self.context, status_buffer.context)
+        {
+            return Err(Error::ContextMismatch);
+        }
+        if next.bytes != STATE_BYTES || status_buffer.bytes != STATUS_BYTES {
+            return Err(Error::InvalidQwenShape);
+        }
+        let source = next.handle.ok_or(Error::ContextPoisoned)?;
+        let status = status_buffer.handle.ok_or(Error::ContextPoisoned)?;
+        source.validate_projection_extent(STATE_BYTES, 4)?;
+        status.validate_projection_extent(STATUS_BYTES, 4)?;
+        if source.overlaps(STATE_BYTES, status, STATUS_BYTES) {
+            return Err(Error::OutputAliasesInput);
+        }
+        // Stable boxed ABI arguments and owned staging precede all CUDA work.
+        let mut reset = ffi::MmqResidentArguments::zero(status, 1);
+        let mut scan = ffi::MmqResidentArguments::finite(source, status, 0, STATE_WORDS, 0);
+        let mut staging = Vec::new();
+        staging
+            .try_reserve_exact(STATUS_BYTES)
+            .map_err(|_| Error::HostAllocation)?;
+        staging.resize(STATUS_BYTES, 0);
+        let guard = self.context.enter()?;
+        let mut operation =
+            self.context
+                .driver
+                .api
+                .launch_mmq_resident(functions[0], 1, &mut reset);
+        if operation.is_ok() {
+            operation =
+                self.context
+                    .driver
+                    .api
+                    .launch_mmq_resident(functions[1], STATE_WORDS, &mut scan);
+        }
+        if operation.is_ok() {
+            operation = self.context.driver.api.copy_to(status, &mut staging);
+        }
+        let sync = self.context.driver.api.synchronize();
+        let pop = guard.finish();
+        if operation.is_err() || sync.is_err() || pop.is_err() {
+            self.failed = true;
+            self.context.poisoned.set(true);
+        }
+        if sync.is_err() || pop.is_err() {
+            // Completion is uncertain: retain all actual argument/staging owners.
+            // Context poison prevents state/status release or subsequent reuse.
+            std::mem::forget((reset, scan, staging));
+            return combine(combine(operation, sync), pop).map(|()| false);
+        }
+        combine(combine(operation, sync), pop)?;
+        match u32::from_le_bytes(staging.as_chunks::<4>().0[0]) {
+            0 => Ok(true),
+            1 => Ok(false),
+            _ => {
+                self.failed = true;
+                Err(Error::InvalidDriverValue("GDN finite witness"))
+            }
+        }
+    }
+
+    /// Attempt both owned releases and preserve their fixed error order.
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+    fn close_inner(&mut self) -> Result<()> {
+        self.failed = true;
+        self.functions = None;
+        let status_result = self.status.take().map_or(Ok(()), |status| {
+            if self.context.is_poisoned() {
+                std::mem::forget(status);
+                Err(Error::ContextPoisoned)
+            } else {
+                status.release()
+            }
+        });
+        if status_result.is_err() {
+            self.context.poisoned.set(true);
+        }
+        let module_result =
+            self.module
+                .take()
+                .map_or(Ok(()), |module| match self.context.enter() {
+                    Ok(guard) => combine(self.context.driver.api.unload(module), guard.finish()),
+                    Err(error) => Err(error),
+                });
+        if module_result.is_err() {
+            self.context.poisoned.set(true);
+            // Keep the driver ABI loaded while an uncertain module can exist.
+            std::mem::forget(Rc::clone(&self.context.driver.api));
+        }
+        combine(status_result, module_result)
+    }
+}
+
+impl Drop for GdnStateFiniteGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_inner();
+    }
+}

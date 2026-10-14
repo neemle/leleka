@@ -18,6 +18,14 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BindingIdentity, BoundLayerKind, ModelBinding};
 
+type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
+
+#[path = "executor_prefill_chunk.rs"]
+mod prefill_chunk;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[path="executor_original_prompt.rs"]
+pub(in crate::qwen_forward) mod original_prompt;
+
 /// MTP input from one fully committed target step. No public constructor.
 pub(crate) struct TargetStepProduct {
     binding: BindingIdentity,
@@ -26,6 +34,37 @@ pub(crate) struct TargetStepProduct {
     predicted: TokenId,
     streams: Box<[f32]>,
     origin: TargetStepOrigin,
+}
+
+/// Completed known-next prefill residual. It contains no predicted token and
+/// cannot be used for public generation or a speculative window.
+pub(crate) struct PrefillStepProduct {
+    binding: BindingIdentity,
+    token: TokenId,
+    position: Position,
+    streams: Box<[f32]>,
+    origin: TargetStepOrigin,
+}
+impl PrefillStepProduct {
+    pub(super) fn mtp_source<'a>(
+        &'a self,
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+    ) -> Result<(TokenId, Position, &'a [f32], TargetStepOrigin)> {
+        self.origin.validate(session)?;
+        if !self.binding.matches(&binding.identity())
+            || self.streams.len() != 10240
+            || self.streams.iter().any(|value| !value.is_finite())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok((
+            self.token,
+            self.position,
+            &self.streams,
+            self.origin.clone(),
+        ))
+    }
 }
 
 /// This single ignored test compares cached forward to legacy replay across
@@ -340,6 +379,17 @@ mod reset_replay_sdet {
     }
 }
 impl TargetStepProduct {
+    /// Observation only: validates the actual current committed product first.
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) fn test_prefix_residual(
+        &self,
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+    ) -> Result<Box<[u32]>> {
+        let (_, _, values, _) = self.mtp_source(binding, session)?;
+        Ok(values.iter().map(|value| value.to_bits()).collect())
+    }
+
     pub(super) fn mtp_source<'a>(
         &'a self,
         binding: &ModelBinding,
@@ -462,9 +512,9 @@ impl QwenForward {
         kar_cache: Option<&mut KarPleCache<'_>>,
     ) -> Result<TokenId> {
         Self::step_core(
-            binding, token, pos, session, output, kar_cache, None, None, false,
+            binding, token, pos, session, output, kar_cache, None, None, false, false,
         )
-        .map(|(predicted, _)| predicted)
+        .and_then(|(predicted, _)| predicted.ok_or(Error::IdentityMismatch))
     }
 
     /// Retain the pre-output four-stream residual only for explicit MTP use.
@@ -500,8 +550,9 @@ impl QwenForward {
             Some(moe_cache),
             Some(dense_cache),
             false,
+            false,
         )
-        .map(|(token, _)| token)
+        .and_then(|(token, _)| token.ok_or(Error::IdentityMismatch))
     }
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step_for_mtp_cached(
@@ -524,12 +575,48 @@ impl QwenForward {
             moe_cache,
             dense_cache,
             true,
+            false,
         )?;
         Ok(TargetStepProduct {
             binding: binding.identity(),
             token,
             position: pos,
-            predicted,
+            predicted: predicted.ok_or(Error::IdentityMismatch)?,
+            streams: streams.ok_or(Error::IdentityMismatch)?,
+            origin: session.target_origin()?,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn prefill_for_mtp_cached(
+        binding: &ModelBinding,
+        token: TokenId,
+        pos: Position,
+        session: &mut QwenSession<'_>,
+        output: &OutputStage<'_, '_>,
+        kar_cache: Option<&mut KarPleCache<'_>>,
+        moe_cache: &mut MoeWeightCache<'_>,
+        dense_cache: &DenseWeightCache<'_>,
+    ) -> Result<PrefillStepProduct> {
+        let (predicted, streams) = Self::step_core(
+            binding,
+            token,
+            pos,
+            session,
+            Some(output),
+            kar_cache,
+            Some(moe_cache),
+            Some(dense_cache),
+            true,
+            true,
+        )?;
+        if predicted.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(PrefillStepProduct {
+            binding: binding.identity(),
+            token,
+            position: pos,
             streams: streams.ok_or(Error::IdentityMismatch)?,
             origin: session.target_origin()?,
         })
@@ -546,9 +633,10 @@ impl QwenForward {
         mut moe_cache: Option<&mut MoeWeightCache<'_>>,
         dense_cache: Option<&DenseWeightCache<'_>>,
         capture_mtp: bool,
-    ) -> Result<(TokenId, Option<Box<[f32]>>)> {
+        prefill_only: bool,
+    ) -> Result<StepCoreResult> {
         let mut streams = None;
-        let predicted = session.transact(token, pos, &binding.identity(), |txn| {
+        let predicted = session.transact_completion(token, pos, &binding.identity(), |txn| {
             // Validate the complete producer-bound descriptor sequence before
             // touching any model rows or invoking a stage.
             let layer_bound = validate_layer_plan(binding)?;
@@ -556,7 +644,16 @@ impl QwenForward {
                 cache.validate(binding)?;
             }
             if let Some(cache) = moe_cache.as_deref_mut() {
-                cache.prepare_step(binding, txn.cuda_context()?)?;
+                let context = txn.cuda_context()?;
+                if dense_cache
+                    .map(|dense| dense.gdn_four_borrow(binding, context))
+                    .transpose()?
+                    .unwrap_or(false)
+                {
+                    cache.reserve_mmq_transient(binding, context, super::gdn::FOUR_BORROW_BYTES)?;
+                } else {
+                    cache.prepare_step(binding, txn.cuda_context()?)?;
+                }
             }
 
             // A forward without its output head can never publish, so refuse
@@ -578,6 +675,20 @@ impl QwenForward {
                     _ => Err(Error::IdentityMismatch),
                 },
             )?;
+
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            if super::oracle_capture::enabled() {
+                super::oracle_capture::stage_f32(-1, "input_residual", input.streams().values())?;
+                super::oracle_capture::stage_f32(
+                    -1,
+                    "embedding",
+                    input
+                        .streams()
+                        .values()
+                        .get(..2560)
+                        .ok_or(Error::InvalidDimension)?,
+                )?;
+            }
             txn.stage_input(input)?;
 
             let mut previous = None;
@@ -585,12 +696,29 @@ impl QwenForward {
                 #[cfg(test)]
                 eprintln!("integration: starting layer {}", descriptor.index());
                 let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                if super::oracle_capture::enabled() {
+                    super::oracle_capture::begin(pos.get(), layer.get() as i32)?;
+                }
+
                 let mut residual = diagnose(
                     ForwardPhase::ReadAttention,
                     layer.get(),
                     pos,
                     read_layer_attention(binding, layer, previous.as_ref(), txn, dense_cache),
                 )?;
+
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                if super::oracle_capture::enabled() {
+                    super::oracle_capture::stage_current(
+                        "gr_attention_mixed",
+                        residual.ready().mixed(),
+                    )?;
+                    super::oracle_capture::stage_current(
+                        "gr_attention_inject",
+                        residual.ready().oracle_inject(),
+                    )?;
+                }
                 let injected_result = (|| {
                     let injected = match descriptor.kind() {
                         BoundLayerKind::Gdn => {
@@ -612,6 +740,14 @@ impl QwenForward {
                             attention.identity().validate(token, pos, layer)?;
                             let pending = attention.take_pending()?;
                             txn.stage_gdn(&prior, pending)?;
+
+                            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                            if super::oracle_capture::enabled() {
+                                super::oracle_capture::stage_current(
+                                    "attention_output",
+                                    attention.output(),
+                                )?;
+                            }
                             diagnose(
                                 ForwardPhase::GrAttentionInject,
                                 layer.get(),
@@ -626,39 +762,77 @@ impl QwenForward {
                             )?
                         }
                         BoundLayerKind::Qsa => {
-                            let prior = txn.qsa_prior(layer)?;
-                            let mut prepared = diagnose(
-                                ForwardPhase::QsaIndex,
-                                layer.get(),
-                                pos,
-                                QsaIndexStage::prepare(
-                                    binding,
-                                    layer,
-                                    residual.ready(),
-                                    pos,
-                                    &prior,
-                                    txn,
-                                    dense_cache,
-                                ),
-                            )?;
-                            prepared.validate_origin(&binding.identity(), layer)?;
-                            prepared.identity().validate(token, pos, layer)?;
-                            let pending = prepared.take_pending()?;
-                            txn.stage_qsa(&prior, pending)?;
-                            let attention = diagnose(
-                                ForwardPhase::QsaAttention,
-                                layer.get(),
-                                pos,
-                                QsaAttentionStage::decode(
-                                    binding,
-                                    layer,
-                                    prepared,
-                                    txn,
-                                    dense_cache,
-                                ),
-                            )?;
+                            let attention = {
+                                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                                let native = dense_cache
+                                    .filter(|cache| cache.has_native_qsa())
+                                    .map(|cache| {
+                                        diagnose(
+                                            ForwardPhase::QsaAttention,
+                                            layer.get(),
+                                            pos,
+                                            QsaAttentionStage::decode_native(
+                                                binding,
+                                                layer,
+                                                residual.ready(),
+                                                txn,
+                                                cache,
+                                            ),
+                                        )
+                                    })
+                                    .transpose()?;
+                                #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                                let native = None;
+                                if let Some(completed) = native {
+                                    completed
+                                } else {
+                                    let prior = txn.qsa_prior(layer)?;
+                                    let mut prepared = diagnose(
+                                        ForwardPhase::QsaIndex,
+                                        layer.get(),
+                                        pos,
+                                        QsaIndexStage::prepare(
+                                            binding,
+                                            layer,
+                                            residual.ready(),
+                                            pos,
+                                            &prior,
+                                            txn,
+                                            dense_cache,
+                                        ),
+                                    )?;
+                                    prepared.validate_origin(&binding.identity(), layer)?;
+                                    prepared.identity().validate(token, pos, layer)?;
+                                    let pending = prepared.take_pending()?;
+                                    txn.stage_qsa(&prior, pending)?;
+                                    let attention = diagnose(
+                                        ForwardPhase::QsaAttention,
+                                        layer.get(),
+                                        pos,
+                                        QsaAttentionStage::decode_with_scratch(
+                                            binding,
+                                            layer,
+                                            prepared,
+                                            txn,
+                                            dense_cache,
+                                            dense_cache.and_then(
+                                                DenseWeightCache::qsa_attention_workspace,
+                                            ),
+                                        ),
+                                    )?;
+                                    attention
+                                }
+                            };
                             attention.validate_origin(&binding.identity(), layer)?;
                             attention.identity().validate(token, pos, layer)?;
+
+                            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                            if super::oracle_capture::enabled() {
+                                super::oracle_capture::stage_current(
+                                    "attention_output",
+                                    attention.output(),
+                                )?;
+                            }
                             diagnose(
                                 ForwardPhase::GrAttentionInject,
                                 layer.get(),
@@ -676,12 +850,29 @@ impl QwenForward {
                     Ok(injected)
                 })();
                 let injected = residual.finish(injected_result)?;
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                if super::oracle_capture::enabled() {
+                    super::oracle_capture::stage_current(
+                        "residual_after_attention",
+                        injected.streams(),
+                    )?;
+                }
+
                 let mut ffn = diagnose(
                     ForwardPhase::GrFfn,
                     layer.get(),
                     pos,
                     GrStage::read_ffn(binding, layer, &injected, txn, dense_cache),
                 )?;
+
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                if super::oracle_capture::enabled() {
+                    super::oracle_capture::stage_current("gr_ffn_mixed", ffn.ready().mixed())?;
+                    super::oracle_capture::stage_current(
+                        "gr_ffn_inject",
+                        ffn.ready().oracle_inject(),
+                    )?;
+                }
                 let completed_result = (|| {
                     let route = diagnose(
                         ForwardPhase::MoeRoute,
@@ -695,6 +886,15 @@ impl QwenForward {
                             dense_cache,
                         ),
                     )?;
+
+                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    if super::oracle_capture::enabled() {
+                        let ids =
+                            std::array::from_fn::<_, 10, _>(|i| route.experts()[i].get() as i32);
+                        let weights = std::array::from_fn::<_, 10, _>(|i| route.weights()[i].get());
+                        super::oracle_capture::stage_i32(layer.get() as i32, "router_ids", &ids)?;
+                        super::oracle_capture::stage_current("router_weights", &weights)?;
+                    }
                     let experts = diagnose(
                         ForwardPhase::MoeExpert,
                         layer.get(),
@@ -710,6 +910,11 @@ impl QwenForward {
                     )?;
                     experts.validate_origin(&binding.identity())?;
                     experts.identity().validate(token, pos, layer)?;
+
+                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    if super::oracle_capture::enabled() {
+                        super::oracle_capture::stage_current("combined_output", experts.output())?;
+                    }
                     let completed = diagnose(
                         ForwardPhase::GrFfnInject,
                         layer.get(),
@@ -725,19 +930,32 @@ impl QwenForward {
                     Ok(completed)
                 })();
                 let completed = ffn.finish(completed_result)?;
+
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                if super::oracle_capture::enabled() {
+                    super::oracle_capture::stage_current(
+                        "residual_after_moe",
+                        completed.streams(),
+                    )?;
+                }
                 txn.mark_layer_complete(&completed)?;
                 previous = Some(completed);
             }
             let final_residual = previous.as_ref().ok_or(Error::InvalidDimension)?;
-            let logits = diagnose(
-                ForwardPhase::Output,
-                binding.layer_count().saturating_sub(1),
-                pos,
-                output.logits_cached(binding, final_residual, txn, dense_cache),
-            )?;
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-            output.test_reset_replay_capture(&logits)?;
-            let predicted = txn.finish_forward(logits)?;
+            let predicted = if prefill_only {
+                txn.finish_prefill(final_residual)?;
+                None
+            } else {
+                let logits = diagnose(
+                    ForwardPhase::Output,
+                    binding.layer_count().saturating_sub(1),
+                    pos,
+                    output.logits_cached(binding, final_residual, txn, dense_cache),
+                )?;
+                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                output.test_reset_replay_capture(&logits)?;
+                Some(txn.finish_forward(logits)?)
+            };
             if capture_mtp {
                 let mut owned = Vec::new();
                 owned
@@ -786,6 +1004,11 @@ fn read_layer_attention<'cache, 'ctx>(
             ple.validate_origin(&binding.identity())?;
             ple.identity()
                 .validate(txn.token(), txn.position(), layer)?;
+
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            if super::oracle_capture::enabled() {
+                super::oracle_capture::stage_f32(1, "ple_residual", ple.streams())?;
+            }
             let pending = ple.take_pending()?;
             txn.stage_ple(&prior, pending)?;
             GrStage::read_attention_after_ple(binding, layer, &ple, txn, cache)
@@ -796,6 +1019,55 @@ fn read_layer_attention<'cache, 'ctx>(
             previous.ok_or(Error::IdentityMismatch)?,
             txn,
             cache,
+        ),
+    }
+}
+
+/// Mint the actual row input without performing a scalar GR read. The real
+/// layer-one PLE history still advances in chronological transaction order;
+/// the caller completes GR only after collecting the genuine micro-window.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_layer_attention_micro(
+    binding: &ModelBinding,
+    layer: LayerId,
+    previous: Option<&InjectedResidual>,
+    txn: &mut QwenStepTxn,
+    cache: &DenseWeightCache<'_>,
+    ple_micro: Option<&mut super::input::PleMicroBatchReady<'_>>,
+) -> Result<super::gr::GrMicroInput> {
+    match layer.get() {
+        0 => {
+            if previous.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+            GrStage::prepare_micro_initial(binding, layer, txn)
+        }
+        1 => {
+            let previous = previous.ok_or(Error::IdentityMismatch)?;
+            let prior = txn.ple_prior()?;
+            let mut ple = diagnose(
+                ForwardPhase::Ple,
+                layer.get(),
+                txn.position(),
+                match ple_micro {
+                    Some(batch) => batch.take_ready(binding, previous, &prior, txn),
+                    None => {
+                        InputStage::apply_ple_cached(binding, previous, &prior, txn, Some(cache))
+                    }
+                },
+            )?;
+            ple.validate_origin(&binding.identity())?;
+            ple.identity()
+                .validate(txn.token(), txn.position(), layer)?;
+            let pending = ple.take_pending()?;
+            txn.stage_ple(&prior, pending)?;
+            GrStage::prepare_micro_after_ple(binding, layer, &ple, txn)
+        }
+        _ => GrStage::prepare_micro_after_ffn(
+            binding,
+            layer,
+            previous.ok_or(Error::IdentityMismatch)?,
+            txn,
         ),
     }
 }

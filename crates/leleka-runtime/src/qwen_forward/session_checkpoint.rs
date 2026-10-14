@@ -14,6 +14,7 @@ pub(in crate::qwen_forward) struct TargetStepOrigin {
     next_position: u64,
 }
 impl TargetStepOrigin {
+    pub(in crate::qwen_forward) fn next_position(&self) -> u64 { self.next_position }
     pub(in crate::qwen_forward) fn same_prefix(&self, other: &Self) -> bool {
         self.same_session(other)
             && self.generation == other.generation
@@ -21,6 +22,26 @@ impl TargetStepOrigin {
     }
     pub(in crate::qwen_forward) fn same_session(&self, other: &Self) -> bool {
         self.binding.matches(&other.binding) && Rc::ptr_eq(&self.owner, &other.owner)
+    }
+    pub(in crate::qwen_forward) fn same_branch(&self, other: &Self) -> bool {
+        self.same_session(other) && self.generation == other.generation
+    }
+
+    // Exact current branch fence for already staged linear projections. Unlike
+    // validate(), a causal row view may have advanced position within the
+    // still-private chunk. No TargetStepOrigin is minted from that view.
+    pub(in crate::qwen_forward) fn validate_projection_branch(&self, session: &QwenSession<'_>) -> Result<()> {
+        if session.owner_thread != std::thread::current().id()
+            || !self.binding.matches(&session.binding)
+            || !Rc::ptr_eq(&self.owner, &session.owner)
+            || self.generation != session.checkpoint_generation
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if session.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
+        Ok(())
     }
 
     pub(in crate::qwen_forward) fn validate(&self, session: &QwenSession<'_>) -> Result<()> {
@@ -36,6 +57,18 @@ impl TargetStepOrigin {
             return Err(Error::CudaExecution);
         }
         Ok(())
+    }
+}
+
+// Parent-private infallible snapshot for the already checked joint publisher.
+// Reads the ACTUAL committed position after assignment; never accepts a
+// requested future position. Existing validate/current-origin gates remain.
+pub(super) fn committed_origin(session: &QwenSession<'_>) -> TargetStepOrigin {
+    TargetStepOrigin {
+        binding: session.binding.clone(),
+        owner: Rc::clone(&session.owner),
+        generation: session.checkpoint_generation,
+        next_position: session.next_position,
     }
 }
 
@@ -65,6 +98,8 @@ impl QwenSession<'_> {
     /// recurrence, complete QSA pages/index pool/tail/dead block, and PLE.
     /// Callers retain at most the accepted prefix plus four draft checkpoints.
     pub(in crate::qwen_forward) fn checkpoint(&mut self) -> Result<SessionCheckpoint> {
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
         }
@@ -90,6 +125,8 @@ impl QwenSession<'_> {
         &mut self,
         prior: &SessionCheckpoint,
     ) -> Result<()> {
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
         if self.owner_thread != std::thread::current().id()
             || !self.binding.matches(&prior.binding)
             || !Rc::ptr_eq(&self.owner, &prior.owner)

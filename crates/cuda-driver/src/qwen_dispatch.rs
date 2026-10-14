@@ -5,6 +5,8 @@ use crate::{
     qwen_ffi::{self, Arguments, Asset, OPERATIONS, Operation},
 };
 use std::{cell::Cell, rc::Rc};
+#[path = "gr_batch_read.rs"]
+pub(crate) mod gr_batch_read;
 
 pub(super) struct Cache {
     slots: [Cell<Option<FixedKernel>>; OPERATIONS.len()],
@@ -212,6 +214,98 @@ fn prepare_pair<B: Backend>(backend: &B, cache: &Cache, assets: [&Asset; 2]) -> 
     }
     Ok(())
 }
+/// Resolve the fixed layer-read set privately. Existing independent slots are
+/// retained; no newly loaded member is published until all six entries resolve
+/// and the previous context is restored. There is no caller-selected operation.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+fn prepare_gr_read_set(context: &Context<'_>, assets: [&Asset; 5]) -> Result<[FixedKernel; 6]> {
+    use crate::FixedOperation;
+    let guard_slot = context.kernel_slot(FixedOperation::GrReadFinite);
+    let mut kernels: [Option<FixedKernel>; 6] = std::array::from_fn(|i| {
+        if i < 5 {
+            context.qwen_kernels.slots[assets[i].operation as usize].get()
+        } else {
+            guard_slot.get()
+        }
+    });
+    let mut pending = [None; 6];
+    context.push()?;
+    let mut operation = Ok(());
+    for i in 0..6 {
+        if kernels[i].is_some() {
+            continue;
+        }
+        let module = if i < 5 {
+            context.load(assets[i])
+        } else {
+            context
+                .driver
+                .api
+                .load_fixed_module(FixedOperation::GrReadFinite)
+        };
+        let module = match module {
+            Ok(module) => module,
+            Err(error) => {
+                operation = Err(error);
+                break;
+            }
+        };
+        let function = if i < 5 {
+            context.resolve(module, assets[i].operation)
+        } else {
+            context
+                .driver
+                .api
+                .fixed_function(module, FixedOperation::GrReadFinite)
+        };
+        // Retain every loaded module before any later fallible operation.
+        match function {
+            Ok(function) => {
+                let kernel = FixedKernel { module, function };
+                kernels[i] = Some(kernel);
+                pending[i] = Some(kernel);
+            }
+            Err(error) => {
+                let cleanup = context.unload(module);
+                if cleanup.is_err() {
+                    context.poison();
+                    context.retain_driver();
+                }
+                operation = combine(Err(error), cleanup);
+                break;
+            }
+        }
+    }
+    if operation.is_err() {
+        for kernel in pending.into_iter().flatten() {
+            if context.poisoned() {
+                context.retain_driver();
+                continue;
+            }
+            let cleanup = context.unload(kernel.module);
+            if cleanup.is_err() {
+                context.poison();
+                context.retain_driver();
+            }
+            operation = combine(operation, cleanup);
+        }
+        return combine(operation, restore(context))
+            .map(|()| unreachable!("failed closed registration remains primary"));
+    }
+    // If restoration is uncertain all uncommitted handles remain retained.
+    restore(context)?;
+    for i in 0..6 {
+        if let Some(kernel) = pending[i] {
+            if i < 5 {
+                context.qwen_kernels.slots[assets[i].operation as usize].set(Some(kernel));
+            } else {
+                guard_slot.set(Some(kernel));
+            }
+        }
+    }
+    Ok(kernels.map(|kernel| kernel.expect("complete closed GR entry set")))
+}
+
 fn unload<B: Backend>(backend: &B, cache: &Cache) -> Result<()> {
     let mut result = Ok(());
     for operation in OPERATIONS {
@@ -764,6 +858,132 @@ impl Context<'_> {
         combine(result, padding.release())
     }
 
+    // Private transport-only adapter; original public attention remains exact.
+    pub(super) fn mtp_dense_attend_ring_f16(
+        &self,
+        query: &DeviceBuffer<'_>,
+        keys: &DeviceBuffer<'_>,
+        values: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        position: u32,
+        offset: usize,
+    ) -> Result<()> {
+        let chunk_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseChunk, position)?;
+        let merge_layout = qwen_ffi::mtp_dense_layout(Operation::MtpDenseMerge, position)?;
+        let chunk_asset =
+            qwen_ffi::asset(Operation::MtpDenseChunk).ok_or(Error::UnsupportedQwenOperation)?;
+        let merge_asset =
+            qwen_ffi::asset(Operation::MtpDenseMerge).ok_or(Error::UnsupportedQwenOperation)?;
+        chunk_asset.validate(Operation::MtpDenseChunk)?;
+        merge_asset.validate(Operation::MtpDenseMerge)?;
+        if self.poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        // Full allocations are owned by the opaque ring. Only checked active
+        // chronological spans enter the unchanged chunk/merge ABI.
+        let inputs = [query, keys, values, &*output];
+        let expected = [
+            chunk_layout.bytes[0],
+            super::mtp_dense_kv::HALF_RING_BYTES,
+            super::mtp_dense_kv::HALF_RING_BYTES,
+            merge_layout.bytes[3],
+        ];
+        let mut active = [query.handle.ok_or(Error::ContextPoisoned)?; 4];
+        for (i, buffer) in inputs.iter().enumerate() {
+            if !std::ptr::eq(self, buffer.context) {
+                return Err(Error::ContextMismatch);
+            }
+            if buffer.bytes != expected[i] {
+                return Err(Error::InvalidQwenShape);
+            }
+            let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
+            handle.validate_projection_extent(expected[i], if i < 3 { 16 } else { 4 })?;
+            for other in inputs.iter().take(i) {
+                if handle.overlaps(
+                    buffer.bytes,
+                    other.handle.ok_or(Error::ContextPoisoned)?,
+                    other.bytes,
+                ) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            active[i] = if i == 1 || i == 2 {
+                handle.checked_subspan(buffer.bytes, offset, chunk_layout.bytes[i])?
+            } else {
+                handle
+            };
+        }
+        let scratch = chunk_layout.bytes[3..6]
+            .iter()
+            .try_fold(256usize, |sum, size| sum.checked_add(*size))
+            .ok_or(Error::InvalidQwenShape)?;
+        if self
+            .allocated
+            .get()
+            .checked_add(scratch)
+            .is_none_or(|n| n > self.budget)
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        // Every allocation is retained by an owner through both synchronized
+        // launches. Existing failed-free charges/poison policy remain active.
+        let [acc, max, sum, padding] = owned_mtp_scratch(
+            self,
+            [
+                chunk_layout.bytes[3],
+                chunk_layout.bytes[4],
+                chunk_layout.bytes[5],
+                256,
+            ],
+        )?;
+        let result = (|| {
+            let chunk = chunk_asset;
+            let cl = chunk_layout;
+            let mut ch = [active[0]; 9];
+            ch[..6].copy_from_slice(&[
+                active[0],
+                active[1],
+                active[2],
+                acc.handle.ok_or(Error::ContextPoisoned)?,
+                max.handle.ok_or(Error::ContextPoisoned)?,
+                sum.handle.ok_or(Error::ContextPoisoned)?,
+            ]);
+            ranges_layout(Operation::MtpDenseChunk, cl, ch, cl.bytes, false)?;
+            let (merge, ml, mh) = admission(
+                self,
+                &[&acc, &max, &sum, output],
+                Admission {
+                    operation: Operation::MtpDenseMerge,
+                    layout: Ok(merge_layout),
+                    asset: Some(merge_asset),
+                    epsilon: 0.0,
+                    in_place: false,
+                },
+            )?;
+            prepare_pair(self, &self.qwen_kernels, [chunk, merge])
+                .and_then(|()| {
+                    execute(
+                        self,
+                        &self.qwen_kernels,
+                        chunk,
+                        Arguments::with_layout(Operation::MtpDenseChunk, cl, ch, 0.0),
+                    )
+                })
+                .and_then(|()| {
+                    execute(
+                        self,
+                        &self.qwen_kernels,
+                        merge,
+                        Arguments::with_layout(Operation::MtpDenseMerge, ml, mh, 0.0),
+                    )
+                })
+        })();
+        let result = combine(result, acc.release());
+        let result = combine(result, max.release());
+        let result = combine(result, sum.release());
+        combine(result, padding.release())
+    }
+
     fn kar_ple_call(
         &self,
         operation: Operation,
@@ -966,6 +1186,31 @@ impl Context<'_> {
             &[pooled, dead, index_query, scores],
             position,
         )
+    }
+
+    /// Score only the exact initialized prefix of a bounded pooled-key owner.
+    /// The original operation admission still checks shapes, context, aliases,
+    /// qualification and budget. The scoped view never owns or frees memory.
+    pub fn qsa_block_scores_prefix(
+        &self,
+        pooled: &DeviceBuffer<'_>,
+        dead: &DeviceBuffer<'_>,
+        index_query: &DeviceBuffer<'_>,
+        scores: &mut DeviceBuffer<'_>,
+        position: u32,
+    ) -> Result<()> {
+        let layout = qwen_ffi::qsa_layout(Operation::QsaBlockScores, position)?;
+        let bytes = layout.bytes[0];
+        if bytes == 0 || bytes > pooled.bytes {
+            return Err(Error::InvalidQwenShape);
+        }
+        let view = std::mem::ManuallyDrop::new(DeviceBuffer {
+            context: pooled.context,
+            handle: pooled.handle,
+            bytes,
+            _thread: std::marker::PhantomData,
+        });
+        self.qsa_block_scores(&view, dead, index_query, scores, position)
     }
 
     /// Closed QSA block topk; unqualified assets refuse before mutation.
@@ -1213,6 +1458,55 @@ impl Context<'_> {
             false,
         )
     }
+    /// The unchanged recurrence consumes fixed Q/K/V ranges of completed
+    /// producer allocations. No general buffer view or range is exposed.
+    #[allow(clippy::too_many_arguments)] // Seven fixed source-defined owners.
+    pub fn gdn_step_from_products_f32(
+        &self,
+        state: &DeviceBuffer<'_>,
+        qk: &DeviceBuffer<'_>,
+        h: &DeviceBuffer<'_>,
+        gate: &DeviceBuffer<'_>,
+        beta: &DeviceBuffer<'_>,
+        next_state: &mut DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        let original = Operation::GdnStep.layout();
+        // Admit the WHOLE real allocations, including aliases outside the
+        // consumed ranges, before deriving any private pointer operands.
+        let mut whole = original;
+        whole.bytes = [3145728, 40960, 40960, 192, 192, 3145728, 24576, 0, 0];
+        whole.align = [4; 9];
+        whole.count = 7;
+        whole.outputs = 0b1100000;
+        let (asset, _, owners) = admission(
+            self,
+            &[state, qk, h, gate, beta, next_state, output],
+            Admission {
+                operation: Operation::GdnStep,
+                layout: Ok(whole),
+                asset: qwen_ffi::asset(Operation::GdnStep),
+                epsilon: 0.0,
+                in_place: false,
+            },
+        )?;
+        let q = owners[1].checked_subspan(40960, 0, 8192)?;
+        let k = owners[1].checked_subspan(40960, 8192, 8192)?;
+        let v = owners[2].checked_subspan(40960, 16384, 24576)?;
+        let handles = [
+            owners[0], q, k, v, owners[3], owners[4], owners[5], owners[6], owners[0],
+        ];
+        ranges_layout(Operation::GdnStep, original, handles, original.bytes, false)?;
+        // Same asset, eight-operand ABI, geometry and completed execution as
+        // the original separate-input method. Runtime retains full finite
+        // producer checks and authenticated row ownership before this call.
+        execute(
+            self,
+            &self.qwen_kernels,
+            asset,
+            Arguments::with_layout(Operation::GdnStep, original, handles, 0.0),
+        )
+    }
     pub fn gdn_out_norm_f32(
         &self,
         input: &DeviceBuffer<'_>,
@@ -1298,6 +1592,196 @@ impl Context<'_> {
     }
     pub(super) fn unload_qwen_kernels(&self) -> Result<()> {
         unload(self, &self.qwen_kernels)
+    }
+
+    /// Complete one fixed layer GR read using the original five kernels and
+    /// original finite mask. Bit i denotes nonfinite values at stage i; the
+    /// caller uses the first set bit before publishing a stage result. This
+    /// opt-in composite has one final completion fence, never a pending result
+    /// or generic asynchronous capability. The old per-launch methods remain.
+    #[allow(clippy::too_many_arguments)] // Exact closed five-operation operand set.
+    pub fn gr_read_chain_queued(
+        &self,
+        residual: &DeviceBuffer<'_>,
+        gamma: &DeviceBuffer<'_>,
+        down_weights: &DeviceBuffer<'_>,
+        up_weights: &DeviceBuffer<'_>,
+        epsilon: f32,
+        xn: &mut DeviceBuffer<'_>,
+        down: &mut DeviceBuffer<'_>,
+        activated: &mut DeviceBuffer<'_>,
+        gates: &mut DeviceBuffer<'_>,
+        products: &mut DeviceBuffer<'_>,
+        mixed: &mut DeviceBuffer<'_>,
+    ) -> Result<u32> {
+        let inputs = [residual, gamma, down_weights, up_weights];
+        let outputs = [&*xn, &*down, &*activated, &*gates, &*products, &*mixed];
+        // Original per-operation layout, asset, Context and native index
+        // checks, all completed before any registration/allocation/mutation.
+        let admitted = [
+            admission(
+                self,
+                &[residual, gamma, &*xn],
+                Admission {
+                    operation: Operation::Norm,
+                    layout: Ok(Operation::Norm.layout()),
+                    asset: qwen_ffi::asset(Operation::Norm),
+                    epsilon,
+                    in_place: false,
+                },
+            )?,
+            admission(
+                self,
+                &[down_weights, &*xn, &*down],
+                Admission {
+                    operation: Operation::Down,
+                    layout: Ok(Operation::Down.layout()),
+                    asset: qwen_ffi::asset(Operation::Down),
+                    epsilon,
+                    in_place: false,
+                },
+            )?,
+            admission(
+                self,
+                &[&*down, &*activated],
+                Admission {
+                    operation: Operation::DownSilu,
+                    layout: Ok(Operation::DownSilu.layout()),
+                    asset: qwen_ffi::asset(Operation::DownSilu),
+                    epsilon,
+                    in_place: false,
+                },
+            )?,
+            admission(
+                self,
+                &[up_weights, &*activated, &*gates],
+                Admission {
+                    operation: Operation::Up,
+                    layout: Ok(Operation::Up.layout()),
+                    asset: qwen_ffi::asset(Operation::Up),
+                    epsilon,
+                    in_place: false,
+                },
+            )?,
+            admission(
+                self,
+                &[&*xn, &*gates, &*products, &*mixed],
+                Admission {
+                    operation: Operation::LayerGate,
+                    layout: Ok(Operation::LayerGate.layout()),
+                    asset: qwen_ffi::asset(Operation::LayerGate),
+                    epsilon,
+                    in_place: false,
+                },
+            )?,
+        ];
+        // Per-stage alias checks alone cannot see future weights or another
+        // stage output. Refuse every cross-stage alias before the first write.
+        for (i, output) in outputs.iter().enumerate() {
+            let handle = output.handle.ok_or(Error::ContextPoisoned)?;
+            for input in inputs {
+                if handle.overlaps(
+                    output.bytes,
+                    input.handle.ok_or(Error::ContextPoisoned)?,
+                    input.bytes,
+                ) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            for prior in &outputs[..i] {
+                if handle.overlaps(
+                    output.bytes,
+                    prior.handle.ok_or(Error::ContextPoisoned)?,
+                    prior.bytes,
+                ) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+        }
+        if self
+            .allocated
+            .get()
+            .checked_add(4)
+            .ok_or(Error::InvalidQwenShape)?
+            > self.budget
+        {
+            return Err(Error::BudgetExceeded);
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver")))]
+        {
+            return Err(Error::UnsupportedPlatform);
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+        {
+            let assets = std::array::from_fn(|i| admitted[i].0);
+            let kernels = prepare_gr_read_set(self, assets)?;
+            let status = self.allocate(4)?;
+            let result = (|| {
+                let status_handle = status.handle.ok_or(Error::ContextPoisoned)?;
+                let mut arguments: [Arguments; 5] = std::array::from_fn(|i| {
+                    let (asset, layout, handles) = admitted[i];
+                    Arguments::with_layout(asset.operation, layout, handles, epsilon)
+                });
+                let handles = [
+                    xn.handle.ok_or(Error::ContextPoisoned)?,
+                    down.handle.ok_or(Error::ContextPoisoned)?,
+                    activated.handle.ok_or(Error::ContextPoisoned)?,
+                    gates.handle.ok_or(Error::ContextPoisoned)?,
+                    products.handle.ok_or(Error::ContextPoisoned)?,
+                    status_handle,
+                ];
+                let mut finite_arguments = ffi::GrReadGuardArguments::new(handles);
+                // Owned host buffers outlive all attempted commands; never
+                // pass stack/borrowed readback storage to an uncertain driver.
+                let zero = vec![0u8; 4];
+                let mut readback = vec![0u8; 4];
+                let guard = self.enter()?;
+                let mut commands = self.driver.api.copy_from(status_handle, &zero);
+                for (i, argument) in arguments.iter_mut().enumerate() {
+                    if commands.is_err() {
+                        break;
+                    }
+                    commands = self.driver.api.launch_qwen(
+                        kernels[i].function,
+                        assets[i].operation,
+                        argument,
+                    );
+                }
+                if commands.is_ok() {
+                    commands = self
+                        .driver
+                        .api
+                        .launch_gr_read_guard(kernels[5].function, &mut finite_arguments);
+                }
+                if commands.is_ok() {
+                    commands = self.driver.api.copy_to(status_handle, &mut readback);
+                }
+                // Fence ALL attempted same-stream commands even on a failed
+                // enqueue. Launch/copy -> sync -> restore retains precedence.
+                let sync = self.driver.api.synchronize();
+                if sync.is_err() {
+                    self.poison();
+                    self.retain_driver();
+                }
+                let pop = guard.finish();
+                if sync.is_err() || pop.is_err() {
+                    std::mem::forget((arguments, finite_arguments, zero, readback));
+                    return combine(combine(commands, sync), pop).map(|()| 0);
+                }
+                combine(combine(commands, sync), pop)?;
+                let mask = u32::from_le_bytes(
+                    readback
+                        .as_slice()
+                        .try_into()
+                        .map_err(|_| Error::InvalidQwenShape)?,
+                );
+                if mask & !31 != 0 {
+                    return Err(Error::InvalidDriverValue("GR finite witness"));
+                }
+                Ok(mask)
+            })();
+            combine(result, status.release())
+        }
     }
 
     /// BF16[320,10240] weights × unchanged F32[10240] -> F32[320].
@@ -2862,3 +3346,478 @@ mod tests {
         );
     }
 }
+
+#[path = "batch_gr_preview.rs"]
+pub(crate) mod batch_gr_preview;
+
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "cuda-driver"
+))]
+mod queued_gr_installed {
+    use super::*;
+    use crate::Driver;
+    const OUTPUT_BYTES: [usize; 6] = [40960, 1280, 1280, 40960, 40960, 10240];
+    fn execute_read(
+        context: &Context<'_>,
+        inputs: &[DeviceBuffer<'_>; 4],
+        outputs: &mut [DeviceBuffer<'_>; 6],
+        queued: bool,
+        epsilon: f32,
+    ) -> Result<u32> {
+        let [residual, gamma, dw, uw] = inputs;
+        let [xn, down, activated, gates, products, mixed] = outputs;
+        if queued {
+            context.gr_read_chain_queued(
+                residual, gamma, dw, uw, epsilon, xn, down, activated, gates, products, mixed,
+            )
+        } else {
+            context.gr_norm_f32(residual, gamma, epsilon, xn)?;
+            context.gr_down_projection_bf16_f32(dw, xn, down)?;
+            context.gr_down_silu_hc_f32(down, activated)?;
+            context.gr_up_projection_bf16_f32(uw, activated, gates)?;
+            context.gr_gate_mean_layer_fused_f32(xn, gates, products, mixed)?;
+            context.gr_read_finite_mask([xn, down, activated, gates, products])
+        }
+    }
+    fn read_outputs(outputs: &[DeviceBuffer<'_>; 6]) -> Result<Vec<Vec<u8>>> {
+        outputs
+            .iter()
+            .map(|buffer| {
+                let mut bytes = vec![0; buffer.bytes];
+                buffer.copy_to(&mut bytes)?;
+                Ok(bytes)
+            })
+            .collect()
+    }
+    fn residual_bytes(pattern: usize) -> Vec<u8> {
+        (0..10240usize)
+            .flat_map(|i| {
+                let x = if pattern == 0 {
+                    if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+                } else {
+                    ((i % 37) as f32 - 18.0) / 32.0
+                };
+                x.to_le_bytes()
+            })
+            .collect()
+    }
+    #[test]
+    #[ignore = "Root-only new same-kernel queued GR completion boundary"]
+    fn original_first_queued_gr_read_exact_and_status_reset() {
+        assert_eq!(
+            std::env::var("LELEKA_STRA169_RUN_QUEUED_GR").as_deref(),
+            Ok("yes")
+        );
+        let driver = Driver::load().expect("installed driver");
+        let device = driver.device(0).expect("device");
+        let context = device
+            .create_context(32 * 1024 * 1024)
+            .expect("bounded context");
+        let result: Result<(u64, u32)> = (|| {
+            let mut inputs = [
+                context.allocate(40960)?,
+                context.allocate(40960)?,
+                context.allocate(6553600)?,
+                context.allocate(6553600)?,
+            ];
+            let mut outputs = [
+                context.allocate(40960)?,
+                context.allocate(1280)?,
+                context.allocate(1280)?,
+                context.allocate(40960)?,
+                context.allocate(40960)?,
+                context.allocate(10240)?,
+            ];
+            let operation: Result<(u64, u32)> = (|| {
+                inputs[1].copy_from(
+                    &(0..10240usize)
+                        .flat_map(|i| (1.0f32 + (i % 7) as f32 / 16.0).to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )?;
+                // Sanitized exact BF16 powers and sign bits, independent of
+                // candidate outputs. Original admitted kernels are the oracle.
+                for (role, weight) in inputs[2..].iter_mut().enumerate() {
+                    let bytes: Vec<_> = (0..3276800usize)
+                        .flat_map(|i| {
+                            let bits = if (i + role) % 3 == 0 {
+                                0x3b00u16
+                            } else {
+                                0xbb00u16
+                            };
+                            bits.to_le_bytes()
+                        })
+                        .collect();
+                    weight.copy_from(&bytes)?;
+                }
+                let mut mismatches = 0u64;
+                let mut guards = 0u32;
+                let mut reset_expected = None;
+                for pattern in 0..2 {
+                    inputs[0].copy_from(&residual_bytes(pattern))?;
+                    let original_mask = execute_read(&context, &inputs, &mut outputs, false, 1e-6)?;
+                    let expected = read_outputs(&outputs)?;
+                    let candidate_mask = execute_read(&context, &inputs, &mut outputs, true, 1e-6)?;
+                    let actual = read_outputs(&outputs)?;
+                    if original_mask != 0 || candidate_mask != original_mask {
+                        mismatches += 1;
+                    }
+                    for (x, y) in expected.iter().zip(&actual) {
+                        mismatches += x
+                            .chunks_exact(4)
+                            .zip(y.chunks_exact(4))
+                            .filter(|(a, b)| a != b)
+                            .count() as u64;
+                    }
+                    if pattern == 1 {
+                        reset_expected = Some(expected);
+                    }
+                }
+                let before = read_outputs(&outputs)?;
+                if execute_read(&context, &inputs, &mut outputs, true, -1.0)
+                    != Err(Error::InvalidQwenShape)
+                {
+                    mismatches += 1;
+                }
+                if read_outputs(&outputs)? != before {
+                    mismatches += 1;
+                }
+                guards += 1;
+                // Full-state late NaN: compare actual original finite mask,
+                // then prove dedicated status reset by a valid recovery.
+                let mut invalid = residual_bytes(1);
+                invalid[40956..].copy_from_slice(&f32::NAN.to_le_bytes());
+                inputs[0].copy_from(&invalid)?;
+                let old = execute_read(&context, &inputs, &mut outputs, false, 1e-6)?;
+                let queued = execute_read(&context, &inputs, &mut outputs, true, 1e-6)?;
+                if old == 0 || old != queued {
+                    mismatches += 1;
+                }
+                guards += 1;
+                inputs[0].copy_from(&residual_bytes(1))?;
+                if execute_read(&context, &inputs, &mut outputs, true, 1e-6)? != 0
+                    || read_outputs(&outputs)? != reset_expected.ok_or(Error::InvalidQwenShape)?
+                {
+                    mismatches += 1;
+                }
+                guards += 1;
+                if outputs.iter().map(|b| b.bytes).ne(OUTPUT_BYTES) {
+                    mismatches += 1;
+                }
+                Ok((mismatches, guards))
+            })();
+            // Attempt every owned release even after any primary refusal.
+            let mut cleanup = Ok(());
+            for buffer in outputs.into_iter().chain(inputs) {
+                cleanup = combine(cleanup, buffer.release());
+            }
+            combine(operation, cleanup)
+        })();
+        let allocated = context.allocated_bytes();
+        let result = combine(result, context.close());
+        let (mismatches, guards) = result.expect("completed new boundary with exhaustive cleanup");
+        assert_eq!(allocated, 0);
+        assert_eq!(mismatches, 0);
+        assert_eq!(guards, 3);
+        eprintln!(
+            "QUEUED_GR PASS exact_words=67840 old_first=true all6_outputs=true status_reset=true guards={guards} allocated0=true"
+        );
+    }
+}
+
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_arch = "x86_64",
+    feature = "cuda-driver"
+))]
+mod gdn_products_installed {
+    use super::*;
+    use crate::Driver;
+    fn encode(values: impl Iterator<Item = f32>) -> Vec<u8> {
+        values.flat_map(f32::to_le_bytes).collect()
+    }
+    fn read_pair(next: &DeviceBuffer<'_>, output: &DeviceBuffer<'_>) -> Result<[Vec<u8>; 2]> {
+        let mut state = vec![0; 3145728];
+        let mut readout = vec![0; 24576];
+        next.copy_to(&mut state)?;
+        output.copy_to(&mut readout)?;
+        Ok([state, readout])
+    }
+    fn count_difference(expected: &[Vec<u8>; 2], actual: &[Vec<u8>; 2]) -> u64 {
+        expected
+            .iter()
+            .zip(actual)
+            .map(|(x, y)| {
+                x.chunks_exact(4)
+                    .zip(y.chunks_exact(4))
+                    .filter(|(a, b)| a != b)
+                    .count() as u64
+            })
+            .sum()
+    }
+    #[test]
+    #[ignore = "Root-only new GDN whole-product transport boundary"]
+    fn original_first_gdn_full_products_exact_and_whole_owner_guards() {
+        assert_eq!(
+            std::env::var("LELEKA_STRA169_RUN_GDN_PRODUCTS").as_deref(),
+            Ok("yes")
+        );
+        let driver = Driver::load().expect("installed driver");
+        let device = driver.device(0).expect("device");
+        let context = device
+            .create_context(24 * 1024 * 1024)
+            .expect("bounded context");
+        let result: Result<(u64, u32)> = (|| {
+            let mut inputs = [
+                context.allocate(3145728)?,
+                context.allocate(40960)?,
+                context.allocate(40960)?,
+                context.allocate(192)?,
+                context.allocate(192)?,
+            ];
+            let mut uploaded = [
+                context.allocate(8192)?,
+                context.allocate(8192)?,
+                context.allocate(24576)?,
+                context.allocate(192)?,
+                context.allocate(192)?,
+            ];
+            let mut outputs = [
+                context.allocate(3145728)?,
+                context.allocate(24576)?,
+                context.allocate(3145728)?,
+                context.allocate(24576)?,
+            ];
+            let operation: Result<(u64, u32)> = (|| {
+                let mut mismatches = 0u64;
+                let mut guards = 0u32;
+                let mut last_expected = None;
+                let mut last_qk = Vec::new();
+                let mut last_h = Vec::new();
+                for pattern in 0..2usize {
+                    let state = encode((0..786432usize).map(|i| {
+                        if pattern == 0 {
+                            if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+                        } else {
+                            ((i % 13) as f32 - 6.0) / 1024.0
+                        }
+                    }));
+                    let qk = encode((0..10240usize).map(|i| {
+                        if i >= 4096 {
+                            17.0f32 + (i % 7) as f32
+                        } else if pattern == 0 {
+                            if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+                        } else {
+                            ((i % 11) as f32 - 5.0) / 64.0
+                        }
+                    }));
+                    let h = encode((0..10240usize).map(|i| {
+                        if i < 4096 {
+                            -23.0f32 - (i % 9) as f32
+                        } else if pattern == 0 {
+                            if i % 2 == 0 { 0.0f32 } else { -0.0f32 }
+                        } else {
+                            ((i % 29) as f32 - 14.0) / 32.0
+                        }
+                    }));
+                    let gate = encode((0..48usize).map(|i| -0.0625f32 * (1 + (i % 5)) as f32));
+                    let beta = encode((0..48usize).map(|i| 0.125f32 + (i % 7) as f32 / 16.0));
+                    inputs[0].copy_from(&state)?;
+                    // Independent OLD marshaling FIRST from canonical host
+                    // slices, not candidate handles or fitted expected math.
+                    uploaded[0].copy_from(&qk[..8192])?;
+                    uploaded[1].copy_from(&qk[8192..16384])?;
+                    uploaded[2].copy_from(&h[16384..])?;
+                    uploaded[3].copy_from(&gate)?;
+                    uploaded[4].copy_from(&beta)?;
+                    {
+                        let [next, output, _, _] = &mut outputs;
+                        context.gdn_step_f32(
+                            &inputs[0],
+                            &uploaded[0],
+                            &uploaded[1],
+                            &uploaded[2],
+                            &uploaded[3],
+                            &uploaded[4],
+                            next,
+                            output,
+                        )?;
+                    }
+                    let expected = read_pair(&outputs[0], &outputs[1])?;
+                    if expected.iter().any(|bytes| {
+                        bytes.chunks_exact(4).any(|b| {
+                            !f32::from_le_bytes(b.try_into().expect("four bytes")).is_finite()
+                        })
+                    }) {
+                        mismatches += 1;
+                    }
+                    inputs[1].copy_from(&qk)?;
+                    inputs[2].copy_from(&h)?;
+                    inputs[3].copy_from(&gate)?;
+                    inputs[4].copy_from(&beta)?;
+                    {
+                        let [_, _, next, output] = &mut outputs;
+                        context.gdn_step_from_products_f32(
+                            &inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], next,
+                            output,
+                        )?;
+                    }
+                    mismatches +=
+                        count_difference(&expected, &read_pair(&outputs[2], &outputs[3])?);
+                    last_expected = Some(expected);
+                    last_qk = qk;
+                    last_h = h;
+                }
+                // Only unused portions are poisoned. The same original old
+                // expected output proves exact fixed subrange association.
+                for bytes in last_qk[16384..].chunks_exact_mut(4) {
+                    bytes.copy_from_slice(&f32::NAN.to_le_bytes());
+                }
+                for bytes in last_h[..16384].chunks_exact_mut(4) {
+                    bytes.copy_from_slice(&f32::INFINITY.to_le_bytes());
+                }
+                inputs[1].copy_from(&last_qk)?;
+                inputs[2].copy_from(&last_h)?;
+                {
+                    let [_, _, next, output] = &mut outputs;
+                    context.gdn_step_from_products_f32(
+                        &inputs[0], &inputs[1], &inputs[2], &inputs[3], &inputs[4], next, output,
+                    )?;
+                }
+                mismatches += count_difference(
+                    &last_expected.ok_or(Error::InvalidQwenShape)?,
+                    &read_pair(&outputs[2], &outputs[3])?,
+                );
+                let before = read_pair(&outputs[2], &outputs[3])?;
+                // New whole-owner admission must reject both full shape gaps
+                // before writing either next-state or readout candidate.
+                let bad = context.allocate(40956)?;
+                let shape_operation: Result<()> = (|| {
+                    let [_, _, next, output] = &mut outputs;
+                    if context.gdn_step_from_products_f32(
+                        &inputs[0], &bad, &inputs[2], &inputs[3], &inputs[4], next, output,
+                    ) != Err(Error::InvalidQwenShape)
+                    {
+                        mismatches += 1;
+                    }
+                    if context.gdn_step_from_products_f32(
+                        &inputs[0], &inputs[1], &bad, &inputs[3], &inputs[4], next, output,
+                    ) != Err(Error::InvalidQwenShape)
+                    {
+                        mismatches += 1;
+                    }
+                    Ok(())
+                })();
+                combine(shape_operation, bad.release())?;
+                guards += 2;
+                let foreign_context = device.create_context(1024 * 1024)?;
+                let foreign = foreign_context.allocate(40960)?;
+                let context_operation: Result<()> = (|| {
+                    let [_, _, next, output] = &mut outputs;
+                    if context.gdn_step_from_products_f32(
+                        &inputs[0], &foreign, &inputs[2], &inputs[3], &inputs[4], next, output,
+                    ) != Err(Error::ContextMismatch)
+                    {
+                        mismatches += 1;
+                    }
+                    Ok(())
+                })();
+                let context_operation = combine(context_operation, foreign.release());
+                combine(context_operation, foreign_context.close())?;
+                guards += 1;
+                // Safe public mutable references cannot express state==next.
+                // Test the SAME private whole-owner admission with duplicated
+                // actual immutable owner refs; no forged buffer or launch.
+                let mut whole = Operation::GdnStep.layout();
+                whole.bytes = [3145728, 40960, 40960, 192, 192, 3145728, 24576, 0, 0];
+                whole.align = [4; 9];
+                whole.count = 7;
+                whole.outputs = 0b1100000;
+                let alias = admission(
+                    &context,
+                    &[
+                        &inputs[0],
+                        &inputs[1],
+                        &inputs[2],
+                        &inputs[3],
+                        &inputs[4],
+                        &inputs[0],
+                        &outputs[3],
+                    ],
+                    Admission {
+                        operation: Operation::GdnStep,
+                        layout: Ok(whole),
+                        asset: qwen_ffi::asset(Operation::GdnStep),
+                        epsilon: 0.0,
+                        in_place: false,
+                    },
+                );
+                if !matches!(alias, Err(Error::OutputAliasesInput)) {
+                    mismatches += 1;
+                }
+                guards += 1;
+                if read_pair(&outputs[2], &outputs[3])? != before {
+                    mismatches += 1;
+                }
+                Ok((mismatches, guards))
+            })();
+            let mut cleanup = Ok(());
+            for buffer in outputs.into_iter().chain(uploaded).chain(inputs) {
+                cleanup = combine(cleanup, buffer.release());
+            }
+            combine(operation, cleanup)
+        })();
+        let allocated = context.allocated_bytes();
+        let result = combine(result, context.close());
+        let (mismatches, guards) = result.expect("completed changed GDN boundary and cleanup");
+        assert_eq!(allocated, 0);
+        assert_eq!(mismatches, 0);
+        assert_eq!(guards, 4);
+        eprintln!(
+            "GDN_PRODUCTS PASS finite_words=1585152 unused_tail_words=792576 exact_words=2377728 old_first=true next_state_and_readout=true guards={guards} allocated0=true"
+        );
+    }
+}
+
+#[path = "qwen_shared_tail.rs"]
+pub(crate) mod qwen_shared_tail;
+
+// Additive closed MTP input prefix; original dispatch stays byte-exact.
+#[path = "mtp_input_workspace.rs"]
+pub(crate) mod mtp_input_workspace;
+
+// Additive closed GDN row stage queue; original GDN dispatch stays byte-exact.
+#[path = "gdn_closed_queue.rs"]
+pub(crate) mod gdn_closed_queue;
+
+// Closed batched GDN program of the Strata PREFILL path (option B); needs the
+// Root-built PTX images and pins, so it is wired in last (see gdn_native_batch.rs).
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[path = "gdn_native_batch.rs"]
+pub(crate) mod gdn_native_batch;
+
+// Closed batched MoE router + shared-expert program of the Strata PREFILL path; needs the Root-built PTX image and
+// pin, so it is wired in last (see moe_prefill_batch.rs).
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[path = "moe_prefill_batch.rs"]
+pub(crate) mod moe_prefill_batch;
+
+// Closed single-token fused GDN program of the Original Strata engine (default `no_fused_gdn = false`); needs the
+// Root-built PTX image and pin, so it is wired in last (see gdn_fused_t1.rs).
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[path = "gdn_fused_t1.rs"]
+pub(crate) mod gdn_fused_t1;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[path = "gr_batch_inject_workspace.rs"]
+pub(crate) mod gr_batch_inject_workspace;
+
+// Closed original PLE whole-role queue; old entry bodies remain unchanged.
+#[path = "ple_closed_queue.rs"]
+pub(crate) mod ple_closed_queue;
+
+#[path = "gr_native_batch.rs"]
+pub(crate) mod gr_native_batch;

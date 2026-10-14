@@ -1,14 +1,35 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
-use leleka_runtime::backend::{InheritedKarArchive, NativeBackendConfig, spawn_backend};
+use leleka_runtime::backend::{
+    InheritedKarArchive, NativeBackendConfig, RankedExpertProfileSource, spawn_backend,
+    spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
+    spawn_backend_experimental_optimized_windowed256,
+    spawn_backend_experimental_optimized_windowed256_queued_owners,
+    spawn_backend_experimental_optimized_windowed256_streamed_spill,
+    spawn_backend_experimental_optimized_windowed256_retained_scratch,
+    spawn_backend_experimental_optimized_windowed256_resident_owners,
+    spawn_backend_experimental_optimized_windowed256_adaptive_slots,
+    spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots,
+};
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
+#[path = "../evaluation_measurement.rs"]
+pub mod evaluation_measurement;
+
+const PUBLIC_EVALUATION_OUTPUT_FLAG: &str = "--public-evaluation-output";
+const INTEGER_WINDOWED_FLAG: &str = "--experimental-native-integer-iq3-windowed256-retained-gr";
+const OPTIMIZED_FLAG: &str = "--experimental-optimized-windowed256-mtp";
+const ADAPTIVE_SLOTS_FLAG: &str = "--experimental-optimized-windowed256-mtp-strata-adaptive-slots";
+const RESIDENT_OWNERS_FLAG: &str = "--experimental-optimized-windowed256-mtp-resident-owners";
+const RETAINED_SCRATCH_FLAG: &str = "--experimental-optimized-windowed256-mtp-retained-scratch";
+const STREAMED_SPILL_FLAG: &str = "--experimental-optimized-windowed256-mtp-streamed-spill";
+const QUEUED_OWNERS_FLAG: &str = "--experimental-optimized-windowed256-mtp-queued-owners";
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)]"
         );
         return Ok(());
     }
@@ -17,7 +38,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         return Err("invalid_inference_arguments".into());
     };
-    let sources = operator_sources_with_inherited(extra)?;
+    let (public_evaluation_output, execution_args) = operator_public_evaluation_output(extra)?;
+    let (adaptive_slots, adaptive_args) = operator_adaptive_slots_execution(&execution_args)?;
+    if public_evaluation_output.is_some() && !adaptive_slots {
+        return Err("public_evaluation_requires_adaptive_slots".into());
+    }
+    let (resident_owners, resident_args) = operator_resident_owners_execution(&adaptive_args)?;
+    let (retained_scratch, scratch_args) = operator_retained_scratch_execution(&resident_args)?;
+    let (streamed_spill, streamed_args) = operator_streamed_spill_execution(&scratch_args)?;
+    let (queued_owners, optimized_args) = operator_queued_owners_execution(&streamed_args)?;
+    let (optimized, ranked_profile, ordinary) = operator_optimized_execution(&optimized_args)?;
+    let (experimental_integer_windowed, source_args) = operator_execution(&ordinary)?;
+    if optimized && experimental_integer_windowed {
+        return Err("conflicting_experimental_execution_flags".into());
+    }
+    let sources = operator_sources_with_inherited(&source_args)?;
     let [
         l,
         address,
@@ -75,7 +110,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .transpose()?,
         mtp_source: sources.mtp,
     };
-    let backend = spawn_backend(config).map_err(|_| "runtime_startup_failed")?;
+    let observer = public_evaluation_output
+        .map(evaluation_measurement::observer_adaptive_slots)
+        .transpose()?;
+    let backend = if let Some(observer) = observer {
+        spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
+            config, ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?, observer,
+        )
+    } else if adaptive_slots {
+        spawn_backend_experimental_optimized_windowed256_adaptive_slots(
+            config, ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?,
+        )
+    } else if resident_owners {
+        spawn_backend_experimental_optimized_windowed256_resident_owners(
+            config, ranked_profile.ok_or("resident_owners_requires_ranked_expert_profile")?,
+        )
+    } else if retained_scratch {
+        spawn_backend_experimental_optimized_windowed256_retained_scratch(
+            config, ranked_profile.ok_or("retained_scratch_requires_ranked_expert_profile")?,
+        )
+    } else if streamed_spill {
+        spawn_backend_experimental_optimized_windowed256_streamed_spill(
+            config, ranked_profile.ok_or("streamed_spill_requires_ranked_expert_profile")?,
+        )
+    } else if queued_owners {
+        spawn_backend_experimental_optimized_windowed256_queued_owners(
+            config,
+            ranked_profile.ok_or("queued_owners_require_ranked_expert_profile")?,
+        )
+    } else if optimized {
+        spawn_backend_experimental_optimized_windowed256(config, ranked_profile)
+    } else if experimental_integer_windowed {
+        spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr(config)
+    } else {
+        spawn_backend(config)
+    }
+    .map_err(|_| "runtime_startup_failed")?;
     let server = RuntimeServer::new(backend, token.clone())?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Transport starts closed for model admission. Loading is an explicit typed
@@ -86,6 +156,124 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     Ok(())
+}
+
+/// Closed adapter reuses the existing optimized profile parser. Only an actual
+/// standalone new flag selects it; tuple operands remain opaque. The legacy
+/// parser marker is internal and never changes the process's observed argv.
+fn operator_queued_owners_execution(
+    args: &[String],
+) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == QUEUED_OWNERS_FLAG {
+            if selected {
+                return Err("duplicate_queued_owners_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if args[offset] == OPTIMIZED_FLAG || args[offset] == INTEGER_WINDOWED_FLAG {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            let tuple = args.get(offset..end).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(tuple);
+            offset = end;
+        }
+    }
+    if selected {
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
+        // Reuse only the closed old profile grammar; startup still selects the
+        // new constructor from selected and requires a real profile below.
+        ordinary.push(OPTIMIZED_FLAG.into());
+    }
+    Ok((selected, ordinary))
+}
+/// New selection is read only at tuple boundaries; operands stay opaque. A
+/// profile cannot silently activate optimization or replace an old execution.
+fn operator_optimized_execution(
+    args: &[String],
+) -> Result<(bool, Option<RankedExpertProfileSource>, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut profile = None;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == OPTIMIZED_FLAG {
+            if selected {
+                return Err("duplicate_optimized_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if args[offset] == INTEGER_WINDOWED_FLAG {
+            ordinary.push(args[offset].clone());
+            offset += 1;
+        } else {
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            let tuple = args
+                .get(offset..end)
+                .ok_or("invalid_operator_source_pairs")?;
+            if tuple[0] == "--ranked-expert-profile" {
+                if profile.is_some()
+                    || tuple[1].is_empty()
+                    || tuple[2] != "--expert-profile-sha256"
+                    || tuple[3].len() != 64
+                    || !tuple[3]
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err("invalid_ranked_expert_profile_arguments");
+                }
+                profile = Some(RankedExpertProfileSource {
+                    path: tuple[1].clone().into(),
+                    sha256: tuple[3].clone(),
+                });
+            } else {
+                ordinary.extend_from_slice(tuple);
+            }
+            offset = end;
+        }
+    }
+    if profile.is_some() && !selected {
+        return Err("ranked_profile_requires_optimized_execution");
+    }
+    Ok((selected, profile, ordinary))
+}
+
+/// A standalone opt-in is parsed only at a source-tuple boundary. Artifact
+/// operands remain opaque and are never scanned or interpreted as switches.
+fn operator_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut sources = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == INTEGER_WINDOWED_FLAG {
+            if selected {
+                return Err("duplicate_experimental_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else {
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            let tuple = args
+                .get(offset..end)
+                .ok_or("invalid_operator_source_pairs")?;
+            sources.extend_from_slice(tuple);
+            offset = end;
+        }
+    }
+    Ok((selected, sources))
 }
 
 type OperatorSource = Option<(PathBuf, PathBuf)>;
@@ -170,6 +358,52 @@ fn kar_source(args: &[String]) -> Result<Option<(PathBuf, PathBuf)>, &'static st
             Ok(Some((PathBuf::from(archive), PathBuf::from(staging))))
         }
         _ => Err("invalid_kar_operator_arguments"),
+    }
+}
+
+#[cfg(test)]
+mod queued_owner_operator_tests {
+    use super::*;
+
+    #[test]
+    fn queued_owner_selection_requires_profile_and_refuses_conflicts_without_scanning_operands() {
+        let profile = ["--ranked-expert-profile", "sanitized-profile", "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf"].map(String::from);
+        let mtp = ["--mtp-pack", QUEUED_OWNERS_FLAG, "--mtp-staging", "private"].map(String::from);
+        let (selected, ordinary) = operator_queued_owners_execution(&mtp).unwrap();
+        assert!(!selected);
+        assert_eq!(ordinary, mtp);
+        for args in [
+            [QUEUED_OWNERS_FLAG.to_owned()].into_iter().chain(profile.clone()).chain(mtp.clone()).collect::<Vec<_>>(),
+            profile.clone().into_iter().chain(mtp.clone()).chain([QUEUED_OWNERS_FLAG.to_owned()]).collect(),
+        ] {
+            let (selected, parsed) = operator_queued_owners_execution(&args).unwrap();
+            assert!(selected);
+            let (optimized, profile, ordinary) = operator_optimized_execution(&parsed).unwrap();
+            assert!(optimized);
+            assert_eq!(profile.unwrap().path, PathBuf::from("sanitized-profile"));
+            assert_eq!(ordinary, mtp);
+        }
+        for other in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG] {
+            assert!(operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()]).is_err());
+        }
+        let (_, empty) = operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into()]).unwrap();
+        let (_, profile, _) = operator_optimized_execution(&empty).unwrap();
+        assert!(profile.is_none()); // main refuses this before spawning the owner.
+        let unknown = ["--unknown", "x", "--other", "y"].map(String::from);
+        let (_, parsed) = operator_queued_owners_execution(&unknown).unwrap();
+        let (_, _, ordinary) = operator_optimized_execution(&parsed).unwrap();
+        assert!(operator_sources_with_inherited(&ordinary).is_err());
+        let mut duplicated = vec![QUEUED_OWNERS_FLAG.to_owned()];
+        duplicated.extend(profile_tuple());
+        duplicated.extend(profile_tuple());
+        let (_, parsed) = operator_queued_owners_execution(&duplicated).unwrap();
+        assert!(operator_optimized_execution(&parsed).is_err());
+    }
+
+    fn profile_tuple() -> [String; 4] {
+        ["--ranked-expert-profile", "sanitized-profile", "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf"].map(String::from)
     }
 }
 
@@ -287,4 +521,231 @@ mod tests {
         wrong[3].clear();
         assert!(kar_source(&wrong).is_err());
     }
+}
+
+#[cfg(test)]
+mod optimized_operator_tests {
+    use super::*;
+    #[test]
+    fn optimized_profile_is_closed_at_tuple_boundaries_and_does_not_select_old_sources() {
+        let sha = "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
+        let tuple = [
+            "--ranked-expert-profile",
+            "synthetic-profile",
+            "--expert-profile-sha256",
+            sha,
+        ]
+        .map(String::from);
+        let mtp = ["--mtp-pack", OPTIMIZED_FLAG, "--mtp-staging", "private"].map(String::from);
+        let (selected, profile, ordinary) = operator_optimized_execution(&mtp).unwrap();
+        assert!(!selected);
+        assert!(profile.is_none());
+        assert_eq!(ordinary, mtp);
+        assert!(operator_optimized_execution(&tuple).is_err());
+        let args = [String::from(OPTIMIZED_FLAG)]
+            .into_iter()
+            .chain(tuple.clone())
+            .chain(mtp.clone())
+            .collect::<Vec<_>>();
+        let (selected, profile, ordinary) = operator_optimized_execution(&args).unwrap();
+        assert!(selected);
+        let profile = profile.unwrap();
+        assert_eq!(profile.path, PathBuf::from("synthetic-profile"));
+        assert_eq!(profile.sha256, sha);
+        assert_eq!(ordinary, mtp);
+        assert!(
+            operator_optimized_execution(&[OPTIMIZED_FLAG.into(), OPTIMIZED_FLAG.into()]).is_err()
+        );
+        let duplicate = args.iter().chain(&tuple).cloned().collect::<Vec<_>>();
+        assert!(operator_optimized_execution(&duplicate).is_err());
+        for length in 1..4 {
+            let incomplete = [String::from(OPTIMIZED_FLAG)]
+                .into_iter()
+                .chain(tuple[..length].iter().cloned())
+                .collect::<Vec<_>>();
+            assert!(operator_optimized_execution(&incomplete).is_err());
+        }
+        for wrong_sha in ["", "G", "0123", &"F".repeat(64)] {
+            let mut bad = tuple.clone();
+            bad[3] = wrong_sha.into();
+            let invalid = [String::from(OPTIMIZED_FLAG)]
+                .into_iter()
+                .chain(bad)
+                .collect::<Vec<_>>();
+            assert!(operator_optimized_execution(&invalid).is_err());
+        }
+        let old = [String::from(INTEGER_WINDOWED_FLAG)]
+            .into_iter()
+            .chain(mtp.clone())
+            .collect::<Vec<_>>();
+        let (optimized, profile, ordinary) = operator_optimized_execution(&old).unwrap();
+        assert!(!optimized);
+        assert!(profile.is_none());
+        assert_eq!(operator_execution(&ordinary).unwrap(), (true, mtp.to_vec()));
+    }
+}
+
+/// New option is consumed only at tuple boundaries. Values are never scanned.
+fn operator_streamed_spill_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == STREAMED_SPILL_FLAG {
+            if selected { return Err("duplicate_streamed_spill_execution_flag"); }
+            selected = true; offset += 1;
+        } else if [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
+            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            offset = end;
+        }
+    }
+    if selected {
+        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        // Only reuse old profile/source grammar; exact observed argv is untouched.
+        ordinary.push(QUEUED_OWNERS_FLAG.into());
+    }
+    Ok((selected, ordinary))
+}
+#[cfg(test)]
+mod streamed_spill_operator_tests {
+    use super::*;
+    #[test]
+    fn streamed_selection_refuses_conflicts_and_does_not_scan_source_values() {
+        let args = ["--ranked-expert-profile", "/sanitized/profile", "--expert-profile-sha256", "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf", STREAMED_SPILL_FLAG].map(String::from);
+        let (selected, ordinary) = operator_streamed_spill_execution(&args).unwrap();
+        assert!(selected); let (queued, parsed) = operator_queued_owners_execution(&ordinary).unwrap(); assert!(queued);
+        let (optimized, profile, rest) = operator_optimized_execution(&parsed).unwrap();assert!(optimized && profile.is_some() && rest.is_empty());
+        for flag in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, STREAMED_SPILL_FLAG] {
+            assert!(operator_streamed_spill_execution(&[STREAMED_SPILL_FLAG.into(), flag.into()]).is_err());
+        }
+        let opaque = ["--kar-archive", STREAMED_SPILL_FLAG, "--kar-staging", "/sanitized/stage"].map(String::from);
+        let (selected, preserved) = operator_streamed_spill_execution(&opaque).unwrap();assert!(!selected);assert_eq!(preserved, opaque);
+        assert!(operator_streamed_spill_execution(&["--unpaired".into()]).is_err());
+    }
+}
+
+fn operator_retained_scratch_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == RETAINED_SCRATCH_FLAG {
+            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
+            selected = true; offset += 1;
+        } else if [STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
+            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            offset = end;
+        }
+    }
+    if selected {
+        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        // Only reuse old profile/source grammar; exact observed argv is untouched.
+        ordinary.push(STREAMED_SPILL_FLAG.into());
+    }
+    Ok((selected, ordinary))
+}
+
+#[cfg(test)]
+mod retained_scratch_operator_tests {
+    use super::*;
+    #[test]
+    fn retained_scratch_selection_preserves_opaque_values_and_refuses_mixed_modes() {
+        let args=["--ranked-expert-profile", "sanitized", "--expert-profile-sha256", "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf", RETAINED_SCRATCH_FLAG].map(String::from);
+        let (scratch,s)=operator_retained_scratch_execution(&args).unwrap();assert!(scratch);
+        let (stream,s)=operator_streamed_spill_execution(&s).unwrap();assert!(stream);
+        let (queued,s)=operator_queued_owners_execution(&s).unwrap();assert!(queued);
+        let (optimized,profile,rest)=operator_optimized_execution(&s).unwrap();assert!(optimized && profile.is_some() && rest.is_empty());
+        for flag in [STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, RETAINED_SCRATCH_FLAG] {
+            assert!(operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(),flag.into()]).is_err());
+        }
+        let opaque=["--kar-archive",RETAINED_SCRATCH_FLAG,"--kar-staging","sanitized"].map(String::from);
+        let (selected,unchanged)=operator_retained_scratch_execution(&opaque).unwrap();assert!(!selected);assert_eq!(unchanged,opaque);
+    }
+}
+
+fn operator_resident_owners_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == RESIDENT_OWNERS_FLAG {
+            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
+            selected = true; offset += 1;
+        } else if [RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
+            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            offset = end;
+        }
+    }
+    if selected {
+        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        // Only reuse old profile/source grammar; exact observed argv is untouched.
+        ordinary.push(RETAINED_SCRATCH_FLAG.into());
+    }
+    Ok((selected, ordinary))
+}
+
+fn operator_adaptive_slots_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+    let mut selected = false;
+    let mut other_selection = false;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0;
+    while offset < args.len() {
+        if args[offset] == ADAPTIVE_SLOTS_FLAG {
+            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
+            selected = true; offset += 1;
+        } else if [RESIDENT_OWNERS_FLAG, RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
+            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            offset = end;
+        }
+    }
+    if selected {
+        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        // Only reuse old profile/source grammar; exact observed argv is untouched.
+        ordinary.push(RESIDENT_OWNERS_FLAG.into());
+    }
+    Ok((selected, ordinary))
+}
+
+/// Extract only the explicit fixture output pair. Existing source/profile pairs
+/// remain opaque four-item tuples; no operand can be interpreted as a flag.
+fn operator_public_evaluation_output(
+    args: &[String],
+) -> Result<(Option<PathBuf>, Vec<String>), &'static str> {
+    let mut output = None;
+    let mut ordinary = Vec::with_capacity(args.len());
+    let mut offset = 0usize;
+    while offset < args.len() {
+        if args[offset] == PUBLIC_EVALUATION_OUTPUT_FLAG {
+            if output.is_some() { return Err("duplicate_public_evaluation_output"); }
+            let path = args.get(offset + 1).ok_or("public_evaluation_output_required")?;
+            output = Some(PathBuf::from(path));
+            offset += 2;
+        } else if [ADAPTIVE_SLOTS_FLAG, RESIDENT_OWNERS_FLAG, RETAINED_SCRATCH_FLAG,
+            STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG]
+            .contains(&args[offset].as_str())
+        {
+            ordinary.push(args[offset].clone());
+            offset += 1;
+        } else {
+            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            offset = end;
+        }
+    }
+    Ok((output, ordinary))
 }

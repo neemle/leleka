@@ -398,6 +398,9 @@ fn retained_down_pack_scale_combine_matches_old_uploads_and_fences_abort() {
     assert!(failed.get());
     assert_eq!(ctx.allocated_bytes(), 0);
     assert_eq!(refusals.get(), 21);
+    drop(scope);
+    drop(rival);
+    drop(foreign_scope);
     ctx.synchronize().unwrap();
     ctx.close().unwrap();
     foreign.close().unwrap();

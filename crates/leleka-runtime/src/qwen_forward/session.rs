@@ -20,6 +20,13 @@ const STATE_CAPACITY: usize = 48;
 mod checkpoint;
 pub(in crate::qwen_forward) use checkpoint::TargetStepOrigin;
 
+#[path = "session_chunk.rs"]
+pub(in crate::qwen_forward) mod chunk;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "session_original_prompt.rs"]
+pub(in crate::qwen_forward) mod original_prompt;
+
 /// A transaction exclusively borrows its session. Dropping it is rollback:
 /// no committed session field is changed until `commit`.
 pub(super) struct QwenStepTxn<'session, 'driver> {
@@ -28,6 +35,8 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     position: Position,
     binding: BindingIdentity,
     _owner: Rc<()>,
+    // Allocated only by the experimental retained handoff, once per begin.
+    residual_handoff: std::cell::OnceCell<Rc<()>>,
     owner_thread: ThreadId,
     input: Option<Rc<InputReady>>,
     ple_prior: Option<PlePrior>,
@@ -38,6 +47,7 @@ pub(super) struct QwenStepTxn<'session, 'driver> {
     qsa_pending: [Option<QsaPending>; STATE_CAPACITY],
     completed_layers: u32,
     forward_output: Option<TokenId>,
+    prefill_finished: bool,
 }
 
 impl<'driver> QwenStepTxn<'_, 'driver> {
@@ -47,6 +57,19 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(super) fn position(&self) -> Position {
         self.position
+    }
+
+    // Private actual transaction identity for a retained GR scratch handoff.
+    // Numeric/token equality after rollback can never recreate this owner.
+    pub(super) fn residual_handoff_owner(&self) -> Result<Rc<()>> {
+        self.validate_binding(&self.session.binding)?;
+        self.validate_input(self.token, self.position)?;
+        Ok(Rc::clone(self.residual_handoff.get_or_init(|| Rc::new(()))))
+    }
+
+    pub(super) fn validate_projection_branch(&self, origin: &TargetStepOrigin) -> Result<()> {
+        self.check_owner()?;
+        origin.validate_projection_branch(self.session)
     }
 
     pub(super) fn validate_binding(&self, binding: &BindingIdentity) -> Result<()> {
@@ -240,8 +263,30 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(index)
     }
 
+    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    pub(super) fn native_qsa_prior(&mut self,layer:LayerId,
+        kv:&leleka_cuda_driver::QsaPromptKv<'_>)->Result<QsaIndexPrior> {
+        kv.validate_context(self.cuda_context()?).map_err(super::qsa_index::driver_error)?;
+        let index=self.qsa_slot(layer)?;
+        let prior=self.qsa_prior(layer)?;
+        if !prior.has_native_kv() {
+            // Only the genuine empty current session can create its initial
+            // snapshot from this real KV owner. Existing FP16 state never migrates.
+            if self.position.get()!=0 || prior.next_position()!=0
+                || self.session.qsa_states[index].is_some() || self.qsa_pending[index].is_some()
+            {return Err(Error::IdentityMismatch);}
+            self.qsa_priors[index]=Some(QsaIndexPrior::empty_native(self.binding.clone(),
+                &self.session.qsa_owner,layer,kv)?);
+        }
+        let prior=self.qsa_priors[index].as_ref().ok_or(Error::IdentityMismatch)?.clone();
+        self.validate_qsa_prior(&prior,layer)?;
+        prior.native_snapshot(kv)?;Ok(prior)
+    }
+
     pub(super) fn qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
         let index = self.qsa_slot(layer)?;
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         if self.qsa_priors[index].is_none() {
@@ -263,6 +308,8 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(super) fn validate_qsa_prior(&self, prior: &QsaIndexPrior, layer: LayerId) -> Result<()> {
         let index = self.qsa_slot(layer)?;
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
         prior.validate(&self.binding, &self.session.qsa_owner, layer, self.position)?;
@@ -318,7 +365,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
     /// Finite logits and greedy selection are required after every bound layer.
     pub(super) fn finish_forward(&mut self, logits: FiniteLogits) -> Result<TokenId> {
         self.validate_binding(&self.session.binding)?;
-        if self.forward_output.is_some() {
+        if self.forward_output.is_some() || self.prefill_finished {
             return Err(Error::IdentityMismatch);
         }
         if self.completed_layers != self.session.layer_count || self.session.layer_count == 0 {
@@ -330,11 +377,40 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(output)
     }
 
+    /// Known-next prefill completes all bound layers without manufacturing logits.
+    /// Only the actual final FFN producer can certify this distinct completion.
+    pub(super) fn finish_prefill(&mut self, residual: &InjectedResidual) -> Result<()> {
+        self.validate_binding(&self.session.binding)?;
+        if self.session.layer_count == 0
+            || self.completed_layers != self.session.layer_count
+            || self.forward_output.is_some()
+            || self.prefill_finished
+        {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        residual.validate_origin(&self.binding, GrRole::Ffn(self.session.layer_count - 1))?;
+        let identity = residual.identity();
+        self.validate_input(identity.token(), identity.position())?;
+        if identity.layer().get() != self.session.layer_count - 1
+            || residual.streams().len() != 10240
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if residual.streams().iter().any(|value| !value.is_finite()) {
+            return Err(Error::NonFinite);
+        }
+        self.prefill_finished = true;
+        Ok(())
+    }
+
     /// Publish the input token and advance exactly one position only after
     /// the session-owned executor callback has returned success. Kept private
     /// to this module so a stage cannot commit the shared transaction.
-    fn commit(self, output: TokenId) -> Result<()> {
+    fn commit(self, output: Option<TokenId>) -> Result<()> {
         self.check_owner()?;
+        if output.is_none() && (self.session.layer_count == 0 || !self.prefill_finished) {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
         if self.input.is_none() {
             return Err(Error::Unsupported(Stage::Input));
         }
@@ -382,11 +458,13 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
             }
         }
         if self.session.layer_count > 0 {
-            if self.completed_layers != self.session.layer_count || self.forward_output.is_none() {
+            if self.completed_layers != self.session.layer_count {
                 return Err(Error::Unsupported(Stage::Executor));
             }
-            if self.forward_output != Some(output) {
-                return Err(Error::IdentityMismatch);
+            match output {
+                Some(value) if !self.prefill_finished && self.forward_output == Some(value) => {}
+                None if self.prefill_finished && self.forward_output.is_none() => {}
+                _ => return Err(Error::IdentityMismatch),
             }
         }
         let session = self.session;
@@ -426,12 +504,14 @@ pub(crate) struct QwenSession<'driver> {
     qsa_layers: [bool; STATE_CAPACITY],
     qsa_owner: QsaOwner,
     qsa_states: [Option<QsaIndexPrior>; STATE_CAPACITY],
+    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    resident_qsa_states: [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
 
 /// Test-only retained immutable numerical content, not a restore capability.
 /// No Debug implementation: failed comparisons must never dump model tensors.
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
-pub(super) struct ResetReplaySnapshot {
+pub(crate) struct ResetReplaySnapshot {
     binding: BindingIdentity,
     predecessors: [i32; 2],
     next_position: u64,
@@ -446,11 +526,11 @@ pub(super) struct ResetReplaySnapshot {
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 impl ResetReplaySnapshot {
-    pub(super) fn has_prefix(&self, next_position: u64, predecessors: [i32; 2]) -> bool {
+    pub(crate) fn has_prefix(&self, next_position: u64, predecessors: [i32; 2]) -> bool {
         self.next_position == next_position && self.predecessors == predecessors
     }
 
-    pub(super) fn numeric_eq(&self, other: &Self) -> bool {
+    pub(crate) fn numeric_eq(&self, other: &Self) -> bool {
         let ple_equal = match (&self.ple, &other.ple) {
             (None, None) => true,
             (Some(a), Some(b)) => a.test_reset_replay_numeric_eq(b),
@@ -485,7 +565,7 @@ impl ResetReplaySnapshot {
     }
 
     // Charge complete arrays even where immutable pages are physically shared.
-    pub(super) fn retained_bytes(&self) -> Option<usize> {
+    pub(crate) fn retained_bytes(&self) -> Option<usize> {
         let mut bytes = std::mem::size_of::<Self>();
         if let Some(ple) = &self.ple {
             bytes = bytes.checked_add(ple.test_reset_replay_payload_bytes()?)?;
@@ -502,7 +582,90 @@ impl ResetReplaySnapshot {
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 impl QwenSession<'_> {
-    pub(super) fn test_reset_replay_snapshot(
+    pub(super) fn oracle_capture_committed(
+        &self,
+        binding: &ModelBinding,
+        position: u64,
+    ) -> Result<()> {
+        let s = self.test_reset_replay_snapshot(binding)?;
+        let prior = if position == 0 { [-1, 0] } else { [0, 1] };
+        if position > 1
+            || !s.has_prefix(position + 1, prior)
+            || s.layer_count != 48
+            || !s.ple_required
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut gdn = Vec::new();
+        gdn.try_reserve_exact(36 * (786432 + 30720))
+            .map_err(|_| Error::InputAllocation)?;
+        let mut tails = Vec::new();
+        let mut dead = Vec::new();
+        let mut blocks = Vec::new();
+        let mut gc = 0;
+        let mut qc = 0;
+        for index in 0..48 {
+            if index % 4 != 3 {
+                if !s.gdn_layers[index] || s.qsa_layers[index] {
+                    return Err(Error::IdentityMismatch);
+                }
+                let state = s.gdn[index].as_ref().ok_or(Error::IdentityMismatch)?;
+                if state.values().len() != 786432 || state.history().len() != 30720 {
+                    return Err(Error::InvalidDimension);
+                }
+                gdn.extend_from_slice(state.values());
+                gdn.extend_from_slice(state.history());
+                gc += 1;
+            } else {
+                if !s.qsa_layers[index] || s.gdn_layers[index] {
+                    return Err(Error::IdentityMismatch);
+                }
+                let state = s.qsa[index].as_ref().ok_or(Error::IdentityMismatch)?;
+                let (k, v, pooled, tail, d) = state.oracle_capture_parts()?;
+                super::oracle_capture::file_bytes(&format!("layer{index}.k.f16"), &k)?;
+                super::oracle_capture::file_bytes(&format!("layer{index}.v.f16"), &v)?;
+                super::oracle_capture::file_f32(&format!("layer{index}.pooled.f32"), &pooled)?;
+                tails.extend_from_slice(&tail);
+                dead.extend_from_slice(&d);
+                // Original native append changes initialized -1 only upon completed block (pos 3).
+                // Fixed prefixes 1/2 have no independent candidate block-pos storage; normalize metadata only.
+                blocks.push((-1i32).to_le_bytes());
+                qc += 1;
+            }
+        }
+        if gc != 36 || qc != 12 {
+            return Err(Error::InvalidDimension);
+        }
+        super::oracle_capture::file_f32("gdn_recurrence_conv.f32", &gdn)?;
+        super::oracle_capture::file_f32(
+            "ple_history.f32",
+            s.ple
+                .as_ref()
+                .ok_or(Error::IdentityMismatch)?
+                .oracle_history(),
+        )?;
+        super::oracle_capture::file_f32("qsa_tail.f32", &tails)?;
+        super::oracle_capture::file_f32("qsa_dead.f32", &dead)?;
+        super::oracle_capture::file_bytes("qsa_block_pos.i32", &blocks.concat())?;
+        super::oracle_capture::file_bytes("next_position.i64", &s.next_position.to_le_bytes())?;
+        let tokens: [i32; 2] = [0, 1];
+        super::oracle_capture::file_bytes(
+            "tokens.i32",
+            &tokens[..(position + 1) as usize]
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )?;
+        super::oracle_capture::file_bytes(
+            "ple_prev.i32",
+            &s.predecessors
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(())
+    }
+    pub(crate) fn test_reset_replay_snapshot(
         &self,
         binding: &ModelBinding,
     ) -> Result<ResetReplaySnapshot> {
@@ -622,6 +785,8 @@ impl<'driver> QwenSession<'driver> {
             }),
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            resident_qsa_states: std::array::from_fn(|_|None),
         }
     }
 
@@ -667,6 +832,7 @@ impl<'driver> QwenSession<'driver> {
         Ok(QwenStepTxn {
             binding: self.binding.clone(),
             _owner: self.owner.clone(),
+            residual_handoff: std::cell::OnceCell::new(),
             owner_thread: self.owner_thread,
             session: self,
             token,
@@ -680,6 +846,7 @@ impl<'driver> QwenSession<'driver> {
             qsa_pending: std::array::from_fn(|_| None),
             completed_layers: 0,
             forward_output: None,
+            prefill_finished: false,
         })
     }
 
@@ -692,6 +859,18 @@ impl<'driver> QwenSession<'driver> {
         binding: &BindingIdentity,
         execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<TokenId>,
     ) -> Result<TokenId> {
+        self.transact_completion(token, position, binding, |txn| execute(txn).map(Some))?
+            .ok_or(Error::IdentityMismatch)
+    }
+
+    /// Private completion seam; None requires a genuine finish_prefill producer.
+    pub(super) fn transact_completion(
+        &mut self,
+        token: TokenId,
+        position: Position,
+        binding: &BindingIdentity,
+        execute: impl FnOnce(&mut QwenStepTxn<'_, 'driver>) -> Result<Option<TokenId>>,
+    ) -> Result<Option<TokenId>> {
         let mut txn = self.begin(token, position)?;
         txn.validate_binding(binding)?;
         let output = match execute(&mut txn) {
@@ -737,6 +916,8 @@ impl<'driver> QwenSession<'driver> {
         self.gdn_states = std::array::from_fn(|_| None);
         self.qsa_owner = QsaOwner::new();
         self.qsa_states = std::array::from_fn(|_| None);
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        {self.resident_qsa_states=std::array::from_fn(|_|None);}
         self.cuda_failed = false;
         Ok(())
     }
@@ -764,6 +945,8 @@ impl QwenSession<'_> {
             qsa_layers: [false; STATE_CAPACITY],
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            resident_qsa_states: std::array::from_fn(|_|None),
         }
     }
 }
@@ -774,12 +957,68 @@ mod tests {
     use crate::model_binding::qwen4exp_input::BindingIdentity;
     use crate::qwen_forward::contract::Dimension;
 
+    #[test]
+    fn retained_gr_handoff_identity_is_lazy_and_refuses_same_position_rebegin() {
+        // Actual contextless begin/abort state; no fabricated device producer.
+        let mut session = QwenSession::test_session(BindingIdentity::test_identity());
+        let session_owner = Rc::clone(&session.owner);
+        let first_owner = {
+            let first = session.begin(token(1), position(0)).unwrap();
+            assert!(first.residual_handoff.get().is_none());
+            let owner = first.residual_handoff_owner().unwrap();
+            assert!(Rc::ptr_eq(&owner, &first.residual_handoff_owner().unwrap()));
+            owner
+        };
+        assert!(Rc::ptr_eq(&session_owner, &session.owner));
+        let second = session.begin(token(1), position(0)).unwrap();
+        assert!(second.residual_handoff.get().is_none());
+        assert!(!Rc::ptr_eq(
+            &first_owner,
+            &second.residual_handoff_owner().unwrap()
+        ));
+    }
+
     fn token(value: u64) -> TokenId {
         TokenId::new(value, Dimension::new(248_320).unwrap()).unwrap()
     }
 
     fn position(value: u64) -> Position {
         Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn headfree_prefill_refuses_metadata_completion_without_actual_final_producer() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        session.layer_count = 48;
+        let result = session.transact_completion(token(3), position(0), &binding, |txn| {
+            txn.stage_input(InputReady::test_fixture(
+                token(3),
+                position(0),
+                binding.clone(),
+            ))?;
+            // Synthetic count is only a refusal fixture; it cannot certify prefill.
+            txn.completed_layers = 48;
+            Ok(None)
+        });
+        assert_eq!(result, Err(Error::Unsupported(Stage::Executor)));
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
+    }
+
+    #[test]
+    fn headfree_prefill_refuses_zero_layer_fixture_and_preserves_history() {
+        let binding = BindingIdentity::test_identity();
+        let mut session = QwenSession::test_session(binding.clone());
+        let result = session.transact_completion(token(3), position(0), &binding, |txn| {
+            txn.stage_input(InputReady::test_fixture(
+                token(3),
+                position(0),
+                binding.clone(),
+            ))?;
+            Ok(None)
+        });
+        assert_eq!(result, Err(Error::Unsupported(Stage::Executor)));
+        assert_eq!((session.next_position, session.predecessors), (0, [-1, -1]));
     }
 
     #[test]

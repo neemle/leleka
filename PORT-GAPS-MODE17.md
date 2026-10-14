@@ -1,0 +1,61 @@
+# Mode17 MTP / NativeHead / Verifier source gaps
+
+Read-only snapshot, 2026-10-12. Audit artifact only; no builds, tests, GPU,
+Strata, model or daemon execution. Paths below are relative to this source-port
+tree or to the imported `engine/strata/`. Root integration remains mutable.
+This is a bounded core-path ledger, not a whole-project completion certificate.
+
+## Actionable remaining boundaries
+
+| Original source / function | Current Rust boundary | Required completion |
+| --- | --- | --- |
+| `src/core/mtp.cpp:143` `MtpDrafter::load`; `:380` `bind`; `:677` `kv_restore`; `include/strata/core/mtp.hpp` `idle/device/tensor_*` | `cuda-driver/src/original_mtp_loader.rs:278` always returns `MissingOperations`. `original_mtp_actor.rs:140` always returns operation-specific `Unselected`. Existing `mtp_original_full_*` implements genuine forward/graph owners, not an RT-directory loader. | Actual dense.txt/dense.bin/experts.bin loading, required-name check at original stage, real geometry/session/device capture, optional draft_vocab head gather, coupled setup and retained ring resume/idle linkage. Do not substitute configuration metadata for those owners. No actor reset exists upstream. |
+| `src/core/verify.cpp:405` `record_window`, `:925` `capture`, `:988` `capture_commit`, `:1054` `run` | `original_verify.rs:235` defines `OriginalVerifyGraphResources`; `original_verify_schedule.rs` owns real streams/graphs/doorbells and accepts a caller recording closure. No concrete implementation of that combined verifier resource trait was found in `crates/`. | Implement retained whole 48-layer native window resources, actual projection/GR/GDN/QSA/MoE/head command recording, cache-slot/source lifetime and CPU pool/PCIe plan callbacks. Record all T graphs and real commit graph before `run`; existing scheduler alone is not the window producer. |
+| `mtp.cpp` `draft/draft_first` and `verify.cpp` `run/commit/wait_commit`, used together by mode17 generation | `qwen_forward/original_spec_draft.rs` defines `OriginalDraftEngine` / `OriginalFirstDraftEngine`; `original_spec_controller.rs:20` defines `OriginalSpecEngine`. No concrete impl or production `OriginalSpecController::new` call was found. The real driver `OriginalMtpDrafter` and verifier receipt bridge already exist. | Bind the genuine verifier receipts, all-T residual catch-up, actual MTP ring/full seed, accepted-prefix replay/publication, adaptive work and BOTH checkpoint restoration to these traits; then select that controller in the actual serving owner. Preserve sampled history/counter and async commit event dependencies. |
+| `include/strata/core/verify.hpp` `set_stage/set_next`; `src/core/verify.cpp:191,1054,1382,1412`; `core/on_device.hpp` | `OriginalVerifier` loops all 48 layers, has no next-stage owner or stage handoff fields. Context identity exists, but the unselected MTP actor cannot infer an actual current CUDA device ordinal. | Port stage bounds, mapped portable R+pending-bo+inject handoff, next-user CPU dispatch and last-stage head/sampling/final_R/commit forwarding. This is an absent multi-GPU mode17 leaf, not a single-device quality defect. |
+| `verify.cpp:137,158,899,1323,1422` public release/diag/profile/logprob/logit APIs | Internal Rust bounded wait release, commit event and completed-row bridge are present. No equivalent public diagnostic/watchdog registry, profile report, window_logprobs or copy_logits API was found in the inspected Original Rust modules. | Expose the actual live verifier release/diagnostic owner; port literal GPU-stage stamps and completed logit/logprob readout (including LOGPOS_TOPK). Keep capture-only graphs inadmissible for readout. Do not call the existing internal release absent. |
+
+## Existing source that must not be reported missing
+
+- `native_head.rs` / `output_native.rs` retain unchanged head weights and real
+  mapped/fallback embedding, T1..8 head rows, request sampling/history and MTP
+  head-weight loans. `model-format/src/gguf_native_head.rs` has shard/architecture
+  and `strata-embd` override parsing. Production binding of these owners remains
+  part of the controller gap above, rather than an absent arithmetic leaf.
+- NativeHead's earlier penalties-off empty-history refusal is already corrected
+  in current `native_head.rs:140..158`; do not reopen that stale finding.
+- Verifier GDN/QSA accepted-prefix journals, stream release and async commit event
+  are real implementations; the missing piece is their complete window resource
+  adapter and serving use, not fake reimplementation of those owners.
+- `original_session_state.rs` implements physical carve/primary RoPE registration
+  and release. This audit does not certify every optional `session.cpp` graph,
+  replay sweep or loop frontend as ported.
+
+## Sealing is separately pending, not a new arithmetic gap
+
+`native_head.rs` NATIVE/IQ/SAMPLER_ASSET and `original_verify.rs` ASSET/QSA_ASSET
+are explicitly `None`; constructors refuse. MTP scalar/full leaves also check
+unsealed compiled assets. Source-first authorization prohibits building here;
+Root must seal actual recipes only after source closure. A filename/PTX placeholder
+is not an executable or numerical acceptance result.
+
+## Observed source pins
+
+Original imported upstream: `d9ab8435f654c368c586340d490915f6addf56a3`.
+SHA256:
+
+- `core/mtp.cpp`: `71d8a93f6edc18916a5df9954cba372833f3cfd4efd952e2aedaed089a8d3fb4`
+- `core/native_head.cpp`: `e4c7865002ad5a22b797c055c0780956469b8128b47bc03529e469a7c93e82c6`
+- `core/verify.cpp`: `b5af6d947a4c2afbfd66db7a7dab0282e8fbf9ab8b58227f5e0f2ea502f8a0dd`
+- `core/session.cpp`: `1e3a979614dae1910924e592ae1e2190afd8c6eb14438d7fdba5886ea034de18`
+
+Rust pins below are the read-time snapshot, not a seal of Root's entire tree.
+No runtime trace or hardware parity is inferred from these source reads.
+
+- `original_mtp_actor.rs`: `803343141b4540fc1a6294d5f72ccea27d8f39f10b356f56285306f6862b3e8a`
+- `original_mtp_loader.rs`: `40d89efb3da51bdfd854999d00828518869a43c352cfb716c612d612bd7e6267`
+- `original_verify.rs`: `4fdf15d8d1070bccd4ae7617e2caf35137a605e9cea2843b36fa9a9f4023e85f`
+- `original_verify_schedule.rs`: `ad8c2e457f66bd9f60a75b4ba7257684e13b76813c1e5a6815213414fb3b32e8`
+- `native_head.rs`: `3f39fd575336a232d609c8a3f968f222b819e75603b36ccd0fbaf533d5d43a4d`
+- `original_spec_controller.rs`: `04c50717e0f0cd34af9116c2e2977acb7c8b7145e674dd5c8880617d517f5df3`
+- `original_spec_draft.rs`: `fce64b72b628201f1d3f61b4ff21a92b1d32f5f3352642fa9b4bc0d2561c8572`

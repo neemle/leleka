@@ -1,0 +1,37 @@
+.version 8.0
+.target sm_80
+.address_size 64
+.visible .entry leleka_gr_read_finite(.param .u64 p0,.param .u64 p1,.param .u64 p2,.param .u64 p3,.param .u64 p4,.param .u64 p5) {
+.reg .pred p;
+.reg .b32 r<8>;
+.reg .b64 a<9>;
+mov.u32 r0,%ctaid.x; mov.u32 r1,%ntid.x; mov.u32 r2,%tid.x; mad.lo.u32 r3,r0,r1,r2;
+mul.wide.u32 a6,r3,4;
+ld.param.u64 a5,[p5];
+setp.ge.u32 p,r3,10240; @p bra L0;
+ld.param.u64 a0,[p0];
+add.u64 a7,a0,a6; ld.global.u32 r4,[a7]; and.b32 r5,r4,0x7f800000; setp.ne.u32 p,r5,0x7f800000; @p bra L0;
+atom.global.or.b32 r6,[a5],1;
+L0:
+setp.ge.u32 p,r3,320; @p bra L1;
+ld.param.u64 a1,[p1];
+add.u64 a7,a1,a6; ld.global.u32 r4,[a7]; and.b32 r5,r4,0x7f800000; setp.ne.u32 p,r5,0x7f800000; @p bra L1;
+atom.global.or.b32 r6,[a5],2;
+L1:
+setp.ge.u32 p,r3,320; @p bra L2;
+ld.param.u64 a2,[p2];
+add.u64 a7,a2,a6; ld.global.u32 r4,[a7]; and.b32 r5,r4,0x7f800000; setp.ne.u32 p,r5,0x7f800000; @p bra L2;
+atom.global.or.b32 r6,[a5],4;
+L2:
+setp.ge.u32 p,r3,10240; @p bra L3;
+ld.param.u64 a3,[p3];
+add.u64 a7,a3,a6; ld.global.u32 r4,[a7]; and.b32 r5,r4,0x7f800000; setp.ne.u32 p,r5,0x7f800000; @p bra L3;
+atom.global.or.b32 r6,[a5],8;
+L3:
+setp.ge.u32 p,r3,10240; @p bra L4;
+ld.param.u64 a4,[p4];
+add.u64 a7,a4,a6; ld.global.u32 r4,[a7]; and.b32 r5,r4,0x7f800000; setp.ne.u32 p,r5,0x7f800000; @p bra L4;
+atom.global.or.b32 r6,[a5],16;
+L4:
+ret;
+}

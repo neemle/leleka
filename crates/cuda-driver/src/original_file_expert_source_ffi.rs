@@ -1,0 +1,420 @@
+//! Audited Linux FileExpertSource storage boundary. Address records are private;
+//! no Context, Rc, CUDA buffer or source certificate is Send.
+use crate::{Error, Result};
+use std::{
+    ffi::{CStr, c_void},
+    sync::Arc,
+};
+type P = *mut c_void;
+type Alloc = unsafe extern "C" fn(*mut P, usize, u32) -> i32;
+type Free = unsafe extern "C" fn(P) -> i32;
+type Register = unsafe extern "C" fn(P, usize, u32) -> i32;
+type DtoH = unsafe extern "C" fn(P, u64, usize, P) -> i32;
+type Alias = unsafe extern "C" fn(*mut u64, P, u32) -> i32;
+fn check(n: &'static str, c: i32) -> Result<()> {
+    if c == 0 {
+        Ok(())
+    } else {
+        Err(Error::Driver {
+            operation: n,
+            code: c,
+        })
+    }
+}
+pub(crate) struct Api {
+    library: usize,
+    alloc: Alloc,
+    free: Free,
+    register: Register,
+    unregister: Free,
+    alias: Alias,
+    dtoh: DtoH,
+}
+impl Drop for Api {
+    fn drop(&mut self) {
+        unsafe {
+            libc::dlclose(self.library as P);
+        }
+    }
+}
+impl Api {
+    pub(crate) fn load() -> Result<Arc<Self>> {
+        let l =
+            unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if l.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        struct Opening(P);
+        impl Drop for Opening {
+            fn drop(&mut self) {
+                unsafe {
+                    libc::dlclose(self.0);
+                }
+            }
+        }
+        let opening = Opening(l);
+        fn symbol(l: P, n: &'static CStr) -> Result<P> {
+            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+            if p.is_null() {
+                Err(Error::MissingSymbol(
+                    n.to_str().unwrap_or("FileExpertSource symbol"),
+                ))
+            } else {
+                Ok(p)
+            }
+        }
+        macro_rules! sym {
+            ($n:literal,$t:ty) => {
+                unsafe { std::mem::transmute::<P, $t>(symbol(l, $n)?) }
+            };
+        }
+        let api = Arc::new(Self {
+            library: l as usize,
+            alloc: sym!(c"cuMemHostAlloc", Alloc),
+            free: sym!(c"cuMemFreeHost", Free),
+            register: sym!(c"cuMemHostRegister_v2", Register),
+            unregister: sym!(c"cuMemHostUnregister", Free),
+            alias: sym!(c"cuMemHostGetDevicePointer_v2", Alias),
+            dtoh: sym!(c"cuMemcpyDtoHAsync_v2", DtoH),
+        });
+        std::mem::forget(opening);
+        Ok(api)
+    }
+    pub(crate) fn allocate(&self, bytes: usize, pin: bool) -> Result<Arena> {
+        if bytes == 0 {
+            return Ok(Arena {
+                address: 0,
+                bytes: 0,
+                alias: 0,
+                full_pin: false,
+                partial: 0,
+                locked: 0,
+                lock_off: 0,
+            });
+        }
+        if pin {
+            let mut p = std::ptr::null_mut();
+            if unsafe { (self.alloc)(&mut p, bytes, 3) } == 0 && !p.is_null() {
+                let mut alias = 0;
+                if unsafe { (self.alias)(&mut alias, p, 0) } == 0 && alias != 0 {
+                    return Ok(Arena {
+                        address: p as usize,
+                        bytes,
+                        alias,
+                        full_pin: true,
+                        partial: 0,
+                        locked: 0,
+                        lock_off: 0,
+                    });
+                }
+                check("cuMemFreeHost", unsafe { (self.free)(p) })?;
+            }
+        }
+        let p = unsafe { libc::malloc(bytes) };
+        if p.is_null() {
+            return Err(Error::HostAllocation);
+        }
+        Ok(Arena {
+            address: p as usize,
+            bytes,
+            alias: 0,
+            full_pin: false,
+            partial: 0,
+            locked: 0,
+            lock_off: 0,
+        })
+    }
+    pub(crate) fn exchange_allocate(&self, bytes: usize) -> Result<Arena> {
+        if bytes == 0 {
+            return Err(Error::InvalidSize);
+        }
+        let mut p = std::ptr::null_mut();
+        if unsafe { (self.alloc)(&mut p, bytes, 0) } == 0 && !p.is_null() {
+            return Ok(Arena {
+                address: p as usize,
+                bytes,
+                alias: 0,
+                full_pin: true,
+                partial: 0,
+                locked: 0,
+                lock_off: 0,
+            });
+        }
+        let p = unsafe { libc::malloc(bytes) };
+        if p.is_null() {
+            return Err(Error::HostAllocation);
+        }
+        Ok(Arena {
+            address: p as usize,
+            bytes,
+            alias: 0,
+            full_pin: false,
+            partial: 0,
+            locked: 0,
+            lock_off: 0,
+        })
+    }
+    pub(crate) fn exchange_copy(
+        &self,
+        arena: &Arena,
+        offset: usize,
+        source: super::BufferHandle,
+        bytes: usize,
+        stream: usize,
+    ) -> Result<()> {
+        source.validate_extent(bytes)?;
+        if bytes == 0
+            || offset.checked_add(bytes).is_none_or(|n| n > arena.bytes)
+            || arena.address == 0
+        {
+            return Err(Error::InvalidSize);
+        }
+        check("cuMemcpyDtoHAsync_v2", unsafe {
+            (self.dtoh)(
+                (arena.address + offset) as P,
+                source.qwen_address(),
+                bytes,
+                stream as P,
+            )
+        })
+    }
+    pub(crate) fn register_prefix(&self, arena: &mut Arena, bytes: usize) -> Result<bool> {
+        if arena.full_pin || arena.partial != 0 || bytes == 0 || bytes > arena.bytes {
+            return Err(Error::InvalidSize);
+        }
+        if unsafe { (self.register)(arena.address as P, bytes, 3) } != 0 {
+            return Ok(false);
+        }
+        arena.partial = bytes;
+        let mut alias = 0;
+        if unsafe { (self.alias)(&mut alias, arena.address as P, 0) } == 0 && alias != 0 {
+            arena.alias = alias;
+        } else {
+            check("cuMemHostUnregister", unsafe {
+                (self.unregister)(arena.address as P)
+            })?;
+            arena.partial = 0;
+        }
+        // Original stops after the first accepted registration even if alias fails.
+        Ok(true)
+    }
+    pub(crate) fn close(&self, arena: &mut Arena) -> Result<()> {
+        if arena.address == 0 {
+            return Ok(());
+        }
+        if arena.full_pin {
+            check("cuMemFreeHost", unsafe { (self.free)(arena.address as P) })?;
+        } else {
+            if arena.partial > 0 {
+                check("cuMemHostUnregister", unsafe {
+                    (self.unregister)(arena.address as P)
+                })?;
+                arena.partial = 0;
+            }
+            if arena.locked > 0 {
+                unsafe {
+                    libc::munlock((arena.address + arena.lock_offset()) as P, arena.locked);
+                }
+            }
+            unsafe {
+                libc::free(arena.address as P);
+            }
+        }
+        arena.address = 0;
+        arena.alias = 0;
+        Ok(())
+    }
+}
+/// Raw allocation is not readable until every retained fill job has joined.
+/// No Drop CUDA call without a genuine entered Context; actor closes explicitly.
+pub(crate) struct Arena {
+    address: usize,
+    bytes: usize,
+    alias: u64,
+    full_pin: bool,
+    partial: usize,
+    locked: usize,
+    lock_off: usize,
+}
+impl Arena {
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+    pub(crate) fn pin_limit(&self) -> usize {
+        if self.full_pin {
+            self.bytes
+        } else {
+            self.partial
+        }
+    }
+    pub(crate) fn locked(&self) -> usize {
+        self.locked
+    }
+    fn lock_offset(&self) -> usize {
+        self.lock_off
+    }
+    pub(crate) fn lock_remainder(&mut self) {
+        self.lock_off = self.partial;
+        let n = self.bytes - self.partial;
+        if n > 0 && unsafe { libc::mlock((self.address + self.partial) as P, n) } == 0 {
+            self.locked = n;
+        }
+    }
+    pub(crate) fn write(&self, offset: usize, parts: [&[u8]; 3]) -> Result<Copy> {
+        let mut n = 0usize;
+        let mut source = [(0, 0); 3];
+        for (i, p) in parts.into_iter().enumerate() {
+            if p.is_empty() {
+                return Err(Error::InvalidSize);
+            }
+            n = n.checked_add(p.len()).ok_or(Error::InvalidSize)?;
+            source[i] = (p.as_ptr() as usize, p.len());
+        }
+        if offset.checked_add(n).is_none_or(|n| n > self.bytes) {
+            return Err(Error::InvalidSize);
+        }
+        Ok(Copy {
+            source,
+            destination: self.address.checked_add(offset).ok_or(Error::InvalidSize)?,
+            bytes: n,
+        })
+    }
+    pub(crate) fn part(&self, offset: usize, bytes: usize) -> Result<&[u8]> {
+        if offset.checked_add(bytes).is_none_or(|n| n > self.bytes) || self.address == 0 {
+            return Err(Error::InvalidSize);
+        }
+        // SAFETY: caller only exposes this after all initialization workers joined.
+        Ok(unsafe { std::slice::from_raw_parts((self.address + offset) as *const u8, bytes) })
+    }
+    pub(crate) fn overwrite(&self, offset: usize, source: &[u8]) -> Result<()> {
+        if source.is_empty()
+            || offset
+                .checked_add(source.len())
+                .is_none_or(|n| n > self.bytes)
+            || self.address == 0
+        {
+            return Err(Error::InvalidSize);
+        }
+        let d = self.address.checked_add(offset).ok_or(Error::InvalidSize)?;
+        let p = source.as_ptr() as usize;
+        if p < d + source.len() && d < p + source.len() {
+            return Err(Error::InvalidSize);
+        }
+        // SAFETY: source actor owns the exclusive mutable complement and all earlier
+        // blob loans/DMA consumers have ended before actual cache-completion commit.
+        unsafe {
+            std::ptr::copy_nonoverlapping(source.as_ptr(), d as *mut u8, source.len());
+        }
+        Ok(())
+    }
+    pub(crate) fn alias(&self, offset: usize, bytes: usize) -> Result<Option<u64>> {
+        if offset.checked_add(bytes).is_none_or(|n| n > self.bytes) {
+            return Err(Error::InvalidSize);
+        }
+        if self.alias == 0 || offset + bytes > self.pin_limit() {
+            return Ok(None);
+        }
+        self.alias
+            .checked_add(offset as u64)
+            .map(Some)
+            .ok_or(Error::InvalidSize)
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Copy {
+    source: [(usize, usize); 3],
+    destination: usize,
+    bytes: usize,
+}
+impl Copy {
+    pub(crate) fn into_slice(parts: [&[u8]; 3], out: &mut [u8]) -> Result<Self> {
+        let n = parts.iter().try_fold(0usize, |n, p| {
+            n.checked_add(p.len()).ok_or(Error::InvalidSize)
+        })?;
+        if n > out.len() {
+            return Err(Error::InvalidSize);
+        }
+        Ok(Self {
+            source: parts.map(|p| (p.as_ptr() as usize, p.len())),
+            destination: out.as_mut_ptr() as usize,
+            bytes: n,
+        })
+    }
+    pub(crate) fn run(&self) -> Result<()> {
+        let mut at = 0usize;
+        for (p, n) in self.source {
+            let d = self.destination.checked_add(at).ok_or(Error::InvalidSize)?;
+            if p == 0 || n == 0 || p.checked_add(n).is_none_or(|e| p < d + n && d < e) {
+                return Err(Error::InvalidSize);
+            }
+            unsafe {
+                std::ptr::copy_nonoverlapping(p as *const u8, d as *mut u8, n);
+            }
+            at = at.checked_add(n).ok_or(Error::InvalidSize)?;
+        }
+        if at != self.bytes {
+            return Err(Error::InvalidSize);
+        }
+        Ok(())
+    }
+}
+pub(crate) fn warm(parts: [&[u8]; 3]) {
+    for p in parts {
+        let first = (p.as_ptr() as usize) & !4095usize;
+        let end = (p.as_ptr() as usize).saturating_add(p.len());
+        if end > first {
+            unsafe {
+                libc::madvise(first as P, end - first, libc::MADV_WILLNEED);
+            }
+        }
+    }
+}
+
+pub(crate) fn copy_parts_record(parts: [(usize, usize); 3], out: &mut [u8]) -> Result<Copy> {
+    let n = parts.iter().try_fold(0usize, |n, (_, b)| {
+        n.checked_add(*b).ok_or(Error::InvalidSize)
+    })?;
+    if n > out.len()
+        || parts
+            .iter()
+            .any(|(p, b)| *p == 0 || *b == 0 || p.checked_add(*b).is_none())
+    {
+        return Err(Error::InvalidSize);
+    }
+    Ok(Copy {
+        source: parts,
+        destination: out.as_mut_ptr() as usize,
+        bytes: n,
+    })
+}
+pub(crate) fn copy_parts_to(parts: [(usize, usize); 3], out: &mut [u8]) -> Result<()> {
+    copy_parts_record(parts, out)?.run()
+}
+/// Original std::thread's Linux default pthread stack derives from the startup
+/// RLIMIT_STACK. Root must preserve this launch limit; no system limit is set.
+pub(crate) fn worker_stack_bytes() -> Result<usize> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_STACK, &mut limit) } != 0
+        || limit.rlim_cur == 0
+        || limit.rlim_cur == libc::RLIM_INFINITY
+    {
+        return Err(Error::BudgetExceeded);
+    }
+    let n = usize::try_from(limit.rlim_cur).map_err(|_| Error::BudgetExceeded)?;
+    if n < libc::PTHREAD_STACK_MIN || n > 16 * 1024 * 1024 {
+        return Err(Error::BudgetExceeded);
+    }
+    Ok(n)
+}
+pub(crate) fn partial_pin_cap(value: Option<&str>) -> usize {
+    let v = value.and_then(|v| std::ffi::CString::new(v).ok());
+    // Original atof positive-prefix semantics (including whitespace/exponent).
+    let n = v.as_ref().map_or(24.0, |v| unsafe {
+        libc::strtod(v.as_ptr(), std::ptr::null_mut())
+    });
+    let n = if n > 0.0 { n } else { 24.0 };
+    (n * 1073741824.0) as usize
+}

@@ -532,6 +532,7 @@ fn miniature() -> (Qwen4ExpArtifact, [TinyOwner; 2]) {
             topology,
             tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
             roles,
+            resident_experts: None,
         },
         [first, second],
     )
@@ -966,6 +967,7 @@ fn rank1_vector_owner(kind: u32, expected: &[u8]) -> (Qwen4ExpArtifact, [TinyOwn
             topology: topology(&metadata[0]).unwrap(),
             tokenizer: metadata.into_iter().next().unwrap().tokenizer.unwrap(),
             roles,
+            resident_experts: None,
         },
         [first, second],
     )

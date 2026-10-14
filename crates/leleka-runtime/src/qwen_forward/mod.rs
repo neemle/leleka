@@ -10,14 +10,75 @@ pub(crate) mod input;
 pub(crate) mod kar_ple_cache;
 pub(crate) mod moe_expert;
 pub(crate) mod moe_route;
+// Original Strata prefill MoE router + shared expert over a whole micro-window of genuine FFN reads.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod moe_prefill_batch;
+mod router_scratch;
 pub(crate) mod moe_weight_cache;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod oracle_capture;
 pub(crate) mod output;
 pub(crate) mod qsa_attention;
 pub(crate) mod qsa_index;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod qsa_prefill_batch;
 pub(crate) mod session;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[allow(dead_code)]
+pub(crate) mod cpu_expert_miss;
 
 pub(crate) mod mtp;
 pub(crate) mod mtp_attention;
 pub(crate) mod mtp_decode;
 pub(crate) mod mtp_experts;
 pub(crate) mod mtp_gr;
+
+pub(crate) mod q6_attention_columns;
+
+mod chunk_modules;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod layer0_mmq_observation;
+
+mod shared_expert_workspace;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod owner_wall_profile;
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod qsa_prompt_index;
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod qsa_native_resources;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod qsa_decode_index;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod qsa_decode_attention;
+
+pub(crate) mod original_sampler;
+
+pub(crate) mod prompt_device_rows;
+
+// Literal Original serve draft/verification scheduling; actual device adapters own execution.
+pub(crate) mod original_spec_controller;
+pub(crate) mod original_spec_draft;
+pub(crate) mod original_spec_policy;
+pub(crate) mod original_spec_suffix;
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_cache_startup;
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_file_cache_source;
+
+#[cfg(all(target_os="linux",target_pointer_width="64"))]
+pub(crate) mod output_native;
+
+// The selected Original MTP owner joins the exact native output, retained
+// weights and one shared scalar/full/ring layout.  Execution still enters only
+// through the verified-session adapter, never through host-made row metadata.
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod original_mtp_full_owner;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod original_mtp_verified_adapter;

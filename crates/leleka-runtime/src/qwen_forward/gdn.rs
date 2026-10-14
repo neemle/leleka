@@ -25,6 +25,23 @@ mod input_scratch;
 pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 #[path = "gdn_chain.rs"]
 mod chain;
+pub(in crate::qwen_forward) use chain::QkScratch;
+// Original default fused T1 step (STRA-169): runtime entry of the closed `GdnFusedT1` driver program.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_fused_t1_step.rs"]
+mod fused_t1_step;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_chunk_fused.rs"]
+mod chunk_fused;
+#[path = "gdn_chunk_device.rs"]
+pub(in crate::qwen_forward) mod chunk_device;
+#[path = "gdn_chunk_producer.rs"]
+mod chunk_producer;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_prefill_batch.rs"]
+pub(in crate::qwen_forward) mod prefill_batch;
+#[path = "gdn_verification.rs"]
+pub(in crate::qwen_forward) mod verification;
 const WIDTH: usize = 128;
 const KEY_HEADS: usize = 16;
 const VALUE_HEADS: usize = 48;
@@ -36,6 +53,7 @@ const STATE_ELEMENTS: usize = WIDTH * VALUE_HEADS * WIDTH;
 // Independent projection tile peak < 1MiB; convolution < 0.5MiB.
 const DEVICE_PEAK: usize = 128 * 1024 * 1024;
 type CandidatePair = (Box<[f32]>, Box<[f32]>);
+pub(in crate::qwen_forward) const FOUR_BORROW_BYTES: usize = (2 * CHANNELS + 48 + 48) * 4;
 pub(super) struct GdnReady {
     identity: TokenLayer,
     binding: BindingIdentity,
@@ -61,6 +79,28 @@ impl GdnReady {
 }
 pub(crate) struct GdnStage;
 impl GdnStage {
+    /// Select the native program only from this model's actual eager owner.
+    /// Every verification row uses the same program/generation; ordinary
+    /// chunk rows retain their real state and separate candidate.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn step_chunk_selected<'ctx>(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'ctx>,
+        owner: &mut chunk_device::GdnChunkDevice<'ctx>,
+        row: super::session::chunk::GdnChunkRow,
+        projection: Option<&mut super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
+    ) -> Result<chunk_producer::ChunkReady> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if cache.has_native_qsa() {
+            let program = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
+            return Self::step_chunk_fused(binding, layer, input, txn, cache,
+                owner, row, program, projection);
+        }
+        Self::step_chunk(binding, layer, input, txn, cache, owner, row, projection)
+    }
     pub(super) fn step(
         binding: &ModelBinding,
         layer: LayerId,
@@ -69,6 +109,47 @@ impl GdnStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<GdnReady> {
+        Self::step_impl(binding, layer, input, prior, txn, cache, None)
+    }
+    pub(super) fn step_projected(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'_>,
+        projection: &mut super::q6_attention_columns::ProjectionRow<'_, '_>,
+    ) -> Result<GdnReady> {
+        Self::step_impl(
+            binding,
+            layer,
+            input,
+            prior,
+            txn,
+            Some(cache),
+            Some(projection),
+        )
+    }
+    fn step_impl(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
+        projection: Option<&mut super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    ) -> Result<GdnReady> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if let Some(cache) = cache.filter(|cache| cache.has_native_qsa()) {
+            let owner = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
+            let mut fused = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+            return Self::step_fused(binding, layer, input, prior, txn, cache,
+                &mut fused, projection);
+        }
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Gdn,
+        );
         txn.validate_binding(&binding.identity())?;
         let expected = LayerId::new(
             u64::from(layer.get()),
@@ -91,7 +172,12 @@ impl GdnStage {
         let context = txn.cuda_context()?;
         preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
         if let Some(cache) = cache {
-            return step_cached(binding, layer, input, prior, context, cache);
+            return step_cached(
+                binding, layer, input, prior, context, cache, txn, projection,
+            );
+        }
+        if projection.is_some() {
+            return Err(Error::IdentityMismatch);
         }
         let resident = cache.map(|c| c.gdn(binding, layer.get())).transpose()?;
         let mut mirror = cache
@@ -237,6 +323,7 @@ impl GdnStage {
         operation
     }
 }
+#[allow(clippy::too_many_arguments)]
 fn step_cached<'ctx>(
     binding: &ModelBinding,
     layer: LayerId,
@@ -244,6 +331,8 @@ fn step_cached<'ctx>(
     prior: &GdnPrior,
     current_context: &Context<'_>,
     cache: &DenseWeightCache<'ctx>,
+    txn: &QwenStepTxn<'_, '_>,
+    projection: Option<&mut super::q6_attention_columns::ProjectionRow<'_, '_>>,
 ) -> Result<GdnReady> {
     use chain::Role;
     let context = cache.retained_context(binding, current_context)?;
@@ -260,18 +349,27 @@ fn step_cached<'ctx>(
         failed.clone(),
     )?;
     chain.validate(context, &binding.identity(), input.identity())?;
+    if cache.has_gdn_qk_workspace() {
+        chain.set_qk_workspace(cache.gdn_qk_workspace(binding, context, input.identity())?)?;
+    }
     let mut mirror_next = None;
     let operation = (|| -> Result<CandidatePair> {
-        let qkv = project_chain_input(
-            &mut chain,
-            context,
-            binding,
-            &weights,
-            GdnMatrixRole::Qkv,
-            &input_lease,
-            input.mixed(),
-            cache,
-        )?;
+        let qkv = if let Some(projection) = projection {
+            // Closed actual producer import; extra H2D remains explicit.
+            // Raw upload still rejects every computed output role.
+            chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?
+        } else {
+            project_chain_input(
+                &mut chain,
+                context,
+                binding,
+                &weights,
+                GdnMatrixRole::Qkv,
+                &input_lease,
+                input.mixed(),
+                cache,
+            )?
+        };
         let history = chain.upload(Role::History, prior.history())?;
         let (next_history, h) = chain.convolve(&history, &qkv, aux[0])?;
         let qk = chain.normalize_qk(&h, weights.epsilon())?;
@@ -297,20 +395,37 @@ fn step_cached<'ctx>(
         )?;
         let (gate, beta) = chain.gates(&alpha, &beta_raw, aux[1], aux[2])?;
         let history = next_history.into_values();
-        let h = h.into_values();
-        let qk = qk.into_values();
-        let gate = gate.into_values();
-        let beta = beta.into_values();
-        // Recurrence's unchanged128MiB preflight sees no additional retained
-        // activation allocations. Host state/history remain the canonical proof.
-        chain.drain()?;
-        let (readout, next) = mirror.compute_retained(
-            prior,
-            input.identity(),
-            chain.scope_key(),
-            [&qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta],
-        )?;
+        let four_borrow = cache.gdn_four_borrow(binding, context)?;
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let four_borrow = four_borrow_gpu::policy(four_borrow)?;
+        let (readout, next) = if four_borrow {
+            let inputs = chain.borrow_scalar_recurrence(prior, txn, [&qk, &h, &gate, &beta])?;
+            let recurrence = mirror.compute_borrowed(prior, input.identity(), txn, inputs);
+            // Attempt all retained-source frees even on recurrence refusal.
+            // Keep primary failure and the shared sticky cleanup fence.
+            let cleanup = chain.release_chunk_sources();
+            let values = recurrence?;
+            cleanup?;
+            values
+        } else {
+            let h = h.into_values();
+            let qk = qk.into_values();
+            let gate = gate.into_values();
+            let beta = beta.into_values();
+            // Recurrence's unchanged128MiB preflight sees no additional retained
+            // activation allocations. Host state/history remain the canonical proof.
+            chain.drain()?;
+            let (readout, next) = mirror.compute_retained(
+                prior,
+                input.identity(),
+                chain.scope_key(),
+                [&qk[..2048], &qk[2048..4096], &h[4096..], &gate, &beta],
+            )?;
+            (readout, next)
+        };
         mirror_next = Some(next);
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        four_borrow_gpu::observe_readout(readout.test_values()?)?;
         let readout = chain.import_readout(readout, prior)?;
         let z = project_chain_input(
             &mut chain,
@@ -740,12 +855,7 @@ fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'
 }
 fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
     let size = count.checked_mul(4).ok_or(Error::Overflow)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(size)
-        .map_err(|_| Error::InputAllocation)?;
-    bytes.resize(size, 0);
-    buffer.copy_to(&mut bytes).map_err(driver_error)?;
+    let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;
     let mut values = Vec::new();
     values
         .try_reserve_exact(count)
@@ -795,7 +905,7 @@ fn binding_error(error: InputBindingError) -> Error {
         _ => Error::InvalidDimension,
     }
 }
-fn driver_error(error: DriverError) -> Error {
+pub(super) fn driver_error(error: DriverError) -> Error {
     match error {
         DriverError::UnsupportedQwenOperation
         | DriverError::UnsupportedProjection
@@ -969,3 +1079,15 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use chunk_device::numeric_gpu::run_gdn_chunk_numeric;
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_four_borrow_gpu.rs"]
+mod four_borrow_gpu;
+
+// Physical Original prompt output retains the same affine arena lease.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_prompt_device.rs"]
+mod prompt_device;

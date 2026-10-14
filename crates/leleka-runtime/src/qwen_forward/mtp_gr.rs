@@ -182,6 +182,10 @@ fn fused(
     read: Read<'_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<Candidate> {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+        crate::qwen_forward::owner_wall_profile::Stage::Gr,
+    );
     validate_values(streams, STREAMS)?;
     let roles = match read {
         Read::Attention => [
@@ -280,6 +284,10 @@ pub(super) fn finalize(
     session: &QwenSession<'_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<MtpDraftFinal> {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+        crate::qwen_forward::owner_wall_profile::Stage::Gr,
+    );
     let failed = Rc::new(Cell::new(false));
     let result = (|| {
         let frame = input.frame().clone();

@@ -14,6 +14,8 @@ use super::{
 use crate::model_binding::qwen4exp_input::{ModelBinding, MtpKind, MtpRole};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::{cell::Cell, rc::Rc};
+#[path = "mtp_expert_workspace.rs"]
+pub(super) mod fixed_workspace;
 #[path = "mtp_expert_transport.rs"]
 mod mtp_expert_transport;
 const N: usize = 2560;
@@ -43,6 +45,10 @@ impl MtpExpertStage {
         cache: &MoeWeightCache<'_>,
         failed: Rc<Cell<bool>>,
     ) -> Result<MtpBlock> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Moe,
+        );
         let result = (|| {
             if failed.get() {
                 return Err(Error::CudaExecution);
@@ -128,8 +134,22 @@ fn compose_bound(
         matrix(MtpRole::SharedDown, (MtpKind::Q8_0, N, FF))?,
         matrix(MtpRole::SharedScalar, (MtpKind::Bf16, 1, N))?,
     ];
-    let values =
-        mtp_expert_transport::compose(context, bank, shared, input.mixed(), ids, weights, failed)?;
+    let values = if cache.requires_iq3_mmq_admission() {
+        cache.compose_fixed_mtp_experts(
+            binding,
+            context,
+            &frame,
+            session,
+            bank,
+            shared,
+            input.mixed(),
+            ids,
+            weights,
+            failed,
+        )?
+    } else {
+        mtp_expert_transport::compose(context, bank, shared, input.mixed(), ids, weights, failed)?
+    };
     frame.validate(binding, session)?;
     if !frame.same(input.frame()) {
         return Err(Error::IdentityMismatch);

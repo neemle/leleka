@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+leleka-model-format = { path = "../model-format" }
+
 [features]
 default = []
 cuda-driver = []

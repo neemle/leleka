@@ -1,0 +1,98 @@
+//! Literal Verifier QSA commit over the ACTUAL twelve resident index images.
+//! Owns those images; it never constructs an earlier checkpoint from final data.
+//! Child of qsa_resident_index. All graph aggregates retain this same Rc journal.
+use super::*;
+use crate::original_verify::{OriginalVerifyBank,OriginalVerifyGdnJournal};
+use crate::original_verify::abi::{Arg,Command};
+use crate::OriginalCapture;
+use std::cell::RefCell;
+/// Resolved Original analytic constants, and actual optional retained device
+/// tables. Process policy is fixed before capture by the genuine model adapter.
+#[derive(Clone,Copy)]
+pub struct OriginalVerifyRope<'a,'ctx>{pub theta_scale:f32,pub freq_scale:f32,pub corr_low:f32,pub corr_high:f32,pub ext_factor:f32,pub magnitude:f32,pub positions:Option<&'a DeviceBuffer<'ctx>>,pub angles:Option<(&'a DeviceBuffer<'ctx>,&'a DeviceBuffer<'ctx>,usize)>}
+impl OriginalVerifyRope<'_, '_>{fn validate(&self,c:&Context<'_>,capacity:usize)->Result<()>{
+ for v in [self.theta_scale,self.freq_scale,self.corr_low,self.corr_high,self.ext_factor,self.magnitude]{if !v.is_finite(){return Err(Error::InvalidQwenShape)}}if self.theta_scale<=0.0||self.freq_scale<=0.0||self.ext_factor<0.0||self.magnitude<=0.0{return Err(Error::InvalidQwenShape)}
+ if let Some(p)=self.positions{whole(c,p,capacity*3*4)?;}if let Some((cos,sin,n))=self.angles{if n==0||n>i32::MAX as usize{return Err(Error::InvalidSize)}let bytes=n.checked_mul(32*4).ok_or(Error::InvalidSize)?;whole(c,cos,bytes)?;whole(c,sin,bytes)?;if overlaps(cos,sin)?{return Err(Error::OutputAliasesInput)}}Ok(())
+}}
+fn whole(c:&Context<'_>,b:&DeviceBuffer<'_>,bytes:usize)->Result<u64>{if !std::ptr::eq(c,b.context){return Err(Error::ContextMismatch)}if b.len()!=bytes{return Err(Error::ShapeMismatch{expected:bytes,actual:b.len()})}let h=b.handle.ok_or(Error::ContextPoisoned)?;h.validate_projection_extent(bytes,4)?;Ok(h.qwen_address())}
+fn overlaps(a:&DeviceBuffer<'_>,b:&DeviceBuffer<'_>)->Result<bool>{Ok(a.handle.ok_or(Error::ContextPoisoned)?.overlaps(a.len(),b.handle.ok_or(Error::ContextPoisoned)?,b.len()))}
+struct Live{generation:u64,position:usize,rows:usize,armed:bool}
+/// Actual source gamma references, table owners and index images stay alive
+/// through ALL graph captures/replays and accepted-prefix commits.
+/// The verifier retains both Original QSA state owners.  The index image alone
+/// is insufficient: upstream `verify.cpp` appends the real K/V projections
+/// before the indexer and resolves attention from that same K/V prefix.
+pub struct OriginalVerifyQsaJournal<'a,'ctx>{context:&'ctx Context<'ctx>,indices:[RefCell<OriginalQsaResidentIndex<'ctx>>;12],mapped:[RefCell<OriginalQsaMappedJournal<'ctx>>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>,live:RefCell<Live>,failed:Cell<bool>}
+impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
+ pub fn new(context:&'ctx Context<'ctx>,indices:[OriginalQsaResidentIndex<'ctx>;12],mapped:[OriginalQsaMappedJournal<'ctx>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>)->Result<Rc<Self>>{
+  let end=indices[0].next_position();for(i,m)in indices.iter().zip(mapped.iter()){i.validate_context(context)?;m.validate_context(context)?;if i.in_flight||i.unpublished||i.end!=end||m.next_position()!=end{return Err(Error::InvalidQwenShape)}}
+  for g in gamma{whole(context,g,512)?;for i in &indices{for b in i.image.iter().flatten(){if overlaps(g,b)?{return Err(Error::OutputAliasesInput)}}}}
+  rope.validate(context,262144)?;
+  for i in &indices{for b in i.image.iter().flatten(){if let Some(p)=rope.positions{if overlaps(p,b)?{return Err(Error::OutputAliasesInput)}}if let Some((cos,sin,_))=rope.angles{if overlaps(cos,b)?||overlaps(sin,b)?{return Err(Error::OutputAliasesInput)}}}}
+  Ok(Rc::new(Self{context,indices:indices.map(RefCell::new),mapped:mapped.map(RefCell::new),gamma,rope,live:RefCell::new(Live{generation:0,position:end,rows:0,armed:false}),failed:Cell::new(false)}))
+ }
+ pub fn validate_context(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}if self.failed.get()||c.is_poisoned(){return Err(Error::ContextPoisoned)}for(i,m)in self.indices.iter().zip(self.mapped.iter()){let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;i.validate_context(c)?;m.validate_context(c)?;if i.next_position()!=m.next_position(){return Err(Error::InvalidQwenShape)}}Ok(())}
+ pub(crate) fn identity(&self)->usize{self as *const Self as usize}
+ /// Only driver siblings can bind actual image pointers into captured kernels.
+ /// The aggregate retains this actual owner after the short borrow ends.
+ pub(crate) fn with_image<R>(&self,layer:usize,consume:impl FnOnce([&DeviceBuffer<'ctx>;4],&DeviceBuffer<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;consume([i.image[0].as_ref().ok_or(Error::ContextPoisoned)?,i.image[1].as_ref().ok_or(Error::ContextPoisoned)?,i.image[2].as_ref().ok_or(Error::ContextPoisoned)?,i.image[3].as_ref().ok_or(Error::ContextPoisoned)?],self.gamma[layer])}
+ pub(crate) fn with_committed_index<R>(&self,layer:usize,consume:impl FnOnce(&mut OriginalQsaResidentIndex<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12||self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}let mut i=self.indices[layer].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;if i.in_flight||i.unpublished{return Err(Error::InvalidQwenShape)}consume(&mut i)}
+ /// Access to the genuine mapped K/V owner is restricted to the driver graph
+ /// bridge.  A caller cannot mint a prefix from an index snapshot.
+ pub(crate) fn with_committed_mapped<R>(&self,layer:usize,consume:impl FnOnce(&mut OriginalQsaMappedJournal<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12||self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}let mut m=self.mapped[layer].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;consume(&mut m)}
+ pub fn allocated_bytes(&self)->usize{self.indices.iter().map(|i|i.borrow().allocated_bytes()).sum::<usize>()+self.mapped.iter().map(|m|m.borrow().allocated_bytes()).sum::<usize>()}
+ pub(crate) fn begin_window(&self,bank:&OriginalVerifyBank<'ctx>)->Result<()>{
+  self.validate_context(self.context)?;bank.validate_context(self.context)?;let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;if live.armed{return Err(Error::InvalidQwenShape)}
+  let (generation,position,rows)=bank.staged_window()?;for(i,m)in self.indices.iter().zip(self.mapped.iter()){let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;if i.in_flight||i.unpublished||i.end!=position||m.next_position()!=position{return Err(Error::InvalidQwenShape)}}
+  // All immutable borrows above are gone. This single-thread-affine owner
+  // has no escaping RefMut; the fixed pass performs no fallible allocation.
+  for i in &self.indices{let mut i=i.borrow_mut();i.in_flight=true;i.unpublished=true;}*live=Live{generation,position,rows,armed:true};Ok(())
+ }
+ /// Recorded before the layer's first append; actual prior tail survives the
+ /// full provisional window and is restored by the accepted-prefix graph.
+ pub fn capture_tail_snapshot(&self,journal:&OriginalVerifyGdnJournal<'_, 'ctx>,capture:&mut OriginalCapture<'_, 'ctx>,layer:usize)->Result<()>{
+  self.validate_context(journal.context())?;if layer>=12{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+  journal.submit(capture,vec![Command::new("verify_copy_from_mapped_kernel",[1,1,1],[256,1,1],0,vec![Arg::Address(journal.address("tail_snap",layer*1536,1536)?),Arg::Address(i.h(1,0,1536)?.qwen_address()),Arg::I64(96)])?])
+ }
+ /// EXACT Original commit: restore prewindow tail, append all maxT raw rows
+ /// using accepted positions or -1. No batched-prompt rounding substitution.
+ pub fn capture_commit_layer(&self,journal:&OriginalVerifyGdnJournal<'_, 'ctx>,capture:&mut OriginalCapture<'_, 'ctx>,layer:usize)->Result<()>{
+  self.validate_context(journal.context())?;if layer>=12{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;let t=journal.geometry().max_t;
+  journal.submit(capture,vec![Command::new("verify_copy_from_mapped_kernel",[1,1,1],[256,1,1],0,vec![Arg::Address(i.h(1,0,1536)?.qwen_address()),Arg::Address(journal.address("tail_snap",layer*1536,1536)?),Arg::I64(96)])?])?;
+  drop(i);self.capture_append(journal,capture,layer,0,t,true)
+ }
+ /// Original provisional index append, row by row on the SAME captured stream.
+ /// Caller records the tail snapshot before the first group's append.
+ pub fn capture_append_rows(&self,journal:&OriginalVerifyGdnJournal<'_, 'ctx>,capture:&mut OriginalCapture<'_, 'ctx>,layer:usize,begin:usize,end:usize)->Result<()>{self.capture_append(journal,capture,layer,begin,end,false)}
+ fn capture_append(&self,journal:&OriginalVerifyGdnJournal<'_, 'ctx>,capture:&mut OriginalCapture<'_, 'ctx>,layer:usize,begin:usize,end:usize,commit:bool)->Result<()>{
+  self.validate_context(journal.context())?;let t=journal.geometry().max_t;if layer>=12||begin>=end||end>t{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;let gamma=whole(self.context,self.gamma[layer],512)?;
+  let mut commands=Vec::new();commands.try_reserve_exact(end-begin).map_err(|_|Error::HostAllocation)?;let r=self.rope;
+  let (name,cos,sin,max_pos)=match r.angles{Some((c,s,n))=>("verify_qsa_append_table",whole(self.context,c,n*128)?,whole(self.context,s,n*128)?,n as i32),None=>("verify_qsa_append_analytic",0,0,0)};
+  let positions=r.positions.map(|b|whole(self.context,b,262144*12)).transpose()?.unwrap_or(0);
+  for row in begin..end{commands.push(Command::new(name,[1,1,1],[256,1,1],0,vec![Arg::Address(journal.address("idx_raw_L",(layer*t+row)*512,512)?),Arg::Address(if commit{journal.address("commit",(2+row)*4,4)?}else{journal.address("step",row*16,4)?}),Arg::I32(0),Arg::Address(gamma),Arg::F32(1e-6),Arg::Address(i.h(1,0,1536)?.qwen_address()),Arg::Address(i.h(2,0,512)?.qwen_address()),Arg::Address(i.h(0,0,i.image[0].as_ref().ok_or(Error::ContextPoisoned)?.len())?.qwen_address()),Arg::Address(i.h(3,0,4)?.qwen_address()),Arg::I32(journal.geometry().max_cells as i32),Arg::F32(r.theta_scale),Arg::F32(r.freq_scale),Arg::F32(r.corr_low),Arg::F32(r.corr_high),Arg::F32(r.ext_factor),Arg::F32(r.magnitude),Arg::Address(positions),Arg::Address(cos),Arg::Address(sin),Arg::I32(max_pos)])?);}journal.submit_qsa(capture,commands)
+ }
+ /// Publish the K/V half of a verifier window only from the append receipts
+ /// produced by the full resident QSA sequence.  This is deliberately a
+ /// separate, consuming phase: an indexer graph cannot advance K/V coverage.
+ pub(crate) fn commit_mapped_prefixes(&self,bank:&OriginalVerifyBank<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,appended:[OriginalQsaMappedAppend;12])->Result<()>{
+  self.validate_context(self.context)?;workspace.validate_context(self.context)?;
+  let live=self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let(generation,position,rows)=bank.staged_window()?;let keep=bank.staged_keep()?;
+  if !live.armed||live.generation!=generation||live.position!=position||live.rows!=rows||keep==0||keep>rows{return Err(Error::InvalidQwenShape)}
+  for(m,a)in self.mapped.iter().zip(appended.iter()){let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;if a.first_position()!=position||a.rows()!=rows||a.final_prefix().next_position()!=position.checked_add(rows).ok_or(Error::InvalidSize)?{return Err(Error::InvalidQwenShape)}m.validate_prefix(a.final_prefix())?;}
+  drop(live);
+  for(m,a)in self.mapped.iter().zip(appended){let result=m.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.accept_prefix(workspace,&a,keep);if let Err(e)=result{self.failed.set(true);return Err(e)}}
+  Ok(())
+ }
+ // Called only by the closed graph bridge after its actual commit receipt.
+ pub(crate) fn complete_commit(&self,bank:&OriginalVerifyBank<'ctx>)->Result<()>{self.validate_context(self.context)?;let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let (generation,position,rows)=bank.staged_window()?;let keep=bank.staged_keep()?;if !live.armed||live.generation!=generation||live.position!=position||live.rows!=rows||keep==0||keep>rows{return Err(Error::InvalidQwenShape)}let end=position.checked_add(keep).ok_or(Error::InvalidSize)?;
+  for i in &self.indices{let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;if !i.in_flight||!i.unpublished{return Err(Error::InvalidQwenShape)}}
+  // The graph bridge must have committed the actual K/V append before the
+  // index images become visible.  Do not publish an index-only verifier state.
+  for m in &self.mapped{if m.try_borrow().map_err(|_|Error::InvalidQwenShape)?.next_position()!=end{return Err(Error::InvalidQwenShape)}}
+  for i in &self.indices{let mut i=i.borrow_mut();i.coverage.end.set(i.coverage.end.get().min(position));i.coverage=Rc::new(Coverage{end:Cell::new(end)});i.end=end;i.in_flight=false;i.unpublished=false;}live.armed=false;Ok(())
+ }
+ pub(crate) fn abandon_after_drain(&self){self.failed.set(true);for i in &self.indices{if let Ok(mut i)=i.try_borrow_mut(){i.in_flight=false;i.unpublished=true;}}}
+ /// The real group can be returned only after all captured graphs release it;
+ /// an abandoned image remains unpublished until genuine checkpoint restore.
+ pub fn into_owners(owner:Rc<Self>)->Result<([OriginalQsaResidentIndex<'ctx>;12],[OriginalQsaMappedJournal<'ctx>;12])>{match Rc::try_unwrap(owner){Ok(s)=>{if s.live.borrow().armed&&!s.failed.get(){return Err(Error::InvalidQwenShape)}Ok((s.indices.map(RefCell::into_inner),s.mapped.map(RefCell::into_inner)))},Err(_)=>Err(Error::InvalidQwenShape)}}
+}

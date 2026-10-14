@@ -1,0 +1,274 @@
+//! Whole layer-major Original prefill on one actual affine arena. The target
+//! result stays pending until the real MTP forward owner joins publication.
+//! This is an unselected source port, not a serving qualification.
+use super::*;
+use super::super::{dense_weight_cache::DenseWeightCache,moe_weight_cache::{MoeWeightCache,RetainedOriginalMtpWeights}};
+use super::super::prompt_device_rows::{PromptDeviceSource,PromptDeviceRows,PromptDeviceNormedRows,PromptDeviceFinal};
+use super::super::session::original_prompt::{OriginalPromptTxn,OriginalSessionCheckpoint,OriginalPromptInput};
+use super::super::qsa_index::prompt_device::resident_device::ResidentQsaLayer;
+use super::super::output::OriginalPromptSample;
+use super::super::session::original_prompt::draft::{OriginalDraftSession,OriginalDraftCheckpoint};
+use super::super::original_mtp_full_owner::{OriginalMtpFullAssembly,OriginalMtpFullOwner};
+use super::super::prompt_device_rows::{OriginalDraftKvPending,OriginalPromptDraftOutcome};
+#[path="original_prompt_embedding.rs"]
+pub(in crate::qwen_forward) mod embedding;
+use embedding::OriginalPromptEmbedding;
+use leleka_cuda_driver::{Context,OriginalPromptDevice,OriginalGdnPromptDevice,OriginalQsaResidentPromptDevice,
+    OriginalQsaResidentTransport,OriginalQsaResidentAttention,OriginalPrefillArena,
+    GrNativeProfile,PleBf16Mode,QsaNativePacking,OriginalMtpPrefill,
+    OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
+
+pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx>{
+    context:&'ctx Context<'ctx>,binding:BindingIdentity,capacity:usize,fused:bool,
+    prompt:Option<OriginalPromptDevice<'ctx>>,gdn:Option<OriginalGdnPromptDevice<'ctx>>,
+    qsa:Option<OriginalQsaResidentPromptDevice<'ctx>>,transport:Option<OriginalQsaResidentTransport<'ctx>>,
+    attention:Option<OriginalQsaResidentAttention<'ctx>>,
+    mtp_prefill:Option<OriginalMtpPrefill<'ctx>>,
+    mtp_scalar:Option<OriginalMtpScalarPrefill<'ctx>>,
+    mtp_scalar_weights:Option<std::rc::Rc<OriginalMtpRetainedScalarWeights<'ctx>>>,
+    mtp_weights:Option<RetainedOriginalMtpWeights<'ctx>>,
+    // Installed only through `install_full_mtp`: this full owner and the
+    // returned draft session share the literal MtpDrafter physical ring.
+    mtp_full:Option<OriginalMtpFullOwner<'ctx>>,
+    layers:[Option<ResidentQsaLayer<'ctx>>;48],failed:bool,
+}
+enum Carrier<'w,'arena,'loan,'ctx>{
+    Plain(PromptDeviceRows<'static,'arena,'loan,'ctx>),
+    Normed(PromptDeviceNormedRows<'w,'static,'arena,'loan,'ctx>),
+}
+impl<'ctx> OriginalPromptExecutor<'ctx>{
+    /// Eager model/session owners precede expert prefix planning. The twelve
+    /// resident checkpoints are installed together only after all producers exist.
+    pub(in crate::qwen_forward) fn new(binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&mut QwenSession<'ctx>,context:&'ctx Context<'ctx>,moe:&MoeWeightCache<'ctx>,
+        embedding:&OriginalPromptEmbedding<'ctx>,capacity:usize,max_t:usize,fused:bool,
+    )->Result<Self>{
+        if binding.layer_count()!=48||!(1..=8192).contains(&capacity)||!(1..=8).contains(&max_t)
+            ||dense.native_prompt_capacity(binding,context)?!=capacity
+            ||!std::ptr::eq(context,session.mtp_context()?){return Err(Error::IdentityMismatch);}
+        let mut owner=Self{context,binding:binding.identity(),capacity,fused,prompt:None,gdn:None,qsa:None,
+            transport:None,attention:None,mtp_prefill:None,mtp_scalar:None,mtp_scalar_weights:None,
+            mtp_weights:None,mtp_full:None,layers:std::array::from_fn(|_|None),failed:false};
+        let result=(||{
+            owner.prompt=Some(context.original_prompt_device(capacity,PleBf16Mode::HighOnly,GrNativeProfile::HighOnly).map_err(driver_error)?);
+            owner.gdn=Some(context.original_gdn_prompt_device(capacity,GrNativeProfile::HighOnly).map_err(driver_error)?);
+            owner.qsa=Some(context.original_qsa_resident_prompt_device(capacity,QsaNativePacking::HighOnly).map_err(driver_error)?);
+            owner.transport=Some(context.original_qsa_resident_transport().map_err(driver_error)?);
+            owner.attention=Some(context.original_qsa_resident_attention(capacity).map_err(driver_error)?);
+            owner.mtp_prefill=Some(context.original_mtp_prefill().map_err(driver_error)?);
+            let retained=moe.retain_original_mtp_weights(binding,context)?;
+            owner.mtp_scalar_weights=Some(retained.scalar_prefill_weights(binding,context,embedding)?);
+            owner.mtp_weights=Some(retained);
+            owner.mtp_scalar=Some(context.original_mtp_scalar_prefill(max_t,capacity).map_err(driver_error)?);
+            let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+            for layer in binding.ordered_layers(){if layer.kind()==BoundLayerKind::Qsa{
+                let id=LayerId::new(layer.index()as u64,Dimension::new(48)?)?;
+                let empty=session.original_qsa_seed(binding,id)?;
+                let index=context.original_qsa_resident_index().map_err(driver_error)?;
+                let kv=context.qsa_prompt_kv().map_err(driver_error)?.into_original_mapped_journal().map_err(driver_error)?;
+                owner.layers[layer.index()as usize]=Some(ResidentQsaLayer::new(binding,dense,session,&empty,index,kv,&mut workspace)?);
+            }}
+            drop(workspace);
+            let priors=std::array::from_fn(|slot|owner.layers[slot].as_ref().map(ResidentQsaLayer::current));
+            session.install_original_qsa_seed_set(binding,priors)?;Ok(())
+        })();
+        if let Err(primary)=result{let _=owner.close_inner();return Err(primary);}
+        Ok(owner)
+    }
+    /// Joins the source-created full MTP graph owner to this exact prompt
+    /// executor.  The draft session is validated against the same target
+    /// session before it leaves the assembly, so callers cannot pair a full
+    /// graph with a separately allocated MTP ring.
+    pub(in crate::qwen_forward) fn install_full_mtp(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,assembly:OriginalMtpFullAssembly<'ctx>,
+        coupled:bool,max_t:usize)->Result<OriginalDraftSession<'ctx>>{
+        if self.failed||self.context.is_poisoned()||!self.binding.matches(&binding.identity())
+            ||!std::ptr::eq(self.context,session.mtp_context()?)||self.mtp_full.is_some(){return Err(Error::IdentityMismatch);}
+        assembly.draft.checkpoint(binding,session)?;
+        assembly.owner.validate(binding,self.context,coupled,max_t)?;
+        self.mtp_full=Some(assembly.owner);
+        Ok(assembly.draft)
+    }
+    /// The verifier adapter obtains the retained full drafter only after the
+    /// prompt executor has installed its matching canonical draft session.
+    /// The caller still borrows that ring through `with_pending_ring`, which
+    /// keeps SessionState as the sole mutable authority for its snapshot.
+    pub(in crate::qwen_forward) fn full_mtp_drafter(&mut self,binding:&ModelBinding,
+        coupled:bool,max_t:usize)->Result<&mut leleka_cuda_driver::OriginalMtpDrafter<'ctx>>{
+        self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?
+            .drafter_mut(binding,self.context,coupled,max_t)
+    }
+    fn validate(&self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>)->Result<()> {
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,session.mtp_context()?)
+            ||dense.native_prompt_capacity(binding,self.context)?!=self.capacity{return Err(Error::IdentityMismatch);}
+        dense.validate(binding)?;Ok(())
+    }
+    /// No target position is advanced here. Every read is actual GR arithmetic;
+    /// recurrent/KV/PLE seals belong to the same still-private source transaction.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn forward<'session,'program,'loan>(
+        &'program mut self,binding:&'program ModelBinding,dense:&'program DenseWeightCache<'ctx>,
+        session:&'session mut QwenSession<'ctx>,source:&std::rc::Rc<OriginalPromptInput>,count:usize,
+        mut kar:Option<&mut KarPleCache<'ctx>>,moe:&mut MoeWeightCache<'ctx>,
+        arena:&mut OriginalPrefillArena<'loan,'ctx>,
+        draft:&'program mut OriginalDraftSession<'ctx>,embedding:&OriginalPromptEmbedding<'ctx>,
+        policy:&OriginalMtpScalarPolicy,mut cancelled:impl FnMut()->bool,
+    )->Result<OriginalPromptPending<'session,'program,'ctx>>{
+        self.validate(binding,dense,session)?;
+        let tokens=source.window(binding,session.target_origin()?.next_position(),count)?;
+        if tokens.is_empty()||tokens.len()>self.capacity||arena.capacity()!=self.capacity{return Err(Error::InvalidDimension);}
+        let checkpoint=session.original_checkpoint(binding)?;
+        let draft_checkpoint=draft.checkpoint(binding,session)?;
+        let mut txn=OriginalPromptTxn::begin(session,binding,source,count)?;
+        let operation=(||{
+            // The last prompt seed belongs to Original Verifier. Every row
+            // admitted here must have its authentic next token in the source.
+            txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
+            for &token in tokens{
+                txn.stage_input(|step|{let pos=step.position();
+                    match (binding.kar_ple_binding(),kar.as_deref_mut()){
+                        (None,None)=>InputStage::consume(binding,token,pos,step),
+                        (Some(_),Some(cache))=>InputStage::consume_kar(binding,cache,token,pos,step),
+                        _=>Err(Error::IdentityMismatch),
+                    }
+                })?;
+            }
+            let mut sources=Vec::new();sources.try_reserve_exact(tokens.len()).map_err(|_|Error::InputAllocation)?;
+            for local in 0..tokens.len(){sources.push(PromptDeviceSource::from_original(binding,self.context,&txn,local)?);}
+            let prompt=self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
+            let rows=PromptDeviceRows::initialize(binding,dense,self.context,prompt,arena.begin_rows(tokens.len()).map_err(driver_error)?,sources)?;
+            let mut carrier=Carrier::Plain(rows);
+            for layer in binding.ordered_layers(){
+                let index=layer.index();let role=super::super::gr::GrRole::Attention(index);
+                if index==1{
+                    let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
+                    rows.validate_original_rows(binding,dense)?;
+                    let prior=txn.ple_prior()?;
+                    let mut history=InputStage::prepare_original_prompt_history(binding,dense,self.context,&txn)?;
+                    rows=rows.apply_ple(binding,dense,prompt,&mut history)?;
+                    InputStage::finish_original_prompt_history(binding,&txn,&prior,history)?;
+                    // The completed PLE operation changes the real row state.
+                    // Its output must pass fresh current-row validation.
+                    carrier=Carrier::Plain(rows);
+                }
+                let mut read=match carrier{
+                    Carrier::Plain(mut rows)=>{
+                        rows.validate_original_rows(binding,dense)?;
+                        rows.read(binding,dense,prompt,role)?
+                    },
+                    Carrier::Normed(mut rows)=>{rows.validate_original_rows(binding,dense)?;rows.read(binding,dense,prompt)?},
+                };
+                read.validate_original_rows(binding,dense)?;
+                let mut ffn=if self.fused {
+                    let rows=match layer.kind(){
+                        BoundLayerKind::Gdn=>read.complete_original_gdn_normed(binding,dense,&txn,prompt,self.gdn.as_mut().ok_or(Error::IdentityMismatch)?)?,
+                        BoundLayerKind::Qsa=>read.complete_original_qsa_normed(binding,dense,&txn,prompt,self.layers[index as usize].as_mut().ok_or(Error::IdentityMismatch)?,
+                            self.qsa.as_mut().ok_or(Error::IdentityMismatch)?,self.transport.as_mut().ok_or(Error::IdentityMismatch)?,self.attention.as_mut().ok_or(Error::IdentityMismatch)?)?,
+                    };Carrier::Normed(rows)
+                }else{
+                    let rows=match layer.kind(){
+                        BoundLayerKind::Gdn=>read.complete_original_gdn(binding,dense,&txn,prompt,self.gdn.as_mut().ok_or(Error::IdentityMismatch)?)?,
+                        BoundLayerKind::Qsa=>read.complete_original_qsa(binding,dense,&txn,prompt,self.layers[index as usize].as_mut().ok_or(Error::IdentityMismatch)?,
+                            self.qsa.as_mut().ok_or(Error::IdentityMismatch)?,self.transport.as_mut().ok_or(Error::IdentityMismatch)?,self.attention.as_mut().ok_or(Error::IdentityMismatch)?)?,
+                    };Carrier::Plain(rows)
+                };
+                match &mut ffn{
+                    Carrier::Plain(rows)=>{rows.validate_original_rows(binding,dense)?;},
+                    Carrier::Normed(rows)=>{rows.validate_original_rows(binding,dense)?;},
+                };
+                let mut read=match ffn{
+                    Carrier::Plain(rows)=>rows.read(binding,dense,prompt,super::super::gr::GrRole::Ffn(index))?,
+                    Carrier::Normed(rows)=>rows.read(binding,dense,prompt)?,
+                };
+                read.validate_original_rows(binding,dense)?;
+                // Literal fused GR norm is prohibited across PLE and final head.
+                carrier=if self.fused&&index!=0&&index!=47{
+                    Carrier::Normed(read.complete_original_moe_normed(binding,dense,moe,prompt)?)
+                }else{Carrier::Plain(read.complete_original_moe(binding,dense,moe,prompt)?)};
+            }
+            let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
+            let final_row=rows.preview_conditioning(binding,dense,&txn)?;
+            let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn)?;
+            let producer=self.mtp_prefill.as_mut().ok_or(Error::IdentityMismatch)?;
+            let scalar=self.mtp_scalar.as_mut().ok_or(Error::IdentityMismatch)?;
+            let scalar_weights=std::rc::Rc::clone(self.mtp_scalar_weights.as_ref().ok_or(Error::IdentityMismatch)?);
+            let draft_kv=draft.with_pending_ring(binding,&txn,|ring,prior,first_needed|{
+                let mut workspace=dense.native_batch_workspace(binding,self.context)?.ok_or(Error::IdentityMismatch)?;
+                let outcome=rows.record_original_draft_kv(binding,dense,moe,&txn,&final_row,sample.next(),
+                    producer,&mut workspace,ring,prior,embedding.borrow(binding,self.context)?,first_needed,&policy.kv,&mut cancelled)?;
+                let outcome=match outcome{
+                    OriginalPromptDraftOutcome::Fallback(_)=>rows.record_original_scalar_draft_kv(
+                        binding,dense,moe,&txn,&final_row,sample.next(),scalar,&mut workspace,ring,prior,
+                        scalar_weights,first_needed,policy,&mut cancelled)?,
+                    other=>other,
+                };
+                match outcome{
+                    OriginalPromptDraftOutcome::Completed(completed)=>Ok(completed),
+                    // Optional unported storage and actual no-materialization
+                    // need separate genuine outcomes; refusal advances neither.
+                    OriginalPromptDraftOutcome::Fallback(_)|OriginalPromptDraftOutcome::Skipped|
+                    OriginalPromptDraftOutcome::Cancelled=>Err(Error::Unsupported(Stage::Session)),
+                }
+            })?;
+            if cancelled(){return Err(Error::Unsupported(Stage::Session));}
+            rows.finish_after_preview(binding,dense,&txn,&final_row)?;
+            Ok((final_row,sample,draft_kv))
+        })();
+        match operation{
+            Err(primary)=>{
+                let cleanup=txn.abort_with_draft(binding,dense,&mut self.layers,&checkpoint,draft,&draft_checkpoint);
+                if cleanup.is_err()||self.context.is_poisoned(){self.failed=true;}
+                Err(primary)
+            },
+            Ok((completed,sample,draft_kv))=>Ok(OriginalPromptPending{txn:Some(txn),binding,dense,layers:&mut self.layers,
+                failed:&mut self.failed,checkpoint,completed,sample,draft_kv,draft,draft_checkpoint}),
+        }
+    }
+    pub(in crate::qwen_forward) fn close(mut self)->Result<()>{self.close_inner()}
+    fn close_inner(&mut self)->Result<()>{
+        let mut first=None;
+        macro_rules! retire {($v:expr)=>{if let Some(owner)=$v.take(){if let Err(e)=owner.close().map_err(driver_error){first.get_or_insert(e);}}};}
+        retire!(self.prompt);retire!(self.gdn);retire!(self.qsa);retire!(self.transport);retire!(self.attention);
+        retire!(self.mtp_prefill);
+        retire!(self.mtp_scalar);
+        self.mtp_scalar_weights.take();
+        self.mtp_weights.take();
+        if let Some(owner)=self.mtp_full.take(){if let Err(error)=owner.close(){first.get_or_insert(error);}}
+        for slot in &mut self.layers{if let Some(layer)=slot.take(){if let Err(e)=layer.close(){first.get_or_insert(e);}}}
+        self.failed=true;first.map_or(Ok(()),Err)
+    }
+}
+impl Drop for OriginalPromptExecutor<'_>{fn drop(&mut self){let _=self.close_inner();}}
+/// Affine pending target. Discarding it restores the real physical accepted
+/// prefix; no public target-only commit can expose an unwarmed draft session.
+pub(in crate::qwen_forward) struct OriginalPromptPending<'session,'program,'ctx>{
+    txn:Option<OriginalPromptTxn<'session,'ctx>>,binding:&'program ModelBinding,dense:&'program DenseWeightCache<'ctx>,
+    layers:&'program mut[Option<ResidentQsaLayer<'ctx>>;48],checkpoint:OriginalSessionCheckpoint<'ctx>,
+    failed:&'program mut bool,
+    completed:PromptDeviceFinal,sample:OriginalPromptSample,draft_kv:OriginalDraftKvPending,
+    draft:&'program mut OriginalDraftSession<'ctx>,draft_checkpoint:OriginalDraftCheckpoint,
+}
+impl OriginalPromptPending<'_, '_, '_>{
+    /// Any fallible publication leaves the owning transaction present so Drop
+    /// restores both real physical accepted prefixes. Success consumes it.
+    pub(in crate::qwen_forward) fn publish(mut self)->Result<(TargetStepOrigin,Option<TokenId>)>{
+        let result=self.txn.as_mut().ok_or(Error::IdentityMismatch)?.publish(self.binding,self.dense,self.layers,
+            &self.completed,self.draft,&self.draft_kv,&self.sample);
+        if result.is_ok(){self.txn.take();}
+        result
+    }
+}
+impl Drop for OriginalPromptPending<'_, '_, '_>{fn drop(&mut self){if let Some(txn)=self.txn.take(){
+    if txn.abort_with_draft(self.binding,self.dense,self.layers,&self.checkpoint,self.draft,&self.draft_checkpoint).is_err(){*self.failed=true;}
+}}}
+fn driver_error(error:leleka_cuda_driver::Error)->Error{
+    match error{
+        leleka_cuda_driver::Error::NonFiniteMmqOutput(_)=>Error::NonFinite,
+        leleka_cuda_driver::Error::BudgetExceeded|leleka_cuda_driver::Error::HostAllocation=>Error::InputAllocation,
+        leleka_cuda_driver::Error::ContextMismatch=>Error::IdentityMismatch,
+        leleka_cuda_driver::Error::InvalidQwenShape|leleka_cuda_driver::Error::InvalidSize=>Error::InvalidDimension,
+        leleka_cuda_driver::Error::UnsupportedQwenOperation=>Error::Unsupported(Stage::Session),
+        _=>Error::CudaExecution,
+    }
+}

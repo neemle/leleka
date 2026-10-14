@@ -36,3 +36,7 @@ regex-syntax = "=0.8.11"
 [build-dependencies]
 tonic-prost-build = "0.14.6"
 protoc-bin-vendored = "3"
+
+[[bin]]
+name = "leleka-inference-evaluation"
+path = "src/bin/leleka-inference-evaluation.rs"

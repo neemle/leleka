@@ -97,6 +97,33 @@ impl GdnPrior {
         }
         Ok(())
     }
+    pub(in crate::qwen_forward) fn from_chunk_boundary(
+        prior: &Self,
+        seal: &super::super::session::chunk::GdnChunkSeal,
+        values: Box<[f32]>,
+        history: Box<[f32]>,
+    ) -> Result<Self> {
+        let next_position = seal.validate_prior(prior)?;
+        validate_values(&values, STATE_ELEMENTS)?;
+        validate_values(&history, HISTORY_ELEMENTS)?;
+        Ok(Self(Rc::new(State {
+            binding: prior.0.binding.clone(),
+            owner: prior.0.owner.clone(),
+            layer: prior.layer(),
+            next_position,
+            values,
+            history,
+        })))
+    }
+    pub(super) fn from_verified_prefix(
+        prior: &Self, seal: super::verification::ReplaySeal, values: Box<[f32]>, history: Box<[f32]>,
+    ) -> Result<Self> {
+        let next_position = seal.validate_prior(prior)?;
+        validate_values(&values, STATE_ELEMENTS)?;
+        validate_values(&history, HISTORY_ELEMENTS)?;
+        Ok(Self(Rc::new(State { binding: prior.0.binding.clone(), owner: prior.0.owner.clone(),
+            layer: prior.layer(), next_position, values, history })))
+    }
     pub(in crate::qwen_forward) fn same_state(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
@@ -106,10 +133,10 @@ impl GdnPrior {
     pub(in crate::qwen_forward) fn next_position(&self) -> u64 {
         self.0.next_position
     }
-    pub(super) fn values(&self) -> &[f32] {
+    pub(in crate::qwen_forward) fn values(&self) -> &[f32] {
         &self.0.values
     }
-    pub(super) fn history(&self) -> &[f32] {
+    pub(in crate::qwen_forward) fn history(&self) -> &[f32] {
         &self.0.history
     }
 }

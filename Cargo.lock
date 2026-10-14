@@ -1011,6 +1011,7 @@ version = "0.1.0"
 name = "leleka-cuda-driver"
 version = "0.1.0"
 dependencies = [
+ "leleka-model-format",
  "libc",
 ]
 
@@ -1019,6 +1020,13 @@ name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
  "sha2",
+]
+
+[[package]]
+name = "leleka-native-cpu-expert"
+version = "0.1.0"
+dependencies = [
+ "leleka-cuda-driver",
 ]
 
 [[package]]
@@ -1036,9 +1044,11 @@ dependencies = [
  "leleka-backend-api",
  "leleka-cuda-driver",
  "leleka-model-format",
+ "leleka-native-cpu-expert",
  "leleka-quant-core",
  "leleka-tokenizer",
  "rustix",
+ "serde_json",
  "sha2",
 ]
 

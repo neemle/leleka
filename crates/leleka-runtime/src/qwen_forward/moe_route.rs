@@ -148,6 +148,32 @@ impl MoeRouteStage {
         if !weights.matches(&binding.identity(), layer.get()) {
             return Err(Error::IdentityMismatch);
         }
+        if let Some(cache) = cache
+            && let Some(mut lease) = cache.router_scratch(binding, context, residual)?
+        {
+            let values = lease.project()?;
+            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            if super::oracle_capture::enabled() {
+                super::oracle_capture::stage_current("router_logits", &values)?;
+            }
+            let logits = RouterLogits::from_preceding(
+                binding,
+                identity.token(),
+                identity.position(),
+                layer,
+                values,
+            )?;
+            let current = validate_request(binding, layer, &logits, identity.token(), txn)?;
+            let routed = route_with(
+                binding.identity(),
+                binding.expert_count(),
+                &logits,
+                current,
+                |values| lease.route(values),
+            )?;
+            lease.complete()?;
+            return Ok(routed);
+        }
         let values = project_logits(
             context,
             binding,
@@ -156,6 +182,11 @@ impl MoeRouteStage {
             layer.get(),
             cache,
         )?;
+
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        if super::oracle_capture::enabled() {
+            super::oracle_capture::stage_current("router_logits", &values)?;
+        }
         let logits = RouterLogits::from_preceding(
             binding,
             identity.token(),
@@ -188,7 +219,7 @@ impl MoeRouteStage {
     }
 }
 
-fn validate_activation(values: &[f32]) -> Result<()> {
+pub(super) fn validate_activation(values: &[f32]) -> Result<()> {
     if values.len() != COLUMNS {
         return Err(Error::InvalidDimension);
     }
@@ -327,7 +358,7 @@ fn validate_request(
     Ok(TokenLayer::new(token, position, layer))
 }
 
-fn validate_logits(values: &[f32; EXPERTS]) -> Result<()> {
+pub(super) fn validate_logits(values: &[f32; EXPERTS]) -> Result<()> {
     if values.iter().any(|value| !value.is_finite()) {
         return Err(Error::NonFinite);
     }
@@ -352,6 +383,18 @@ fn route_with(
     }
     validate_logits(&logits.values)?;
     let (raw_ids, raw_weights) = execute(&logits.values)?;
+    routed_from_raw(binding, expert_count, identity, raw_ids, raw_weights)
+}
+
+/// The tail of `route_with`, shared with the Original batch router: raw CUDA ids / weights become the
+/// producer-owned `RoutedExperts` only through these checks.
+fn routed_from_raw(
+    binding: BindingIdentity,
+    expert_count: u32,
+    identity: TokenLayer,
+    raw_ids: [i32; SELECTED],
+    raw_weights: [f32; SELECTED],
+) -> Result<RoutedExperts> {
     let expert_bound = Dimension::new(u64::from(expert_count))?;
     let mut ids = [ExpertId::new(0, expert_bound)?; SELECTED];
     let mut seen = [false; EXPERTS];
@@ -377,6 +420,32 @@ fn route_with(
         weights[index] = weight;
     }
     Ok(RoutedExperts::new(binding, identity, ids, weights))
+}
+
+
+/// One row of the Original whole-window router (`MoePrefillStage::route_shared_micro`): the genuine FFN read's
+/// identity and its raw top-10, checked by exactly the checks of a per-row CUDA route.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn route_batch_row(
+    binding: &ModelBinding,
+    expected: TokenLayer,
+    row: &super::moe_prefill_batch::RouteRow,
+) -> Result<RoutedExperts> {
+    if row.identity != expected {
+        return Err(Error::IdentityMismatch);
+    }
+    // The row's retained origin must be the incoming binding's own FFN read of this layer.
+    row.validate_origin(&binding.identity(), expected.layer())?;
+    if binding.expert_count() != EXPERTS as u32 {
+        return Err(Error::InvalidDimension);
+    }
+    routed_from_raw(
+        binding.identity(),
+        binding.expert_count(),
+        row.identity,
+        row.ids,
+        row.weights,
+    )
 }
 
 fn run_cuda(
@@ -437,7 +506,7 @@ fn run_cuda(
     Ok((ids, weights))
 }
 
-fn map_driver_error(error: DriverError) -> Error {
+pub(super) fn map_driver_error(error: DriverError) -> Error {
     match error {
         DriverError::UnsupportedQwenOperation => Error::Unsupported(Stage::MoeRoute),
         DriverError::HostAllocation | DriverError::BudgetExceeded => Error::InputAllocation,

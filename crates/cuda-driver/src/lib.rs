@@ -13,7 +13,62 @@ use std::{cell::Cell, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
 mod ffi;
+#[allow(unsafe_code)]
+mod original_gpu_schedule;
+pub use original_gpu_schedule::{
+    OriginalCapture, OriginalCapturePolicy, OriginalEventKind, OriginalGpuEvent, OriginalGpuGraph,
+    OriginalGpuStream, OriginalGraphFlight, OriginalGraphKey, OriginalGraphRegistry,
+    OriginalGraphResources, OriginalStreamKind, OriginalWait,
+};
+mod original_expert_cache;
+mod original_expert_slots;
+pub use original_expert_cache::OriginalExpertCache;
+mod original_moe_prompt_device;
+pub use original_moe_prompt_device::{OriginalMoePromptDevice, OriginalMoePromptLayer};
+mod original_prefill_arena;
+pub use original_prefill_arena::{
+    OriginalPrefillArena, OriginalPromptLeaseIdentity, OriginalPromptRows,
+};
+mod original_prefill_layout;
+pub use original_prefill_layout::{
+    OriginalPrefillLayout, PrefillKvStage, PrefillLayoutOptions, PrefillPhase, PrefillSpan,
+};
+mod head_greedy;
+pub use head_greedy::{HEAD_GREEDY_WORKSPACE_BYTES, HeadGreedySelection, HeadGreedyWorkspace};
+mod gdn_state_finite_guard;
+pub use gdn_state_finite_guard::GdnStateFiniteGuard;
+mod routed_group_workspace;
+mod routed_stage_finite_guard;
+pub use routed_group_workspace::RoutedColumnsLoan;
+pub use routed_group_workspace::RoutedGroupWorkspace;
+pub use routed_stage_finite_guard::{RoutedFiniteStage, RoutedStageFiniteGuard};
+mod gr_read_guard;
+mod mmq;
+mod mmq_native;
+pub use mmq::resident::original_group::{
+    OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
+};
+pub use mmq::resident::{
+    FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace,
+};
+pub use mmq::{MmqExperiment, MmqFormat, MmqProfile, MmqWeights};
+use mmq_native::NativeWeights;
+mod moe_group_down_columns;
+mod moe_group_projection;
+mod mtp_dense_kv;
+mod original_mtp_actor;
+mod original_mtp_coupled;
+mod original_mtp_loader;
+mod original_session_state;
 mod qwen_dispatch;
+pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
+mod qsa_selected_kv;
+pub use mtp_dense_kv::MtpDenseKvRing;
+pub use mtp_dense_kv::{
+    CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
+    MtpOriginalMixed, MtpOriginalQuery,
+};
+pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
@@ -35,6 +90,7 @@ pub enum Error {
     InvalidQ5KProjectionShape,
     InvalidQ6KProjectionShape,
     InvalidQ8Activation,
+    NonFiniteMmqOutput(&'static str),
     UnsupportedProjection,
     UnsupportedQwenOperation,
     InvalidQwenShape,
@@ -99,6 +155,7 @@ impl Error {
                 "projection requires exact bounded packed single-column shapes"
             }
             Self::InvalidQ8Activation => "activation cannot be represented by native Q8_1",
+            Self::NonFiniteMmqOutput(_) => "MMQ produced a nonfinite stage output",
             Self::OutputAliasesInput => "output must not alias an input",
             Self::InvalidSize => "byte size must be nonzero and fit isize",
             Self::BudgetExceeded => "allocation exceeds context byte budget",
@@ -223,6 +280,16 @@ impl<'driver> Device<'driver> {
             q5_k_kernel: Cell::new(None),
             q6_k_kernel: Cell::new(None),
             common_quantizer: Cell::new(None),
+            grouped_iq3: Cell::new(None),
+            grouped_iq2: Cell::new(None),
+            grouped_iq3_s: Cell::new(None),
+            grouped_iq4_xs: Cell::new(None),
+            grouped_iq3_s_nc4: Cell::new(None),
+            grouped_iq4_xs_nc4: Cell::new(None),
+            grouped_swiglu: Cell::new(None),
+            grouped_down_iq4: Cell::new(None),
+            grouped_down_q2: Cell::new(None),
+            gr_read_guard_kernel: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
         })
@@ -241,6 +308,16 @@ pub struct Context<'driver> {
     q5_k_kernel: Cell<Option<FixedPairKernels>>,
     q6_k_kernel: Cell<Option<FixedPairKernels>>,
     common_quantizer: Cell<Option<FixedKernel>>,
+    grouped_iq3: Cell<Option<FixedKernel>>,
+    grouped_iq2: Cell<Option<FixedKernel>>,
+    grouped_iq3_s: Cell<Option<FixedKernel>>,
+    grouped_iq4_xs: Cell<Option<FixedKernel>>,
+    grouped_iq3_s_nc4: Cell<Option<FixedKernel>>,
+    grouped_iq4_xs_nc4: Cell<Option<FixedKernel>>,
+    grouped_swiglu: Cell<Option<FixedKernel>>,
+    grouped_down_iq4: Cell<Option<FixedKernel>>,
+    grouped_down_q2: Cell<Option<FixedKernel>>,
+    gr_read_guard_kernel: Cell<Option<FixedKernel>>,
     projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
     qwen_kernels: qwen_dispatch::Cache,
 }
@@ -260,6 +337,7 @@ struct FixedPairKernels {
 #[derive(Clone, Copy)]
 enum FixedOperation {
     VectorAdd,
+    GrReadFinite,
     Matvec,
     Q5K,
     Q5KQuantize,
@@ -268,6 +346,15 @@ enum FixedOperation {
     Q6KQuantize,
     Q6KProject,
     CommonQuantize,
+    GroupedIq3,
+    GroupedIq2,
+    GroupedIq3S,
+    GroupedIq4Xs,
+    GroupedIq3SNc4,
+    GroupedIq4XsNc4,
+    GroupedSwiglu,
+    GroupedDownIq4,
+    GroupedDownQ2,
     Projection(ProjectionKind),
 }
 
@@ -717,6 +804,14 @@ fn vector_shape(bytes: usize) -> Result<(u32, u32)> {
     ))
 }
 impl Context<'_> {
+    /// Private sticky failure primitive shared by native owners.
+    fn poison(&self) {
+        self.poisoned.set(true);
+    }
+    /// Retain the actual loaded API after uncertain completion/restoration.
+    fn retain_driver(&self) {
+        std::mem::forget(Rc::clone(&self.driver.api));
+    }
     pub fn budget_bytes(&self) -> usize {
         self.budget
     }
@@ -724,12 +819,32 @@ impl Context<'_> {
     pub fn allocated_bytes(&self) -> usize {
         self.allocated.get()
     }
+    /// Actual `(free, total)` physical device bytes for this current Context.
+    /// This is a snapshot, not a reservation guarantee; it allocates/frees nothing.
+    /// Zero free is valid, zero total or free above total refuses the query.
+    pub fn memory_info(&self) -> Result<(usize, usize)> {
+        let guard = self.enter()?;
+        let query = self.driver.api.memory_info();
+        if matches!(&query, Err(Error::Driver { .. })) {
+            // CUDA may report an earlier asynchronous failure here. Do not
+            // admit further resource use under an uncertain execution state.
+            self.poisoned.set(true);
+        }
+        // CurrentGuard verifies the popped identity and poisons on pop failure.
+        combine(query, guard.finish())
+    }
     fn enter(&self) -> Result<CurrentGuard<'_, '_>> {
         if self.poisoned.get() {
             return Err(Error::ContextPoisoned);
         }
         let handle = self.handle.ok_or(Error::ContextPoisoned)?;
-        self.driver.api.push(handle)?;
+        if let Err(error) = self.driver.api.push(handle) {
+            // A failed current-context transport leaves the execution state
+            // uncertain. Every owner sharing this Context must refuse reuse.
+            self.poison();
+            self.retain_driver();
+            return Err(error);
+        }
         Ok(CurrentGuard {
             context: self,
             active: true,
@@ -759,6 +874,10 @@ impl Context<'_> {
             bytes,
             _thread: PhantomData,
         })
+    }
+    /// Read-only sticky completion fence; never resets or changes the context.
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned.get()
     }
     pub fn synchronize(&self) -> Result<()> {
         let guard = self.enter()?;
@@ -1096,8 +1215,17 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         spec: ProjectionSpec,
     ) -> Result<()> {
+        self.project_q8_1_weight(NativeWeights::Raw(weights), activation, output, spec)
+    }
+    fn project_q8_1_weight(
+        &self,
+        weights: NativeWeights<'_, '_>,
+        activation: &DeviceBuffer<'_>,
+        output: &mut DeviceBuffer<'_>,
+        spec: ProjectionSpec,
+    ) -> Result<()> {
         let (shape, handles, temporary_bytes) =
-            self.projection_admission(weights, activation, output, spec)?;
+            self.projection_admission_weight(weights, activation, output, spec)?;
 
         // Charge the complete scratch/status requirement before native mutation.
         let total = self
@@ -1269,6 +1397,21 @@ impl Context<'_> {
         output: &mut DeviceBuffer<'_>,
         format: RoutedFormat,
     ) -> Result<()> {
+        self.project_routed_gate_up_prepared_weight(
+            NativeWeights::Raw(weights),
+            prepared,
+            output,
+            format,
+        )
+    }
+    fn project_routed_gate_up_prepared_weight(
+        &self,
+        weight_owner: NativeWeights<'_, '_>,
+        prepared: &RoutedGateUpQ8<'_>,
+        output: &mut DeviceBuffer<'_>,
+        format: RoutedFormat,
+    ) -> Result<()> {
+        let weights = weight_owner.buffer()?;
         if self.poisoned.get() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -1299,8 +1442,15 @@ impl Context<'_> {
             rows: 640,
             columns: 2560,
         })?;
-        if weights.bytes != shape.weight_bytes
-            || prepared.activation.bytes != shape.activation_bytes
+        weight_owner.validate(
+            ProjectionSpec {
+                kind,
+                rows: 640,
+                columns: 2560,
+            },
+            shape.weight_bytes,
+        )?;
+        if prepared.activation.bytes != shape.activation_bytes
             || scratch.bytes != shape.scratch_bytes
             || output.bytes != shape.output_bytes
         {
@@ -1311,6 +1461,9 @@ impl Context<'_> {
         let quantized = scratch.handle.ok_or(Error::ContextPoisoned)?;
         let out = output.handle.ok_or(Error::ContextPoisoned)?;
         projection_ranges(kind, &shape, [weight, original, out])?;
+        if out.overlaps(shape.output_bytes, weight, weights.bytes) {
+            return Err(Error::OutputAliasesInput);
+        }
         quantized.validate_projection_extent(shape.scratch_bytes, 4)?;
         if out.overlaps(shape.output_bytes, quantized, shape.scratch_bytes) {
             return Err(Error::OutputAliasesInput);
@@ -1343,13 +1496,14 @@ impl Context<'_> {
         self.complete_launch(launch, arguments, guard)
     }
 
-    fn projection_admission(
+    fn projection_admission_weight(
         &self,
-        weights: &DeviceBuffer<'_>,
+        weight_owner: NativeWeights<'_, '_>,
         activation: &DeviceBuffer<'_>,
         output: &DeviceBuffer<'_>,
         spec: ProjectionSpec,
     ) -> Result<(ProjectionShape, [ffi::BufferHandle; 3], usize)> {
+        let weights = weight_owner.buffer()?;
         if self.poisoned.get() || self.handle.is_none() {
             return Err(Error::ContextPoisoned);
         }
@@ -1365,10 +1519,8 @@ impl Context<'_> {
             return Err(Error::UnsupportedProjection);
         }
         let shape = projection_shape(spec)?;
-        if weights.bytes != shape.weight_bytes
-            || activation.bytes != shape.activation_bytes
-            || output.bytes != shape.output_bytes
-        {
+        weight_owner.validate(spec, shape.weight_bytes)?;
+        if activation.bytes != shape.activation_bytes || output.bytes != shape.output_bytes {
             return Err(Error::InvalidProjectionShape);
         }
         let handles = [
@@ -1377,6 +1529,9 @@ impl Context<'_> {
             output.handle.ok_or(Error::ContextPoisoned)?,
         ];
         projection_ranges(spec.kind, &shape, handles)?;
+        if handles[2].overlaps(output.bytes, handles[0], weights.bytes) {
+            return Err(Error::OutputAliasesInput);
+        }
         let temporary_bytes = shape.temporary_bytes;
         let total = self
             .allocated
@@ -1527,8 +1682,18 @@ impl Context<'_> {
     fn kernel_slot(&self, operation: FixedOperation) -> &Cell<Option<FixedKernel>> {
         match operation {
             FixedOperation::VectorAdd => &self.vector_add_kernel,
+            FixedOperation::GrReadFinite => &self.gr_read_guard_kernel,
             FixedOperation::Matvec => &self.matvec_kernel,
             FixedOperation::CommonQuantize => &self.common_quantizer,
+            FixedOperation::GroupedIq3 => &self.grouped_iq3,
+            FixedOperation::GroupedIq2 => &self.grouped_iq2,
+            FixedOperation::GroupedIq3S => &self.grouped_iq3_s,
+            FixedOperation::GroupedIq4Xs => &self.grouped_iq4_xs,
+            FixedOperation::GroupedIq3SNc4 => &self.grouped_iq3_s_nc4,
+            FixedOperation::GroupedIq4XsNc4 => &self.grouped_iq4_xs_nc4,
+            FixedOperation::GroupedSwiglu => &self.grouped_swiglu,
+            FixedOperation::GroupedDownIq4 => &self.grouped_down_iq4,
+            FixedOperation::GroupedDownQ2 => &self.grouped_down_q2,
             FixedOperation::Projection(_) => {
                 unreachable!("format modules publish all required entries atomically")
             }
@@ -1770,14 +1935,45 @@ impl Context<'_> {
     }
     fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
+        let grouped_down_unload = combine(
+            combine(
+                self.unload_kernel(FixedOperation::GroupedSwiglu),
+                self.unload_kernel(FixedOperation::GroupedDownIq4),
+            ),
+            self.unload_kernel(FixedOperation::GroupedDownQ2),
+        );
         let unload = combine(
-            combine(self.unload_projections(), self.unload_qwen_kernels()),
+            grouped_down_unload,
             combine(
                 combine(
-                    self.unload_kernel(FixedOperation::VectorAdd),
-                    self.unload_kernel(FixedOperation::Matvec),
+                    combine(
+                        combine(
+                            combine(
+                                combine(
+                                    combine(
+                                        self.unload_kernel(FixedOperation::GroupedIq3),
+                                        self.unload_kernel(FixedOperation::GroupedIq2),
+                                    ),
+                                    self.unload_kernel(FixedOperation::GroupedIq3S),
+                                ),
+                                self.unload_kernel(FixedOperation::GroupedIq4Xs),
+                            ),
+                            self.unload_kernel(FixedOperation::GroupedIq3SNc4),
+                        ),
+                        self.unload_kernel(FixedOperation::GroupedIq4XsNc4),
+                    ),
+                    combine(
+                        combine(self.unload_projections(), self.unload_qwen_kernels()),
+                        self.unload_kernel(FixedOperation::GrReadFinite),
+                    ),
                 ),
-                combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
+                combine(
+                    combine(
+                        self.unload_kernel(FixedOperation::VectorAdd),
+                        self.unload_kernel(FixedOperation::Matvec),
+                    ),
+                    combine(self.unload_q5_kernels(), self.unload_q6_kernels()),
+                ),
             ),
         );
         if let Some(handle) = self.handle.take() {
@@ -1871,11 +2067,61 @@ impl DeviceBuffer<'_> {
         staging.copy_from_slice(input);
         self.copy_staged(staging, false).map(|_| ())
     }
+    /// Consume genuine whole-buffer host staging without an intermediate clone.
+    /// Byte ownership is not a source, finite or device-completion certificate.
+    pub fn copy_from_owned(&mut self, input: Vec<u8>) -> Result<()> {
+        // Preserve the original staging() shape-before-poison admission order.
+        if input.len() != self.bytes {
+            return Err(Error::ShapeMismatch {
+                expected: self.bytes,
+                actual: input.len(),
+            });
+        }
+        if self.context.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        // Exactly the existing attempted-copy/synchronize/restore and retained
+        // staging rule. No source storage is released while work is uncertain.
+        self.copy_staged(input, false).map(|_| ())
+    }
+    /// Copy a nonempty checked subspan. Owned staging remains alive through
+    /// synchronization, with the same poisoning/leak rule as whole-buffer copies.
+    pub fn copy_from_range(&mut self, offset: usize, input: &[u8]) -> Result<()> {
+        if self.context.poisoned.get() {
+            return Err(Error::ContextPoisoned);
+        }
+        let handle = self.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(
+            self.bytes,
+            offset,
+            input.len(),
+        )?;
+        let mut staging = Vec::new();
+        staging
+            .try_reserve_exact(input.len())
+            .map_err(|_| Error::HostAllocation)?;
+        staging.extend_from_slice(input);
+        let guard = self.context.enter()?;
+        let copy = self.context.driver.api.copy_from(handle, &staging);
+        let sync = self.context.driver.api.synchronize();
+        if sync.is_err() {
+            self.context.poisoned.set(true);
+            std::mem::forget(staging);
+            return combine(combine(copy, sync), guard.finish());
+        }
+        combine(copy, guard.finish())
+    }
     pub fn copy_to(&self, output: &mut [u8]) -> Result<()> {
         let staging = self.staging(output.len())?;
         let staging = self.copy_staged(staging, true)?;
         output.copy_from_slice(&staging);
         Ok(())
+    }
+    /// Return the completed whole-buffer readback without a second host copy.
+    /// The staging remains owned through the same synchronization and poison
+    /// handling as `copy_to`; a failed synchronization never returns its bytes.
+    pub fn copy_to_owned(&self, expected_bytes: usize) -> Result<Vec<u8>> {
+        let staging = self.staging(expected_bytes)?;
+        self.copy_staged(staging, true)
     }
     fn copy_staged(&self, mut staging: Vec<u8>, to_host: bool) -> Result<Vec<u8>> {
         let handle = self.handle.ok_or(Error::ContextPoisoned)?;
@@ -1932,6 +2178,107 @@ mod ple_value_full_gpu_tests;
 
 #[cfg(test)]
 mod tests {
+    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "Root-only original-first owned whole-buffer readback proof"]
+    fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
+        let driver = super::Driver::load().unwrap();
+        let context = driver
+            .device(0)
+            .unwrap()
+            .create_context(16 * 1024 * 1024)
+            .unwrap();
+        let mut exact_bytes = 0usize;
+        let mut bounds = 0usize;
+        // Full real recurrence state, convolution history and readout extents.
+        for size in [3_145_728usize, 122_880, 24_576] {
+            let mut buffer = context.allocate(size).unwrap();
+            for round in 0..2u32 {
+                let words = [
+                    0u32,
+                    0x8000_0000,
+                    0x3f80_0000,
+                    0xbf80_0000,
+                    0x7f80_0000,
+                    0xff80_0000,
+                    0x7fc0_0101,
+                    1,
+                ];
+                let mut source = Vec::with_capacity(size);
+                for i in 0..size / 4 {
+                    let word = if i < words.len() {
+                        words[i]
+                    } else {
+                        (i as u32).wrapping_mul(0x9e37_79b9).wrapping_add(round)
+                    };
+                    source.extend_from_slice(&word.to_le_bytes());
+                }
+                buffer.copy_from(&source).unwrap();
+                let mut original = vec![0; size];
+                buffer.copy_to(&mut original).unwrap();
+                assert_eq!(original, source);
+                let owned = buffer.copy_to_owned(size).unwrap();
+                assert_eq!(owned, original);
+                // The downstream original LE conversion preserves all bits,
+                // including signed zero and nonfinite values (later rejected
+                // by the unchanged GDN finite guard).
+                for (a, b) in original
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(owned.as_chunks::<4>().0)
+                {
+                    assert_eq!(
+                        f32::from_le_bytes(*a).to_bits(),
+                        f32::from_le_bytes(*b).to_bits()
+                    );
+                }
+                exact_bytes += size;
+                for invalid in [0, size - 1, size + 1] {
+                    assert!(matches!(buffer.copy_to_owned(invalid),
+                        Err(super::Error::ShapeMismatch { expected, actual })
+                        if expected == size && actual == invalid));
+                    bounds += 1;
+                }
+                assert_eq!(buffer.copy_to_owned(size).unwrap(), original);
+                exact_bytes += size;
+            }
+            buffer.release().unwrap();
+            assert_eq!(context.allocated_bytes(), 0);
+        }
+        assert_eq!(exact_bytes, 13_172_736);
+        assert_eq!(bounds, 18);
+        assert_eq!(context.allocated_bytes(), 0);
+        context.close().unwrap();
+        println!(
+            "owned_gdn_readback exact_bytes={exact_bytes} bounds={bounds} original_first=true allocated=0 raw_nonfinite_preserved=true"
+        );
+    }
+
+    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "Root-only installed driver partial-copy guard proof"]
+    fn checked_subspan_real_copy_preserves_untouched_bytes() {
+        let driver = super::Driver::load().unwrap();
+        let context = driver.device(0).unwrap().create_context(65536).unwrap();
+        let mut buffer = context.allocate(1024).unwrap();
+        buffer.copy_from(&[0x5a; 1024]).unwrap();
+        buffer.copy_from_range(255, &[0x73; 513]).unwrap();
+        let mut out = [0; 1024];
+        buffer.copy_to(&mut out).unwrap();
+        assert_eq!(&out[..255], &[0x5a; 255]);
+        assert_eq!(&out[255..768], &[0x73; 513]);
+        assert_eq!(&out[768..], &[0x5a; 256]);
+        assert!(buffer.copy_from_range(1023, &[1, 2]).is_err());
+        assert!(buffer.copy_from_range(0, &[]).is_err());
+        let mut after = [0; 1024];
+        buffer.copy_to(&mut after).unwrap();
+        assert_eq!(out, after);
+        buffer.release().unwrap();
+        assert_eq!(context.allocated_bytes(), 0);
+        context.close().unwrap();
+    }
+
     use super::*;
     #[test]
     fn sizes_and_error_composition() {
@@ -2038,6 +2385,16 @@ mod tests {
             q5_k_kernel: Cell::new(None),
             q6_k_kernel: Cell::new(None),
             common_quantizer: Cell::new(None),
+            grouped_iq3: Cell::new(None),
+            grouped_iq2: Cell::new(None),
+            grouped_iq3_s: Cell::new(None),
+            grouped_iq4_xs: Cell::new(None),
+            grouped_iq3_s_nc4: Cell::new(None),
+            grouped_iq4_xs_nc4: Cell::new(None),
+            grouped_swiglu: Cell::new(None),
+            grouped_down_iq4: Cell::new(None),
+            grouped_down_q2: Cell::new(None),
+            gr_read_guard_kernel: Cell::new(None),
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
         };
@@ -2419,3 +2776,312 @@ mod family_tests {
         }
     }
 }
+
+// Isolated preview only; absent from the serving qualification map.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub mod q6_layer_preview;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub use qwen_dispatch::batch_gr_preview::GrBatchModule;
+
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+#[path = "grouped_down_columns_gpu.rs"]
+mod grouped_down_columns_gpu;
+
+pub use qwen_dispatch::qwen_shared_tail::{
+    SharedDownKind, SharedExpertWeights, SharedExpertWorkspace, SharedGuKind, SharedTailCompletion,
+    SharedTailRefusal,
+};
+
+// Additive closed MTP input transport owners.
+pub use qwen_dispatch::gdn_closed_queue::{
+    GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub use qwen_dispatch::gdn_fused_t1::{
+    GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix,
+    GdnFusedStage, GdnFusedT1,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub use qwen_dispatch::gdn_native_batch::{
+    GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage,
+    GdnGemm, GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice,
+    OriginalGdnPromptWeights,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub use qwen_dispatch::moe_prefill_batch::{
+    MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix,
+    MoeBatchStage, MoePrefillBatch, MoeRouteBatch,
+};
+pub use qwen_dispatch::mtp_input_workspace::{
+    MtpInputCompletion, MtpInputPrefix, MtpInputRefusal, MtpInputWorkspace,
+};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub use qwen_dispatch::gr_batch_inject_workspace::{
+    GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace,
+};
+
+// Separately selected asynchronous owned-copy adapter; original APIs unchanged.
+#[allow(unsafe_code)]
+mod api;
+mod async_owned_copy;
+pub use async_owned_copy::{
+    CompletedOwnedCopy, MAX_ASYNC_COPY_PAIRS, OwnedCopyPairs, OwnedCopyPoll, PendingOwnedCopy,
+};
+
+// Explicit experimental resident pipeline; original entry bodies remain unchanged.
+mod routed_resident_queue;
+pub use routed_resident_queue::{
+    RoutedResidentCompletion, RoutedResidentQueue, RoutedResidentRefusal, RoutedResidentWeights,
+};
+
+pub use qwen_dispatch::ple_closed_queue::{
+    PleClosedCompletion, PleClosedParts, PleClosedQueue, PleClosedRefusal, PleClosedWeights,
+};
+
+mod mapped_expert_bank;
+pub use mapped_expert_bank::{
+    MappedExpertBank, MappedExpertCopyCompletion, MappedExpertCopyScratch, PendingMappedExpertCopy,
+};
+
+pub use qwen_dispatch::gr_native_batch::{GrNativeBatch, GrNativeProfile};
+
+// Explicit Original prefill transport; no default selection or public raw spans.
+#[allow(unsafe_code)]
+pub(crate) mod ple_batch_ffi;
+mod ple_batch_queue;
+pub use ple_batch_queue::{
+    PLE_BATCH_QUEUE_BYTES, PleBatchCompletion, PleBatchQueue, PleBatchRow, PleBf16Mode,
+};
+
+mod native_batch_workspace;
+pub use native_batch_workspace::{NATIVE_BATCH_WORKSPACE_BYTES, NativeBatchWorkspace};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod gdn_batch_gemm;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use gdn_batch_gemm::NativeGdnGemm;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_native_batch;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_native_batch::{
+    QSA_NATIVE_BATCH_BYTES, QsaNativeBatchWorkspace, QsaNativeKind, QsaNativePacking,
+    QsaNativeProjections,
+};
+
+// Literal Original QSA prompt index assets share the admitted native stream.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod qsa_index_ffi;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_prompt_index;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_index::{
+    OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights,
+    QSA_PROMPT_INDEX_BYTES, QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace,
+    QsaPromptSelection,
+};
+
+// Genuine page4 INT8 owners and literal Original prompt/decode programs.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_native_decode;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_prompt_attention;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod qsa_prompt_attention_ffi;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+mod qsa_prompt_host_ffi;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_prompt_kv;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod qsa_prompt_resolver;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_native_decode::{QSA_NATIVE_DECODE_BYTES, QsaNativeDecode, QsaNativeDecodeCompletion};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_attention::{
+    QSA_PROMPT_ATTENTION_BYTES, QsaAttentionInputs, QsaPromptAttention,
+    QsaPromptAttentionCompletion,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_kv::{
+    CompletedQsaKvAppend, QSA_PROMPT_MAPPED_HOST_BYTES, QSA_PROMPT_MAX_SNAPSHOT_METADATA_BYTES,
+    QSA_PROMPT_MAX_SNAPSHOT_PAYLOAD_BYTES, QSA_PROMPT_RESIDENT_BYTES, QSA_PROMPT_STAGE_BYTES,
+    QsaKvInputs, QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage,
+};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_native_decode::OriginalQsaResidentDecodeCompletion;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_attention::OriginalQsaResidentAttention;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_index::{
+    OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex,
+    OriginalQsaResidentPromptDevice, OriginalQsaResidentScalarIndex,
+    OriginalQsaResidentScalarSelection, OriginalQsaResidentSelection,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use qsa_prompt_kv::{
+    OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix,
+    OriginalQsaResidentTransport,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod moe_prompt_packet_copy;
+mod qsa_native_gate;
+pub use qsa_native_gate::QsaNativeGate;
+
+mod original_sampler;
+#[allow(unsafe_code)]
+mod original_sampler_ffi;
+#[allow(unsafe_code)]
+mod original_sampler_mapped;
+pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
+
+mod native_prompt_device;
+pub use native_prompt_device::{
+    OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
+    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use mtp_dense_kv::OriginalMtpSkippedPrefix;
+pub use mtp_dense_kv::{
+    CompletedDraftKv, DraftKvFallback, DraftKvOutcome, DraftKvPolicy, OriginalMtpEmbedding,
+    OriginalMtpPrefill, OriginalMtpPrefillWeights,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use mtp_dense_kv::{
+    CompletedOriginalMtpDraft, OriginalMtpDraftProgram, OriginalMtpDrafter,
+    OriginalMtpForwardProgram, OriginalMtpFullForward, OriginalMtpFullPolicy,
+    OriginalMtpRetainedFullWeights, OriginalMtpRetainedPrefix, OriginalMtpStepOutput,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod original_expert_stager;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_expert_stager::{
+    OriginalExpertStager, OriginalFileExpertBlob, OriginalStagerBatch, OriginalStagerCompleted,
+    OriginalStagerJob, OriginalStagerOptions, OriginalStreamAll, OriginalStreamAllCompleted,
+    OriginalStreamAllForward, OriginalStreamAllOptions,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod native_parity;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+#[allow(unsafe_code)]
+mod native_parity_ffi;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use native_parity::{
+    NativeParity, NativeParityExpert, native_parity_embed_supported, native_parity_iq_supported,
+    native_parity_row_bytes,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use mtp_dense_kv::{
+    OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy,
+    OriginalMtpScalarPrefill,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_gpu_schedule::OriginalStreamDrained;
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod native_head;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use native_head::{
+    NativeEmbedFlight, NativeHeadDispatch, NativeHeadFlight, NativeHeadProjectionFlight,
+    NativeHeadSampling, NativeHeadSelection, OriginalNativeEmbed, OriginalNativeEmbedRows,
+    OriginalNativeHead, OriginalNativeHeadGraphResources, OriginalNativeHeadRows,
+    native_embed_supported, native_head_row_bytes, native_head_supported,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+mod original_file_expert_source;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_file_expert_source::{
+    OriginalFileExpertSource, OriginalFileSourceBlob, OriginalFileSourceCounters,
+    OriginalResidentOptions, OriginalSourceSwap,
+};
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub(crate) mod original_verify;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_verify::{
+    OriginalVerifier, OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows,
+    OriginalVerifyCpuSink, OriginalVerifyGdnJournal, OriginalVerifyGdnStage,
+    OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGraphResources,
+    OriginalVerifyLayout, OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan,
+    OriginalVerifyWindow, OriginalVerifyWindowResult,
+};
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};

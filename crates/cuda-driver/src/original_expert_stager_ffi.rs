@@ -1,0 +1,380 @@
+//! Audited child of ffi. Only the closed Stager creates these address records.
+//! Actors retain real immutable bank spans, host buffers and destination owners
+//! until worker join AND DMA drain. No Context/Rc/session crosses a thread.
+use super::{BufferHandle, ContextHandle};
+use crate::{Error, Result};
+use std::ffi::{CStr, c_void};
+type Handle = *mut c_void;
+type HostAlloc = unsafe extern "C" fn(*mut Handle, usize, u32) -> i32;
+type HandleCall = unsafe extern "C" fn(Handle) -> i32;
+type EventCreate = unsafe extern "C" fn(*mut Handle, u32) -> i32;
+type EventRecord = unsafe extern "C" fn(Handle, Handle) -> i32;
+type StreamWait = unsafe extern "C" fn(Handle, Handle, u32) -> i32;
+type Copy = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
+type Pop = unsafe extern "C" fn(*mut Handle) -> i32;
+fn check(name: &'static str, code: i32) -> Result<()> {
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Error::Driver {
+            operation: name,
+            code,
+        })
+    }
+}
+// usize is the real dlopen handle, not a CUDA owner. This auto-Send/Sync table
+// holds only immutable C ABI function pointers; there is no unsafe Send impl.
+pub(crate) struct Api {
+    library: usize,
+    host_alloc: HostAlloc,
+    host_free: HandleCall,
+    event_create: EventCreate,
+    event_destroy: HandleCall,
+    event_sync: HandleCall,
+    event_record: EventRecord,
+    stream_wait: StreamWait,
+    copy: Copy,
+    push: HandleCall,
+    pop: Pop,
+}
+impl Drop for Api {
+    fn drop(&mut self) {
+        unsafe {
+            libc::dlclose(self.library as Handle);
+        }
+    }
+}
+impl Api {
+    pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
+        check("cuEventRecord", unsafe {
+            (self.event_record)(event as Handle, stream as Handle)
+        })
+    }
+    pub(crate) fn wait(&self, stream: usize, event: usize) -> Result<()> {
+        check("cuStreamWaitEvent", unsafe {
+            (self.stream_wait)(stream as Handle, event as Handle, 0)
+        })
+    }
+    pub(crate) fn copy_slot(
+        &self,
+        destination: BufferHandle,
+        source: WorkerSlot,
+        bytes: usize,
+        stream: usize,
+    ) -> Result<()> {
+        destination.validate_extent(bytes)?;
+        if bytes == 0 || bytes > source.bytes || source.address == 0 {
+            return Err(Error::InvalidSize);
+        }
+        check("cuMemcpyHtoDAsync_v2", unsafe {
+            (self.copy)(
+                destination.0,
+                source.address as *const c_void,
+                bytes,
+                stream as Handle,
+            )
+        })
+    }
+
+    pub(crate) fn load() -> Result<Self> {
+        let l =
+            unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if l.is_null() {
+            return Err(Error::LibraryUnavailable);
+        }
+        struct Opening(Handle);
+        impl Drop for Opening {
+            fn drop(&mut self) {
+                unsafe {
+                    libc::dlclose(self.0);
+                }
+            }
+        }
+        let opening = Opening(l);
+        fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
+            let p = unsafe { libc::dlsym(l, n.as_ptr()) };
+            if p.is_null() {
+                Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol")))
+            } else {
+                Ok(p)
+            }
+        }
+        macro_rules! sym {
+            ($n:literal,$t:ty) => {
+                unsafe { std::mem::transmute::<Handle, $t>(symbol(l, $n)?) }
+            };
+        }
+        let result = Self {
+            library: l as usize,
+            host_alloc: sym!(c"cuMemHostAlloc", HostAlloc),
+            host_free: sym!(c"cuMemFreeHost", HandleCall),
+            event_create: sym!(c"cuEventCreate", EventCreate),
+            event_destroy: sym!(c"cuEventDestroy_v2", HandleCall),
+            event_sync: sym!(c"cuEventSynchronize", HandleCall),
+            event_record: sym!(c"cuEventRecord", EventRecord),
+            stream_wait: sym!(c"cuStreamWaitEvent", StreamWait),
+            copy: sym!(c"cuMemcpyHtoDAsync_v2", Copy),
+            push: sym!(c"cuCtxPushCurrent_v2", HandleCall),
+            pop: sym!(c"cuCtxPopCurrent_v2", Pop),
+        };
+        std::mem::forget(opening);
+        Ok(result)
+    }
+    pub(crate) fn host_buffer(&self, bytes: usize) -> Result<HostBuffer> {
+        if bytes == 0 {
+            return Err(Error::InvalidSize);
+        }
+        let mut p = std::ptr::null_mut();
+        let code = unsafe { (self.host_alloc)(&mut p, bytes, 0) };
+        if code == 0 {
+            if p.is_null() {
+                return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
+            }
+            return Ok(HostBuffer {
+                address: p as usize,
+                bytes,
+                pinned: true,
+                pageable: None,
+            });
+        }
+        // Original cudaHostAlloc-default refusal uses pageable fallback. Driver calls
+        // have no runtime last-error slot to clear. All other event/copy errors remain fatal.
+        let mut data = Vec::new();
+        data.try_reserve_exact(bytes)
+            .map_err(|_| Error::HostAllocation)?;
+        data.resize(bytes, 0);
+        let address = data.as_mut_ptr() as usize;
+        Ok(HostBuffer {
+            address,
+            bytes,
+            pinned: false,
+            pageable: Some(data),
+        })
+    }
+    pub(crate) fn free_buffer(&self, buffer: &mut HostBuffer) -> Result<()> {
+        if buffer.address == 0 {
+            return Ok(());
+        }
+        if buffer.pinned {
+            check("cuMemFreeHost", unsafe {
+                (self.host_free)(buffer.address as Handle)
+            })?;
+        }
+        buffer.address = 0;
+        buffer.pageable.take();
+        Ok(())
+    }
+    pub(crate) fn event_create(&self) -> Result<usize> {
+        let mut p = std::ptr::null_mut();
+        check("cuEventCreate", unsafe { (self.event_create)(&mut p, 2) })?;
+        if p.is_null() {
+            Err(Error::InvalidDriverValue("cuEventCreate"))
+        } else {
+            Ok(p as usize)
+        }
+    }
+    pub(crate) fn event_destroy(&self, event: usize) -> Result<()> {
+        check("cuEventDestroy_v2", unsafe {
+            (self.event_destroy)(event as Handle)
+        })
+    }
+    pub(crate) fn event_sync(&self, event: usize) -> Result<()> {
+        check("cuEventSynchronize", unsafe {
+            (self.event_sync)(event as Handle)
+        })
+    }
+    pub(crate) fn context_token(handle: ContextHandle) -> usize {
+        handle.0
+    }
+    pub(crate) fn worker_enter(&self, context: usize) -> Result<()> {
+        check("cuCtxPushCurrent_v2", unsafe {
+            (self.push)(context as Handle)
+        })
+    }
+    pub(crate) fn worker_leave(&self, context: usize) -> Result<()> {
+        let mut p = std::ptr::null_mut();
+        check("cuCtxPopCurrent_v2", unsafe { (self.pop)(&mut p) })?;
+        if p as usize == context {
+            Ok(())
+        } else {
+            Err(Error::UnexpectedContext)
+        }
+    }
+    pub(crate) fn issue(
+        &self,
+        destination: BufferHandle,
+        source: &HostBuffer,
+        bytes: usize,
+        stream: usize,
+        event: usize,
+    ) -> Result<()> {
+        destination.validate_extent(bytes)?;
+        if bytes == 0 || bytes > source.bytes || source.address == 0 {
+            return Err(Error::InvalidSize);
+        }
+        check("cuMemcpyHtoDAsync_v2", unsafe {
+            (self.copy)(
+                destination.0,
+                source.address as *const c_void,
+                bytes,
+                stream as Handle,
+            )
+        })?;
+        check("cuEventRecord", unsafe {
+            (self.event_record)(event as Handle, stream as Handle)
+        })
+    }
+}
+// Actual fallback allocation remains on the actor. Workers receive only this
+// allocation's checked address, never a Vec/Rc or thread-confined CUDA owner.
+pub(crate) struct HostBuffer {
+    address: usize,
+    bytes: usize,
+    pinned: bool,
+    pageable: Option<Vec<u8>>,
+}
+impl HostBuffer {
+    pub(crate) fn pinned(&self) -> bool {
+        self.pinned
+    }
+    pub(crate) fn capacity(&self) -> usize {
+        self.pageable.as_ref().map_or(self.bytes, Vec::capacity)
+    }
+    pub(crate) fn slot(&self, event: usize) -> WorkerSlot {
+        WorkerSlot {
+            address: self.address,
+            bytes: self.bytes,
+            event,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) struct WorkerSlot {
+    address: usize,
+    bytes: usize,
+    pub(crate) event: usize,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct CopyJob {
+    source: [(usize, usize); 3],
+    bytes: usize,
+}
+impl CopyJob {
+    pub(crate) fn from_slices(parts: [&[u8]; 3], slot_capacity: usize) -> Result<Self> {
+        let mut bytes = 0usize;
+        let mut source = [(0, 0); 3];
+        for (i, part) in parts.into_iter().enumerate() {
+            if part.is_empty() {
+                return Err(Error::InvalidSize);
+            }
+            bytes = bytes.checked_add(part.len()).ok_or(Error::InvalidSize)?;
+            source[i] = (part.as_ptr() as usize, part.len());
+        }
+        if bytes > slot_capacity {
+            return Err(Error::InvalidSize);
+        }
+        Ok(Self { source, bytes })
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+    pub(crate) fn copy_to(&self, slot: WorkerSlot) -> Result<()> {
+        if self.bytes > slot.bytes || slot.address == 0 {
+            return Err(Error::InvalidSize);
+        }
+        let mut offset = 0usize;
+        for (source, bytes) in self.source {
+            let destination = slot.address.checked_add(offset).ok_or(Error::InvalidSize)?;
+            let source_end = source.checked_add(bytes).ok_or(Error::InvalidSize)?;
+            let destination_end = destination.checked_add(bytes).ok_or(Error::InvalidSize)?;
+            if source == 0 || (source < destination_end && destination < source_end) {
+                return Err(Error::InvalidSize);
+            }
+            // SAFETY: private construction used initialized immutable retained bank
+            // slices; actor holds them until active==0. The claimed ring slot cannot
+            // be overwritten until its recorded DMA event completes, and every active
+            // claim is generation-fenced. Buffers outlive all joined workers.
+            unsafe {
+                std::ptr::copy_nonoverlapping(source as *const u8, destination as *mut u8, bytes);
+            }
+            offset = offset.checked_add(bytes).ok_or(Error::InvalidSize)?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) struct ExpertFileMap {
+    address: usize,
+    bytes: usize,
+}
+impl ExpertFileMap {
+    pub(crate) fn open(
+        owner: &leleka_model_format::qwen4exp::FileExpertSourceLease,
+    ) -> Result<Self> {
+        use std::os::fd::AsRawFd;
+        owner.validate_current().map_err(|_| Error::InvalidSize)?;
+        let bytes = usize::try_from(owner.indexed_bytes()).map_err(|_| Error::InvalidSize)?;
+        if bytes == 0 {
+            return Err(Error::InvalidSize);
+        }
+        // SAFETY: actual admitted regular-file FD/extent, retained by Source through
+        // all workers and DMA. Published stable-source contract forbids in-place writes.
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                bytes,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                owner.file().as_raw_fd(),
+                0,
+            )
+        };
+        if ptr == libc::MAP_FAILED {
+            return Err(Error::HostAllocation);
+        }
+        if ptr.is_null() {
+            unsafe {
+                libc::munmap(ptr, bytes);
+            }
+            return Err(Error::InvalidSize);
+        }
+        let map = Self {
+            address: ptr as usize,
+            bytes,
+        };
+        owner.validate_current().map_err(|_| Error::InvalidSize)?;
+        Ok(map)
+    }
+    pub(crate) fn part(&self, absolute: u64, bytes: usize) -> Result<&[u8]> {
+        let first = usize::try_from(absolute).map_err(|_| Error::InvalidSize)?;
+        if first.checked_add(bytes).is_none_or(|n| n > self.bytes) {
+            return Err(Error::InvalidSize);
+        }
+        // SAFETY: range checked inside live readonly mmap whose actual file is retained.
+        Ok(unsafe { std::slice::from_raw_parts((self.address + first) as *const u8, bytes) })
+    }
+}
+impl Drop for ExpertFileMap {
+    fn drop(&mut self) {
+        unsafe {
+            libc::munmap(self.address as *mut c_void, self.bytes);
+        }
+    }
+}
+impl CopyJob {
+    pub(crate) fn owned_blob(&self) -> Result<Box<[u8]>> {
+        let mut data = Vec::new();
+        data.try_reserve_exact(self.bytes)
+            .map_err(|_| Error::HostAllocation)?;
+        if data.capacity() > self.bytes {
+            return Err(Error::BudgetExceeded);
+        }
+        data.resize(self.bytes, 0);
+        self.copy_to(WorkerSlot {
+            address: data.as_mut_ptr() as usize,
+            bytes: data.len(),
+            event: 0,
+        })?;
+        Ok(data.into_boxed_slice())
+    }
+}

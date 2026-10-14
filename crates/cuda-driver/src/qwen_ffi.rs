@@ -1213,24 +1213,24 @@ const PLE_VALUE_FULL_ASSET: Asset = Asset {
 const GR_RECEIPT: Receipt = Receipt {
     version: 1,
     source_sha256: [
-        0x9b, 0x1b, 0xfe, 0x40, 0xdf, 0x96, 0x09, 0xeb, 0x5d, 0xc2, 0x61, 0x44, 0x7b, 0xff, 0xff,
-        0xe7, 0x0a, 0xb1, 0x7d, 0xed, 0x9e, 0xe6, 0x50, 0xf8, 0x93, 0x27, 0xe1, 0x9f, 0x41, 0x63,
-        0x4e, 0xaf,
+        0xba, 0x67, 0x57, 0xed, 0x53, 0x6b, 0xcd, 0x76, 0xca, 0xb5, 0xf7, 0x0d, 0xda, 0xed, 0x7e,
+        0xe8, 0xd6, 0x8e, 0x2c, 0x81, 0xf7, 0xab, 0x21, 0x42, 0xc8, 0x2f, 0x08, 0x90, 0x2a, 0xa9,
+        0xad, 0xdd,
     ],
     ptx_sha256: [
-        0x1a, 0x5f, 0x72, 0xa6, 0x87, 0x5e, 0xb4, 0xb0, 0x93, 0xe8, 0x9b, 0xfd, 0x09, 0x10, 0xb0,
-        0x60, 0xd8, 0xb4, 0xe4, 0xb9, 0xde, 0x1a, 0x3f, 0x2f, 0x9f, 0xb0, 0x3c, 0xc2, 0x1a, 0x62,
-        0xeb, 0x2b,
+        0xde, 0xaa, 0x95, 0xe6, 0x1d, 0x25, 0xff, 0x87, 0xfd, 0x53, 0x1b, 0x62, 0xd5, 0xc2, 0x93,
+        0x09, 0xb6, 0x9a, 0x37, 0x71, 0x18, 0x20, 0x4e, 0xef, 0xae, 0xe3, 0x10, 0xaf, 0x4e, 0xcf,
+        0xfa, 0x8b,
     ],
     oracle_sha256: [
         0x8c, 0x10, 0x27, 0x4e, 0x86, 0x93, 0xbf, 0x8c, 0x3d, 0xdc, 0x85, 0x07, 0x37, 0x31, 0x84,
         0x1d, 0x62, 0xa8, 0x46, 0x73, 0x08, 0xf5, 0xa2, 0x9e, 0xd3, 0xb0, 0x7e, 0x44, 0x1f, 0x63,
         0xca, 0x28,
     ],
-    compiler: "hybrid PTX9.0 prior norm; four postops NVCC12.8.93; actual Driver595.91.07 JIT SM120",
-    compiler_flags: "postops -ptx -O3 --use_fast_math -arch=sm_120; exact prior norm/header preserved; raw8.7 ptxas separately passed",
-    qualification_receipt: "STRA-162 saturation23ae9aa8-e0ac-47b4-a8c0-87e6b192e3a7; prior norm2d43d5ce-1cf5-468d-a07e-446420e428f2/review21aa2d5d",
-    comparison: "New saturation corpus292187 exact words/55groups zero failures; finite sigmoid/SiLU exp and denominator +Inf only; raw nonfinite/output guards retained; unchanged norm prior intervals65c10cc2; fullmodel quality open",
+    compiler: "authored PTX9.0 norm RCP/FMA derivative; unchanged four NVCC12.8.93 postops",
+    compiler_flags: "norm runtime cvt/rcp.approx.ftz/fma.rn.ftz matches actual d080 SASS DAG; postops byte unchanged",
+    qualification_receipt: "STRA-169 actual GPU norm49d3b9ca-eed1-45b1-9845-d6fbf2199612; original10240 exact bits; batch4/16/64 scalar-first860160 exact bits; unchanged postops prior evidence",
+    comparison: "Norm actual original10240 words zero differences and batch860160 words zero differences; allocated0; finite guards8; unchanged postops saturation23ae9aa8 prior; fullmodel quality/performance open",
     abi_version: 1,
     topology: [N as u32, HC as u32, H as u32],
 };
@@ -1897,7 +1897,7 @@ impl Drop for Arguments {
     }
 }
 
-fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
         0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
@@ -2000,6 +2000,18 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+pub(crate) fn q6_batch_preview_ptx() -> Result<&'static [u8]> {
+    const PTX: &[u8] = concat!(include_str!("q6_batch_preview.ptx"), "\0").as_bytes();
+    const PIN: [u8; 32] = [
+        106, 77, 67, 228, 26, 69, 217, 159, 187, 170, 227, 145, 112, 56, 226, 129, 241, 29, 4, 55,
+        14, 2, 89, 234, 112, 38, 129, 20, 66, 150, 222, 121,
+    ];
+    if inspect_ptx(PTX)? != PIN {
+        return Err(Error::UnsupportedQwenOperation);
+    }
+    Ok(PTX)
+}
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2816,4 +2828,18 @@ mod tests {
             Some(Error::InvalidQwenShape)
         );
     }
+}
+
+// Candidate-only experiment entry; never joins the production asset map.
+pub(super) fn gr_batch_preview_ptx() -> Result<&'static [u8]> {
+    const PTX: &[u8] = concat!(include_str!("gr_batch_preview.ptx"), "\0").as_bytes();
+    const PIN: [u8; 32] = [
+        0xc8, 0x56, 0xb6, 0xf5, 0x2d, 0x41, 0xd7, 0xe8, 0xf8, 0x8d, 0x7c, 0x63, 0xed, 0x68, 0x3b,
+        0x94, 0x73, 0x10, 0x08, 0x87, 0x10, 0xf6, 0x62, 0xbc, 0xad, 0x0a, 0xfc, 0xed, 0x3e, 0xf6,
+        0x5c, 0xac,
+    ];
+    if inspect_ptx(PTX)? != PIN {
+        return Err(Error::UnsupportedQwenOperation);
+    }
+    Ok(PTX)
 }

@@ -1,4 +1,4 @@
-//! Invocation-local PLE transport. Value keeps its original serial row math.
+//! Invocation-local PLE transport. Key and Value use selected native F32-input MMVF.
 use super::{
     Bf16ProjectionShape, Context, DeviceBuffer, Error, PLE_HC, PLE_HISTORY, PleCandidate, Result,
     ple_budget, ple_download, ple_driver_error, ple_values,
@@ -274,7 +274,15 @@ fn compose_inner(
     })?;
     let value = transport.produce(Role::Value, |inputs, output| {
         context
-            .ple_value_full_bf16_f32(at(inputs, emb)?, value_matrix, output)
+            .bf16_f32(
+                value_matrix,
+                at(inputs, emb)?,
+                output,
+                Bf16ProjectionShape {
+                    rows: 2560,
+                    columns: 2560,
+                },
+            )
             .map_err(ple_driver_error)
     })?;
     let value_index = transport.validate(&value, Role::Value)?;
@@ -312,6 +320,10 @@ fn compose_inner(
             .map_err(ple_driver_error)
     })?;
     let normalized_index = transport.validate(&normalized, Role::Normalized)?;
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    if super::super::oracle_capture::enabled() {
+        super::super::oracle_capture::stage_f32(1, "ple_normalized", &normalized.values)?;
+    }
     // One kernel produces two disjoint outputs; both must receive their own
     // full finite readback in the original conv-then-history order.
     let conv = transport.allocate(PLE_HC * 4)?;
@@ -385,3 +397,33 @@ fn compose_observed(
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "ple_key_retained_gpu.rs"]
 mod ple_key_retained_gpu;
+
+/// Explicit selected producer only. The caller retains the real PleOwner,
+/// current TokenLayer, prior and exact cache weight lineage before/after this call.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compose_queued(
+    queue: &mut leleka_cuda_driver::PleClosedQueue<'_>,
+    context: &Context<'_>,
+    key_matrix: &DeviceBuffer<'_>,
+    value_matrix: &DeviceBuffer<'_>,
+    aux: [&DeviceBuffer<'_>; 4],
+    embedding: &[f32],
+    streams: &[f32],
+    history: &[f32],
+    failed: Rc<Cell<bool>>,
+) -> Result<PleCandidate> {
+    admit(key_matrix, value_matrix, &aux, embedding, streams, history)?;
+    if failed.get() { return Err(Error::CudaExecution); }
+    let result = (|| {
+        queue.validate_context(context).map_err(ple_driver_error)?;
+        let completion = queue.compose(leleka_cuda_driver::PleClosedWeights {
+            key: key_matrix, value: value_matrix, aux,
+        }, embedding, streams, history).map_err(ple_driver_error)?;
+        let (streams, history) = completion.into_parts().map_err(|_| Error::NonFinite)?;
+        ple_values(&streams, PLE_HC)?;
+        ple_values(&history, PLE_HISTORY)?;
+        Ok(PleCandidate { streams, history })
+    })();
+    if matches!(result, Err(Error::CudaExecution)) || queue.is_failed() { failed.set(true); }
+    result
+}

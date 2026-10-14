@@ -1155,3 +1155,10 @@ mod private_copy {
         }
     }
 }
+
+impl InheritedKarArchive {
+    /// Crate-private metadata observation for provisional digest-stream capture.
+    /// This is the actual retained immutable operator archive, not a producer
+    /// certificate; full KAR hash/provenance admission still runs at binding.
+    pub(crate) fn expert_capture_observation(&self) -> &File { &self.archive }
+}

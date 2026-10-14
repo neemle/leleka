@@ -17,5 +17,11 @@ leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.5", features = ["fs"] }
 
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+leleka-native-cpu-expert = { path = "../native-cpu-expert" }
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json = "1"

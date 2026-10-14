@@ -5,6 +5,10 @@ use super::{
     validate_values,
 };
 use std::{cell::Cell, rc::Rc};
+// In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "gdn_state_mirror_fused.rs"]
+mod fused;
 
 pub(super) const MIRROR_BYTES: usize = STATE_ELEMENTS * 4;
 pub(in crate::qwen_forward) const ALL_MIRROR_BYTES: usize = 36 * MIRROR_BYTES;
@@ -42,6 +46,11 @@ pub(super) struct MirrorReadout<'ctx> {
     failed: Rc<Cell<bool>>,
 }
 impl<'ctx> MirrorReadout<'ctx> {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn test_values(&self) -> Result<&[f32]> {
+        self.values.as_deref().ok_or(Error::IdentityMismatch)
+    }
+
     pub(super) fn into_parts(
         mut self,
         context: &Context<'_>,
@@ -300,6 +309,122 @@ impl<'ctx> GdnStateMirror<'ctx> {
         })
     }
 
+    pub(super) fn compute_borrowed(
+        &mut self,
+        prior: &GdnPrior,
+        identity: TokenLayer,
+        txn: &super::QwenStepTxn<'_, '_>,
+        inputs: super::chain::ScalarRecurrenceBorrow<'_, 'ctx>,
+    ) -> Result<(MirrorReadout<'ctx>, MirrorNext<'ctx>)> {
+        let (scope, [qk, h, gate, beta]) = inputs.into_parts(
+            self.context,
+            &self.binding,
+            &self.failed,
+            prior,
+            identity,
+            txn,
+        )?;
+        if self.failed.get() {
+            return Err(Error::CudaExecution);
+        }
+        if !prior.mirror_admits(&self.binding, self.layer) {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_values(prior.values(), STATE_ELEMENTS)?;
+        let resident = self.buffer.as_ref().ok_or(Error::CudaExecution)?;
+        if resident.len() != MIRROR_BYTES {
+            return Err(Error::InvalidDimension);
+        }
+        preflight_budget(self.context.budget_bytes(), self.context.allocated_bytes())?;
+        let hit = self.key.as_ref().is_some_and(|key| key.matches(prior));
+        #[cfg(test)]
+        if hit {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
+        }
+        let mut temporary = Vec::new();
+        temporary
+            .try_reserve_exact(1)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut next = None;
+        let mut output = None;
+        let operation = (|| -> Result<super::CandidatePair> {
+            // A rollback/reset miss uploads canonical host bytes into a
+            // transient prior; it never changes the identity of the mirror.
+            if !hit {
+                temporary.push(upload_checked(self.context, prior.values(), &self.failed)?);
+            }
+            next = Some(allocate(self.context, STATE_ELEMENTS)?);
+            output = Some(allocate(self.context, VALUES)?);
+            let state = if hit { resident } else { &temporary[0] };
+            self.context
+                .gdn_step_from_products_f32(
+                    state,
+                    qk,
+                    h,
+                    gate,
+                    beta,
+                    next.as_mut().ok_or(Error::IdentityMismatch)?,
+                    output.as_mut().ok_or(Error::IdentityMismatch)?,
+                )
+                .map_err(driver_error)?;
+            Ok((
+                download(
+                    next.as_ref().ok_or(Error::IdentityMismatch)?,
+                    STATE_ELEMENTS,
+                )?,
+                download(output.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?,
+            ))
+        })();
+        let mut cleanup = None;
+        for buffer in temporary {
+            if let Err(error) = buffer.release() {
+                self.failed.set(true);
+                cleanup.get_or_insert(driver_error(error));
+            }
+        }
+        let result = match operation {
+            Err(primary) => Err(primary),
+            Ok(values) => cleanup.map_or(Ok(values), Err),
+        };
+        match result {
+            Ok((state, readout)) => Ok((
+                MirrorReadout {
+                    context: self.context,
+                    source: prior.clone(),
+                    identity: Some(identity),
+                    scope: Some(scope),
+                    buffer: output.take(),
+                    values: Some(readout),
+                    failed: self.failed.clone(),
+                },
+                MirrorNext {
+                    context: self.context,
+                    source: prior.clone(),
+                    buffer: next.take().ok_or(Error::IdentityMismatch)?,
+                    values: state,
+                },
+            )),
+            Err(primary) => {
+                if primary == Error::CudaExecution {
+                    self.failed.set(true);
+                }
+                if let Some(buffer) = next
+                    && buffer.release().is_err()
+                {
+                    self.failed.set(true);
+                }
+                if let Some(buffer) = output
+                    && buffer.release().is_err()
+                {
+                    self.failed.set(true);
+                }
+                Err(primary)
+            }
+        }
+    }
+
     pub(super) fn publish(
         &mut self,
         next: MirrorNext<'ctx>,
@@ -352,6 +477,39 @@ impl<'ctx> GdnStateMirror<'ctx> {
         self.buffer = Some(buffer);
         self.key = Some(key);
         Ok(pending)
+    }
+
+    /// Actual sealed chunk producer alone provides canonical payload and buffer.
+    pub(super) fn adopt_chunk(
+        &mut self,
+        context: &Context<'_>,
+        buffer: DeviceBuffer<'ctx>,
+        prior: &GdnPrior,
+    ) -> Result<()> {
+        if self.failed.get()
+            || !std::ptr::eq(self.context, context)
+            || buffer.len() != MIRROR_BYTES
+            || !prior.mirror_admits(&self.binding, self.layer)
+        {
+            let _ = self.release_buffer(buffer);
+            return Err(if self.failed.get() {
+                Error::CudaExecution
+            } else {
+                Error::IdentityMismatch
+            });
+        }
+        self.key = None;
+        let Some(old) = self.buffer.take() else {
+            let _ = self.release_buffer(buffer);
+            return Err(Error::CudaExecution);
+        };
+        if let Err(error) = self.release_buffer(old) {
+            let _ = self.release_buffer(buffer);
+            return Err(error);
+        }
+        self.buffer = Some(buffer);
+        self.key = Some(prior.mirror_key());
+        Ok(())
     }
 
     fn release_buffer(&mut self, buffer: DeviceBuffer<'ctx>) -> Result<()> {

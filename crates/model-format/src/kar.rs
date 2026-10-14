@@ -779,8 +779,38 @@ const CRC32_TABLE: [u32; 256] = {
     }
     table
 };
+// Seven additional zero-byte advances of the ORIGINAL reflected IEEE table.
+// These are read-only compile-time tables, with no ISA or host-endian dependency.
+const CRC32_SLICES: [[u32; 256]; 7] = {
+    let mut tables = [[0; 256]; 7];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut crc = CRC32_TABLE[byte];
+        let mut slice = 0;
+        while slice < tables.len() {
+            crc = (crc >> 8) ^ CRC32_TABLE[(crc & 255) as usize];
+            tables[slice][byte] = crc;
+            slice += 1;
+        }
+        byte += 1;
+    }
+    tables
+};
 pub fn crc32_step(mut crc: u32, bytes: &[u8]) -> u32 {
-    for &byte in bytes {
+    let (blocks, tail) = bytes.as_chunks::<8>();
+    for block in blocks {
+        let first = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ crc;
+        crc = CRC32_SLICES[6][(first & 255) as usize]
+            ^ CRC32_SLICES[5][((first >> 8) & 255) as usize]
+            ^ CRC32_SLICES[4][((first >> 16) & 255) as usize]
+            ^ CRC32_SLICES[3][(first >> 24) as usize]
+            ^ CRC32_SLICES[2][usize::from(block[4])]
+            ^ CRC32_SLICES[1][usize::from(block[5])]
+            ^ CRC32_SLICES[0][usize::from(block[6])]
+            ^ CRC32_TABLE[usize::from(block[7])];
+    }
+    // Preserve the original scalar transition for all remaining zero to seven bytes.
+    for &byte in tail {
         crc = (crc >> 8) ^ CRC32_TABLE[((crc ^ u32::from(byte)) & 255) as usize];
     }
     crc
@@ -1128,3 +1158,7 @@ impl VerifiedKarPleArtifact {
 #[cfg(test)]
 #[path = "../tests/kar_ple/mod.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/kar_crc_slicing.rs"]
+mod crc_slicing_tests;

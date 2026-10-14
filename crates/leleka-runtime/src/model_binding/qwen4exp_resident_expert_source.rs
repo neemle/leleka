@@ -1,0 +1,81 @@
+//! Explicit admission on an unpublished selected binding. Raw source bytes only.
+use super::*;
+use leleka_model_format::qwen4exp::{ResidentExpertSourceError, ResidentExpertSourceReport};
+
+impl ModelBinding {
+    /// Root invokes this on its fresh mutable selected binding after actual
+    /// KAR/MTP admission, before Driver, preload, sessions or Ready publication.
+    /// The mutable loan excludes binding/source loans; fresh session placement
+    /// remains the selected caller contract (sessions retain an identity Rc).
+    pub(crate) fn load_resident_expert_source(
+        &mut self,
+    ) -> InputResult<ResidentExpertSourceReport> {
+        if self.kar_ple.is_none() || self.mtp.is_none() {
+            return Err(InputBindingError::Metadata);
+        }
+        self.mtp_weights()?;
+        self.artifact
+            .get_mut()
+            .load_resident_expert_source()
+            .map_err(|error| match error {
+                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+                ResidentExpertSourceError::Allocation
+                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
+                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+            })
+    }
+    pub(crate) fn resident_expert_source_report(
+        &self,
+    ) -> InputResult<Option<ResidentExpertSourceReport>> {
+        let artifact = self
+            .artifact
+            .try_borrow()
+            .map_err(|_| InputBindingError::Busy)?;
+        Ok(artifact.resident_expert_source_report())
+    }
+}
+
+impl ModelBinding {
+    /// Consume the opaque same-FD digest capture only at the original selected
+    /// post-KAR/MTP/profile bank boundary, on a fresh unpublished binding.
+    pub(crate) fn adopt_resident_expert_capture(
+        &mut self,
+        capture: leleka_model_format::qwen4exp::ProvisionalExpertSource,
+    ) -> InputResult<ResidentExpertSourceReport> {
+        if self.kar_ple.is_none() || self.mtp.is_none() {
+            return Err(InputBindingError::Metadata);
+        }
+        self.mtp_weights()?;
+        self.artifact
+            .get_mut()
+            .adopt_resident_expert_capture(capture)
+            .map_err(|error| match error {
+                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+                ResidentExpertSourceError::Allocation
+                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
+                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+            })
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl ModelBinding {
+    pub(crate) fn retained_expert_bank_members(&self) -> InputResult<RetainedExpertBankMembers> {
+        let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
+        let lease = artifact.resident_expert_bank_lease().map_err(|_| InputBindingError::Read)?;
+        let mut members = Vec::new();
+        members.try_reserve_exact(144).map_err(|_| InputBindingError::Allocation)?;
+        for layer in 0..48 {
+            for role in [LayerRole::FfnGateExperts, LayerRole::FfnUpExperts, LayerRole::FfnDownExperts] {
+                members.push(artifact.resident_expert_bank_member(&lease, layer, role)
+                    .map_err(|_| InputBindingError::Read)?);
+            }
+        }
+        Ok((lease, members))
+    }
+}
+
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+type RetainedExpertBankMembers=(leleka_model_format::qwen4exp::ResidentExpertBankLease,Vec<leleka_model_format::qwen4exp::ResidentExpertBankMember>);

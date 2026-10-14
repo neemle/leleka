@@ -491,3 +491,33 @@ fn compose_observed(
 #[cfg(test)]
 #[path = "mtp_expert_transport_gpu.rs"]
 mod mtp_expert_transport_gpu;
+
+// Test-only old allocation path. No serving arithmetic or ownership changes.
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(super) type FixedReference = (Box<[f32]>, Vec<(String, Box<[f32]>)>);
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn fixed_reference(
+    context: &Context<'_>,
+    bank: &DeviceBuffer<'_>,
+    shared: [&DeviceBuffer<'_>; 4],
+    mixed: &[f32],
+    ids: [u32; K],
+    weights: [f32; K],
+) -> Result<FixedReference> {
+    let (output, observed) = compose_observed(
+        context,
+        bank,
+        shared,
+        mixed,
+        ids,
+        weights,
+        Rc::new(Cell::new(false)),
+    )?;
+    Ok((
+        output,
+        observed
+            .into_iter()
+            .map(|(role, values)| (format!("{role:?}"), values))
+            .collect(),
+    ))
+}

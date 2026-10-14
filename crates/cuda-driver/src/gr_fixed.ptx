@@ -48,6 +48,9 @@
 .target sm_120
 .address_size 64
 
+// Private read-only-by-contract storage; no host symbol/write API.
+.global .align 4 .u32 leleka_gr_norm_columns = 2560;
+
 .visible .entry leleka_gr_norm_f32(
     .param .u64 residual,
     .param .u64 gamma,
@@ -59,7 +62,7 @@
     .reg .pred %p<4>;
     .reg .b32 %r<16>;
     .reg .b64 %rd<12>;
-    .reg .f32 %f<12>;
+    .reg .f32 %f<14>;
     .shared .align 4 .b8 norm_sums[128];
     ld.param.u64 %rd0, [residual];
     ld.param.u64 %rd1, [gamma];
@@ -174,7 +177,12 @@ NORM_STORED:
     div.approx.ftz.f32 %f2, %f0, 0f45200000;
     testp.finite.f32 %p3, %f2;
     @!%p3 mov.f32 %f2, 0f7FC00000;
-    add.rn.ftz.f32 %f2, %f2, %f11;
+    // Keep rounded mean only for independent finite refusal, not denominator.
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    ld.volatile.global.u32 %r14, [leleka_gr_norm_columns];
+    cvt.rn.f32.s32 %f12, %r14;
+    rcp.approx.ftz.f32 %f13, %f12;
+    fma.rn.ftz.f32 %f2, %f0, %f13, %f11;
     testp.finite.f32 %p3, %f2;
     @!%p3 mov.f32 %f2, 0f7FC00000;
     setp.le.f32 %p3, %f2, 0f00000000;

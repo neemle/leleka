@@ -43,6 +43,9 @@
 
 namespace {
 constexpr unsigned N = 2560, HC = 4, H = 320;
+// Private fixed storage: no symbol lookup/write API. Volatile prevents literal
+// reciprocal folding; original d080 SASS converts actual runtime ncols first.
+__device__ const volatile int leleka_gr_norm_columns = 2560;
 
 __device__ __forceinline__ float finite_candidate(float value) {
     return (__float_as_uint(value) & 0x7f800000u) == 0x7f800000u
@@ -123,7 +126,14 @@ void leleka_gr_norm_f32(const float* __restrict__ residual,
     const float mean = finite_candidate(__fdividef(total, float(N)));
     epsilon = finite_candidate(epsilon);
     if (epsilon < 0.0f) epsilon = __uint_as_float(0x7fc00000u);
-    const float denominator = positive_candidate(__fadd_rn(mean, epsilon));
+    const int columns = leleka_gr_norm_columns;
+    float reciprocal;
+    asm volatile("rcp.approx.ftz.f32 %0, %1;" : "=f"(reciprocal) : "f"(float(columns)));
+    const float guarded_total = isfinite(mean) ? total : __uint_as_float(0x7fc00000u);
+    float fused_denominator;
+    asm volatile("fma.rn.ftz.f32 %0, %1, %2, %3;" : "=f"(fused_denominator)
+        : "f"(guarded_total), "f"(reciprocal), "f"(epsilon));
+    const float denominator = positive_candidate(fused_denominator);
     const float scale = finite_candidate(rsqrtf(denominator));
     for (unsigned col = threadIdx.x; col < N; col += 1024) {
         const unsigned i = row + col;

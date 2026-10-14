@@ -3,7 +3,7 @@
 use super::moe_weight_cache::MoeWeightCache;
 use super::{
     contract::{Dimension, Error, Position, Result, Stage, TokenId},
-    executor::TargetStepProduct,
+    executor::{PrefillStepProduct, TargetStepProduct},
     qsa_index::{
         allocate, binding_error, download, driver_error, release, upload, validate_values,
     },
@@ -16,7 +16,14 @@ use leleka_cuda_driver::{
 use std::{cell::Cell, rc::Rc};
 #[path = "mtp_state.rs"]
 mod state;
-pub(super) use state::{DenseKv, MtpSession};
+#[path = "mtp_kv_only.rs"]
+mod kv_only;
+pub(super) use kv_only::produce_chunk_kv_only;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use state::PrefixDraftSnapshot;
+pub(super) use state::{DenseKv, MtpChunkStage, MtpSession, MtpKvPrefill, ReadyMtpKvPrefill};
 
 /// Created only from a successful current target product or a checked draft
 /// successor. Reset/rewind invalidates every prior branch capability.
@@ -118,6 +125,19 @@ impl MtpInput {
         frame.validate(binding, session)?;
         Self::compute(binding, session, frame, streams, cache)
     }
+    pub(super) fn from_prefill(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        draft: &MtpSession,
+        source: &PrefillStepProduct,
+        next_token: TokenId,
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        let (_, position, streams, origin) = source.mtp_source(binding, session)?;
+        let frame = draft.frame(binding, position, next_token, origin)?;
+        frame.validate(binding, session)?;
+        Self::compute(binding, session, frame, streams, cache)
+    }
     fn compute(
         binding: &ModelBinding,
         session: &QwenSession<'_>,
@@ -125,6 +145,10 @@ impl MtpInput {
         streams: &[f32],
         cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::MtpInput,
+        );
         frame.validate(binding, session)?;
         validate_values(streams, 10240)?;
         let context = session.mtp_context()?;
@@ -132,6 +156,9 @@ impl MtpInput {
         let embedding = binding
             .embedding_row(frame.token.get())
             .map_err(binding_error)?;
+        if cache.has_mtp_input_workspace() {
+            return Self::compute_queued(binding, session, frame, streams, &embedding, cache);
+        }
         let en = norm(
             context,
             binding,
@@ -160,6 +187,89 @@ impl MtpInput {
             streams: result,
         })
     }
+    // Each role is acquired at the original stage. Scratch is exclusively
+    // borrowed from a separate owner while actual dense weights stay immutable.
+    fn compute_queued(
+        binding: &ModelBinding,
+        session: &QwenSession<'_>,
+        frame: MtpFrame,
+        streams: &[f32],
+        embedding: &[f32],
+        cache: &MoeWeightCache<'_>,
+    ) -> Result<Self> {
+        let context = session.mtp_context()?;
+        let en_gamma = f32_weights(binding, MtpRole::EmbeddingNorm, cache)?;
+        validate_values(embedding, 2560)?;
+        validate_values(&en_gamma, 2560)?;
+        let (_, _, _, en_weights) = cache.mtp_matrix(binding, context, MtpRole::EmbeddingNorm)?;
+        let owner = cache.mtp_input_workspace_owner(binding, context)?;
+        owner.with_workspace(|workspace| {
+            let mut prefix = workspace.begin(embedding, streams).map_err(driver_error)?;
+            let admitted: Result<()> = (|| {
+                prefix.embedding_norm(en_weights).map_err(driver_error)?;
+                let (kind, rows, columns, weights) =
+                    cache.mtp_matrix(binding, context, MtpRole::FcEmbedding)?;
+                queued_fc_shape(kind, rows, columns)?;
+                preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+                prefix.embedding_projection(weights).map_err(driver_error)?;
+                let hn_gamma = f32_weights(binding, MtpRole::HiddenNorm, cache)?;
+                validate_values(streams, 10240)?;
+                validate_values(&hn_gamma, 10240)?;
+                let (_, _, _, hn_weights) =
+                    cache.mtp_matrix(binding, context, MtpRole::HiddenNorm)?;
+                prefix.hidden_norm(hn_weights).map_err(driver_error)?;
+                // The original host H assembly allocation remains at its role
+                // point; this queue changes only numerical transport storage.
+                let _h2 = reserve::<f32>(10240)?;
+                for _ in 0..4 {
+                    let (kind, rows, columns, weights) =
+                        cache.mtp_matrix(binding, context, MtpRole::FcHidden)?;
+                    queued_fc_shape(kind, rows, columns)?;
+                    preflight(context, columns * 4 + rows * 4 + columns / 32 * 36 + 4)?;
+                    prefix.hidden_projection(weights).map_err(driver_error)?;
+                }
+                Ok(())
+            })();
+            if let Err(primary) = admitted {
+                // A fully completed earlier numerical refusal retains its old
+                // priority over a later cache/source/shape admission refusal.
+                // CUDA uncertainty keeps conservative transport precedence.
+                return match prefix.drain_prefix().map_err(driver_error)? {
+                    Some(refusal) => Err(input_refusal(refusal)),
+                    None => Err(primary),
+                };
+            }
+            let completion = prefix.finish().map_err(driver_error)?;
+            #[cfg(test)]
+            if let Some(stage) = completion.refusal_stage() {
+                eprintln!("PUBLIC MTP input queued numeric stage={stage}");
+            }
+            let result = completion.into_streams().map_err(input_refusal)?;
+            validate_values(&result, 10240)?;
+            frame.validate(binding, session)?;
+            cache.validate(binding, context)?;
+            #[cfg(test)]
+            cache.note_mtp_input_completed();
+            Ok(Self { frame, streams: result })
+        })
+    }
+}
+// Only the actual loaded Q8_0 pack opts in; old BF16/unsupported paths stay None.
+fn queued_fc_shape(kind: MtpKind, rows: usize, columns: usize) -> Result<()> {
+    if kind != MtpKind::Q8_0 {
+        return Err(Error::Unsupported(Stage::Binding));
+    }
+    if (rows, columns) != (2560, 2560) {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
+fn input_refusal(refusal: leleka_cuda_driver::MtpInputRefusal) -> Error {
+    match refusal {
+        // Preserve the existing driver_error(InvalidQ8Activation) mapping.
+        leleka_cuda_driver::MtpInputRefusal::NonFinite
+        | leleka_cuda_driver::MtpInputRefusal::InvalidQ8Activation => Error::NonFinite,
+    }
 }
 /// A completed draft with its exact post-MLP residual. Only this composer can
 /// publish draft state after the reused main output head finishes successfully.
@@ -186,6 +296,55 @@ pub(super) fn step(
     output: &super::output::OutputStage<'_, '_>,
     cache: &MoeWeightCache<'_>,
 ) -> Result<MtpStepProduct> {
+    step_core(binding, session, draft, input, Some(output), cache)?.ok_or(Error::IdentityMismatch)
+}
+/// Known-next warm path publishes the real draft state, without an unused head.
+pub(super) fn warm_step(
+    binding: &ModelBinding,
+    session: &mut QwenSession<'_>,
+    draft: &mut MtpSession,
+    input: MtpInput,
+    cache: &MoeWeightCache<'_>,
+) -> Result<()> {
+    if step_core(binding, session, draft, input, None, cache)?.is_some() {
+        return Err(Error::IdentityMismatch);
+    }
+    Ok(())
+}
+/// Consume only a sealed, fully completed target chunk row. The original
+/// target prefix is a genuine still-current owner anchor, not a claim that
+/// this row has already been committed to that prefix. Its full residual is
+/// authenticated independently by the chunk transaction before and after
+/// executing the unchanged actual draft numerical stages.
+pub(super) fn warm_chunk_row(
+    binding: &ModelBinding,
+    txn: &mut super::session::chunk::QwenChunkTxn<'_, '_>,
+    row: &super::session::chunk::ChunkRowResidual,
+    stage: &mut MtpChunkStage<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<()> {
+    txn.with_mtp_row(row, |target, position, next, streams, origin| {
+        stage.validate_anchor(binding, target)?;
+        if stage.next_position() != position.get() || !stage.anchor().same_prefix(&origin) {
+            return Err(Error::IdentityMismatch);
+        }
+        let frame = stage.candidate().frame(binding, position, next, origin)?;
+        frame.validate(binding, target)?;
+        let input = MtpInput::compute(binding, target, frame, streams, cache)?;
+        // Only a PRIVATE draft is committed here; the live original draft
+        // remains exclusively borrowed by MtpChunkStage until joint publish.
+        warm_step(binding, target, stage.candidate_mut(), input, cache)?;
+        stage.validate_anchor(binding, target)
+    })
+}
+fn step_core(
+    binding: &ModelBinding,
+    session: &mut QwenSession<'_>,
+    draft: &mut MtpSession,
+    input: MtpInput,
+    output: Option<&super::output::OutputStage<'_, '_>>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<Option<MtpStepProduct>> {
     let transport_failed = Rc::new(Cell::new(false));
     let result = (|| {
         input.frame.validate(binding, session)?;
@@ -211,7 +370,9 @@ pub(super) fn step(
         if !input.frame.same(final_mixed.frame()) || !input.frame.same(attention.frame()) {
             return Err(Error::IdentityMismatch);
         }
-        let predicted = output.mtp_greedy(binding, final_mixed.mixed(), session)?;
+        let predicted = output
+            .map(|head| head.mtp_greedy(binding, final_mixed.mixed(), session))
+            .transpose()?;
         let mut streams = reserve(10240)?;
         streams.extend_from_slice(final_mixed.streams());
         let mut retained = reserve(10240)?;
@@ -224,11 +385,11 @@ pub(super) fn step(
             attention.into_pending_kv(),
             retained.into_boxed_slice(),
         )?;
-        Ok(MtpStepProduct {
+        Ok(predicted.map(|predicted| MtpStepProduct {
             frame: input.frame,
             predicted,
             streams: streams.into_boxed_slice(),
-        })
+        }))
     })();
     if transport_failed.get() {
         session.note_mtp_failure(&Error::CudaExecution);

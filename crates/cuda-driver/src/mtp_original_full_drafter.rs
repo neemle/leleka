@@ -1,0 +1,571 @@
+//! Literal host draft loop from core/mtp.cpp778–847. One actual completion per
+//! predicted step; min_p stops future graph launches, never fabricates drafts.
+use super::full_round::OriginalMtpDraftProgram;
+use super::*;
+use crate::{NativeHeadSelection, OriginalGraphKey, OriginalGraphRegistry, OriginalVerifyWindow};
+
+#[path = "original_mtp_round_lifecycle.rs"]
+mod round_lifecycle;
+
+pub struct CompletedOriginalMtpDraft<'ctx> {
+    snapshot: MtpInt8Snapshot,
+    generation: u64,
+    window: Rc<OriginalVerifyWindow<'ctx>>,
+    ids: [i32; 8],
+    probabilities: [f32; 8],
+    count: usize,
+    first: usize,
+    accepted_row: usize,
+}
+impl CompletedOriginalMtpDraft<'_> {
+    pub fn ids(&self) -> &[i32] {
+        &self.ids[..self.count]
+    }
+    pub fn probabilities(&self) -> &[f32] {
+        &self.probabilities[..self.count]
+    }
+    pub fn count(&self) -> usize {
+        self.count
+    }
+    pub fn final_snapshot(&self) -> &MtpInt8Snapshot {
+        &self.snapshot
+    }
+    pub fn first_position(&self) -> usize {
+        self.first
+    }
+    pub fn accepted_row(&self) -> usize {
+        self.accepted_row
+    }
+    pub fn validate_current(&self, ring: &MtpOriginalInt8<'_>) -> Result<()> {
+        self.window.validate_context(ring.context)?;
+        ring.validate_snapshot(&self.snapshot)?;
+        if ring.generation != self.generation
+            || !ring
+                .current
+                .as_ref()
+                .is_some_and(|s| Rc::ptr_eq(&s.0, &self.snapshot.0))
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        Ok(())
+    }
+    pub fn metadata_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+    }
+}
+/// Owns actual cached round/step graphs, their stable ABI and the scalar prefix
+/// bank. Closure order destroys/drains graphs before any shared physical owner.
+pub struct OriginalMtpDrafter<'ctx> {
+    full: Option<OriginalMtpFullForward<'ctx>>,
+    scalar: Option<OriginalMtpScalarPrefill<'ctx>>,
+    graphs: Option<OriginalGraphRegistry<'ctx, OriginalMtpDraftProgram<'ctx>>>,
+    stream: Option<OriginalGpuStream<'ctx>>,
+    context: &'ctx Context<'ctx>,
+    failed: bool,
+    max_t: usize,
+    graph_metadata: usize,
+    direct_window_mode: Option<bool>,
+    ring_owner: Option<MtpInt8OwnerId>,
+    policy_key: Option<[u32; 23]>,
+}
+impl<'ctx> OriginalMtpDrafter<'ctx> {
+    pub fn new(
+        full: OriginalMtpFullForward<'ctx>,
+        mut scalar: OriginalMtpScalarPrefill<'ctx>,
+    ) -> Result<Self> {
+        full.validate_context(scalar.context)?;
+        scalar.validate()?;
+        if full.inner.max_t != scalar.max_t || scalar.has_pending {
+            return Err(Error::InvalidQwenShape);
+        }
+        let c = scalar.context;
+        let max_t = scalar.max_t;
+        let stream = scalar.stream.take().ok_or(Error::ContextPoisoned)?;
+        let mut result = Self {
+            full: Some(full),
+            scalar: Some(scalar),
+            graphs: None,
+            stream: Some(stream),
+            context: c,
+            failed: false,
+            max_t,
+            graph_metadata: 0,
+            direct_window_mode: None,
+            ring_owner: None,
+            policy_key: None,
+        };
+        let op = (|| {
+            result.graphs = Some(OriginalGraphRegistry::new(
+                c,
+                2 * (max_t + max_t.saturating_sub(2)),
+            )?);
+            Ok(())
+        })();
+        if let Err(primary) = op {
+            return combine(Err(primary), result.close_inner());
+        }
+        Ok(result)
+    }
+    pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
+        if !std::ptr::eq(self.context, c) {
+            return Err(Error::ContextMismatch);
+        }
+        if self.failed || c.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        self.full
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .validate_context(c)?;
+        validate_scalar_prefix(self.scalar.as_ref().ok_or(Error::ContextPoisoned)?)?;
+        self.stream
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .validate_context(c)
+    }
+    pub fn metadata_bytes(&self) -> Result<usize> {
+        Ok(std::mem::size_of::<Self>()
+            + self
+                .graphs
+                .as_ref()
+                .ok_or(Error::ContextPoisoned)?
+                .metadata_bytes()
+            + self.graph_metadata)
+    }
+    pub fn is_failed(&self) -> bool {
+        self.failed || self.context.is_poisoned()
+    }
+    /// Original source does not clamp min_p or turn max_drafts==0 into no work:
+    /// draft0 always runs; continuation uses the literal comparison below.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draft(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        a: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.draft_inner(
+            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn draft_first(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        rows: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.draft_inner(
+            ring,
+            prior,
+            window,
+            selection,
+            0,
+            max_drafts,
+            min_p,
+            policy,
+            coupled,
+            Some(rows),
+            false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn draft_inner(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        a: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        first_rows: Option<usize>,
+        direct_window: bool,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.validate_context(self.context)?;
+        policy.validate_selected()?;
+        ring.validate_snapshot(prior)?;
+        window.validate_context(self.context)?;
+        window.validate_selection(&selection)?;
+        let rows = first_rows.unwrap_or(window.rows());
+        let first = window.first_position();
+        if first_rows.is_some() && window.rows() != 1 {
+            return Err(Error::InvalidQwenShape);
+        }
+        if rows == 0
+            || rows > self.max_t
+            || a >= rows
+            || first > prior.0.end
+            || first
+                .checked_add(rows.max(a + self.max_t.saturating_sub(1)))
+                .is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        if self
+            .direct_window_mode
+            .is_some_and(|old| old != direct_window)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.direct_window_mode = Some(direct_window);
+        let owner = prior.owner_id();
+        let policy_key = policy.capture_key();
+        if self
+            .ring_owner
+            .as_ref()
+            .is_some_and(|old| !old.same_owner(&owner))
+            || self.policy_key.is_some_and(|old| old != policy_key)
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.ring_owner = Some(owner);
+        self.policy_key = Some(policy_key);
+        let cp = coupled.is_some();
+        if cp
+            && !self
+                .full
+                .as_ref()
+                .ok_or(Error::ContextPoisoned)?
+                .inner
+                .coupled
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        let window = Rc::new(window);
+        let mut selection = Some(selection);
+        if first_rows.is_some() {
+            let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+            if direct_window {
+                full.stage_first_residual_direct(
+                    Rc::clone(&window),
+                    selection.take().ok_or(Error::InvalidQwenShape)?,
+                    rows,
+                )?;
+            } else {
+                full.stage_first_residual(
+                    Rc::clone(&window),
+                    selection.take().ok_or(Error::InvalidQwenShape)?,
+                    rows,
+                )?;
+            }
+        }
+        let pol = policy.for_capture(0, cp);
+        let key = OriginalGraphKey::MtpRound {
+            rows: rows as u8,
+            coupled: cp,
+        };
+        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let first_capture = graphs.find_mut(key)?.is_none();
+        let graph = graphs.record(
+            key,
+            stream,
+            || {
+                if direct_window {
+                    full.prepare_round_from_verifier_rows(
+                        scalar,
+                        ring,
+                        Rc::clone(&window),
+                        rows,
+                        first_rows.is_some(),
+                        &pol,
+                    )
+                } else {
+                    full.prepare_round(scalar, ring, rows, &pol)
+                }
+            },
+            |c, r| r.capture(c),
+        )?;
+        if first_capture {
+            self.graph_metadata = self
+                .graph_metadata
+                .checked_add(graph.mtp_resource_metadata()?)
+                .ok_or(Error::BudgetExceeded)?;
+        }
+        // Literal capture happens before h_tok/h_step/h_pos/h_row writes. Its real
+        // mapped residual staging retains the completed verifier window before DMA.
+        if first_rows.is_some() {
+            graph.mtp_stage_first_after_capture()?;
+        } else {
+            graph.mtp_stage_window(
+                stream,
+                Rc::clone(&window),
+                selection.take().ok_or(Error::InvalidQwenShape)?,
+                a,
+            )?;
+        }
+        if let Some((params, history)) = coupled {
+            graph.mtp_stage_sampling(params, history)?;
+        }
+        let generation = ring.begin_original_graph_mutation(prior)?;
+        let mut ids = [0i32; 8];
+        let mut probabilities = [0f32; 8];
+        let mut count;
+        let first_result = graph
+            .enqueue(stream)
+            .and_then(|_| graph.mtp_finish_step(stream));
+        let output = match first_result {
+            Ok(o) => o,
+            Err(error) => {
+                if self.context.is_poisoned() {
+                    self.failed = true;
+                }
+                return Err(error);
+            }
+        };
+        ids[0] = output.token;
+        probabilities[0] = output.probability;
+        count = 1;
+        let limit = (self.max_t as i32 - 1).min(max_drafts);
+        let mut j = 1usize;
+        while (j as i32) < limit && probabilities[j - 1] >= min_p {
+            let key = OriginalGraphKey::MtpStep {
+                step: j as u8,
+                coupled: cp,
+            };
+            let pol = policy.for_capture(j, cp);
+            let first_capture = graphs.find_mut(key)?.is_none();
+            let graph = graphs.record(
+                key,
+                stream,
+                || full.prepare_step(scalar, ring, j, &pol),
+                |c, r| r.capture(c),
+            )?;
+            if first_capture {
+                self.graph_metadata = self
+                    .graph_metadata
+                    .checked_add(graph.mtp_resource_metadata()?)
+                    .ok_or(Error::BudgetExceeded)?;
+            }
+            graph.mtp_stage_chain()?;
+            let step_result = graph
+                .enqueue(stream)
+                .and_then(|_| graph.mtp_finish_step(stream));
+            let output = match step_result {
+                Ok(o) => o,
+                Err(error) => {
+                    if self.context.is_poisoned() {
+                        self.failed = true;
+                    }
+                    return Err(error);
+                }
+            };
+            ids[j] = output.token;
+            probabilities[j] = output.probability;
+            count += 1;
+            j += 1;
+        }
+        window.validate_context(self.context)?;
+        let end = first
+            .checked_add(rows.max(a + count))
+            .ok_or(Error::InvalidSize)?;
+        let snapshot = ring.finish_original_graph_mutation(prior, first, end, generation)?;
+        Ok(CompletedOriginalMtpDraft {
+            snapshot,
+            generation,
+            window,
+            ids,
+            probabilities,
+            count,
+            first,
+            accepted_row: a,
+        })
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+    fn close_inner(&mut self) -> Result<()> {
+        self.failed = true;
+        let graphs = self
+            .graphs
+            .take()
+            .map_or(Ok(()), OriginalGraphRegistry::close);
+        let scalar = self
+            .scalar
+            .take()
+            .map_or(Ok(()), OriginalMtpScalarPrefill::close);
+        let stream = self.stream.take().map_or(Ok(()), OriginalGpuStream::close);
+        let full = self
+            .full
+            .take()
+            .map_or(Ok(()), OriginalMtpFullForward::close);
+        combine(combine(combine(graphs, scalar), stream), full)
+    }
+}
+impl Drop for OriginalMtpDrafter<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_inner();
+    }
+}
+impl OriginalMtpFullPolicy {
+    fn for_capture(&self, j: usize, coupled: bool) -> Self {
+        let k = &self.kv;
+        Self {
+            native_router: self.native_router,
+            legacy_router_mode: self.legacy_router_mode,
+            native_shared_scalar: self.native_shared_scalar,
+            native_combine: self.native_combine,
+            old_grouped_s2: self.old_grouped_s2,
+            native_final_gr: self.native_final_gr,
+            fp32_final_gr: self.fp32_final_gr,
+            gr: self.gr,
+            kv: DraftKvPolicy {
+                disabled: k.disabled,
+                hybrid: k.hybrid,
+                rotated: k.rotated,
+                q4: k.q4,
+                alternate_f16: k.alternate_f16,
+                mode: k.mode,
+                rope_table_enabled: k.rope_table_enabled,
+                multimodal_positions: k.multimodal_positions,
+                theta_scale: k.theta_scale,
+                freq_scale: k.freq_scale,
+                corr_low: k.corr_low,
+                corr_high: k.corr_high,
+                ext_factor: k.ext_factor,
+                mscale: k.mscale,
+            },
+            coupled_j: if coupled { Some(j as u8) } else { None },
+        }
+    }
+}
+
+impl OriginalMtpFullPolicy {
+    fn capture_key(&self) -> [u32; 23] {
+        let k = &self.kv;
+        [
+            self.native_router as u32,
+            self.legacy_router_mode as u32,
+            self.native_shared_scalar as u32,
+            self.native_combine as u32,
+            self.old_grouped_s2 as u32,
+            self.native_final_gr as u32,
+            self.fp32_final_gr as u32,
+            match self.gr {
+                OriginalMtpGrVariant::Plain => 0,
+                OriginalMtpGrVariant::Split => 1,
+                OriginalMtpGrVariant::Staged => 2,
+            },
+            k.disabled as u32,
+            k.alternate_f16 as u32,
+            k.rotated as u32,
+            k.q4 as u32,
+            k.hybrid as u32,
+            k.mode as u32,
+            k.theta_scale.to_bits(),
+            k.freq_scale.to_bits(),
+            k.corr_low.to_bits(),
+            k.corr_high.to_bits(),
+            k.ext_factor.to_bits(),
+            k.mscale.to_bits(),
+            k.rope_table_enabled as u32,
+            k.multimodal_positions as u32,
+            0,
+        ]
+    }
+}
+
+impl OriginalMtpFullPolicy {
+    pub(super) fn validate_selected(&self) -> Result<()> {
+        let k = &self.kv;
+        if self.legacy_router_mode > 2
+            || k.disabled
+            || k.hybrid
+            || k.rotated
+            || k.q4
+            || k.alternate_f16
+            || k.mode != 0
+            || k.rope_table_enabled
+            || k.multimodal_positions
+        {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        if [
+            k.theta_scale,
+            k.freq_scale,
+            k.corr_low,
+            k.corr_high,
+            k.ext_factor,
+            k.mscale,
+        ]
+        .iter()
+        .any(|v| !v.is_finite())
+            || k.theta_scale <= 0.0
+            || k.freq_scale <= 0.0
+            || k.mscale <= 0.0
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        Ok(())
+    }
+}
+
+impl<'ctx> OriginalMtpDrafter<'ctx> {
+    /// Explicit actual SessionState/Verifier coupling. Root must supply the real
+    /// completed window and matching genuine head selection from the same txn.
+    /// Initial draft_first remains the separate Original repeat-row path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draft_from_verifier(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        a: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.draft_inner(
+            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true,
+        )
+    }
+}
+
+impl<'ctx> OriginalMtpDrafter<'ctx> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draft_first_from_verifier(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        rows: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.draft_inner(
+            ring,
+            prior,
+            window,
+            selection,
+            0,
+            max_drafts,
+            min_p,
+            policy,
+            coupled,
+            Some(rows),
+            true,
+        )
+    }
+}

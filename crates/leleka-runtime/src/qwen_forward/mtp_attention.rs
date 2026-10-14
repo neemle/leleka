@@ -82,7 +82,16 @@ impl MtpAttentionStage {
             }
         }
         let context = session.mtp_context()?;
-        preflight(context, geometry.device_bytes)?;
+        let ring_enabled = cache.has_mtp_kv_ring()?;
+        let temporary_bytes = if ring_enabled {
+            geometry
+                .device_bytes
+                .checked_sub(2 * geometry.half_bytes)
+                .ok_or(Error::Overflow)?
+        } else {
+            geometry.device_bytes
+        };
+        preflight(context, temporary_bytes)?;
         // Preserve the source K/V-before-query sequence. No indexer, sparse
         // selection, rotation/INT8/Q4 cache, or target QSA state is substituted.
         let k = project(
@@ -104,8 +113,14 @@ impl MtpAttentionStage {
         let k = norm_rope(context, &k, &kgamma, kw, geometry.position, false)?;
         let (key, value) = pack_kv(context, &k, &v)?;
         let pending = prior.append(input.frame(), key, value)?;
-        let (keys, values) = pending.window(input.frame())?;
-        validate_window(&keys, &values, &geometry)?;
+        let host_window = if ring_enabled {
+            cache.prepare_mtp_kv(binding, context, &pending, input.frame())?;
+            None
+        } else {
+            let window = pending.window(input.frame())?;
+            validate_window(&window.0, &window.1, &geometry)?;
+            Some(window)
+        };
         let full = project(
             context,
             binding,
@@ -117,7 +132,20 @@ impl MtpAttentionStage {
         let qgamma = f32_weights(binding, MtpRole::QueryNorm, cache)?;
         let (_, _, _, qw) = cache.mtp_matrix(binding, context, MtpRole::QueryNorm)?;
         let q = norm_rope(context, &q, &qgamma, qw, geometry.position, true)?;
-        let attention = attend_retained(context, &q, &keys, &values, &geometry, failed)?;
+        let attention = if let Some((keys, values)) = host_window {
+            attend_retained(context, &q, &keys, &values, &geometry, failed)?
+        } else {
+            attend_ring_retained(
+                context,
+                &q,
+                &geometry,
+                failed,
+                binding,
+                cache,
+                &pending,
+                input.frame(),
+            )?
+        };
         let gated = MtpGated {
             frame: input.frame().clone(),
             numeric: gate_retained(context, attention, &gate)?,
@@ -143,6 +171,52 @@ impl MtpAttentionStage {
             pending,
         })
     }
+}
+/// Actual scalar K/V cell, reusable by the closed prefill coverage owner.
+/// No causal prior is needed: keys/values depend only on this authenticated row.
+pub(super) fn produce_kv_cell(
+    binding: &ModelBinding,
+    input: &MtpAttentionRead,
+    session: &QwenSession<'_>,
+    cache: &MoeWeightCache<'_>,
+) -> Result<PackedKv> {
+    input.frame().validate(binding, session)?;
+    validate_values(input.mixed(), N)?;
+    validate_values(input.streams(), 4 * N)?;
+    validate_values(input.inject(), 4)?;
+    let geometry = geometry(input.frame().position().get())?;
+    let pack = binding.mtp_weights().map_err(binding_error)?;
+    for (role, expected) in [
+        (MtpRole::KeyProjection, (MtpKind::Q8_0, KV, N)),
+        (MtpRole::ValueProjection, (MtpKind::Q8_0, KV, N)),
+        (MtpRole::KeyNorm, (MtpKind::F32, 1, 256)),
+    ] {
+        if pack.dense_shape(binding, role).map_err(binding_error)? != expected {
+            return Err(Error::InvalidDimension);
+        }
+    }
+    let context = session.mtp_context()?;
+    preflight(context, 2 * 1024 * 1024)?;
+    let k = project(
+        context,
+        binding,
+        MtpRole::KeyProjection,
+        input.mixed(),
+        cache,
+    )?;
+    let v = project(
+        context,
+        binding,
+        MtpRole::ValueProjection,
+        input.mixed(),
+        cache,
+    )?;
+    let kgamma = f32_weights(binding, MtpRole::KeyNorm, cache)?;
+    let (_, _, _, kw) = cache.mtp_matrix(binding, context, MtpRole::KeyNorm)?;
+    let k = norm_rope(context, &k, &kgamma, kw, geometry.position, false)?;
+    let result = pack_kv(context, &k, &v)?;
+    input.frame().validate(binding, session)?;
+    Ok(result)
 }
 // Only the real attention/gate helpers can construct these numeric owners.
 // Host readbacks are canonical finite witnesses of these exact buffers.
@@ -303,6 +377,60 @@ fn attend_retained<'ctx>(
     })();
     note_transport(&result, &failed);
     let cleanup = release_transport([q, k, v], &failed);
+    if result.is_err() || cleanup.is_err() {
+        let y_cleanup = release_transport([y], &failed);
+        let _ = result?;
+        cleanup?;
+        y_cleanup?;
+        return Err(Error::CudaExecution);
+    }
+    Ok(RetainedAttended {
+        context,
+        buffer: y,
+        values: result?,
+        failed,
+    })
+}
+// Numeric query/attend/gate/output remains the existing sequence. Only the
+// canonical K/V ownership moves to the actor's bounded transport mirror.
+#[allow(clippy::too_many_arguments)]
+fn attend_ring_retained<'ctx>(
+    context: &'ctx Context<'ctx>,
+    query: &[f32],
+    geometry: &DenseGeometry,
+    failed: Rc<Cell<bool>>,
+    binding: &ModelBinding,
+    cache: &MoeWeightCache<'_>,
+    pending: &DenseKv,
+    frame: &MtpFrame,
+) -> Result<RetainedAttended<'ctx>> {
+    if failed.get() {
+        return Err(Error::CudaExecution);
+    }
+    validate_values(query, Q)?;
+    preflight(
+        context,
+        geometry
+            .device_bytes
+            .checked_sub(2 * geometry.half_bytes)
+            .ok_or(Error::Overflow)?,
+    )?;
+    let (mut q, mut y) = (None, None);
+    let result = (|| {
+        q = Some(upload_transport_f32(context, query, &failed)?);
+        y = Some(allocate(context, Q)?);
+        cache.attend_mtp_kv(
+            binding,
+            context,
+            pending,
+            frame,
+            q.as_ref().ok_or(Error::CudaExecution)?,
+            y.as_mut().ok_or(Error::CudaExecution)?,
+        )?;
+        download(y.as_ref().ok_or(Error::CudaExecution)?, Q)
+    })();
+    note_transport(&result, &failed);
+    let cleanup = release_transport([q], &failed);
     if result.is_err() || cleanup.is_err() {
         let y_cleanup = release_transport([y], &failed);
         let _ = result?;

@@ -1,0 +1,133 @@
+//! Typed bridge from a completed native verifier window to Original MTP.
+//! `generate.cpp` commits the accepted target rows before it asks MTP to draft
+//! again. These receipts encode that order, so a pre-commit verifier window
+//! cannot accidentally launch a draft against an unpublished target branch.
+
+use super::{contract::{Error,Result},executor::{TargetStepProduct,original_prompt::OriginalPromptExecutor},
+    session::{QwenSession,TargetStepOrigin,original_prompt::draft::OriginalDraftSession}};
+use crate::model_binding::qwen4exp_input::{BindingIdentity,ModelBinding};
+use leleka_cuda_driver::{Context,CompletedOriginalMtpDraft,NativeHeadSelection,OriginalMtpFullPolicy,
+    OriginalVerifyWindow,SamplerParams};
+
+/// One completed `Verifier::run` receipt, before the target commit. It owns
+/// the actual residual window and sampled target rows; the caller may only
+/// transform it into `OriginalCommittedMtpReceipt` after verifier commit has
+/// advanced the real target session.
+pub(in crate::qwen_forward) struct OriginalVerifiedMtpReceipt<'ctx>{
+    binding:BindingIdentity,context:&'ctx Context<'ctx>,window:OriginalVerifyWindow<'ctx>,
+    selection:NativeHeadSelection,before:TargetStepOrigin,first:usize,accepted_row:usize,
+}
+
+/// The same physical verifier window after its target `commit(a + 1)`.
+/// Target publication belongs to the verifier owner; this is a validation
+/// receipt, not a target-state mutator.
+pub(in crate::qwen_forward) struct OriginalCommittedMtpReceipt<'ctx>{
+    binding:BindingIdentity,context:&'ctx Context<'ctx>,window:OriginalVerifyWindow<'ctx>,
+    selection:NativeHeadSelection,before:TargetStepOrigin,committed:TargetStepOrigin,
+    accepted_row:usize,
+}
+
+/// Completed source draft kept as one opaque receipt. Prediction IDs,
+/// probabilities, physical MTP snapshot, and the exact committed target
+/// branch remain inseparable until the next target verifier consumes it.
+pub(in crate::qwen_forward) struct OriginalMtpDraftReceipt<'ctx>{
+    binding:BindingIdentity,context:&'ctx Context<'ctx>,origin:TargetStepOrigin,
+    completed:CompletedOriginalMtpDraft<'ctx>,
+}
+impl<'ctx> OriginalMtpDraftReceipt<'ctx>{
+    pub(in crate::qwen_forward) fn ids(&self)->&[i32]{self.completed.ids()}
+    pub(in crate::qwen_forward) fn probabilities(&self)->&[f32]{self.completed.probabilities()}
+    pub(in crate::qwen_forward) fn count(&self)->usize{self.completed.count()}
+    pub(in crate::qwen_forward) fn first_position(&self)->usize{self.completed.first_position()}
+    pub(in crate::qwen_forward) fn accepted_row(&self)->usize{self.completed.accepted_row()}
+    /// The next verifier may read these predictions only while the real target
+    /// prefix still equals the commit that produced this draft. The MTP ring
+    /// intentionally contains provisional catch-up cells past target position.
+    pub(in crate::qwen_forward) fn validate_current(&self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>)->Result<()> {
+        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,session.mtp_context()?){return Err(Error::IdentityMismatch);}
+        draft.with_mtp_current_ring(binding,session,&self.origin,|ring,_|self.completed.validate_current(ring).map_err(driver_error))
+    }
+}
+
+impl<'ctx> OriginalVerifiedMtpReceipt<'ctx>{
+    pub(in crate::qwen_forward) fn new(binding:&ModelBinding,session:&QwenSession<'ctx>,
+        context:&'ctx Context<'ctx>,window:OriginalVerifyWindow<'ctx>,selection:NativeHeadSelection,
+        accepted_row:usize)->Result<Self>{
+        let before=session.target_origin()?;
+        window.validate_context(context).map_err(driver_error)?;
+        window.validate_selection(&selection).map_err(driver_error)?;
+        let first=window.first_position();
+        if !std::ptr::eq(context,session.mtp_context()?)||first!=usize::try_from(before.next_position()).map_err(|_|Error::Overflow)?
+            ||accepted_row>=window.rows(){return Err(Error::IdentityMismatch);}
+        Ok(Self{binding:binding.identity(),context,window,selection,before,first,accepted_row})
+    }
+    /// Must be called after the genuine verifier has committed exactly the
+    /// source accept count through `QwenChunkTxn::publish_verified_joint`.
+    /// The resulting `TargetStepProduct` rejects skipped, extra, manually
+    /// advanced, or cross-branch target publication before MTP capture.
+    pub(in crate::qwen_forward) fn after_target_commit(self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,committed_source:&TargetStepProduct)->Result<OriginalCommittedMtpReceipt<'ctx>>{
+        let committed=session.target_origin()?;
+        let (_,source_position,_,source_origin)=committed_source.mtp_source(binding,session)?;
+        self.before.validate_projection_branch(session)?;
+        let expected=self.first.checked_add(self.accepted_row).and_then(|n|n.checked_add(1)).ok_or(Error::Overflow)?;
+        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,session.mtp_context()?)
+            ||!self.before.same_session(&committed)||!source_origin.same_prefix(&committed)
+            ||source_position.get().checked_add(1).ok_or(Error::Overflow)?!=committed.next_position()
+            ||usize::try_from(committed.next_position()).map_err(|_|Error::Overflow)?!=expected{
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(OriginalCommittedMtpReceipt{binding:self.binding,context:self.context,window:self.window,
+            selection:self.selection,before:self.before,committed,accepted_row:self.accepted_row})
+    }
+}
+
+impl<'ctx> OriginalCommittedMtpReceipt<'ctx>{
+    fn validate(&self,binding:&ModelBinding,session:&QwenSession<'ctx>,context:&Context<'ctx>)->Result<()> {
+        self.window.validate_context(context).map_err(driver_error)?;
+        self.window.validate_selection(&self.selection).map_err(driver_error)?;
+        let expected=self.window.first_position().checked_add(self.accepted_row).and_then(|n|n.checked_add(1)).ok_or(Error::Overflow)?;
+        self.before.validate_projection_branch(session)?;
+        self.committed.validate(session)?;
+        if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,context)
+            ||!std::ptr::eq(context,session.mtp_context()?)||!self.before.same_session(&self.committed)
+            ||usize::try_from(self.committed.next_position()).map_err(|_|Error::Overflow)?!=expected
+            ||self.accepted_row>=self.window.rows(){return Err(Error::IdentityMismatch);}
+        Ok(())
+    }
+}
+
+impl<'ctx> OriginalPromptExecutor<'ctx>{
+    /// Literal source order: verifier completion -> target commit -> full MTP
+    /// draft. This neither commits target state nor accepts tokens; both are
+    /// already evidenced by `OriginalCommittedMtpReceipt`.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn draft_committed_mtp(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,
+        receipt:OriginalCommittedMtpReceipt<'ctx>,max_t:usize,coupled:bool,max_drafts:i32,
+        min_p:f32,policy:&OriginalMtpFullPolicy,coupled_history:Option<(SamplerParams,&[i32;4096])>)
+        ->Result<OriginalMtpDraftReceipt<'ctx>>{
+        receipt.validate(binding,session,self.context)?;
+        if !min_p.is_finite()||max_drafts<0{return Err(Error::InvalidDimension);}
+        let drafter=self.full_mtp_drafter(binding,coupled,max_t)?;
+        let completed=draft.with_mtp_transition_ring(binding,session,&receipt.before,&receipt.committed,|ring,prior|{
+            drafter.draft_from_verifier(ring,prior,receipt.window,receipt.selection,
+                receipt.accepted_row,max_drafts,min_p,policy,coupled_history).map_err(driver_error)
+        })?;
+        draft.publish_mtp_completion(binding,session,&receipt.before,&receipt.committed,&completed)?;
+        Ok(OriginalMtpDraftReceipt{binding:binding.identity(),context:self.context,origin:receipt.committed,completed})
+    }
+}
+
+fn driver_error(error:leleka_cuda_driver::Error)->Error{
+    match error{
+        leleka_cuda_driver::Error::ContextMismatch=>Error::IdentityMismatch,
+        leleka_cuda_driver::Error::InvalidQwenShape|leleka_cuda_driver::Error::InvalidSize
+            |leleka_cuda_driver::Error::InvalidProjectionShape=>Error::InvalidDimension,
+        leleka_cuda_driver::Error::BudgetExceeded|leleka_cuda_driver::Error::HostAllocation=>Error::InputAllocation,
+        leleka_cuda_driver::Error::UnsupportedQwenOperation=>Error::Unsupported(super::contract::Stage::Session),
+        leleka_cuda_driver::Error::NonFiniteMmqOutput(_)=>Error::NonFinite,
+        _=>Error::CudaExecution,
+    }
+}

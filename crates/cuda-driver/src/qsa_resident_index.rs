@@ -1,0 +1,109 @@
+//! Live Original index image. Only actual checkpoint copies and accepted-key
+//! replay create prefix authority; a final image cannot be relabelled earlier.
+use super::*;
+use std::{cell::Cell,rc::Rc};
+use super::resident_transfer::Transfer;
+const IMAGE_BYTES:usize=SIZES[0]+1536+512+4;
+const CHECKPOINT_BYTES:usize=1536+512+512+4;
+struct Origin;
+struct Coverage{end:Cell<usize>}
+struct Saved<'ctx>{origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,end:usize,bytes:DeviceBuffer<'ctx>}
+#[derive(Clone)]
+pub struct OriginalQsaIndexCheckpoint<'ctx>(Rc<Saved<'ctx>>);
+impl OriginalQsaIndexCheckpoint<'_>{pub fn next_position(&self)->usize{self.0.end}pub fn device_bytes(&self)->usize{CHECKPOINT_BYTES}pub fn validate_retained(&self,context:&Context<'_>)->Result<()>{if !std::ptr::eq(context,self.0.bytes.context){return Err(Error::ContextMismatch)}if self.0.bytes.context.is_poisoned(){return Err(Error::ContextPoisoned)}if self.0.end>262144||self.0.end>self.0.coverage.end.get()||self.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}self.0.bytes.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(CHECKPOINT_BYTES,4)}}
+pub struct OriginalQsaResidentIndex<'ctx>{
+ pub(super) context:&'ctx Context<'ctx>,origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,pub(super) end:usize,
+ image:[Option<DeviceBuffer<'ctx>>;4],copy:Option<Transfer>,failed:bool,pub(super) in_flight:bool,pub(super) unpublished:bool,
+}
+impl<'ctx> Context<'ctx>{pub fn original_qsa_resident_index(&'ctx self)->Result<OriginalQsaResidentIndex<'ctx>>{OriginalQsaResidentIndex::new(self)}}
+impl<'ctx> OriginalQsaResidentIndex<'ctx>{
+ pub const fn device_bytes()->usize{IMAGE_BYTES}
+ fn new(context:&'ctx Context<'ctx>)->Result<Self>{
+  let n=IMAGE_BYTES.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+  if context.is_poisoned(){return Err(Error::ContextPoisoned)}
+  if context.allocated_bytes().checked_add(n).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<n{return Err(Error::BudgetExceeded)}
+  let mut s=Self{context,origin:Rc::new(Origin),epoch:0,coverage:Rc::new(Coverage{end:Cell::new(0)}),end:0,image:std::array::from_fn(|_|None),copy:None,failed:false,in_flight:false,unpublished:false};
+  let op=(||->Result<()>{s.copy=Some(Transfer::new()?);
+   // One-time bounded initialization, never a whole host index image. Each
+   // upload owns its actual staging until completion; no 33MiB host allocation.
+   let zero=[0u8;65536];for(i,n)in [SIZES[0],1536,512,4].into_iter().enumerate(){
+    s.image[i]=Some(context.allocate(n)?);let b=s.image[i].as_mut().ok_or(Error::ContextPoisoned)?;
+    for offset in (0..n).step_by(zero.len()){b.copy_from_range(offset,&zero[..(n-offset).min(zero.len())]).map_err(|e|{if !matches!(e,Error::HostAllocation){context.poison();context.retain_driver();}e})?;}
+   }if context.memory_info()?.0<RESERVE{return Err(Error::BudgetExceeded)}Ok(())})();
+  if let Err(e)=op{return combine(Err(e),s.close())}Ok(s)
+ }
+ pub fn is_failed(&self)->bool{self.failed||self.context.is_poisoned()}
+ pub fn allocated_bytes(&self)->usize{self.image.iter().flatten().map(DeviceBuffer::len).sum()}
+ pub fn next_position(&self)->usize{self.end}
+ pub fn validate_context(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}self.validate()}
+ pub(super) fn validate(&self)->Result<()>{if self.is_failed()||self.copy.is_none(){return Err(Error::ContextPoisoned)}
+  for(i,n)in [SIZES[0],1536,512,4].into_iter().enumerate(){let b=self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;if !std::ptr::eq(b.context,self.context)||b.len()!=n{return Err(Error::InvalidQwenShape)}b.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(n,4)?;}Ok(())}
+ pub fn validate_checkpoint(&self,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{self.validate()?;
+  if !Rc::ptr_eq(&self.origin,&s.0.origin)||self.epoch!=s.0.epoch||s.0.end>s.0.coverage.end.get()||s.0.end>262144||!std::ptr::eq(self.context,s.0.bytes.context)||s.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}Ok(())}
+ pub(super) fn h(&self,i:usize,o:usize,n:usize)->Result<ffi::BufferHandle>{let b=self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(),o,n)}
+ pub(super) fn copy_ranges(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,ranges:&[(ffi::BufferHandle,ffi::BufferHandle,usize)])->Result<()>{
+  self.validate()?;ws.validate_context(self.context)?;
+  let mut copies=Vec::new();copies.try_reserve_exact(ranges.len()).map_err(|_|Error::HostAllocation)?;
+  for(src,dst,n)in ranges{if *n==0||src.overlaps(*n,*dst,*n){return Err(Error::OutputAliasesInput)}src.validate_projection_extent(*n,1)?;dst.validate_projection_extent(*n,1)?;copies.push((src.qwen_address(),dst.qwen_address(),*n));}
+  let result=self.copy.as_ref().ok_or(Error::ContextPoisoned)?.copy(self.context,ws,&copies);
+  if result.is_err(){self.failed=true}result
+ }
+ pub fn checkpoint(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{self.validate()?;if self.in_flight||self.unpublished{return Err(Error::InvalidQwenShape)}self.save(ws)}
+ pub(super) fn save(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
+  let n=CHECKPOINT_BYTES+RESERVE;if self.context.allocated_bytes().checked_add(n).is_none_or(|x|x>self.context.budget_bytes())||self.context.memory_info()?.0<n{return Err(Error::BudgetExceeded)}
+  let b=self.context.allocate(CHECKPOINT_BYTES)?;let h=b.handle.ok_or(Error::ContextPoisoned)?;
+  let op=self.copy_ranges(ws,&[(self.h(1,0,1536)?,h.checked_subspan(CHECKPOINT_BYTES,0,1536)?,1536),(self.h(2,0,512)?,h.checked_subspan(CHECKPOINT_BYTES,1536,512)?,512),(self.h(0,self.end/4*512,512)?,h.checked_subspan(CHECKPOINT_BYTES,2048,512)?,512),(self.h(3,0,4)?,h.checked_subspan(CHECKPOINT_BYTES,2560,4)?,4)]);
+  if let Err(e)=op{if self.context.is_poisoned(){std::mem::forget(b)}else{let _=b.release();}return Err(e)}
+  Ok(OriginalQsaIndexCheckpoint(Rc::new(Saved{origin:self.origin.clone(),epoch:self.epoch,coverage:self.coverage.clone(),end:self.end,bytes:b})))
+ }
+ pub fn restore(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{if self.in_flight{return Err(Error::InvalidQwenShape)}self.restore_private(ws,s)}
+ pub(super) fn restore_private(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{self.validate_checkpoint(s)?;
+  let h=s.0.bytes.handle.ok_or(Error::ContextPoisoned)?;
+  self.copy_ranges(ws,&[(h.checked_subspan(CHECKPOINT_BYTES,0,1536)?,self.h(1,0,1536)?,1536),(h.checked_subspan(CHECKPOINT_BYTES,1536,512)?,self.h(2,0,512)?,512),(h.checked_subspan(CHECKPOINT_BYTES,2048,512)?,self.h(0,s.0.end/4*512,512)?,512),(h.checked_subspan(CHECKPOINT_BYTES,2560,4)?,self.h(3,0,4)?,4)])?;
+  self.coverage.end.set(self.coverage.end.get().min(s.0.end));self.coverage=Rc::new(Coverage{end:Cell::new(s.0.end)});self.end=s.0.end;self.unpublished=false;Ok(())
+ }
+ pub(super) fn placed<R>(&mut self,w:&mut QsaPromptIndexWorkspace<'ctx>,f:impl FnOnce(&mut QsaPromptIndexWorkspace<'ctx>)->Result<R>)->Result<R>{
+  self.validate()?;if !std::ptr::eq(self.context,w.context){return Err(Error::ContextMismatch)}
+  struct Placement<'a,'ctx>{owner:&'a mut OriginalQsaResidentIndex<'ctx>,workspace:&'a mut QsaPromptIndexWorkspace<'ctx>,sizes:[usize;4]}
+  impl Drop for Placement<'_, '_>{fn drop(&mut self){for i in 0..4{std::mem::swap(&mut self.owner.image[i],&mut self.workspace.buffers[i]);self.workspace.sizes[i]=self.sizes[i];}if self.workspace.is_failed(){self.owner.failed=true}}}
+  let sizes=std::array::from_fn(|i|w.sizes[i]);for i in 0..4{std::mem::swap(&mut self.image[i],&mut w.buffers[i]);w.sizes[i]=[SIZES[0],1536,512,4][i];}
+  let placement=Placement{owner:self,workspace:w,sizes};f(&mut *placement.workspace)
+ }
+ pub fn reset(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<()>{self.validate()?;if self.in_flight{return Err(Error::InvalidQwenShape)}ws.validate_context(self.context)?;
+  let epoch=self.epoch.checked_add(1).ok_or(Error::InvalidQwenShape)?;let zero=[0u8;1536];
+  for b in self.image[1..].iter_mut().flatten(){let n=b.len();b.copy_from(&zero[..n]).map_err(|e|{if !matches!(e,Error::HostAllocation){self.context.poison();self.context.retain_driver();}e})?;}
+  self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0,&zero[..512]).map_err(|e|{if !matches!(e,Error::HostAllocation){self.context.poison();self.context.retain_driver();}e})?;
+  self.coverage.end.set(0);self.coverage=Rc::new(Coverage{end:Cell::new(0)});self.end=0;self.epoch=epoch;self.unpublished=false;Ok(())
+ }
+ pub(super) fn provisional_end(&mut self,end:usize){self.end=end;self.coverage.end.set(end);}
+ pub fn close(mut self)->Result<()>{self.close_inner()}
+ fn close_inner(&mut self)->Result<()>{self.failed=true;let mut result=Ok(());
+  if let Some(m)=self.copy.take(){if self.context.is_poisoned()||self.in_flight{std::mem::forget(m);result=Err(Error::ContextPoisoned)}else{drop(m)}}
+  for b in &mut self.image{if let Some(b)=b.take(){if self.context.is_poisoned()||self.in_flight{std::mem::forget(b);result=combine(result,Err(Error::ContextPoisoned))}else{result=combine(result,b.release())}}}result
+ }
+}
+impl Drop for OriginalQsaResidentIndex<'_>{fn drop(&mut self){let _=self.close_inner();}}
+/// Actual pending index batch. Forgetting it leaves owner in-flight/refusing new
+/// use; dropping without an explicit replay likewise refuses publication.
+pub struct OriginalQsaIndexBatch<'index,'weights,'ctx>{pub(super) owner:&'index mut OriginalQsaResidentIndex<'ctx>,pub(super) start:OriginalQsaIndexCheckpoint<'ctx>,pub(super) raw:Option<DeviceBuffer<'ctx>>,pub(super) gamma:&'weights DeviceBuffer<'ctx>,pub(super) rows:usize}
+impl<'index,'weights,'ctx> OriginalQsaIndexBatch<'index,'weights,'ctx>{
+ pub fn first_position(&self)->usize{self.start.next_position()}pub fn rows(&self)->usize{self.rows}
+ pub fn commit_prefix(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,workspace:&mut QsaPromptIndexWorkspace<'ctx>,accepted:usize)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
+  if !self.owner.in_flight||self.raw.is_none()||accepted>self.rows{return Err(Error::InvalidQwenShape)}if accepted==self.rows{if self.owner.end!=self.start.next_position()+self.rows{return Err(Error::InvalidQwenShape)}let saved=self.owner.save(ws)?;self.owner.in_flight=false;self.owner.unpublished=false;if let Some(raw)=self.raw.take(){raw.release()?;}return Ok(saved)}self.owner.restore_private(ws,&self.start)?;
+  if accepted>0{let raw=self.raw.as_ref().ok_or(Error::ContextPoisoned)?;let rh=raw.handle.ok_or(Error::ContextPoisoned)?;let gh=self.gamma.handle.ok_or(Error::ContextPoisoned)?;
+   self.owner.placed(workspace,|w|w.replay_resident_prefix(self.start.next_position(),accepted,rh,gh,ws))?;
+  }
+  self.owner.end=self.start.next_position()+accepted;self.owner.coverage.end.set(self.owner.end);
+  let saved=self.owner.save(ws)?;self.owner.in_flight=false;self.owner.unpublished=false;if let Some(raw)=self.raw.take(){raw.release()?;}Ok(saved)
+ }
+ pub fn abort(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,workspace:&mut QsaPromptIndexWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{self.commit_prefix(ws,workspace,0)}
+}
+impl Drop for OriginalQsaIndexBatch<'_, '_, '_>{fn drop(&mut self){if let Some(b)=self.raw.take(){if self.owner.context.is_poisoned(){std::mem::forget(b)}else{drop(b)}}// A genuinely drained but abandoned batch is not published. Permit explicit
+// restore of its authentic checkpoint after the exclusive borrow ends, while
+// checkpoint()/new work refuses this unpublished live image. Forgetting the
+// whole batch never runs Drop and leaves in_flight latched.
+self.owner.in_flight=false;}}
+
+#[cfg(all(feature="cuda-driver", target_os="linux", target_pointer_width="64"))]
+#[path="qsa_verification_commit.rs"]
+pub(crate) mod verification_commit;

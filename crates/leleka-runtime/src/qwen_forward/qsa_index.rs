@@ -14,9 +14,18 @@ use leleka_cuda_driver::{
     ProjectionSpec, Q5KProjectionShape, Q6KProjectionShape,
 };
 use std::{cell::Cell, rc::Rc};
+#[path = "qsa_index_resident.rs"]
+mod index_resident;
+pub(super) use index_resident::QsaIndexKeyCache;
+#[path = "qsa_selected_cache.rs"]
+mod selected_cache;
+pub(super) use selected_cache::QsaSelectedCache;
 #[path = "qsa_input_scratch.rs"]
 mod input_scratch;
 pub(super) use input_scratch::{QsaInputLease, QsaInputScratch};
+#[path = "qsa_directory.rs"]
+mod directory;
+use directory::Directory;
 const CONTEXT: usize = 262144;
 const Q: usize = 6144;
 const KV: usize = 512;
@@ -30,7 +39,7 @@ impl QsaOwner {
     pub(super) fn new() -> Self {
         Self(Rc::new(()))
     }
-    fn matches(&self, o: &Self) -> bool {
+    pub(super) fn matches(&self, o: &Self) -> bool {
         Rc::ptr_eq(&self.0, &o.0)
     }
 }
@@ -39,22 +48,43 @@ struct KvPage {
     v: Box<[u16; PAGE]>,
 }
 struct State {
+    parent: std::rc::Weak<State>,
     binding: BindingIdentity,
     owner: QsaOwner,
     layer: LayerId,
     next_position: u64,
-    pages: Vec<Rc<KvPage>>,
-    pooled: Vec<Rc<[f32; 128]>>,
+    pages: Directory<KvPage>,
+    pooled: Directory<[f32; 128]>,
     tail: [f32; 384],
     dead: [f32; 128],
+    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    native_kv: Option<leleka_cuda_driver::QsaKvSnapshot>,
 }
 #[derive(Clone)]
 pub(super) struct QsaPrior(Rc<State>);
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+type OracleQsaParts = (Box<[u8]>, Box<[u8]>, Box<[f32]>, [f32; 384], [f32; 128]);
 impl QsaPrior {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn oracle_capture_parts(&self) -> Result<OracleQsaParts> {
+        self.validate_extent()?;
+        if !(1..=2).contains(&self.next_position()) {
+            return Err(Error::InvalidPosition);
+        }
+        let ids: Vec<i32> = (0..self.next_position()).map(|x| x as i32).collect();
+        let (k, v) = self.gather(&ids)?;
+        Ok((k, v, self.score_keys()?, self.0.tail, self.0.dead))
+    }
+
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.layer() == other.layer()
             && self.next_position() == other.next_position()
+            && match (&self.0.native_kv, &other.0.native_kv) {
+                (Some(a), Some(b)) => a.logical_payload_eq(b),
+                (None, None) => true,
+                _ => false,
+            }
             && self.0.pages.len() == other.0.pages.len()
             && self.0.pooled.len() == other.0.pooled.len()
             && self
@@ -89,7 +119,10 @@ impl QsaPrior {
 
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
-        let kv = self.0.pages.len().checked_mul(2 * PAGE * 2)?;
+        let kv = match self.0.native_kv.as_ref() {
+            Some(snapshot) => snapshot.encoded_bytes(),
+            None => self.0.pages.len().checked_mul(2 * PAGE * 2)?,
+        };
         let index = self
             .0
             .pooled
@@ -109,14 +142,17 @@ impl QsaPrior {
             return Err(Error::InvalidLayer);
         }
         Ok(Self(Rc::new(State {
+            parent: std::rc::Weak::new(),
             binding,
             owner: owner.clone(),
             layer,
             next_position: 0,
-            pages: Vec::new(),
-            pooled: Vec::new(),
+            pages: Directory::new(),
+            pooled: Directory::new(),
             tail: [0.0; 384],
             dead: [0.0; 128],
+            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            native_kv: None,
         })))
     }
     pub(super) fn validate(
@@ -137,6 +173,12 @@ impl QsaPrior {
     }
     fn validate_extent(&self) -> Result<()> {
         let n = usize::try_from(self.0.next_position).map_err(|_| Error::Overflow)?;
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if let Some(snapshot) = &self.0.native_kv {
+            if n > CONTEXT || snapshot.next_position() != n || !self.0.pages.is_empty()
+                || self.0.pooled.len() != n / 4 { return Err(Error::InvalidDimension); }
+            return Ok(());
+        }
         if n > CONTEXT || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
             return Err(Error::InvalidDimension);
         }
@@ -150,6 +192,15 @@ impl QsaPrior {
     }
     pub(super) fn next_position(&self) -> u64 {
         self.0.next_position
+    }
+    // Genuine immutable index image only; no current-row or native INT8 certificate.
+    pub(super) fn native_index_image(&self) -> Result<(Box<[f32]>, [f32;384], [f32;128])> {
+        self.validate_extent()?;
+        let mut values=reserve(self.0.pooled.len()*128)?;
+        for key in &self.0.pooled { values.extend_from_slice(key.as_ref()); }
+        validate_values(&values,self.0.pooled.len()*128)?;
+        validate_values(&self.0.tail,384)?;validate_values(&self.0.dead,128)?;
+        Ok((values.into_boxed_slice(),self.0.tail,self.0.dead))
     }
     fn raw_prior(&self) -> Result<Box<[f32]>> {
         let mut v = reserve(512)?;
@@ -176,6 +227,8 @@ impl QsaPrior {
     }
     fn gather(&self, ids: &[i32]) -> Result<PackedKv> {
         self.validate_extent()?;
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if self.0.native_kv.is_some() { return Err(Error::Unsupported(Stage::QsaIndex)); }
         validate_ids(ids, self.0.next_position)?;
         let bytes = ids.len().checked_mul(KV * 2).ok_or(Error::Overflow)?;
         let mut k = reserve(bytes)?;
@@ -212,6 +265,8 @@ impl QsaPending {
         index: &[f32],
     ) -> Result<Self> {
         prior.validate_extent()?;
+        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        if prior.0.native_kv.is_some() { return Err(Error::Unsupported(Stage::QsaIndex)); }
         if prior.layer() != identity.layer() || prior.next_position() != identity.position().get() {
             return Err(Error::IdentityMismatch);
         }
@@ -223,15 +278,24 @@ impl QsaPending {
         if pos >= CONTEXT {
             return Err(Error::InvalidPosition);
         }
-        let mut pages = reserve(prior.0.pages.len() + usize::from(pos % 4 == 0))?;
-        pages.extend(prior.0.pages.iter().map(Rc::clone));
         let mut page = if pos % 4 == 0 {
             KvPage {
                 k: Box::new([0; PAGE]),
                 v: Box::new([0; PAGE]),
             }
         } else {
-            let old = pages.pop().ok_or(Error::InvalidPosition)?;
+            let old = prior
+                .0
+                .pages
+                .get(
+                    prior
+                        .0
+                        .pages
+                        .len()
+                        .checked_sub(1)
+                        .ok_or(Error::InvalidPosition)?,
+                )
+                .ok_or(Error::InvalidPosition)?;
             KvPage {
                 k: old.k.clone(),
                 v: old.v.clone(),
@@ -257,16 +321,21 @@ impl QsaPending {
                 page.v[dst] = vh;
             }
         }
-        pages.push(Rc::new(page));
-        let mut pooled = reserve(prior.0.pooled.len() + usize::from(pos % 4 == 3))?;
-        pooled.extend(prior.0.pooled.iter().map(Rc::clone));
-        if pos % 4 == 3 {
-            pooled.push(Rc::new(
+        let page = Rc::new(page);
+        let pages = if pos % 4 == 0 {
+            prior.0.pages.appended(page)?
+        } else {
+            prior.0.pages.replace_last(page)?
+        };
+        let pooled = if pos % 4 == 3 {
+            prior.0.pooled.appended(Rc::new(
                 index[512..640]
                     .try_into()
                     .map_err(|_| Error::InvalidDimension)?,
-            ));
-        }
+            ))?
+        } else {
+            prior.0.pooled.clone()
+        };
         let tail: [f32; 384] = index[..384]
             .try_into()
             .map_err(|_| Error::InvalidDimension)?;
@@ -283,6 +352,7 @@ impl QsaPending {
             return Err(Error::IdentityMismatch);
         }
         let next = QsaPrior(Rc::new(State {
+            parent: Rc::downgrade(&prior.0),
             binding: prior.0.binding.clone(),
             owner: prior.0.owner.clone(),
             layer: prior.layer(),
@@ -294,6 +364,8 @@ impl QsaPending {
             pooled,
             tail,
             dead,
+            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            native_kv: None,
         }));
         next.validate_extent()?;
         Ok(Self {
@@ -365,6 +437,7 @@ impl QsaPrepared {
     pub(super) fn weights(&self) -> &QsaWeights {
         &self.weights
     }
+    pub(super) fn native_pending_taken(&self) -> bool { self.pending.is_none() }
     pub(super) fn selected_kv(&self) -> Result<PackedKv> {
         self.candidate.gather(&self.ids)
     }
@@ -380,6 +453,58 @@ impl QsaIndexStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<QsaPrepared> {
+        Self::prepare_impl(binding, layer, input, pos, prior, txn, cache, None)
+    }
+    #[allow(clippy::too_many_arguments)] // Closed actual producer and causal state capability.
+    pub(super) fn prepare_projected(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        pos: Position,
+        prior: &QsaPrior,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'_>,
+        columns: &mut [super::q6_attention_columns::ProjectionRow<'_, '_>],
+    ) -> Result<QsaPrepared> {
+        if columns.len() > 3 {
+            return Err(Error::InvalidDimension);
+        }
+        for (index, row) in columns.iter().enumerate() {
+            if row.role() == super::q6_attention_columns::Role::GdnQkv
+                || columns[..index]
+                    .iter()
+                    .any(|prior| prior.role() == row.role())
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            row.validate(binding, cache, txn, layer, input, row.role())?;
+        }
+        Self::prepare_impl(
+            binding,
+            layer,
+            input,
+            pos,
+            prior,
+            txn,
+            Some(cache),
+            Some(columns),
+        )
+    }
+    #[allow(clippy::too_many_arguments)] // Additional private certified projection rows only.
+    fn prepare_impl(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        pos: Position,
+        prior: &QsaPrior,
+        txn: &mut QwenStepTxn,
+        cache: Option<&DenseWeightCache<'_>>,
+        mut columns: Option<&mut [super::q6_attention_columns::ProjectionRow<'_, '_>]>,
+    ) -> Result<QsaPrepared> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Qsa,
+        );
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(input.identity().token(), pos)?;
         input
@@ -419,23 +544,27 @@ impl QsaIndexStage {
             cache,
             input_lease.as_ref(),
         )?;
-        let k = project_input(
+        let k = project_input_columns(
             context,
             binding,
             &weights,
             QsaMatrixRole::K,
-            input.mixed(),
+            input,
+            txn,
             cache,
             input_lease.as_ref(),
+            columns.as_deref_mut(),
         )?;
-        let v = project_input(
+        let v = project_input_columns(
             context,
             binding,
             &weights,
             QsaMatrixRole::V,
-            input.mixed(),
+            input,
+            txn,
             cache,
             input_lease.as_ref(),
+            columns.as_deref_mut(),
         )?;
         let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
         let k = rope(context, &k, p, Norm::K)?;
@@ -450,14 +579,16 @@ impl QsaIndexStage {
         )?;
         let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
         let candidate = pending.next.clone();
-        let full = project_input(
+        let full = project_input_columns(
             context,
             binding,
             &weights,
             QsaMatrixRole::Q,
-            input.mixed(),
+            input,
+            txn,
             cache,
             input_lease.as_ref(),
+            columns,
         )?;
         let (q, gate) = split(context, &full)?;
         let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
@@ -479,9 +610,121 @@ impl QsaIndexStage {
             norms.map(|v| v[2]),
         )?;
         let iq = rope(context, &iq, p, Norm::Index)?;
-        let ids = select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?;
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let cache = if combined_qsa_observer::bypass() {
+            None
+        } else {
+            cache
+        };
+        let ids = if let Some(cache) = cache {
+            cache.qsa_select(binding, context, &candidate, &iq, p)?
+        } else {
+            select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
+        };
         validate_ids(&ids, pos.get() + 1)?;
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        combined_qsa_observer::selected(cache.is_some());
         drop(input_lease);
+        Ok(QsaPrepared {
+            binding: binding.identity(),
+            identity: input.identity(),
+            q,
+            gate,
+            ids,
+            candidate,
+            weights,
+            pending: Some(pending),
+        })
+    }
+    #[allow(clippy::too_many_arguments)] // Closed native prompt product; old prepare_impl remains exact.
+    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    pub(super) fn prepare_native(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        pos: Position,
+        prior: &QsaPrior,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'_>,
+        native: &mut super::qsa_prefill_batch::NativeProjectionRow<'_, '_>,
+    ) -> Result<QsaPrepared> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Qsa,
+        );
+        native.validate_fresh(binding, cache, txn, layer, input)?;
+        let cache = Some(cache);
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(input.identity().token(), pos)?;
+        input
+            .identity()
+            .validate(txn.token(), txn.position(), layer)?;
+        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        txn.validate_qsa_prior(prior, layer)?;
+        let p = u32::try_from(pos.get()).map_err(|_| Error::InvalidPosition)?;
+        if p as usize >= CONTEXT {
+            return Err(Error::InvalidPosition);
+        }
+        validate_values(input.mixed(), 2560)?;
+        let context = txn.cuda_context()?;
+        admit_budget(context)?;
+        let resident = cache.map(|c| c.qsa(binding, layer.get())).transpose()?;
+        let weights = if let Some(r) = resident {
+            r.weights.clone()
+        } else {
+            std::rc::Rc::new(binding.qsa_weights(layer.get()).map_err(binding_error)?)
+        };
+        if !weights.matches(&binding.identity(), layer.get()) {
+            return Err(Error::IdentityMismatch);
+        }
+        let norms = cache
+            .zip(resident)
+            .map(|(c, r)| c.qsa_norms(r))
+            .transpose()?;
+        let raw = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::IndexK)?;
+        let k = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::K)?;
+        let v = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::V)?;
+        let k = norm(context, &k, weights.k_norm(), Norm::K, norms.map(|v| v[1]))?;
+        let k = rope(context, &k, p, Norm::K)?;
+        let (kh, vh) = pack(context, &k, &v)?;
+        let index = append(
+            context,
+            &raw,
+            weights.index_k_norm(),
+            &prior.raw_prior()?,
+            p,
+            norms.map(|v| v[3]),
+        )?;
+        let pending = QsaPending::new(prior, input.identity(), &kh, &vh, &index)?;
+        let candidate = pending.next.clone();
+        let full = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::Q)?;
+        let (q, gate) = split(context, &full)?;
+        let q = norm(context, &q, weights.q_norm(), Norm::Q, norms.map(|v| v[0]))?;
+        let q = rope(context, &q, p, Norm::Q)?;
+        let iq = native.take(binding, cache.ok_or(Error::IdentityMismatch)?, txn, layer, input, QsaMatrixRole::IndexQ)?;
+        let iq = norm(
+            context,
+            &iq,
+            weights.index_q_norm(),
+            Norm::Index,
+            norms.map(|v| v[2]),
+        )?;
+        let iq = rope(context, &iq, p, Norm::Index)?;
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let cache = if combined_qsa_observer::bypass() {
+            None
+        } else {
+            cache
+        };
+        let ids = if let Some(cache) = cache {
+            cache.qsa_select(binding, context, &candidate, &iq, p)?
+        } else {
+            select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
+        };
+        validate_ids(&ids, pos.get() + 1)?;
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        combined_qsa_observer::selected(cache.is_some());
+
         Ok(QsaPrepared {
             binding: binding.identity(),
             identity: input.identity(),
@@ -609,12 +852,33 @@ fn select(
     validate_values(dead, 128)?;
     validate_values(iq, 512)?;
     let keys = upload(context, pooled)?;
+    let result = select_with_keys(context, &keys, dead, iq, p, false);
+    let cleanup = keys.release().map_err(driver_error);
+    match (result, cleanup) {
+        (Ok(ids), Ok(())) => Ok(ids),
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    }
+}
+fn select_with_keys(
+    context: &Context<'_>,
+    keys: &DeviceBuffer<'_>,
+    dead: &[f32],
+    iq: &[f32],
+    p: u32,
+    retained: bool,
+) -> Result<Box<[i32]>> {
+    let blocks = (p as usize + 1) / 4 + 1;
+    validate_values(dead, 128)?;
+    validate_values(iq, 512)?;
     let dead = upload(context, dead)?;
     let q = upload(context, iq)?;
     let mut scores = allocate(context, blocks)?;
-    context
-        .qsa_block_scores(&keys, &dead, &q, &mut scores, p)
-        .map_err(driver_error)?;
+    if retained {
+        context.qsa_block_scores_prefix(keys, &dead, &q, &mut scores, p)
+    } else {
+        context.qsa_block_scores(keys, &dead, &q, &mut scores, p)
+    }
+    .map_err(driver_error)?;
     let _checked = download(&scores, blocks)?;
     let mut ids = context.allocate(2051 * 4).map_err(driver_error)?;
     ids.copy_from(&[0xff; 2051 * 4]).map_err(driver_error)?;
@@ -628,7 +892,7 @@ fn select(
         out.push(i32::from_le_bytes(*word));
     }
     validate_ids(&out, u64::from(p) + 1)?;
-    release([keys, dead, q, scores, ids])?;
+    release([dead, q, scores, ids])?;
     Ok(out.into_boxed_slice())
 }
 pub(super) fn project(
@@ -722,6 +986,51 @@ fn dispatch_projection(
             },
         ),
     }
+}
+
+#[allow(clippy::too_many_arguments)] // Existing immutable cache and certified source row.
+fn project_input_columns(
+    context: &Context<'_>,
+    binding: &ModelBinding,
+    weights: &QsaWeights,
+    role: QsaMatrixRole,
+    input: &ResidualReady,
+    txn: &QwenStepTxn<'_, '_>,
+    cache: Option<&DenseWeightCache<'_>>,
+    source: Option<&QsaInputLease<'_, '_, '_>>,
+    columns: Option<&mut [super::q6_attention_columns::ProjectionRow<'_, '_>]>,
+) -> Result<Box<[f32]>> {
+    use super::q6_attention_columns::Role;
+    let expected = match role {
+        QsaMatrixRole::Q => Role::QsaQ,
+        QsaMatrixRole::K => Role::QsaK,
+        QsaMatrixRole::V => Role::QsaV,
+        _ => return Err(Error::IdentityMismatch),
+    };
+    if let Some(row) = columns.and_then(|rows| rows.iter_mut().find(|row| row.role() == expected)) {
+        let cache = cache.ok_or(Error::IdentityMismatch)?;
+        let entry = cache.qsa(binding, weights.layer())?;
+        if !std::ptr::eq(entry.weights.as_ref(), weights) {
+            return Err(Error::IdentityMismatch);
+        }
+        return row.take(
+            binding,
+            cache,
+            txn,
+            input.identity().layer(),
+            input,
+            expected,
+        );
+    }
+    project_input(
+        context,
+        binding,
+        weights,
+        role,
+        input.mixed(),
+        cache,
+        source,
+    )
 }
 
 fn project_input(
@@ -950,6 +1259,8 @@ pub(super) fn binding_error(e: InputBindingError) -> Error {
     }
 }
 pub(super) fn driver_error(e: DriverError) -> Error {
+    #[cfg(test)]
+    eprintln!("PUBLIC CUDA raw adapter=qsa error={e:?}");
     match e {
         DriverError::UnsupportedQwenOperation
         | DriverError::UnsupportedProjection
@@ -1091,3 +1402,102 @@ mod tests {
         assert_eq!(validate_ids(&last, CONTEXT as u64), Ok(()));
     }
 }
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod combined_qsa_observer {
+    use std::cell::Cell;
+    thread_local! {
+        static ACTIONS: Cell<(usize,usize,usize)> = const { Cell::new((0,0,0)) };
+        static BYPASS: Cell<bool> = const { Cell::new(false) };
+        static COUNTS: Cell<(usize,usize)> = const { Cell::new((0,0)) };
+    }
+    pub(super) fn bypass() -> bool {
+        BYPASS.with(Cell::get)
+    }
+    pub(super) fn selected(resident: bool) {
+        COUNTS.with(|c| {
+            let (legacy, cached) = c.get();
+            c.set(if resident {
+                (legacy, cached + 1)
+            } else {
+                (legacy + 1, cached)
+            });
+        });
+    }
+    pub(super) fn action(kind: u8) {
+        ACTIONS.with(|c| {
+            let (r, a, u) = c.get();
+            c.set(match kind {
+                0 => (r + 1, a, u),
+                1 => (r, a + 1, u),
+                2 => (r, a, u + 1),
+                _ => panic!("invalid QSA action"),
+            });
+        });
+    }
+    pub(crate) fn actions() -> (usize, usize, usize) {
+        ACTIONS.with(Cell::get)
+    }
+    pub(crate) fn counts() -> (usize, usize) {
+        COUNTS.with(Cell::get)
+    }
+    pub(crate) fn reset_counts() {
+        COUNTS.with(|c| c.set((0, 0)));
+        ACTIONS.with(|c| c.set((0, 0, 0)));
+    }
+    pub(crate) fn without_residency<T>(f: impl FnOnce() -> T) -> T {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                BYPASS.with(|b| b.set(self.0));
+            }
+        }
+        let _restore = Restore(BYPASS.with(|b| b.replace(true)));
+        f()
+    }
+}
+
+// Closed current-row gated loan; cannot pair arbitrary host values with a buffer.
+pub(in crate::qwen_forward) fn project_cached_out_scratch(
+    context: &Context<'_>, binding: &ModelBinding, weights: &QsaWeights,
+    gated: &mut super::qsa_attention::attention_scratch::QsaAttentionLease<'_, '_, '_>,
+    cache: &DenseWeightCache<'_>,
+) -> Result<Box<[f32]>> {
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let entry = cache.qsa(binding, weights.layer())?;
+    if !weights.matches(&binding.identity(), weights.layer())
+        || !std::ptr::eq(entry.weights.as_ref(), weights)
+        || weights.shape(QsaMatrixRole::Out) != (6144, 2560)
+    { return Err(Error::IdentityMismatch); }
+    let (matrix, kind) = cache.qsa_matrix(entry, QsaMatrixRole::Out)?;
+    let result = (|| {
+        if failed.get() { return Err(Error::CudaExecution); }
+        let (activation, output) = gated.gated_parts(binding, context, weights)?;
+        project_scratch_out_numeric(context, matrix, activation, output, kind)
+    })();
+    gated.note_result(&result);
+    result
+}
+
+// Fixed whole Out role only; same original dispatch/full finite readback.
+pub(super) fn project_scratch_out_numeric(
+    context: &Context<'_>, matrix: &DeviceBuffer<'_>, activation: &DeviceBuffer<'_>,
+    output: &mut DeviceBuffer<'_>, kind: QsaMatrixKind,
+) -> Result<Box<[f32]>> {
+    if activation.len() != 6144 * 4 || output.len() != 2560 * 4 {
+        return Err(Error::InvalidDimension);
+    }
+    dispatch_projection(context, matrix, activation, output, kind, 6144, 2560)
+        .map_err(driver_error)?;
+    download(output, 2560)
+}
+
+// Selected mode17 canonical INT8 state; default halfword state stays separate.
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[path="qsa_native_state.rs"]
+mod native_state;
+
+// Genuine device prompt producer; old scalar/default/reference paths unchanged.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "qsa_prompt_device.rs"]
+pub(in crate::qwen_forward) mod prompt_device;

@@ -1,0 +1,176 @@
+//! Selected T1 native GDN step on the Original default fused path (STRA-169): the runtime entry of the closed driver
+//! program `GdnFusedT1`. It is the sibling of `GdnStage::step` (the retained, decomposed `native_gdn = true /
+//! fused_gdn = false` chain, which stays unchanged for the decomposed path and MTP verification): same validation,
+//! same projections of QKV / Z / Out, same canonical immutable host prior, same single publisher (`mirror.publish`
+//! -> `GdnPending`), but conv + SiLU + L2, alpha/beta + gate, the state update and the output norm are the three
+//! Original kernels in ONE drain instead of ten separately fenced launches and eleven host readbacks.
+//!
+//! Authority is unchanged: the immutable prior (`GdnPrior`, owner/binding/layer/position-bound), the retained cache
+//! context, the current transaction and input lease, the resident mirror's key (never written; the candidate is a
+//! separate buffer), and the step-local chain epoch (the pending `y` operand becomes a `DeviceProduct` only after a
+//! clean complete drain). Nothing about the prompt/chunk path changes.
+use super::chain::{FusedInputs, Role};
+use super::*;
+use leleka_cuda_driver::GdnFusedT1;
+
+impl GdnStage {
+    /// The selected T1 target step on the fused Original path. `fused` is the model-lifetime closed program owner
+    /// (create and charge it with the other batched owners; `GDN_FUSED_T1_PERSISTENT_BYTES`). Requires the retained
+    /// cache (the fused path has no cacheless form) and the BF16 alpha/beta matrices the Original kernel reads raw.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn step_fused<'ctx>(
+        binding: &ModelBinding,
+        layer: LayerId,
+        input: &ResidualReady,
+        prior: &GdnPrior,
+        txn: &mut QwenStepTxn,
+        cache: &DenseWeightCache<'ctx>,
+        fused: &mut GdnFusedT1<'ctx>,
+        projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    ) -> Result<GdnReady> {
+        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
+            crate::qwen_forward::owner_wall_profile::Stage::Gdn,
+        );
+        txn.validate_binding(&binding.identity())?;
+        let expected = LayerId::new(
+            u64::from(layer.get()),
+            Dimension::new(u64::from(binding.layer_count()))?,
+        )?;
+        if expected != layer || input.identity().layer() != layer {
+            return Err(Error::IdentityMismatch);
+        }
+        let descriptor = binding
+            .ordered_layers()
+            .get(layer.get() as usize)
+            .ok_or(Error::InvalidLayer)?;
+        if descriptor.index() != layer.get() || descriptor.kind() != BoundLayerKind::Gdn {
+            return Err(Error::InvalidLayer);
+        }
+        input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
+        txn.validate_input(input.identity().token(), input.identity().position())?;
+        txn.validate_gdn_prior(prior, layer)?;
+        validate_values(input.mixed(), 2560)?;
+        let context = txn.cuda_context()?;
+        preflight_budget(context.budget_bytes(), context.allocated_bytes())?;
+        step_cached_fused(
+            binding, layer, input, prior, context, cache, txn, projection, fused,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_cached_fused<'ctx>(
+    binding: &ModelBinding,
+    layer: LayerId,
+    input: &ResidualReady,
+    prior: &GdnPrior,
+    current_context: &Context<'_>,
+    cache: &DenseWeightCache<'ctx>,
+    txn: &QwenStepTxn<'_, '_>,
+    projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
+    fused: &mut GdnFusedT1<'ctx>,
+) -> Result<GdnReady> {
+    let context = cache.retained_context(binding, current_context)?;
+    let failed = cache.transport_failure_flag(binding, context)?;
+    let resident = cache.gdn(binding, layer.get())?;
+    let weights = resident.weights.clone();
+    let aux = cache.gdn_aux(resident)?;
+    let mut mirror = cache.gdn_mirror(binding, layer.get(), context)?;
+    let input_lease = cache.gdn_input(binding, layer.get(), context, input.mixed())?;
+    let mut chain = chain::Chain::new(
+        context,
+        binding.identity(),
+        input.identity(),
+        failed.clone(),
+    )?;
+    chain.validate(context, &binding.identity(), input.identity())?;
+    let mut mirror_next = None;
+    let operation = (|| -> Result<(Box<[f32]>, Box<[f32]>)> {
+        // The Original `fused_gdn_ab` reads the raw BF16 alpha / beta bytes: refuse any other stored kind.
+        let (w_alpha, alpha_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Alpha)?;
+        let (w_beta, beta_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Beta)?;
+        if alpha_kind != GdnMatrixKind::Bf16 || beta_kind != GdnMatrixKind::Bf16 {
+            return Err(Error::Unsupported(Stage::Gdn));
+        }
+        let qkv = if let Some(projection) = projection {
+            // Closed actual producer import; the host-validated QKV product is unchanged.
+            chain.import_projected_qkv(projection, binding, cache, txn, layer, input)?
+        } else {
+            project_chain_input(
+                &mut chain,
+                context,
+                binding,
+                &weights,
+                GdnMatrixRole::Qkv,
+                &input_lease,
+                input.mixed(),
+                cache,
+            )?
+        };
+        // The same device activation serves Z (a GEMV) and the fused alpha/beta kernel (`mixed`).
+        let mixed = input_lease.buffer(
+            &binding.identity(),
+            context,
+            layer.get(),
+            GdnMatrixRole::Z,
+            input.mixed(),
+        )?;
+        let (z_matrix, z_kind) = cache.gdn_matrix(resident, GdnMatrixRole::Z)?;
+        // Z stays on device; the closed program scans it before any consumer reads it.
+        let z = chain.project_device(z_matrix, z_kind, mixed, Role::Z)?;
+        let (row, next) = mirror.with_fused_candidate(prior, |resident_state, next_state| {
+            chain.run_fused_row(
+                fused,
+                resident_state,
+                next_state,
+                FusedInputs {
+                    qkv: &qkv,
+                    z: &z,
+                    prior_history: prior.history(),
+                    mixed,
+                    w_alpha,
+                    w_beta,
+                    conv_weights: aux[0],
+                    dt: aux[1],
+                    a: aux[2],
+                    gamma: aux[3],
+                    epsilon: weights.epsilon(),
+                },
+            )
+        })?;
+        mirror_next = Some(next);
+        let (matrix, kind) = cache.gdn_matrix(resident, GdnMatrixRole::Out)?;
+        let output = chain
+            .project_out_device(matrix, kind, &row.normalized)?
+            .into_values();
+        validate_values(&output, 2560)?;
+        Ok((row.next_history.into_values(), output))
+    })();
+    if matches!(operation, Err(Error::CudaExecution)) {
+        failed.set(true);
+    }
+    let cleanup = chain.finish();
+    drop(input_lease);
+    let result = operation.and_then(|values| cleanup.map(|()| values));
+    let (history, output) = match result {
+        Ok(values) => values,
+        Err(primary) => {
+            if let Some(next) = mirror_next {
+                let _ = mirror.discard(next);
+            }
+            return Err(primary);
+        }
+    };
+    let pending = mirror.publish(
+        mirror_next.take().ok_or(Error::IdentityMismatch)?,
+        input.identity(),
+        history,
+    )?;
+    Ok(GdnReady {
+        identity: input.identity(),
+        binding: binding.identity(),
+        output,
+        pending: Some(pending),
+    })
+}
