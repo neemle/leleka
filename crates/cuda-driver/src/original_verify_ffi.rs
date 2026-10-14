@@ -20,7 +20,7 @@ impl Drop for Library{fn drop(&mut self){if !self.0.is_null(){unsafe{libc::dlclo
 pub(crate) struct Module{library:Option<Library>,handle:Option<usize>,functions:Vec<(&'static str,usize)>,launch:Launch,unload:Destroy,set_attr:SetAttr,device:DeviceOf,device_attr:DeviceAttr}
 fn check(op:&'static str,c:i32)->Result<()>{if c==0{Ok(())}else{Err(Error::Driver{operation:op,code:c})}}
 impl Module{
- pub(crate) fn load(ptx:&'static[u8],entries:&'static[&'static str])->Result<Self>{
+ pub(crate) fn load(ptx:&'static[u8],entries:&[&'static str])->Result<Self>{
   if ptx.last()!=Some(&0)||entries.is_empty(){return Err(Error::InvalidDriverValue("OriginalVerify sealed PTX"));}
   let library=Library(unsafe{libc::dlopen(c"libcuda.so.1".as_ptr(),libc::RTLD_NOW|libc::RTLD_LOCAL)});if library.0.is_null(){return Err(Error::LibraryUnavailable);}
   fn sym(l:&Library,n:&'static CStr)->Result<Handle>{let p=unsafe{libc::dlsym(l.0,n.as_ptr())};if p.is_null(){Err(Error::MissingSymbol(n.to_str().unwrap_or("OriginalVerify ABI")))}else{Ok(p)}}

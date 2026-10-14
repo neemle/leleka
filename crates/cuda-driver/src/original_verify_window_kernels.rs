@@ -41,6 +41,11 @@ impl AssetSpec {
         }
         Ok(p)
     }
+    /// Module identity: specs of the same PTX file share one loaded module (their entry lists are
+    /// unioned). A `#suffix` on the name only distinguishes specs that list different entries.
+    pub(crate) fn key(&self) -> &'static str {
+        self.name.split('#').next().unwrap_or(self.name)
+    }
     pub(crate) fn has_entry(&self, entry: &str) -> bool {
         self.entries.contains(&entry)
     }
