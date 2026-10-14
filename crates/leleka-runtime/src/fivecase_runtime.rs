@@ -119,7 +119,7 @@ fn admit(tokenizer: &Tokenizer, manifest: &Value) -> Vec<Case> {
         assert!(wire.len() <= 32768);
         assert_eq!(wire.len() as u64, number(entry, "wire_bytes"));
         assert_eq!(sha(wire.as_bytes()), text(entry, "wire_sha256"));
-        let request = GenerationRequest { request_id: PHASES[i].into(), prompt: prompt.to_owned(), max_output_tokens: CAP, temperature_milli: 0 };
+        let request = GenerationRequest { request_id: PHASES[i].into(), prompt: prompt.to_owned(), max_output_tokens: CAP, temperature_milli: 0, sampling: Default::default() };
         // Actual admitted tokenizer, never trust supplied count/IDs as a producer.
         assert_eq!(prepare_prompt(tokenizer, &request, 262144).expect("genuine public frame tokenization refused"), ids);
         assert!(cases.iter().all(|old| old.ids != ids && old.request.prompt != request.prompt));

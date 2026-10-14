@@ -210,6 +210,41 @@ impl RequestSampling {
     }
 }
 
+/// A request's sampling controls in fixed point (thousandths / millionths), the
+/// form the in-process backend API carries them in so requests stay `Eq`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FixedPoint {
+    pub temperature_milli: u32,
+    pub top_p_micro: Option<u32>,
+    pub top_k: Option<u32>,
+    pub min_p_micro: Option<u32>,
+    pub repetition_penalty_micro: Option<u32>,
+    pub frequency_penalty_micro: Option<i32>,
+    pub presence_penalty_micro: Option<i32>,
+    pub penalty_last_n: Option<u32>,
+    pub seed: Option<u64>,
+}
+
+impl RequestSampling {
+    /// Exact conversion: `micro / 1e6` is the correctly rounded quotient, i.e. the
+    /// double nearest the decimal the client wrote (`950000 -> 0.95`).
+    pub fn from_fixed_point(f: &FixedPoint) -> Self {
+        let frac = |v: u32| f64::from(v) / 1_000_000.0;
+        let signed = |v: i32| f64::from(v) / 1_000_000.0;
+        Self {
+            temperature: Some(f64::from(f.temperature_milli) / 1000.0),
+            top_p: f.top_p_micro.map(frac),
+            top_k: f.top_k.map(i64::from),
+            min_p: f.min_p_micro.map(frac),
+            repetition_penalty: f.repetition_penalty_micro.map(frac),
+            frequency_penalty: f.frequency_penalty_micro.map(signed),
+            presence_penalty: f.presence_penalty_micro.map(signed),
+            penalty_last_n: f.penalty_last_n.map(i64::from),
+            seed: f.seed,
+        }
+    }
+}
+
 /// Fully normalised sampling parameters, as the engine sees them after the
 /// wire: every float has been through the same decimal text the Original's
 /// `strtof` parses (`repr(double)` -> nearest `f32`).
@@ -283,6 +318,12 @@ impl SamplingParams {
 
     pub fn is_greedy(&self) -> bool {
         self.temperature <= 0.0
+    }
+
+    /// Whether the plain argmax of the output head is NOT enough: a non-greedy draw, or a
+    /// greedy pick over penalised logits (the Original's greedy kernel applies the penalties).
+    pub fn needs_sampler(&self) -> bool {
+        !self.is_greedy() || self.penalty_last_n > 0
     }
 
     /// The engine's `SamplerParams` for a request (generate.cpp `req_sp`):
@@ -651,6 +692,47 @@ mod tests {
         assert_eq!(merged.top_p, Some(0.95));
         assert_eq!(merged.seed, Some(9));
         assert!(SamplingParams::resolve(&merged).unwrap().is_greedy());
+    }
+
+    #[test]
+    fn fixed_point_requests_match_the_decimal_the_client_wrote() {
+        let f = FixedPoint {
+            temperature_milli: 700,
+            top_p_micro: Some(950_000),
+            top_k: Some(40),
+            min_p_micro: Some(50_000),
+            repetition_penalty_micro: Some(1_100_000),
+            frequency_penalty_micro: Some(-250_000),
+            presence_penalty_micro: Some(500_000),
+            penalty_last_n: Some(128),
+            seed: Some(9),
+        };
+        let r = RequestSampling::from_fixed_point(&f);
+        assert_eq!(r.temperature, Some(0.7));
+        assert_eq!(r.top_p, Some(0.95));
+        assert_eq!(r.min_p, Some(0.05));
+        assert_eq!(r.repetition_penalty, Some(1.1));
+        assert_eq!(r.frequency_penalty, Some(-0.25));
+        let p = SamplingParams::resolve(&r).unwrap();
+        assert!(p.needs_sampler() && !p.is_greedy());
+        assert_eq!((p.top_k, p.penalty_last_n), (40, 128));
+        // the all-default request stays on the plain greedy path
+        let d = SamplingParams::resolve(&RequestSampling::from_fixed_point(&FixedPoint::default()))
+            .unwrap();
+        assert!(d.is_greedy() && !d.needs_sampler());
+        // greedy with a penalty still needs the penalised argmax
+        let g = FixedPoint {
+            presence_penalty_micro: Some(500_000),
+            ..FixedPoint::default()
+        };
+        let g = SamplingParams::resolve(&RequestSampling::from_fixed_point(&g)).unwrap();
+        assert!(g.is_greedy() && g.needs_sampler());
+        // out-of-range temperatures are refused
+        let hot = FixedPoint {
+            temperature_milli: 2001,
+            ..FixedPoint::default()
+        };
+        assert!(SamplingParams::resolve(&RequestSampling::from_fixed_point(&hot)).is_err());
     }
 
     #[test]

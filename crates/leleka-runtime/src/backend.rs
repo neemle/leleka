@@ -1456,9 +1456,15 @@ fn serve_load(
                     eos,
                     mtp: matches!(loaded.effective_mode, InferenceMode::ExperimentalMtp { .. }),
                 };
+                let sampler = request_sampler(&request, clock_seed());
                 let result = if !shared.ready.load(Ordering::Acquire) {
                     Err(GenerationFailure::Backend(unavailable(
                         "resident prefix unavailable",
+                    )))
+                } else if matches!(sampler, Err(_) | Ok(Some(_))) && run.mtp {
+                    // Sampled drafting/verification (coupled draft sampling) is not wired.
+                    Err(GenerationFailure::Backend(unsupported(
+                        "sampling is unavailable with MTP",
                     )))
                 } else if run.mtp {
                     generate_mtp_resume(
@@ -1469,7 +1475,26 @@ fn serve_load(
                         &mut pending_prefix,
                     )
                 } else {
-                    generate(run, &prompt, request.max_output_tokens)
+                    match sampler {
+                        Ok(None) => generate(run, &prompt, request.max_output_tokens),
+                        Ok(Some(params)) => match crate::qwen_forward::step_sampler::StepSampler::new(
+                            params, &prompt,
+                        )
+                        .and_then(|plan| output.arm_sampler(plan))
+                        {
+                            Ok(()) => {
+                                let result = generate(run, &prompt, request.max_output_tokens);
+                                output.disarm_sampler();
+                                result
+                            }
+                            Err(_) => Err(GenerationFailure::Backend(unavailable(
+                                "sampling setup failed",
+                            ))),
+                        },
+                        Err(_) => Err(GenerationFailure::Backend(invalid(
+                            "unsupported generation request",
+                        ))),
+                    }
                 };
                 {
                     use std::io::Write;
@@ -1959,11 +1984,42 @@ fn validate_request(request: &GenerationRequest) -> Result<(), BackendError> {
         || request.prompt.len() > PROMPT_LIMIT
         || request.max_output_tokens == 0
         || request.max_output_tokens > OUTPUT_LIMIT
-        || request.temperature_milli != 0
+        || request_sampler(request, 1).is_err()
     {
         return Err(invalid("unsupported generation request"));
     }
     Ok(())
+}
+
+/// Validated sampling plan of a request: `None` keeps the ordinary greedy path
+/// (temperature 0 and no penalty), `Some` carries the Original `SamplerParams` for
+/// the host sampler. `entropy` seeds requests that carry no seed (Original `seed = 0`).
+fn request_sampler(
+    request: &GenerationRequest,
+    entropy: u64,
+) -> Result<Option<leleka_sampler_ref::SamplerParams>, leleka_sampler_ref::SamplingError> {
+    let s = &request.sampling;
+    let raw = leleka_sampler_ref::RequestSampling::from_fixed_point(&leleka_sampler_ref::FixedPoint {
+        temperature_milli: request.temperature_milli,
+        top_p_micro: s.top_p_micro,
+        top_k: s.top_k,
+        min_p_micro: s.min_p_micro,
+        repetition_penalty_micro: s.repetition_penalty_micro,
+        frequency_penalty_micro: s.frequency_penalty_micro,
+        presence_penalty_micro: s.presence_penalty_micro,
+        penalty_last_n: s.penalty_last_n,
+        seed: s.seed,
+    });
+    let params = leleka_sampler_ref::SamplingParams::resolve(&raw)?;
+    Ok(params.needs_sampler().then(|| params.to_sampler_params(entropy)))
+}
+
+/// The steady-clock tick the Original takes as the seed of a request without one.
+fn clock_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        .max(1)
 }
 fn prepare_prompt(
     tokenizer: &Tokenizer,
@@ -2748,7 +2804,7 @@ mod tests {
             request_id: "synthetic-1".into(),
             prompt: "x".into(),
             max_output_tokens: 1,
-            temperature_milli: 0,
+            temperature_milli: 0, sampling: Default::default(),
         }
     }
     #[test]
@@ -2850,11 +2906,44 @@ mod tests {
         r.max_output_tokens = 4097;
         assert!(validate_request(&r).is_err());
         r.max_output_tokens = 1;
-        r.temperature_milli = 1;
+        r.temperature_milli = 2001;
         assert!(validate_request(&r).is_err());
+        r.temperature_milli = 700;
+        assert!(validate_request(&r).is_ok());
         r.temperature_milli = 0;
         r.prompt = "x".repeat(PROMPT_LIMIT + 1);
         assert!(validate_request(&r).is_err());
+    }
+    #[test]
+    fn sampling_requests_are_planned_instead_of_refused() {
+        let mut r = request();
+        // plain greedy: no sampler, the ordinary compact path
+        assert!(matches!(request_sampler(&r, 5), Ok(None)));
+        // temperature: a sampler with the request's seed or the supplied entropy
+        r.temperature_milli = 700;
+        r.sampling.top_p_micro = Some(950_000);
+        r.sampling.top_k = Some(40);
+        let p = request_sampler(&r, 5).unwrap().expect("sampler");
+        assert!(!p.greedy && p.seed == 5 && p.top_k == 40 && p.counter == 0);
+        r.sampling.seed = Some(77);
+        assert_eq!(request_sampler(&r, 5).unwrap().unwrap().seed, 77);
+        // greedy plus a penalty still needs the penalised argmax
+        r.temperature_milli = 0;
+        r.sampling = Default::default();
+        r.sampling.presence_penalty_micro = Some(500_000);
+        let p = request_sampler(&r, 5).unwrap().expect("penalised greedy");
+        assert!(p.greedy && p.penalty_last_n == 64);
+        // out-of-contract fields are refused before acceptance
+        for bad in [
+            |r: &mut GenerationRequest| r.sampling.top_p_micro = Some(1_000_001),
+            |r: &mut GenerationRequest| r.sampling.repetition_penalty_micro = Some(0),
+            |r: &mut GenerationRequest| r.sampling.min_p_micro = Some(2_000_000),
+            |r: &mut GenerationRequest| r.sampling.frequency_penalty_micro = Some(3_000_000),
+        ] {
+            let mut r = request();
+            bad(&mut r);
+            assert!(validate_request(&r).is_err());
+        }
     }
     #[test]
     fn utf8_split_tokens_publish_only_complete_prefix() {

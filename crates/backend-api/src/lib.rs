@@ -131,7 +131,32 @@ pub struct GenerationRequest {
     pub request_id: String,
     pub prompt: String,
     pub max_output_tokens: u32,
+    /// Thousandths; 0 is greedy.
     pub temperature_milli: u32,
+    /// Remaining sampling controls. All-`None` keeps the Original defaults.
+    pub sampling: SamplingOptions,
+}
+
+/// Sampling controls beyond temperature, as the Original serving layer takes them.
+/// Fractions are fixed-point millionths so a request stays `Eq`; the runtime
+/// validates ranges (see `leleka-sampler-ref`). `None` keeps the Original's default.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SamplingOptions {
+    /// `0..=1_000_000`; 1_000_000 disables nucleus filtering.
+    pub top_p_micro: Option<u32>,
+    /// Integer; 0 or above 64 selects the widest list (64).
+    pub top_k: Option<u32>,
+    /// `0..=1_000_000`.
+    pub min_p_micro: Option<u32>,
+    /// `> 0`; 1_000_000 is off.
+    pub repetition_penalty_micro: Option<u32>,
+    /// `-2_000_000..=2_000_000`.
+    pub frequency_penalty_micro: Option<i32>,
+    /// `-2_000_000..=2_000_000`.
+    pub presence_penalty_micro: Option<i32>,
+    pub penalty_last_n: Option<u32>,
+    /// `None` or 0 draws a fresh seed per request.
+    pub seed: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

@@ -545,7 +545,9 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         if command.prompt.len() > 1024 * 1024
             || command.max_output_tokens == 0
             || command.max_output_tokens > 4096
-            || command.temperature_milli != 0
+            // Sampling is validated and served by the backend (Original sampler chain);
+            // only the documented range is enforced at this boundary.
+            || command.temperature_milli > 2000
         {
             return Err(refusal(
                 tonic::Code::InvalidArgument,
@@ -592,6 +594,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             prompt: command.prompt,
             max_output_tokens: command.max_output_tokens,
             temperature_milli: command.temperature_milli,
+            sampling: Default::default(),
         };
         let mut acceptance_guard = AcceptanceGuard {
             inner: self.inner.clone(),

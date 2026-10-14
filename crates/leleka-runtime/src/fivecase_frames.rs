@@ -67,7 +67,7 @@ pub(super) fn prepare(inputs: &Inputs<'_, '_, '_>) -> (PathBuf, String) {
             ], public_renderer::Effort::None,
         ).expect("actual public renderer refused frame variant");
         let req = GenerationRequest { request_id: CASE_IDS[index + 1].into(), prompt,
-            max_output_tokens: CAP, temperature_milli: 0 };
+            max_output_tokens: CAP, temperature_milli: 0, sampling: Default::default() };
         let ids = prepare_prompt(inputs.tokenizer, &req, 262144)
             .expect("actual admitted tokenizer refused public frame variant");
         requests.push((req, ids));

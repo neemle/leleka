@@ -18,6 +18,7 @@ pub(crate) mod moe_weight_cache;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 pub(crate) mod oracle_capture;
 pub(crate) mod output;
+pub(crate) mod step_sampler;
 pub(crate) mod qsa_attention;
 pub(crate) mod qsa_index;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]

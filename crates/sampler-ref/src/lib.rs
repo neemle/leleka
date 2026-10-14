@@ -26,4 +26,4 @@ pub mod params;
 pub mod philox;
 
 pub use chain::{SamplerError, SamplerParams, sample_tokens};
-pub use params::{RequestSampling, SamplingError, SamplingParams};
+pub use params::{FixedPoint, RequestSampling, SamplingError, SamplingParams};
