@@ -7,6 +7,8 @@
 #[path="original_verify_diag.rs"] #[allow(unsafe_code)] mod diag;
 #[path="original_verify_profile.rs"] mod profile;
 #[path="original_verify_logits.rs"] mod logits;
+#[path="original_verify_window_plan.rs"] pub(crate) mod window_plan;
+#[path="original_verify_window_record.rs"] pub(crate) mod window_record;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
 pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
 pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};
@@ -316,6 +318,10 @@ impl OriginalVerifyGdnJournal<'_, '_>{
 }
 #[path="original_verify_schedule.rs"] mod schedule;
 pub use schedule::{OriginalVerifier,OriginalVerifyWindowResult,OriginalVerifyCpuRows,OriginalVerifyCpuSink};
+#[path="original_verify_window_ops.rs"] mod window_ops;
+pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS};
+pub use window_record::{ExpertTier,HcHalf,Projection,QuantSource,Rows,WindowOps,WindowPolicy,record_window};
+pub use window_plan::{PlanLayout,WINDOW_LAYERS};
 
 impl OriginalVerifyWindow<'_>{
  /// Structural geometry admission, not a numerical/session authority.

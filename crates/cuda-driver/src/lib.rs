@@ -3087,6 +3087,10 @@ pub use original_verify::{
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
+    ExpertTier, HcHalf, OriginalVerifyExpertLayout, OriginalVerifyWindowResources, PlanLayout,
+    Projection, QuantSource, Rows as OriginalVerifyRows, UNBOUND_PRODUCERS, WINDOW_LAYERS,
+    WindowOps as OriginalVerifyWindowOps, WindowPolicy as OriginalVerifyWindowPolicy,
+    record_window as record_original_verify_window,
     OriginalVerifyDiag, OriginalVerifyProfile, PROFILE_STAMPS_PER_LAYER, RowLogprob, analyse_row,
     logpos_topk_from_environment, original_verify_diagnostics, original_verify_live_count,
     original_verify_release_live, profile_stamp_slot, profile_stamp_words, top_k, write_row_line,

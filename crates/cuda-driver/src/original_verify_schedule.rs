@@ -36,7 +36,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  pub fn record_window(&mut self,t:usize,resources:R,record:impl FnOnce(&mut OriginalCapture<'_, 'ctx>,&mut R,usize)->Result<()>)->Result<()>{
   if self.failed||self.active||!(1..=self.bank()?.geometry().max_t).contains(&t)||self.window[t-1].is_some(){return Err(Error::InvalidQwenShape)}self.record_keys(&resources)?;
   if resources.native_head_rows()?.rows()!=t||resources.native_head_rows()?.completed_logits()?.len()!=t*self.bank()?.geometry().vocabulary*4{return Err(Error::InvalidQwenShape)}
-  let groups=if self.split&&t>=2{2}else{1};let stream=self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
+  let groups=window_plan::window_groups(t,self.split);let stream=self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
   let graph=stream.capture_owned(OriginalCapturePolicy::VerifierWindow,resources,|capture,r|{r.verifier_journal().capture_inputs(capture,t)?;record(capture,r,groups)})?;
   self.window[t-1]=Some(graph);self.groups[t-1]=groups;Ok(())
  }
@@ -68,11 +68,11 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   let operation=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<NativeHeadSelection>{
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
    let _=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;
-   let groups=self.groups[t-1];for k in 0..48*groups{
-    let layer=k/groups;let group=k%groups;let want=(k+1)as u32;let start=Instant::now();let mut last_flush=start;let mut spins=0u32;
+   let groups=self.groups[t-1];for k in 0..window_plan::window_rings(groups){
+    let layer=k/groups;let group=k%groups;let want=window_plan::ring(layer,groups,group);let start=Instant::now();let mut last_flush=start;let mut spins=0u32;
     if let Some(r)=&self.registration{r.layer_step(want)}
     loop{if self.bank()?.doorbell_sequence()?>=want{break}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue}let now=Instant::now();if self.registration.as_ref().is_some_and(diag::Registration::is_released){return Err(Error::InvalidDriverValue("Verifier window released while waiting for a layer (#267)"))}if now.duration_since(last_flush)>Duration::from_micros(2000){last_flush=now;let q=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;if q&&self.bank()?.doorbell_sequence()?<want{return Err(Error::InvalidDriverValue("Verifier layer never rang"))}}if now.duration_since(start)>Duration::from_secs(20){return Err(Error::InvalidDriverValue("Verifier layer doorbell timeout"))}}
-    let begin=if group==0{0}else{t.div_ceil(2)};let end=if groups==2&&group==0{t.div_ceil(2)}else{t};let rows=end-begin;let g=self.bank()?.geometry();let physical=self.bank()?.physical.clone();
+    let (begin,end)=window_plan::group_rows(t,groups,group);let rows=end-begin;let g=self.bank()?.geometry();let physical=self.bank()?.physical.clone();
     let x=physical.mapped[6].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let ids=physical.mapped[7].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let w=physical.mapped[8].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
@@ -82,7 +82,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
     // producers publish A and raise B only from completed host callbacks.
     let flag=self.bank()?.physical.mapped[11].try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)?;
     if flag!=want{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(group,want)?}
-    let stalled=self.test_stall>0&&self.windows+1==self.test_stall&&k+1==48*groups;
+    let stalled=self.test_stall>0&&self.windows+1==self.test_stall&&k+1==window_plan::window_rings(groups);
     if !stalled{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.physical.mapped[10].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,want)?;}
    }
    // Original order: compute fence, then copy-stream fence (no late flag B),
