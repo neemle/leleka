@@ -1031,6 +1031,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-offline-tools"
+version = "0.1.0"
+dependencies = [
+ "leleka-model-format",
+ "leleka-tokenizer",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "leleka-quant-core"
 version = "0.1.0"
 dependencies = [
@@ -2060,6 +2070,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "leleka-model-format",
+ "leleka-offline-tools",
  "leleka-quant-core",
  "leleka-tokenizer",
  "libc",

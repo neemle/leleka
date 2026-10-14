@@ -138,6 +138,89 @@ def dequant_oracle():
     (OUT / 'dequant_oracle.json').write_text(json.dumps({'elements': 256, 'types': rows}, separators=(',', ':')) + '\n')
 
 
+@golden
+def tools_oracle():
+    """Tiny inputs and the Python tools' exact outputs for embd_bf16_pack, ple_fp8_pack, draft_vocab, make_profile,
+    plus the splitmix64 seed and output hashes for mtp_rt (its input is regenerated, it is megabytes)."""
+    import hashlib
+    import random
+    import runpy
+    import struct
+    import subprocess
+    import tempfile
+    import diff_tools as D
+    import make_profile as MP
+    tools = REPO / 'engine/strata/tools'
+
+    def py(script, *args):
+        r = subprocess.run([sys.executable, str(tools / script), *map(str, args)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    out = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        rng = D.SplitMix(17)
+        # ---- embd / ple: a checkpoint directory named `ckpt`
+        for kind, script, flag in (('embd', 'embd_bf16_pack.py', 'embd'), ('ple', 'ple_fp8_pack.py', 'ple')):
+            model = root / kind / 'ckpt'
+            D.checkpoint(model, kind, rng)
+            dest = root / kind / 'out.gguf'
+            py(script, '--model', model, '--out', dest)
+            out[kind] = {'files': {f.name: f.read_bytes().hex() for f in sorted(model.iterdir())},
+                         'output': dest.read_bytes().hex()}
+        # ---- draft_vocab
+        gguf = root / 'vocab.gguf'
+        D.vocab_gguf(gguf)
+        base = [3, 40, 270, 7]
+        (root / 'base.bin').write_bytes(struct.pack('<4i', *base))
+        cases = []
+        for use_base, add in ((False, 'cjk'), (False, 'cyrillic'), (True, 'kana,hangul'), (True, 'han,cyrillic'),
+                              (False, '')):
+            args = ['--gguf', gguf, '--add', add, '--out', root / 'd.bin', '--stats'] + (['--base', root / 'base.bin'] if use_base else [])
+            text = py('draft_vocab.py', *args)
+            cases.append({'base': base if use_base else None, 'add': add,
+                          'output': (root / 'd.bin').read_bytes().hex(),
+                          'printed': [l for l in text.splitlines() if not l.startswith('wrote ')]})
+        out['draft_vocab'] = {'gguf': gguf.read_bytes().hex(), 'cases': cases}
+        # ---- make_profile (8 experts: the profile is 3 KB)
+        rnd = random.Random(5)
+        n_expert = 8
+        base_pairs = list(dict.fromkeys((l, e) for e in rnd.sample(range(n_expert), 4) for l in rnd.sample(range(48), 5)))
+        MP.write_profile(root / 'base.prof', base_pairs, n_expert)
+        blob = bytearray()
+        for _ in range(30):
+            layer, k = rnd.randint(-1, 49), rnd.randint(0, 5)
+            blob += struct.pack('<ii', layer, k) + struct.pack('<%di' % k, *[rnd.randint(-1, n_expert) for _ in range(k)])
+            blob += struct.pack('<%df' % k, *[rnd.random() for _ in range(k)])
+        (root / 'trace.bin').write_bytes(bytes(blob))
+        profiles = []
+        for use_base in (True, False):
+            args = [root / 'trace.bin', '--n-expert', n_expert, '--out', root / 'p.bin'] + \
+                (['--base', root / 'base.prof'] if use_base else ['--no-base'])
+            text = py('make_profile.py', *args)
+            profiles.append({'base': use_base, 'output': (root / 'p.bin').read_bytes().hex(),
+                             'summary': text.split(': ', 1)[1].strip()})
+        out['make_profile'] = {'n_expert': n_expert, 'base': (root / 'base.prof').read_bytes().hex(),
+                               'trace': bytes(blob).hex(), 'runs': profiles}
+        # ---- mtp_rt (real H/FF geometry, 2 experts, input regenerated from the seed)
+        import io
+        import contextlib
+        seed, n_expert = 20261014, 2
+        D.mtp_fixture(root / 'mtp.gguf', seed, n_expert)
+        sys.argv = ['mtp_rt.py', '--gguf', str(root / 'mtp.gguf'), '--out', str(root / 'rt')]
+        module = runpy.run_path(str(tools / 'mtp_rt.py'), run_name='mtp_rt_probe')
+        module['main'].__globals__['NE'] = n_expert
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert module['main']() == 0
+        sha = lambda name: hashlib.sha256((root / 'rt' / name).read_bytes()).hexdigest()
+        out['mtp_rt'] = {'seed': seed, 'n_expert': n_expert, 'experts_bin_sha256': sha('experts.bin'),
+                         'dense_bin_sha256': sha('dense.bin'), 'dense_txt': (root / 'rt/dense.txt').read_text()}
+    target = REPO / 'crates/offline-tools/tests/fixtures'
+    target.mkdir(parents=True, exist_ok=True)
+    (target / 'tools_oracle.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)
