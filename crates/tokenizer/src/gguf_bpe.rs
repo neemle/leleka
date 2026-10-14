@@ -52,6 +52,11 @@ impl fmt::Display for TokenizerError {
 
 impl std::error::Error for TokenizerError {}
 
+/// The GPT-2 byte-to-character alphabet, indexed by byte (tests and tools).
+pub fn byte_alphabet() -> [char; 256] {
+    byte_chars()
+}
+
 /// The GPT-2 byte-to-character map: printable bytes map to themselves, the others to 256 and up.
 fn byte_chars() -> [char; 256] {
     let mut table = ['\0'; 256];

@@ -835,6 +835,11 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             tokenizer::Tokenizer::from_assets(path)?,
         )));
     }
+    if let Some(path) = config.gptoss_gguf.as_deref() {
+        state.tokenizer = Some(Arc::new(
+            strata_control::harmony_family::GptOssCodec::from_gguf(path)?,
+        ));
+    }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let worker_task = config.worker.map(|config| {
         let (sender, receiver) = mpsc::channel(16);

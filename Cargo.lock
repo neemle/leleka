@@ -2052,6 +2052,8 @@ dependencies = [
  "http-body",
  "http-body-util",
  "jsonschema",
+ "leleka-gguf",
+ "leleka-harmony",
  "leleka-tokenizer",
  "libc",
  "regex",

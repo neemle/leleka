@@ -12,7 +12,7 @@ mod parse;
 mod render;
 
 pub use parse::{Event, HarmonyParser, Piece, Special};
-pub use render::{RenderOptions, render};
+pub use render::{RenderOptions, SENTINELS, render};
 
 use serde_json::Value;
 use std::fmt;

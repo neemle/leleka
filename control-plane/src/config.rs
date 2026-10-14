@@ -28,6 +28,8 @@ pub struct Config {
     pub model: Option<String>,
     pub worker: Option<WorkerConfig>,
     pub tokenizer_dir: Option<PathBuf>,
+    /// A gpt-oss GGUF file: serve the gpt-oss family, taking the tokenizer from its vocabulary.
+    pub gptoss_gguf: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -61,6 +63,7 @@ struct FileEngine {
     generation_timeout_s: Option<u64>,
     max_restarts: Option<u32>,
     tokenizer_dir: Option<PathBuf>,
+    gptoss_gguf: Option<PathBuf>,
 }
 
 impl Config {
@@ -195,6 +198,18 @@ impl Config {
         if worker.is_none() && tokenizer_dir.is_some() {
             return Err("tokenizer_dir requires an engine executable".into());
         }
+        let gptoss_gguf = env::var_os("STRATA_GPTOSS_GGUF")
+            .map(PathBuf::from)
+            .or_else(|| {
+                file.engine
+                    .as_ref()
+                    .and_then(|engine| engine.gptoss_gguf.clone())
+            });
+        if gptoss_gguf.is_some() && (worker.is_none() || tokenizer_dir.is_some()) {
+            return Err(
+                "gptoss_gguf requires an engine executable and excludes tokenizer_dir".into(),
+            );
+        }
         if worker.is_none() && file.gpu_requirement.is_some() {
             return Err("gpu_requirement requires an engine executable".into());
         }
@@ -274,6 +289,7 @@ impl Config {
             model,
             worker,
             tokenizer_dir,
+            gptoss_gguf,
         })
     }
 

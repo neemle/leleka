@@ -35,6 +35,7 @@ use crate::{
 
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
 
+mod harmony_prompt;
 const MAX_STORED_RESPONSES: usize = 64;
 const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
 
@@ -807,7 +808,11 @@ async fn prepare_input_tokens(
         append_input(&mut transcript, &request.input);
         request.input = Value::Array(transcript);
     }
-    let prompt = match render_request_prompt(request) {
+    let rendered = match tokenizer.family() {
+        Family::Qwen35 => render_request_prompt(request),
+        Family::GptOss => harmony_prompt::render(request),
+    };
+    let prompt = match rendered {
         Ok(prompt) => prompt,
         Err(message) => {
             return Err(Box::new(api_error(
@@ -1041,7 +1046,7 @@ pub async fn create(
         .collect::<Vec<_>>();
     let terminal = tokenizer.terminal_ids();
     let output_ids = output_ids
-        .split(|id| terminal.contains(&*id))
+        .split(|id| terminal.contains(id))
         .next()
         .unwrap_or(&[])
         .to_vec();
@@ -4228,7 +4233,9 @@ mod tests {
                         }
                     });
                     let response = create(State(state), Ok(Json(payload))).await;
-                    let expected_args = r#"{"days":2,"empty":null,"id":"123","quoted":"\"123\""}"#;
+                    // JSON objects keep the order the model wrote them in (serde_json preserve_order, which the
+                    // Harmony renderer needs for schema property order).
+                    let expected_args = r#"{"id":"123","empty":null,"quoted":"\"123\"","days":2}"#;
                     let final_response =
                         if stream {
                             assert_eq!(response.status(), StatusCode::OK);

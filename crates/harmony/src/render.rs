@@ -14,6 +14,9 @@ pub struct RenderOptions {
     pub model_identity: Option<String>,
     /// Append `<|start|>assistant` so the model continues as the assistant.
     pub add_generation_prompt: bool,
+    /// Write the special markers as private-use sentinel characters ([`SENTINELS`]) and neutralize those
+    /// characters in caller text, so a tokenizer can map exactly the template's markers to special tokens.
+    pub sentinel_markers: bool,
 }
 
 impl RenderOptions {
@@ -23,6 +26,7 @@ impl RenderOptions {
             reasoning_effort: "medium".into(),
             model_identity: None,
             add_generation_prompt: true,
+            sentinel_markers: false,
         }
     }
 }
@@ -307,27 +311,83 @@ fn render_namespace(name: &str, tools: &[Tool]) -> Result<String, HarmonyError> 
 
 // ---- the conversation ----
 
+/// The private-use characters that stand for the format's special tokens in sentinel mode, in the order
+/// start, end, message, channel, call, return, constrain.
+pub const SENTINELS: [(char, &str); 7] = [
+    ('\u{E000}', "<|start|>"),
+    ('\u{E001}', "<|end|>"),
+    ('\u{E002}', "<|message|>"),
+    ('\u{E003}', "<|channel|>"),
+    ('\u{E004}', "<|call|>"),
+    ('\u{E005}', "<|return|>"),
+    ('\u{E006}', "<|constrain|>"),
+];
+
+/// The prompt under construction. Template text goes in through [`Out::lit`], text that came from the
+/// caller through [`Out::text`]. In sentinel mode the template's special markers are written as their
+/// [`SENTINELS`] and any sentinel character in caller text is replaced, so only the template can
+/// produce a marker when the result is tokenized.
+struct Out {
+    s: String,
+    sentinel: bool,
+}
+
+impl Out {
+    fn new(sentinel: bool) -> Self {
+        Self {
+            s: String::new(),
+            sentinel,
+        }
+    }
+
+    fn lit(&mut self, template: &str) {
+        if self.sentinel {
+            let mut mapped = template.to_owned();
+            for (character, marker) in SENTINELS {
+                mapped = mapped.replace(marker, &character.to_string());
+            }
+            self.s.push_str(&mapped);
+        } else {
+            self.s.push_str(template);
+        }
+    }
+
+    fn text(&mut self, caller_text: &str) {
+        if self.sentinel {
+            self.s.extend(caller_text.chars().map(|c| {
+                if SENTINELS.iter().any(|(s, _)| *s == c) {
+                    '\u{FFFD}'
+                } else {
+                    c
+                }
+            }));
+        } else {
+            self.s.push_str(caller_text);
+        }
+    }
+}
 /// Render `messages` and `tools` as the gpt-oss prompt.
 pub fn render(
     messages: &[Message],
     tools: &[Tool],
     options: &RenderOptions,
 ) -> Result<String, HarmonyError> {
-    let mut out = String::from("<|start|>system<|message|>");
-    out.push_str(
+    let mut out = Out::new(options.sentinel_markers);
+    out.lit("<|start|>system<|message|>");
+    out.text(
         options
             .model_identity
             .as_deref()
             .unwrap_or("You are ChatGPT, a large language model trained by OpenAI."),
     );
-    out.push_str("\nKnowledge cutoff: 2024-06\n");
-    out.push_str(&format!("Current date: {}\n\n", options.current_date));
-    out.push_str(&format!("Reasoning: {}\n\n", options.reasoning_effort));
-    out.push_str("# Valid channels: analysis, commentary, final. Channel must be included for every message.");
+    out.lit("\nKnowledge cutoff: 2024-06\n");
+    out.text(&format!("Current date: {}\n\n", options.current_date));
+    out.text(&format!("Reasoning: {}\n\n", options.reasoning_effort));
+    out.lit("# Valid channels: analysis, commentary, final. Channel must be included for every message.");
     if !tools.is_empty() {
-        out.push_str("\nCalls to these tools must go to the commentary channel: 'functions'.");
+        out.lit("\nCalls to these tools must go to the commentary channel: 'functions'.");
     }
-    out.push_str("<|end|>");
+    out.lit("<|end|>");
 
     // the first system or developer message carries the developer instructions
     let (developer, rest) = match messages.first() {
@@ -337,16 +397,16 @@ pub fn render(
         _ => (String::new(), messages),
     };
     if !developer.is_empty() || !tools.is_empty() {
-        out.push_str("<|start|>developer<|message|>");
+        out.lit("<|start|>developer<|message|>");
         if !developer.is_empty() {
-            out.push_str("# Instructions\n\n");
-            out.push_str(&developer);
+            out.lit("# Instructions\n\n");
+            out.text(&developer);
         }
         if !tools.is_empty() {
-            out.push_str("\n\n# Tools\n\n");
-            out.push_str(&render_namespace("functions", tools)?);
+            out.lit("\n\n# Tools\n\n");
+            out.text(&render_namespace("functions", tools)?);
         }
-        out.push_str("<|end|>");
+        out.lit("<|end|>");
     }
 
     let mut last_tool_call: Option<String> = None;
@@ -364,19 +424,19 @@ pub fn render(
                             ));
                         }
                         (Some(text), None) | (None, Some(text)) => {
-                            out.push_str("<|start|>assistant<|channel|>analysis<|message|>");
-                            out.push_str(text);
-                            out.push_str("<|end|>");
+                            out.lit("<|start|>assistant<|channel|>analysis<|message|>");
+                            out.text(text);
+                            out.lit("<|end|>");
                         }
                         (None, None) => {}
                     }
-                    out.push_str("<|start|>assistant to=functions.");
-                    out.push_str(&call.name);
-                    out.push_str("<|channel|>commentary ");
-                    out.push_str(call.content_type.as_deref().unwrap_or("json"));
-                    out.push_str("<|message|>");
-                    out.push_str(&to_json(&call.arguments));
-                    out.push_str("<|call|>");
+                    out.lit("<|start|>assistant to=functions.");
+                    out.text(&call.name);
+                    out.lit("<|channel|>commentary ");
+                    out.text(call.content_type.as_deref().unwrap_or("json"));
+                    out.lit("<|message|>");
+                    out.text(&to_json(&call.arguments));
+                    out.lit("<|call|>");
                     last_tool_call = Some(call.name.clone());
                 } else {
                     let content = message
@@ -391,17 +451,17 @@ pub fn render(
                     }
                     if is_last && !options.add_generation_prompt {
                         if let Some(thinking) = &message.thinking {
-                            out.push_str("<|start|>assistant<|channel|>analysis<|message|>");
-                            out.push_str(thinking);
-                            out.push_str("<|end|>");
+                            out.lit("<|start|>assistant<|channel|>analysis<|message|>");
+                            out.text(thinking);
+                            out.lit("<|end|>");
                         }
-                        out.push_str("<|start|>assistant<|channel|>final<|message|>");
-                        out.push_str(content);
-                        out.push_str("<|return|>");
+                        out.lit("<|start|>assistant<|channel|>final<|message|>");
+                        out.text(content);
+                        out.lit("<|return|>");
                     } else {
-                        out.push_str("<|start|>assistant<|channel|>final<|message|>");
-                        out.push_str(content);
-                        out.push_str("<|end|>");
+                        out.lit("<|start|>assistant<|channel|>final<|message|>");
+                        out.text(content);
+                        out.lit("<|end|>");
                         last_tool_call = None;
                     }
                 }
@@ -416,28 +476,28 @@ pub fn render(
                     .content
                     .as_deref()
                     .ok_or_else(|| err("a tool message needs content"))?;
-                out.push_str("<|start|>functions.");
-                out.push_str(name);
-                out.push_str(" to=assistant<|channel|>commentary<|message|>");
-                out.push_str(&to_json(&Value::String(content.to_owned())));
-                out.push_str("<|end|>");
+                out.lit("<|start|>functions.");
+                out.text(name);
+                out.lit(" to=assistant<|channel|>commentary<|message|>");
+                out.text(&to_json(&Value::String(content.to_owned())));
+                out.lit("<|end|>");
             }
             Role::User => {
-                out.push_str("<|start|>user<|message|>");
-                out.push_str(
+                out.lit("<|start|>user<|message|>");
+                out.text(
                     message
                         .content
                         .as_deref()
                         .ok_or_else(|| err("a user message needs content"))?,
                 );
-                out.push_str("<|end|>");
+                out.lit("<|end|>");
             }
             // later system or developer messages are not rendered, as in the template
             Role::System | Role::Developer => {}
         }
     }
     if options.add_generation_prompt {
-        out.push_str("<|start|>assistant");
+        out.lit("<|start|>assistant");
     }
-    Ok(out)
+    Ok(out.s)
 }

@@ -13,6 +13,7 @@ pub mod engine_probe;
 pub mod ggml_bridge;
 pub mod gguf;
 pub mod gguf_f32_stream;
+pub mod harmony_family;
 mod history_store;
 mod immutable_directory;
 pub mod iq3_s;
