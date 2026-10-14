@@ -19,7 +19,7 @@ pub const TILE_N: u32 = 4;
 /// Q8_0 weights: 8 int8 words per block, scales as half floats, two per word. MXFP4 weights: 4 nibble
 /// words per block (byte `j` holds element `j` low and element `j + 16` high, as in ggml), scales as E8M0
 /// bytes, four per word.
-pub fn gemm(kind: WeightKind, tm: u32, tn: u32) -> String {
+pub fn gemm(kind: WeightKind, tm: u32, tn: u32, moe: bool) -> String {
     let bm = 8 * tm;
     let bn = 8 * tn;
     let mut declare_acc = String::new();
@@ -35,7 +35,7 @@ pub fn gemm(kind: WeightKind, tm: u32, tn: u32) -> String {
             multiply += &format!("            s_{i}_{j} += dot4I8Packed(a{i}, b{j});\n");
             scale += &format!("        acc_{i}_{j} += f32(s_{i}_{j}) * (sa{i} * sw{j});\n");
             store += &format!(
-                "    {{ let r = row0 + ty * {tm}u + {i}u; let cc = col0 + tx * {tn}u + {j}u; if (r < dims.m && cc < dims.n) {{ var v = acc_{i}_{j}; if ((dims.flags & 1u) != 0u) {{ v += bias[cc]; }} if ((dims.flags & 2u) != 0u) {{ v += c[r * dims.n + cc]; }} c[r * dims.n + cc] = v; }} }}\n"
+                "    {{ let r = row0 + ty * {tm}u + {i}u; let cc = col0 + tx * {tn}u + {j}u; if (r < rows_valid && cc < dims.n) {{ var v = acc_{i}_{j}; if ((dims.flags & 1u) != 0u) {{ v += bias[wbase + cc]; }} if ((dims.flags & 2u) != 0u) {{ v += c[(out_base + r) * dims.n + cc]; }} c[(out_base + r) * dims.n + cc] = v; }} }}\n"
             );
         }
     }
@@ -57,16 +57,33 @@ pub fn gemm(kind: WeightKind, tm: u32, tn: u32) -> String {
     let (weight_word, weight_scale) = match kind {
         WeightKind::Q8_0 => (
             // eight int8 words per block, read as they are
-            "wq[(col0 + r) * dims.nb * 8u + kb * 8u + w]".to_owned(),
+            "wq[(wbase + col0 + r) * dims.nb * 8u + kb * 8u + w]".to_owned(),
             // half float: two scales per word
-            "let s = (col0 + r) * dims.nb + kb; let word = ws[s / 2u]; let pair = unpack2x16float(word); sw_tile[r] = select(pair.x, pair.y, (s & 1u) == 1u);".to_owned(),
+            "let s = (wbase + col0 + r) * dims.nb + kb; let word = ws[s / 2u]; let pair = unpack2x16float(word); sw_tile[r] = select(pair.x, pair.y, (s & 1u) == 1u);".to_owned(),
         ),
         WeightKind::Mxfp4 => (
             // output word w: elements 4w..4w+3; words 0..3 take the low nibbles of nibble word w, words
             // 4..7 the high nibbles of nibble word w - 4
-            "decode_mxfp4(wq[((col0 + r) * dims.nb + kb) * 4u + (w & 3u)], w >= 4u)".to_owned(),
-            "let s = (col0 + r) * dims.nb + kb; let e = (ws[s / 4u] >> (8u * (s & 3u))) & 255u; sw_tile[r] = bitcast<f32>(select(0x00200000u << e, (e - 1u) << 23u, e >= 2u));".to_owned(),
+            "decode_mxfp4(wq[((wbase + col0 + r) * dims.nb + kb) * 4u + (w & 3u)], w >= 4u)".to_owned(),
+            "let s = (wbase + col0 + r) * dims.nb + kb; let e = (ws[s / 4u] >> (8u * (s & 3u))) & 255u; sw_tile[r] = bitcast<f32>(select(0x00200000u << e, (e - 1u) << 23u, e >= 2u));".to_owned(),
         ),
+    };
+    // Plain products tile the activation rows by workgroup row. The grouped (mixture-of-experts) variant
+    // takes its tile from a table: the expert, the first compact row and the row count; the weight rows
+    // start at `expert * n`, the activation row of compact row `i` is `rowmap[i]` (or `i` itself when
+    // flag 4 is clear), and the output is the compact `[entries][n]` array.
+    let (extra_bindings, setup, a_row) = if moe {
+        (
+            "@group(0) @binding(7) var<storage, read> tiles: array<u32>;\n@group(0) @binding(8) var<storage, read> rowmap: array<u32>;",
+            "    let tile_at = wid.y * 4u;\n    let expert = tiles[tile_at];\n    let start = tiles[tile_at + 1u];\n    let rows_valid = tiles[tile_at + 2u];\n    let row0 = 0u;\n    let wbase = expert * dims.n;\n    let out_base = start;",
+            "select(start + r, rowmap[start + r], (dims.flags & 4u) != 0u)",
+        )
+    } else {
+        (
+            "",
+            "    let row0 = wid.y * BM;\n    let rows_valid = dims.m;\n    let wbase = 0u;\n    let out_base = 0u;",
+            "(row0 + r)",
+        )
     };
     format!(
         r#"
@@ -80,6 +97,7 @@ struct Dims {{ m: u32, n: u32, nb: u32, flags: u32 }}   // flags: 1 adds bias[n]
 @group(0) @binding(4) var<storage, read> asc: array<f32>;
 @group(0) @binding(5) var<storage, read_write> c: array<f32>;
 @group(0) @binding(6) var<storage, read> bias: array<f32>;
+{extra_bindings}
 
 const BM: u32 = {bm}u;
 const BN: u32 = {bn}u;
@@ -113,7 +131,7 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>,
     let tx = lid.x;
     let ty = lid.y;
     let flat = ty * 8u + tx;
-    let row0 = wid.y * BM;
+{setup}
     let col0 = wid.x * BN;
 {declare_acc}
     for (var kb = 0u; kb < dims.nb; kb++) {{
@@ -122,7 +140,7 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>,
             let r = idx / 8u;
             let w = idx % 8u;
             var v = 0u;
-            if (row0 + r < dims.m) {{ v = aq[(row0 + r) * dims.nb * 8u + kb * 8u + w]; }}
+            if (row0 + r < rows_valid) {{ v = aq[{a_row} * dims.nb * 8u + kb * 8u + w]; }}
             tile_a[w * BM + (r % {tm}u) * 8u + r / {tm}u] = v;
         }}
         for (var i = 0u; i < {loads_b}u; i++) {{
@@ -135,7 +153,7 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>,
         }}
         if (flat < BM) {{
             var v = 0.0;
-            if (row0 + flat < dims.m) {{ v = asc[(row0 + flat) * dims.nb + kb]; }}
+            if (row0 + flat < rows_valid) {{ let r = flat; v = asc[{a_row} * dims.nb + kb]; }}
             sa_tile[flat] = v;
         }}
         if (flat < BN) {{
@@ -152,6 +170,9 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>,
 "#,
         ta = bm * 8,
         tb = bn * 8,
+        extra_bindings = extra_bindings,
+        setup = setup,
+        a_row = a_row,
     )
 }
 
@@ -362,5 +383,187 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
     o[t * p.qw + head * HD + 2u * lane] = acc0 / l;
     o[t * p.qw + head * HD + 2u * lane + 1u] = acc1 / l;
+}
+"#;
+
+/// Quantize `rows` rows of `e` floats to Q8_0 (the quantizer of [`RMSNORM_QUANT`] without the norm).
+///
+/// Bindings: 0 params `{rows, e, nb, pad}`; 1 input; 2 quantized words; 3 block scales (half-rounded f32).
+/// One thread per block.
+pub const QUANTIZE: &str = r#"
+struct P { rows: u32, e: u32, nb: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> x: array<f32>;
+@group(0) @binding(2) var<storage, read_write> aq: array<u32>;
+@group(0) @binding(3) var<storage, read_write> asc: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+        @builtin(num_workgroups) nwg: vec3<u32>) {
+    let flat = (wid.y * nwg.x + wid.x) * 64u + lid.x;
+    if (flat >= p.rows * p.nb) { return; }
+    let row = flat / p.nb;
+    let b = flat % p.nb;
+    var amax = 0.0;
+    for (var i = 0u; i < 32u; i++) {
+        amax = max(amax, abs(x[row * p.e + b * 32u + i]));
+    }
+    let d = amax / 127.0;
+    var id = 0.0;
+    if (d != 0.0) { id = 1.0 / d; }
+    for (var wd = 0u; wd < 8u; wd++) {
+        var packed = 0u;
+        for (var j = 0u; j < 4u; j++) {
+            let q = i32(clamp(round(x[row * p.e + b * 32u + wd * 4u + j] * id), -127.0, 127.0));
+            packed |= (u32(q) & 255u) << (8u * j);
+        }
+        aq[flat * 8u + wd] = packed;
+    }
+    asc[flat] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+}
+"#;
+
+/// The gpt-oss expert activation (`gate` clamped from above, `linear` clamped to `[-limit, limit]`,
+/// `gate * sigmoid(alpha * gate) * (linear + 1)`) followed by Q8_0 quantization of each row.
+///
+/// Bindings: 0 params `{rows, n, nb, alpha, limit, pad, pad, pad}`; 1 gate (`[rows][n]`); 2 up; 3 quantized
+/// words; 4 block scales. One thread per block.
+pub const SWIGLU_QUANT: &str = r#"
+struct P { rows: u32, n: u32, nb: u32, alpha: f32, limit: f32, p0: u32, p1: u32, p2: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> gate: array<f32>;
+@group(0) @binding(2) var<storage, read> up: array<f32>;
+@group(0) @binding(3) var<storage, read_write> aq: array<u32>;
+@group(0) @binding(4) var<storage, read_write> asc: array<f32>;
+
+fn act(g: f32, u: f32) -> f32 {
+    let x = min(g, p.limit);
+    let y = clamp(u, -p.limit, p.limit);
+    let sigmoid = 1.0 / (1.0 + exp(p.alpha * -x));
+    return x * sigmoid * (1.0 + y);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+        @builtin(num_workgroups) nwg: vec3<u32>) {
+    let flat = (wid.y * nwg.x + wid.x) * 64u + lid.x;
+    if (flat >= p.rows * p.nb) { return; }
+    let row = flat / p.nb;
+    let b = flat % p.nb;
+    let base = row * p.n + b * 32u;
+    var amax = 0.0;
+    for (var i = 0u; i < 32u; i++) {
+        amax = max(amax, abs(act(gate[base + i], up[base + i])));
+    }
+    let d = amax / 127.0;
+    var id = 0.0;
+    if (d != 0.0) { id = 1.0 / d; }
+    for (var wd = 0u; wd < 8u; wd++) {
+        var packed = 0u;
+        for (var j = 0u; j < 4u; j++) {
+            let k = base + wd * 4u + j;
+            let q = i32(clamp(round(act(gate[k], up[k]) * id), -127.0, 127.0));
+            packed |= (u32(q) & 255u) << (8u * j);
+        }
+        aq[flat * 8u + wd] = packed;
+    }
+    asc[flat] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+}
+"#;
+
+/// Router logits (`h x w^T + bias`), the 4 largest (ties to the lower index) and the softmax over exactly
+/// those, for 32 experts: `ids[t][slot]`, `weights[t][slot]` in descending logit order.
+///
+/// Bindings: 0 params `{m, e, pad, pad}`; 1 normalized rows `[m][e]`; 2 router weights `[32][e]`; 3 router
+/// bias `[32]`; 4 chosen expert ids; 5 their weights. One workgroup per token; 256 threads = 32 experts x 8
+/// partial sums.
+pub const ROUTER: &str = r#"
+struct P { m: u32, e: u32, p0: u32, p1: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> h: array<f32>;
+@group(0) @binding(2) var<storage, read> w: array<f32>;
+@group(0) @binding(3) var<storage, read> bias: array<f32>;
+@group(0) @binding(4) var<storage, read_write> ids: array<u32>;
+@group(0) @binding(5) var<storage, read_write> wts: array<f32>;
+
+var<workgroup> partial: array<f32, 256>;
+var<workgroup> logits: array<f32, 32>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let t = wid.x;
+    let ex = lid.x / 8u;
+    let part = lid.x % 8u;
+    var s = 0.0;
+    for (var i = part; i < p.e; i += 8u) {
+        s += h[t * p.e + i] * w[ex * p.e + i];
+    }
+    partial[lid.x] = s;
+    workgroupBarrier();
+    if (lid.x < 32u) {
+        var total = 0.0;
+        for (var j = 0u; j < 8u; j++) { total += partial[lid.x * 8u + j]; }
+        logits[lid.x] = total + bias[lid.x];
+    }
+    workgroupBarrier();
+    if (lid.x == 0u) {
+        var taken = 0u;           // bit set per expert already chosen
+        var chosen: array<u32, 4>;
+        var value: array<f32, 4>;
+        for (var k = 0u; k < 4u; k++) {
+            var best = 0u;
+            var best_value = -3.0e38;
+            var found = false;
+            for (var j = 0u; j < 32u; j++) {
+                if ((taken & (1u << j)) == 0u && (!found || logits[j] > best_value)) {
+                    best = j;
+                    best_value = logits[j];
+                    found = true;
+                }
+            }
+            taken |= 1u << best;
+            chosen[k] = best;
+            value[k] = best_value;
+        }
+        let top = value[0];
+        var sum = 0.0;
+        var ex_v: array<f32, 4>;
+        for (var k = 0u; k < 4u; k++) {
+            ex_v[k] = exp(value[k] - top);
+            sum += ex_v[k];
+        }
+        for (var k = 0u; k < 4u; k++) {
+            ids[t * 4u + k] = chosen[k];
+            wts[t * 4u + k] = ex_v[k] / sum;
+        }
+    }
+}
+"#;
+
+/// `x[t][r] += sum over slots (in slot order) of weight[t][slot] * down[entry[t][slot]][r]`: the weighted
+/// sum of a token's expert outputs added to the residual.
+///
+/// Bindings: 0 params `{m, e, k, pad}`; 1 expert outputs `[entries][e]`; 2 entry index per (token, slot);
+/// 3 weights `[m][k]`; 4 residual `x` (`[m][e]`, read-write). One thread per element.
+pub const MOE_COMBINE: &str = r#"
+struct P { m: u32, e: u32, k: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> down: array<f32>;
+@group(0) @binding(2) var<storage, read> entry_of: array<u32>;
+@group(0) @binding(3) var<storage, read> wts: array<f32>;
+@group(0) @binding(4) var<storage, read_write> x: array<f32>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+        @builtin(num_workgroups) nwg: vec3<u32>) {
+    let flat = (wid.y * nwg.x + wid.x) * 256u + lid.x;
+    if (flat >= p.m * p.e) { return; }
+    let t = flat / p.e;
+    let r = flat % p.e;
+    var acc = 0.0;
+    for (var k = 0u; k < p.k; k++) {
+        acc += wts[t * p.k + k] * down[entry_of[t * p.k + k] * p.e + r];
+    }
+    x[flat] += acc;
 }
 "#;

@@ -112,6 +112,11 @@ pub struct Gpu {
     info: wgpu::AdapterInfo,
     gemm_q8: wgpu::ComputePipeline,
     gemm_mxfp4: wgpu::ComputePipeline,
+    gemm_moe: wgpu::ComputePipeline,
+    quantize: wgpu::ComputePipeline,
+    swiglu_quant: wgpu::ComputePipeline,
+    router: wgpu::ComputePipeline,
+    moe_combine: wgpu::ComputePipeline,
     rmsnorm_quant: wgpu::ComputePipeline,
     rope: wgpu::ComputePipeline,
     kv_store: wgpu::ComputePipeline,
@@ -173,6 +178,54 @@ struct Quad {
     b: u32,
     c: u32,
     d: u32,
+}
+
+/// Experts the router chooses among, and how many it picks per token (gpt-oss-20b).
+pub const ROUTER_EXPERTS: usize = 32;
+pub const ROUTER_USED: usize = 4;
+
+/// The activation's two constants (`alpha`, `limit`).
+#[derive(Clone, Copy, Debug)]
+pub struct SwigluParams {
+    pub alpha: f32,
+    pub limit: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SwigluUniform {
+    rows: u32,
+    n: u32,
+    nb: u32,
+    alpha: f32,
+    limit: f32,
+    pad: [u32; 3],
+}
+
+/// Which tokens go to which expert for one layer, laid out for the grouped products: entries (a token's
+/// choice of an expert) sorted by expert, tokens ascending within an expert, cut into tiles of at most one
+/// workgroup's rows.
+pub struct MoePlan {
+    tiles: Buf,
+    rowmap: Buf,
+    entry_of: Buf,
+    tile_count: usize,
+    entries: usize,
+    experts: usize,
+    tokens: usize,
+    used: usize,
+}
+
+impl MoePlan {
+    /// Number of (token, expert) entries.
+    pub fn entries(&self) -> usize {
+        self.entries
+    }
+
+    /// Row counts per expert, for tests and diagnostics.
+    pub fn tiles(&self) -> usize {
+        self.tile_count
+    }
 }
 
 /// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
@@ -314,8 +367,19 @@ impl Gpu {
             usage: wgpu::BufferUsages::STORAGE,
         });
         Ok(Self {
-            gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn)),
-            gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn)),
+            gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn, false)),
+            gemm_mxfp4: pipeline(
+                "gemm mxfp4",
+                shaders::gemm(WeightKind::Mxfp4, tm, tn, false),
+            ),
+            gemm_moe: pipeline(
+                "gemm moe mxfp4",
+                shaders::gemm(WeightKind::Mxfp4, tm, tn, true),
+            ),
+            quantize: pipeline("quantize", shaders::QUANTIZE.to_owned()),
+            swiglu_quant: pipeline("swiglu quant", shaders::SWIGLU_QUANT.to_owned()),
+            router: pipeline("router", shaders::ROUTER.to_owned()),
+            moe_combine: pipeline("moe combine", shaders::MOE_COMBINE.to_owned()),
             rmsnorm_quant: pipeline("rmsnorm quant", shaders::RMSNORM_QUANT.to_owned()),
             rope: pipeline("rope", shaders::ROPE.to_owned()),
             kv_store: pipeline("kv store", shaders::KV_STORE.to_owned()),
@@ -503,6 +567,62 @@ impl Gpu {
             blocks,
             quants: self.zeros(m * blocks * 8).buffer,
             scales: self.zeros(m * blocks).buffer,
+        })
+    }
+
+    /// Group the router's choices (`chosen[t * used + slot]` = expert of token `t`'s `slot`) by expert for the
+    /// grouped products.
+    pub fn plan_moe(
+        &self,
+        chosen: &[u32],
+        used: usize,
+        experts: usize,
+    ) -> Result<MoePlan, GpuError> {
+        if used == 0
+            || !chosen.len().is_multiple_of(used)
+            || chosen.iter().any(|e| *e as usize >= experts)
+        {
+            return Err(GpuError::Shape(format!(
+                "{} choices for {used} slots and {experts} experts",
+                chosen.len()
+            )));
+        }
+        let tokens = chosen.len() / used;
+        let mut per_expert: Vec<Vec<u32>> = vec![Vec::new(); experts];
+        for (i, expert) in chosen.iter().enumerate() {
+            per_expert[*expert as usize].push((i / used) as u32);
+        }
+        let rows_per_tile = 8 * self.tile.0 as usize;
+        let mut rowmap = Vec::with_capacity(chosen.len());
+        let mut tiles = Vec::new();
+        let mut first = vec![0usize; experts];
+        for (expert, list) in per_expert.iter().enumerate() {
+            first[expert] = rowmap.len();
+            for (c, chunk) in list.chunks(rows_per_tile).enumerate() {
+                tiles.extend([
+                    expert as u32,
+                    (first[expert] + c * rows_per_tile) as u32,
+                    chunk.len() as u32,
+                    0,
+                ]);
+            }
+            rowmap.extend_from_slice(list);
+        }
+        let mut next = first.clone();
+        let mut entry_of = vec![0u32; chosen.len()];
+        for (i, expert) in chosen.iter().enumerate() {
+            entry_of[i] = next[*expert as usize] as u32;
+            next[*expert as usize] += 1;
+        }
+        Ok(MoePlan {
+            tile_count: tiles.len() / 4,
+            tiles: self.buf_u32(&tiles),
+            rowmap: self.buf_u32(&rowmap),
+            entry_of: self.buf_u32(&entry_of),
+            entries: chosen.len(),
+            experts,
+            tokens,
+            used,
         })
     }
 
@@ -694,6 +814,213 @@ impl Recorder<'_> {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.dispatch_workgroups(rows as u32, 1, 1);
+        Ok(())
+    }
+
+    /// Quantize `rows` rows of `e` floats of `x` to Q8_0 into `act`.
+    pub fn quantize(
+        &mut self,
+        x: &Buf,
+        rows: usize,
+        e: usize,
+        act: &GpuActivations,
+    ) -> Result<(), GpuError> {
+        if e == 0 || !e.is_multiple_of(BLOCK) || act.m < rows || act.blocks != e / BLOCK {
+            return Err(GpuError::Shape(format!("quantize of {rows} x {e}")));
+        }
+        if x.len < rows * e {
+            return Err(GpuError::Shape("a quantize buffer is too small".into()));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.quantize,
+            &Quad {
+                a: rows as u32,
+                b: e as u32,
+                c: (e / BLOCK) as u32,
+                d: 0,
+            },
+            &[&x.buffer, &act.quants, &act.scales],
+            groups_1d(rows * e / BLOCK, 64),
+        );
+        Ok(())
+    }
+
+    /// The expert activation of `gate` and `up` (`rows` x `n` each) quantized to Q8_0 into `act`.
+    pub fn swiglu_quant(
+        &mut self,
+        gate: &Buf,
+        up: &Buf,
+        rows: usize,
+        n: usize,
+        activation: SwigluParams,
+        act: &GpuActivations,
+    ) -> Result<(), GpuError> {
+        if n == 0 || !n.is_multiple_of(BLOCK) || act.m < rows || act.blocks != n / BLOCK {
+            return Err(GpuError::Shape(format!("swiglu of {rows} x {n}")));
+        }
+        if gate.len < rows * n || up.len < rows * n {
+            return Err(GpuError::Shape("a swiglu buffer is too small".into()));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.swiglu_quant,
+            &SwigluUniform {
+                rows: rows as u32,
+                n: n as u32,
+                nb: (n / BLOCK) as u32,
+                alpha: activation.alpha,
+                limit: activation.limit,
+                pad: [0; 3],
+            },
+            &[&gate.buffer, &up.buffer, &act.quants, &act.scales],
+            groups_1d(rows * n / BLOCK, 64),
+        );
+        Ok(())
+    }
+
+    /// Router logits and top-4 selection for 32 experts: `ids` and `weights` receive `[m][4]` entries.
+    #[allow(clippy::too_many_arguments)] // mirrors the kernel's bindings
+    pub fn router(
+        &mut self,
+        h: &Buf,
+        weights: &Buf,
+        bias: &Buf,
+        m: usize,
+        e: usize,
+        ids: &Buf,
+        expert_weights: &Buf,
+    ) -> Result<(), GpuError> {
+        if m == 0
+            || m > 65535
+            || h.len < m * e
+            || weights.len < ROUTER_EXPERTS * e
+            || bias.len < ROUTER_EXPERTS
+            || ids.len < m * ROUTER_USED
+            || expert_weights.len < m * ROUTER_USED
+        {
+            return Err(GpuError::Shape(format!("router of {m} x {e}")));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.router,
+            &Quad {
+                a: m as u32,
+                b: e as u32,
+                c: 0,
+                d: 0,
+            },
+            &[
+                &h.buffer,
+                &weights.buffer,
+                &bias.buffer,
+                &ids.buffer,
+                &expert_weights.buffer,
+            ],
+            (m as u32, 1, 1),
+        );
+        Ok(())
+    }
+
+    /// A product over the expert weights `w` (`experts * n` rows) for the compact rows of `plan`: compact row
+    /// `i` of `out` (`[entries][n]`) is the activation row `plan.rowmap[i]` of `a` when `gather` is set,
+    /// else row `i` of `a`, times the rows of its expert; plus the expert's slice of `bias` when given.
+    pub fn moe_matmul(
+        &mut self,
+        w: &GpuMatrix,
+        a: &GpuActivations,
+        plan: &MoePlan,
+        gather: bool,
+        bias: Option<&Buf>,
+        out: &Buf,
+    ) -> Result<(), GpuError> {
+        if w.kind != WeightKind::Mxfp4 {
+            return Err(GpuError::Shape(
+                "grouped products are built for MXFP4 experts".into(),
+            ));
+        }
+        if w.blocks != a.blocks || !w.rows.is_multiple_of(plan.experts) {
+            return Err(GpuError::Shape(format!(
+                "{} weight rows for {} experts, {} vs {} blocks",
+                w.rows, plan.experts, w.blocks, a.blocks
+            )));
+        }
+        let n = w.rows / plan.experts;
+        if (!gather && a.m < plan.entries)
+            || out.len < plan.entries * n
+            || bias.is_some_and(|b| b.len < w.rows)
+        {
+            return Err(GpuError::Shape(format!(
+                "grouped product of {} entries x {n}",
+                plan.entries
+            )));
+        }
+        if plan.entries == 0 {
+            return Ok(());
+        }
+        let dims = Dims {
+            m: plan.entries as u32,
+            n: n as u32,
+            nb: w.blocks as u32,
+            flags: u32::from(bias.is_some()) | (u32::from(gather) << 2),
+        };
+        let dims_buf = self.uniform(&dims);
+        let bias_buffer = bias.map_or(&self.gpu.no_bias, |b| &b.buffer);
+        let groups = (
+            n.div_ceil(8 * self.gpu.tile.1 as usize) as u32,
+            plan.tile_count as u32,
+            1,
+        );
+        let gpu = self.gpu;
+        self.dispatch(
+            &gpu.gemm_moe,
+            &[
+                entry(0, &dims_buf),
+                entry(1, &w.quants),
+                entry(2, &w.scales),
+                entry(3, &a.quants),
+                entry(4, &a.scales),
+                entry(5, &out.buffer),
+                entry(6, bias_buffer),
+                entry(7, &plan.tiles.buffer),
+                entry(8, &plan.rowmap.buffer),
+            ],
+            groups,
+        );
+        Ok(())
+    }
+
+    /// Add each token's weighted expert outputs (`down`, compact `[entries][e]`) to its residual row of `x`,
+    /// in slot order.
+    pub fn moe_combine(
+        &mut self,
+        down: &Buf,
+        plan: &MoePlan,
+        expert_weights: &Buf,
+        x: &Buf,
+        e: usize,
+    ) -> Result<(), GpuError> {
+        let m = plan.tokens;
+        if down.len < plan.entries * e || expert_weights.len < m * plan.used || x.len < m * e {
+            return Err(GpuError::Shape(format!("moe combine of {m} x {e}")));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.moe_combine,
+            &Quad {
+                a: m as u32,
+                b: e as u32,
+                c: plan.used as u32,
+                d: 0,
+            },
+            &[
+                &down.buffer,
+                &plan.entry_of.buffer,
+                &expert_weights.buffer,
+                &x.buffer,
+            ],
+            groups_1d(m * e, 256),
+        );
         Ok(())
     }
 
