@@ -74,6 +74,8 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 mod qwen_ffi;
 
 pub mod kar_decode_levels;
+// Pure selection/geometry half of the Original QSA prompt-attention variants (any host).
+pub mod qsa_prompt_attention_select;
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
