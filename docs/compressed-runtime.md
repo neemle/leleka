@@ -186,3 +186,8 @@ Record the model digest, archive digest, cache profile, KV format, context lengt
 ## Test-runtime switch
 
 The testing runtime can first receive shadow traffic after a real Linux GPU smoke test proves model loading and a complete text response. Replacing the current test endpoint requires live Responses streaming, cancellation and tool-call integrity, sanitized Codex replay, a verified compressed GPU path, both cache profiles labeled accurately, and a one-step rollback to the current runtime. `without-key` can be tested separately before it is eligible as a default.
+
+## KAR level-decode CUDA port (status)
+
+The Rust runtime now carries an unbuilt CUDA path for decoding NESTED KAR records at runtime levels 2..=5 (kernel source, a fail-closed unpinned driver wrapper, a macOS-verified CPU model of the kernel's addressing, and a pure level/overlay/scratch selection module). Only the CPU model and pure planning code are verified; the nvcc build, PTX pins and GPU smoke are open and there is no performance or quality result. See `docs/experiments/2026-10-14-kar-levels-gpu-port.md`.
+
