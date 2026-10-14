@@ -30,6 +30,14 @@ in the decoder is about 0.25 TOPS (prefill measured 17-20 tokens/s), so the GPU 
 the matrix products before any further tuning (subgroup operations, wider loads, f16 accumulation of the
 block scales are untried).
 
+## Memory and bandwidth (same day)
+
+* Streaming read of a 1 GiB buffer: about 40 GB/s (best 40.6), against about 36 GB/s for the CPU on the same
+  DRAM: the GPU is not a faster decoder, its value is compute for prefill.
+* The device accepted 14 GiB of 1 GiB storage buffers (`CAPACITY_GIB=14`; the cap was mine) with 19 GB of RAM
+  free, so the whole 12 GB model can live in device buffers. Unified memory: the buffers are ordinary system RAM
+  and count against the 31.5 GB.
+
 ## What this does not show
 
 * Only the integer product. MXFP4 weights must be decoded in the shader (a table lookup per nibble) and
@@ -41,9 +49,12 @@ block scales are untried).
   (one copy, CPU runtime unused for this model), or both copies (about 24 GB, tight), or GPU for the dense
   and attention parts only.
 
-## Decision needed from the owner
+## Decision (made by the agent under the owner's "any idea that speeds up the pipeline" direction)
 
-Whether to build an iGPU prefill/decode backend as a third, separate runtime (a `-sys`-free pure Rust
-`wgpu` crate, WGSL kernels, no unsafe), and with which memory strategy. Bionic's Vulkan engine reaches
-about 90 tokens/s prefill on this machine; a 4,000-token first prompt takes about 4 minutes on the CPU
-runtime and under a minute at that rate.
+Build an iGPU prefill backend as a separate crate (pure Rust `wgpu`, WGSL kernels, no unsafe) in phases:
+GEMM kernels checked against the CPU kernels on real weights, then a full prefill layer, then export of the
+KV cache to the CPU decoder, which stays the decode engine (the GPU reads memory no faster). Weights live in
+device buffers (about 12 GB) next to the CPU's mapped copy; that needs close to 24 GB of the 31.5 GB, so the
+backend must stay optional and refuse to start when free RAM is short. Tracked as STRA-219. Bionic's Vulkan
+engine reaches about 90 tokens/s prefill on this machine; a 4,000-token first prompt takes about 4 minutes on
+the CPU runtime.

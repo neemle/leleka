@@ -182,6 +182,89 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ops = f64::from(threads) * 4096.0 * 8.0 * 8.0;
     println!("register-only dot4I8Packed: {:.3} ms, {:.2} TOPS int8 (instruction ceiling)", times[2] * 1e3, ops / times[2] / 1e12);
 }
+/// Streaming read bandwidth: every invocation sums a strided slice of a large buffer.
+fn bandwidth(device: &wgpu::Device, queue: &wgpu::Queue) {
+    const SRC: &str = r#"
+@group(0) @binding(0) var<storage, read> data: array<vec4<u32>>;
+@group(0) @binding(1) var<storage, read_write> out: array<u32>;
+struct P { vecs: u32, per: u32, pad0: u32, pad1: u32 }
+@group(0) @binding(2) var<uniform> p: P;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    // consecutive invocations read consecutive vec4s (coalesced); each does `per` iterations
+    var s = vec4<u32>(0u);
+    let stride = 64u * 4096u;      // total invocations
+    for (var i = 0u; i < p.per; i++) {
+        let idx = i * stride + gid.x;
+        if (idx < p.vecs) { s += data[idx]; }
+    }
+    out[gid.x] = s.x ^ s.y ^ s.z ^ s.w;
+}
+"#;
+    let bytes: u64 = 1 << 30; // 1 GiB, the largest binding the adapter allows
+    let vecs = (bytes / 16) as u32;
+    let invocations = 64u32 * 4096;
+    let per = vecs.div_ceil(invocations);
+    let data = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes - 16, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+    let out = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: u64::from(invocations) * 4, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+    let params = [vecs - 1, per, 0, 0];
+    let pbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&params), usage: wgpu::BufferUsages::UNIFORM });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(SRC.into()) });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: data.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: pbuf.as_entire_binding() },
+        ],
+    });
+    let run = |count: usize| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for _ in 0..count {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups(invocations / 64, 1, 1);
+        }
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::Wait).expect("poll");
+    };
+    run(2);
+    let mut times = Vec::new();
+    for _ in 0..7 {
+        let t = Instant::now();
+        run(5);
+        times.push(t.elapsed().as_secs_f64() / 5.0);
+    }
+    times.sort_by(|a, b| a.total_cmp(b));
+    println!("streaming read of 1 GiB: median {:.2} ms = {:.1} GB/s (best {:.1} GB/s)", times[3] * 1e3, bytes as f64 / times[3] / 1e9, bytes as f64 / times[0] / 1e9);
+}
+/// Can the device hold a model-sized set of buffers? Allocates and clears 1 GiB buffers until it fails.
+fn capacity(device: &wgpu::Device, queue: &wgpu::Queue, limit_gib: usize) {
+    let mut buffers = Vec::new();
+    for i in 0..limit_gib {
+        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 1 << 30,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.clear_buffer(&buffer, 0, None);
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::Wait).expect("poll");
+        if let Some(error) = pollster::block_on(device.pop_error_scope()) {
+            println!("allocation of buffer {} (GiB {}) failed: {error}", i + 1, i + 1);
+            break;
+        }
+        buffers.push(buffer);
+        println!("held {} GiB of device buffers", buffers.len());
+    }
+    println!("capacity test ended with {} GiB held", buffers.len());
+}
 fn main() {
     let args: Vec<usize> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
     let (m, n, k, iterations) = (
@@ -229,7 +312,13 @@ fn main() {
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    if std::env::var_os("CAPACITY_GIB").is_some() {
+        let gib = std::env::var("CAPACITY_GIB").unwrap().parse().unwrap_or(13);
+        capacity(&device, &queue, gib);
+        return;
+    }
     peak(&device, &queue);
+    bandwidth(&device, &queue);
     let ops = 2.0 * m as f64 * n as f64 * k as f64;
     println!("M={m} N={n} K={k}, {iterations} dispatches per timing, median of 5");
     for (tm, tn, ks, mode) in [(8u32, 8u32, 8u32, 0u32), (8, 8, 8, 1), (4, 4, 16, 0), (4, 4, 16, 1), (8, 4, 8, 0), (4, 8, 8, 0), (8, 8, 4, 0), (8, 8, 16, 0)] {
