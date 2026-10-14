@@ -482,7 +482,7 @@ fn spawn_backend_configured(
     let adaptive_slots = selection.optimized.as_ref().is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
     let resident_owners = selection.optimized.as_ref().is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
     if config.context_tokens == 0
-        || config.context_tokens > 262_144
+        || u64::from(config.context_tokens) > leleka_context::rope_scaling::MAX_CHARTER_CONTEXT
         || config.gpu_budget_bytes == 0
         || usize::try_from(config.gpu_budget_bytes).is_err()
         || i32::try_from(config.gpu_device_ordinal).is_err()
@@ -490,6 +490,13 @@ fn spawn_backend_configured(
     {
         return Err(invalid("invalid native resource configuration"));
     }
+    // The serving context (cells, RoPE scaling) is fixed once per process before any CUDA owner exists.
+    crate::serving::admit_context_tokens(config.context_tokens, config.gpu_budget_bytes)
+        .map_err(|e| BackendError {
+            code: ErrorCode::InvalidRequest,
+            message: format!("native context not servable: {e}").into(),
+            retryable: false,
+        })?;
     let (tx, rx) = mpsc::sync_channel(QUEUE);
     let shared = Arc::new(Shared {
         ready: AtomicBool::new(false),
@@ -978,6 +985,16 @@ fn serve_load(
         .special_ids
         .get("tokenizer.ggml.eos_token_id")
         .ok_or_else(|| load_failure(LoadPhase::Eos, invalid("verified EOS is absent")))?;
+    // The Original-literal MTP drafter bank (mapped host image, page table, ring) is frozen at the trained
+    // 262144-cell geometry (`MTP_ORIGINAL_MAX_CELLS`); it is refused, not resized, past it.
+    if matches!(requested.inference_mode, InferenceMode::ExperimentalMtp { .. })
+        && u64::from(config.context_tokens) > leleka_context::rope_scaling::TRAINED_CONTEXT
+    {
+        return Err(load_failure(
+            LoadPhase::EffectiveMode,
+            unsupported("the MTP drafter bank is frozen at the trained context"),
+        ));
+    }
     let mut binding = match &requested.inference_mode {
         InferenceMode::Native => ModelBinding::from_artifact(artifact),
         InferenceMode::ExperimentalKarPle { .. } => {
@@ -2020,8 +2037,8 @@ struct MtpContinuation {
 }
 fn append_compatible(committed: &[u32], incoming: &[u32]) -> bool {
     !committed.is_empty()
-        && committed.len() <= 262144
-        && incoming.len() <= 262144
+        && committed.len() as u64 <= crate::qwen_forward::contract::serving_cells()
+        && incoming.len() as u64 <= crate::qwen_forward::contract::serving_cells()
         && incoming.starts_with(committed)
 }
 

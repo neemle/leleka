@@ -57,7 +57,7 @@ fn original_projection(
 fn identity(layer: u64, position: u64) -> TokenLayer {
     TokenLayer::new(
         TokenId::new(0, Dimension::new(248320).unwrap()).unwrap(),
-        Position::new(position, Dimension::new(262144).unwrap()).unwrap(),
+        Position::new(position, crate::qwen_forward::contract::position_dimension()).unwrap(),
         LayerId::new(layer, Dimension::new(48).unwrap()).unwrap(),
     )
 }

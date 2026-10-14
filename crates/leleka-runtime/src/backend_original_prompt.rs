@@ -120,7 +120,7 @@ impl<'a> PromptPlan<'a> {
     ) -> Result<Self> {
         if prompt.is_empty()
             || prompt.len() > options.context_tokens
-            || options.context_tokens > 262144
+            || options.context_tokens as u64 > crate::qwen_forward::contract::serving_cells()
             || resume >= prompt.len()
             || prompt.iter().any(|id| *id >= 248320)
             || ![8192, 16384, 32768].contains(&options.auto_max)

@@ -171,7 +171,7 @@ fn arm<'ctx>(
     let mut foreign_prior = None;
     let refused = foreign.transact_completion(
         ids[0],
-        Position::new(0, Dimension::new(262144)?)?,
+        Position::new(0, crate::qwen_forward::contract::position_dimension())?,
         &binding.identity(),
         |txn| {
             foreign_prior = Some(txn.gdn_prior(layer)?);

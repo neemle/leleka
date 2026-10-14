@@ -1192,7 +1192,7 @@ mod tests {
         let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
 
         let token = TokenId::new(0, Dimension::new(248_320).unwrap()).unwrap();
-        let position = Position::new(0, Dimension::new(262_144).unwrap()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         let identity = binding.identity();
         assert_eq!(
             QwenForward::step(&binding, token, position, &mut session),
@@ -1258,7 +1258,7 @@ mod tests {
             OutputStage::load(&binding, context.as_ref()).expect("output head load failed");
         let mut session = QwenSession::for_binding_on_shared_device(&binding, Rc::clone(&context));
         let vocabulary = Dimension::new(248_320).unwrap();
-        let context_length = Dimension::new(262_144).unwrap();
+        let context_length = crate::qwen_forward::contract::position_dimension();
 
         // Synthetic public token IDs, never a captured user request. A finite
         // bounded result proves composition only, not independent model parity.

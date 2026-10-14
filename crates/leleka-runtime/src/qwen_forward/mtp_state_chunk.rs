@@ -27,7 +27,7 @@ fn checked_chunk_end(start: u64, rows: usize, limit: usize) -> Result<u64> {
     let end = start
         .checked_add(u64::try_from(rows).map_err(|_| Error::Overflow)?)
         .ok_or(Error::Overflow)?;
-    if end > 262144 {
+    if end > crate::qwen_forward::contract::serving_cells() {
         return Err(Error::InvalidPosition);
     }
     Ok(end)
@@ -65,7 +65,7 @@ impl MtpSession {
     ) -> Result<MtpChunkStage<'a>> {
         let bound = ValidatedWarmEnd::from_txn(txn)?;
         let target = txn.original_session()?;
-        let start = Position::new(txn.start_position(), Dimension::new(262144)?)?;
+        let start = Position::new(txn.start_position(), crate::qwen_forward::contract::position_dimension())?;
         binding
             .mtp_weights()
             .map_err(super::super::binding_error)?
@@ -303,7 +303,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 foreign_anchor,
-                Position::new(0, Dimension::new(262144).unwrap()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -326,13 +326,13 @@ mod tests {
                 .stage_chunk_bound(
                     &target,
                     anchor.clone(),
-                    Position::new(0, Dimension::new(262144).unwrap()).unwrap(),
+                    Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
                 )
                 .unwrap();
             let frame = MtpFrame {
                 binding: stage.candidate.binding.clone(),
                 token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
-                position: Position::new(0, Dimension::new(262144).unwrap()).unwrap(),
+                position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
                 origin: anchor,
                 epoch: Rc::clone(&stage.candidate.epoch),
                 generation: 0,
@@ -387,7 +387,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 anchor.clone(),
-                Position::new(1, Dimension::new(262144).unwrap()).unwrap()
+                Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -397,7 +397,7 @@ mod tests {
             draft.stage_chunk_bound(
                 &target,
                 anchor,
-                Position::new(0, Dimension::new(262144).unwrap()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));
@@ -480,7 +480,7 @@ mod branch_refusal {
             draft.stage_chunk_bound(
                 &target,
                 current,
-                Position::new(0, super::super::Dimension::new(262144).unwrap()).unwrap()
+                Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap()
             ),
             Err(Error::IdentityMismatch)
         ));

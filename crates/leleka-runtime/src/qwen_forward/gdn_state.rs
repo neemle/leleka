@@ -227,7 +227,7 @@ mod tests {
         let binding = BindingIdentity::test_identity();
         let owner = GdnOwner::new();
         let layer = LayerId::new(0, Dimension::new(48).unwrap()).unwrap();
-        let pos = Position::new(0, Dimension::new(262144).unwrap()).unwrap();
+        let pos = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         let identity = TokenLayer::new(
             TokenId::new(0, Dimension::new(248320).unwrap()).unwrap(),
             pos,

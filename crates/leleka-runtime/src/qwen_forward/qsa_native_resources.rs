@@ -10,13 +10,25 @@ use leleka_cuda_driver::{
 };
 use std::{cell::Cell, fs::File, io::Read, rc::Rc};
 const LAYERS: usize = 12;
-const CELLS: usize = 262144;
-const CANONICAL_PAYLOAD: usize = CELLS * 1056;
-// Actual bounded backing-directory/header metadata and index key/tail images.
-// Prefixes share real immutable completed backing; these bytes are charged
-// once as persistent model/session capacity, never as the transient512MiB cap.
-const CANONICAL_METADATA: usize = CELLS / 4 * 160 + 4096;
-const INDEX_IMAGE: usize = (CELLS / 4 + 1) * 128 * 4 + 2048;
+/// Byte sizes of one layer's canonical host image for the serving context (262144 cells unless configured),
+/// derived from `leleka_context::geometry`; identical to the previous literals at the default.
+struct Sizes {
+    payload: usize,
+    metadata: usize,
+    index_image: usize,
+}
+fn sizes() -> Result<Sizes> {
+    let cells = super::contract::serving_cells() as usize;
+    let g = leleka_context::geometry::QsaGeometry::new(cells).map_err(|_| Error::InvalidDimension)?;
+    Ok(Sizes {
+        payload: g.host_payload_bytes().map_err(|_| Error::Overflow)?,
+        // Actual bounded backing-directory/header metadata and index key/tail images. Prefixes share real
+        // immutable completed backing; these bytes are charged once as persistent model/session capacity,
+        // never as the transient 512 MiB cap.
+        metadata: g.canonical_metadata_bytes().map_err(|_| Error::Overflow)?,
+        index_image: g.index_image_bytes().map_err(|_| Error::Overflow)?,
+    })
+}
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 pub(super) struct NativeQsaResources<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -36,11 +48,12 @@ impl<'ctx> NativeQsaResources<'ctx> {
     }
     pub(super) fn new_for_prompt(context:&'ctx Context<'ctx>,failed:Rc<Cell<bool>>,capacity:usize)->Result<Self> {
         if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
-        let host_canonical_limit = LAYERS * (CANONICAL_PAYLOAD + CANONICAL_METADATA + INDEX_IMAGE);
+        let sizes = sizes()?;
+        let host_canonical_limit = LAYERS * (sizes.payload + sizes.metadata + sizes.index_image);
         // Every real mapped bank has four16-aligned runs plus1024B allocation
         // slack from the literal Original pool layout. Canonical rollback bytes
         // remain independently charged: mapped storage is mutable, not a snapshot.
-        let mapped = LAYERS * (CANONICAL_PAYLOAD + 1024);
+        let mapped = LAYERS * (sizes.payload + 1024);
         admit_host(
             mapped
                 .checked_add(host_canonical_limit)
@@ -71,7 +84,7 @@ impl<'ctx> NativeQsaResources<'ctx> {
             for _ in 0..LAYERS {
                 let kv = context.qsa_prompt_kv().map_err(driver_error)?;
                 let bytes = kv.pinned_host_bytes();
-                if bytes != CANONICAL_PAYLOAD + 1024 {
+                if bytes != sizes.payload + 1024 {
                     let _ = kv.close();
                     return Err(Error::InvalidDimension);
                 }

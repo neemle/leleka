@@ -33,7 +33,7 @@ impl VerifiedTargetPrefix {
 // Existing admission already charges one rolling state. Journal references
 // retain T-1 additional genuine states, PLE histories and QSA pointer vectors.
 fn verification_extra_charge(tokens: usize, end: u64) -> Result<usize> {
-    if !(1..=4).contains(&tokens) || end > 262144 {
+    if !(1..=4).contains(&tokens) || end > crate::qwen_forward::contract::serving_cells() {
         return Err(Error::InvalidDimension);
     }
     let extra = tokens - 1;
@@ -112,7 +112,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let total = host_charge_bounded(tokens, end, 256)?
             .checked_add(extra)
             .ok_or(Error::Overflow)?;
-        if end >= u64::from(binding.input_constants().context_length()) || end >= 262144 {
+        if end >= u64::from(binding.input_constants().context_length()) || end >= crate::qwen_forward::contract::serving_cells() {
             return Err(Error::InvalidPosition);
         }
         if total > host_remaining.min(HOST_LIMIT) {
@@ -201,7 +201,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 proofs.push(proof.clone());
             }
             let prior=workspace.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?.replay(&lease,&proofs,&mut cancelled)?;
-            prior.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?,Dimension::new(262144)?)?)?;
+            prior.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.start_position().checked_add(count as u64).ok_or(Error::Overflow)?,crate::qwen_forward::contract::position_dimension())?)?;
             *output=Some(prior);
         }
         if cancelled(){return Err(Error::Unsupported(Stage::Executor));}
@@ -231,7 +231,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         Position::new(
             position.get().checked_add(1).ok_or(Error::Overflow)?,
-            Dimension::new(262144)?,
+            crate::qwen_forward::contract::position_dimension(),
         )
     }
     // PLE completes before this layer's GDN recurrence consumes its rows.
@@ -267,7 +267,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         start.prior.validate(&self.session.binding, &self.session.gdn_owner,
             start.layer, start.first)?;
         Position::new(position.get().checked_add(1).ok_or(Error::Overflow)?,
-            Dimension::new(262144)?)
+            crate::qwen_forward::contract::position_dimension())
     }
     pub(super) fn record_verification_ple(
         &mut self,
@@ -355,7 +355,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         let end = Position::new(
             row.position.get().checked_add(1).ok_or(Error::Overflow)?,
-            Dimension::new(262144)?,
+            crate::qwen_forward::contract::position_dimension(),
         )?;
         let state = self
             .verification
@@ -629,7 +629,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             .nth(prefix.count - 1)
             .ok_or(Error::IdentityMismatch)?;
         if journal.device_lease.is_some() {
-            let end_position=Position::new(end,Dimension::new(262144)?)?;
+            let end_position=Position::new(end,crate::qwen_forward::contract::position_dimension())?;
             for slot in 0..STATE_CAPACITY {if self.session.gdn_layers[slot] {
                 state.gdn[slot].as_ref().ok_or(Error::Unsupported(Stage::Gdn))?
                     .validate(&self.session.binding,&self.session.gdn_owner,LayerId::new(slot as u64,Dimension::new(48)?)?,end_position)?;
@@ -747,7 +747,7 @@ mod tests {
         session.gdn_layers[1] = true;
         let binding = session.binding.clone();
         let origin = session.target_origin().unwrap();
-        let position = Position::new(0, Dimension::new(262144).unwrap()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         let input = crate::qwen_forward::input::InputReady::test_fixture(token(3), position, binding);
         QwenChunkTxn {
             verification: Some(VerificationJournal {
@@ -777,7 +777,7 @@ mod tests {
         use crate::model_binding::qwen4exp_input::BindingIdentity;
         use crate::qwen_forward::input::{PleOwner, PlePending};
         let layer = LayerId::new(1, Dimension::new(48).unwrap()).unwrap();
-        let position = Position::new(0, Dimension::new(262144).unwrap()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         for refusal in 0..16 {
             let mut session = QwenSession::test_session(BindingIdentity::test_identity());
             let mut txn = ple_gdn_fixture(&mut session);
@@ -816,7 +816,7 @@ mod tests {
                 6 => txn.rows[0].completed = 0,
                 7 => txn.next_row = 1,
                 8 => txn.gdn_chunk.as_mut().unwrap().accepted = 1,
-                9 => txn.rows[0].position = Position::new(1, Dimension::new(262144).unwrap()).unwrap(),
+                9 => txn.rows[0].position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
                 10 => {
                     let foreign = PlePrior::zero(txn.session.binding.clone(), &PleOwner::new()).unwrap();
                     txn.next_ple = Some(PlePending::test_next(&foreign,

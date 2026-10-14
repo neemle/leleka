@@ -52,7 +52,7 @@ impl DraftPreparation {
     /// complete. Ordinary confidence truncation leaves the rest of IDs/probs 0.
     pub(crate) fn after_verified<V,E:OriginalDraftEngine<V>>(&self,engine:&mut E,verified:&V,
         p:i64,a:usize,outputs:&[i32],consumed:&[i32],min_p:f32,coupled:bool)->Result<DraftBatch> {
-        if outputs.is_empty()||outputs.len()>self.max_t||a>=outputs.len()||p<0||p.checked_add(outputs.len() as i64).is_none_or(|end|end>262144)||!min_p.is_finite() {
+        if outputs.is_empty()||outputs.len()>self.max_t||a>=outputs.len()||p<0||p.checked_add(outputs.len() as i64).is_none_or(|end|end>(crate::qwen_forward::contract::serving_cells() as i64))||!min_p.is_finite() {
             return Err(Error::InvalidDimension);
         }
         if outputs.iter().chain(consumed).any(|&v|v<0||v as u32>=self.vocabulary) {return Err(Error::InvalidToken);}
@@ -82,7 +82,7 @@ pub(crate) struct PrefillRecords {records:Box<[i32]>,rows:usize,cell0:i64}
 impl PrefillRecords {
     pub(crate) fn new(next_tokens:&[i32],cell0:i64,vocabulary:u32)->Result<Self> {
         let n=next_tokens.len();
-        if n==0||n>262144||cell0<0||cell0.checked_add(n as i64).is_none_or(|end|end>262144)||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
+        if n==0||(n as i64)>(crate::qwen_forward::contract::serving_cells() as i64)||cell0<0||cell0.checked_add(n as i64).is_none_or(|end|end>(crate::qwen_forward::contract::serving_cells() as i64))||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
         if next_tokens.iter().any(|&v|v<0||v as u32>=vocabulary) {return Err(Error::InvalidToken);}
         let count=n.checked_mul(29).ok_or(Error::Overflow)?;
         let mut rec=Vec::new();rec.try_reserve_exact(count).map_err(|_|Error::InputAllocation)?;rec.resize(count,0);
@@ -100,7 +100,7 @@ impl PrefillRecords {
     pub(crate) fn positions(&self)->&[i32] {&self.records[5*self.rows..]}
     pub(crate) fn bytes(&self)->usize {self.records.len()*4}
     pub(crate) fn groups(&self,max_t:usize,cell0:i64,window:i64,prompt_len:i64)->Result<PrefillGroups> {
-        if !(1..=MAX_T).contains(&max_t)||cell0!=self.cell0||!(0..=262144).contains(&window)||!(0..=262144).contains(&prompt_len) {return Err(Error::InvalidDimension);}
+        if !(1..=MAX_T).contains(&max_t)||cell0!=self.cell0||!(0..=(crate::qwen_forward::contract::serving_cells() as i64)).contains(&window)||!(0..=(crate::qwen_forward::contract::serving_cells() as i64)).contains(&prompt_len) {return Err(Error::InvalidDimension);}
         let first_needed=if window>0&&prompt_len>0 {prompt_len-window-64} else {0};
         Ok(PrefillGroups{next:0,rows:self.rows,max_t,cell0,first_needed})
     }
@@ -130,7 +130,7 @@ pub(crate) trait OriginalFirstDraftEngine<Seed> {
 impl DraftPreparation {
     pub(crate) fn from_committed_seed<S,E:OriginalFirstDraftEngine<S>>(&self,engine:&mut E,seed:&S,
         cell:i64,token:i32,min_p:f32,coupled:bool)->Result<DraftBatch> {
-        if cell<0||cell.checked_add(self.max_t as i64).is_none_or(|end|end>262144)||token<0||token as u32>=self.vocabulary||!min_p.is_finite() {return Err(Error::InvalidDimension);}
+        if cell<0||cell.checked_add(self.max_t as i64).is_none_or(|end|end>(crate::qwen_forward::contract::serving_cells() as i64))||token<0||token as u32>=self.vocabulary||!min_p.is_finite() {return Err(Error::InvalidDimension);}
         let result=(|| {
             engine.replay_first_seed_kv(seed,self.max_t,cell,token)?;
             let mut batch=DraftBatch::empty();batch.push(engine.full_first_seed(seed,cell,token,coupled)?,self.vocabulary)?;

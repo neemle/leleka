@@ -983,7 +983,7 @@ mod tests {
     }
 
     fn position(value: u64) -> Position {
-        Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+        Position::new(value, crate::qwen_forward::contract::position_dimension()).unwrap()
     }
 
     #[test]

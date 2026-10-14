@@ -7,5 +7,6 @@ pub use backend::spawn_backend_observed_native_integer_iq3_windowed256_retained_
 pub use backend::spawn_backend_observed_native_resident_mmq;
 pub use backend::spawn_backend_observed_windowed256_retained_gr;
 
+pub mod serving;
 pub(crate) mod model_binding;
 pub(crate) mod qwen_forward;

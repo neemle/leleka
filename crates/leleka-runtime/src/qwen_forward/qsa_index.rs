@@ -26,11 +26,24 @@ pub(super) use input_scratch::{QsaInputLease, QsaInputScratch};
 #[path = "qsa_directory.rs"]
 mod directory;
 use directory::Directory;
-const CONTEXT: usize = 262144;
+/// The serving context in cells (262144 unless configured; see `contract::serving_cells`).
+fn context() -> usize {
+    crate::qwen_forward::contract::serving_cells() as usize
+}
 const Q: usize = 6144;
 const KV: usize = 512;
 const PAGE: usize = 2048;
-const DEVICE_PEAK: usize = 128 * 1024 * 1024;
+/// Device headroom every QSA step requires on top of what is allocated: 128 MiB at the trained 262144 cells.
+/// The only context-proportional device buffers of a step are the pooled index keys (`128 f32` per 4-cell
+/// block, uploaded for scoring) and one score word per block, so beyond the trained context the headroom grows
+/// by exactly those extra rows.
+fn device_peak() -> usize {
+    use leleka_context::geometry::QsaGeometry;
+    const TRAINED_PEAK: usize = 128 * 1024 * 1024;
+    let trained = QsaGeometry::TRAINED.pooled_rows();
+    let serving = QsaGeometry::new(context()).map_or(trained, QsaGeometry::pooled_rows);
+    TRAINED_PEAK.saturating_add(serving.saturating_sub(trained).saturating_mul(128 * 4 + 4))
+}
 type PackedKv = (Box<[u8]>, Box<[u8]>);
 type QGate = (Box<[f32]>, Box<[f32]>);
 #[derive(Clone)]
@@ -175,11 +188,11 @@ impl QsaPrior {
         let n = usize::try_from(self.0.next_position).map_err(|_| Error::Overflow)?;
         #[cfg(all(target_os="linux",target_arch="x86_64"))]
         if let Some(snapshot) = &self.0.native_kv {
-            if n > CONTEXT || snapshot.next_position() != n || !self.0.pages.is_empty()
+            if n > context() || snapshot.next_position() != n || !self.0.pages.is_empty()
                 || self.0.pooled.len() != n / 4 { return Err(Error::InvalidDimension); }
             return Ok(());
         }
-        if n > CONTEXT || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
+        if n > context() || self.0.pages.len() != n.div_ceil(4) || self.0.pooled.len() != n / 4 {
             return Err(Error::InvalidDimension);
         }
         Ok(())
@@ -275,7 +288,7 @@ impl QsaPending {
         }
         validate_values(index, 640)?;
         let pos = usize::try_from(prior.next_position()).map_err(|_| Error::Overflow)?;
-        if pos >= CONTEXT {
+        if pos >= context() {
             return Err(Error::InvalidPosition);
         }
         let mut page = if pos % 4 == 0 {
@@ -513,7 +526,7 @@ impl QsaIndexStage {
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(prior, layer)?;
         let p = u32::try_from(pos.get()).map_err(|_| Error::InvalidPosition)?;
-        if p as usize >= CONTEXT {
+        if p as usize >= context() {
             return Err(Error::InvalidPosition);
         }
         validate_values(input.mixed(), 2560)?;
@@ -662,7 +675,7 @@ impl QsaIndexStage {
         input.validate_origin(&binding.identity(), GrRole::Attention(layer.get()))?;
         txn.validate_qsa_prior(prior, layer)?;
         let p = u32::try_from(pos.get()).map_err(|_| Error::InvalidPosition)?;
-        if p as usize >= CONTEXT {
+        if p as usize >= context() {
             return Err(Error::InvalidPosition);
         }
         validate_values(input.mixed(), 2560)?;
@@ -1161,7 +1174,7 @@ mod input_reuse_gpu_tests;
 pub(super) fn admit_budget(context: &Context<'_>) -> Result<()> {
     if context
         .allocated_bytes()
-        .checked_add(DEVICE_PEAK)
+        .checked_add(device_peak())
         .is_none_or(|n| n > context.budget_bytes())
     {
         return Err(Error::InputAllocation);
@@ -1170,7 +1183,7 @@ pub(super) fn admit_budget(context: &Context<'_>) -> Result<()> {
 }
 pub(super) fn validate_ids(ids: &[i32], n: u64) -> Result<()> {
     if n == 0
-        || n > CONTEXT as u64
+        || n > context() as u64
         || ids.len() != usize::try_from(n).map_err(|_| Error::Overflow)?.min(2051)
     {
         return Err(Error::InvalidDimension);
@@ -1290,7 +1303,7 @@ mod tests {
     fn identity(pos: u64) -> TokenLayer {
         TokenLayer::new(
             TokenId::new(7, Dimension::new(248320).unwrap()).unwrap(),
-            Position::new(pos, Dimension::new(CONTEXT as u64).unwrap()).unwrap(),
+            Position::new(pos, crate::qwen_forward::contract::position_dimension()).unwrap(),
             layer(),
         )
     }
@@ -1395,11 +1408,11 @@ mod tests {
         assert_eq!(validate_ids(&[-1], 1), Err(Error::InvalidPosition));
         assert_eq!(validate_ids(&[], 0), Err(Error::InvalidDimension));
         assert_eq!(
-            validate_ids(&[], CONTEXT as u64 + 1),
+            validate_ids(&[], context() as u64 + 1),
             Err(Error::InvalidDimension)
         );
-        let last: Vec<i32> = (CONTEXT - 2051..CONTEXT).map(|x| x as i32).collect();
-        assert_eq!(validate_ids(&last, CONTEXT as u64), Ok(()));
+        let last: Vec<i32> = (context() - 2051..context()).map(|x| x as i32).collect();
+        assert_eq!(validate_ids(&last, context() as u64), Ok(()));
     }
 }
 

@@ -49,7 +49,7 @@ impl MtpFrame {
             .validate_binding(binding)
             .map_err(binding_error)?;
         if self.token != TokenId::new(u64::from(self.token.get()), Dimension::new(248320)?)?
-            || self.position.get() >= 262144
+            || self.position.get() >= crate::qwen_forward::contract::serving_cells()
             || self.depth >= 4
         {
             return Err(Error::IdentityMismatch);
@@ -92,7 +92,7 @@ impl MtpInput {
                 .get()
                 .checked_add(1)
                 .ok_or(Error::Overflow)?,
-            Dimension::new(262144)?,
+            crate::qwen_forward::contract::position_dimension(),
         )?;
         let mut frame = draft.frame(
             binding,

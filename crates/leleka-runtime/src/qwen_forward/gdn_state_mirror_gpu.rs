@@ -99,7 +99,7 @@ fn pair<'ctx>(
 fn identity(prior: &GdnPrior, seed: usize) -> TokenLayer {
     TokenLayer::new(
         TokenId::new(seed as u64, Dimension::new(248320).unwrap()).unwrap(),
-        Position::new(prior.next_position(), Dimension::new(262144).unwrap()).unwrap(),
+        Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension()).unwrap(),
         prior.layer(),
     )
 }
@@ -163,7 +163,7 @@ fn mirror_matches_uncached_steps_and_exact_rollback_reset_identity() {
     // wrong position must reclaim it without installing a mirror key.
     let wrong_identity = TokenLayer::new(
         TokenId::new(5, Dimension::new(248320).unwrap()).unwrap(),
-        Position::new(1, Dimension::new(262144).unwrap()).unwrap(),
+        Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap(),
         layer,
     );
     assert_eq!(

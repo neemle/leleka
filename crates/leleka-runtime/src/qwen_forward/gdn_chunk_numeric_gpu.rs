@@ -262,7 +262,7 @@ fn exercise(context: &Context<'_>) -> Result<Counts> {
         &binding,
         &gdn_owner,
         layer,
-        super::super::super::contract::Position::new(65, Dimension::new(262144)?)?,
+        super::super::super::contract::Position::new(65, crate::qwen_forward::contract::position_dimension())?,
     )?;
     counts.differences += difference(canonical.values(), &expected.state65)?
         + difference(canonical.history(), &expected.history65)?;

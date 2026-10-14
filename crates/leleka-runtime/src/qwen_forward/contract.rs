@@ -74,6 +74,22 @@ impl Dimension {
     }
 }
 
+/// The serving context in cells: every sequence position lies in `0..serving_cells()`.
+///
+/// This is the ONE runtime context bound. It is `262144` (the trained context, the previous hard-coded pin)
+/// unless `crate::serving::apply_effective_context` configured the process from a resolved
+/// `context_policy::EffectiveContext` before the first session. The artifact's own metadata context
+/// (`InputConstants::trained_context`) stays pinned to 262144: that is the model's identity, not a serving limit.
+pub(crate) fn serving_cells() -> u64 {
+    leleka_cuda_driver::serving_context().geometry.cells() as u64
+}
+
+/// The `Position` dimension of the current serving context; every `Position` of a run shares it.
+pub(crate) fn position_dimension() -> Dimension {
+    // The driver validated the cell count (positive, at most the charter ceiling) when it was configured.
+    Dimension::new(serving_cells()).expect("serving cells are a validated positive i32")
+}
+
 // Retain the checked domain bound in each ID: equal numeric IDs from different
 // topology extents are not interchangeable at the identity seam.
 macro_rules! bounded_id {

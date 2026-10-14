@@ -50,7 +50,7 @@ pub(crate) struct SpecConfig {
 }
 impl SpecConfig {
     pub(crate) fn new(max_t:usize,mtp_max_t:usize,max_context:i64,vocabulary:u32,suffix_min_match:usize,coupled:bool)->Result<Self> {
-        if !(1..=MAX_T).contains(&max_t)||max_context<1||max_context>262144||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
+        if !(1..=MAX_T).contains(&max_t)||max_context<1||max_context>crate::qwen_forward::contract::serving_cells() as i64||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
         // Original --mtp-max-t<=0 means S; public usize zero carries that case.
         let mtp_t=if mtp_max_t==0 {max_t} else {mtp_max_t.min(max_t)};
         Ok(Self{max_t,mtp_t,max_context,vocabulary,suffix_min_match,coupled})

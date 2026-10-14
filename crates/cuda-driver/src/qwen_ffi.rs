@@ -620,7 +620,7 @@ pub(super) fn qsa_layout(operation: Operation, value: u32) -> Result<Layout> {
         if !(1..=2051).contains(&value) {
             return Err(Error::InvalidQwenShape);
         }
-    } else if value > 262143 {
+    } else if value >= crate::MAX_CONTEXT_CELLS as u32 {
         return Err(Error::InvalidQwenShape);
     }
     let rows = value.checked_add(1).ok_or(Error::InvalidQwenShape)? / 4 + 1;
@@ -2458,6 +2458,9 @@ mod tests {
             (4, 1024, 8),
             (2047, 262656, 2052),
             (262143, 33554944, 262148),
+            // the lifted context ceiling: 131073 pooled rows of 512 bytes, 4 score bytes each
+            (262144, 33554944, 262148),
+            (524287, 67109376, 524292),
         ] {
             let score = qsa_layout(Operation::QsaBlockScores, position).unwrap();
             assert_eq!((score.bytes[0], score.bytes[3]), (pooled, scores));
@@ -2470,6 +2473,8 @@ mod tests {
             .filter(|op| *op != Operation::QsaAttend)
         {
             assert!(qsa_layout(operation, 262143).is_ok());
+            assert!(qsa_layout(operation, 262144).is_ok());
+            assert!(qsa_layout(operation, crate::MAX_CONTEXT_CELLS as u32 - 1).is_ok());
             for position in [crate::MAX_CONTEXT_CELLS as u32, u32::MAX] {
                 assert!(matches!(
                     qsa_layout(operation, position),
