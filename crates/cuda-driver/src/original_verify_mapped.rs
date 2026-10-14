@@ -95,6 +95,11 @@ mod enabled {
                 .checked_add(offset as u64)
                 .ok_or(Error::InvalidSize)
         }
+        /// Host-side address of a fixed mapped range, for the thread-safe live
+        /// release/diagnostic registry. The owner deregisters before `close`.
+        pub(crate) fn host_address(&self, offset: usize, n: usize) -> Result<usize> {
+            self.range(offset, n)
+        }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             let p = self.host.ok_or(Error::ContextPoisoned)?;
             if n == 0 || o.checked_add(n).is_none_or(|e| e > self.bytes) {
@@ -175,6 +180,9 @@ impl MappedAllocation {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn write(&mut self, _: usize, _: &[u8]) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn host_address(&self, _: usize, _: usize) -> Result<usize> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn read_u32(&self,_:usize)->Result<u32>{Err(Error::UnsupportedPlatform)}

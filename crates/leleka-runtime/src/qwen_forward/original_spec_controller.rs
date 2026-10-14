@@ -279,3 +279,454 @@ impl OriginalSpecController {
         self.request.as_mut().ok_or(Error::IdentityMismatch)?.finished=true;Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::original_spec_draft::{DraftPick,OriginalFirstDraftEngine};
+
+    const VOCAB:u32=1000;
+    /// The fake target model: greedy continuation depends only on the last token.
+    fn next(x:i32)->i32 {(x*5+1)%997}
+    #[derive(Debug)]
+    struct Verif {inputs:Vec<i32>,outputs:Vec<i32>,position:i64}
+    #[derive(Default)]
+    struct Fake {
+        log:Vec<String>,committed:Vec<i32>,fail:Option<(&'static str,Error)>,
+        bad_draft:Option<usize>,probs:Vec<f32>,drafted:usize,
+        bad_output:Option<(usize,i32)>,cancel_after_verify:bool,
+    }
+    impl Fake {
+        fn new(prompt_prefix:&[i32])->Self {Self{committed:prompt_prefix.to_vec(),probs:vec![0.9;8],..Default::default()}}
+        fn trip(&mut self,op:&'static str)->Result<()> {
+            self.log.push(op.to_string());
+            if let Some((name,e))=self.fail {if name==op {self.fail=None;return Err(e);}}
+            Ok(())
+        }
+        fn count(&self,op:&str)->usize {self.log.iter().filter(|l|l.as_str()==op).count()}
+        fn pick(&mut self,j:usize,token:i32)->DraftPick {
+            self.drafted+=1;
+            let t=if self.bad_draft==Some(j) {token+1} else {token};
+            DraftPick{token:t,probability:self.probs[j]}
+        }
+    }
+    impl OriginalDraftEngine<Verif> for Fake {
+        fn replay_target_kv(&mut self,v:&Verif,p:i64,outputs:&[i32])->Result<()> {
+            self.trip("replay")?;assert_eq!(v.position,p);assert_eq!(v.outputs,outputs);Ok(())
+        }
+        fn full_target_seed(&mut self,v:&Verif,row:usize,cell:i64,token:i32,_coupled:bool)->Result<DraftPick> {
+            self.trip("seed")?;assert_eq!(cell,v.position+row as i64);assert_eq!(token,v.outputs[row]);
+            Ok(self.pick(0,next(token)))
+        }
+        fn full_chain_step(&mut self,cell:i64,j:usize,previous_token:i32,_coupled:bool)->Result<DraftPick> {
+            self.trip("chain")?;assert!(cell>0);Ok(self.pick(j,next(previous_token)))
+        }
+        fn stage_coupled_history(&mut self,_:&[i32],_:i32)->Result<()> {self.trip("stage_history")}
+        fn drain_draft(&mut self)->Result<()> {self.trip("drain_draft")}
+    }
+    impl OriginalSpecEngine for Fake {
+        type Verified=Verif;type TargetCheckpoint=usize;type DraftCheckpoint=u8;type AdaptiveWork=u64;
+        fn validate_current(&self,consumed:&[i32],_input:i32,position:i64)->Result<()> {
+            if consumed!=self.committed.as_slice()||position!=self.committed.len() as i64 {return Err(Error::IdentityMismatch);}Ok(())
+        }
+        fn checkpoint_target(&self)->Result<usize> {Ok(self.committed.len())}
+        fn checkpoint_draft(&self)->Result<u8> {Ok(7)}
+        fn restore_target(&mut self,c:&usize)->Result<()> {self.trip("restore_target")?;self.committed.truncate(*c);Ok(())}
+        fn restore_draft(&mut self,c:&u8)->Result<()> {assert_eq!(*c,7);self.trip("restore_draft")}
+        fn apply_pending(&mut self)->Result<()> {self.trip("apply_pending")}
+        fn verify(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<Verif> {
+            self.trip("verify")?;assert_eq!(consumed,self.committed.as_slice());
+            let mut outputs:Vec<i32>=inputs.iter().map(|&x|next(x)).collect();
+            if let Some((i,v))=self.bad_output {if i<outputs.len() {outputs[i]=v;}}
+            Ok(Verif{inputs:inputs.to_vec(),outputs,position})
+        }
+        fn validate_verified(&self,v:&Verif,position:i64,inputs:&[i32])->Result<()> {
+            self.log_len();if v.position!=position||v.inputs!=inputs {return Err(Error::IdentityMismatch);}Ok(())
+        }
+        fn outputs<'a>(&self,v:&'a Verif)->&'a[i32] {&v.outputs}
+        fn commit_verified(&mut self,v:&mut Verif,rows:usize)->Result<()> {
+            self.trip("commit")?;self.committed.extend_from_slice(&v.inputs[..rows]);Ok(())
+        }
+        fn drain_verified(&mut self,_v:Verif)->Result<()> {self.trip("drain_verified")}
+        fn begin_adaptation(&mut self,round:u64)->Result<u64> {self.trip("begin_adaptation")?;Ok(round)}
+        fn join_adaptation(&mut self,work:u64)->Result<()> {self.trip("join_adaptation")?;assert!(work>0);Ok(())}
+        fn wait_commit(&mut self)->Result<()> {self.trip("wait_commit")}
+    }
+    impl Fake {fn log_len(&self){}}
+
+    fn config(max_t:usize,mtp:usize,suffix:usize)->SpecConfig {SpecConfig::new(max_t,mtp,4096,VOCAB,suffix,false).unwrap()}
+    fn prompt(n:usize)->Vec<i32> {let mut v=vec![11];for i in 1..n {v.push(next(v[i-1]));}v}
+    /// Whole request: verify+commit, emit, finish_round until the controller stops.
+    fn drive(c:&mut OriginalSpecController,e:&mut Fake,cancel:&mut dyn FnMut()->bool)->std::result::Result<Vec<i32>,SpecError> {
+        let mut out=Vec::new();
+        while let Some(round)=c.verify_commit(e,&mut *cancel)? {
+            out.extend_from_slice(round.tokens());
+            c.finish_round(e,round,||1.0,&mut *cancel)?;
+        }
+        Ok(out)
+    }
+    fn expected(prompt:&[i32],n:usize)->Vec<i32> {
+        let mut x=*prompt.last().unwrap();let mut v=Vec::new();for _ in 0..n {x=next(x);v.push(x);}v
+    }
+    fn begin(c:&mut OriginalSpecController,p:&[i32],max_new:usize,eos:&[i32]) {c.begin_request(p,max_new,0.0,eos).unwrap();}
+
+    #[test]
+    fn config_rejects_out_of_range_and_mtp_zero_means_max_t() {
+        assert!(SpecConfig::new(0,0,4096,VOCAB,0,false).is_err());
+        assert!(SpecConfig::new(9,0,4096,VOCAB,0,false).is_err());
+        assert!(SpecConfig::new(4,0,0,VOCAB,0,false).is_err());
+        assert!(SpecConfig::new(4,0,262145,VOCAB,0,false).is_err());
+        assert!(SpecConfig::new(4,0,4096,0,0,false).is_err());
+        assert_eq!(SpecConfig::new(4,0,4096,VOCAB,0,false).unwrap().mtp_t,4);
+        assert_eq!(SpecConfig::new(4,9,4096,VOCAB,0,false).unwrap().mtp_t,4);
+        assert_eq!(SpecConfig::new(4,2,4096,VOCAB,0,false).unwrap().mtp_t,2);
+    }
+
+    #[test]
+    fn host_budget_is_checked_and_grows_with_the_request() {
+        let c=config(4,4,0);
+        let a=OriginalSpecController::planned_host_bytes(&c,10,10,1).unwrap();
+        let b=OriginalSpecController::planned_host_bytes(&c,100,10,1).unwrap();
+        assert!(b>a);
+        assert!(OriginalSpecController::planned_host_bytes(&c,0,10,1).is_err());
+        assert!(OriginalSpecController::planned_host_bytes(&c,5000,10,1).is_err());
+        assert!(OriginalSpecController::planned_host_bytes(&c,10,usize::MAX,1).is_err());
+    }
+
+    #[test]
+    fn begin_request_validates_tokens_and_rejects_a_live_request() {
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        assert_eq!(c.begin_request(&[],4,0.0,&[]),Err(Error::InvalidDimension));
+        assert_eq!(c.begin_request(&[1,2000],4,0.0,&[]),Err(Error::InvalidToken));
+        assert_eq!(c.begin_request(&[1,2],4,f32::NAN,&[]),Err(Error::InvalidDimension));
+        assert_eq!(c.begin_request(&[1,2],4,0.0,&[VOCAB as i32]),Err(Error::InvalidToken));
+        begin(&mut c,&[1,2,3],4,&[]);
+        // the final prompt token is the first verify input, not yet consumed
+        assert_eq!(c.consumed().unwrap(),&[1,2]);
+        assert_eq!(c.begin_request(&[1],4,0.0,&[]),Err(Error::IdentityMismatch));
+    }
+
+    #[test]
+    fn perfect_drafter_accepts_whole_windows_and_emits_greedy_text() {
+        let p=prompt(6);let mut e=Fake::new(&p[..5]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,12,&[]);
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        c.finish_request(&mut e).unwrap();
+        assert_eq!(out,expected(&p,12));
+        assert!(c.finished());
+        // first window is T=1 (nothing drafted yet); later windows verify 3 drafts + the input
+        assert_eq!(e.committed.len(),5+1+4+4+4,"windows commit input rows: 1 then 4 each");
+        assert_eq!(e.count("verify"),1+(12-1+3)/4);
+        assert_eq!(e.count("wait_commit"),1);
+        // each committed round took a target AND a draft checkpoint restore-free path
+        assert_eq!(e.count("restore_target")+e.count("restore_draft"),0);
+        assert_eq!(e.count("begin_adaptation"),e.count("join_adaptation"));
+        assert_eq!(e.count("drain_verified"),e.count("verify"));
+        assert_eq!(e.count("drain_draft"),e.count("seed"));
+    }
+
+    #[test]
+    fn rejected_draft_commits_only_the_accepted_prefix() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        e.bad_draft=Some(1);   // the second draft token is wrong
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,9,&[]);
+        let r1=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        assert_eq!((r1.offered(),r1.accepted(),r1.committed_input_rows()),(0,0,1));
+        c.finish_round(&mut e,r1,||1.0,&mut||false).unwrap();
+        let r2=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        // inputs: x, d0 (right), d1 (wrong), d2 -> one draft accepted
+        assert_eq!((r2.offered(),r2.accepted(),r2.committed_input_rows()),(3,1,2));
+        assert_eq!(r2.tokens().len(),2);
+        assert!(!r2.used_lookup());
+        c.finish_round(&mut e,r2,||1.0,&mut||false).unwrap();
+        // after any prefix the session holds exactly the consumed tokens
+        assert_eq!(c.consumed().unwrap(),e.committed.as_slice());
+    }
+
+    #[test]
+    fn min_p_shrinks_the_window_and_the_draft_chain() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        e.probs=vec![0.9,0.1,0.9,0.9,0.9,0.9,0.9,0.9];
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        c.begin_request(&p,20,0.5,&[]).unwrap();
+        let r1=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        c.finish_round(&mut e,r1,||1.0,&mut||false).unwrap();
+        // the chain stopped after draft 1 (0.1 < min_p): seed + one chain step only
+        assert_eq!(e.drafted,2);
+        let r2=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        // draft 0 passes min_p, draft 1 does not: T = 2
+        assert_eq!(r2.offered(),1);
+        c.finish_round(&mut e,r2,||1.0,&mut||false).unwrap();
+    }
+
+    #[test]
+    fn eos_stops_emission_skips_drafting_and_keeps_the_commit() {
+        let p=prompt(5);let want=expected(&p,12);
+        let eos=want[5];
+        let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,30,&[eos]);
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        assert_eq!(out,want[..6].to_vec());
+        assert!(c.finished());
+        let before=e.count("seed");
+        // last round hit EOS: no draft was prepared for it
+        assert!(e.count("verify")>=2&&before<e.count("verify"));
+        assert_eq!(e.count("begin_adaptation"),e.count("join_adaptation"));
+        assert_eq!(e.count("drain_verified"),e.count("verify"));
+    }
+
+    #[test]
+    fn max_new_ends_inside_a_window_without_overshooting_output() {
+        let p=prompt(4);let mut e=Fake::new(&p[..3]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,2,&[]);
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        assert_eq!(out.len(),2);
+        // zero new tokens means no work at all
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,0,&[]);
+        assert!(c.finished());
+        assert!(c.verify_commit(&mut e,&mut||false).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_window_that_would_pass_the_context_ends_the_request_as_length() {
+        let p=prompt(4);let mut e=Fake::new(&p[..3]);
+        let mut cfg=SpecConfig::new(4,4,6,VOCAB,0,false).unwrap();cfg.max_context=6;
+        let mut c=OriginalSpecController::new(cfg).unwrap();
+        begin(&mut c,&p,100,&[]);
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        // position 3 + T=1 fits, then 4 + 4 > 6 ends the loop without shrinking T
+        assert!(out.len()<100&&c.finished());
+        assert!(e.committed.len()<=6);
+    }
+
+    #[test]
+    fn verify_failure_restores_both_checkpoints_and_poisons_nothing_else() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        e.fail=Some(("verify",Error::CudaExecution));
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::CudaExecution));
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert!(c.finished()&&!c.is_failed());
+        assert_eq!(e.committed.len(),4);
+    }
+
+    #[test]
+    fn a_failed_window_preparation_also_restores_both_checkpoints() {
+        let p=prompt(5);
+        let mut e=Fake::new(&p[..4]);
+        e.fail=Some(("apply_pending",Error::CudaExecution));
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::CudaExecution));
+        assert_eq!(e.count("verify"),0);
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert!(!c.is_failed());
+    }
+
+    #[test]
+    fn restore_failure_makes_the_controller_unusable_but_keeps_the_primary_error() {
+        let p=prompt(5);
+        let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let target=e.checkpoint_target().unwrap();let draft=e.checkpoint_draft().unwrap();
+        // the target restore fails: the draft restore must still be attempted
+        e.fail=Some(("restore_target",Error::CudaExecution));
+        let primary=c.abort(&mut e,&target,&draft,SpecError::Forward(Error::InputRead));
+        assert_eq!(primary,SpecError::Forward(Error::InputRead));
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert!(c.is_failed());
+        assert_eq!(c.verify_commit(&mut e,&mut||false).err(),Some(SpecError::Forward(Error::IdentityMismatch)));
+        // and a failing draft restore is equally fatal
+        let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        e.fail=Some(("restore_draft",Error::CudaExecution));
+        let _=c.abort(&mut e,&target,&draft,SpecError::Cancelled);
+        assert!(c.is_failed());
+    }
+
+    #[test]
+    fn commit_failure_joins_adaptation_drains_and_restores() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        e.fail=Some(("commit",Error::CudaExecution));
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::CudaExecution));
+        assert_eq!((e.count("begin_adaptation"),e.count("join_adaptation")),(1,1));
+        assert_eq!(e.count("drain_verified"),1);
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert_eq!(e.committed.len(),4);
+    }
+
+    #[test]
+    fn begin_adaptation_failure_drains_and_restores_without_committing() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        e.fail=Some(("begin_adaptation",Error::CudaExecution));
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        assert!(c.verify_commit(&mut e,&mut||false).is_err());
+        assert_eq!(e.count("commit"),0);
+        assert_eq!(e.count("join_adaptation"),0);
+        assert_eq!(e.count("drain_verified"),1);
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+    }
+
+    #[test]
+    fn invalid_verified_output_is_refused_before_anything_commits() {
+        let p=prompt(5);
+        let mut e=Fake::new(&p[..4]);e.bad_output=Some((0,VOCAB as i32+5));
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::InvalidToken));
+        assert_eq!((e.count("commit"),e.count("drain_verified"),e.count("restore_target")),(0,1,1));
+    }
+
+    #[test]
+    fn cancellation_before_verify_touches_nothing_and_after_verify_rolls_back() {
+        let p=prompt(5);
+        let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        assert_eq!(c.verify_commit(&mut e,&mut||true).err(),Some(SpecError::Cancelled));
+        assert_eq!(e.count("verify"),0);
+        assert_eq!(e.count("restore_target"),0);
+        // cancelled after the window ran: drained, both restored, no commit
+        let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let mut calls=0;
+        let r=c.verify_commit(&mut e,&mut||{calls+=1;calls==2});
+        assert_eq!(r.err(),Some(SpecError::Cancelled));
+        assert_eq!((e.count("verify"),e.count("commit"),e.count("drain_verified")),(1,0,1));
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert_eq!(e.committed.len(),4);
+    }
+
+    #[test]
+    fn draft_failure_after_commit_keeps_the_commit_joins_and_fails_the_request() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let round=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        let tokens=round.tokens().to_vec();
+        e.fail=Some(("seed",Error::CudaExecution));
+        let err=c.finish_round(&mut e,round,||1.0,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::CudaExecution));
+        // the emitted prefix is real; pending adaptation was joined and the receipt drained
+        assert_eq!(tokens.len(),1);
+        assert_eq!(e.committed.len(),5);
+        assert_eq!((e.count("join_adaptation"),e.count("drain_verified"),e.count("drain_draft")),(1,1,1));
+        assert!(c.is_failed()&&c.finished());
+    }
+
+    #[test]
+    fn adaptation_join_failure_is_reported_even_after_a_good_draft() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let round=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        e.fail=Some(("join_adaptation",Error::CudaExecution));
+        assert_eq!(c.finish_round(&mut e,round,||1.0,&mut||false).err(),Some(SpecError::Forward(Error::CudaExecution)));
+        assert_eq!(e.count("drain_verified"),1);
+        assert!(c.is_failed());
+    }
+
+    #[test]
+    fn finish_round_refuses_a_receipt_from_another_controller() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        let mut a=OriginalSpecController::new(config(4,4,0)).unwrap();
+        let mut b=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut a,&p,8,&[]);begin(&mut b,&p,8,&[]);
+        let round=a.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        assert_eq!(b.finish_round(&mut e,round,||1.0,&mut||false).err(),Some(SpecError::Forward(Error::IdentityMismatch)));
+        // the receipt was still drained and joined
+        assert_eq!((e.count("join_adaptation"),e.count("drain_verified")),(1,1));
+    }
+
+    #[test]
+    fn a_request_cannot_restart_while_a_draft_is_pending() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,8,&[]);
+        let round=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        assert_eq!(c.verify_commit(&mut e,&mut||false).err(),Some(SpecError::Forward(Error::IdentityMismatch)));
+        assert_eq!(c.finish_request(&mut e),Err(Error::IdentityMismatch));
+        c.finish_round(&mut e,round,||1.0,&mut||false).unwrap();
+        c.finish_request(&mut e).unwrap();
+    }
+
+    #[test]
+    fn policy_and_adaptive_cadence_survive_across_requests() {
+        let p=prompt(5);let mut e=Fake::new(&p[..4]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,6,&[]);
+        drive(&mut c,&mut e,&mut||false).unwrap();
+        c.finish_request(&mut e).unwrap();
+        let rounds_first=e.count("begin_adaptation");
+        let mut e2=Fake::new(&p[..4]);
+        begin(&mut c,&p,6,&[]);
+        drive(&mut c,&mut e2,&mut||false).unwrap();
+        // the adaptive round numbers keep counting (Original `rounds`), the engine sees them
+        assert!(rounds_first>0&&e2.count("begin_adaptation")>0);
+        // the first window of a new request is again T=1: one input row committed
+        assert_eq!(e2.committed.len(),4+1+4+4,"windows of 1, 4, 4 input rows for max_new=6");
+    }
+
+    #[test]
+    fn suffix_lookup_takes_a_longer_window_when_it_agrees_with_the_first_draft() {
+        // the fake model's orbit is a cycle: the suffix index proposes the continuation the MTP also drafts
+        let mut x=11;let mut seq=vec![x];
+        let mut seen=std::collections::HashMap::new();
+        let cycle=loop {if let Some(&at)=seen.get(&x) {break seq[at..seq.len()-1].to_vec();}seen.insert(x,seq.len()-1);x=next(x);seq.push(x);};
+        assert!(cycle.len()>=3);
+        let mut seq=Vec::new();while seq.len()<1200 {seq.extend_from_slice(&cycle);}
+        let prompt=seq;
+        let mut e=Fake::new(&prompt[..prompt.len()-1]);
+        let mut c=OriginalSpecController::new(config(8,2,3)).unwrap();
+        begin(&mut c,&prompt,40,&[]);
+        let mut windows=Vec::new();
+        while let Some(round)=c.verify_commit(&mut e,&mut||false).unwrap() {
+            windows.push((round.offered()+1,round.used_lookup()));
+            c.finish_round(&mut e,round,||1.0,&mut||false).unwrap();
+        }
+        // first window T=1; a lookup then widens the window beyond the MTP's T=2
+        assert_eq!(windows[0],(1,false));
+        assert!(windows.iter().skip(1).any(|&(t,lookup)|lookup&&t>2),"{windows:?}");
+    }
+
+    #[test]
+    fn draft_first_entry_is_a_separate_literal_path_and_drains() {
+        struct First{log:Vec<&'static str>,fail:bool}
+        impl OriginalFirstDraftEngine<u8> for First {
+            fn replay_first_seed_kv(&mut self,_:&u8,t:usize,cell:i64,token:i32)->Result<()> {
+                self.log.push("replay");assert_eq!((t,cell,token),(4,9,5));Ok(())
+            }
+            fn full_first_seed(&mut self,_:&u8,_cell:i64,token:i32,_c:bool)->Result<DraftPick> {
+                self.log.push("seed");if self.fail {return Err(Error::CudaExecution);}Ok(DraftPick{token:next(token),probability:0.9})
+            }
+            fn first_chain_step(&mut self,_cell:i64,_j:usize,prev:i32,_c:bool)->Result<DraftPick> {
+                self.log.push("chain");Ok(DraftPick{token:next(prev),probability:0.9})
+            }
+            fn drain_first_seed(&mut self)->Result<()> {self.log.push("drain");Ok(())}
+        }
+        let prep=DraftPreparation::new(4,3,VOCAB).unwrap();
+        let mut f=First{log:Vec::new(),fail:false};
+        let b=prep.from_committed_seed(&mut f,&0u8,9,5,0.0,false).unwrap();
+        assert_eq!(b.produced(),3);
+        assert_eq!(f.log,["replay","seed","chain","chain","drain"]);
+        let mut f=First{log:Vec::new(),fail:true};
+        assert_eq!(prep.from_committed_seed(&mut f,&0u8,9,5,0.0,false).err(),Some(Error::CudaExecution));
+        assert_eq!(f.log.last(),Some(&"drain"));
+    }
+}

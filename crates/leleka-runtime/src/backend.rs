@@ -12,6 +12,7 @@ mod measurement;
 use crate::{
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
+        original_serve_engine::OriginalServeSettings,
         contract::{Dimension, Position, TokenId},
         dense_weight_cache::DenseWeightCache,
         executor::{QwenForward, TargetStepProduct},
@@ -258,6 +259,36 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::StreamedSpill,
         }),
     })
+}
+/// Explicit Original-literal mode17 serve operator mode: the generate.cpp serve loop
+/// (`OriginalSpecController` over `OriginalServeEngine`) instead of the Rust-native decoder.
+/// Selection builds the production controller with the literal mode17 settings, then loads
+/// fail closed until the verified-window host owners exist (see PORT-GAPS-MODE17.md rows 2/3/5:
+/// the unbound Verifier window producers, the CPU pool/PCIe plan callbacks and verified-window
+/// session publication). No default or fallback path is substituted.
+pub fn spawn_backend_experimental_original_serve(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(unsupported("Original serve CUDA owners require Linux x86_64"));
+    }
+    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
+        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
+        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
+        || config.context_tokens == 0 || config.context_tokens > 262_144
+    {
+        return Err(invalid("Original serve requires inherited sealed KAR, MTP, pinned profile and a valid context"));
+    }
+    let settings = OriginalServeSettings::mode17(
+        i64::from(config.context_tokens),
+        248_320,
+        OriginalServeSettings::coupled_from_environment(),
+    );
+    settings.controller().map_err(|_| invalid("Original serve controller configuration was refused"))?;
+    Err(unsupported(
+        "Original mode17 serve is selected but the verified-window host owners are not wired in this build",
+    ))
 }
 /// Additional retained whole-buffer owners; distinct unadopted operator mode.
 pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
