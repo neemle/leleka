@@ -1,20 +1,23 @@
 //! Print the tensor inventory and per-token byte budget of a GGUF file.
 //!
-//! Run: `cargo run --release -p leleka-gguf --example gguf_inventory -- <file.gguf> [GB/s] [--json]`
+//! Run: `cargo run --release -p leleka-gguf --example gguf_inventory -- <file.gguf> [GB/s] [--json] [--partial]`
 //! The optional bandwidth (default 36.0, the read ceiling measured on the reference laptop) gives the
 //! decode speed ceiling if every per-token byte streamed at that rate. Only the header is read.
+//! `--partial` skips the check that every tensor lies inside the file, for inspecting the header of a
+//! file that is still downloading; the report then says nothing about the tensor data.
 
-use leleka_gguf::Gguf;
 use leleka_gguf::inventory::{Group, Inventory};
+use leleka_gguf::{Gguf, Limits};
 use std::fs::File;
 use std::io::BufReader;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|a| a == "--json");
+    let partial = args.iter().any(|a| a == "--partial");
     let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let Some(path) = positional.first() else {
-        eprintln!("usage: gguf_inventory <file.gguf> [GB/s] [--json]");
+        eprintln!("usage: gguf_inventory <file.gguf> [GB/s] [--json] [--partial]");
         std::process::exit(2);
     };
     let bandwidth: f64 = positional
@@ -27,7 +30,14 @@ fn main() {
         .metadata()
         .unwrap_or_else(|e| fail(&e.to_string()))
         .len();
-    let gguf = Gguf::read(BufReader::with_capacity(1 << 20, file), size)
+    let limits = Limits {
+        check_data_range: !partial,
+        ..Limits::default()
+    };
+    if partial {
+        eprintln!("warning: --partial skips the tensor range check; the file may be incomplete");
+    }
+    let gguf = Gguf::read_with_limits(BufReader::with_capacity(1 << 20, file), size, limits)
         .unwrap_or_else(|e| fail(&format!("{e}")));
     let inv = Inventory::build(&gguf).unwrap_or_else(|e| fail(&format!("{e}")));
 
@@ -37,7 +47,7 @@ fn main() {
     }
     println!("file            {path}");
     println!(
-        "size            {:.3} GB, header ends at byte {}, alignment {}",
+        "size            {:.3} GB on disk now, header ends at byte {}, alignment {}",
         size as f64 / 1e9,
         gguf.data_offset,
         gguf.alignment

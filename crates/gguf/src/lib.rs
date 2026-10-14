@@ -26,6 +26,9 @@ pub struct Limits {
     pub max_array_len: u64,
     pub max_dims: u32,
     pub max_array_depth: u32,
+    /// Check that every tensor lies inside the file. Turn off only to inspect the header of a file
+    /// that is still being written; the result then proves nothing about the tensor data.
+    pub check_data_range: bool,
 }
 
 impl Default for Limits {
@@ -37,6 +40,7 @@ impl Default for Limits {
             max_array_len: 1 << 24,
             max_dims: 8,
             max_array_depth: 4,
+            check_data_range: true,
         }
     }
 }
@@ -414,7 +418,7 @@ impl Gguf {
                 .offset
                 .checked_add(t.bytes)
                 .ok_or_else(|| GgufError::OffsetOutOfRange(t.name.clone()))?;
-            if end > data_len {
+            if limits.check_data_range && end > data_len {
                 return Err(GgufError::OffsetOutOfRange(t.name.clone()));
             }
             spans.push((t, end));
