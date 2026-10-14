@@ -56,6 +56,15 @@ float leleka_dot_mxfp4_q8_0_scalar(const uint8_t *x, const uint8_t *y, size_t nb
 /* The exact per-block integer sums that the dot above scales and adds; used to test exactness. */
 void leleka_mxfp4_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
 
+/* Q8_0 activations: quantize nb blocks of 32 floats (scale = amax / 127 stored as a half, quants
+ * rounded to nearest even and clamped to [-127, 127]); non-finite input is unspecified. */
+void leleka_quantize_q8_0_scalar(const float *x, uint8_t *y, size_t nb);
+/* Q8_0 weights times Q8_0 activations, with exact per-block integer sums as for MXFP4. */
+float leleka_dot_q8_0_q8_0_scalar(const uint8_t *x, const uint8_t *y, size_t nb);
+void leleka_q8_0_q8_0_isums_scalar(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+/* Float to IEEE half, nearest even (exposed to test the conversion). */
+uint16_t leleka_f32_to_f16_scalar(float f);
+
 #if defined(__x86_64__) || defined(_M_X64)
 /* AVX2 level = AVX2 + FMA + F16C. Callers must have verified all three. */
 float leleka_dot_mxfp4_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
@@ -64,9 +73,15 @@ float leleka_dot_mxfp4_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
 float leleka_dot_mxfp4_q8r_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 float leleka_dot_mxfp4_q8r4_avx2(const uint8_t *x, const float *ys, const int8_t *yq, size_t nb);
 void leleka_mxfp4_q8_0_isums_avx2(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+void leleka_quantize_q8_0_avx2(const float *x, uint8_t *y, size_t nb);
+float leleka_dot_q8_0_q8_0_avx2(const uint8_t *x, const uint8_t *y, size_t nb);
+void leleka_q8_0_q8_0_isums_avx2(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+uint16_t leleka_f32_to_f16_f16c(float f);
 /* Callers must have verified AVX2, FMA, F16C and AVX-VNNI. */
 float leleka_dot_mxfp4_q8_0_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb);
 void leleka_mxfp4_q8_0_isums_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
+float leleka_dot_q8_0_q8_0_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb);
+void leleka_q8_0_q8_0_isums_avxvnni(const uint8_t *x, const uint8_t *y, size_t nb, int32_t *out);
 #endif
 
 #if defined(__x86_64__) || defined(_M_X64)

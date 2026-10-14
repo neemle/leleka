@@ -15,6 +15,7 @@ fn main() {
     base()
         .file("csrc/dot_scalar.c")
         .file("csrc/mxfp4_scalar.c")
+        .file("csrc/q8_scalar.c")
         .compile("leleka_cpu_scalar");
 
     if std::env::var_os("CARGO_FEATURE_GGML_ORACLE").is_some() {
@@ -29,7 +30,9 @@ fn main() {
 
     // "AVX2 level" means AVX2 + FMA + F16C (Haswell and later); MSVC's /arch:AVX2 enables all three.
     let mut avx2 = base();
-    avx2.file("csrc/dot_avx2.c").file("csrc/mxfp4_avx2.c");
+    avx2.file("csrc/dot_avx2.c")
+        .file("csrc/mxfp4_avx2.c")
+        .file("csrc/q8_avx2.c");
     if msvc {
         avx2.flag("/arch:AVX2");
     } else {
@@ -41,7 +44,9 @@ fn main() {
     // clang 12+ need -mavxvnni). If the compiler lacks it, the level is simply not built and the
     // Rust side reports it as unsupported.
     let mut vnni = base();
-    vnni.file("csrc/dot_avxvnni.c").file("csrc/mxfp4_avxvnni.c");
+    vnni.file("csrc/dot_avxvnni.c")
+        .file("csrc/mxfp4_avxvnni.c")
+        .file("csrc/q8_avxvnni.c");
     let flags_ok = if msvc {
         vnni.flag("/arch:AVX2");
         true

@@ -52,4 +52,28 @@ static inline float leleka_f16_to_f32(uint16_t h) {
     return f;
 }
 
+
+/* IEEE binary32 to binary16, round to nearest even, overflow to infinity (after the public-domain
+ * float_to_half_rtne method). Relies on the default floating-point rounding mode. */
+static inline uint16_t leleka_f32_to_f16(float f) {
+    union { uint32_t u; float f; } fi, magic;
+    fi.f = f;
+    magic.u = ((127 - 15) + (23 - 10) + 1) << 23;
+    const uint32_t sign = fi.u & 0x80000000u;
+    fi.u ^= sign;
+    uint16_t o;
+    if (fi.u >= ((127u + 16u) << 23)) {
+        o = fi.u > (255u << 23) ? 0x7E00 : 0x7C00;
+    } else if (fi.u < (113u << 23)) {
+        fi.f += magic.f;
+        o = (uint16_t)(fi.u - magic.u);
+    } else {
+        const uint32_t odd = (fi.u >> 13) & 1;
+        fi.u += ((15u - 127u) << 23) + 0xFFFu;
+        fi.u += odd;
+        o = (uint16_t)(fi.u >> 13);
+    }
+    return (uint16_t)(o | (sign >> 16));
+}
+
 #endif

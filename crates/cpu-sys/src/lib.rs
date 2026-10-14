@@ -31,6 +31,22 @@ mod ffi {
         pub fn leleka_dot_mxfp4_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
         #[cfg(target_arch = "x86_64")]
         pub fn leleka_mxfp4_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        pub fn leleka_quantize_q8_0_scalar(x: *const f32, y: *mut u8, nb: usize);
+        pub fn leleka_dot_q8_0_q8_0_scalar(x: *const u8, y: *const u8, nb: usize) -> f32;
+        pub fn leleka_q8_0_q8_0_isums_scalar(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        pub fn leleka_f32_to_f16_scalar(f: f32) -> u16;
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_quantize_q8_0_avx2(x: *const f32, y: *mut u8, nb: usize);
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_dot_q8_0_q8_0_avx2(x: *const u8, y: *const u8, nb: usize) -> f32;
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_q8_0_q8_0_isums_avx2(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
+        #[cfg(target_arch = "x86_64")]
+        pub fn leleka_f32_to_f16_f16c(f: f32) -> u16;
+        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
+        pub fn leleka_dot_q8_0_q8_0_avxvnni(x: *const u8, y: *const u8, nb: usize) -> f32;
+        #[cfg(all(target_arch = "x86_64", leleka_avxvnni))]
+        pub fn leleka_q8_0_q8_0_isums_avxvnni(x: *const u8, y: *const u8, nb: usize, out: *mut i32);
         #[cfg(target_arch = "x86_64")]
         pub fn leleka_dot_mxfp4_q8r_avx2(
             x: *const u8,
@@ -278,6 +294,141 @@ pub fn mxfp4_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(
         let _ = blocks;
         Err(KernelError::Unsupported)
     }
+}
+
+fn check_q8(x: &[u8], y: &[u8]) -> Result<usize, KernelError> {
+    if !x.len().is_multiple_of(Q8_0_BLOCK_BYTES) || x.len() != y.len() {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(x.len() / Q8_0_BLOCK_BYTES)
+}
+
+fn check_quantize(x: &[f32], out: &[u8]) -> Result<usize, KernelError> {
+    if !x.len().is_multiple_of(BLOCK_ELEMS) || out.len() != x.len() / BLOCK_ELEMS * Q8_0_BLOCK_BYTES
+    {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(x.len() / BLOCK_ELEMS)
+}
+
+/// Quantize floats (a multiple of 32) to Q8_0 blocks; scale = amax / 127 as a half, quants rounded
+/// to nearest even and clamped to `[-127, 127]`. Non-finite input gives unspecified (but memory safe)
+/// output. Portable reference for the SIMD quantizer.
+pub fn quantize_q8_0_scalar(x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
+    let blocks = check_quantize(x, out)?;
+    // SAFETY: `x` has `blocks * 32` floats and `out` has `blocks * 34` writable bytes, checked above.
+    unsafe { ffi::leleka_quantize_q8_0_scalar(x.as_ptr(), out.as_mut_ptr(), blocks) };
+    Ok(())
+}
+
+/// AVX2 quantizer; bit-identical to [`quantize_q8_0_scalar`].
+#[cfg(target_arch = "x86_64")]
+pub fn quantize_q8_0_avx2(x: &[f32], out: &mut [u8]) -> Result<(), KernelError> {
+    let blocks = check_quantize(x, out)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    unsafe { ffi::leleka_quantize_q8_0_avx2(x.as_ptr(), out.as_mut_ptr(), blocks) };
+    Ok(())
+}
+
+/// Q8_0 weights (`x`) times Q8_0 activations (`y`), portable reference.
+pub fn dot_q8_0_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_q8(x, y)?;
+    // SAFETY: both slices hold `blocks` 34-byte blocks, checked above.
+    Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_scalar(x.as_ptr(), y.as_ptr(), blocks) })
+}
+
+/// Exact per-block integer sums of a Q8_0 x Q8_0 dot, portable reference.
+pub fn q8_0_q8_0_isums_scalar(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_q8(x, y)?;
+    check_mx_out(blocks, out)?;
+    // SAFETY: sizes checked above; `out` has `blocks` writable elements.
+    unsafe { ffi::leleka_q8_0_q8_0_isums_scalar(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
+    Ok(())
+}
+
+/// AVX2 level of [`dot_q8_0_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_q8_0_q8_0_avx2(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_q8(x, y)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_avx2(x.as_ptr(), y.as_ptr(), blocks) })
+}
+
+/// AVX2 level of [`q8_0_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn q8_0_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_q8(x, y)?;
+    check_mx_out(blocks, out)?;
+    if !avx2_available() {
+        return Err(KernelError::Unsupported);
+    }
+    // SAFETY: sizes checked; AVX2, FMA and F16C verified just above.
+    unsafe { ffi::leleka_q8_0_q8_0_isums_avx2(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr()) };
+    Ok(())
+}
+
+/// AVX-VNNI level of [`dot_q8_0_q8_0_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_q8_0_q8_0_avxvnni(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
+    let blocks = check_q8(x, y)?;
+    if !avxvnni_available() {
+        return Err(KernelError::Unsupported);
+    }
+    #[cfg(leleka_avxvnni)]
+    {
+        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
+        Ok(unsafe { ffi::leleka_dot_q8_0_q8_0_avxvnni(x.as_ptr(), y.as_ptr(), blocks) })
+    }
+    #[cfg(not(leleka_avxvnni))]
+    {
+        let _ = blocks;
+        Err(KernelError::Unsupported)
+    }
+}
+
+/// AVX-VNNI level of [`q8_0_q8_0_isums_scalar`]; exactly equal.
+#[cfg(target_arch = "x86_64")]
+pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), KernelError> {
+    let blocks = check_q8(x, y)?;
+    check_mx_out(blocks, out)?;
+    if !avxvnni_available() {
+        return Err(KernelError::Unsupported);
+    }
+    #[cfg(leleka_avxvnni)]
+    {
+        // SAFETY: sizes checked; AVX2, FMA, F16C and AVX-VNNI verified just above.
+        unsafe {
+            ffi::leleka_q8_0_q8_0_isums_avxvnni(x.as_ptr(), y.as_ptr(), blocks, out.as_mut_ptr())
+        };
+        Ok(())
+    }
+    #[cfg(not(leleka_avxvnni))]
+    {
+        let _ = blocks;
+        Err(KernelError::Unsupported)
+    }
+}
+
+/// Float to IEEE half bits, round to nearest even (portable implementation).
+pub fn f32_to_f16_bits_scalar(value: f32) -> u16 {
+    // SAFETY: pure function of its argument.
+    unsafe { ffi::leleka_f32_to_f16_scalar(value) }
+}
+
+/// Float to IEEE half bits with the F16C instruction; `None` if the CPU lacks it.
+#[cfg(target_arch = "x86_64")]
+pub fn f32_to_f16_bits_f16c(value: f32) -> Option<u16> {
+    if !avx2_available() {
+        return None;
+    }
+    // SAFETY: F16C verified just above.
+    Some(unsafe { ffi::leleka_f32_to_f16_f16c(value) })
 }
 
 /// Test-only access to the pinned ggml reference code (MIT, vendored in the control plane).
