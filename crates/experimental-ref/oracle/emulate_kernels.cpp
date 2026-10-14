@@ -177,6 +177,93 @@ Json scenario_q8() {
     }
     return j;
 }
+
+// ------------------------------------------------------------------------------------------- KV streaming
+struct StreamState {
+    std::vector<int32_t> page_table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot;
+};
+uint64_t state_hash(const StreamState& m, int placed) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto add = [&](const std::vector<int32_t>& v, size_t n) {
+        for (size_t i = 0; i < n; ++i)
+            for (int b = 0; b < 4; ++b) h = (h ^ (uint8_t) ((uint32_t) v[i] >> (8 * b))) * 0x100000001b3ull;
+    };
+    add(m.page_table, m.page_table.size());
+    add(m.slot_block, m.slot_block.size());
+    add(m.slot_stamp, m.slot_stamp.size());
+    add(m.slot_ref, m.slot_ref.size());
+    add(m.miss_slot, (size_t) placed);
+    add(m.ctl, m.ctl.size());
+    return h;
+}
+// Host copy bytes: a pure function of (array, index), mirrored in tests/emulated_kernels.rs.
+uint8_t host_byte(int array, size_t i) { return (uint8_t) (((uint32_t) (i + (size_t) array * 7919u) * 2654435761u) >> 24); }
+
+Json scenario_stream() {
+    const int n_blocks = 1600, n_slots = 1030, cap = 76, n_q = 3, calls = 45;
+    const int runs_len[4] = {2048, 2048, 64, 64};   // Int8 runs of one block: k_q, v_q, k_scale, v_scale
+    StreamState m;
+    m.page_table.assign(n_blocks, 0); m.slot_block.assign(n_slots, 0); m.slot_stamp.assign(n_slots, 0);
+    m.slot_ref.assign(n_slots, 7); m.ctl.assign(16, 5); m.miss_block.assign(n_slots, 0); m.miss_slot.assign(n_slots, 0);
+    std::vector<std::vector<uint8_t>> host(4), slots(4);
+    for (int a = 0; a < 4; ++a) {
+        host[a].resize((size_t) n_blocks * runs_len[a]);
+        for (size_t i = 0; i < host[a].size(); ++i) host[a][i] = host_byte(a, i);
+        slots[a].assign((size_t) n_slots * runs_len[a], 0);
+    }
+    emu_launch(dim3(128), dim3(256), [&] {
+        leleka_kv_stream_reset(m.page_table.data(), m.slot_block.data(), m.slot_stamp.data(), m.slot_ref.data(), m.ctl.data(), n_blocks, n_slots);
+    });
+    Json j;
+    j.num("reset_state_fnv", (long long) state_hash(m, 0));
+    Lcg g(51);
+    std::string call_list = "[";
+    for (int call = 0; call < calls; ++call) {
+        std::vector<int32_t> ids((size_t) n_q * cap, 0), steps((size_t) n_q * 4, 0);
+        for (int q = 0; q < n_q; ++q) {
+            std::set<int> blocks;
+            while ((int) blocks.size() < cap / 4)
+                blocks.insert(g.below(2) ? (int) g.below(n_blocks) : (int) ((call * 7 + g.below(120)) % n_blocks));
+            int w = 0;
+            for (int b : blocks) for (int i = 0; i < 4; ++i) ids[(size_t) q * cap + w++] = b * 4 + i;
+            steps[q * 4 + 3] = w;
+        }
+        emu_launch(dim3(1), dim3(1024), [&] {
+            leleka_kv_stream_resolve(m.page_table.data(), m.slot_block.data(), m.slot_stamp.data(), m.slot_ref.data(), m.ctl.data(),
+                                     m.miss_block.data(), m.miss_slot.data(), n_slots, ids.data(), steps.data(), n_q, cap, PAGE);
+        });
+        emu_launch(dim3(96), dim3(128), [&] {
+            leleka_kv_stream_copy(m.ctl.data(), m.miss_block.data(), m.miss_slot.data(), host[0].data(), host[1].data(), host[2].data(), host[3].data(),
+                                  slots[0].data(), slots[1].data(), slots[2].data(), slots[3].data(), runs_len[0], runs_len[1], runs_len[2], runs_len[3], 4);
+        });
+        const int placed = m.ctl[2];
+        std::string order = "[";
+        for (int k = 0; k < placed; ++k) order += (k ? "," : "") + std::to_string(m.miss_block[k]);
+        std::string ctl = "[";
+        for (int k = 0; k < 16; ++k) ctl += (k ? "," : "") + std::to_string(m.ctl[k]);
+        call_list += std::string(call ? ",\n" : "") + "{\"order\":" + order + "],\"ctl\":" + ctl + "],\"state_fnv\":" +
+                     std::to_string((long long) state_hash(m, placed)) + "}";
+    }
+    j.raw("calls", call_list + "]");
+    j.num("slots_fnv_k_q", (long long) fnv_vec(slots[0])); j.num("slots_fnv_v_q", (long long) fnv_vec(slots[1]));
+    j.num("slots_fnv_k_scale", (long long) fnv_vec(slots[2])); j.num("slots_fnv_v_scale", (long long) fnv_vec(slots[3]));
+
+    // the static ring of the MTP drafter and the plain u4 copy that stands in for cudaMemcpyAsync
+    std::vector<int32_t> ring(37, 0);
+    emu_launch(dim3(64), dim3(256), [&] { leleka_kv_ring_table(ring.data(), 37, 8); });
+    j.ints("ring_table", ring);
+    std::vector<uint8_t> src(100 * 16), dst(100 * 16, 0);
+    for (size_t i = 0; i < src.size(); ++i) src[i] = host_byte(5, i);
+    emu_launch(dim3(2), dim3(128), [&] { leleka_kv_copy_u4(src.data(), dst.data(), 100); });
+    j.num("copy_u4_equal", src == dst);
+
+    // reset again: everything evicted, counters zero
+    emu_launch(dim3(128), dim3(256), [&] {
+        leleka_kv_stream_reset(m.page_table.data(), m.slot_block.data(), m.slot_stamp.data(), m.slot_ref.data(), m.ctl.data(), n_blocks, n_slots);
+    });
+    j.num("final_reset_state_fnv", (long long) state_hash(m, 0));
+    return j;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -184,6 +271,7 @@ int main(int argc, char** argv) {
     root.obj("fwht", scenario_fwht());
     root.obj("q4", scenario_q4());
     root.obj("q8", scenario_q8());
+    root.obj("stream", scenario_stream());
 #ifdef HAVE_SCENARIOS_2
     scenarios_2(root);
 #endif

@@ -16,5 +16,6 @@ pub mod cache;
 pub mod f16;
 pub mod fwht;
 pub mod kv_q8;
+pub mod kv_stream;
 pub mod layout;
 pub mod q4_0;

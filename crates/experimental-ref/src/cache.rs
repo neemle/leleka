@@ -34,6 +34,30 @@ pub struct PoolSet {
 }
 
 impl PoolSet {
+    /// A pool array by the names of `layout::pool_arrays` / `layout::stream_runs`.
+    pub fn array(&self, name: &str) -> Option<&Vec<u8>> {
+        Some(match name {
+            "k_q" => &self.k_q,
+            "v_q" => &self.v_q,
+            "k_scale" => &self.k_scale,
+            "v_scale" => &self.v_scale,
+            "k_q4" => &self.k_q4,
+            "v_q4" => &self.v_q4,
+            _ => return None,
+        })
+    }
+    pub fn array_mut(&mut self, name: &str) -> Option<&mut Vec<u8>> {
+        Some(match name {
+            "k_q" => &mut self.k_q,
+            "v_q" => &mut self.v_q,
+            "k_scale" => &mut self.k_scale,
+            "v_scale" => &mut self.v_scale,
+            "k_q4" => &mut self.k_q4,
+            "v_q4" => &mut self.v_q4,
+            _ => return None,
+        })
+    }
+
     /// Zeroed pools of `rows` physical rows for `format` (rows = pages x n_head_kv x page_size).
     pub fn new(format: KvFormat, shapes: &QsaShapes, rows: u64) -> Result<Self, CacheError> {
         let hd = shapes.head_dim as u64;
