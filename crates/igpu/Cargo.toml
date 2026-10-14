@@ -1,0 +1,20 @@
+[package]
+name = "leleka-igpu"
+version = "0.1.0"
+description = "Integrated-GPU kernels (wgpu, WGSL) for the Leleka gpt-oss runtime: int8 matrix products over Q8_0 and MXFP4 weights"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bytemuck = "1"
+pollster = "0.4"
+wgpu = "26"
+
+[dev-dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-gguf = { path = "../gguf" }
+leleka-cpu-sys = { path = "../cpu-sys" }
+
+[lints]
+workspace = true
