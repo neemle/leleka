@@ -1,54 +1,67 @@
 //! Concrete producer set of the literal Verifier window (child of
 //! `original_verify`). It binds the recorder (`window_record`) to the genuine
-//! owners that already exist and are capturable:
+//! owners and sealed kernels, producer by producer:
 //!
 //! * the verify module (token/step copies, embedding broadcast, ring waits, plan
 //!   copy, PCIe blob staging, CPU-row copy, doorbell, GPU stamps),
-//! * the retained GDN journal (conv / alpha-beta / recurrence),
-//! * the retained QSA journal (tail snapshot and indexer append over the twelve
-//!   resident images),
-//! * the native embedding rows.
+//! * the retained GDN journal (conv / alpha-beta / recurrence) and QSA journal
+//!   (tail snapshot and indexer append over the twelve resident images),
+//! * the native embedding rows and the native head rows (`capture_head_greedy`),
+//! * `Planner` (`original_verify_window_planner.rs`), which plans every other
+//!   Strata call of `record_window` as launches of SEALED PTX assets: hc read,
+//!   q8_1 quantization and native MMVQ projections (`proj`), QSA K/V append, norm/RoPE,
+//!   scores/top-k, KV resolve, decode attention and gate (`qsa`), router, shared expert,
+//!   routed expert groups, hit add and combine (`moe`), final residual write, head
+//!   mixing and PLE layer 1 (`gr`).
 //!
-//! Every other Strata call of `record_window` (hc read, q8_1 quantization,
-//! native MMVQ projections, QSA norm/RoPE/KV append/scores/resolve/decode
-//! attention/gate, router, shared expert, grouped experts, hit add, combine,
-//! final residual write, head mixing, PLE) has NO capturable Rust owner yet.
-//! Those producers fail closed with a named error instead of substituting
-//! prompt-GEMM or per-token arithmetic, so a partially bound window can never be
-//! recorded, replayed or relabelled complete. `UNBOUND_PRODUCERS` is the
-//! authoritative list of what is still missing.
+//! Nothing here substitutes prompt-GEMM or per-token arithmetic. What cannot run is
+//! refused by name: a family whose weights are not attached refuses with
+//! `Original verifier producer unbound: <producer>: ... not attached`, a producer
+//! whose policy variant has no genuine kernel refuses with `... producer unavailable:
+//! <producer>: <why>`, and a kernel asset that is not sealed refuses the whole window
+//! BEFORE capture with `... asset unsealed: <file> (<what>)` (`unsealed_window_assets`
+//! lists them). A partially bound window can therefore never be recorded or replayed.
 use super::*;
+use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
+use super::kernels::{AssetSpec, Launch};
+use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
+use super::planner::{Planner, WindowWeights};
+use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
+use super::qsa::{self, OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, QsaLayerAddrs, QsaRope};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS, staging_blobs_per_group};
 use super::window_record::{
     ExpertTier, HcHalf, Projection, QuantSource, Rows, WindowOps, WindowPolicy, record_window,
 };
-use super::kernels::{AssetSpec, Launch};
-use super::proj::{self, OriginalVerifyProjBinding};
-use super::window_plan::{gdn_index, qsa_index};
 use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 
-/// Producers with no genuine capturable owner in this tree, by recorder method.
-pub const UNBOUND_PRODUCERS: &[&str] = &[
-    "ple_layer1",
-    "hc_read",
-    "qsa_index_k",
-    "qsa_k_norm_rope",
-    "qsa_kv_append",
-    "qsa_q_path",
-    "qsa_index_q_path",
-    "qsa_block_scores_topk",
-    "qsa_kv_resolve",
-    "qsa_decode_attention",
-    "qsa_gate",
-    "router",
-    "shared_expert",
-    "quantize_expert_input",
-    "expert_groups",
-    "hit_add",
-    "combine",
-    "final_write",
-    "head",
-];
+/// Producers with no genuine capturable owner in this tree: none. Every `WindowOps` call is bound; what is
+/// unavailable at run time is reported by `unsealed_window_assets` and by the per-producer refusals above.
+pub const UNBOUND_PRODUCERS: &[&str] = &[];
+
+/// Every kernel asset a window can launch from (all families), regardless of what is attached.
+fn all_window_assets() -> Vec<&'static AssetSpec> {
+    let mut all = Vec::new();
+    all.extend(proj::mmvq_assets());
+    for family in [gr::assets(), qsa::assets(), moe::assets()] {
+        for spec in family {
+            if !all.iter().any(|a: &&AssetSpec| std::ptr::eq(*a, spec)) {
+                all.push(spec);
+            }
+        }
+    }
+    all
+}
+/// The kernel assets that are placeholders or fail their SHA-256 pin: a window cannot be recorded until Root
+/// seals them (`scripts/build-original-verify-ptx.sh`, `docs/cuda-seal-plan-additions-window.json`).
+pub fn unsealed_window_assets() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for spec in all_window_assets() {
+        if spec.sealed().is_err() && !out.contains(&spec.key()) {
+            out.push(spec.key());
+        }
+    }
+    out
+}
 
 /// Per-layer routed-expert blob sizes (`expert_layout().blob_bytes(l)`): the
 /// PCIe share staged by a copy kernel moves whole blobs. Retained for the
@@ -71,8 +84,8 @@ impl OriginalVerifyExpertLayout {
 
 /// The all-owner aggregate of one captured window graph: the GDN journal, the
 /// twelve QSA images and the head rows (`OriginalVerifyResources`), plus the
-/// graph-referenced embedding rows and the expert blob layout. A graph cannot
-/// pair owners of different contexts.
+/// graph-referenced embedding rows and the expert blob layout, and the weight
+/// bindings of every producer family. A graph cannot pair owners of different contexts.
 pub struct OriginalVerifyWindowResources<'a, 'ctx> {
     base: OriginalVerifyResources<'a, 'ctx>,
     embed: OriginalNativeEmbedRows<'ctx>,
@@ -80,6 +93,14 @@ pub struct OriginalVerifyWindowResources<'a, 'ctx> {
     rows: usize,
     /// Native MMVQ projection matrices of the 36 GDN and 12 QSA layers (attached by the model adapter).
     proj: Option<OriginalVerifyProjBinding<'a, 'ctx>>,
+    /// hc weights of the 48 layers, the final mixer and the optional PLE block.
+    gr: Option<OriginalVerifyGrBinding<'a, 'ctx>>,
+    /// QSA norms and indexer projections of the 12 QSA layers.
+    qsa: Option<OriginalVerifyQsaBinding<'a, 'ctx>>,
+    /// Router, shared experts and routed expert formats of the 48 layers.
+    moe: Option<OriginalVerifyMoeBinding<'a, 'ctx>>,
+    /// The per-card fused-GR decisions, read once by `prepare`.
+    gr_cfg: Option<GrConfig>,
 }
 impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     pub fn new(
@@ -94,7 +115,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if !(1..=8).contains(&rows) || base.head.rows() != rows {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(Self { base, embed, experts, rows, proj: None })
+        Ok(Self { base, embed, experts, rows, proj: None, gr: None, qsa: None, moe: None, gr_cfg: None })
     }
     pub fn rows(&self) -> usize {
         self.rows
@@ -102,13 +123,49 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     /// Attach the GDN/QSA native projection matrices (`quantize_q8_1` + `mmvq` producers).
     pub fn with_projections(mut self, proj: OriginalVerifyProjBinding<'a, 'ctx>) -> Result<Self> {
         let context = self.base.journal.context();
+        let geometry = self.base.journal.geometry();
         for i in 0..36 {
-            proj.gdn_addrs(context, &self.base.journal.geometry(), i)?;
+            proj.gdn_addrs(context, &geometry, i)?;
         }
         for i in 0..12 {
-            proj.qsa_addrs(context, &self.base.journal.geometry(), i)?;
+            proj.qsa_addrs(context, &geometry, i)?;
         }
         self.proj = Some(proj);
+        Ok(self)
+    }
+    /// Attach the hyper-connection weights (`hc_read`, `final_write`, `head`, and `ple_layer1` with PLE).
+    /// The PLE binding must match the journal: present exactly when the window carries a PLE history, and
+    /// the SAME history buffer the journal snapshots.
+    pub fn with_gr(mut self, gr: OriginalVerifyGrBinding<'a, 'ctx>) -> Result<Self> {
+        let journal = &self.base.journal;
+        if gr.has_ple() != journal.has_ple() {
+            return Err(Error::InvalidQwenShape);
+        }
+        if gr.has_ple() && Some(gr.ple_addrs()?.history) != journal.ple_history_address()? {
+            return Err(Error::OutputAliasesInput);
+        }
+        self.gr = Some(gr);
+        Ok(self)
+    }
+    /// Attach the QSA layer weights (norms, indexer projections).
+    pub fn with_qsa(mut self, qsa: OriginalVerifyQsaBinding<'a, 'ctx>) -> Result<Self> {
+        qsa.validate_context(self.base.journal.context())?;
+        for q in 0..12 {
+            OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?.validate(&self.base.journal.geometry())?;
+        }
+        self.qsa = Some(qsa);
+        Ok(self)
+    }
+    /// Attach the router / shared-expert weights and the routed experts' formats. The formats' blob sizes must
+    /// equal the expert layout this graph stages PCIe blobs with.
+    pub fn with_moe(mut self, moe: OriginalVerifyMoeBinding<'a, 'ctx>) -> Result<Self> {
+        moe.validate_context(self.base.journal.context())?;
+        for layer in 0..WINDOW_LAYERS {
+            if moe.formats().blob_bytes(layer)? != self.experts.blob_bytes(layer)? {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        self.moe = Some(moe);
         Ok(self)
     }
     /// Every sealed asset the attached producers may launch from. Loaded once, BEFORE capture
@@ -118,10 +175,75 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if let Some(proj) = &self.proj {
             assets.extend(proj.assets());
         }
+        if self.gr.is_some() {
+            assets.extend(gr::assets());
+        }
+        if self.qsa.is_some() {
+            assets.extend(qsa::assets());
+        }
+        if self.moe.is_some() {
+            assets.extend(moe::assets());
+        }
         assets
     }
-    fn prepare(&self) -> Result<()> {
-        self.base.journal.ensure_window_assets(&self.required_assets())
+    /// Pre-capture work: load the sealed modules, read the card's fused-GR decisions, raise the dynamic
+    /// shared-memory limits Original raises once. Any failure leaves the window unrecorded.
+    fn prepare(&mut self, policy: &WindowPolicy) -> Result<()> {
+        self.base.journal.ensure_window_assets(&self.required_assets())?;
+        let cfg = GrConfig::query(&self.base.journal, policy.gr_variant, policy.native_mmvf)?;
+        let mut attributes = Vec::new();
+        if self.gr.is_some() {
+            attributes.extend(gr::shared_attributes(&cfg));
+        }
+        if self.qsa.is_some() {
+            attributes.extend(qsa::shared_attributes(&policy.qsa));
+        }
+        if self.moe.is_some() {
+            attributes.extend(moe::shared_attributes(&Planner::moe_knobs_of(policy)));
+        }
+        self.base.journal.configure_window_shared(&attributes)?;
+        self.gr_cfg = Some(cfg);
+        Ok(())
+    }
+}
+macro_rules! unattached {
+    ($producer:literal, $what:literal) => {
+        Error::InvalidDriverValue(concat!("Original verifier producer unbound: ", $producer, ": ", $what, " not attached"))
+    };
+}
+impl WindowWeights for OriginalVerifyWindowResources<'_, '_> {
+    fn gdn_projections(&self, gdn: usize) -> Result<GdnProjectionAddrs> {
+        let p = self.proj.as_ref().ok_or(unattached!("mmvq", "projection weights"))?;
+        p.gdn_addrs(self.base.journal.context(), &self.base.journal.geometry(), gdn)
+    }
+    fn qsa_projections(&self, q: usize) -> Result<QsaProjectionAddrs> {
+        let p = self.proj.as_ref().ok_or(unattached!("mmvq", "projection weights"))?;
+        p.qsa_addrs(self.base.journal.context(), &self.base.journal.geometry(), q)
+    }
+    fn hc(&self, layer: usize, half: HcHalf) -> Result<gr::HcAddrs> {
+        self.gr.as_ref().ok_or(unattached!("hc_read", "hyper-connection weights"))?.half_addrs(layer, half)
+    }
+    fn head(&self) -> Result<gr::HeadAddrs> {
+        self.gr.as_ref().ok_or(unattached!("head", "output hyper-connection weights"))?.head_addrs()
+    }
+    fn ple(&self) -> Result<Option<gr::PleAddrs>> {
+        let gr = self.gr.as_ref().ok_or(unattached!("ple_layer1", "hyper-connection / PLE weights"))?;
+        if gr.has_ple() { gr.ple_addrs().map(Some) } else { Ok(None) }
+    }
+    fn qsa(&self, q: usize) -> Result<QsaLayerAddrs> {
+        let b = self.qsa.as_ref().ok_or(unattached!("qsa", "QSA layer weights"))?;
+        let kv = OriginalVerifyQsaKvBinding::from_journal(&self.base.qsa, q)?;
+        kv.validate(&self.base.journal.geometry())?;
+        Ok(QsaLayerAddrs { weights: b.addrs(q)?, kv })
+    }
+    fn rope(&self) -> Result<QsaRope> {
+        QsaRope::from_rope(&self.base.qsa.rope())
+    }
+    fn moe(&self, layer: usize) -> Result<MoeLayerAddrs> {
+        self.moe.as_ref().ok_or(unattached!("router", "router / shared-expert weights"))?.addrs(layer)
+    }
+    fn expert_formats(&self) -> Result<&OriginalVerifyExpertFormats> {
+        Ok(self.moe.as_ref().ok_or(unattached!("expert_groups", "routed expert formats"))?.formats())
     }
 }
 impl resources::Sealed for OriginalVerifyWindowResources<'_, '_> {}
@@ -146,12 +268,6 @@ impl<'ctx> OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyWindowResour
     fn native_head_rows_mut(&mut self) -> Result<&mut crate::OriginalNativeHeadRows<'ctx>> {
         self.base.native_head_rows_mut()
     }
-}
-
-macro_rules! unbound {
-    ($name:literal) => {
-        Err(Error::InvalidDriverValue(concat!("Original verifier producer unbound: ", $name)))
-    };
 }
 
 /// The recorder's producer set over one graph's capture stream and resources.
@@ -184,11 +300,21 @@ impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
     fn launch(&mut self, launches: Vec<Launch>) -> Result<()> {
         self.resources.base.journal.submit_launches(self.capture, launches)
     }
-    fn projections(&self) -> Result<&OriginalVerifyProjBinding<'a, 'ctx>> {
-        self.resources
-            .proj
-            .as_ref()
-            .ok_or(Error::InvalidDriverValue("Original verifier producer unbound: mmvq: projection weights not attached"))
+    /// The pure planner over this graph's arena, policy and weight bindings.
+    fn planner(&self) -> Result<Planner<'_>> {
+        let cfg = self
+            .resources
+            .gr_cfg
+            .ok_or(Error::InvalidDriverValue("Original verifier window: resources were not prepared before capture"))?;
+        Ok(Planner::new(&self.resources.base.journal, self.geometry(), self.policy, cfg, &*self.resources))
+    }
+    /// Plan with the planner, then record the launches.
+    fn plan_launch(&mut self, plan: impl FnOnce(&Planner<'_>) -> Result<Vec<Launch>>) -> Result<()> {
+        let launches = {
+            let planner = self.planner()?;
+            plan(&planner)?
+        };
+        self.launch(launches)
     }
     /// Address of a word inside the group's device plan block (`words` int32 units).
     fn plan_word(&self, group: usize, word: usize) -> Result<u64> {
@@ -239,41 +365,26 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn stamp(&mut self, layer: usize, stage: usize) -> Result<()> {
         self.resources.base.journal.capture_stamp(self.capture, layer, stage)
     }
-    fn ple_layer1(&mut self, _: Rows) -> Result<()> {
-        unbound!("ple_layer1")
+    fn ple_layer1(&mut self, rows: Rows) -> Result<()> {
+        let per_row = {
+            let planner = self.planner()?;
+            planner.ple_layer1(rows)?
+        };
+        // Each row's history snapshot (`copy_from_mapped(hist_snap_ + t*HS, ss.ple.hist, HS)`) follows that row.
+        for (row, launches) in per_row {
+            self.launch(launches)?;
+            self.resources.base.journal.capture_ple_snapshot(self.capture, row)?;
+        }
+        Ok(())
     }
-    fn hc_read(&mut self, _: usize, _: HcHalf, _: bool, _: Rows) -> Result<()> {
-        unbound!("hc_read")
+    fn hc_read(&mut self, layer: usize, half: HcHalf, apply: bool, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.hc_read(layer, half, apply, rows))
     }
     fn quantize_q8_1(&mut self, _layer: usize, source: QuantSource, rows: Rows) -> Result<()> {
-        let geometry = self.geometry();
-        let launch = proj::plan_window_quantize(&self.resources.base.journal, &geometry, source, rows)?;
-        self.launch(vec![launch])
+        self.plan_launch(|p| p.quantize_q8_1(source, rows))
     }
     fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
-        let geometry = self.geometry();
-        let context = self.resources.base.journal.context();
-        let binding = self.projections()?;
-        let weight = match projection {
-            Projection::GdnQkv | Projection::GdnGate | Projection::GdnOut => {
-                let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
-                binding.gdn_addrs(context, &geometry, g)?.get(projection)?
-            }
-            Projection::QsaK | Projection::QsaV | Projection::QsaQ | Projection::QsaOut => {
-                let q = qsa_index(layer).ok_or(Error::InvalidQwenShape)?;
-                binding.qsa_addrs(context, &geometry, q)?.get(projection)?
-            }
-        };
-        let launch = proj::plan_window_mmvq(
-            &self.resources.base.journal,
-            &geometry,
-            layer,
-            projection,
-            &weight,
-            rows,
-            self.policy.dispatch,
-        )?;
-        self.launch(vec![launch])
+        self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Conv, self.capture, layer, rows.begin, rows.end)
@@ -284,52 +395,52 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Recurrence, self.capture, layer, rows.begin, rows.end)
     }
-    fn qsa_index_k(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("qsa_index_k")
+    fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.qsa_index_k(q, rows, batched))
     }
-    fn qsa_k_norm_rope(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("qsa_k_norm_rope")
+    fn qsa_k_norm_rope(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.qsa_k_norm_rope(q, rows, batched))
     }
     fn qsa_tail_snapshot(&mut self, layer: usize) -> Result<()> {
         let base = &self.resources.base;
         base.qsa.capture_tail_snapshot(&base.journal, self.capture, layer)
     }
-    fn qsa_kv_append(&mut self, _: usize, _: Rows) -> Result<()> {
-        unbound!("qsa_kv_append")
+    fn qsa_kv_append(&mut self, q: usize, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.qsa_kv_append(q, rows))
     }
     fn qsa_indexer_append(&mut self, layer: usize, rows: Rows) -> Result<()> {
         let base = &self.resources.base;
         base.qsa.capture_append_rows(&base.journal, self.capture, layer, rows.begin, rows.end)
     }
-    fn qsa_q_path(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("qsa_q_path")
+    fn qsa_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.qsa_q_path(q, rows, batched))
     }
-    fn qsa_index_q_path(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("qsa_index_q_path")
+    fn qsa_index_q_path(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.qsa_index_q_path(q, rows, batched))
     }
-    fn qsa_block_scores_topk(&mut self, _: usize, _: Rows) -> Result<()> {
-        unbound!("qsa_block_scores_topk")
+    fn qsa_block_scores_topk(&mut self, q: usize, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.qsa_block_scores_topk(q, rows))
     }
-    fn qsa_kv_resolve(&mut self, _: usize, _: Rows) -> Result<()> {
-        unbound!("qsa_kv_resolve")
+    fn qsa_kv_resolve(&mut self, q: usize, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.qsa_kv_resolve(q, rows))
     }
-    fn qsa_decode_attention(&mut self, _: usize, _: Rows) -> Result<()> {
-        unbound!("qsa_decode_attention")
+    fn qsa_decode_attention(&mut self, q: usize, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.qsa_decode_attention(q, rows))
     }
-    fn qsa_gate(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("qsa_gate")
+    fn qsa_gate(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.qsa_gate(q, rows, batched))
     }
-    fn router(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("router")
+    fn router(&mut self, layer: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.router(layer, rows, batched))
     }
     fn doorbell(&mut self, rows: Rows) -> Result<()> {
         self.resources.base.journal.capture_doorbell(self.capture, rows.begin, rows.end)
     }
-    fn shared_expert(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("shared_expert")
+    fn shared_expert(&mut self, layer: usize, rows: Rows, dec_batch: bool) -> Result<()> {
+        self.plan_launch(|p| p.shared_expert(layer, rows, dec_batch))
     }
-    fn quantize_expert_input(&mut self, _: usize, _: Rows) -> Result<()> {
-        unbound!("quantize_expert_input")
+    fn quantize_expert_input(&mut self, _layer: usize, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.quantize_expert_input(rows))
     }
     fn wait_plan(&mut self, ring: u32, rows: Rows) -> Result<()> {
         self.wait_flag(11, ring)?;
@@ -344,8 +455,8 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
             vec![Arg::Address(device), Arg::Address(mapped), Arg::I32(layout.words as i32)],
         )?])
     }
-    fn expert_groups(&mut self, _: usize, _: Rows, _: ExpertTier) -> Result<()> {
-        unbound!("expert_groups")
+    fn expert_groups(&mut self, layer: usize, rows: Rows, tier: ExpertTier) -> Result<()> {
+        self.plan_launch(|p| p.expert_groups(layer, rows, tier))
     }
     fn wait_copies(&mut self, ring: u32) -> Result<()> {
         self.wait_flag(12, ring)
@@ -409,17 +520,21 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         };
         self.submit(vec![command])
     }
-    fn hit_add(&mut self, _: Rows) -> Result<()> {
-        unbound!("hit_add")
+    fn hit_add(&mut self, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.hit_add(rows))
     }
-    fn combine(&mut self, _: usize, _: Rows, _: bool) -> Result<()> {
-        unbound!("combine")
+    fn combine(&mut self, _layer: usize, rows: Rows, batched: bool) -> Result<()> {
+        self.plan_launch(|p| p.combine(rows, batched))
     }
-    fn final_write(&mut self, _: Rows) -> Result<()> {
-        unbound!("final_write")
+    fn final_write(&mut self, rows: Rows) -> Result<()> {
+        self.plan_launch(|p| p.final_write(rows))
     }
-    fn head(&mut self, _: usize) -> Result<()> {
-        unbound!("head")
+    fn head(&mut self, rows: usize) -> Result<()> {
+        // Per token `lm_head_mix` into the head rows' `mixed` buffer, then the head owner's captured tail:
+        // quantize ALL T, native MMVQ ALL T, greedy argmax (`capture_head_greedy`).
+        let mixed = handle(self.resources.base.head.mixed_mut()?)?.qwen_address();
+        self.plan_launch(|p| p.head_mix(mixed, rows))?;
+        self.resources.base.head.capture_head_greedy(self.capture)
     }
 }
 
@@ -438,7 +553,8 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         }
         let ple = resources.verifier_journal().has_ple();
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
-        resources.prepare()?;
+        let mut resources = resources;
+        resources.prepare(&policy)?;
         self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
             let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
@@ -482,20 +598,5 @@ mod tests {
         assert!(OriginalVerifyExpertLayout::new(zero, 4 << 20).is_err());
         assert_eq!(OriginalVerifyExpertLayout::new([32; WINDOW_LAYERS], 64).unwrap().blob_bytes(47), Ok(32));
         assert!(OriginalVerifyExpertLayout::new([32; WINDOW_LAYERS], 64).unwrap().blob_bytes(48).is_err());
-    }
-
-    #[test]
-    fn unbound_producers_are_listed_once_and_fail_closed_with_their_name() {
-        let mut seen = std::collections::BTreeSet::new();
-        for name in UNBOUND_PRODUCERS {
-            assert!(seen.insert(*name), "{name} listed twice");
-        }
-        let error: Result<()> = unbound!("router");
-        assert_eq!(error, Err(Error::InvalidDriverValue("Original verifier producer unbound: router")));
-        // the bound producers (journals, verify module, embedding) are not on the list
-        for bound in ["embed", "stamp", "quantize_q8_1", "mmvq", "gdn_conv", "gdn_alpha_beta", "gdn_recurrence", "qsa_tail_snapshot",
-            "qsa_indexer_append", "doorbell", "wait_plan", "wait_copies", "pcie_stage", "wait_cpu", "copy_cpu_rows"] {
-            assert!(!UNBOUND_PRODUCERS.contains(&bound), "{bound}");
-        }
     }
 }

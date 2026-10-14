@@ -134,6 +134,10 @@ pub(crate) const fn q8_1_row_bytes(n_in: usize) -> usize {
 pub(crate) const fn is_iq_kind(kind: u32) -> bool {
     matches!(kind, 7 | 16 | 17 | 18 | 21 | 22 | 29)
 }
+/// Both native MMVQ head assets (the IQ one only serves IQ-typed weights).
+pub(crate) fn mmvq_assets() -> Vec<&'static AssetSpec> {
+    vec![&HEAD_NATIVE, &HEAD_IQ]
+}
 /// The sealed asset that serves `native_mmvq` for this ggml type.
 pub(crate) fn mmvq_asset(kind: u32) -> &'static AssetSpec {
     if is_iq_kind(kind) { &HEAD_IQ } else { &HEAD_NATIVE }

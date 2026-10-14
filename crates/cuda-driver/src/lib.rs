@@ -3156,8 +3156,12 @@ pub use original_verify::{
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
-    OriginalVerifyGdnProjections, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
-    OriginalVerifyQsaProjections,
+    HcHalfBuffers, HcLayerBuffers, HcOutputBuffers, OriginalVerifyExpertFormats,
+    OriginalVerifyGdnProjections, OriginalVerifyGrBinding, OriginalVerifyMoeBinding,
+    OriginalVerifyMoeLayerWeights, OriginalVerifyNativeMatrix, OriginalVerifyProjBinding,
+    OriginalVerifyQsaBinding, OriginalVerifyQsaKvBinding, OriginalVerifyQsaLayerWeights,
+    OriginalVerifyQsaPolicy, OriginalVerifyQsaProjections, PleBuffers, PleKeyBuffer, QsaRope,
+    unsealed_window_assets,
 };
 #[cfg(all(
     feature = "cuda-driver",

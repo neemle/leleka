@@ -14,6 +14,7 @@
 #[path="original_verify_window_gr.rs"] pub(crate) mod gr;
 #[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
 #[path="original_verify_window_moe.rs"] pub(crate) mod moe;
+#[path="original_verify_window_planner.rs"] pub(crate) mod planner;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
 pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
 pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};
@@ -369,6 +370,7 @@ impl<'ctx> crate::OriginalNativeHeadGraphResources<'ctx> for OriginalVerifyResou
 
 impl OriginalVerifyGdnJournal<'_, '_>{
  pub(crate) fn has_ple(&self)->bool{self.ple.is_some()}
+ pub(crate) fn ple_history_address(&self)->Result<Option<u64>>{self.ple.map(|b|Ok(handle(b)?.qwen_address())).transpose()}
  pub(crate) fn canonical_identity(&self)->usize{Rc::as_ptr(&self.canonical)as usize}
  pub(crate) fn geometry(&self)->OriginalVerifyGeometry{self.physical.layout.geometry}
  pub fn validate_bank(&self,bank:&OriginalVerifyBank<'_>)->Result<()>{if !Rc::ptr_eq(&self.physical,&bank.physical){return Err(Error::InvalidQwenShape)}self.validate_context(self.physical.context)}
@@ -376,7 +378,10 @@ impl OriginalVerifyGdnJournal<'_, '_>{
 #[path="original_verify_schedule.rs"] mod schedule;
 pub use schedule::{OriginalVerifier,OriginalVerifyWindowResult,OriginalVerifyCpuRows,OriginalVerifyCpuSink};
 #[path="original_verify_window_ops.rs"] mod window_ops;
-pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS};
+pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS,unsealed_window_assets};
+pub use gr::{HcHalfBuffers,HcLayerBuffers,HcOutputBuffers,OriginalVerifyGrBinding,PleBuffers,PleKeyBuffer};
+pub use moe::{OriginalVerifyExpertFormats,OriginalVerifyMoeBinding,OriginalVerifyMoeLayerWeights};
+pub use qsa::{OriginalVerifyQsaBinding,OriginalVerifyQsaKvBinding,OriginalVerifyQsaLayerWeights,OriginalVerifyQsaPolicy,QsaRope};
 pub use window_record::{ExpertTier,HcHalf,Projection,QuantSource,Rows,WindowOps,WindowPolicy,record_window};
 pub use proj::{OriginalVerifyGdnProjections,OriginalVerifyNativeMatrix,OriginalVerifyProjBinding,OriginalVerifyQsaProjections};
 pub use window_plan::{PlanLayout,WINDOW_LAYERS};

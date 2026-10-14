@@ -84,6 +84,18 @@ pub struct WindowPolicy {
     pub variant: bool,
     /// Process-wide MMVQ column layout (`native_mmvq_set_multi_exact`, `STRATA_OLD_IQ_MMVQ`), fixed before capture.
     pub dispatch: crate::NativeHeadDispatch,
+    /// `layer_set_native_bf16` (`--native-bf16`): router logits through the pinned BF16 MMVF.
+    pub native_bf16: bool,
+    /// `shared_expert_set_native_bf16` (`--native-bf16-extra`): the shared expert's scalar gate through MMVF.
+    pub native_bf16_extra: bool,
+    /// `gr_set_native_mmvf` (`--native`): the final residual write and the head mix.
+    pub native_mmvf: bool,
+    /// `ple_set_native_bf16` + `ple_set_native_postops` (`--native`).
+    pub native_ple: bool,
+    /// `fused_gr_variant()` the card's `fused_gr_check` settled on (`STRATA_HC_SPLIT`: unset = staged).
+    pub gr_variant: super::gr::GrVariant,
+    /// Process-wide QSA branch configuration (native QSA / RoPE, INT8 streamed KV, multi-query scores).
+    pub qsa: super::qsa::OriginalVerifyQsaPolicy,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -98,6 +110,12 @@ impl WindowPolicy {
             non_int8_kv: false,
             variant: false,
             dispatch: crate::NativeHeadDispatch { multi_exact: true, old_iq: false },
+            native_bf16: true,
+            native_bf16_extra: true,
+            native_mmvf: true,
+            native_ple: true,
+            gr_variant: super::gr::GrVariant::Staged,
+            qsa: super::qsa::OriginalVerifyQsaPolicy::mode17(),
         }
     }
     pub fn validate_selected(&self) -> Result<()> {
@@ -107,7 +125,8 @@ impl WindowPolicy {
         if self.device_plan || self.cvec || self.non_int8_kv || self.variant {
             return Err(Error::UnsupportedQwenOperation);
         }
-        Ok(())
+        self.qsa.validate()
+
     }
 }
 
