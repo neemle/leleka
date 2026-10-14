@@ -83,6 +83,13 @@ impl<'driver> QwenSession<'driver> {
         Ok(OriginalVerifiedBase { position: self.next_position, ple, gdn, qsa })
     }
 
+    /// The two committed tokens before the next input, oldest first (-1 = absent): the hash context of the
+    /// next window's first PLE row.
+    pub(in crate::qwen_forward) fn original_predecessors(&self) -> Result<[i32; 2]> {
+        self.target_origin()?;
+        Ok(self.predecessors)
+    }
+
     /// The origin the target will have once `rows` more positions are committed on this branch.
     pub(in crate::qwen_forward) fn original_origin_after(&self, rows: usize) -> Result<TargetStepOrigin> {
         self.target_origin()?;

@@ -127,6 +127,48 @@ impl InputStage {
             ple_rows: rows,
         })
     }
+    /// The PLE input rows of one verifier window: for each input token, the sixteen PLE rows its
+    /// two committed predecessors select (`hash::rows`) gathered from the model's own PLE provider
+    /// (the KAR archive when the model is bound to one, else the native table). Row `i`'s
+    /// predecessors are the last two tokens of `predecessors ++ tokens[..i]`, exactly what a
+    /// per-token step would see; the result is `tokens.len() * 2560` floats, row-major.
+    pub(in crate::qwen_forward) fn original_window_ple(
+        binding: &ModelBinding,
+        mut kar: Option<&mut kar_cache::KarPleCache<'_>>,
+        context: &Context<'_>,
+        predecessors: [i32; 2],
+        tokens: &[i32],
+    ) -> Result<Vec<f32>> {
+        if tokens.is_empty() || tokens.len() > 8 {
+            return Err(Error::InvalidDimension);
+        }
+        let mut out = Vec::new();
+        out.try_reserve_exact(tokens.len() * EMBEDDING_VALUES)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut before = predecessors;
+        for &token in tokens {
+            if !(0..VOCABULARY as i32).contains(&token) {
+                return Err(Error::InvalidToken);
+            }
+            let rows = hash::rows(token as u32, before, binding.input_constants())?;
+            let gathered = match (binding.kar_ple_binding(), kar.as_deref_mut()) {
+                (Some(provider), Some(cache)) => {
+                    if !provider.matches(&binding.identity()) || !cache.context_matches(context) {
+                        return Err(Error::IdentityMismatch);
+                    }
+                    cache.gather(provider, &rows)?
+                }
+                (None, None) => gather_ple(binding, &rows).map_err(Error::from)?,
+                _ => return Err(Error::IdentityMismatch),
+            };
+            if gathered.len() != EMBEDDING_VALUES {
+                return Err(Error::InvalidDimension);
+            }
+            out.extend_from_slice(&gathered);
+            before = [before[1], token];
+        }
+        Ok(out)
+    }
     fn prepare(
         binding: &ModelBinding,
         token: TokenId,

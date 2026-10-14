@@ -173,6 +173,15 @@ impl<'ctx> OriginalDraftSession<'ctx>{
         if result.is_err(){self.failed=true;}
         result
     }
+    /// Roll the MTP ring back to `prior` and rebind it to the (already restored) target branch. The
+    /// serve host calls this for a failed round after the target side was repaired: both physical
+    /// restores are attempted by the caller's order (target first, then this).
+    pub(in crate::qwen_forward) fn restore_current(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&QwenSession<'ctx>,prior:&OriginalDraftCheckpoint)->Result<()> {
+        self.restore_physical(binding,dense,prior)?;
+        let actual=session.target_origin()?;
+        self.rebind_restored(prior,&actual)
+    }
     pub(super) fn rebind_restored(&mut self,prior:&OriginalDraftCheckpoint,actual:&TargetStepOrigin)->Result<()> {
         if self.failed||!self.origin.same_prefix(&prior.origin)||!actual.same_session(&prior.origin)
             ||actual.next_position()!=prior.origin.next_position()
