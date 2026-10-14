@@ -1,0 +1,10 @@
+//
+// PLACEHOLDER - NOT GENERATED PTX.
+// TODO-ROOT: compile kar_decode_levels.cu offline with the pinned toolchain
+//   nvcc 12.8.93 -std=c++17 -O3 -ptx -arch=sm_120 --ftz=false --prec-div=true
+//   --prec-sqrt=true --fmad=true kar_decode_levels.cu -o kar_decode_levels.ptx
+// then freeze the source and PTX SHA-256 values in KAR_DECODE_LEVELS_PIN
+// (kar_decode_levels.rs) after the Root GPU smoke passes.
+// The driver refuses this asset while the pin is zero, and this text defines no
+// kernel entry, so it can never be mistaken for a qualified executable.
+//

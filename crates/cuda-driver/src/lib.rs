@@ -73,6 +73,22 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
+pub mod kar_decode_levels;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub mod kar_decode_levels_gpu;
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "kar_decode_levels_gpu_smoke.rs"]
+mod kar_decode_levels_gpu_smoke;
+
 /// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {

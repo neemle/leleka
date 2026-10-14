@@ -690,6 +690,8 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $ty>(address) }
         }};
     }
+    // Closed KAR level-decode ABI; kept in its own file, same module scope.
+    include!("kar_decode_levels_ffi.rs");
     impl Api {
         pub(crate) fn memory_info(&self) -> Result<(usize, usize)> {
             // Lazy fixed resolution leaves unrelated existing/mock APIs intact.
@@ -2045,7 +2047,7 @@ mod enabled {
     target_os = "linux",
     target_pointer_width = "64"
 ))]
-pub(crate) use enabled::Api;
+pub(crate) use enabled::{Api, KarArgument, KarLevelsArgs};
 
 #[cfg(not(all(
     feature = "cuda-driver",
