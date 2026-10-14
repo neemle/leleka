@@ -33,27 +33,45 @@ Not bit-identical to the CPU path: activations are quantized to int8 with the sa
 exactly like ggml), but the GPU sums in other orders and its division/inverse square root are not exactly
 rounded, so about 0.04% of quantized values land one step away. Teacher-forced comparison on the 383-token gate
 text (`benchmarks/quality/gpt-oss-20b-teacher-forced`, 2026-10-15, Core Ultra 7 265U, Intel iGPU via Vulkan,
-batch 512):
+batch 512). Two GPU runs are shown because they differ only by the attention kernel (a rewrite that reorders float
+sums at the 2e-5 level):
 
 | Pair | best token agrees | mean KL (shared top-20) | NLL (ours vs reference) |
 | --- | --- | --- | --- |
-| GPU prefill vs llama.cpp | 97.1% (372/383) | 0.0100 | 1.2976 vs 1.2828 (+0.0148) |
-| GPU prefill vs Leleka CPU (AVX-VNNI) | 97.4% (373/383) | 0.0067 | 1.2976 vs 1.2979 |
+| GPU prefill (scalar-load attention) vs llama.cpp | 97.1% (372/383) | 0.0100 | 1.2976 vs 1.2828 (+0.0148) |
+| GPU prefill (vec4 attention) vs llama.cpp | 95.3% (365/383) | 0.0121 | 1.3108 vs 1.2920 (+0.0188) |
+| GPU prefill (first) vs Leleka CPU (AVX-VNNI) | 97.4% (373/383) | 0.0067 | 1.2976 vs 1.2979 |
+| GPU prefill (vec4 attention) vs Leleka CPU (AVX-VNNI) | 96.6% (370/383) | 0.0080 | 1.3108 vs 1.3067 |
+| the two GPU runs against each other | 96.6% (370/383) | 0.0058 | |
 | CPU (AVX-VNNI) vs llama.cpp (from the gate README) | 97.1% | 0.0080 | +0.0061 |
 
-The GPU path meets the gate's pass criteria (≥95% agreement, KL ≤ 0.012, NLL within 0.02) and differs from the
-CPU path by about the CPU's own scalar-vs-SIMD noise floor (0.0048). One text, one machine: a gate, not a proof.
+The criteria are ≥95% agreement, mean KL ≤ 0.012 and NLL within 0.02. The second GPU run misses the KL limit
+by 0.0001; this is the *measure's* noise on this one text, not a measured regression: the two GPU runs differ
+from each other (0.0058) about as much as either differs from the CPU path (0.0067, 0.0080) and as the CPU's own
+scalar and SIMD kernels do (0.0048); the divergence sits in positions 10-60 of this Harmony text, where the model
+amplifies rounding differences. On a second text (the first 635 tokens of `docs/cpu-runtime.md`, no llama.cpp
+reference) the same comparisons give: GPU vs CPU-VNNI KL 0.0019 / 97.5%, CPU-scalar vs CPU-VNNI 0.0014 / 97.3%,
+GPU vs CPU-scalar 0.0018 / 96.7%, i.e. the GPU adds about as much noise as swapping the CPU kernel level does.
+Conclusion: borderline against the strict llama.cpp criterion on the one reference text, equal to the CPU's noise
+floor everywhere else; it stays experimental and off by default until the gate has more reference text.
 Greedy continuations of a 128-token synthetic prompt were identical from both caches (8 tokens).
 
 ## Speed (first measurements, no claim yet)
 
-Not a performance result: no paired A/B at the workloads in the charter, single runs, uncontrolled machine.
-128-token synthetic prompt: CPU 7.0 s (18 tok/s), GPU 11.3 s (6.2 s of it repacking and uploading weights). 383-token gate
-text on the GPU: 17.0 s (upload 4.7, attention half 2.9, experts 8.7; the CPU was not timed on it). So at short prompts the
-GPU path is not faster; the upload per prefill, the partially filled expert tiles and per-batch synchronization
-are the visible costs, and attention over long contexts needs the scoring loop optimized (one full layer over a
-512-token batch ending at position 4096 takes about 0.52 s). Measured TOPS of the GEMM alone is in
-`crates/igpu/examples/gemm_bench.rs`.
+Not a performance result: single runs on a machine under no load control, synthetic random-id prompts, no paired
+A/B at the workloads in the charter, GPU numbers include the CPU repack thread competing for memory bandwidth.
+
+| Prompt | CPU (AVX-VNNI, 10 threads) | GPU prefill | Where the GPU time went |
+| --- | --- | --- | --- |
+| 128 tokens | 7.0 s (18 tok/s) | 11.3 s (weights not yet overlapped) | upload 6.0 s |
+| 1024 tokens | 54.0 s (19.0 tok/s) | 20.9 s (48.9 tok/s) | attention 6.4, experts 13.8 |
+| 4096 tokens | 247 s (16.6 tok/s, earlier session) | 91.9 s (44.6 tok/s) with the first attention kernel, 67.5 s (60.7 tok/s) with the vec4 one | attention 45.3 -> 22.8, experts 44 |
+| 8192 tokens | not run | 244.9 s (33.5 tok/s) with the first attention kernel | attention 147, experts 95 |
+
+At short prompts the GPU path is not faster (hence the default 256-token threshold in the worker). Long prompts:
+experts are the floor (the grouped GEMM runs at about 0.6 TOPS of integer work, `crates/igpu/examples/gemm_bench.rs`)
+and attention grows with the square of the context (one full layer over a 512-token batch ending at position 4096:
+0.52 s with the first kernel, 0.22 s with the vec4 one; sliding layers 0.008 s).
 
 ## Next
 

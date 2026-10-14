@@ -65,6 +65,27 @@ fn main() {
     .expect("load model");
     let capacity = prompt.len() + decode + 1;
 
+    if std::env::var_os("LELEKA_SKIP_CPU").is_some() {
+        // GPU timing only (long prompts, where the CPU run would take minutes)
+        let mut accel = GpuPrefill::new().expect("a GPU").with_batch(batch);
+        let mut state = State::new(&model.config, capacity);
+        let t = Instant::now();
+        let reuse = model
+            .prefill_reuse_accelerated(&mut state, &prompt, &mut accel, 1, &mut |_, _| true)
+            .expect("gpu prefill")
+            .expect("not cancelled");
+        let s = t.elapsed().as_secs_f64();
+        println!(
+            "gpu prefill: {} tokens in {:.2} s ({:.1} tok/s), next {}\n  {}",
+            prompt.len(),
+            s,
+            prompt.len() as f64 / s,
+            reuse.next,
+            accel.timings().report()
+        );
+        return;
+    }
+
     // CPU
     let mut cpu = State::new(&model.config, capacity);
     let t = Instant::now();
