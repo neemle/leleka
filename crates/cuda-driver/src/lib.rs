@@ -62,7 +62,7 @@ mod original_mtp_loader;
 mod original_mtp_rt;
 mod original_mtp_bank;
 pub use original_mtp_bank::{
-    OriginalMtpLoadFailure, OriginalMtpRtBank, OriginalMtpRtTensor, OriginalMtpTensorKind,
+    OriginalMtpLoadFailure, original_mtp_draft_vocab_bytes, OriginalMtpRtBank, OriginalMtpRtTensor, OriginalMtpTensorKind,
 };
 pub use original_mtp_actor::{
     ActorRefusal as OriginalMtpActorRefusal, DraftSettings as OriginalMtpDraftSettings,
@@ -70,7 +70,7 @@ pub use original_mtp_actor::{
 pub use original_mtp_loader::{
     CoupledPlan as OriginalMtpCoupledPlan, KvFormat as OriginalMtpKvFormat,
     KvMode as OriginalMtpKvMode, KvPlan as OriginalMtpKvPlan, LoaderError as OriginalMtpPlanError,
-    OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadPlan,
+    OriginalMtpCapture, OriginalMtpKvStartup, OriginalMtpLoadPlan, original_mtp_bind_reserve,
     WeightBankPlan as OriginalMtpWeightBankPlan,
 };
 #[cfg(all(

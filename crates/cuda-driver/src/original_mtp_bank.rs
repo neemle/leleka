@@ -133,6 +133,10 @@ impl<'ctx> OriginalMtpRtBank<'ctx> {
     pub fn expert_count(&self) -> usize {
         self.expert_count
     }
+    /// Length of `dense.bin` as loaded.
+    pub fn dense_file_bytes(&self) -> u64 {
+        self.dense_file_bytes
+    }
     /// `vram_` of the Original after the two banks: `dense.bin` + experts.
     pub fn vram_bytes(&self) -> u64 {
         self.dense_file_bytes + self.experts.len() as u64
@@ -283,4 +287,9 @@ impl<'ctx> Context<'ctx> {
             Some(cause),
         )
     }
+}
+
+/// Size probe of `rt/draft_vocab.bin` for `bind_bytes` (`fopen` + `ftell`).
+pub fn original_mtp_draft_vocab_bytes(directory: &Path) -> Option<u64> {
+    rt::observed_draft_vocab_bytes(directory)
 }

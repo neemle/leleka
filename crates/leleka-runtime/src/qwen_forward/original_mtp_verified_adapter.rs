@@ -101,22 +101,34 @@ impl<'ctx> OriginalCommittedMtpReceipt<'ctx>{
 impl<'ctx> OriginalPromptExecutor<'ctx>{
     /// Literal source order: verifier completion -> target commit -> full MTP
     /// draft. This neither commits target state nor accepts tokens; both are
-    /// already evidenced by `OriginalCommittedMtpReceipt`.
+    /// already evidenced by `OriginalCommittedMtpReceipt`.  `max_drafts` and
+    /// the coupled request/history come from the loaded actor (`set_max_drafts`,
+    /// `set_draft_sampling`, `set_draft_history`), as in `MtpDrafter::draft`.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn draft_committed_mtp(&mut self,binding:&ModelBinding,
         session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,
-        receipt:OriginalCommittedMtpReceipt<'ctx>,max_t:usize,coupled:bool,max_drafts:i32,
-        min_p:f32,policy:&OriginalMtpFullPolicy,coupled_history:Option<(SamplerParams,&[i32;4096])>)
+        receipt:OriginalCommittedMtpReceipt<'ctx>,min_p:f32,policy:&OriginalMtpFullPolicy)
         ->Result<OriginalMtpDraftReceipt<'ctx>>{
         receipt.validate(binding,session,self.context)?;
-        if !min_p.is_finite()||max_drafts<0{return Err(Error::InvalidDimension);}
-        let drafter=self.full_mtp_drafter(binding,coupled,max_t)?;
+        if !min_p.is_finite(){return Err(Error::InvalidDimension);}
+        let actor=self.mtp_actor(binding)?;
+        if actor.settings().max_drafts()<0{return Err(Error::InvalidDimension);}
         let completed=draft.with_mtp_transition_ring(binding,session,&receipt.before,&receipt.committed,|ring,prior|{
-            drafter.draft_from_verifier(ring,prior,receipt.window,receipt.selection,
-                receipt.accepted_row,max_drafts,min_p,policy,coupled_history).map_err(driver_error)
+            actor.draft_from_verifier(ring,prior,receipt.window,receipt.selection,
+                receipt.accepted_row,min_p,policy).map_err(driver_error)
         })?;
         draft.publish_mtp_completion(binding,session,&receipt.before,&receipt.committed,&completed)?;
         Ok(OriginalMtpDraftReceipt{binding:binding.identity(),context:self.context,origin:receipt.committed,completed})
+    }
+    /// `mtp.set_draft_sampling(req_sp)` (a no-op unless coupled setup succeeded).
+    pub(in crate::qwen_forward) fn set_mtp_draft_sampling(&mut self,binding:&ModelBinding,
+        params:&SamplerParams)->Result<()> {
+        self.mtp_actor(binding)?.set_draft_sampling(params);Ok(())
+    }
+    /// `mtp.set_draft_history(consumed, n, next)` before the next draft.
+    pub(in crate::qwen_forward) fn set_mtp_draft_history(&mut self,binding:&ModelBinding,
+        tail:&[i32],next:i32)->Result<()> {
+        self.mtp_actor(binding)?.set_draft_history(tail,next).map_err(driver_error)
     }
 }
 

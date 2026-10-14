@@ -35,9 +35,9 @@ fn mismatch(what: &'static str) -> OriginalMtpLoadFailure {
 
 /// `vram_` bookkeeping: the Original adds every allocation of `load`/`bind` to
 /// one counter. Here the figure is the context's own allocation ledger across
-/// the whole load, so it includes every owner (banks, ring, scratch arena,
-/// mapped-adjacent device buffers, subset head) and cannot be asserted by a
-/// caller.
+/// the assembly (ring, scratch arena, subset head, ...) plus the bytes of the
+/// banks the caller loaded earlier (`preloaded_bytes`, taken from the bank
+/// itself), so it cannot be asserted by a caller.
 pub struct OriginalMtpLoadMeter {
     allocated: usize,
     device: i32,
@@ -53,6 +53,7 @@ impl OriginalMtpLoadMeter {
         self,
         context: &Context<'ctx>,
         draft_head: Option<&OriginalMtpDraftHead<'ctx>>,
+        preloaded_bytes: u64,
     ) -> std::result::Result<OriginalMtpLoadEvidence, OriginalMtpLoadFailure> {
         if context.is_poisoned() {
             return Err(inconsistent(Error::ContextPoisoned));
@@ -62,8 +63,11 @@ impl OriginalMtpLoadMeter {
             .checked_sub(self.allocated)
             .filter(|_| context.device_ordinal() == self.device)
             .ok_or_else(|| mismatch("the load ledger is not monotonic on its device"))?;
+        let vram = (vram as u64)
+            .checked_add(preloaded_bytes)
+            .ok_or_else(|| mismatch("the load ledger overflows"))?;
         Ok(OriginalMtpLoadEvidence {
-            vram_bytes: vram as u64,
+            vram_bytes: vram,
             device: self.device,
             draft_vocabulary: draft_head.map(OriginalMtpDraftHead::count),
         })

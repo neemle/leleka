@@ -595,6 +595,42 @@ fn descriptor(role: MtpRole) -> &'static Descriptor {
         .expect("closed MTP role")
 }
 
+/// RT-directory contract for a directory read by the Original-literal loader
+/// (`original_mtp_rt`): the normalized tensor names of tools/mtp_rt.py, with the
+/// kind and shape the retained MTP owners require. The pinned loader above
+/// additionally fixes offsets and digests; the Original does not, so only
+/// (kind, rows, columns) are part of this contract.
+/// `dense.bin` length of the pinned pack (the shipped RT profile).
+pub(crate) fn pinned_dense_bytes() -> u64 {
+    DENSE_BYTES
+}
+pub(crate) fn rt_dense_roles() -> Vec<MtpRole> {
+    DESCRIPTORS
+        .iter()
+        .filter(|d| {
+            d.dense.is_some()
+                && !matches!(
+                    d.role,
+                    MtpRole::IndexProjection | MtpRole::IndexKeyNorm | MtpRole::IndexQueryNorm
+                )
+        })
+        .map(|d| d.role)
+        .collect()
+}
+pub(crate) fn rt_dense_name(role: MtpRole) -> Option<&'static str> {
+    DESCRIPTORS
+        .iter()
+        .find(|d| d.role == role && d.dense.is_some())
+        .map(|d| d.name)
+}
+pub(crate) fn rt_dense_shape(role: MtpRole) -> Option<(MtpKind, usize, usize)> {
+    DESCRIPTORS
+        .iter()
+        .find(|d| d.role == role)
+        .and_then(|d| d.dense)
+        .map(|d| (d.kind, d.rows, d.columns))
+}
+
 /// Validation-only receipt. This cannot construct a verified weights owner.
 struct MtpIndex;
 impl MtpIndex {
@@ -1504,6 +1540,31 @@ mod tests {
                 15, 93, 189, 145, 73, 67, 154, 169, 120, 106, 240, 247, 50, 253
             ]
         );
+    }
+    #[test]
+    fn rt_contract_lists_the_consumed_dense_roles_by_name() {
+        let roles = rt_dense_roles();
+        assert_eq!(roles.len(), 26);
+        assert!(!roles.contains(&MtpRole::ExpertDown) && !roles.contains(&MtpRole::IndexProjection));
+        let mut names: Vec<_> = roles.iter().map(|r| rt_dense_name(*r).unwrap()).collect();
+        assert!(names.contains(&"fc_embedding.weight"));
+        assert!(names.contains(&"pre_fc_norm_hidden.weight"));
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 26);
+        assert_eq!(rt_dense_shape(MtpRole::QueryProjection), Some((MtpKind::Q8_0, 12288, 2560)));
+        assert_eq!(rt_dense_shape(MtpRole::Router), Some((MtpKind::Bf16, 512, 2560)));
+        assert_eq!(rt_dense_shape(MtpRole::KeyNorm), Some((MtpKind::F32, 1, 256)));
+        assert_eq!(rt_dense_shape(MtpRole::ExpertGateUp), None);
+        assert_eq!(rt_dense_name(MtpRole::ExpertDown), None);
+        // every nine-name requirement of the Original loader is a q8_0 role here
+        for name in ["fc_embedding.weight", "fc_hidden.weight", "self_attn.q_proj.weight",
+            "self_attn.k_proj.weight", "self_attn.v_proj.weight", "self_attn.o_proj.weight",
+            "mlp.shared_expert.gate_proj.weight", "mlp.shared_expert.up_proj.weight",
+            "mlp.shared_expert.down_proj.weight"] {
+            let role = DESCRIPTORS.iter().find(|d| d.name == name).unwrap().role;
+            assert_eq!(rt_dense_shape(role).unwrap().0, MtpKind::Q8_0, "{name}");
+        }
     }
     #[test]
     fn malformed_descriptor_input_never_becomes_index() {

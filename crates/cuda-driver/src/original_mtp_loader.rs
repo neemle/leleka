@@ -40,7 +40,7 @@ pub enum LoaderError {
     RingMode,
 }
 impl LoaderError {
-    pub(crate) fn message(self) -> String {
+    pub fn message(self) -> String {
         match self {
             Self::MaxTOutOfRange => "mtp: max_t out of range".into(),
             Self::Geometry => "mtp: invalid geometry".into(),
@@ -122,8 +122,8 @@ impl WeightBankPlan {
     }
 }
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ReadRange { pub offset: u64, pub bytes: u64 }
-pub(crate) struct ExpertReads { offset: u64, end: u64 }
+pub struct ReadRange { pub offset: u64, pub bytes: u64 }
+pub struct ExpertReads { offset: u64, end: u64 }
 impl Iterator for ExpertReads {
     type Item = ReadRange;
     fn next(&mut self) -> Option<ReadRange> {
@@ -327,6 +327,23 @@ pub struct OriginalMtpKvStartup {
     pub int8_rotated: bool,
 }
 
+impl OriginalMtpKvStartup {
+    /// The shipped retained configuration: INT8 draft K/V (no hybrid, no Q4),
+    /// window ring and main streaming enabled, `resident_cells` of resident
+    /// budget (`qsa_set_kv_resident`; `qsa_kv_resident_min()` is 20480).
+    pub fn ring_int8(resident_cells: u64) -> Self {
+        Self {
+            resident_cells,
+            ring_off: false,
+            main_off: false,
+            int8: true,
+            hybrid: false,
+            q4: false,
+            int8_rotated: false,
+        }
+    }
+}
+
 /// Everything `MtpDrafter::load`/`bind` capture from `ModelGeometry`,
 /// `SessionState`, the current device and the call arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,6 +363,31 @@ pub struct OriginalMtpCapture {
     pub kv: OriginalMtpKvStartup,
     /// `coupled_draft_env()` preference.
     pub coupled_requested: bool,
+}
+
+/// `MtpDrafter::bind_bytes` for the startup reserve (generate.cpp:2781), before
+/// any bank exists. `observed_subset_file_bytes` is the `draft_vocab.bin` size
+/// from `original_mtp_draft_vocab_bytes`; `head_row_bytes` the native head's
+/// bytes per vocabulary row. Only the captured `max_t`, vocabulary and coupled
+/// preference matter here; the rest of the capture is checked by `load`.
+pub fn original_mtp_bind_reserve(
+    capture: &OriginalMtpCapture,
+    observed_subset_file_bytes: Option<u64>,
+    head_row_bytes: u64,
+) -> PlanResult<u64> {
+    if capture.vocabulary == 0 || capture.vocabulary > VOCABULARY_LIMIT {
+        return Err(LoaderError::ClosedProfile("vocabulary"));
+    }
+    bind_bytes(BindInputs {
+        max_t: capture.max_t,
+        vocabulary: capture.vocabulary,
+        head_row_bytes,
+        logits_already_owned: false,
+        subset_already_owned: false,
+        observed_subset_file_bytes,
+        coupled_enabled: capture.coupled_requested,
+        coupled_params_already_owned: false,
+    })
 }
 
 /// The planned resources of one load. Immutable; admission against the actual
@@ -438,16 +480,7 @@ impl OriginalMtpLoadPlan {
     /// Neither the logits nor a subset are owned before bind, so this is the
     /// literal upper estimate the startup reserve subtracts.
     pub fn bind_reserve(&self, observed_subset_file_bytes: Option<u64>, head_row_bytes: u64) -> PlanResult<u64> {
-        bind_bytes(BindInputs {
-            max_t: self.capture.max_t,
-            vocabulary: self.capture.vocabulary,
-            head_row_bytes,
-            logits_already_owned: false,
-            subset_already_owned: false,
-            observed_subset_file_bytes,
-            coupled_enabled: self.capture.coupled_requested,
-            coupled_params_already_owned: false,
-        })
+        original_mtp_bind_reserve(&self.capture, observed_subset_file_bytes, head_row_bytes)
     }
     /// Whether the retained full-forward layout must be built with the coupled
     /// resources: `setup_coupled` reaches device allocation for this subset
@@ -607,6 +640,24 @@ mod tests {
             coupled.bind_reserve(None, 1440).unwrap(),
             logits + 248_320 * 4 + (4096 + 4) * 4 + 64 * 64 * 8 + 4096
         );
+    }
+
+    #[test]
+    fn standalone_reserve_matches_the_plan_method_and_checks_its_inputs() {
+        let plan = OriginalMtpLoadPlan::new(capture(), 1).unwrap();
+        assert_eq!(
+            original_mtp_bind_reserve(&capture(), Some(400), 1440).unwrap(),
+            plan.bind_reserve(Some(400), 1440).unwrap()
+        );
+        assert_eq!(
+            original_mtp_bind_reserve(&OriginalMtpCapture { vocabulary: 0, ..capture() }, None, 1).unwrap_err(),
+            LoaderError::ClosedProfile("vocabulary")
+        );
+        assert_eq!(
+            original_mtp_bind_reserve(&OriginalMtpCapture { max_t: 0, ..capture() }, None, 1).unwrap_err(),
+            LoaderError::Geometry
+        );
+        assert_eq!(OriginalMtpKvStartup::ring_int8(20480), kv());
     }
 
     #[test]
