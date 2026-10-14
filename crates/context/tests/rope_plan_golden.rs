@@ -11,11 +11,11 @@
 //! Memory plan: the C++ side is the unmodified `strata-plan` CLI; stdout/stderr text is compared exactly.
 #![allow(clippy::too_many_lines)]
 
-use leleka_runtime::memory_plan::{
+use leleka_context::memory_plan::{
     Costs, Geometry, KvFormat, KvShapes, PlanError, cli_pool, kv_pool_bytes, make_plan,
     make_plan_with_format, state_bytes,
 };
-use leleka_runtime::rope_scaling::{
+use leleka_context::rope_scaling::{
     RopeScaling, RopeScalingType, fill_rope_table, rope_scaled_angle,
 };
 use serde_json::Value;
