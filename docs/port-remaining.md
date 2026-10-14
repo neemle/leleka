@@ -1,0 +1,46 @@
+# Remaining Strata port: status, divergences and call sites
+
+Everything here is verified without a GPU. Items are numbered as in the port brief. Oracle = the Python server and
+engine under `engine/strata`.
+
+## 1. Vision over HTTP
+
+| Piece | Rust | Oracle |
+| --- | --- | --- |
+| Image parts, three dialects | `control-plane/src/chat.rs` (`image_url`), `messages.rs` (`image` blocks), `responses.rs` (`input_image`) | `serve/frontend.py` `_parts_of`, `_image_source`, `images_of` |
+| Template with picture items | `prompt.rs` (`Part`, `render_with_images`) | `serve/chat_template.jinja` |
+| Encoder client, cache, `ENC` protocol | `control-plane/src/vision.rs` | `serve/server.py` `Vision`, `tools/vision/strata_vision.cpp` |
+| Pad expansion, SVE1 files, M-RoPE positions | `crates/serving-policy/src/vision.rs` (existing) | `Service.prepare`, `generate.cpp` |
+| `GENI` line | `wire.rs` (existing) | `StrataEngine.generate` |
+
+Flow of a request with pictures: parse the part in the dialect adapter (all three reduce to a Responses
+`input_image`), `render_request` writes `<|vision_start|><|image_pad|><|vision_end|>` per picture and returns the
+sources in prompt order, the prompt is tokenized, `expand_images` encodes the pictures (holding `Vision::gate`, the
+mutex the worker also holds for every generation, so encoder and engine never share the GPU), turns each pad that
+follows `<|vision_start|>` into one pad per image token (a pad anywhere else stays literal text), concatenates the SVE1
+files into a per-request `req-*.sve` and puts its path in `Generate.embeddings` (`GENI`). The reasoning-budget
+wrap-up pass re-sends the same embeddings. The file is removed when the last clone of the request is dropped.
+
+Configuration: a top-level `vision` object `{exe, mmproj, model, gpu, threads, max_tokens, cuda_device}` (as in the
+Python config). It needs an engine and refuses `lazy_load` (`lazy loading is text-only`). `strata-vision` starts
+before the engine, stops when the engine is unloaded and starts again before the next load. `/props`, `/v1/status`,
+`/api/health` and `/v1/models` report `images`/`modalities`/`architecture` accordingly.
+
+Goldens: `control-plane/tests/fixtures/golden/vision_dialects.json` is recorded from the real Python handlers and
+template by `gen_goldens.py vision_dialects`; `tests/vision_http.rs` replays all fourteen requests over HTTP against
+the mock engine and a stand-in encoder (`tests/fixtures/fake_vision.sh`) and compares prompt text and picture order.
+`crates/serving-policy` already golden-tests the base64 decoder, sources, expansion and position table.
+
+Deliberate divergences:
+
+1. WebP, TIFF, AVIF and other formats `stb_image` cannot read are refused with a clear 400. Python converts them
+   with Pillow; the Python-free serving path has no decoder for them.
+2. A fetched `http(s)` image is capped at 64 MiB and a network failure is a 400 naming it (Python: no cap, an
+   unhandled `URLError`).
+3. `req-*.sve` files are deleted with the request (Python leaves them in its temp directory).
+4. `count_tokens` / `input_tokens` render the prompt with one pad per picture and never start the encoder, as the
+   Python `_count_tokens` does; the true count only exists after encoding.
+5. Local file paths are accepted as image sources exactly as in Python. This lets an API client name any file the
+   server can read as an image (the bytes only reach the encoder), so run the server behind an API key.
+6. The Chat adapter is stricter than Python's: image parts only in user messages, unknown part keys rejected.
+   An image beside a `tool_result` in a Messages user turn is kept (Python drops it).

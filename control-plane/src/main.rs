@@ -946,8 +946,15 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             .ok()
             .map(Arc::from);
     }
+    // The image encoder starts before the engine: a GPU encoder takes its VRAM first, and the engine sizes its
+    // cache from what is left.
+    if let Some(vision) = config.vision.take() {
+        eprintln!("loading the vision encoder ...");
+        state.vision = Some(strata_control::vision::Vision::start(vision).await?);
+    }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let worker_task = config.worker.map(|config| {
+    let worker_task = config.worker.map(|mut config| {
+        config.vision = state.vision.clone();
         let (sender, receiver) = mpsc::channel(16);
         let (control_sender, control_receiver) = mpsc::channel(16);
         state.generation = Some(sender);
@@ -977,6 +984,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     eprintln!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let state_mcp = state.mcp.clone();
+    let state_vision = state.vision.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
     let result = axum::serve(listener, app::router(state))
@@ -992,6 +1000,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     let _ = shutdown_tx.send(true);
     if let Some(hub) = &state_mcp {
         hub.close().await;
+    }
+    if let Some(vision) = &state_vision {
+        vision.close().await;
     }
     if let Some(task) = worker_task {
         task.await?;

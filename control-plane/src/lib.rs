@@ -71,3 +71,4 @@ pub mod settings;
 
 pub mod mcp;
 pub mod reasoning_budget;
+pub mod vision;

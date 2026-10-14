@@ -148,6 +148,29 @@ case "$2" in
       esac
     done
     ;;
+  images)
+    # GEN and GENI: log the line, answer "Hi". $3 is a scratch directory.
+    dir="$3"
+    printf 'boot\n' >> "$dir/boots"
+    printf 'READY 4096 stop\n'
+    while IFS= read -r line; do
+      case "$line" in
+        GEN*)
+          printf '%s\n' "$line" >> "$dir/requests"
+          case "$line" in
+            GENI*)
+              set -- $line
+              # the embeddings path is the field before the token ids
+              eval "emb=\${$(($# - 1))}"
+              [ -s "$emb" ] && printf 'embeddings-present\n' >> "$dir/requests"
+              ;;
+          esac
+          printf 'T 72\nT 105\nDONE 2 7 1.0 2.0 stop 0 0 0 0 0\n' ;;
+        QUIT) exit 0 ;;
+        *) printf 'ERR unexpected request\n' ;;
+      esac
+    done
+    ;;
   stall)
     printf 'READY 4096 stop\n'
     IFS= read -r line || exit 3

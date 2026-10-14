@@ -46,6 +46,8 @@ pub struct Config {
     pub mcp_servers: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
     /// The `mcp` block: timeouts and caps.
     pub mcp_settings: crate::mcp::Settings,
+    /// The image encoder's configuration (started by `serve` before the engine).
+    pub vision: Option<crate::vision::VisionConfig>,
 }
 
 #[derive(Default, Deserialize)]
@@ -78,6 +80,8 @@ struct FileConfig {
     mcp_servers_desktop: Option<serde_json::Value>,
     mcp_config_file: Option<PathBuf>,
     mcp: Option<serde_json::Value>,
+    /// The image encoder (`strata-vision`): without it the server cannot read pictures.
+    vision: Option<crate::vision::VisionConfig>,
 }
 
 #[derive(Deserialize)]
@@ -351,6 +355,7 @@ impl Config {
                 min_free_vram_mib: engine_file
                     .and_then(|engine| engine.min_free_vram_mib)
                     .unwrap_or(0),
+                vision: None,
             }),
             Some(_) => return Err("engine executable cannot be empty".into()),
             None if !args.is_empty() => return Err("engine args require an executable".into()),
@@ -516,7 +521,17 @@ impl Config {
             mcp_servers.extend(crate::mcp::servers_from(block, &location)?);
         }
         let mcp_settings = crate::mcp::settings_from(file.mcp.as_ref().unwrap_or(&null))?;
+        if let Some(vision) = &file.vision {
+            vision.validate()?;
+            if worker.is_none() {
+                return Err("vision requires an engine executable".into());
+            }
+            if worker.as_ref().is_some_and(|worker| worker.lazy) {
+                return Err("lazy loading is text-only; disable vision in the config".into());
+            }
+        }
         Ok(Self {
+            vision: file.vision,
             mcp_servers,
             mcp_settings,
             aliases,
@@ -818,6 +833,49 @@ mod tests {
             )
             .is_err(),
             "owned arguments"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn vision_section_needs_an_engine_and_is_text_only_when_lazy() {
+        let dir = temp("vision");
+        let vision = json!({"exe": "/v/strata-vision", "mmproj": "/v/mmproj.gguf", "model": "/v/model.gguf",
+                            "gpu": true, "threads": 4, "max_tokens": 1024, "cuda_device": 1});
+        let config = load(
+            &dir,
+            json!({"engine": {"executable": "/bin/true"}, "vision": vision}),
+        )
+        .unwrap();
+        let loaded = config.vision.unwrap();
+        assert!(loaded.gpu);
+        assert_eq!(loaded.cuda_device, Some(1));
+        assert_eq!(loaded.max_tokens, Some(1024));
+        assert!(
+            config.worker.unwrap().vision.is_none(),
+            "serve hands the started encoder to the worker"
+        );
+        assert!(
+            load(&dir, json!({"vision": vision}))
+                .err()
+                .unwrap()
+                .contains("requires an engine")
+        );
+        assert!(
+            load(
+                &dir,
+                json!({"engine": {"executable": "/bin/true", "lazy_load": true}, "vision": vision})
+            )
+            .err()
+            .unwrap()
+            .contains("text-only")
+        );
+        assert!(
+            load(
+                &dir,
+                json!({"engine": {"executable": "/bin/true"}, "vision": {"exe": "x"}})
+            )
+            .is_err()
         );
         let _ = fs::remove_dir_all(dir);
     }

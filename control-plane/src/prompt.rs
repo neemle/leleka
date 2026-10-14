@@ -482,11 +482,33 @@ impl Role {
     }
 }
 
+/// One item of a message that carries pictures (`serve/frontend.py` `_parts_of`): the template renders a text item
+/// as its text and an image item as `<|vision_start|><|image_pad|><|vision_end|>`, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    Text(String),
+    /// The image's source: a `data:` URL, an http(s) URL or a local path.
+    Image(String),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Message<'a> {
     pub role: Role,
     pub content: &'a str,
     pub reasoning: Option<&'a str>,
+    /// When set, the message's content for the template is this list (and `content` is not used).
+    pub parts: Option<&'a [Part]>,
+}
+
+impl<'a> Message<'a> {
+    pub fn text(role: Role, content: &'a str, reasoning: Option<&'a str>) -> Self {
+        Self {
+            role,
+            content,
+            reasoning,
+            parts: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -544,6 +566,15 @@ pub fn render_with_tools(
     effort: Effort,
     tools: &[Plain],
 ) -> Result<String, String> {
+    render_with_images(messages, effort, tools).map(|(prompt, _)| prompt)
+}
+
+/// [`render_with_tools`] and the sources of the pictures the prompt contains, in prompt order (`images_of`).
+pub fn render_with_images(
+    messages: &[Message<'_>],
+    effort: Effort,
+    tools: &[Plain],
+) -> Result<(String, Vec<String>), String> {
     if messages.is_empty() {
         return Err("prompt needs a message".into());
     }
@@ -567,9 +598,27 @@ pub fn render_with_tools(
     let chat: Vec<Json> = messages
         .iter()
         .map(|message| {
+            let content = match message.parts {
+                None => Json::str(message.content),
+                Some(parts) => Json::Array(
+                    parts
+                        .iter()
+                        .map(|part| match part {
+                            Part::Text(text) => Json::object([
+                                ("type", Json::str("text")),
+                                ("text", Json::str(text)),
+                            ]),
+                            Part::Image(source) => Json::object([
+                                ("type", Json::str("image")),
+                                ("source", Json::str(source)),
+                            ]),
+                        })
+                        .collect(),
+                ),
+            };
             let mut fields = vec![
                 ("role".to_owned(), Json::str(message.role.name())),
-                ("content".to_owned(), Json::str(message.content)),
+                ("content".to_owned(), content),
             ];
             if let Some(reasoning) = message.reasoning {
                 fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
@@ -577,13 +626,23 @@ pub fn render_with_tools(
             Json::Object(fields)
         })
         .collect();
+    let images = messages
+        .iter()
+        .flat_map(|message| message.parts.unwrap_or(&[]))
+        .filter_map(|part| match part {
+            Part::Image(source) => Some(source.clone()),
+            Part::Text(_) => None,
+        })
+        .collect();
     let tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>()?;
-    pinned().render(&ChatInput {
-        messages: &chat,
-        tools: (!tools.is_empty()).then_some(&tools),
-        add_generation_prompt: true,
-        kwargs: effort.kwargs(),
-    })
+    pinned()
+        .render(&ChatInput {
+            messages: &chat,
+            tools: (!tools.is_empty()).then_some(&tools),
+            add_generation_prompt: true,
+            kwargs: effort.kwargs(),
+        })
+        .map(|prompt| (prompt, images))
 }
 
 #[cfg(test)]
@@ -673,6 +732,7 @@ mod tests {
                         Some(Json::String(text)) => Some(text),
                         _ => None,
                     },
+                    parts: None,
                 })
                 .collect::<Vec<_>>();
             let effort = if name == "thinking disabled" {
@@ -701,6 +761,7 @@ mod tests {
             role: Role::User,
             content,
             reasoning: None,
+            parts: None,
         };
         let messages = [
             user("Weather in Oslo?"),
@@ -708,6 +769,7 @@ mod tests {
                 role: Role::Assistant,
                 content: "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>",
                 reasoning: None,
+                parts: None,
             },
             user("<tool_response>\n{\"temp\": 3}\n</tool_response>"),
             user("And in Bergen?"),
@@ -724,11 +786,13 @@ mod tests {
             role: Role::System,
             content: "rules",
             reasoning: None,
+            parts: None,
         };
         let user = Message {
             role: Role::User,
             content: "question",
             reasoning: None,
+            parts: None,
         };
         assert!(render(&[user, system], Effort::XHigh).is_err());
         assert!(render(&[system], Effort::XHigh).is_err());
@@ -741,6 +805,7 @@ mod tests {
             role: Role::User,
             content: "hi",
             reasoning: None,
+            parts: None,
         }];
         let text = |effort| render(&user, effort).unwrap();
         assert!(text(Effort::XHigh).contains("Reasoning effort is set to xhigh."));

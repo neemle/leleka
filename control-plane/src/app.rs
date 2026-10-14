@@ -41,6 +41,8 @@ pub struct AppState {
     pub chat_template: Option<Arc<str>>,
     /// The MCP servers configured for the operator (`GET /mcp`).
     pub mcp: Option<Arc<crate::mcp::Hub>>,
+    /// The resident image encoder (`vision` in the config); `None`: this server cannot read images.
+    pub vision: Option<Arc<crate::vision::Vision>>,
 }
 
 impl Default for AppState {
@@ -62,6 +64,7 @@ impl Default for AppState {
             started_at: std::time::SystemTime::now(),
             chat_template: None,
             mcp: None,
+            vision: None,
         }
     }
 }

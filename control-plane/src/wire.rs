@@ -57,6 +57,8 @@ pub struct Generate {
     pub cvec: Option<bool>,
     /// `GENI`: path of the SVE1 image-embeddings file for this request.
     pub embeddings: Option<String>,
+    /// Keeps the request's temporary embeddings file until the request (and its wrap-up passes) is gone.
+    pub keep: crate::vision::Keep,
     /// Reasoning-budget wrap-up, executed by the worker; never sent to the engine.
     pub reasoning: Option<ReasoningPlan>,
 }
@@ -318,6 +320,7 @@ mod tests {
                     .get("experimental_speed_projection")
                     .and_then(serde_json::Value::as_bool),
                 embeddings: case["embeddings"].as_str().map(str::to_owned),
+                keep: Default::default(),
                 reasoning: None,
             };
             assert_eq!(

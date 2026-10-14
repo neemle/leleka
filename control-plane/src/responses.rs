@@ -25,7 +25,7 @@ use tokio::sync::{RwLock, mpsc, oneshot};
 
 use crate::{
     app::AppState,
-    prompt::{self, Effort, Message, Role},
+    prompt::{self, Effort, Message, Part, Role},
     response_tools::Catalog,
     tokenizer::Tokenizer,
     tool_output::{self, Incremental, Segment},
@@ -847,12 +847,115 @@ fn parse_request(
     Ok(request)
 }
 
-// Both endpoints must encode the same expanded transcript and chat template.
+/// A request's prompt as the engine reads it: token ids (every image already expanded to its rows) and, with
+/// pictures, the embeddings file `GENI` takes.
+struct Prepared {
+    token_ids: Vec<u32>,
+    embeddings: Option<String>,
+    keep: crate::vision::Keep,
+}
+
+const IMAGE_PAD: &str = "<|image_pad|>";
+const VISION_START: &str = "<|vision_start|>";
+
+fn vision_error(error: crate::vision::VisionError) -> Box<Response> {
+    Box::new(match error {
+        crate::vision::VisionError::Invalid(message) => api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "invalid_image",
+            Some("input"),
+            &message,
+        ),
+        crate::vision::VisionError::Failed(message) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "server_error",
+            "vision_encoder_failed",
+            None,
+            &message,
+        ),
+    })
+}
+
+/// `Service.prepare`'s image branch: encode the pictures (in turn with the engine), then turn each
+/// `<|image_pad|>` the template wrote for one into one pad per image token.
+async fn expand_images(
+    state: &AppState,
+    tokenizer: &Tokenizer,
+    ids: Vec<u32>,
+    images: &[String],
+) -> Result<Prepared, Box<Response>> {
+    let Some(vision) = &state.vision else {
+        return Err(Box::new(api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "images_unsupported",
+            Some("input"),
+            "this server was started without the vision encoder (run setup again and choose 'vision'), so it cannot read images",
+        )));
+    };
+    let first = |text: &str, special: bool| {
+        tokenizer
+            .encode(text, special)
+            .map_err(|e| e.to_string())
+            .and_then(|ids| {
+                ids.first()
+                    .copied()
+                    .ok_or_else(|| format!("{text} has no token"))
+            })
+    };
+    let internal = |message: String| {
+        Box::new(api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server_error",
+            "tokenization_failed",
+            None,
+            &message,
+        ))
+    };
+    let pad = first(IMAGE_PAD, true).map_err(internal)?;
+    let start = first(VISION_START, true).map_err(internal)?;
+    let literal = tokenizer
+        .encode(IMAGE_PAD, false)
+        .map_err(|e| internal(e.to_string()))?;
+    // Encode only while the engine is idle: the engine and the image encoder are separate processes that must
+    // not run on the GPU at the same time.
+    let encoded = {
+        let _turn = vision.gate.lock().await;
+        let mut encoded = Vec::with_capacity(images.len());
+        for source in images {
+            encoded.push(vision.encode(source).await.map_err(vision_error)?);
+        }
+        encoded
+    };
+    let counts: Vec<usize> = encoded.iter().map(|image| image.tokens).collect();
+    let token_ids =
+        leleka_serving_policy::vision::expand_image_pads(&ids, pad, start, &literal, &counts)
+            .map_err(|message| {
+                Box::new(api_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request_error",
+                    "invalid_prompt",
+                    Some("input"),
+                    &message,
+                ))
+            })?;
+    let (path, keep) = vision.combine(&encoded).await.map_err(vision_error)?;
+    Ok(Prepared {
+        token_ids,
+        embeddings: Some(path.to_string_lossy().into_owned()),
+        keep,
+    })
+}
+
+// Both endpoints must encode the same expanded transcript and chat template. `encode_images: false` (the token
+// counters) leaves one pad per picture, as the Python server's count does: nothing is sent to the encoder.
 async fn prepare_input_tokens(
     state: &AppState,
     request: &mut CreateRequest,
     tokenizer: Arc<Tokenizer>,
-) -> Result<Vec<u32>, Box<Response>> {
+    encode_images: bool,
+) -> Result<Prepared, Box<Response>> {
     if let Some(previous) = &request.previous_response_id {
         let history = state.response_history.read().await;
         let Some(saved) = history.get(previous, &request.model) else {
@@ -868,8 +971,8 @@ async fn prepare_input_tokens(
         append_input(&mut transcript, &request.input);
         request.input = Value::Array(transcript);
     }
-    let prompt = match render_request_prompt(request) {
-        Ok(prompt) => prompt,
+    let (prompt, images) = match render_request(request) {
+        Ok(rendered) => rendered,
         Err(message) => {
             return Err(Box::new(api_error(
                 StatusCode::BAD_REQUEST,
@@ -908,7 +1011,14 @@ async fn prepare_input_tokens(
             )));
         }
     };
-    Ok(token_ids)
+    if images.is_empty() || !encode_images {
+        return Ok(Prepared {
+            token_ids,
+            embeddings: None,
+            keep: Default::default(),
+        });
+    }
+    expand_images(state, &tokenizer, token_ids, &images).await
 }
 
 pub async fn count_input_tokens(
@@ -937,9 +1047,11 @@ pub async fn count_input_tokens(
             "configure tokenizer_dir to enable input token counting",
         );
     };
-    match prepare_input_tokens(&state, &mut request, tokenizer.clone()).await {
-        Ok(ids) => Json(json!({"object": "response.input_tokens", "input_tokens": ids.len()}))
-            .into_response(),
+    match prepare_input_tokens(&state, &mut request, tokenizer.clone(), false).await {
+        Ok(prepared) => Json(
+            json!({"object": "response.input_tokens", "input_tokens": prepared.token_ids.len()}),
+        )
+        .into_response(),
         Err(error) => *error,
     }
 }
@@ -1002,8 +1114,12 @@ pub async fn create(
         );
     }
     request.apply_defaults(&state.settings);
-    let token_ids = match prepare_input_tokens(&state, &mut request, tokenizer.clone()).await {
-        Ok(ids) => ids,
+    let Prepared {
+        token_ids,
+        embeddings,
+        keep,
+    } = match prepare_input_tokens(&state, &mut request, tokenizer.clone(), true).await {
+        Ok(prepared) => prepared,
         Err(error) => return *error,
     };
     let remaining = state
@@ -1025,7 +1141,8 @@ pub async fn create(
         sampling: request.sampling(),
         tune: request.strata_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
-        embeddings: None,
+        embeddings,
+        keep,
         reasoning: reasoning_plan(&request, &state, tokenizer),
     };
     if request.stream {
@@ -1433,10 +1550,37 @@ fn is_structured(request: &CreateRequest) -> bool {
         .is_some_and(|text| !matches!(text.format, TextFormat::Text))
 }
 
+/// The prompt text, for tests and callers that do not read pictures.
+#[cfg(test)]
 fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
-    let mut owned = Vec::<(Role, String, Option<String>)>::new();
+    render_request(request).map(|(prompt, _)| prompt)
+}
+
+/// One message of the request while the prompt is assembled.
+struct Owned {
+    role: Role,
+    content: String,
+    reasoning: Option<String>,
+    /// Set for a user message that carries pictures.
+    parts: Option<Vec<Part>>,
+}
+
+impl Owned {
+    fn new(role: Role, content: String, reasoning: Option<String>) -> Self {
+        Self {
+            role,
+            content,
+            reasoning,
+            parts: None,
+        }
+    }
+}
+
+/// The rendered prompt and the sources of its pictures, in prompt order.
+fn render_request(request: &CreateRequest) -> Result<(String, Vec<String>), String> {
+    let mut owned = Vec::<Owned>::new();
     if let Some(instructions) = &request.instructions {
-        owned.push((Role::System, instructions.clone(), None));
+        owned.push(Owned::new(Role::System, instructions.clone(), None));
     }
     if let Some(name) = request.forced_tool() {
         let kind = if request
@@ -1448,7 +1592,7 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
         } else {
             "function"
         };
-        owned.push((
+        owned.push(Owned::new(
             Role::System,
             format!(
                 "Call exactly one {kind} in this response: {name}. Do not call any other tool."
@@ -1456,14 +1600,14 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
             None,
         ));
     } else if request.tools_required() {
-        owned.push((
+        owned.push(Owned::new(
             Role::System,
             "Call at least one tool in this response.".to_owned(),
             None,
         ));
     }
     if let Some(allowed) = request.allowed_tools() {
-        owned.push((Role::System, if allowed.is_empty() {
+        owned.push(Owned::new(Role::System, if allowed.is_empty() {
             "Do not call any tools in this response.".to_owned()
         } else {
             format!("Only these tools may be called in this response: {}. Do not call any other tool.", serde_json::to_string(allowed).expect("selector serialization"))
@@ -1473,7 +1617,7 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
         && !request.tools_disabled()
         && !request.tools.is_empty()
     {
-        owned.push((
+        owned.push(Owned::new(
             Role::System,
             "Use at most one tool call in this response.".to_owned(),
             None,
@@ -1489,11 +1633,11 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
             if !request.tools_disabled() && !request.tools.is_empty() {
                 instruction.push_str(" Function calls still use the tool-call format; this JSON requirement applies to your final text answer after any necessary tool results.");
             }
-            owned.push((Role::System, instruction, None));
+            owned.push(Owned::new(Role::System, instruction, None));
         }
     }
     if let Some(input) = request.input.as_str() {
-        owned.push((Role::User, input.to_owned(), None));
+        owned.push(Owned::new(Role::User, input.to_owned(), None));
     } else {
         let items = request
             .input
@@ -1549,22 +1693,47 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
                         Some("assistant") => Role::Assistant,
                         _ => return Err("unsupported input message role".into()),
                     };
+                    let mut pictures: Option<Vec<Part>> = None;
                     let content = match item.get("content") {
                         Some(Value::String(text)) => text.clone(),
                         Some(Value::Array(parts)) => {
                             let mut text = String::new();
+                            let mut listed = Vec::new();
                             for part in parts {
-                                if !matches!(
-                                    part.get("type").and_then(Value::as_str),
-                                    Some("input_text" | "output_text")
-                                ) {
-                                    return Err("only text content parts are supported".into());
+                                match part.get("type").and_then(Value::as_str) {
+                                    Some("input_text" | "output_text") => {
+                                        let piece = part
+                                            .get("text")
+                                            .and_then(Value::as_str)
+                                            .ok_or("text part needs text")?;
+                                        text.push_str(piece);
+                                        listed.push(Part::Text(piece.to_owned()));
+                                    }
+                                    Some("input_image") => {
+                                        listed.push(Part::Image(
+                                            leleka_serving_policy::vision::image_source(part),
+                                        ));
+                                    }
+                                    _ => {
+                                        return Err(
+                                            "only text and image content parts are supported"
+                                                .into(),
+                                        );
+                                    }
                                 }
-                                text.push_str(
-                                    part.get("text")
-                                        .and_then(Value::as_str)
-                                        .ok_or("text part needs text")?,
-                                );
+                            }
+                            if listed.iter().any(|part| matches!(part, Part::Image(_))) {
+                                match role {
+                                    Role::User => pictures = Some(listed),
+                                    Role::System | Role::Developer => {
+                                        return Err("System message cannot contain images.".into());
+                                    }
+                                    Role::Assistant => {
+                                        return Err(
+                                            "images are only supported in user messages".into()
+                                        );
+                                    }
+                                }
                             }
                             text
                         }
@@ -1573,10 +1742,15 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
                     if role != Role::Assistant
                         && let Some(thought) = reasoning.take()
                     {
-                        owned.push((Role::Assistant, String::new(), Some(thought)));
+                        owned.push(Owned::new(Role::Assistant, String::new(), Some(thought)));
                     }
                     if role == Role::Assistant
-                        && let Some((Role::Assistant, previous, thought)) = owned.last_mut()
+                        && let Some(Owned {
+                            role: Role::Assistant,
+                            content: previous,
+                            reasoning: thought,
+                            parts: None,
+                        }) = owned.last_mut()
                     {
                         if !previous.is_empty() && !content.is_empty() {
                             previous.push('\n');
@@ -1587,7 +1761,9 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
                             current.push_str(&next);
                         }
                     } else {
-                        owned.push((role, content, reasoning.take()));
+                        let mut message = Owned::new(role, content, reasoning.take());
+                        message.parts = pictures;
+                        owned.push(message);
                     }
                 }
                 "function_call" | "custom_tool_call" => {
@@ -1710,7 +1886,13 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        if let Some((Role::Assistant, content, thought)) = owned.last_mut() {
+                        if let Some(Owned {
+                            role: Role::Assistant,
+                            content,
+                            reasoning: thought,
+                            parts: None,
+                        }) = owned.last_mut()
+                        {
                             content.truncate(content.trim_end().len());
                             if !content.is_empty() {
                                 content.push_str("\n\n");
@@ -1720,9 +1902,9 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
                                 thought.get_or_insert_with(String::new).push_str(&next);
                             }
                         } else {
-                            owned.push((Role::Assistant, call_text, reasoning.take()));
+                            owned.push(Owned::new(Role::Assistant, call_text, reasoning.take()));
                         }
-                        owned.push((Role::User, output_text, None));
+                        owned.push(Owned::new(Role::User, output_text, None));
                         calls.clear();
                         outputs.clear();
                         custom_calls.clear();
@@ -1744,17 +1926,18 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
     // The pinned Qwen template only accepts leading instruction messages.
     // Keep all instruction text and its order/authority; never demote a late
     // developer instruction (including approval criteria) into user content.
-    owned.sort_by_key(|(role, _, _)| !matches!(role, Role::System | Role::Developer));
+    owned.sort_by_key(|o| !matches!(o.role, Role::System | Role::Developer));
     let messages = owned
         .iter()
-        .map(|(role, content, reasoning)| Message {
-            role: *role,
-            content,
-            reasoning: reasoning.as_deref(),
+        .map(|o| Message {
+            role: o.role,
+            content: &o.content,
+            reasoning: o.reasoning.as_deref(),
+            parts: o.parts.as_deref(),
         })
         .collect::<Vec<_>>();
     let catalog = Catalog::new(&request.tools)?;
-    prompt::render_with_tools(
+    prompt::render_with_images(
         &messages,
         reasoning_effort(request).map_err(|(_, message)| message.to_owned())?,
         if request.tools_disabled() {
@@ -3424,21 +3607,25 @@ mod tests {
                     role: Role::System,
                     content: "Initial instructions",
                     reasoning: None,
+                    parts: None,
                 },
                 Message {
                     role: Role::Developer,
                     content: "Apply the approval criteria strictly",
                     reasoning: None,
+                    parts: None,
                 },
                 Message {
                     role: Role::Developer,
                     content: "Return the structured decision",
                     reasoning: None,
+                    parts: None,
                 },
                 Message {
                     role: Role::User,
                     content: "Review the proposed read",
                     reasoning: None,
+                    parts: None,
                 },
             ],
             Effort::XHigh,
@@ -4151,6 +4338,7 @@ mod tests {
                 role: Role::User,
                 content: "Hello",
                 reasoning: None,
+                parts: None,
             }],
             Effort::None,
         )

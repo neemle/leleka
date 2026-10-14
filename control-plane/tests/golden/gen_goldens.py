@@ -539,8 +539,72 @@ def vision():
                      "base64": b64, "sources": src, "prepare": prepared}, dest="policy")
 
 
+def vision_dialects():
+    """Chat and Messages requests that carry pictures, through the real `openai_to_messages` / `anthropic_to_messages`
+    and the real chat template: the prompt text and the picture sources in prompt order."""
+    import base64
+    from pathlib import Path
+    from serve.frontend import ChatTemplate, anthropic_to_messages, images_of, openai_to_messages
+
+    template = ChatTemplate(Path(ENGINE) / "serve" / "chat_template.jinja")
+    counter = iter(range(1, 250))
+
+    def url():
+        # a PNG signature and one tag byte: the tests find the picture again by its last byte
+        return "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + bytes([next(counter)])).decode()
+
+    def chat(messages):
+        return {"dialect": "chat", "request": {"messages": messages, "reasoning_effort": "none"}}
+
+    def claude(messages, system=None):
+        request = {"messages": messages, "thinking": {"type": "disabled"}}
+        if system:
+            request["system"] = system
+        return {"dialect": "messages", "request": request}
+
+    def b64(media="image/png"):
+        data = url().split(",", 1)[1]
+        return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
+
+    cases = [
+        chat([{"role": "user", "content": [{"type": "text", "text": "what is this?"},
+                                           {"type": "image_url", "image_url": {"url": url(), "detail": "high"}}]}]),
+        chat([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": url()}}]}]),
+        chat([{"role": "user", "content": [{"type": "image_url", "image_url": url()}, {"type": "text", "text": "after"}]}]),
+        chat([{"role": "user", "content": [{"type": "text", "text": "a"}, {"type": "image_url", "image_url": {"url": url()}},
+                                           {"type": "text", "text": "b"}, {"type": "image_url", "image_url": url()},
+                                           {"type": "text", "text": "c"}]}]),
+        chat([{"role": "system", "content": "be brief"},
+              {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url()}}, {"type": "text", "text": "x"}]}]),
+        chat([{"role": "user", "content": "first"}, {"role": "assistant", "content": "ok"},
+              {"role": "user", "content": [{"type": "text", "text": "again"}, {"type": "image_url", "image_url": {"url": url()}}]}]),
+        chat([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": url()}}]},
+              {"role": "assistant", "content": "a cat"},
+              {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url()}}, {"type": "text", "text": "and?"}]}]),
+        chat([{"role": "user", "content": [{"type": "text", "text": "the docs say <|image_pad|> marks an image"},
+                                           {"type": "image_url", "image_url": {"url": url()}}]}]),
+        claude([{"role": "user", "content": [b64(), {"type": "text", "text": "describe"}]}]),
+        claude([{"role": "user", "content": [{"type": "text", "text": "describe"}, b64("image/jpeg")]}], system="be brief"),
+        claude([{"role": "user", "content": [b64(), b64(), {"type": "text", "text": "compare"}]}]),
+        claude([{"role": "user", "content": [{"type": "text", "text": "look"}, {"type": "image", "source": {"type": "url", "url": url()}}]}]),
+        claude([{"role": "user", "content": [{"type": "image", "source": {"type": "url", "url": url()}}]}]),
+        claude([{"role": "user", "content": "first"}, {"role": "assistant", "content": [{"type": "text", "text": "ok"}]},
+                {"role": "user", "content": [b64(), {"type": "text", "text": "now this"}]}]),
+    ]
+    out = []
+    for case in cases:
+        req = case["request"]
+        if case["dialect"] == "chat":
+            messages, tools, kw = openai_to_messages(req)
+        else:
+            messages, tools, kw = anthropic_to_messages(req)
+        out.append({**case, "prompt": template.render(messages, tools=tools, **kw), "images": images_of(messages)})
+    write("vision_dialects", {"source": "serve/frontend.py openai_to_messages / anthropic_to_messages + chat_template.jinja",
+                              "cases": out})
+
+
 SECTIONS = {"gen_lines": gen_lines, "shared": shared, "reasoning": reasoning, "http": http_surface,
-            "timings": timings, "vision": vision}
+            "timings": timings, "vision": vision, "vision_dialects": vision_dialects}
 
 
 def main(argv):

@@ -91,26 +91,105 @@ type Invalid = (&'static str, &'static str);
 fn invalid(param: &'static str, message: &'static str) -> Invalid {
     (param, message)
 }
-fn content(value: Option<Value>) -> Result<Option<String>, Invalid> {
+/// A message's content: plain text, or (user messages only) the list of text and picture parts in the Responses
+/// shape (`input_text` / `input_image`), whose order the template keeps.
+enum Content {
+    Text(String),
+    Parts(Vec<Value>),
+}
+
+impl Content {
+    fn text(self) -> Option<String> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Parts(_) => None,
+        }
+    }
+
+    fn into_value(self) -> Value {
+        match self {
+            Self::Text(text) => Value::String(text),
+            Self::Parts(parts) => Value::Array(parts),
+        }
+    }
+}
+
+/// An `image_url` part (`serve/frontend.py` `_image_source`): `"image_url": {"url": ..., "detail": ...}` or the bare
+/// string. The source itself is checked when it is read, so an empty one fails there with the Python server's words.
+fn image_part(part: &serde_json::Map<String, Value>) -> Result<Value, Invalid> {
+    let bad = || {
+        invalid(
+            "messages",
+            "image_url parts need an image_url of text or {url, detail}",
+        )
+    };
+    if part
+        .keys()
+        .any(|k| !matches!(k.as_str(), "type" | "image_url"))
+    {
+        return Err(bad());
+    }
+    let url = match part.get("image_url") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(url)) => url.clone(),
+        Some(Value::Object(object)) => {
+            if object
+                .keys()
+                .any(|k| !matches!(k.as_str(), "url" | "detail"))
+            {
+                return Err(bad());
+            }
+            match object.get("url") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(url)) => url.clone(),
+                _ => return Err(bad()),
+            }
+        }
+        _ => return Err(bad()),
+    };
+    Ok(json!({"type": "input_image", "image_url": url}))
+}
+
+fn content(value: Option<Value>, role: &str) -> Result<Option<Content>, Invalid> {
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
+        Some(Value::String(s)) => Ok(Some(Content::Text(s))),
         Some(Value::Array(parts)) => {
             let mut text = String::new();
+            let mut listed = Vec::new();
+            let mut pictures = false;
             for part in parts {
                 let object = part
                     .as_object()
                     .ok_or(invalid("messages", "content must contain text parts"))?;
-                if object.len() != 2 || part["type"] != "text" {
-                    return Err(invalid("messages", "only text content parts are supported"));
+                if part["type"] == "image_url" {
+                    if role != "user" {
+                        return Err(invalid(
+                            "messages",
+                            "image content is only supported in user messages",
+                        ));
+                    }
+                    pictures = true;
+                    listed.push(image_part(object)?);
+                    continue;
                 }
-                text.push_str(
-                    part["text"]
-                        .as_str()
-                        .ok_or(invalid("messages", "text part needs a string"))?,
-                );
+                if object.len() != 2 || part["type"] != "text" {
+                    return Err(invalid(
+                        "messages",
+                        "only text and image_url content parts are supported",
+                    ));
+                }
+                let piece = part["text"]
+                    .as_str()
+                    .ok_or(invalid("messages", "text part needs a string"))?;
+                text.push_str(piece);
+                listed.push(json!({"type": "input_text", "text": piece}));
             }
-            Ok(Some(text))
+            Ok(Some(if pictures {
+                Content::Parts(listed)
+            } else {
+                Content::Text(text)
+            }))
         }
         _ => Err(invalid("messages", "content must be text or text parts")),
     }
@@ -173,7 +252,7 @@ impl Request {
             if message.refusal.is_some() {
                 return Err(invalid("messages", "refusal content is not supported"));
             }
-            let text = content(message.content)?;
+            let text = content(message.content, &message.role)?;
             match message.role.as_str() {
                 "system" | "developer" | "user" | "assistant" => {
                     if message.tool_call_id.is_some()
@@ -192,7 +271,7 @@ impl Request {
                         ));
                     }
                     if let Some(text) = text {
-                        input.push(json!({"role":message.role,"content":text}));
+                        input.push(json!({"role":message.role,"content":text.into_value()}));
                     }
                     for call in calls {
                         if call.kind != "function" {
@@ -208,7 +287,7 @@ impl Request {
                     if message.tool_calls.is_some() {
                         return Err(invalid("messages", "tool result cannot declare tool calls"));
                     }
-                    input.push(json!({"type":"function_call_output", "call_id":message.tool_call_id.ok_or(invalid("messages", "tool result needs tool_call_id"))?, "output":text.ok_or(invalid("messages", "tool result needs text"))?}));
+                    input.push(json!({"type":"function_call_output", "call_id":message.tool_call_id.ok_or(invalid("messages", "tool result needs tool_call_id"))?, "output":text.and_then(Content::text).ok_or(invalid("messages", "tool result needs text"))?}));
                 }
                 _ => return Err(invalid("messages", "unsupported message role")),
             }

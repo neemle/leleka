@@ -171,7 +171,7 @@ pub async fn api_health(State(state): State<AppState>) -> Response {
     reply(
         StatusCode::OK,
         json!({"status": "ok", "max_context": context_of(&worker), "model": state.model,
-               "images": false, "api_key": state.api_key.is_some(),
+               "images": state.vision.is_some(), "api_key": state.api_key.is_some(),
                "loaded": is_loaded(&worker), "service": "strata"}),
     )
 }
@@ -247,7 +247,7 @@ pub async fn props(State(state): State<AppState>, request: Request) -> Response 
             "total_slots": 1,
             "model_alias": state.model,
             "chat_template": state.chat_template.as_deref().unwrap_or(DEFAULT_CHAT_TEMPLATE),
-            "modalities": {"vision": false},
+            "modalities": {"vision": state.vision.is_some()},
             "models_autoload": state.control.is_some(),
             "is_sleeping": !is_loaded(&worker),
             "build_info": format!("Strata Next {}", env!("CARGO_PKG_VERSION")),
@@ -314,7 +314,7 @@ async fn status_value(state: &AppState) -> Value {
         "context": {"native": context, "max_positions": context},
         "concurrency": {"serving": 1, "requested": 1},
         "dialects": ["/v1/chat/completions", "/v1/messages", "/v1/responses"],
-        "vision": {"enabled": false, "available": false, "error": null},
+        "vision": {"enabled": state.vision.is_some(), "available": state.vision.is_some(), "error": null},
         "activity": {"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
                      "last_request_at": last_at},
         "last_timings": timings,

@@ -117,6 +117,9 @@ pub struct WorkerConfig {
     pub before_load: Option<BeforeLoad>,
     /// Reload only when this much VRAM is free (MiB); 0 = always.
     pub min_free_vram_mib: u64,
+    /// The image encoder: stopped with the engine, started again before it, and never on the GPU at the same
+    /// time as a generation.
+    pub vision: Option<Arc<crate::vision::Vision>>,
 }
 
 impl Default for WorkerConfig {
@@ -132,6 +135,7 @@ impl Default for WorkerConfig {
             stall_timeout: None,
             before_load: None,
             min_free_vram_mib: 0,
+            vision: None,
         }
     }
 }
@@ -322,6 +326,20 @@ pub async fn run_supervised(
                 LoadError::GpuBusy(m) | LoadError::Failed(m) => m.clone(),
             };
             eprintln!("{message}");
+            fail_loads(&mut waiting, &error).await;
+            if let Some(command) = inbox.take() {
+                send_failure(command.result, message).await;
+            }
+            unloaded = true;
+            continue;
+        }
+        // The image encoder first, as at a start: a GPU encoder takes its VRAM before the engine sizes its cache.
+        if let Some(vision) = &config.vision
+            && let Err(error) = vision.ensure_running().await
+        {
+            let message = error.to_string();
+            eprintln!("{message}");
+            let error = LoadError::Failed(message.clone());
             fail_loads(&mut waiting, &error).await;
             if let Some(command) = inbox.take() {
                 send_failure(command.result, message).await;
@@ -559,6 +577,9 @@ async fn run_session(
                         if outcome == leleka_serving_policy::idle::Outcome::Unloaded {
                             update(status, WorkerState::Unloaded, None).await;
                             stop(&mut child, &mut stdin).await;
+                            if let Some(vision) = &config.vision {
+                                vision.unload().await;
+                            }
                             let _ = reply.send(outcome);
                             return SessionExit::Unloaded;
                         }
@@ -582,6 +603,11 @@ async fn run_session(
                         // Retain the command activity until protocol cleanup,
                         // including STOP/QUIT and failed-process termination.
                         let _activity = command.activity.take();
+                        // The encoder and the engine never use the GPU at the same time.
+                        let _turn = match &config.vision {
+                            Some(vision) => Some(vision.gate.clone().lock_owned().await),
+                            None => None,
+                        };
                         tokio::select! {
                             (timed_out, result) = async {
                                 let generation = generate(&mut stdin, &mut lines, &mut command, max_context, status, config.stall_timeout);
