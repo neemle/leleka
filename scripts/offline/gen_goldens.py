@@ -127,6 +127,17 @@ def tokenizer_oracle():
                                                   encoding='utf-8')
 
 
+@golden
+def dequant_oracle():
+    """One 256-value row of every block type (seeded), with the pinned gguf-py dequantizer's float32 bits."""
+    import diff_dequant as D
+    rows = []
+    for name, kind, blocks, ref in D.fixtures(7, 1, 256):
+        rows.append({'name': name, 'kind': kind, 'blocks_hex': blocks.hex(),
+                     'f32_hex': np.ascontiguousarray(ref, '<f4').tobytes().hex()})
+    (OUT / 'dequant_oracle.json').write_text(json.dumps({'elements': 256, 'types': rows}, separators=(',', ':')) + '\n')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)
