@@ -275,6 +275,18 @@ impl ResolvedTensor {
     }
 }
 
+/// A row table inside a verified shard, readable by position.
+#[derive(Debug)]
+pub struct RowTableSource {
+    pub file: std::fs::File,
+    /// Absolute byte offset of row 0.
+    pub table_offset: u64,
+    pub n_rows: u64,
+    pub row_bytes: u64,
+    /// The size the shard was verified at.
+    pub file_size: u64,
+}
+
 /// Fully admitted model-specific view. File owners are retained for the entire
 /// lifetime of locations and row streams.
 pub struct Qwen4ExpArtifact {
@@ -365,6 +377,35 @@ impl Qwen4ExpArtifact {
         self.shards[tensor.shard as usize]
             .stream_tensor(tensor.tensor_number, 0, 0, |_| Ok(()))
             .map_err(BindingError::Io)
+    }
+
+    /// Geometry and a duplicated descriptor of a 2-D row table, for positional
+    /// batched reads that must return exactly the bytes `stream_row` would.
+    /// Row 0 and the last row pass the single-row planner's admission.
+    pub fn row_table_source(&self, role: TensorRole) -> Result<RowTableSource, BindingError> {
+        let tensor = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Role("not_present"))?;
+        if tensor.dimensions.len() != 2 {
+            return Err(BindingError::Role("rank_mismatch"));
+        }
+        let n_rows = tensor.dimensions[1];
+        let (first, row_bytes) = plan_row(tensor, 0, None)?;
+        let (last, _) = plan_row(tensor, n_rows.checked_sub(1).ok_or(BindingError::Range("row_index"))?, None)?;
+        if first != 0 || last != (n_rows - 1) * row_bytes {
+            return Err(BindingError::Geometry("row_stride"));
+        }
+        let file = self.shards[tensor.shard as usize]
+            .duplicate_descriptor()
+            .map_err(BindingError::Io)?;
+        Ok(RowTableSource {
+            file,
+            table_offset: tensor.absolute_start,
+            n_rows,
+            row_bytes,
+            file_size: tensor.file_size,
+        })
     }
 
     pub fn stream_row(

@@ -183,6 +183,14 @@ impl VerifiedGgufFile {
         &self.index
     }
 
+    /// A duplicate of the retained descriptor (same open file, not a path
+    /// reopen) for positional reads. `pread` neither uses nor moves the shared
+    /// cursor. The indexed size is observed first, as for every stream.
+    pub fn duplicate_descriptor(&self) -> Result<File> {
+        self.check_size()?;
+        Ok(self.file.try_clone()?)
+    }
+
     /// Digest verified when opening, not a promise of later source immutability.
     pub fn artifact_sha256(&self) -> [u8; 32] {
         self.artifact_sha256
