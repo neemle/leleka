@@ -81,6 +81,8 @@ pub mod original_prefill_schedule;
 // Pure halves of small Original kernels/host files: prefill/moe_mmq.cu copy1/strata_q2/iota, core/device.cu.
 pub mod mmq_original_prefill_misc;
 pub mod device_arena;
+// Pure half of the Original native_flash_attn.cu (admission, geometry, step rule, FP64 specification).
+pub mod native_flash_attn;
 #[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
 mod original_prefill_schedule_crosscheck;
 #[cfg(all(
