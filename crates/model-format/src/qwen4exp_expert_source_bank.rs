@@ -9,11 +9,11 @@ const SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;
 const FUTURE_HEADROOM: u64 = 8 * 1024 * 1024 * 1024;
 // Rc headers plus the small owners, never a second encoded payload allocation.
 fn retention_metadata_bytes() -> Result<usize, ResidentExpertSourceError> {
-    BANKS.checked_mul(gguf::ResidentTensor::retention_metadata_bytes())
+    BANKS
+        .checked_mul(gguf::ResidentTensor::retention_metadata_bytes())
         .and_then(|n| n.checked_add(size_of::<Vec<Bank>>() + 2 * size_of::<usize>()))
         .ok_or(ResidentExpertSourceError::MemoryAdmission)
 }
-
 
 #[derive(Clone, Copy, Debug)]
 pub struct ResidentExpertSourceReport {
@@ -304,7 +304,10 @@ impl Qwen4ExpArtifact {
             remaining = remaining
                 .checked_sub(descriptor.bytes)
                 .ok_or(ResidentExpertSourceError::Geometry)?;
-            banks.push(Bank { descriptor, tensor: tensor.into_retained() });
+            banks.push(Bank {
+                descriptor,
+                tensor: tensor.into_retained(),
+            });
         }
         // Bank publication itself retains the same current-source refusal.
         let last = banks.last().ok_or(ResidentExpertSourceError::Geometry)?;
@@ -350,13 +353,20 @@ pub struct ResidentExpertBankLease {
     report: ResidentExpertSourceReport,
 }
 impl ResidentExpertBankLease {
-    pub fn bank_count(&self) -> usize { self.banks.len() }
-    pub fn source_bytes(&self) -> u64 { self.report.source_bytes }
-    pub fn charged_source_bytes(&self) -> u64 { self.report.charged_bytes }
+    pub fn bank_count(&self) -> usize {
+        self.banks.len()
+    }
+    pub fn source_bytes(&self) -> u64 {
+        self.report.source_bytes
+    }
+    pub fn charged_source_bytes(&self) -> u64 {
+        self.report.charged_bytes
+    }
     pub fn retention_metadata_bytes(&self) -> usize {
         // Complete lease was minted only after this checked closed bound.
         BANKS * gguf::ResidentTensor::retention_metadata_bytes()
-            + size_of::<Vec<Bank>>() + 2 * size_of::<usize>()
+            + size_of::<Vec<Bank>>()
+            + 2 * size_of::<usize>()
     }
 }
 /// Exact named bank retained from an admitted catalog, not caller bytes/ranges.
@@ -366,50 +376,90 @@ pub struct ResidentExpertBankMember {
     tensor: Rc<gguf::ResidentTensor>,
 }
 impl ResidentExpertBankMember {
-    pub fn role(&self) -> TensorRole { self.descriptor.role }
-    pub fn raw_kind(&self) -> u32 { self.descriptor.raw_kind }
-    pub fn tensor_number(&self) -> usize { self.descriptor.tensor_number }
-    pub fn absolute_start(&self) -> u64 { self.descriptor.absolute_start }
-    pub fn bytes(&self) -> &[u8] { self.tensor.retained_bytes() }
+    pub fn role(&self) -> TensorRole {
+        self.descriptor.role
+    }
+    pub fn raw_kind(&self) -> u32 {
+        self.descriptor.raw_kind
+    }
+    pub fn tensor_number(&self) -> usize {
+        self.descriptor.tensor_number
+    }
+    pub fn absolute_start(&self) -> u64 {
+        self.descriptor.absolute_start
+    }
+    pub fn bytes(&self) -> &[u8] {
+        self.tensor.retained_bytes()
+    }
     pub fn belongs_to_lease(&self, lease: &ResidentExpertBankLease) -> bool {
-        slot(self.descriptor.role).ok().and_then(|n| lease.banks.get(n))
-            .is_some_and(|bank| bank.descriptor == self.descriptor && Rc::ptr_eq(&bank.tensor,&self.tensor))
+        slot(self.descriptor.role)
+            .ok()
+            .and_then(|n| lease.banks.get(n))
+            .is_some_and(|bank| {
+                bank.descriptor == self.descriptor && Rc::ptr_eq(&bank.tensor, &self.tensor)
+            })
     }
 }
 impl Qwen4ExpArtifact {
     /// Short actual artifact borrow; result owns all144 existing allocations.
     pub fn resident_expert_bank_lease(&self) -> Result<ResidentExpertBankLease, BindingError> {
-        let bank = self.resident_experts.as_ref().ok_or(BindingError::Role("resident_expert_source_absent"))?;
-        if bank.banks.len() != BANKS || bank.report.bank_count != BANKS as u32
-            || bank.report.charged_bytes > SOURCE_CAP {
+        let bank = self
+            .resident_experts
+            .as_ref()
+            .ok_or(BindingError::Role("resident_expert_source_absent"))?;
+        if bank.banks.len() != BANKS
+            || bank.report.bank_count != BANKS as u32
+            || bank.report.charged_bytes > SOURCE_CAP
+        {
             return Err(BindingError::Geometry("resident_expert_directory"));
         }
         for (number, member) in bank.banks.iter().enumerate() {
-            let tensor = self.roles.get(&member.descriptor.role)
+            let tensor = self
+                .roles
+                .get(&member.descriptor.role)
                 .ok_or(BindingError::Geometry("resident_expert_descriptor"))?;
             if slot(member.descriptor.role)? != number {
                 return Err(BindingError::Geometry("resident_expert_directory"));
             }
             bank.tensor(member.descriptor.role, tensor)?;
-            self.shards[0].validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
+            self.shards[0]
+                .validate_retained_tensor(&member.tensor)
+                .map_err(BindingError::Io)?;
         }
-        Ok(ResidentExpertBankLease { banks: Rc::clone(&bank.banks), report: bank.report() })
+        Ok(ResidentExpertBankLease {
+            banks: Rc::clone(&bank.banks),
+            report: bank.report(),
+        })
     }
     /// Rechecks real catalog membership/current sameFD before releasing borrow.
     pub fn resident_expert_bank_member(
-        &self, lease: &ResidentExpertBankLease, layer: u8, role: LayerRole,
+        &self,
+        lease: &ResidentExpertBankLease,
+        layer: u8,
+        role: LayerRole,
     ) -> Result<ResidentExpertBankMember, BindingError> {
-        let bank = self.resident_experts.as_ref().ok_or(BindingError::Role("resident_expert_source_absent"))?;
+        let bank = self
+            .resident_experts
+            .as_ref()
+            .ok_or(BindingError::Role("resident_expert_source_absent"))?;
         if !Rc::ptr_eq(&bank.banks, &lease.banks) || lease.banks.len() != BANKS {
             return Err(BindingError::Geometry("resident_expert_directory"));
         }
         let role = TensorRole::Layer { layer, role };
         let number = slot(role)?;
-        let resolved = self.roles.get(&role).ok_or(BindingError::Geometry("resident_expert_descriptor"))?;
+        let resolved = self
+            .roles
+            .get(&role)
+            .ok_or(BindingError::Geometry("resident_expert_descriptor"))?;
         bank.tensor(role, resolved)?;
         let member = &lease.banks[number];
-        self.shards[0].validate_retained_tensor(&member.tensor).map_err(BindingError::Io)?;
-        Ok(ResidentExpertBankMember { descriptor: member.descriptor, tensor: Rc::clone(&member.tensor) })
+        self.shards[0]
+            .validate_retained_tensor(&member.tensor)
+            .map_err(BindingError::Io)?;
+        Ok(ResidentExpertBankMember {
+            descriptor: member.descriptor,
+            tensor: Rc::clone(&member.tensor),
+        })
     }
 }
 
@@ -422,30 +472,66 @@ pub struct ResidentExpertBankSpan {
     length: usize,
 }
 impl ResidentExpertBankSpan {
-    pub fn bytes(&self) -> &[u8] { &self.member.bytes()[self.offset..self.offset + self.length] }
-    pub fn offset(&self) -> usize { self.offset }
-    pub fn expert(&self) -> u32 { self.expert }
-    pub fn role(&self) -> TensorRole { self.member.role() }
-    pub fn raw_kind(&self) -> u32 { self.member.raw_kind() }
+    pub fn bytes(&self) -> &[u8] {
+        &self.member.bytes()[self.offset..self.offset + self.length]
+    }
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+    pub fn expert(&self) -> u32 {
+        self.expert
+    }
+    pub fn role(&self) -> TensorRole {
+        self.member.role()
+    }
+    pub fn raw_kind(&self) -> u32 {
+        self.member.raw_kind()
+    }
     pub fn belongs_to(&self, member: &ResidentExpertBankMember) -> bool {
-        self.member.descriptor == member.descriptor && Rc::ptr_eq(&self.member.tensor, &member.tensor)
+        self.member.descriptor == member.descriptor
+            && Rc::ptr_eq(&self.member.tensor, &member.tensor)
     }
 }
 impl ResidentExpertBank {
-    pub(super) fn span(&self, role: TensorRole, tensor: &ResolvedTensor, expert: u32)
-        -> Result<ResidentExpertBankSpan, BindingError> {
-        if expert >= 512 { return Err(BindingError::Range("resident_expert")); }
+    pub(super) fn span(
+        &self,
+        role: TensorRole,
+        tensor: &ResolvedTensor,
+        expert: u32,
+    ) -> Result<ResidentExpertBankSpan, BindingError> {
+        if expert >= 512 {
+            return Err(BindingError::Range("resident_expert"));
+        }
         self.tensor(role, tensor)?;
-        let rows = if matches!(role, TensorRole::Layer { role: LayerRole::FfnDownExperts, .. }) {2560} else {640};
+        let rows = if matches!(
+            role,
+            TensorRole::Layer {
+                role: LayerRole::FfnDownExperts,
+                ..
+            }
+        ) {
+            2560
+        } else {
+            640
+        };
         let (offset, length) = plan_stream_rows(tensor, role, 0, rows, Some(u64::from(expert)))?;
         let offset = usize::try_from(offset).map_err(|_| BindingError::Range("resident_expert"))?;
         let length = usize::try_from(length).map_err(|_| BindingError::Range("resident_expert"))?;
         let bank = &self.banks[slot(role)?];
-        if offset.checked_add(length).is_none_or(|end| end > bank.tensor.retained_bytes().len()) {
+        if offset
+            .checked_add(length)
+            .is_none_or(|end| end > bank.tensor.retained_bytes().len())
+        {
             return Err(BindingError::Range("resident_expert"));
         }
-        Ok(ResidentExpertBankSpan { member: ResidentExpertBankMember {
-            descriptor: bank.descriptor, tensor: Rc::clone(&bank.tensor),
-        }, expert, offset, length })
+        Ok(ResidentExpertBankSpan {
+            member: ResidentExpertBankMember {
+                descriptor: bank.descriptor,
+                tensor: Rc::clone(&bank.tensor),
+            },
+            expert,
+            offset,
+            length,
+        })
     }
 }

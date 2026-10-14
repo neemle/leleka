@@ -3,11 +3,11 @@ use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, RankedExpertProfileSource, spawn_backend,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256,
-    spawn_backend_experimental_optimized_windowed256_queued_owners,
-    spawn_backend_experimental_optimized_windowed256_streamed_spill,
-    spawn_backend_experimental_optimized_windowed256_retained_scratch,
-    spawn_backend_experimental_optimized_windowed256_resident_owners,
     spawn_backend_experimental_optimized_windowed256_adaptive_slots,
+    spawn_backend_experimental_optimized_windowed256_queued_owners,
+    spawn_backend_experimental_optimized_windowed256_resident_owners,
+    spawn_backend_experimental_optimized_windowed256_retained_scratch,
+    spawn_backend_experimental_optimized_windowed256_streamed_spill,
     spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots,
 };
 use std::{net::SocketAddr, path::PathBuf};
@@ -115,23 +115,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?;
     let backend = if let Some(observer) = observer {
         spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
-            config, ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?, observer,
+            config,
+            ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?,
+            observer,
         )
     } else if adaptive_slots {
         spawn_backend_experimental_optimized_windowed256_adaptive_slots(
-            config, ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?,
+            config,
+            ranked_profile.ok_or("adaptive_slots_requires_ranked_expert_profile")?,
         )
     } else if resident_owners {
         spawn_backend_experimental_optimized_windowed256_resident_owners(
-            config, ranked_profile.ok_or("resident_owners_requires_ranked_expert_profile")?,
+            config,
+            ranked_profile.ok_or("resident_owners_requires_ranked_expert_profile")?,
         )
     } else if retained_scratch {
         spawn_backend_experimental_optimized_windowed256_retained_scratch(
-            config, ranked_profile.ok_or("retained_scratch_requires_ranked_expert_profile")?,
+            config,
+            ranked_profile.ok_or("retained_scratch_requires_ranked_expert_profile")?,
         )
     } else if streamed_spill {
         spawn_backend_experimental_optimized_windowed256_streamed_spill(
-            config, ranked_profile.ok_or("streamed_spill_requires_ranked_expert_profile")?,
+            config,
+            ranked_profile.ok_or("streamed_spill_requires_ranked_expert_profile")?,
         )
     } else if queued_owners {
         spawn_backend_experimental_optimized_windowed256_queued_owners(
@@ -161,9 +167,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// Closed adapter reuses the existing optimized profile parser. Only an actual
 /// standalone new flag selects it; tuple operands remain opaque. The legacy
 /// parser marker is internal and never changes the process's observed argv.
-fn operator_queued_owners_execution(
-    args: &[String],
-) -> Result<(bool, Vec<String>), &'static str> {
+fn operator_queued_owners_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
     let mut selected = false;
     let mut other_selection = false;
     let mut ordinary = Vec::with_capacity(args.len());
@@ -180,8 +184,12 @@ fn operator_queued_owners_execution(
             ordinary.push(args[offset].clone());
             offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            let tuple = args.get(offset..end).ok_or("invalid_operator_source_pairs")?;
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            let tuple = args
+                .get(offset..end)
+                .ok_or("invalid_operator_source_pairs")?;
             ordinary.extend_from_slice(tuple);
             offset = end;
         }
@@ -367,15 +375,29 @@ mod queued_owner_operator_tests {
 
     #[test]
     fn queued_owner_selection_requires_profile_and_refuses_conflicts_without_scanning_operands() {
-        let profile = ["--ranked-expert-profile", "sanitized-profile", "--expert-profile-sha256",
-            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf"].map(String::from);
+        let profile = [
+            "--ranked-expert-profile",
+            "sanitized-profile",
+            "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
+        ]
+        .map(String::from);
         let mtp = ["--mtp-pack", QUEUED_OWNERS_FLAG, "--mtp-staging", "private"].map(String::from);
         let (selected, ordinary) = operator_queued_owners_execution(&mtp).unwrap();
         assert!(!selected);
         assert_eq!(ordinary, mtp);
         for args in [
-            [QUEUED_OWNERS_FLAG.to_owned()].into_iter().chain(profile.clone()).chain(mtp.clone()).collect::<Vec<_>>(),
-            profile.clone().into_iter().chain(mtp.clone()).chain([QUEUED_OWNERS_FLAG.to_owned()]).collect(),
+            [QUEUED_OWNERS_FLAG.to_owned()]
+                .into_iter()
+                .chain(profile.clone())
+                .chain(mtp.clone())
+                .collect::<Vec<_>>(),
+            profile
+                .clone()
+                .into_iter()
+                .chain(mtp.clone())
+                .chain([QUEUED_OWNERS_FLAG.to_owned()])
+                .collect(),
         ] {
             let (selected, parsed) = operator_queued_owners_execution(&args).unwrap();
             assert!(selected);
@@ -385,7 +407,10 @@ mod queued_owner_operator_tests {
             assert_eq!(ordinary, mtp);
         }
         for other in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG] {
-            assert!(operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()]).is_err());
+            assert!(
+                operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into(), other.into()])
+                    .is_err()
+            );
         }
         let (_, empty) = operator_queued_owners_execution(&[QUEUED_OWNERS_FLAG.into()]).unwrap();
         let (_, profile, _) = operator_optimized_execution(&empty).unwrap();
@@ -402,8 +427,13 @@ mod queued_owner_operator_tests {
     }
 
     fn profile_tuple() -> [String; 4] {
-        ["--ranked-expert-profile", "sanitized-profile", "--expert-profile-sha256",
-            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf"].map(String::from)
+        [
+            "--ranked-expert-profile",
+            "sanitized-profile",
+            "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
+        ]
+        .map(String::from)
     }
 }
 
@@ -593,18 +623,32 @@ fn operator_streamed_spill_execution(args: &[String]) -> Result<(bool, Vec<Strin
     let mut offset = 0;
     while offset < args.len() {
         if args[offset] == STREAMED_SPILL_FLAG {
-            if selected { return Err("duplicate_streamed_spill_execution_flag"); }
-            selected = true; offset += 1;
-        } else if [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
-            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+            if selected {
+                return Err("duplicate_streamed_spill_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG]
+            .contains(&args[offset].as_str())
+        {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }
     if selected {
-        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
         // Only reuse old profile/source grammar; exact observed argv is untouched.
         ordinary.push(QUEUED_OWNERS_FLAG.into());
     }
@@ -615,38 +659,85 @@ mod streamed_spill_operator_tests {
     use super::*;
     #[test]
     fn streamed_selection_refuses_conflicts_and_does_not_scan_source_values() {
-        let args = ["--ranked-expert-profile", "/sanitized/profile", "--expert-profile-sha256", "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf", STREAMED_SPILL_FLAG].map(String::from);
+        let args = [
+            "--ranked-expert-profile",
+            "/sanitized/profile",
+            "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
+            STREAMED_SPILL_FLAG,
+        ]
+        .map(String::from);
         let (selected, ordinary) = operator_streamed_spill_execution(&args).unwrap();
-        assert!(selected); let (queued, parsed) = operator_queued_owners_execution(&ordinary).unwrap(); assert!(queued);
-        let (optimized, profile, rest) = operator_optimized_execution(&parsed).unwrap();assert!(optimized && profile.is_some() && rest.is_empty());
-        for flag in [QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, STREAMED_SPILL_FLAG] {
-            assert!(operator_streamed_spill_execution(&[STREAMED_SPILL_FLAG.into(), flag.into()]).is_err());
+        assert!(selected);
+        let (queued, parsed) = operator_queued_owners_execution(&ordinary).unwrap();
+        assert!(queued);
+        let (optimized, profile, rest) = operator_optimized_execution(&parsed).unwrap();
+        assert!(optimized && profile.is_some() && rest.is_empty());
+        for flag in [
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+            STREAMED_SPILL_FLAG,
+        ] {
+            assert!(
+                operator_streamed_spill_execution(&[STREAMED_SPILL_FLAG.into(), flag.into()])
+                    .is_err()
+            );
         }
-        let opaque = ["--kar-archive", STREAMED_SPILL_FLAG, "--kar-staging", "/sanitized/stage"].map(String::from);
-        let (selected, preserved) = operator_streamed_spill_execution(&opaque).unwrap();assert!(!selected);assert_eq!(preserved, opaque);
+        let opaque = [
+            "--kar-archive",
+            STREAMED_SPILL_FLAG,
+            "--kar-staging",
+            "/sanitized/stage",
+        ]
+        .map(String::from);
+        let (selected, preserved) = operator_streamed_spill_execution(&opaque).unwrap();
+        assert!(!selected);
+        assert_eq!(preserved, opaque);
         assert!(operator_streamed_spill_execution(&["--unpaired".into()]).is_err());
     }
 }
 
-fn operator_retained_scratch_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+fn operator_retained_scratch_execution(
+    args: &[String],
+) -> Result<(bool, Vec<String>), &'static str> {
     let mut selected = false;
     let mut other_selection = false;
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0;
     while offset < args.len() {
         if args[offset] == RETAINED_SCRATCH_FLAG {
-            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
-            selected = true; offset += 1;
-        } else if [STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
-            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+            if selected {
+                return Err("duplicate_retained_scratch_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if [
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ]
+        .contains(&args[offset].as_str())
+        {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }
     if selected {
-        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
         // Only reuse old profile/source grammar; exact observed argv is untouched.
         ordinary.push(STREAMED_SPILL_FLAG.into());
     }
@@ -658,38 +749,88 @@ mod retained_scratch_operator_tests {
     use super::*;
     #[test]
     fn retained_scratch_selection_preserves_opaque_values_and_refuses_mixed_modes() {
-        let args=["--ranked-expert-profile", "sanitized", "--expert-profile-sha256", "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf", RETAINED_SCRATCH_FLAG].map(String::from);
-        let (scratch,s)=operator_retained_scratch_execution(&args).unwrap();assert!(scratch);
-        let (stream,s)=operator_streamed_spill_execution(&s).unwrap();assert!(stream);
-        let (queued,s)=operator_queued_owners_execution(&s).unwrap();assert!(queued);
-        let (optimized,profile,rest)=operator_optimized_execution(&s).unwrap();assert!(optimized && profile.is_some() && rest.is_empty());
-        for flag in [STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG, RETAINED_SCRATCH_FLAG] {
-            assert!(operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(),flag.into()]).is_err());
+        let args = [
+            "--ranked-expert-profile",
+            "sanitized",
+            "--expert-profile-sha256",
+            "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
+            RETAINED_SCRATCH_FLAG,
+        ]
+        .map(String::from);
+        let (scratch, s) = operator_retained_scratch_execution(&args).unwrap();
+        assert!(scratch);
+        let (stream, s) = operator_streamed_spill_execution(&s).unwrap();
+        assert!(stream);
+        let (queued, s) = operator_queued_owners_execution(&s).unwrap();
+        assert!(queued);
+        let (optimized, profile, rest) = operator_optimized_execution(&s).unwrap();
+        assert!(optimized && profile.is_some() && rest.is_empty());
+        for flag in [
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+            RETAINED_SCRATCH_FLAG,
+        ] {
+            assert!(
+                operator_retained_scratch_execution(&[RETAINED_SCRATCH_FLAG.into(), flag.into()])
+                    .is_err()
+            );
         }
-        let opaque=["--kar-archive",RETAINED_SCRATCH_FLAG,"--kar-staging","sanitized"].map(String::from);
-        let (selected,unchanged)=operator_retained_scratch_execution(&opaque).unwrap();assert!(!selected);assert_eq!(unchanged,opaque);
+        let opaque = [
+            "--kar-archive",
+            RETAINED_SCRATCH_FLAG,
+            "--kar-staging",
+            "sanitized",
+        ]
+        .map(String::from);
+        let (selected, unchanged) = operator_retained_scratch_execution(&opaque).unwrap();
+        assert!(!selected);
+        assert_eq!(unchanged, opaque);
     }
 }
 
-fn operator_resident_owners_execution(args: &[String]) -> Result<(bool, Vec<String>), &'static str> {
+fn operator_resident_owners_execution(
+    args: &[String],
+) -> Result<(bool, Vec<String>), &'static str> {
     let mut selected = false;
     let mut other_selection = false;
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0;
     while offset < args.len() {
         if args[offset] == RESIDENT_OWNERS_FLAG {
-            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
-            selected = true; offset += 1;
-        } else if [RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
-            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+            if selected {
+                return Err("duplicate_retained_scratch_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if [
+            RETAINED_SCRATCH_FLAG,
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ]
+        .contains(&args[offset].as_str())
+        {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }
     if selected {
-        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
         // Only reuse old profile/source grammar; exact observed argv is untouched.
         ordinary.push(RETAINED_SCRATCH_FLAG.into());
     }
@@ -703,18 +844,39 @@ fn operator_adaptive_slots_execution(args: &[String]) -> Result<(bool, Vec<Strin
     let mut offset = 0;
     while offset < args.len() {
         if args[offset] == ADAPTIVE_SLOTS_FLAG {
-            if selected { return Err("duplicate_retained_scratch_execution_flag"); }
-            selected = true; offset += 1;
-        } else if [RESIDENT_OWNERS_FLAG, RETAINED_SCRATCH_FLAG, STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG].contains(&args[offset].as_str()) {
-            other_selection = true; ordinary.push(args[offset].clone()); offset += 1;
+            if selected {
+                return Err("duplicate_retained_scratch_execution_flag");
+            }
+            selected = true;
+            offset += 1;
+        } else if [
+            RESIDENT_OWNERS_FLAG,
+            RETAINED_SCRATCH_FLAG,
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ]
+        .contains(&args[offset].as_str())
+        {
+            other_selection = true;
+            ordinary.push(args[offset].clone());
+            offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }
     if selected {
-        if other_selection { return Err("conflicting_experimental_execution_flags"); }
+        if other_selection {
+            return Err("conflicting_experimental_execution_flags");
+        }
         // Only reuse old profile/source grammar; exact observed argv is untouched.
         ordinary.push(RESIDENT_OWNERS_FLAG.into());
     }
@@ -731,19 +893,35 @@ fn operator_public_evaluation_output(
     let mut offset = 0usize;
     while offset < args.len() {
         if args[offset] == PUBLIC_EVALUATION_OUTPUT_FLAG {
-            if output.is_some() { return Err("duplicate_public_evaluation_output"); }
-            let path = args.get(offset + 1).ok_or("public_evaluation_output_required")?;
+            if output.is_some() {
+                return Err("duplicate_public_evaluation_output");
+            }
+            let path = args
+                .get(offset + 1)
+                .ok_or("public_evaluation_output_required")?;
             output = Some(PathBuf::from(path));
             offset += 2;
-        } else if [ADAPTIVE_SLOTS_FLAG, RESIDENT_OWNERS_FLAG, RETAINED_SCRATCH_FLAG,
-            STREAMED_SPILL_FLAG, QUEUED_OWNERS_FLAG, OPTIMIZED_FLAG, INTEGER_WINDOWED_FLAG]
-            .contains(&args[offset].as_str())
+        } else if [
+            ADAPTIVE_SLOTS_FLAG,
+            RESIDENT_OWNERS_FLAG,
+            RETAINED_SCRATCH_FLAG,
+            STREAMED_SPILL_FLAG,
+            QUEUED_OWNERS_FLAG,
+            OPTIMIZED_FLAG,
+            INTEGER_WINDOWED_FLAG,
+        ]
+        .contains(&args[offset].as_str())
         {
             ordinary.push(args[offset].clone());
             offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }

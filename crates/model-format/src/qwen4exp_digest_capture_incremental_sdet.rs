@@ -11,15 +11,24 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let directory = std::env::temp_dir().join(format!("strata-incremental-bank-{}-{nonce}", std::process::id()));
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "strata-incremental-bank-{}-{nonce}",
+            std::process::id()
+        ));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join("public.gguf");
         let mut bytes = b"GGUF".to_vec();
         bytes.extend(3u32.to_le_bytes());
         bytes.extend(2u64.to_le_bytes());
         bytes.extend(0u64.to_le_bytes());
-        for (name, elements, offset) in [(b"public.first".as_slice(), 16u64, 0u64), (b"public.second".as_slice(), 24, 64)] {
+        for (name, elements, offset) in [
+            (b"public.first".as_slice(), 16u64, 0u64),
+            (b"public.second".as_slice(), 24, 64),
+        ] {
             bytes.extend((name.len() as u64).to_le_bytes());
             bytes.extend(name);
             bytes.extend(1u32.to_le_bytes());
@@ -28,26 +37,42 @@ impl Fixture {
             bytes.extend(offset.to_le_bytes());
         }
         bytes.resize(bytes.len().div_ceil(32) * 32, 0);
-        for word in [0u32, 0x80000000, 0x3f800000, 0xbf800000].into_iter().cycle().take(40) {
+        for word in [0u32, 0x80000000, 0x3f800000, 0xbf800000]
+            .into_iter()
+            .cycle()
+            .take(40)
+        {
             bytes.extend(word.to_le_bytes());
         }
         std::fs::write(&path, &bytes).unwrap();
-        Self { directory, path, bytes }
+        Self {
+            directory,
+            path,
+            bytes,
+        }
     }
     fn digest(&self) -> String {
-        let hex: String = Sha256::digest(&self.bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex: String = Sha256::digest(&self.bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         format!("sha256:{hex}")
     }
 }
 impl Drop for Fixture {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.directory); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.directory);
+    }
 }
 
 fn two_spans(index: &gguf::TensorIndex) -> ProvisionalExpertSource {
     let mut capture = ProvisionalExpertSource::test_incremental_cells(index);
     let tensor = &index.tensors[1];
     let descriptor = BankDescriptor {
-        role: TensorRole::Layer { layer: 1, role: LayerRole::FfnGateExperts },
+        role: TensorRole::Layer {
+            layer: 1,
+            role: LayerRole::FfnGateExperts,
+        },
         tensor_number: 1,
         raw_kind: tensor.kind,
         absolute_start: index.summary.data_start + tensor.offset,
@@ -57,7 +82,17 @@ fn two_spans(index: &gguf::TensorIndex) -> ProvisionalExpertSource {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(descriptor.bytes).unwrap();
     let charged_bytes = bytes.capacity();
-    capture.incremental.as_mut().unwrap().cells.push(IncrementalTensor { descriptor, bytes, charged_bytes, covered: 0 });
+    capture
+        .incremental
+        .as_mut()
+        .unwrap()
+        .cells
+        .push(IncrementalTensor {
+            descriptor,
+            bytes,
+            charged_bytes,
+            covered: 0,
+        });
     capture
 }
 
@@ -67,16 +102,23 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     // ORIGINAL strict whole SHA/index + real FD stream FIRST, with the old
     // zeroed destination and copy ordering, before constructing the candidate.
     let mut original = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
-    let extents: Vec<_> = original.index().tensors.iter().map(|tensor| tensor.bytes).collect();
+    let extents: Vec<_> = original
+        .index()
+        .tensors
+        .iter()
+        .map(|tensor| tensor.bytes)
+        .collect();
     let mut expected = Vec::new();
     for (number, extent) in extents.into_iter().enumerate() {
         let mut zeroed = vec![0; extent as usize];
         let mut copied = 0;
-        original.stream_tensor(number, 0, extent, |part| {
-            zeroed[copied..copied + part.len()].copy_from_slice(part);
-            copied += part.len();
-            Ok(())
-        }).unwrap();
+        original
+            .stream_tensor(number, 0, extent, |part| {
+                zeroed[copied..copied + part.len()].copy_from_slice(part);
+                copied += part.len();
+                Ok(())
+            })
+            .unwrap();
         assert_eq!(copied, zeroed.len());
         expected.push(zeroed);
     }
@@ -88,28 +130,66 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     // snapshot is only a numeric fixture input, never a physical/model proof.
     for width in [1usize, 7, 63, 64, 65, fixture.bytes.len() + 1] {
         let mut capture = two_spans(index);
-        let pointers: Vec<_> = capture.incremental.as_ref().unwrap().cells.iter().map(|cell| cell.bytes.as_ptr()).collect();
-        let capacities: Vec<_> = capture.incremental.as_ref().unwrap().cells.iter().map(|cell| cell.bytes.capacity()).collect();
-        assert!(capture.incremental.as_ref().unwrap().cells.iter().all(|cell| cell.bytes.is_empty()));
-        assert_eq!(capture.test_remaining_commitment().unwrap(), capacities.iter().sum::<usize>());
+        let pointers: Vec<_> = capture
+            .incremental
+            .as_ref()
+            .unwrap()
+            .cells
+            .iter()
+            .map(|cell| cell.bytes.as_ptr())
+            .collect();
+        let capacities: Vec<_> = capture
+            .incremental
+            .as_ref()
+            .unwrap()
+            .cells
+            .iter()
+            .map(|cell| cell.bytes.capacity())
+            .collect();
+        assert!(
+            capture
+                .incremental
+                .as_ref()
+                .unwrap()
+                .cells
+                .iter()
+                .all(|cell| cell.bytes.is_empty())
+        );
+        assert_eq!(
+            capture.test_remaining_commitment().unwrap(),
+            capacities.iter().sum::<usize>()
+        );
         capture.observe(0, &[]);
         for (number, part) in fixture.bytes.chunks(width).enumerate() {
             capture.observe((number * width) as u64, part);
         }
-        for (number, cell) in capture.incremental.as_ref().unwrap().cells.iter().enumerate() {
+        for (number, cell) in capture
+            .incremental
+            .as_ref()
+            .unwrap()
+            .cells
+            .iter()
+            .enumerate()
+        {
             assert_eq!(cell.bytes, expected[number]);
             assert_eq!(cell.covered, cell.descriptor.bytes);
             assert_eq!(cell.bytes.capacity(), capacities[number]);
             assert_eq!(cell.bytes.as_ptr(), pointers[number]); // no growth/copy
         }
-        assert_eq!(capture.test_remaining_commitment().unwrap(), capacities.iter().sum::<usize>() - 160);
+        assert_eq!(
+            capture.test_remaining_commitment().unwrap(),
+            capacities.iter().sum::<usize>() - 160
+        );
     }
 
     let start = index.summary.data_start;
     let payload = &fixture.bytes[start as usize..];
     let mut partial = ProvisionalExpertSource::test_incremental_cells(index);
     partial.observe(start, &payload[..31]);
-    assert_eq!(partial.incremental.as_ref().unwrap().cells[0].bytes, expected[0][..31]);
+    assert_eq!(
+        partial.incremental.as_ref().unwrap().cells[0].bytes,
+        expected[0][..31]
+    );
     assert!(partial.test_incremental_bytes().is_none());
     assert!(partial.test_incremental_mint(&mut original).is_err()); // len==covered isn't full
 
@@ -118,28 +198,76 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     let untouched = admitted.test_remaining_commitment().unwrap();
     let headroom = usize::try_from(FUTURE_HEADROOM).unwrap();
     let exact = untouched + FUTURE_OWNERS + headroom;
-    let before: Vec<_> = admitted.incremental.as_ref().unwrap().cells.iter().map(|cell| cell.bytes.as_ptr()).collect();
+    let before: Vec<_> = admitted
+        .incremental
+        .as_ref()
+        .unwrap()
+        .cells
+        .iter()
+        .map(|cell| cell.bytes.as_ptr())
+        .collect();
     let error = admitted.test_observe_inner(start, &payload[..31], || Ok(exact - 1));
-    assert!(matches!(error, Err(ResidentExpertSourceError::MemoryAdmission)));
-    assert!(admitted.incremental.as_ref().unwrap().cells.iter().all(|cell| cell.bytes.is_empty()));
+    assert!(matches!(
+        error,
+        Err(ResidentExpertSourceError::MemoryAdmission)
+    ));
+    assert!(
+        admitted
+            .incremental
+            .as_ref()
+            .unwrap()
+            .cells
+            .iter()
+            .all(|cell| cell.bytes.is_empty())
+    );
     assert_eq!(admitted.test_remaining_commitment().unwrap(), untouched);
-    admitted.test_observe_inner(start, &payload[..31], || Ok(exact)).unwrap();
-    assert_eq!(admitted.test_remaining_commitment().unwrap(), untouched - 31);
-    let saved = admitted.incremental.as_ref().unwrap().cells[0].bytes.clone();
+    admitted
+        .test_observe_inner(start, &payload[..31], || Ok(exact))
+        .unwrap();
+    assert_eq!(
+        admitted.test_remaining_commitment().unwrap(),
+        untouched - 31
+    );
+    let saved = admitted.incremental.as_ref().unwrap().cells[0]
+        .bytes
+        .clone();
     let late = admitted.test_observe_inner(start + 31, &payload[31..64], || Ok(exact - 31 - 1));
-    assert!(matches!(late, Err(ResidentExpertSourceError::MemoryAdmission)));
+    assert!(matches!(
+        late,
+        Err(ResidentExpertSourceError::MemoryAdmission)
+    ));
     assert_eq!(admitted.incremental.as_ref().unwrap().cells[0].bytes, saved); // refusal before new touch
-    admitted.test_observe_inner(start + 31, &payload[31..64], || Ok(exact - 31)).unwrap();
-    assert_eq!(admitted.incremental.as_ref().unwrap().cells[0].bytes, expected[0]);
-    assert_eq!(admitted.incremental.as_ref().unwrap().cells[0].bytes.as_ptr(), before[0]);
-    assert_eq!(admitted.incremental.as_ref().unwrap().cells[1].bytes.as_ptr(), before[1]);
+    admitted
+        .test_observe_inner(start + 31, &payload[31..64], || Ok(exact - 31))
+        .unwrap();
+    assert_eq!(
+        admitted.incremental.as_ref().unwrap().cells[0].bytes,
+        expected[0]
+    );
+    assert_eq!(
+        admitted.incremental.as_ref().unwrap().cells[0]
+            .bytes
+            .as_ptr(),
+        before[0]
+    );
+    assert_eq!(
+        admitted.incremental.as_ref().unwrap().cells[1]
+            .bytes
+            .as_ptr(),
+        before[1]
+    );
     let mut checks = 0;
-    admitted.test_observe_inner(start + 64, &payload[64..], || {
-        checks += 1;
-        Ok(exact - 64)
-    }).unwrap();
+    admitted
+        .test_observe_inner(start + 64, &payload[64..], || {
+            checks += 1;
+            Ok(exact - 64)
+        })
+        .unwrap();
     assert_eq!(checks, 1);
-    assert_eq!(admitted.incremental.as_ref().unwrap().cells[1].bytes, expected[1]);
+    assert_eq!(
+        admitted.incremental.as_ref().unwrap().cells[1].bytes,
+        expected[1]
+    );
     drop(admitted);
 
     for (position, selected) in [(start + 1, &payload[1..5]), (u64::MAX, &payload[..2])] {
@@ -152,21 +280,48 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     repeated.observe(start, &payload[..4]);
     assert!(repeated.test_discarded());
     let mut failed_snapshot = two_spans(index);
-    let failure = failed_snapshot.test_observe_inner(start, payload, || Err(ResidentExpertSourceError::MemoryAdmission));
-    assert!(matches!(failure, Err(ResidentExpertSourceError::MemoryAdmission)));
-    assert!(failed_snapshot.incremental.as_ref().unwrap().cells.iter().all(|cell| cell.bytes.is_empty()));
+    let failure = failed_snapshot.test_observe_inner(start, payload, || {
+        Err(ResidentExpertSourceError::MemoryAdmission)
+    });
+    assert!(matches!(
+        failure,
+        Err(ResidentExpertSourceError::MemoryAdmission)
+    ));
+    assert!(
+        failed_snapshot
+            .incremental
+            .as_ref()
+            .unwrap()
+            .cells
+            .iter()
+            .all(|cell| cell.bytes.is_empty())
+    );
     failed_snapshot.fail(ResidentExpertSourceError::MemoryAdmission);
     assert!(failed_snapshot.test_discarded());
     let mut crossing = two_spans(index);
     let mut snapshots = 0;
     let later_error = crossing.test_observe_inner(start, payload, || {
         snapshots += 1;
-        if snapshots == 1 { Ok(exact) } else { Err(ResidentExpertSourceError::MemoryAdmission) }
+        if snapshots == 1 {
+            Ok(exact)
+        } else {
+            Err(ResidentExpertSourceError::MemoryAdmission)
+        }
     });
-    assert!(matches!(later_error, Err(ResidentExpertSourceError::MemoryAdmission)));
+    assert!(matches!(
+        later_error,
+        Err(ResidentExpertSourceError::MemoryAdmission)
+    ));
     assert_eq!(snapshots, 2);
-    assert_eq!(crossing.incremental.as_ref().unwrap().cells[0].bytes, expected[0]);
-    assert!(crossing.incremental.as_ref().unwrap().cells[1].bytes.is_empty());
+    assert_eq!(
+        crossing.incremental.as_ref().unwrap().cells[0].bytes,
+        expected[0]
+    );
+    assert!(
+        crossing.incremental.as_ref().unwrap().cells[1]
+            .bytes
+            .is_empty()
+    );
     crossing.fail(ResidentExpertSourceError::MemoryAdmission);
     assert!(crossing.test_discarded()); // actual wrapper drops partial owners
 
@@ -175,18 +330,46 @@ fn original_zeroed_stream_first_incremental_spans_bytes_commitment_and_refusal()
     let mut full = ProvisionalExpertSource::test_incremental_cells(index);
     full.observe(start, &payload[..64]);
     let resident = full.test_incremental_mint(&mut original).unwrap();
-    assert_eq!(&*original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).unwrap(), &expected[0]);
+    assert_eq!(
+        &*original
+            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
+            .unwrap(),
+        &expected[0]
+    );
     let foreign = VerifiedGgufFile::open(&fixture.path, &fixture.digest()).unwrap();
-    assert!(foreign.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
+    assert!(
+        foreign
+            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
+            .is_err()
+    );
     let wrong = format!("sha256:{}", "0".repeat(64));
-    let old_error = VerifiedGgufFile::open(&fixture.path, &wrong).unwrap_err().to_string();
+    let old_error = VerifiedGgufFile::open(&fixture.path, &wrong)
+        .unwrap_err()
+        .to_string();
     let capture_error = match gguf::open_incremental_expert_capture(&fixture.path, &wrong, None) {
-        Err(error) => error.to_string(), Ok(_) => panic!("wrong whole SHA must refuse"),
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("wrong whole SHA must refuse"),
     };
     assert_eq!(old_error, capture_error); // deferred capture cannot outrank SHA
-    std::fs::OpenOptions::new().write(true).open(&fixture.path).unwrap().set_len(1).unwrap();
-    assert!(original.copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice()).is_err());
-    drop(resident); drop(foreign); drop(index_owner); drop(original); drop(crossing); drop(failed_snapshot); drop(repeated); drop(fixture);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&fixture.path)
+        .unwrap()
+        .set_len(1)
+        .unwrap();
+    assert!(
+        original
+            .copy_resident_tensor(&resident, 0, vec![0; 64].into_boxed_slice())
+            .is_err()
+    );
+    drop(resident);
+    drop(foreign);
+    drop(index_owner);
+    drop(original);
+    drop(crossing);
+    drop(failed_snapshot);
+    drop(repeated);
+    drop(fixture);
 
     let cap = usize::try_from(SOURCE_CAP).unwrap();
     assert!(capture_admit(cap, FUTURE_OWNERS, cap + FUTURE_OWNERS + headroom).is_ok());

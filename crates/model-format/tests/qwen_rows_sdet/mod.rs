@@ -415,7 +415,11 @@ fn positional_ple_reader_returns_exactly_the_bytes_stream_row_returns() {
             } else {
                 old = vec![0; 90];
             }
-            assert_eq!(&batch[slot * 90..(slot + 1) * 90], &old[..], "pass {pass} row {row}");
+            assert_eq!(
+                &batch[slot * 90..(slot + 1) * 90],
+                &old[..],
+                "pass {pass} row {row}"
+            );
         }
     }
     assert!(reader.snapshot().cache_hits > 0);
@@ -432,5 +436,8 @@ fn row_table_source_refuses_non_tables_and_a_resized_shard() {
         .unwrap()
         .set_len(32)
         .unwrap();
-    assert!(matches!(artifact.row_table_source(PLE), Err(BindingError::Io(_))));
+    assert!(matches!(
+        artifact.row_table_source(PLE),
+        Err(BindingError::Io(_))
+    ));
 }
