@@ -125,7 +125,7 @@ impl KarExpertSource {
             base,
             overlay,
             scratch_budget: config.scratch_budget_bytes,
-            identity: identity_digest(config),
+            identity: config_identity_digest(config),
         };
         source.validate_map()?;
         Ok(source)
@@ -228,7 +228,7 @@ fn open_archive(reference: &KarArchiveRef) -> Result<(KarInspection, ArchiveView
     Ok((inspection, view))
 }
 
-fn identity_digest(config: &KarExpertSourceConfig) -> [u8; 32] {
+pub(crate) fn config_identity_digest(config: &KarExpertSourceConfig) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"leleka-kar-expert-source-v1\n");
     digest.update(config.base.sha256);
@@ -318,14 +318,14 @@ mod tests {
 
     #[test]
     fn identity_digest_binds_pins_overlay_presence_and_levels() {
-        let base = identity_digest(&config(false, 2, 3));
-        assert_ne!(base, identity_digest(&config(true, 2, 3)));
-        assert_ne!(base, identity_digest(&config(false, 3, 3)));
+        let base = config_identity_digest(&config(false, 2, 3));
+        assert_ne!(base, config_identity_digest(&config(true, 2, 3)));
+        assert_ne!(base, config_identity_digest(&config(false, 3, 3)));
         assert_ne!(
-            identity_digest(&config(true, 2, 3)),
-            identity_digest(&config(true, 2, 4))
+            config_identity_digest(&config(true, 2, 3)),
+            config_identity_digest(&config(true, 2, 4))
         );
-        assert_eq!(base, identity_digest(&config(false, 2, 3)));
+        assert_eq!(base, config_identity_digest(&config(false, 2, 3)));
     }
 
     #[test]

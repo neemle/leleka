@@ -550,6 +550,12 @@ fn spawn_backend_configured(
     });
     let kar_configured = config.kar_ple_source.is_some() || config.kar_ple_inherited.is_some();
     let mtp_configured = config.mtp_source.is_some();
+    let kar_experts_configured = config.kar_expert_source.is_some();
+    // The Native handle a KAR-expert Load will publish: the base Native digest
+    // mixed with the source identity (pure function of the operator config).
+    let kar_expert_native_digest = config.kar_expert_source.as_ref().map(|source| {
+        kar_expert_mode_digest(MODE_DIGEST, &crate::model_binding::kar_expert_source::config_identity_digest(source))
+    });
     let worker_shared = Arc::clone(&shared);
     let instance = INSTANCE.fetch_add(1, Ordering::Relaxed);
     thread::Builder::new()
@@ -565,6 +571,8 @@ fn spawn_backend_configured(
         seen: HashSet::new(),
         kar_configured,
         mtp_configured,
+        kar_experts_configured,
+        kar_expert_native_digest,
         execution,
         optimized_execution,
         queued_owners,
@@ -590,6 +598,8 @@ struct Proxy {
     seen: HashSet<String>,
     kar_configured: bool,
     mtp_configured: bool,
+    kar_experts_configured: bool,
+    kar_expert_native_digest: Option<String>,
     execution: EvaluationExecution,
     optimized_execution: bool,
     queued_owners: bool,
@@ -704,13 +714,9 @@ impl Backend for Proxy {
         validate_kar_selection(&config, self.kar_configured)?;
         validate_mtp_selection(&config, self.mtp_configured)?;
         self.idle()?;
-        let timeout = if requires_kar(&config.inference_mode)
-            || matches!(config.inference_mode, InferenceMode::ExperimentalMtp { .. })
-        {
-            KAR_LOAD_REPLY_TIMEOUT
-        } else {
-            REPLY_TIMEOUT
-        };
+        // A KAR expert archive (and overlay) is hashed whole during Load, after
+        // the base shards, so it gets the same cold-load budget as KAR/MTP files.
+        let timeout = load_reply_timeout(&config.inference_mode, self.kar_experts_configured);
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Load(model, config, tx))?;
         self.wait_with_timeout(rx, timeout)
@@ -721,7 +727,7 @@ impl Backend for Proxy {
         request: GenerationRequest,
     ) -> Result<GenerationStream, BackendError> {
         validate_request(&request)?;
-        validate_handle(model)?;
+        validate_handle(model, self.kar_expert_native_digest.as_deref())?;
         self.idle()?;
         if !self.shared.ready.load(Ordering::Acquire) {
             return Err(unavailable("native model is not ready"));
@@ -770,7 +776,7 @@ impl Backend for Proxy {
         }
     }
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError> {
-        validate_handle(&model)?;
+        validate_handle(&model, self.kar_expert_native_digest.as_deref())?;
         self.idle()?;
         let (tx, rx) = mpsc::sync_channel(1);
         self.send(Command::Unload(model, tx))?;
@@ -933,6 +939,18 @@ fn serve_load(
     let (instance, serial, observer, execution, optimized) = identity_and_observer;
     let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    // Only the single-token step consults the KAR expert source. The MTP flow
+    // prefills prompt tiles and verifies draft windows through chunked/grouped
+    // MoE paths that read the GGUF experts, so combining them would build the
+    // KV cache from one expert set and decode from another. Refuse, not mix.
+    if config.kar_expert_source.is_some()
+        && matches!(requested.inference_mode, InferenceMode::ExperimentalMtp { .. })
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            unsupported("KAR expert source does not support the MTP flow"),
+        ));
+    }
     // Experimental modes: validate the combination with the Original's selection rules and refuse cheaply,
     // before any model byte is read, while nothing in the forward pass consumes them.
     let experimental_plan = experimental_modes::plan(&config.experimental)
@@ -1796,6 +1814,16 @@ fn validate_load(model: &ModelDescriptor, config: &RuntimeConfig) -> Result<(), 
     }
     Ok(())
 }
+fn load_reply_timeout(mode: &InferenceMode, kar_experts_configured: bool) -> Duration {
+    if requires_kar(mode)
+        || kar_experts_configured
+        || matches!(mode, InferenceMode::ExperimentalMtp { .. })
+    {
+        KAR_LOAD_REPLY_TIMEOUT
+    } else {
+        REPLY_TIMEOUT
+    }
+}
 fn validate_kar_selection(
     config: &RuntimeConfig,
     source_present: bool,
@@ -2134,14 +2162,21 @@ fn kar_mode_digest(archive: &[u8; 32], profile: &[u8; 32]) -> String {
     }
     result
 }
-fn validate_handle(model: &LoadedModel) -> Result<(), BackendError> {
+fn validate_handle(
+    model: &LoadedModel,
+    kar_expert_native_digest: Option<&str>,
+) -> Result<(), BackendError> {
     if model.handle.is_empty()
         || model.handle.len() > 128
         || model.handle.chars().any(char::is_control)
         || model.descriptor != pinned_model_descriptor()
         || model.load_config_version != LOAD_CONFIG_VERSION
         || !match &model.effective_mode {
-            InferenceMode::Native => model.mode_identity_digest == MODE_DIGEST,
+            // With a KAR expert source the Native handle carries the source
+            // identity; it must equal the digest this owner would publish.
+            InferenceMode::Native => {
+                model.mode_identity_digest == kar_expert_native_digest.unwrap_or(MODE_DIGEST)
+            }
             InferenceMode::ExperimentalKarPle { profile_id } => {
                 profile_id == KAR_PROFILE
                     && model
@@ -3041,9 +3076,9 @@ mod tests {
             },
             mode_identity_digest: digest,
         };
-        assert!(validate_handle(&loaded).is_ok());
+        assert!(validate_handle(&loaded, None).is_ok());
         loaded.mode_identity_digest = "sha256:bad".into();
-        assert!(validate_handle(&loaded).is_err());
+        assert!(validate_handle(&loaded, None).is_err());
     }
 
     #[test]
@@ -3089,9 +3124,24 @@ mod tests {
             effective_mode: InferenceMode::Native,
             mode_identity_digest: MODE_DIGEST.into(),
         };
-        assert!(validate_handle(&loaded).is_ok());
+        assert!(validate_handle(&loaded, None).is_ok());
+        // A KAR-expert Native Load publishes the source-bound digest, never the
+        // plain Native one; each owner accepts only its own.
+        let kar_native = kar_expert_mode_digest(MODE_DIGEST, &[7; 32]);
+        assert_ne!(kar_native, MODE_DIGEST);
+        assert!(validate_handle(&loaded, Some(&kar_native)).is_err());
+        loaded.mode_identity_digest = kar_native.clone();
+        assert!(validate_handle(&loaded, Some(&kar_native)).is_ok());
+        assert!(validate_handle(&loaded, None).is_err());
+        assert!(
+            validate_handle(&loaded, Some(&kar_expert_mode_digest(MODE_DIGEST, &[8; 32]))).is_err()
+        );
+        loaded.mode_identity_digest = MODE_DIGEST.into();
+        // The cold KAR archive hash needs the long budget even in Native mode.
+        assert_eq!(load_reply_timeout(&InferenceMode::Native, false), REPLY_TIMEOUT);
+        assert_eq!(load_reply_timeout(&InferenceMode::Native, true), KAR_LOAD_REPLY_TIMEOUT);
         loaded.handle = "x".repeat(129);
-        assert!(validate_handle(&loaded).is_err());
+        assert!(validate_handle(&loaded, None).is_err());
         let mut wrong = model;
         wrong.artifact_digest = SHARD0.into();
         assert!(validate_load(&wrong, &native_config()).is_err());
@@ -3234,6 +3284,8 @@ mod tests {
             seen: HashSet::new(),
             kar_configured: false,
             mtp_configured: false,
+            kar_experts_configured: false,
+            kar_expert_native_digest: None,
             execution: EvaluationExecution::Native,
             optimized_execution: false,
             queued_owners: false,
