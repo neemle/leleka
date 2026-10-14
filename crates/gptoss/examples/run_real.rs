@@ -21,10 +21,23 @@ fn main() {
         std::process::exit(2);
     }
     let path = Path::new(&args[0]);
-    let prompt: Vec<u32> = args[1]
-        .split(',')
-        .map(|s| s.trim().parse().expect("token ids are integers"))
-        .collect();
+    // `synth:N` makes a deterministic pseudo-random prompt of N ids (to time long prefills).
+    let prompt: Vec<u32> = if let Some(n) = args[1].strip_prefix("synth:") {
+        let mut s = 0x2545_F491_4F6C_DD1Du64;
+        (0..n.parse::<usize>().expect("synth:N"))
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                1000 + (s % 60_000) as u32
+            })
+            .collect()
+    } else {
+        args[1]
+            .split(',')
+            .map(|s| s.trim().parse().expect("token ids are integers"))
+            .collect()
+    };
     let new_tokens: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
     let threads: usize = args
         .get(3)
@@ -48,8 +61,14 @@ fn main() {
     }
     let dispatch = Dispatch::from_env().expect("kernel level");
     let t0 = Instant::now();
-    let model =
+    let mut model =
         Model::load(std::sync::Arc::new(map), &gguf, dispatch, threads).expect("load model");
+    if let Some(chunk) = std::env::var("LELEKA_PREFILL_CHUNK")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        model.set_prefill_chunk(chunk);
+    }
     eprintln!(
         "loaded in {:.2} s; kernels {}; {threads} threads; context capacity {}",
         t0.elapsed().as_secs_f64(),
@@ -58,17 +77,19 @@ fn main() {
     );
 
     let mut state = State::new(&model.config, prompt.len() + new_tokens + 1);
-    let mut next = 0u32;
     let t_prefill = Instant::now();
-    for (pos, token) in prompt.iter().enumerate() {
-        let t = Instant::now();
-        next = model.forward(&mut state, *token, pos).expect("forward");
+    let mut next = model
+        .prefill(&mut state, &prompt, 0)
+        .expect("prefill")
+        .expect("a non-empty prompt");
+    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
+    if prompt.len() > 1 {
         eprintln!(
-            "prompt position {pos}: {:.0} ms",
-            t.elapsed().as_secs_f64() * 1000.0
+            "prefill chunk {}: {}",
+            model.prefill_chunk(),
+            state.profile.report()
         );
     }
-    let prefill_ms = t_prefill.elapsed().as_secs_f64() * 1000.0;
     state.profile = Default::default(); // profile the decode steps only
 
     // Top-5 log-probabilities of the first generated position (from the last prompt token).

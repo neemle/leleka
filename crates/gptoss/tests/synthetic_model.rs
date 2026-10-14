@@ -641,6 +641,80 @@ fn context_overflow_and_bad_tokens_are_errors() {
 }
 
 #[test]
+fn chunked_prefill_is_bit_identical_to_feeding_tokens_one_at_a_time() {
+    let w = build_world(8);
+    let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
+    let tokens = [5u32, 17, 3, 42, 9, 60, 11, 30, 2, 71, 8];
+    for threads in [1usize, 3] {
+        let mut model = Model::load(
+            std::sync::Arc::new(w.file.clone()),
+            &gguf,
+            Dispatch::best(),
+            threads,
+        )
+        .unwrap();
+        let mut seq = State::new(&model.config, 16);
+        let mut seq_next = 0;
+        for (pos, t) in tokens.iter().enumerate() {
+            seq_next = model.forward(&mut seq, *t, pos).unwrap();
+        }
+        // the continuation after the prompt exercises the cache the prefill filled
+        let seq_after = model.forward(&mut seq, 13, tokens.len()).unwrap();
+        for chunk in [1usize, 2, 3, 4, 11, 64] {
+            model.set_prefill_chunk(chunk);
+            let mut st = State::new(&model.config, 16);
+            let next = model.prefill(&mut st, &tokens, 0).unwrap();
+            assert_eq!(next, Some(seq_next), "chunk {chunk} threads {threads}");
+            let prefill_logits = st.logits.clone();
+            let after = model.forward(&mut st, 13, tokens.len()).unwrap();
+            assert_eq!(after, seq_after, "chunk {chunk} threads {threads}");
+            assert_eq!(
+                st.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                seq.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "logits after the continuation, chunk {chunk} threads {threads}"
+            );
+            // logits right after the prefill, against a fresh sequential run of the same tokens
+            let mut again = State::new(&model.config, 16);
+            for (pos, t) in tokens.iter().enumerate() {
+                model.forward(&mut again, *t, pos).unwrap();
+            }
+            assert_eq!(
+                prefill_logits
+                    .iter()
+                    .map(|v| v.to_bits())
+                    .collect::<Vec<_>>(),
+                again.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "logits after the prefill, chunk {chunk} threads {threads}"
+            );
+        }
+    }
+}
+
+#[test]
+fn prefill_can_resume_after_an_earlier_prefix() {
+    let w = build_world(10);
+    let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
+    let model = Model::load(
+        std::sync::Arc::new(w.file.clone()),
+        &gguf,
+        Dispatch::best(),
+        2,
+    )
+    .unwrap();
+    let tokens = [4u32, 9, 22, 31, 6, 18, 55, 3];
+    let mut whole = State::new(&model.config, 16);
+    model.prefill(&mut whole, &tokens, 0).unwrap();
+    let mut split = State::new(&model.config, 16);
+    model.prefill(&mut split, &tokens[..5], 0).unwrap();
+    model.prefill(&mut split, &tokens[5..], 5).unwrap();
+    assert_eq!(
+        whole.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        split.logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    assert_eq!(model.prefill(&mut whole, &[], 8).unwrap(), None);
+}
+
+#[test]
 fn greedy_generation_is_deterministic_and_respects_stop_tokens() {
     let w = build_world(6);
     let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();

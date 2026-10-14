@@ -1,4 +1,4 @@
-//! gpt-oss decoder on the Leleka CPU kernels. One token at a time, f32 KV cache.
+//! gpt-oss decoder on the Leleka CPU kernels. Decode runs one token at a time and prefill runs chunks of\n//! tokens through the same code, so every weight row is read once per chunk. f32 KV cache.
 //!
 //! Weights stay in the (memory-mapped) model file as ggml blocks and are read in place; only the small
 //! F32 tensors (norms, biases, router, sinks) are copied. Layer structure and constants follow
@@ -18,7 +18,7 @@ use leleka_cpu_kernels::Dispatch;
 use leleka_gguf::{Gguf, TensorInfo, TensorType};
 use pool::{ChunkCounter, Pool};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 const BLOCK: usize = 32;
 const Q8_0_BYTES: usize = 34;
@@ -28,6 +28,8 @@ const SWIGLU_ALPHA: f32 = 1.702;
 const SWIGLU_LIMIT: f32 = 7.0;
 /// Smallest chunk of rows a participant claims at once.
 const MIN_CHUNK_ROWS: usize = 16;
+/// Tokens per prefill chunk unless changed with [Model::set_prefill_chunk].
+const DEFAULT_PREFILL_CHUNK: usize = 64;
 
 /// The bytes of a model file: a memory mapping, or a buffer in tests.
 pub trait ModelBytes: Send + Sync + 'static {
@@ -212,7 +214,7 @@ struct Layer {
     bk: Arc<Vec<f32>>,
     bv: Arc<Vec<f32>>,
     bo: Arc<Vec<f32>>,
-    sinks: Vec<f32>,
+    sinks: Arc<Vec<f32>>,
     post_norm: Vec<f32>,
     router_w: Vec<f32>,
     router_b: Vec<f32>,
@@ -233,6 +235,7 @@ pub struct Model {
     layers: Vec<Layer>,
     dispatch: Dispatch,
     pool: Pool,
+    prefill_chunk: usize,
 }
 
 fn bytes_of(
@@ -341,7 +344,12 @@ impl Model {
                 bk: Arc::new(f32_tensor(f, g, &n("attn_k.bias"), &[kw as u64])?),
                 bv: Arc::new(f32_tensor(f, g, &n("attn_v.bias"), &[kw as u64])?),
                 bo: Arc::new(f32_tensor(f, g, &n("attn_output.bias"), &[e as u64])?),
-                sinks: f32_tensor(f, g, &n("attn_sinks.weight"), &[c.n_head as u64])?,
+                sinks: Arc::new(f32_tensor(
+                    f,
+                    g,
+                    &n("attn_sinks.weight"),
+                    &[c.n_head as u64],
+                )?),
                 post_norm: f32_tensor(f, g, &n("post_attention_norm.weight"), &[e as u64])?,
                 router_w: f32_tensor(f, g, &n("ffn_gate_inp.weight"), &[e as u64, ne as u64])?,
                 router_b: f32_tensor(f, g, &n("ffn_gate_inp.bias"), &[ne as u64])?,
@@ -390,6 +398,7 @@ impl Model {
             config: c,
             dispatch,
             pool: Pool::new(threads),
+            prefill_chunk: DEFAULT_PREFILL_CHUNK,
         })
     }
 
@@ -446,11 +455,12 @@ impl Profile {
     }
 }
 
-/// Mutable per-sequence state: KV cache and scratch buffers.
+/// Mutable per-sequence state: KV cache and scratch buffers. The cache of each layer sits behind a
+/// read-write lock so the attention region can read it from pool threads; writes happen between regions.
 pub struct State {
     capacity: usize,
-    k: Vec<Vec<f32>>,
-    v: Vec<Vec<f32>>,
+    k: Vec<Arc<RwLock<Vec<f32>>>>,
+    v: Vec<Arc<RwLock<Vec<f32>>>>,
     /// Logits of the last forward pass.
     pub logits: Vec<f32>,
     /// Phase timings accumulated over all tokens run with this state.
@@ -460,10 +470,15 @@ pub struct State {
 impl State {
     pub fn new(config: &Config, capacity: usize) -> Self {
         let per_layer = capacity * config.kv_width();
+        let cache = || -> Vec<_> {
+            (0..config.blocks)
+                .map(|_| Arc::new(RwLock::new(vec![0.0; per_layer])))
+                .collect()
+        };
         Self {
             capacity,
-            k: vec![vec![0.0; per_layer]; config.blocks],
-            v: vec![vec![0.0; per_layer]; config.blocks],
+            k: cache(),
+            v: cache(),
             logits: vec![0.0; config.vocab],
             profile: Profile::default(),
         }
@@ -514,13 +529,14 @@ struct Act {
     quants: Vec<i8>,
 }
 
-/// One matrix-vector product inside a region: `rows` rows starting at `first_row` of `matrix`,
-/// against the quantized activation `act`, plus an optional bias slice.
+/// One product inside a region: `rows` rows starting at `first_row` of `matrix`, each against every
+/// quantized activation in `acts` (one for a decoded token, one per token for a prefill chunk), plus an
+/// optional bias slice. The output is laid out `[row][activation]`.
 struct MatvecJob {
     matrix: QMatrix,
     first_row: usize,
     rows: usize,
-    act: Arc<Act>,
+    acts: Vec<Arc<Act>>,
     bias: Option<Bias>,
 }
 
@@ -533,9 +549,21 @@ struct Chunk {
 
 type ChunkResults = Result<Vec<(usize, Vec<f32>)>, ModelError>;
 
+/// Greedy choice: the first index holding the largest value.
+fn argmax(values: &[f32]) -> usize {
+    let mut best = 0usize;
+    for (i, l) in values.iter().enumerate() {
+        if *l > values[best] {
+            best = i;
+        }
+    }
+    best
+}
+
 impl Model {
     /// Run a group of products as ONE parallel region. Participants claim row chunks from a shared
     /// counter, so the region ends when the slowest chunk ends rather than the slowest thread's share.
+    /// Each weight row is read once and used against every activation of its job.
     fn run_region(&self, jobs: Vec<MatvecJob>) -> Result<Vec<Vec<f32>>, ModelError> {
         let total: usize = jobs.iter().map(|j| j.rows).sum();
         let target_chunks = (self.pool.participants() * 6).max(1);
@@ -565,32 +593,37 @@ impl Model {
                 let job = &jobs_in[chunk.job];
                 let data = job.matrix.data();
                 let row_bytes = job.matrix.row_bytes();
-                let mut out = Vec::with_capacity(chunk.rows);
+                let mut out = Vec::with_capacity(chunk.rows * job.acts.len());
                 for r in 0..chunk.rows {
                     let row_index = job.first_row + chunk.start + r;
                     let row = &data[row_index * row_bytes..(row_index + 1) * row_bytes];
-                    let dot = match job.matrix.kind {
-                        Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &job.act.blocks),
-                        Kind::Mxfp4 => {
-                            dispatch.dot_mxfp4_q8r(row, &job.act.scales, &job.act.quants)
-                        }
-                    }
-                    .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
                     let bias = job
                         .bias
                         .as_ref()
                         .map_or(0.0, |b| b.data[b.offset + chunk.start + r]);
-                    out.push(dot + bias);
+                    for act in &job.acts {
+                        let dot = match job.matrix.kind {
+                            Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &act.blocks),
+                            Kind::Mxfp4 => dispatch.dot_mxfp4_q8r(row, &act.scales, &act.quants),
+                        }
+                        .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
+                        out.push(dot + bias);
+                    }
                 }
                 done.push((ci, out));
             }
             Ok(done)
         });
-        let mut outputs: Vec<Vec<f32>> = jobs.iter().map(|j| vec![0.0; j.rows]).collect();
+        let mut outputs: Vec<Vec<f32>> = jobs
+            .iter()
+            .map(|j| vec![0.0; j.rows * j.acts.len()])
+            .collect();
         for part in parts {
             for (ci, values) in part? {
                 let chunk = &chunks[ci];
-                outputs[chunk.job][chunk.start..chunk.start + chunk.rows].copy_from_slice(&values);
+                let width = jobs[chunk.job].acts.len();
+                outputs[chunk.job][chunk.start * width..(chunk.start + chunk.rows) * width]
+                    .copy_from_slice(&values);
             }
         }
         Ok(outputs)
@@ -615,15 +648,62 @@ impl Model {
     }
 
     /// Run one token at position `pos`, fill `state.logits` and return the greedy next token.
-    #[allow(unused_assignments)] // the last `lap!` resets a timer nobody reads
     pub fn forward(&self, state: &mut State, token: u32, pos: usize) -> Result<u32, ModelError> {
-        let c = &self.config;
-        if token as usize >= c.vocab {
-            return Err(ModelError::TokenOutOfRange(token));
+        Ok(self
+            .forward_chunk(state, &[token], pos, true)?
+            .expect("logits were requested"))
+    }
+
+    /// Feed `tokens` at positions `pos0..` in chunks of [`Model::prefill_chunk`] tokens, so every weight
+    /// row is read once per chunk instead of once per token. The results (KV cache, logits) are bit for
+    /// bit what feeding the tokens one at a time gives. Returns the greedy token after the last one.
+    pub fn prefill(
+        &self,
+        state: &mut State,
+        tokens: &[u32],
+        pos0: usize,
+    ) -> Result<Option<u32>, ModelError> {
+        let mut next = None;
+        let mut done = 0;
+        while done < tokens.len() {
+            let end = (done + self.prefill_chunk).min(tokens.len());
+            next =
+                self.forward_chunk(state, &tokens[done..end], pos0 + done, end == tokens.len())?;
+            done = end;
         }
-        if pos >= state.capacity {
+        Ok(next)
+    }
+
+    /// Tokens per prefill chunk.
+    pub fn prefill_chunk(&self) -> usize {
+        self.prefill_chunk
+    }
+
+    pub fn set_prefill_chunk(&mut self, tokens: usize) {
+        self.prefill_chunk = tokens.max(1);
+    }
+
+    /// Run `tokens` (positions `pos0..`) through all layers as one batch. With `want_logits` the logits
+    /// of the last token are computed into `state.logits` and its greedy successor is returned.
+    #[allow(unused_assignments)] // the last `lap!` resets a timer nobody reads
+    fn forward_chunk(
+        &self,
+        state: &mut State,
+        tokens: &[u32],
+        pos0: usize,
+        want_logits: bool,
+    ) -> Result<Option<u32>, ModelError> {
+        let c = &self.config;
+        let n = tokens.len();
+        if n == 0 {
+            return Ok(None);
+        }
+        if let Some(bad) = tokens.iter().find(|t| **t as usize >= c.vocab) {
+            return Err(ModelError::TokenOutOfRange(*bad));
+        }
+        if pos0 + n > state.capacity {
             return Err(ModelError::ContextFull {
-                position: pos,
+                position: pos0 + n - 1,
                 capacity: state.capacity,
             });
         }
@@ -631,18 +711,27 @@ impl Model {
         let (qw, kw) = (c.q_width(), c.kv_width());
         let group = c.n_head / c.n_head_kv;
 
-        let mut x = vec![0.0f32; e];
         let row_bytes = self.embd.row_bytes();
-        dequantize_q8_0_row(
-            &self.embd.data()[token as usize * row_bytes..(token as usize + 1) * row_bytes],
-            &mut x,
-        );
-
-        let mut rotation = vec![(0.0f32, 0.0f32); hd / 2];
-        c.yarn.rotation(pos as u32, hd, &mut rotation);
+        let mut xs: Vec<Vec<f32>> = tokens
+            .iter()
+            .map(|token| {
+                let mut x = vec![0.0f32; e];
+                dequantize_q8_0_row(
+                    &self.embd.data()
+                        [*token as usize * row_bytes..(*token as usize + 1) * row_bytes],
+                    &mut x,
+                );
+                x
+            })
+            .collect();
+        let rotations: Vec<Vec<(f32, f32)>> = (0..n)
+            .map(|t| {
+                let mut r = vec![(0.0f32, 0.0f32); hd / 2];
+                c.yarn.rotation((pos0 + t) as u32, hd, &mut r);
+                r
+            })
+            .collect();
         let mut h = vec![0.0f32; e];
-        let mut scores = vec![0.0f32; pos + 1];
-        let mut attn = vec![0.0f32; qw];
         let mut lap_start = std::time::Instant::now();
         macro_rules! lap {
             ($field:ident) => {
@@ -652,14 +741,17 @@ impl Model {
         }
 
         for (l, layer) in self.layers.iter().enumerate() {
-            // --- attention: region 1 computes Q, K and V together ---
-            ops::rms_norm(&x, &layer.attn_norm, c.rms_eps, &mut h);
-            let hq = self.quantize(&h)?;
+            // --- attention: region 1 computes Q, K and V of every token together ---
+            let mut hqs = Vec::with_capacity(n);
+            for x in &xs {
+                ops::rms_norm(x, &layer.attn_norm, c.rms_eps, &mut h);
+                hqs.push(self.quantize(&h)?);
+            }
             let job = |m: &QMatrix, bias: &Arc<Vec<f32>>| MatvecJob {
                 matrix: m.clone(),
                 first_row: 0,
                 rows: m.rows,
-                act: hq.clone(),
+                acts: hqs.clone(),
                 bias: Some(Bias {
                     data: bias.clone(),
                     offset: 0,
@@ -672,82 +764,147 @@ impl Model {
                     job(&layer.wv, &layer.bv),
                 ])?
                 .into_iter();
-            let (mut q, mut k, v) = (
+            let (q_out, k_out, v_out) = (
                 qkv.next().unwrap(),
                 qkv.next().unwrap(),
                 qkv.next().unwrap(),
             );
             lap!(qkv_region);
-            for head in q.chunks_exact_mut(hd) {
-                ops::rope_neox(head, &rotation);
+            let mut qs = vec![0.0f32; n * qw];
+            {
+                let mut kc = state.k[l].write().expect("KV cache lock");
+                let mut vc = state.v[l].write().expect("KV cache lock");
+                for t in 0..n {
+                    let q_t = &mut qs[t * qw..(t + 1) * qw];
+                    for (r, slot) in q_t.iter_mut().enumerate() {
+                        *slot = q_out[r * n + t];
+                    }
+                    for head in q_t.chunks_exact_mut(hd) {
+                        ops::rope_neox(head, &rotations[t]);
+                    }
+                    let p = pos0 + t;
+                    let k_t = &mut kc[p * kw..(p + 1) * kw];
+                    let v_t = &mut vc[p * kw..(p + 1) * kw];
+                    for r in 0..kw {
+                        k_t[r] = k_out[r * n + t];
+                        v_t[r] = v_out[r * n + t];
+                    }
+                    for head in k_t.chunks_exact_mut(hd) {
+                        ops::rope_neox(head, &rotations[t]);
+                    }
+                }
             }
-            for head in k.chunks_exact_mut(hd) {
-                ops::rope_neox(head, &rotation);
-            }
-            state.k[l][pos * kw..(pos + 1) * kw].copy_from_slice(&k);
-            state.v[l][pos * kw..(pos + 1) * kw].copy_from_slice(&v);
-            let first = if c.is_sliding(l) {
-                (pos + 1).saturating_sub(c.sliding_window)
-            } else {
-                0
-            };
-            let (kc, vc) = (&state.k[l], &state.v[l]);
-            for (head, out) in attn.chunks_exact_mut(hd).enumerate() {
-                let kvh = head / group;
-                ops::attend_with_sink(
-                    ops::Head {
-                        query: &q[head * hd..(head + 1) * hd],
-                        scale: 1.0 / (hd as f32).sqrt(),
-                        sink: layer.sinks[head],
-                    },
-                    |p| &kc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
-                    |p| &vc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
-                    first..pos + 1,
-                    &mut scores,
-                    out,
-                );
+            // region 2: attention, one work item per (token, KV head); the query heads that share a KV
+            // head are computed together
+            let qs = Arc::new(qs);
+            let (kc, vc) = (state.k[l].clone(), state.v[l].clone());
+            let sinks = layer.sinks.clone();
+            let counter = ChunkCounter::new(n * c.n_head_kv);
+            let (n_head_kv, window, sliding) = (c.n_head_kv, c.sliding_window, c.is_sliding(l));
+            let parts: Vec<Vec<(usize, usize, Vec<f32>)>> = self.pool.broadcast(move |_| {
+                let kc = kc.read().expect("KV cache lock");
+                let vc = vc.read().expect("KV cache lock");
+                let mut done = Vec::new();
+                let mut scores = Vec::new();
+                while let Some(item) = counter.claim() {
+                    let (t, kvh) = (item / n_head_kv, item % n_head_kv);
+                    let pos = pos0 + t;
+                    let first = if sliding {
+                        (pos + 1).saturating_sub(window)
+                    } else {
+                        0
+                    };
+                    scores.resize(pos + 1, 0.0f32);
+                    let mut out = vec![0.0f32; group * hd];
+                    for g in 0..group {
+                        let head = kvh * group + g;
+                        ops::attend_with_sink(
+                            ops::Head {
+                                query: &qs[t * qw + head * hd..t * qw + (head + 1) * hd],
+                                scale: 1.0 / (hd as f32).sqrt(),
+                                sink: sinks[head],
+                            },
+                            |p| &kc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
+                            |p| &vc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
+                            first..pos + 1,
+                            &mut scores,
+                            &mut out[g * hd..(g + 1) * hd],
+                        );
+                    }
+                    done.push((t, kvh, out));
+                }
+                done
+            });
+            let mut attns = vec![vec![0.0f32; qw]; n];
+            for (t, kvh, out) in parts.into_iter().flatten() {
+                attns[t][kvh * group * hd..(kvh + 1) * group * hd].copy_from_slice(&out);
             }
             lap!(attention);
-            let aq = self.quantize(&attn)?;
+            let aqs = attns
+                .iter()
+                .map(|a| self.quantize(a))
+                .collect::<Result<Vec<_>, _>>()?;
             let proj = self
                 .run_region(vec![MatvecJob {
                     matrix: layer.wo.clone(),
                     first_row: 0,
                     rows: e,
-                    act: aq,
+                    acts: aqs,
                     bias: Some(Bias {
                         data: layer.bo.clone(),
                         offset: 0,
                     }),
                 }])?
                 .remove(0);
-            for (xi, p) in x.iter_mut().zip(&proj) {
-                *xi += p;
+            for (t, x) in xs.iter_mut().enumerate() {
+                for (r, xi) in x.iter_mut().enumerate() {
+                    *xi += proj[r * n + t];
+                }
             }
 
             lap!(o_region);
-            // --- mixture of experts ---
-            ops::rms_norm(&x, &layer.post_norm, c.rms_eps, &mut h);
-            let mut logits = vec![0.0f32; c.n_expert];
-            for (ex, slot) in logits.iter_mut().enumerate() {
-                let w = &layer.router_w[ex * e..(ex + 1) * e];
-                let mut dot = 0.0f32;
-                for (a, b) in w.iter().zip(&h) {
-                    dot += a * b;
+            // --- mixture of experts: tokens are grouped by expert so each expert is read once ---
+            let mut hqs = Vec::with_capacity(n);
+            let mut chosen: Vec<Vec<(usize, f32)>> = Vec::with_capacity(n);
+            for x in &xs {
+                ops::rms_norm(x, &layer.post_norm, c.rms_eps, &mut h);
+                let mut logits = vec![0.0f32; c.n_expert];
+                for (ex, slot) in logits.iter_mut().enumerate() {
+                    let w = &layer.router_w[ex * e..(ex + 1) * e];
+                    let mut dot = 0.0f32;
+                    for (a, b) in w.iter().zip(&h) {
+                        dot += a * b;
+                    }
+                    *slot = dot + layer.router_b[ex];
                 }
-                *slot = dot + layer.router_b[ex];
+                chosen.push(ops::route_top_k(&logits, c.n_expert_used));
+                hqs.push(self.quantize(&h)?);
             }
-            let chosen = ops::route_top_k(&logits, c.n_expert_used);
-            let hq = self.quantize(&h)?;
-            // region 3: gate and up of every chosen expert
+            // (token, slot) pairs routed to each expert, and each pair's index within its expert
+            let mut per_expert: Vec<Vec<(usize, usize)>> = vec![Vec::new(); c.n_expert];
+            let mut index_in_expert = vec![vec![0usize; c.n_expert_used]; n];
+            for (t, picks) in chosen.iter().enumerate() {
+                for (slot, (ex, _)) in picks.iter().enumerate() {
+                    index_in_expert[t][slot] = per_expert[*ex].len();
+                    per_expert[*ex].push((t, slot));
+                }
+            }
+            let active: Vec<usize> = (0..c.n_expert)
+                .filter(|ex| !per_expert[*ex].is_empty())
+                .collect();
+            // region 3: gate and up of every active expert, for the tokens routed to it
             let mut jobs = Vec::new();
-            for (ex, _) in &chosen {
+            for ex in &active {
+                let acts: Vec<Arc<Act>> = per_expert[*ex]
+                    .iter()
+                    .map(|(t, _)| hqs[*t].clone())
+                    .collect();
                 for (m, b) in [(&layer.gate, &layer.gate_b), (&layer.up, &layer.up_b)] {
                     jobs.push(MatvecJob {
                         matrix: m.clone(),
                         first_row: ex * c.n_ff,
                         rows: c.n_ff,
-                        act: hq.clone(),
+                        acts: acts.clone(),
                         bias: Some(Bias {
                             data: b.clone(),
                             offset: ex * c.n_ff,
@@ -758,20 +915,30 @@ impl Model {
             lap!(router);
             let gu = self.run_region(jobs)?;
             lap!(gateup_region);
-            // activation per expert, then region 4: all down projections
+            // activation per (expert, token), then region 4: all down projections
             let mut down_jobs = Vec::new();
-            for (i, (ex, _)) in chosen.iter().enumerate() {
+            for (i, ex) in active.iter().enumerate() {
                 let (gate, up) = (&gu[2 * i], &gu[2 * i + 1]);
-                let act: Vec<f32> = gate
-                    .iter()
-                    .zip(up)
-                    .map(|(g, u)| ops::swiglu_oai(*g, *u, SWIGLU_ALPHA, SWIGLU_LIMIT))
-                    .collect();
+                let na = per_expert[*ex].len();
+                let mut acts = Vec::with_capacity(na);
+                for a in 0..na {
+                    let act: Vec<f32> = (0..c.n_ff)
+                        .map(|r| {
+                            ops::swiglu_oai(
+                                gate[r * na + a],
+                                up[r * na + a],
+                                SWIGLU_ALPHA,
+                                SWIGLU_LIMIT,
+                            )
+                        })
+                        .collect();
+                    acts.push(self.quantize(&act)?);
+                }
                 down_jobs.push(MatvecJob {
                     matrix: layer.down.clone(),
                     first_row: ex * e,
                     rows: e,
-                    act: self.quantize(&act)?,
+                    acts,
                     bias: Some(Bias {
                         data: layer.down_b.clone(),
                         offset: ex * e,
@@ -780,38 +947,45 @@ impl Model {
             }
             lap!(activation);
             let downs = self.run_region(down_jobs)?;
-            let mut moe = vec![0.0f32; e];
-            for ((_, weight), down) in chosen.iter().zip(&downs) {
-                for (m, dv) in moe.iter_mut().zip(down) {
-                    *m += weight * dv;
-                }
+            let mut active_slot = vec![usize::MAX; c.n_expert];
+            for (i, ex) in active.iter().enumerate() {
+                active_slot[*ex] = i;
             }
-            for (xi, m) in x.iter_mut().zip(&moe) {
-                *xi += m;
+            for (t, x) in xs.iter_mut().enumerate() {
+                let mut moe = vec![0.0f32; e];
+                for (slot, (ex, weight)) in chosen[t].iter().enumerate() {
+                    let down = &downs[active_slot[*ex]];
+                    let na = per_expert[*ex].len();
+                    let a = index_in_expert[t][slot];
+                    for (r, m) in moe.iter_mut().enumerate() {
+                        *m += weight * down[r * na + a];
+                    }
+                }
+                for (xi, m) in x.iter_mut().zip(&moe) {
+                    *xi += m;
+                }
             }
             lap!(down_region);
         }
 
-        ops::rms_norm(&x, &self.output_norm, c.rms_eps, &mut h);
-        let hq = self.quantize(&h)?;
-        state.logits = self
-            .run_region(vec![MatvecJob {
-                matrix: self.output.clone(),
-                first_row: 0,
-                rows: c.vocab,
-                act: hq,
-                bias: None,
-            }])?
-            .remove(0);
-        let mut best = 0usize;
-        for (i, l) in state.logits.iter().enumerate() {
-            if *l > state.logits[best] {
-                best = i;
-            }
+        let mut next = None;
+        if want_logits {
+            ops::rms_norm(&xs[n - 1], &self.output_norm, c.rms_eps, &mut h);
+            let hq = self.quantize(&h)?;
+            state.logits = self
+                .run_region(vec![MatvecJob {
+                    matrix: self.output.clone(),
+                    first_row: 0,
+                    rows: c.vocab,
+                    acts: vec![hq],
+                    bias: None,
+                }])?
+                .remove(0);
+            next = Some(argmax(&state.logits) as u32);
         }
         lap!(lm_head);
-        state.profile.tokens += 1;
-        Ok(best as u32)
+        state.profile.tokens += n as u32;
+        Ok(next)
     }
 
     /// Feed `prompt` and then generate up to `max_new` tokens greedily, stopping early on `stop`.
@@ -822,10 +996,7 @@ impl Model {
         max_new: usize,
         stop: &[u32],
     ) -> Result<Vec<u32>, ModelError> {
-        let mut next = 0;
-        for (pos, token) in prompt.iter().enumerate() {
-            next = self.forward(state, *token, pos)?;
-        }
+        let mut next = self.prefill(state, prompt, 0)?.unwrap_or(0);
         let mut out = Vec::new();
         let mut pos = prompt.len();
         while out.len() < max_new && !prompt.is_empty() {
