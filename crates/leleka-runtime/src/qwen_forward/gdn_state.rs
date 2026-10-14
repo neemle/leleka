@@ -134,7 +134,7 @@ impl GdnPrior {
         values: Box<[f32]>,
         history: Box<[f32]>,
     ) -> Result<Self> {
-        if !(1..=8).contains(&rows) {
+        if rows == 0 {
             return Err(Error::InvalidDimension);
         }
         validate_values(&values, STATE_ELEMENTS)?;

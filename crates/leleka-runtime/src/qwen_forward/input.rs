@@ -465,7 +465,7 @@ impl PlePrior {
         rows: usize,
         history: Box<[f32]>,
     ) -> Result<Self> {
-        if !(1..=8).contains(&rows) {
+        if rows == 0 {
             return Err(Error::InvalidDimension);
         }
         ple_values(&history, PLE_HISTORY)?;

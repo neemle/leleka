@@ -8,7 +8,7 @@
 //! typed runtime objects yet is demanded from a `NativeServeHost` implementation
 //! (PLE rows, request penalty history/sampler, the CPU expert pool and PCIe plan
 //! callbacks, target/draft lineage checkpoints, the MTP ring and drafter, and the
-//! verified-window session publication). Nothing here fabricates one of them.
+//! verified-window session publication; see `original_serve_host.rs`). Nothing here fabricates one of them.
 use super::contract::{Error,Result};
 use super::original_serve_engine::{DraftCompletion,OriginalServePort};
 use leleka_cuda_driver::{NativeHeadSelection,OriginalNativeHeadGraphResources,OriginalVerifier,
@@ -32,9 +32,12 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
     fn run_window<R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>>(
         &mut self,verifier:&mut OriginalVerifier<'ctx,R>,position:i64,inputs:&[i32],consumed:&[i32],
     )->Result<OriginalVerifyWindowResult>;
-    /// Publish the accepted prefix (target position, predecessors, PLE history, GDN and QSA
-    /// lineage) AFTER the driver commit event completed. `committed` are the accepted input
-    /// tokens exactly as the driver staged them.
+    /// The driver commit for `keep` rows is about to be enqueued (called BEFORE `verifier.commit`, so
+    /// that an uncertain enqueue is already on the books as a commit that may have changed the verifier).
+    fn commit_enqueued(&mut self,keep:usize)->Result<()>;
+    /// Publish the accepted prefix (target position, predecessors and QSA witnesses; the recurrent
+    /// GDN/PLE state follows lazily) AFTER the driver commit event completed. `committed` are the
+    /// accepted input tokens exactly as the driver staged them.
     fn publish_committed<R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>>(
         &mut self,verifier:&mut OriginalVerifier<'ctx,R>,position:i64,committed:&[i32],
     )->Result<()>;
@@ -75,6 +78,20 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
     pub(in crate::qwen_forward) fn host(&self)->&H {&self.host}
     pub(in crate::qwen_forward) fn into_parts(self)->(OriginalVerifier<'ctx,R>,H) {(self.verifier,self.host)}
     fn live(&self)->Result<()> {if self.failed {Err(Error::IdentityMismatch)} else {Ok(())}}
+    /// Wait the driver commit event and publish the accepted prefix to the session. Idempotent: with
+    /// nothing outstanding on our side the driver event must agree. The draft needs the PUBLISHED target
+    /// branch, so `draft_committed` settles through here too (the engine's later settle is then a no-op).
+    fn settle_commit(&mut self)->Result<()> {
+        let Some((position,expected))=self.pending_publish.take() else {
+            return match self.verifier.wait_commit() {Ok(())=>Ok(()),Err(_)=>{self.failed=true;Err(Error::CudaExecution)}};
+        };
+        if self.verifier.wait_commit().is_err() {self.failed=true;return Err(Error::CudaExecution);}
+        // The driver staged the commit tokens itself; they must be exactly the accepted prefix.
+        let staged=match self.verifier.accepted_tokens() {Ok(t)=>t.to_vec(),Err(_)=>{self.failed=true;return Err(Error::CudaExecution);}};
+        if staged!=expected {self.failed=true;return Err(Error::IdentityMismatch);}
+        let published=self.host.publish_committed(&mut self.verifier,position,&expected);
+        if published.is_err() {self.failed=true;}published
+    }
 }
 
 impl<'ctx,R,H> OriginalServePort for NativeServePort<'ctx,R,H>
@@ -133,22 +150,12 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
     fn commit_window(&mut self,window:&mut NativeWindow,keep:usize)->Result<()> {
         self.live()?;
         if keep==0||keep>window.rows||window.keep.is_some()||self.pending_publish.is_some() {return Err(Error::IdentityMismatch);}
+        if let Err(e)=self.host.commit_enqueued(keep) {self.failed=true;return Err(e);}
         if let Err(_e)=self.verifier.commit(keep,true) {self.failed=true;return Err(Error::CudaExecution);}
         window.keep=Some(keep);
         self.pending_publish=Some((window.position,window.inputs[..keep].to_vec()));Ok(())
     }
-    fn wait_commit(&mut self)->Result<()> {
-        let Some((position,expected))=self.pending_publish.take() else {
-            // nothing outstanding on our side; the driver event must agree
-            return match self.verifier.wait_commit() {Ok(())=>Ok(()),Err(_)=>{self.failed=true;Err(Error::CudaExecution)}};
-        };
-        if self.verifier.wait_commit().is_err() {self.failed=true;return Err(Error::CudaExecution);}
-        // The driver staged the commit tokens itself; they must be exactly the accepted prefix.
-        let staged=match self.verifier.accepted_tokens() {Ok(t)=>t.to_vec(),Err(_)=>{self.failed=true;return Err(Error::CudaExecution);}};
-        if staged!=expected {self.failed=true;return Err(Error::IdentityMismatch);}
-        let published=self.host.publish_committed(&mut self.verifier,position,&expected);
-        if published.is_err() {self.failed=true;}published
-    }
+    fn wait_commit(&mut self)->Result<()> {self.settle_commit()}
     fn drain_window(&mut self,_window:NativeWindow)->Result<()> {
         // The retained residuals belong to the driver bank; they stay alive until the next
         // window (the bank, not this receipt, owns them), so draining releases only the receipt.
@@ -164,6 +171,9 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         if window.keep!=Some(accepted_row+1)||window.position!=position||outputs!=window.ids.as_slice() {
             return Err(Error::IdentityMismatch);
         }
+        // The MTP receipt names the PUBLISHED branch: the commit event completes and the session is
+        // published before the draft launches (the overlap of the Original is traded for exactness).
+        self.settle_commit()?;
         let completed=self.verifier.completed_window().map_err(|_|Error::IdentityMismatch);
         let selection=window.selection.borrow_mut().take().ok_or(Error::IdentityMismatch);
         let (completed,selection)=match (completed,selection) {(Ok(c),Ok(s))=>(c,s),(Err(e),_)|(_,Err(e))=>return Err(e)};

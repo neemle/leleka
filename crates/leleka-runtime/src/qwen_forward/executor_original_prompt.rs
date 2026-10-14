@@ -199,6 +199,23 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         if let Some(error)=first{self.failed=true;return Err(error);}
         Ok(())
     }
+    /// The session's Original checkpoint (position, predecessors, PLE/GDN priors and the twelve resident QSA
+    /// witnesses). Refused while the recurrent priors lag a verified-window publication.
+    pub(in crate::qwen_forward) fn checkpoint_session(&mut self,binding:&ModelBinding,
+        session:&mut QwenSession<'ctx>)->Result<OriginalSessionCheckpoint<'ctx>>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        if self.layers.iter().flatten().count()!=12{return Err(Error::IdentityMismatch);}
+        session.original_checkpoint(binding)
+    }
+    /// Roll the session AND the twelve physical resident layers back to `checkpoint` (a request reset to the
+    /// empty prompt, or an abandoned prompt transaction). A failure poisons the executor.
+    pub(in crate::qwen_forward) fn restore_session(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&mut QwenSession<'ctx>,checkpoint:&OriginalSessionCheckpoint<'ctx>)->Result<()>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        let restored=session.restore_original_checkpoint(binding,dense,&mut self.layers,checkpoint);
+        if restored.is_err(){self.failed=true;}
+        restored
+    }
     /// Whether the twelve resident layers are home (a prompt transaction can run).
     pub(in crate::qwen_forward) fn qsa_owners_home(&self)->bool{self.layers.iter().flatten().count()==12}
     fn validate(&self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>)->Result<()> {

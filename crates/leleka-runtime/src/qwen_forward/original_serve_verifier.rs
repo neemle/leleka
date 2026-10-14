@@ -111,9 +111,39 @@ fn gdn_layer_priors<'p>(binding: &ModelBinding, base: &'p OriginalVerifiedBase<'
     Ok(priors)
 }
 
-/// Seed the PLE history device image from the session prior and the canonical GDN image from the GDN
-/// priors, build the QSA journal over the handed-over owners, and record every window graph and the
-/// commit graph. `ple_history` must be a `PLE_HISTORY_BYTES` device buffer that outlives the phase.
+/// Upload the session's PLE prior into the device history image the commit graph keeps current.
+pub(in crate::qwen_forward) fn seed_ple_history<'ctx>(
+    base: &OriginalVerifiedBase<'_>,
+    ple_history: &mut DeviceBuffer<'ctx>,
+) -> std::result::Result<(), ServeFailure> {
+    let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
+    if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
+        return Err(Error::InvalidDimension.into());
+    }
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(PLE_HISTORY_BYTES).map_err(|_| Error::InputAllocation)?;
+    for value in ple.history() {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    ple_history.copy_from(&bytes)?;
+    Ok(())
+}
+
+/// The PLE history image as the commit graph left it (after the last committed window).
+pub(in crate::qwen_forward) fn read_ple_history(ple_history: &DeviceBuffer<'_>) -> Result<Box<[f32]>> {
+    if ple_history.len() != PLE_HISTORY_BYTES {
+        return Err(Error::InvalidDimension);
+    }
+    let bytes = ple_history.copy_to_owned(PLE_HISTORY_BYTES).map_err(|e| driver_error(&e))?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(PLE_HISTORY_VALUES).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+    Ok(values.into_boxed_slice())
+}
+
+/// Build the canonical GDN image from the GDN priors, the QSA journal over the handed-over owners, and
+/// record every window graph and the commit graph. `ple_history` must already hold the seeded image
+/// (`seed_ple_history`) and outlive the phase; the caller keeps its own shared reference to read it back.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     binding: &ModelBinding,
@@ -122,7 +152,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     output: &OriginalNativeOutput<'ctx>,
     base: &OriginalVerifiedBase<'ctx>,
     owners: QsaOwners<'ctx>,
-    ple_history: &'a mut DeviceBuffer<'ctx>,
+    ple_history: &'a DeviceBuffer<'ctx>,
     rope: &RopeConstants,
     blobs: &ExpertBlobSizes,
     max_t: usize,
@@ -137,16 +167,9 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         let histories: [&[f32]; 36] = std::array::from_fn(|i| priors[i].history());
         let canonical = context.original_verify_canonical_gdn(states, histories)?;
         // PLE history: the seeded device image the commit graph keeps current.
-        let ple = base.ple.as_ref().ok_or(Error::IdentityMismatch)?;
-        if ple.history().len() != PLE_HISTORY_VALUES || ple_history.len() != PLE_HISTORY_BYTES {
+        if base.ple.is_none() || ple_history.len() != PLE_HISTORY_BYTES {
             return Err(Error::InvalidDimension.into());
         }
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(PLE_HISTORY_BYTES).map_err(|_| Error::InputAllocation)?;
-        for value in ple.history() {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        ple_history.copy_from(&bytes)?;
         let gamma = dense.original_verify_qsa_gamma(binding)?;
         Ok((geometry, canonical, gamma))
     })();
@@ -170,7 +193,6 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
     let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
         mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
-    let ple_history: &'a DeviceBuffer<'ctx> = &*ple_history;
     let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
         .map_err(AssembleFailure::lost)?;
     let recorded = (|| -> std::result::Result<_, ServeFailure> {

@@ -94,6 +94,24 @@ impl<'driver> QwenSession<'driver> {
         Ok(OriginalVerifiedBase { position: self.next_position, state_position, ple, gdn, qsa })
     }
 
+    /// The twelve resident QSA witnesses at the session's position (the per-round publication replaces
+    /// exactly these). Cheap: no recurrent prior is materialized.
+    pub(in crate::qwen_forward) fn original_qsa_witnesses(&self) -> Result<[Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY]> {
+        self.target_origin()?;
+        if self.layer_count != 48 {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY] = std::array::from_fn(|_| None);
+        for slot in 0..STATE_CAPACITY {
+            if self.qsa_layers[slot] {
+                qsa[slot] = Some(self.resident_qsa_states[slot].clone().ok_or(Error::IdentityMismatch)?);
+            } else if self.resident_qsa_states[slot].is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        Ok(qsa)
+    }
+
     /// The two committed tokens before the next input, oldest first (-1 = absent): the hash context of the
     /// next window's first PLE row.
     pub(in crate::qwen_forward) fn original_predecessors(&self) -> Result<[i32; 2]> {
