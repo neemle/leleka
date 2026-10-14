@@ -39,3 +39,11 @@ not a proof.
 Against the committed reference: best-token agreement at least 95%, mean KL at most 0.012, and mean
 next-token NLL within 0.02 of llama.cpp's. A change that makes the third row of its own A/B (new vs old
 build) much larger than 0.005 mean KL is suspect.
+
+## GPU prefill (experimental, 2026-10-15)
+
+`cargo run --release -p leleka-gptoss-igpu --example dump_logprobs_gpu -- <model.gguf> ids.txt gpu.jsonl 20`
+prefills the ids on the integrated GPU (every position's hidden state), projects each on the CPU and writes the
+same format. Against `llama-reference.jsonl`: best token agrees 97.1% (372/383), mean KL 0.0100, NLL 1.2976 vs
+1.2828. Against the CPU decoder's own dump: 97.4% (373/383), mean KL 0.0067, NLL 1.2976 vs 1.2979. Details and
+caveats in `docs/igpu-prefill.md`.

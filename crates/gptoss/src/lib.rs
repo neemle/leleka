@@ -1,4 +1,5 @@
-//! gpt-oss decoder on the Leleka CPU kernels. Decode runs one token at a time and prefill runs chunks of\n//! tokens through the same code, so every weight row is read once per chunk. half-precision KV cache.
+//! gpt-oss decoder on the Leleka CPU kernels. Decode runs one token at a time and prefill runs chunks of
+//! tokens through the same code, so every weight row is read once per chunk. The KV cache is half precision.
 //!
 //! Weights stay in the (memory-mapped) model file as ggml blocks and are read in place; only the small
 //! F32 tensors (norms, biases, router, sinks) are copied. Layer structure and constants follow
@@ -25,8 +26,8 @@ const BLOCK: usize = 32;
 const Q8_0_BYTES: usize = 34;
 const MXFP4_BYTES: usize = 17;
 /// Activation constants of the experts (llama.cpp's `swiglu_oai` defaults for gpt-oss).
-const SWIGLU_ALPHA: f32 = 1.702;
-const SWIGLU_LIMIT: f32 = 7.0;
+pub const SWIGLU_ALPHA: f32 = 1.702;
+pub const SWIGLU_LIMIT: f32 = 7.0;
 /// Smallest chunk of rows a participant claims at once.
 const MIN_CHUNK_ROWS: usize = 16;
 /// Tokens per prefill chunk unless changed with [Model::set_prefill_chunk].
@@ -150,11 +151,11 @@ impl Config {
         })
     }
 
-    fn q_width(&self) -> usize {
+    pub fn q_width(&self) -> usize {
         self.n_head * self.head_dim
     }
 
-    fn kv_width(&self) -> usize {
+    pub fn kv_width(&self) -> usize {
         self.n_head_kv * self.head_dim
     }
 
@@ -164,10 +165,56 @@ impl Config {
     }
 }
 
+/// Block format of a weight matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     Q8_0,
     Mxfp4,
+}
+
+/// A read-only view of a row-major quantized matrix in ggml blocks (`rows` rows of `cols` columns).
+#[derive(Clone, Copy, Debug)]
+pub struct WeightView<'a> {
+    pub kind: Kind,
+    pub rows: usize,
+    pub cols: usize,
+    pub data: &'a [u8],
+}
+
+impl<'a> From<&'a QMatrix> for WeightView<'a> {
+    fn from(m: &'a QMatrix) -> Self {
+        Self {
+            kind: m.kind,
+            rows: m.rows,
+            cols: m.cols,
+            data: m.data(),
+        }
+    }
+}
+
+/// Read-only access to the weights of one layer, for prefill accelerators. The expert matrices hold
+/// `n_expert * n_ff` (gate, up) or `n_expert * n_embd` (down) rows, expert after expert; their biases are laid
+/// out the same way.
+pub struct LayerView<'a> {
+    pub attn_norm: &'a [f32],
+    pub wq: WeightView<'a>,
+    pub wk: WeightView<'a>,
+    pub wv: WeightView<'a>,
+    pub wo: WeightView<'a>,
+    pub bq: &'a [f32],
+    pub bk: &'a [f32],
+    pub bv: &'a [f32],
+    pub bo: &'a [f32],
+    pub sinks: &'a [f32],
+    pub post_norm: &'a [f32],
+    pub router_w: &'a [f32],
+    pub router_b: &'a [f32],
+    pub gate: WeightView<'a>,
+    pub up: WeightView<'a>,
+    pub down: WeightView<'a>,
+    pub gate_b: &'a [f32],
+    pub up_b: &'a [f32],
+    pub down_b: &'a [f32],
 }
 
 /// A row-major quantized matrix viewed in place in the shared model bytes.
@@ -407,6 +454,69 @@ impl Model {
         &self.dispatch
     }
 
+    /// The weights of layer `l`, for prefill accelerators.
+    pub fn layer_view(&self, l: usize) -> LayerView<'_> {
+        let layer = &self.layers[l];
+        LayerView {
+            attn_norm: &layer.attn_norm,
+            wq: (&layer.wq).into(),
+            wk: (&layer.wk).into(),
+            wv: (&layer.wv).into(),
+            wo: (&layer.wo).into(),
+            bq: &layer.bq,
+            bk: &layer.bk,
+            bv: &layer.bv,
+            bo: &layer.bo,
+            sinks: &layer.sinks,
+            post_norm: &layer.post_norm,
+            router_w: &layer.router_w,
+            router_b: &layer.router_b,
+            gate: (&layer.gate).into(),
+            up: (&layer.up).into(),
+            down: (&layer.down).into(),
+            gate_b: &layer.gate_b,
+            up_b: &layer.up_b,
+            down_b: &layer.down_b,
+        }
+    }
+
+    /// Dequantize the embedding of `token` into `out` (`n_embd` floats).
+    pub fn embed(&self, token: u32, out: &mut [f32]) -> Result<(), ModelError> {
+        if token as usize >= self.config.vocab || out.len() != self.config.n_embd {
+            return Err(ModelError::TokenOutOfRange(token));
+        }
+        let row_bytes = self.embd.row_bytes();
+        dequantize_q8_0_row(
+            &self.embd.data()[token as usize * row_bytes..(token as usize + 1) * row_bytes],
+            out,
+        );
+        Ok(())
+    }
+
+    /// Final norm, output projection and greedy choice from the hidden state of the last token: fills
+    /// `state.logits` and returns the greedy token. Shared by the CPU forward pass and accelerators.
+    pub fn next_from_hidden(&self, state: &mut State, hidden: &[f32]) -> Result<u32, ModelError> {
+        if hidden.len() != self.config.n_embd {
+            return Err(ModelError::Invalid(format!(
+                "hidden state of {} values",
+                hidden.len()
+            )));
+        }
+        let mut h = vec![0.0f32; hidden.len()];
+        ops::rms_norm(hidden, &self.output_norm, self.config.rms_eps, &mut h);
+        let hq = self.quantize(&h)?;
+        state.logits = self
+            .run_region(vec![MatvecJob {
+                matrix: self.output.clone(),
+                first_row: 0,
+                rows: self.config.vocab,
+                acts: vec![hq],
+                bias: None,
+            }])?
+            .remove(0);
+        Ok(argmax(&state.logits) as u32)
+    }
+
     pub fn threads(&self) -> usize {
         self.pool.participants()
     }
@@ -497,11 +607,54 @@ impl State {
         &self.tokens
     }
 
+    /// Copy the keys and values of `layer` at positions `from..to` (half precision, `[position][kv_width]`).
+    pub fn kv_rows(&self, layer: usize, from: usize, to: usize) -> (Vec<u16>, Vec<u16>) {
+        let width = self.k[layer].read().expect("KV cache lock").len() / self.capacity;
+        let k = self.k[layer].read().expect("KV cache lock");
+        let v = self.v[layer].read().expect("KV cache lock");
+        (
+            k[from * width..to * width].to_vec(),
+            v[from * width..to * width].to_vec(),
+        )
+    }
+
+    /// Store keys and values (`[position][kv_width]` halves) of `layer` for positions `pos0..`. The cached
+    /// token list is not changed: call [`State::set_cached_tokens`] once all layers are in.
+    pub fn store_kv(&mut self, layer: usize, pos0: usize, keys: &[u16], values: &[u16]) {
+        let mut k = self.k[layer].write().expect("KV cache lock");
+        let width = k.len() / self.capacity;
+        debug_assert!(keys.len() == values.len() && keys.len().is_multiple_of(width));
+        k[pos0 * width..pos0 * width + keys.len()].copy_from_slice(keys);
+        self.v[layer].write().expect("KV cache lock")[pos0 * width..pos0 * width + values.len()]
+            .copy_from_slice(values);
+    }
+
+    /// Record that the cache holds exactly `tokens` (their keys and values were stored by the caller).
+    pub fn set_cached_tokens(&mut self, tokens: &[u32]) {
+        self.tokens.clear();
+        self.tokens.extend_from_slice(tokens);
+    }
+
     /// Forget every cached position at or after len (the cache contents are overwritten when the
     /// positions are fed again).
     pub fn truncate(&mut self, len: usize) {
         self.tokens.truncate(len);
     }
+}
+
+/// A prefill that runs on other hardware (the integrated GPU). It runs `tokens` at positions `pos0..`
+/// through all layers, stores their keys and values into `state` (it must not change the cached token list),
+/// and returns the hidden state of the last token, or `None` when `progress` (given the finished fraction
+/// of the work, in 0..=1) asked to stop.
+pub trait PrefillAccelerator {
+    fn prefill(
+        &mut self,
+        model: &Model,
+        state: &mut State,
+        tokens: &[u32],
+        pos0: usize,
+        progress: &mut dyn FnMut(f64) -> bool,
+    ) -> Result<Option<Vec<f32>>, ModelError>;
 }
 
 /// What [`Model::prefill_reuse`] did.
@@ -747,6 +900,53 @@ impl Model {
             reused,
             computed: prompt.len() - reused,
             next: next.expect("the last chunk produces logits"),
+        }))
+    }
+
+    /// As [`Model::prefill_reuse_with`] with the long middle part run by `accelerator` when at least
+    /// `min_tokens` prompt tokens need computing; shorter prompts take the CPU path. The accelerator
+    /// returns the hidden state of the last token after storing every layer's keys and values; the output
+    /// projection and the greedy choice run here ([`Model::next_from_hidden`]). `progress` receives the
+    /// number of prompt tokens finished (reused ones included) and the total.
+    pub fn prefill_reuse_accelerated(
+        &self,
+        state: &mut State,
+        prompt: &[u32],
+        accelerator: &mut dyn PrefillAccelerator,
+        min_tokens: usize,
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Option<Reuse>, ModelError> {
+        if prompt.is_empty() {
+            return Err(ModelError::Invalid("empty prompt".into()));
+        }
+        let common = state
+            .tokens
+            .iter()
+            .zip(prompt)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let reused = common.min(prompt.len() - 1);
+        if prompt.len() - reused < min_tokens {
+            return self.prefill_reuse_with(state, prompt, progress);
+        }
+        state.truncate(reused);
+        let total = prompt.len();
+        let hidden =
+            accelerator.prefill(self, state, &prompt[reused..], reused, &mut |fraction| {
+                progress(
+                    reused + ((total - reused) as f64 * fraction) as usize,
+                    total,
+                )
+            })?;
+        let Some(hidden) = hidden else {
+            return Ok(None);
+        };
+        state.set_cached_tokens(prompt);
+        let next = self.next_from_hidden(state, &hidden)?;
+        Ok(Some(Reuse {
+            reused,
+            computed: total - reused,
+            next,
         }))
     }
 
@@ -1066,18 +1266,7 @@ impl Model {
 
         let mut next = None;
         if want_logits {
-            ops::rms_norm(&xs[n - 1], &self.output_norm, c.rms_eps, &mut h);
-            let hq = self.quantize(&h)?;
-            state.logits = self
-                .run_region(vec![MatvecJob {
-                    matrix: self.output.clone(),
-                    first_row: 0,
-                    rows: c.vocab,
-                    acts: vec![hq],
-                    bias: None,
-                }])?
-                .remove(0);
-            next = Some(argmax(&state.logits) as u32);
+            next = Some(self.next_from_hidden(state, &xs[n - 1])?);
         }
         lap!(lm_head);
         state.profile.tokens += n as u32;

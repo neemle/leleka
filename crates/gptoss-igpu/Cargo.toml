@@ -1,0 +1,19 @@
+[package]
+name = "leleka-gptoss-igpu"
+version = "0.1.0"
+description = "Integrated-GPU prefill for the Leleka gpt-oss decoder: runs the prompt through all layers on the GPU and hands the KV cache to the CPU decoder"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-gptoss = { path = "../gptoss" }
+leleka-igpu = { path = "../igpu" }
+
+[dev-dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-cpu-sys = { path = "../cpu-sys" }
+leleka-gguf = { path = "../gguf" }
+
+[lints]
+workspace = true

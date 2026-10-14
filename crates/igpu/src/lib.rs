@@ -256,33 +256,83 @@ fn le_words(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
+/// Blocks per thread's share of a repack, a multiple of 4 so that packed scale words never straddle two
+/// shares; 0 means "do it on this thread" (small inputs).
+fn repack_share(blocks: usize) -> usize {
+    const SERIAL_BELOW: usize = 1 << 14;
+    if blocks < SERIAL_BELOW {
+        return 0;
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    blocks.div_ceil(threads).next_multiple_of(4)
+}
+
+fn q8_0_share(blocks: &[u8], quants: &mut [u32], scales: &mut [u32]) {
+    let n = blocks.len() / Q8_0_BYTES;
+    for (i, block) in blocks.as_chunks::<Q8_0_BYTES>().0.iter().enumerate() {
+        let half = u32::from(u16::from_le_bytes([block[0], block[1]]));
+        scales[i / 2] |= half << (16 * (i % 2));
+        for (j, word) in block[2..].as_chunks::<4>().0.iter().enumerate() {
+            quants[i * 8 + j] = u32::from_le_bytes(*word);
+        }
+    }
+    debug_assert!(n.div_ceil(2) <= scales.len());
+}
+
 /// ggml Q8_0 blocks (half scale, 32 int8) to int8 words (8 per block) and half scales packed two per word.
 pub fn repack_q8_0(blocks: &[u8]) -> (Vec<u32>, Vec<u32>) {
     let n = blocks.len() / Q8_0_BYTES;
-    let mut quants = Vec::with_capacity(n * 8);
-    let mut halves = Vec::with_capacity(n);
-    for block in blocks.as_chunks::<Q8_0_BYTES>().0 {
-        halves.push(u16::from_le_bytes([block[0], block[1]]));
-        quants.extend(le_words(&block[2..]));
+    let blocks = &blocks[..n * Q8_0_BYTES];
+    let mut quants = vec![0u32; n * 8];
+    let mut scales = vec![0u32; n.div_ceil(2)];
+    let share = repack_share(n);
+    if share == 0 {
+        q8_0_share(blocks, &mut quants, &mut scales);
+    } else {
+        std::thread::scope(|scope| {
+            for ((b, q), s) in blocks
+                .chunks(share * Q8_0_BYTES)
+                .zip(quants.chunks_mut(share * 8))
+                .zip(scales.chunks_mut(share / 2))
+            {
+                scope.spawn(move || q8_0_share(b, q, s));
+            }
+        });
     }
-    let scales = halves
-        .chunks(2)
-        .map(|p| u32::from(p[0]) | u32::from(*p.get(1).unwrap_or(&0)) << 16)
-        .collect();
     (quants, scales)
+}
+
+fn mxfp4_share(blocks: &[u8], nibbles: &mut [u32], exponents: &mut [u32]) {
+    for (i, block) in blocks.as_chunks::<MXFP4_BYTES>().0.iter().enumerate() {
+        exponents[i / 4] |= u32::from(block[0]) << (8 * (i % 4));
+        for (j, word) in block[1..].as_chunks::<4>().0.iter().enumerate() {
+            nibbles[i * 4 + j] = u32::from_le_bytes(*word);
+        }
+    }
 }
 
 /// ggml MXFP4 blocks (E8M0 scale byte, 16 nibble bytes) to nibble words (4 per block) and E8M0 bytes packed
 /// four per word.
 pub fn repack_mxfp4(blocks: &[u8]) -> (Vec<u32>, Vec<u32>) {
     let n = blocks.len() / MXFP4_BYTES;
-    let mut nibbles = Vec::with_capacity(n * 4);
-    let mut exponents = Vec::with_capacity(n);
-    for block in blocks.as_chunks::<MXFP4_BYTES>().0 {
-        exponents.push(block[0]);
-        nibbles.extend(le_words(&block[1..]));
+    let blocks = &blocks[..n * MXFP4_BYTES];
+    let mut nibbles = vec![0u32; n * 4];
+    let mut exponents = vec![0u32; n.div_ceil(4)];
+    let share = repack_share(n);
+    if share == 0 {
+        mxfp4_share(blocks, &mut nibbles, &mut exponents);
+    } else {
+        std::thread::scope(|scope| {
+            for ((b, nb), ex) in blocks
+                .chunks(share * MXFP4_BYTES)
+                .zip(nibbles.chunks_mut(share * 4))
+                .zip(exponents.chunks_mut(share / 4))
+            {
+                scope.spawn(move || mxfp4_share(b, nb, ex));
+            }
+        });
     }
-    (nibbles, le_words(&exponents))
+    (nibbles, exponents)
 }
 
 /// ggml Q8_0 activation blocks to int8 words and f32 scales.
@@ -376,11 +426,14 @@ impl Gpu {
                 "gemm moe mxfp4",
                 shaders::gemm(WeightKind::Mxfp4, tm, tn, true),
             ),
-            quantize: pipeline("quantize", shaders::QUANTIZE.to_owned()),
-            swiglu_quant: pipeline("swiglu quant", shaders::SWIGLU_QUANT.to_owned()),
+            quantize: pipeline("quantize", shaders::with_helpers(shaders::QUANTIZE)),
+            swiglu_quant: pipeline("swiglu quant", shaders::with_helpers(shaders::SWIGLU_QUANT)),
             router: pipeline("router", shaders::ROUTER.to_owned()),
             moe_combine: pipeline("moe combine", shaders::MOE_COMBINE.to_owned()),
-            rmsnorm_quant: pipeline("rmsnorm quant", shaders::RMSNORM_QUANT.to_owned()),
+            rmsnorm_quant: pipeline(
+                "rmsnorm quant",
+                shaders::with_helpers(shaders::RMSNORM_QUANT),
+            ),
             rope: pipeline("rope", shaders::ROPE.to_owned()),
             kv_store: pipeline("kv store", shaders::KV_STORE.to_owned()),
             attention: pipeline("attention", shaders::ATTENTION.to_owned()),
@@ -434,7 +487,12 @@ impl Gpu {
         }
     }
 
-    fn read_bytes(&self, buffer: &wgpu::Buffer, bytes: usize) -> Result<Vec<u8>, GpuError> {
+    fn read_bytes(
+        &self,
+        buffer: &wgpu::Buffer,
+        offset: usize,
+        bytes: usize,
+    ) -> Result<Vec<u8>, GpuError> {
         let read = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
             size: bytes as u64,
@@ -442,7 +500,7 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_buffer_to_buffer(buffer, 0, &read, 0, bytes as u64);
+        encoder.copy_buffer_to_buffer(buffer, offset as u64, &read, 0, bytes as u64);
         self.queue.submit([encoder.finish()]);
         let slice = read.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -463,22 +521,60 @@ impl Gpu {
 
     pub fn read_f32(&self, buf: &Buf) -> Result<Vec<f32>, GpuError> {
         Ok(
-            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, buf.len.max(1) * 4)?)[..buf.len]
+            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, 0, buf.len.max(1) * 4)?)[..buf.len]
                 .to_vec(),
         )
     }
 
+    /// `count` floats of `buf` starting at element `first`.
+    pub fn read_f32_at(&self, buf: &Buf, first: usize, count: usize) -> Result<Vec<f32>, GpuError> {
+        if first + count > buf.len || count == 0 {
+            return Err(GpuError::Shape(format!(
+                "reading {count} floats at {first} of {}",
+                buf.len
+            )));
+        }
+        Ok(bytemuck::cast_slice(&self.read_bytes(&buf.buffer, first * 4, count * 4)?).to_vec())
+    }
+
+    /// `count` words of `buf` starting at element `first`.
+    pub fn read_u32_at(&self, buf: &Buf, first: usize, count: usize) -> Result<Vec<u32>, GpuError> {
+        if first + count > buf.len || count == 0 {
+            return Err(GpuError::Shape(format!(
+                "reading {count} words at {first} of {}",
+                buf.len
+            )));
+        }
+        Ok(bytemuck::cast_slice(&self.read_bytes(&buf.buffer, first * 4, count * 4)?).to_vec())
+    }
+
+    /// Overwrite words of `buf` starting at element `first`.
+    pub fn write_u32(&self, buf: &Buf, first: usize, data: &[u32]) -> Result<(), GpuError> {
+        if first + data.len() > buf.len {
+            return Err(GpuError::Shape(format!(
+                "writing {} words at {first} of {}",
+                data.len(),
+                buf.len
+            )));
+        }
+        if !data.is_empty() {
+            self.queue
+                .write_buffer(&buf.buffer, (first * 4) as u64, bytemuck::cast_slice(data));
+        }
+        Ok(())
+    }
+
     pub fn read_u32(&self, buf: &Buf) -> Result<Vec<u32>, GpuError> {
         Ok(
-            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, buf.len.max(1) * 4)?)[..buf.len]
+            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, 0, buf.len.max(1) * 4)?)[..buf.len]
                 .to_vec(),
         )
     }
 
     /// The int8 words and f32 block scales of device-resident activations.
     pub fn read_activations(&self, a: &GpuActivations) -> Result<(Vec<u32>, Vec<f32>), GpuError> {
-        let quants = self.read_bytes(&a.quants, a.m * a.blocks * 8 * 4)?;
-        let scales = self.read_bytes(&a.scales, a.m * a.blocks * 4)?;
+        let quants = self.read_bytes(&a.quants, 0, a.m * a.blocks * 8 * 4)?;
+        let scales = self.read_bytes(&a.scales, 0, a.m * a.blocks * 4)?;
         Ok((
             bytemuck::cast_slice(&quants).to_vec(),
             bytemuck::cast_slice(&scales).to_vec(),
@@ -719,14 +815,28 @@ impl Recorder<'_> {
         bias: Option<&Buf>,
         accumulate: bool,
     ) -> Result<(), GpuError> {
-        if w.blocks != a.blocks {
+        self.matmul_rows(w, a, a.m, out, bias, accumulate)
+    }
+
+    /// As [`Recorder::matmul`] for the first `m` rows of `a` (scratch activations are sized for the largest
+    /// batch).
+    pub fn matmul_rows(
+        &mut self,
+        w: &GpuMatrix,
+        a: &GpuActivations,
+        m: usize,
+        out: &Buf,
+        bias: Option<&Buf>,
+        accumulate: bool,
+    ) -> Result<(), GpuError> {
+        if w.blocks != a.blocks || m > a.m {
             return Err(GpuError::Shape(format!(
-                "weights have {} blocks per row, activations {}",
-                w.blocks, a.blocks
+                "weights have {} blocks per row, activations {}; {m} of {} rows",
+                w.blocks, a.blocks, a.m
             )));
         }
-        let (m, n) = (a.m, w.rows);
-        if out.len < m * n || bias.is_some_and(|b| b.len < n) {
+        let n = w.rows;
+        if m == 0 || out.len < m * n || bias.is_some_and(|b| b.len < n) {
             return Err(GpuError::Shape(format!(
                 "output of {} floats or bias too small for {m} x {n}",
                 out.len
@@ -1214,6 +1324,47 @@ mod tests {
         let (quants, scales) = repack_activations(&blocks);
         assert_eq!(scales, vec![2.0]);
         assert_eq!(quants.len(), 8);
+    }
+
+    /// The straightforward definitions, to check the threaded repackers against on inputs large enough to be
+    /// split (ragged sizes included).
+    #[test]
+    fn threaded_repacking_equals_the_plain_definition() {
+        let mut seed = 0x1234_5678_9ABC_DEF1u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as u8
+        };
+        for n in [20_000usize, 40_001, 65_536 + 3] {
+            let q8: Vec<u8> = (0..n * Q8_0_BYTES).map(|_| next()).collect();
+            let (quants, scales) = repack_q8_0(&q8);
+            let mut want_q = Vec::new();
+            let mut halves = Vec::new();
+            for b in q8.as_chunks::<Q8_0_BYTES>().0 {
+                halves.push(u16::from_le_bytes([b[0], b[1]]));
+                want_q.extend(le_words(&b[2..]));
+            }
+            let want_s: Vec<u32> = halves
+                .chunks(2)
+                .map(|p| u32::from(p[0]) | (u32::from(*p.get(1).unwrap_or(&0)) << 16))
+                .collect();
+            assert!(quants == want_q && scales == want_s, "q8_0, {n} blocks");
+
+            let mx: Vec<u8> = (0..n * MXFP4_BYTES).map(|_| next()).collect();
+            let (nibbles, exponents) = repack_mxfp4(&mx);
+            let mut want_n = Vec::new();
+            let mut want_e = Vec::new();
+            for b in mx.as_chunks::<MXFP4_BYTES>().0 {
+                want_e.push(b[0]);
+                want_n.extend(le_words(&b[1..]));
+            }
+            assert!(
+                nibbles == want_n && exponents == le_words(&want_e),
+                "mxfp4, {n} blocks"
+            );
+        }
     }
 
     #[test]

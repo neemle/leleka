@@ -229,7 +229,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
             }
             aq[(row * p.nb + b) * 8u + wd] = packed;
         }
-        asc[row * p.nb + b] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+        asc[row * p.nb + b] = f16_round(d);
     }
 }
 "#;
@@ -419,7 +419,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
         }
         aq[flat * 8u + wd] = packed;
     }
-    asc[flat] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+    asc[flat] = f16_round(d);
 }
 "#;
 
@@ -467,7 +467,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
         }
         aq[flat * 8u + wd] = packed;
     }
-    asc[flat] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+    asc[flat] = f16_round(d);
 }
 "#;
 
@@ -567,3 +567,21 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     x[flat] += acc;
 }
 "#;
+
+/// `f16_round(x)`: round a non-negative float to the nearest half-precision value (ties to even), as a
+/// float. ggml stores the scale of a Q8_0 block as a half, so the product must use the rounded scale. The
+/// round trip through `pack2x16float`/`unpack2x16float` is not usable: the compiler folds it away.
+const F16_ROUND: &str = r#"
+fn f16_round(x: f32) -> f32 {
+    if (x < 6.103515625e-5) {
+        return round(x * 16777216.0) / 16777216.0;
+    }
+    let b = bitcast<u32>(x);
+    return bitcast<f32>((b + 0x0FFFu + ((b >> 13u) & 1u)) & 0xFFFFE000u);
+}
+"#;
+
+/// A kernel source with the shared helper functions in front.
+pub fn with_helpers(source: &str) -> String {
+    format!("{F16_ROUND}{source}")
+}

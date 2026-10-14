@@ -42,7 +42,7 @@ fn compare_quantized(gpu: &Gpu, act: &leleka_igpu::GpuActivations, cpu: &[u8], w
         let blk = &cpu[b * 34..(b + 1) * 34];
         let want = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
         assert!(
-            (scales[b] - want).abs() <= 2e-3 * want.abs(),
+            scales[b] == want,
             "{what}: block {b} scale {} vs {want}",
             scales[b]
         );

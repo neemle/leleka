@@ -1290,6 +1290,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-gptoss-igpu"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-kernels",
+ "leleka-cpu-sys",
+ "leleka-gguf",
+ "leleka-gptoss",
+ "leleka-igpu",
+]
+
+[[package]]
 name = "leleka-harmony"
 version = "0.1.0"
 dependencies = [

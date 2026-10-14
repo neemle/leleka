@@ -61,7 +61,7 @@ fn check(gpu: &Gpu, rows: usize, e: usize, seed: u64) {
             let cpu_scale = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
             let gpu_scale = scales[r * blocks + b];
             assert!(
-                (gpu_scale - cpu_scale).abs() <= 2e-3 * cpu_scale.abs(),
+                gpu_scale == cpu_scale,
                 "row {r} block {b}: scale {gpu_scale} vs {cpu_scale}"
             );
             for i in 0..32 {
