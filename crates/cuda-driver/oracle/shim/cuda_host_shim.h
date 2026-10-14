@@ -83,6 +83,7 @@ inline float __frcp_rn(float x) { return 1.0f / x; }
 template <typename T> inline T __ldg(const T* p) { return *p; }
 inline unsigned __cvta_generic_to_shared(const void*) { return 0; }
 inline int atomicOr(int* p, int v) { int old = *p; *p = old | v; return old; }  // single-threaded callers only
+inline unsigned atomicOr(unsigned* p, unsigned v) { unsigned old = *p; *p = old | v; return old; }
 
 // ---- block / warp synchronisation (threads that finished no longer count)
 class ShimBarrier {

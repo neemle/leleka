@@ -19,4 +19,5 @@ run() {   # name driver [kernel.cu ...]   (SHIM_CXXFLAGS from the environment of
 ONLY="$*"
 run qsa_prompt_attn_variants qsa_prompt_attn_variants.cpp "$src/qsa_prompt_attention_variants.cu"
 SHIM_CXXFLAGS=-DTEST_V2 run qsa_prompt_attn_v2 qsa_prompt_attn_variants.cpp "$src/qsa_prompt_attention.cu"
+run misc_kernels misc_kernels.cpp "$src/mmq_original_prefill_misc.cu" "$src/device_poison.cu" "$src/mmq_original_group_swiglu.cu" > /dev/null
 exit $failed

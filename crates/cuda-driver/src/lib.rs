@@ -78,6 +78,9 @@ pub mod kar_decode_levels;
 pub mod qsa_prompt_attention_select;
 // Pure scheduling model of the Original Prefill::run (expert stream plan, PLE read-ahead, fusion, hand-off).
 pub mod original_prefill_schedule;
+// Pure halves of small Original kernels/host files: prefill/moe_mmq.cu copy1/strata_q2/iota, core/device.cu.
+pub mod mmq_original_prefill_misc;
+pub mod device_arena;
 #[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
 mod original_prefill_schedule_crosscheck;
 #[cfg(all(
