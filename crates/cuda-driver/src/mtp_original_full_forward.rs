@@ -1910,7 +1910,10 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
             || t > self.inner.max_t
             || t > scalar.max_t
             || t > ring.max_t
-            || ring.slots != MTP_ORIGINAL_WINDOW / 4
+            // Window ring (mtp.cpp: ring = window + 4 * max_t + 64 cells, 4 per
+            // slot) or the Original fully-resident retry (one slot per page).
+            || (ring.slots != (MTP_ORIGINAL_WINDOW + 4 * ring.max_t + 64).div_ceil(4)
+                && ring.slots != MTP_ORIGINAL_MAX_CELLS / 4)
             || step_row
                 .checked_add(t)
                 .is_none_or(|n| n > 2 * self.inner.max_t)
