@@ -90,6 +90,15 @@ first missing producer's name; that is the expected result until they are bound.
 * Short prompts also take the batched prefill (the Original reads <= 64 tokens through verify windows).
 * Commit/draft overlap of the Original is traded for exactness (see above).
 * `draft_first` (CLI only), scaled RoPE tables (`STRATA_ROPE_TABLE`), multi-stage and vision requests are not
-  supported; the conversation cache is not merged.
+  supported.
+* Conversation cache (resume / checkpoints / parked snapshots) is merged (`conversation/`) but **not bound** to
+  this stack, deliberately: its device side (`OriginalDevice<T: OriginalSessionBytes + OriginalSessionControl>`)
+  addresses the driver's `OriginalSessionState` arena (GDN image, PLE history, per-layer idx/K-V regions, host K/V
+  owner), whereas the serve stack drives a `QwenSession` whose recurrent state, PLE history and QSA index/K-V
+  live in the verifier journals and the twelve resident QSA witnesses. No `OriginalSessionState` is constructed
+  outside the driver and `OriginalConversationAccess` is crate-private. Binding needs a `QwenSession`-backed
+  `SessionDevice` (byte regions over those owners, `restore_draft(resume)` as a partial ring rollback instead of
+  `reset_to_empty`) plus `settle_state` on, so every request would end with session and verifier in step. Until
+  then every request resets to the empty prompt (`begin_request`/`finish_request` are not called).
 * Host-side rolling costs not measured: 12 small device checkpoints per committed round, one GDN readback per
   request when `settle_state` is on.
