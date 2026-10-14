@@ -1,0 +1,17 @@
+﻿[package]
+name = "igpu-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "EXPERIMENT (STRA-207): int8 matrix-multiply throughput of the integrated GPU through wgpu. Not part of the workspace; delete when the spike is decided."
+
+[workspace]
+
+[dependencies]
+wgpu = "26"
+pollster = "0.4"
+bytemuck = "1"
+
+
+
+
