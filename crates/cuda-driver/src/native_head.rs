@@ -2113,3 +2113,13 @@ impl Drop for NativeHeadProjectionFlight<'_, '_> {
         }
     }
 }
+
+/// Sealed-state of the three compiled native-head assets (`NATIVE`, `IQ`, `SAMPLER`). Probe only:
+/// it allocates nothing and creates no kernel; the owners still refuse an unsealed asset themselves.
+pub(crate) fn head_assets_sealed() -> [(&'static str, bool); 3] {
+    [
+        ("native_head.native", NATIVE_ASSET.is_some()),
+        ("native_head.iq", IQ_ASSET.is_some()),
+        ("native_head.sampler", SAMPLER_ASSET.is_some()),
+    ]
+}

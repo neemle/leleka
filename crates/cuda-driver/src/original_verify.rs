@@ -341,3 +341,9 @@ impl OriginalVerifyWindow<'_>{
  /// draft_first repetition; they are NOT completed verifier rows or sampled IDs.
  pub(crate) fn actual_mtp_residual_bank(&self,rows:usize)->Result<crate::ffi::BufferHandle>{self.validate_mtp_geometry()?;if rows==0||rows>self.physical.layout.geometry.max_t||rows>8{return Err(Error::InvalidQwenShape);}let s=self.physical.layout.span("R")?;let b=self.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;if rows*40960>s.bytes{return Err(Error::InvalidSize);}handle(b)?.checked_subspan(b.len(),s.offset,rows*40960)}
 }
+
+/// Sealed-state of the two compiled verifier assets: the embedded PTX must match its pinned digest
+/// (the same check `OriginalVerifyBank::new` performs). Probe only.
+pub(crate) fn verify_assets_sealed() -> [(&'static str, bool); 2] {
+ [("original_verify", sealed_asset(ASSET,ASSET_SHA).is_ok()),("original_verify_qsa", sealed_asset(QSA_ASSET,QSA_ASSET_SHA).is_ok())]
+}

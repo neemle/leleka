@@ -2704,3 +2704,4 @@ mod session_coupling;
 pub use session_coupling::{
     OriginalMtpRopeForm, OriginalMtpSessionPlan, OriginalMtpSessionResources,
 };
+pub(crate) use session_coupling::session_assets_sealed;

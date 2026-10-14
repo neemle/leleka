@@ -749,3 +749,8 @@ impl Drop for OriginalSampler<'_> {
         let _ = self.close_inner();
     }
 }
+
+/// Sealed-state of the compiled Original sampler asset (probe only; see `native_head::head_assets_sealed`).
+pub(crate) fn sampler_asset_sealed() -> bool {
+    ASSET.is_some()
+}

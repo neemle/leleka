@@ -72,6 +72,7 @@ pub use logical_prefix::OriginalMtpSkippedPrefix;
 // the crate integration point below.
 #[path = "mtp_original_prefill.rs"]
 mod prefill;
+pub(crate) use prefill::session_assets_sealed;
 pub use prefill::{
     CompletedDraftKv, CompletedOriginalMtpDraft, DraftKvFallback, DraftKvOutcome, DraftKvPolicy,
     OriginalMtpDraftProgram, OriginalMtpDrafter, OriginalMtpEmbedding, OriginalMtpForwardProgram,

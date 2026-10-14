@@ -446,3 +446,11 @@ impl OriginalMtpSessionRopePlan<'_> {
         op
     }
 }
+
+/// Sealed-state of the two compiled MTP session assets (probe only).
+pub(crate) fn session_assets_sealed() -> [(&'static str, bool); 2] {
+    [
+        ("mtp_session.native", SESSION_NATIVE_ASSET.is_some()),
+        ("mtp_session.legacy", SESSION_LEGACY_ASSET.is_some()),
+    ]
+}
