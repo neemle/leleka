@@ -342,7 +342,7 @@ def mini_repo(root: Path, cu_pin=True):
     src.mkdir(parents=True)
     (root / "docs").mkdir()
     (root / "deploy").mkdir()
-    (root / "deploy/cuda-toolkit.lock.json").write_text(json.dumps({"components": [{"component": "cuda_nvcc", "version": "13.0.88"}]}))
+    (root / "deploy/cuda-toolkit.lock.json").write_text(json.dumps({"components": [{"component": "cuda_nvcc", "version": "13.2.86"}]}))
     cu = 'extern "C" __global__ void leleka_a(int x){}\nextern "C" __global__ void leleka_b(int x){}\n'
     (src / "a.cu").write_text(cu)
     (src / "b.cu").write_text(cu.replace("leleka_a", "leleka_c").replace("leleka_b", "leleka_d"))
@@ -933,7 +933,7 @@ class RemoteSyncScript(unittest.TestCase):
 class FakeToolkitThroughTheRealPath(unittest.TestCase):
     """--toolkit: provenance must equal the lock; the version check runs; a mismatching nvcc is refused."""
 
-    def make_tk(self, root: Path, lock_override=None, version="13.0.88"):
+    def make_tk(self, root: Path, lock_override=None, version="13.2.86"):
         tk = root / "tk"
         (tk / "bin").mkdir(parents=True)
         nvcc = tk / "bin" / "nvcc"
@@ -961,7 +961,7 @@ class FakeToolkitThroughTheRealPath(unittest.TestCase):
             code, _, err = run_quiet(C.main, ["--toolkit", str(tk), "--out", str(Path(d) / "o"), "--rope-flags", "preserve", "--only", "device_poison"])
             self.assertEqual(code, 2)
             self.assertIn("13.2.2", err)
-            self.assertIn("13.0.88", err)
+            self.assertIn("13.2.86", err)
 
 
 if __name__ == "__main__":

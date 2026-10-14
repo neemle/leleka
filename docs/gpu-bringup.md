@@ -331,6 +331,9 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | new-pins | cuda-driver lib | `experimental_gpu_stream_resolve_copies_missed_blocks` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `kar_levels_device_decode_matches_cpu_for_levels_2_to_5` | device | (ignore only) | - |
 | new-pins | cuda-driver lib | `kar_levels_expert_mlp_matches_cpu_within_tolerance` | device | (ignore only) | - |
+| new-pins | cuda-driver lib | `closed_gpu_poison_fills_the_nan_pattern_and_nothing_else` | device | (ignore only) | - |
+| new-pins | cuda-driver lib | `closed_gpu_native_flash_attn_matches_the_fp64_specification` | device | (ignore only) | - |
+| new-pins | cuda-driver lib | `closed_gpu_s_gemv_matches_the_shim_executed_golden` | device | (ignore only) | - |
 | ple | cuda-driver lib | `original_first_whole_ple_queue_causal_history_status_reset_and_cleanup` | device | LELEKA_STRA169_RUN_PLE_CLOSED_QUEUE=yes | - |
 | ple | cuda-driver lib | `whole_value_matches_original_40_tiles_and_refuses_closed_shapes` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |

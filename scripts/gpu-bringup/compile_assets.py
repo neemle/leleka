@@ -11,7 +11,7 @@ installs the PTX and patches the Rust pins.
   compile_assets.py --preflight                         # Mac-safe: pins, includes, policy lint, sealed shas
   compile_assets.py --dry-run --rope-flags preserve     # prints the nvcc command lines
   compile_assets.py --fake-nvcc --out /tmp/x --rope-flags preserve      # exercise the pipeline, FAKE PTX
-  compile_assets.py --toolkit $HOME/cuda-13.0.88 --out DIR --rope-flags preserve
+  compile_assets.py --toolkit $HOME/cuda-13.2.86 --out DIR --rope-flags preserve
 
 Exit status 0 only if every selected asset compiled and validated.
 """

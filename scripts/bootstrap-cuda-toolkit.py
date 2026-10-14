@@ -37,7 +37,7 @@ def download(url, dest, expected, limit, exact=None):
 
 
 def validate_lock(lock, manifest):
-    if lock['release']!='13.0.1' or lock['manifest_url']!=BASE+'redistrib_13.0.1.json':
+    if lock['manifest_url']!=BASE+'redistrib_'+lock['release']+'.json' or not lock['release'].startswith('13.'):
         raise ValueError('unsupported toolkit release')
     if len(lock['components'])!=len(COMPONENTS) or {x['component'] for x in lock['components']}!=COMPONENTS:
         raise ValueError('unexpected CUDA component set')
@@ -177,7 +177,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='.cuda-stage-',dir=output.parent) as temp:
         stage=Path(temp);prefix=stage/'toolkit';prefix.mkdir(mode=0o700)
         manifest=stage/'manifest.json'
-        if lock['manifest_url']!=BASE+'redistrib_13.0.1.json':raise ValueError('unsupported manifest URL')
+        if lock['manifest_url']!=BASE+'redistrib_'+lock['release']+'.json':raise ValueError('unsupported manifest URL')
         download(lock['manifest_url'],manifest,lock['manifest_sha256'],1024**2)
         validate_lock(lock,json.loads(manifest.read_text()))
         for item in lock['components']:

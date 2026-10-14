@@ -13,7 +13,7 @@ import sys
 def main(argv):
     if "--version" in argv or "-V" in argv:
         print("nvcc: NVIDIA (R) Cuda compiler driver (FAKE fake-nvcc, not a compiler)")
-        print("Cuda compilation tools, release 13.0, V13.0.88")
+        print("Cuda compilation tools, release 13.0, V13.2.86")
         return 0
     out = None
     source = None
