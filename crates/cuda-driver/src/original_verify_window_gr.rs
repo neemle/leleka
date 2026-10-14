@@ -211,8 +211,10 @@ impl GrConfig {
             chunk_plain: clamp(usable / (tile * 4)),
             chunk_staged: clamp(usable / (2 * STAGED_TILE * 4)),
             usable_shared: usable,
-            attr_down: (optin > 0).then_some(want),
-            attr_staged: (optin > 0).then_some(want_staged),
+            // below sm_70 the attribute cannot raise the limit (and a card that rejects it is ignored
+            // by the Original), so no attribute is emitted there
+            attr_down: (cc_major >= 7 && optin > 0).then_some(want),
+            attr_staged: (cc_major >= 7 && optin > 0).then_some(want_staged),
         }
     }
 
@@ -967,6 +969,7 @@ mod tests {
         let c60 = GrConfig::from_device(GrVariant::Plain, true, 6, 0, 65_536, 49_152);
         assert_eq!(c60.usable_shared, 49_152);
         assert_eq!(c60.chunk_plain, 4);
+        assert_eq!((c60.attr_down, c60.attr_staged), (None, None));
         // a card that cannot hold one token still reports a chunk of 1 (the launch is then refused)
         let tiny = GrConfig::from_device(GrVariant::Plain, true, 6, 1, 0, 4096);
         assert_eq!((tiny.chunk_plain, tiny.chunk_staged), (1, 1));

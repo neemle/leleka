@@ -296,9 +296,12 @@ impl OriginalVerifyQsaKvBinding {
         if seen.windows(2).any(|w| w[0] == w[1]) {
             return Err(Error::OutputAliasesInput);
         }
-        let max_blocks = max_blocks(g);
-        if self.pooled_bytes < max_blocks * g.index_dim * 4 || self.dead_bytes != g.index_dim * 4 {
-            return Err(Error::ShapeMismatch { expected: max_blocks * g.index_dim * 4, actual: self.pooled_bytes });
+        // The serving index image holds one pooled key row per completed block plus the partial one
+        // (`pooled_rows() = max_cells / index_block + 1`); the scratch arrays use two more rows
+        // (`max_blocks`) but they live in the arena, not in the index image.
+        let pooled_need = (g.max_cells / g.index_block + 1) * g.index_dim * 4;
+        if self.pooled_bytes < pooled_need || self.dead_bytes != g.index_dim * 4 {
+            return Err(Error::ShapeMismatch { expected: pooled_need, actual: self.pooled_bytes });
         }
         Ok(())
     }
@@ -852,7 +855,7 @@ mod tests {
         // the body is the Original `gate`: second half of each [head][2][head_dim] row
         assert!(source.contains("q_full[head * 2 * head_dim + head_dim + channel]"));
         assert!(source.contains("1.0f / (1.0f + expf(-raw))"));
-        assert!(include_str!("../../../docs/seal-parts/qsa.json").contains("--use_fast_math"));
+        assert!(include_str!("../../../docs/cuda-seal-plan-additions-window.json").contains("--use_fast_math"));
     }
 
     #[test]
@@ -1056,6 +1059,12 @@ mod tests {
         let mut short = layer();
         short.kv.pooled_bytes = 512;
         assert!(w.kv_append(0, &short, rows(0, 1)).is_err());
+        // the serving image is exactly (max_cells / index_block + 1) rows: it must be admitted
+        let mut serving = layer();
+        serving.kv.pooled_bytes = (4096 / 4 + 1) * 512;
+        assert!(w.kv_append(0, &serving, rows(0, 1)).is_ok());
+        serving.kv.pooled_bytes -= 1;
+        assert!(w.kv_append(0, &serving, rows(0, 1)).is_err());
         let mut unaligned = layer();
         unaligned.kv.table += 4;
         assert!(w.kv_append(0, &unaligned, rows(0, 1)).is_err());

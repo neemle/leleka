@@ -15,6 +15,7 @@
 #[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
 #[path="original_verify_window_moe.rs"] pub(crate) mod moe;
 #[path="original_verify_window_planner.rs"] pub(crate) mod planner;
+#[cfg(test)] #[path="original_verify_window_gpu.rs"] mod window_gpu;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
 pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
 pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};

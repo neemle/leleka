@@ -39,7 +39,7 @@ use crate::{OriginalNativeEmbedRows, OriginalNativeHeadGraphResources};
 pub const UNBOUND_PRODUCERS: &[&str] = &[];
 
 /// Every kernel asset a window can launch from (all families), regardless of what is attached.
-fn all_window_assets() -> Vec<&'static AssetSpec> {
+pub(super) fn all_window_assets() -> Vec<&'static AssetSpec> {
     let mut all = Vec::new();
     all.extend(proj::mmvq_assets());
     for family in [gr::assets(), qsa::assets(), moe::assets()] {
@@ -585,6 +585,32 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exactly_the_new_sources_are_unsealed_until_root_seals_them() {
+        // The two NEW sources (grouped native experts, fast-math QSA gate) are placeholders; every other asset is a
+        // pinned, sealed PTX. A window cannot be recorded while any asset it uses is unsealed.
+        let mut unsealed = unsealed_window_assets();
+        unsealed.sort_unstable();
+        assert_eq!(unsealed, ["original_verify_window_moe_experts.ptx", "original_verify_window_qsa_gate.ptx"]);
+    }
+
+    #[test]
+    fn every_window_asset_is_listed_once_and_names_a_distinct_module() {
+        let all = all_window_assets();
+        let mut keys: Vec<&str> = all.iter().map(|a| a.key()).collect();
+        let count = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        // specs of one PTX file share a key (entries are unioned by the loader); no key hides two different files
+        assert!(keys.len() <= count);
+        for key in &keys {
+            let mut pins = all.iter().filter(|a| a.key() == *key).map(|a| (a.sha, a.ptx.len()));
+            let first = pins.next().unwrap();
+            assert!(pins.all(|p| p == first), "{key}: specs of one module disagree on the file");
+        }
+        assert!(UNBOUND_PRODUCERS.is_empty());
+    }
 
     #[test]
     fn expert_layout_requires_whole_16_byte_blobs_within_the_staging_bound() {

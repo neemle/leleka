@@ -147,6 +147,9 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  /// Read only: no coverage, epoch or resolver state changes.
  pub(crate) fn window_kv_addresses(&self)->Result<([u64;4],u64,[u64;4],[u64;7])>{
   self.validate_context(self.owner.context)?;
+  // The captured window launches the resolver against these slots: it must have been reset (zeroed
+  // page table / slot stamps) by an owner call first, exactly like the prompt paths do lazily.
+  if !self.resolver_ready{return Err(Error::InvalidDriverValue("Original verifier producer unavailable: qsa_resolve: the streamed KV resolver was not initialised (reset) before the window capture"))}
   let table=self.owner.pools.table()?;
   let resolver=self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?.window_addresses(table)?;
   Ok((self.owner.pools.addresses()?,table,self.owner.host_addresses()?,resolver))

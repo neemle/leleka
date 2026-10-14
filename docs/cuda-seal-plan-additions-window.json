@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "purpose": "Assets Root must seal for the literal Verifier window recorder (OriginalVerifyWindowOps). Everything not listed under new_sources is an already sealed asset that the window producers merely bind (SHA-256 pinned in the AssetSpec constants of crates/cuda-driver/src/original_verify_window_*.rs).",
+  "toolkit": "deploy/cuda-toolkit.lock.json (CUDA 13.0.88), built through scripts/build-original-verify-ptx.sh",
+  "new_sources": [
+    {
+      "source": "crates/cuda-driver/src/original_verify_window_moe_experts.cu",
+      "ptx": "crates/cuda-driver/src/original_verify_window_moe_experts.ptx",
+      "nvcc": [
+        "--ptx",
+        "-std=c++17",
+        "-O3",
+        "-arch=sm_120",
+        "--fmad=true",
+        "--ftz=false",
+        "-Iengine/strata/include",
+        "-Iengine/strata/third_party/ggml",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
+      ],
+      "exports": [
+        "window_moe_gu_16",
+        "window_moe_gu_17",
+        "window_moe_gu_18",
+        "window_moe_gu_21",
+        "window_moe_gu_22",
+        "window_moe_gu_23",
+        "window_moe_gu_29",
+        "window_moe_gu_42",
+        "window_moe_gu_12",
+        "window_moe_gu_13",
+        "window_moe_gu_8",
+        "window_moe_down_20",
+        "window_moe_down_23",
+        "window_moe_down_42",
+        "window_moe_down_7",
+        "window_moe_down_8"
+      ],
+      "derived_from": "engine/strata/src/kernels/cuda/iq_kernels.cu (native_gu_kernel, native_gu_multi_kernel, native_down_kernel, native_down_multi_kernel via native_expert_grouped / launch_gu / launch_down; textually includes crates/cuda-driver/src/mtp_original_full_head_iq.cu, the sealed copy of iq_kernels.cu; engine/strata/CMakeLists.txt gives iq_kernels.cu no per-source COMPILE_OPTIONS)",
+      "notes": "NEW source: no sealed PTX instantiates the grouped gate/up and down templates for the target's formats. The rest of native_expert_grouped (swiglu_entries_kernel, quantize_q8_1_kernel) is sealed in mtp_original_full_head_iq.ptx under mangled names. The PTX will also carry the unused head_* / dequant entries of the included file. Update EXPERTS.sha in original_verify_window_moe.rs after sealing; the build script's required-exports check should list the exports above.",
+      "install": "Compile, append exactly ONE terminal NUL byte (like the other sealed MTP assets), write over the placeholder .ptx, then replace the all-zero `sha` of the matching AssetSpec by sha256 of the bytes BEFORE the NUL."
+    },
+    {
+      "source": "crates/cuda-driver/src/original_verify_window_qsa_gate.cu",
+      "ptx": "crates/cuda-driver/src/original_verify_window_qsa_gate.ptx",
+      "nvcc": [
+        "--ptx",
+        "-std=c++17",
+        "-O3",
+        "-arch=sm_120",
+        "--fmad=true",
+        "--use_fast_math",
+        "-Iengine/strata/include",
+        "-Iengine/strata/third_party/ggml",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
+        "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src"
+      ],
+      "exports": [
+        "verify_window_qsa_gate"
+      ],
+      "derived_from": "engine/strata/src/kernels/cuda/native_qsa.cu (kernel `gate`; CMakeLists.txt compiles native_qsa.cu with --use_fast_math)",
+      "nvcc_note": "--use_fast_math (as engine/strata/CMakeLists.txt compiles native_qsa.cu) implies --ftz=true --prec-div=false --prec-sqrt=false --fmad=true; --ftz=false is deliberately NOT passed.",
+      "install": "Compile, append exactly ONE terminal NUL byte (like the other sealed MTP assets), write over the placeholder .ptx, then replace the all-zero `sha` of the matching AssetSpec by sha256 of the bytes BEFORE the NUL."
+    }
+  ],
+  "sealed_assets_bound": [
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
+      "sha256": "3fb235ca405d24c3b8d0ec46611d9d640103b71a65859923194f02f06b482f6c"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_bf16.ptx",
+      "sha256": "a16dfcfc9a49ccab25d8030293d5826f8f75e2868fae1b6c4cef706b6dfc3d08"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_combine.ptx",
+      "sha256": "2253fe2d641350f4445a0a69c4a0fc22b85c2fffca7cbd536ffe5d2912f81fb7"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_element.ptx",
+      "sha256": "8fdfdf8ef616698c12301f7df4716fc022bf34b419099e4c972729920bd5f4a7"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
+      "sha256": "ac5400a7972b3f242648c2de71ef4f178466d38b1392a83a9591b3b24e92c59b"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_gr_norm.ptx",
+      "sha256": "ba95d7c5b27cc9d4c1cfbc6b3bcd000e5ba29b124c661c090515c86d8237e05c"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_gr_post.ptx",
+      "sha256": "e884c4a3a20695c798d48b156657ff24b9322c1568430f5144cfdaeed14ef25a"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
+      "sha256": "3c5f13d5747f78a04be4155f0824b91f7e4b10ca3796add24912228fab5a4520"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
+      "sha256": "da5ca63be66149554d18b03ae6a3ea295f7b2c97afbd6491445ee1ae0a29e242"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_router.ptx",
+      "sha256": "c5b933b5010683a92ada414d312156bbde87c6c59bb1f883713a0682a15920e4"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx",
+      "sha256": "a58412249757cc351eb8332e807e79f1b3da5865574d0fb7179ef558df70af24"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
+      "sha256": "fbb917d590ea80338a7bdf07b2ca6d458fa72763ba279e576bcc1eec8836fd55"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_full_shared.ptx",
+      "sha256": "b36f432692e43f7948a2538c22cab55ef67c625b8d4461c67ca2a27519b9e0f0"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/mtp_original_kv.ptx",
+      "sha256": "e0c1ff10d3d4bcf8fd3369713079b232e62cdb2c3a345faec49d1e66763f911f"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/ple_native_batch.ptx",
+      "sha256": "1a382cbe867bc193c6af5292c2cbcfbd8e2f57cd1950c90de4f30000367410b3"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/qsa_decode_postops.ptx",
+      "sha256": "000a824e087c569bfa4cbad8dc919f845cba2a86348bbff1e7fcd206dc28b3a9"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
+      "sha256": "261233f1975941a86d0ffa7b9a2e26250163ddea682874bc85aaad8d9b20c1a0"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
+      "sha256": "ab672a54a7b9131d85b248cf56b409342634f9280b9b18482850fba3b66b1100"
+    },
+    {
+      "ptx": "crates/cuda-driver/src/qsa_prompt_select.ptx",
+      "sha256": "1e35514744216229b0cffb4f45d2f13f25cb95f377a30c1c012543dbf53a1c2d"
+    }
+  ],
+  "numerics_risk_fast_math": {
+    "engine_fast_math_sources_cmake": [
+      "native_mmvq",
+      "native_bf16",
+      "native_gr_norm",
+      "native_moe",
+      "native_gdn",
+      "native_gr_postops",
+      "native_router",
+      "native_gdn_preprocess",
+      "native_qsa",
+      "native_rope",
+      "native_ple_postops",
+      "native_flash_attn",
+      "native_qsa_indexer",
+      "native_qsa_score"
+    ],
+    "note": "engine/strata/CMakeLists.txt compiles these Original sources with --use_fast_math. The sealed Rust copies below were built with the precise flags of scripts/build-original-verify-ptx.sh (--fmad=true --ftz=false). Some copies reproduce the fast-math operations with explicit intrinsics in the .cu (e.g. mtp_original_full_shared.cu: __fdividef/__expf); the others are a numerics risk for bit-exact parity with the Original window until a per-kernel golden comparison on the GPU (or a re-seal with --use_fast_math) proves otherwise.",
+    "candidate_resealed_assets": [
+      {
+        "ptx": "mtp_original_full_head_native.ptx",
+        "derived_from": "native_mmvq / head_dispatch (quantize_q8_1 + MMVQ)"
+      },
+      {
+        "ptx": "mtp_original_full_bf16.ptx",
+        "derived_from": "native_bf16"
+      },
+      {
+        "ptx": "mtp_original_full_router.ptx / mtp_original_full_router_legacy.ptx",
+        "derived_from": "native_router"
+      },
+      {
+        "ptx": "mtp_original_full_gr_norm.ptx / mtp_original_full_gr_post.ptx / mtp_original_full_fused_gr.ptx",
+        "derived_from": "native_gr_norm / native_gr_postops"
+      },
+      {
+        "ptx": "mtp_original_full_combine.ptx",
+        "derived_from": "native_moe"
+      },
+      {
+        "ptx": "mtp_original_full_attention.ptx / qsa_decode_postops.ptx / qsa_prompt_postops.ptx / qsa_prompt_select.ptx",
+        "derived_from": "native_flash_attn / native_qsa / native_qsa_indexer / native_qsa_score"
+      },
+      {
+        "ptx": "ple_native_batch.ptx",
+        "derived_from": "native_ple_postops"
+      }
+    ]
+  }
+}
