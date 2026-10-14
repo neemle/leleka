@@ -40,6 +40,33 @@ every number; see the work results on STRA-214 and STRA-217 for the paired runs)
   prefix reuse are bit-identical to feeding tokens one at a time; kernels at every instruction-set level
   are tested against exact integer references and against llama.cpp's quantizers.
 
+## Serving through the control plane
+
+The control plane (`strata-next serve`) serves `/v1/responses` for gpt-oss with this worker. Configuration
+(JSON file, or `STRATA_GPTOSS_GGUF`):
+
+```json
+{
+  "bind": "127.0.0.1:8081",
+  "model": "gpt-oss-20b",
+  "engine": {
+    "executable": "target\\release\\leleka-cpu-worker.exe",
+    "args": ["--model", "<gpt-oss-20b-MXFP4.gguf>", "--ctx", "8192", "--threads", "10"],
+    "gptoss_gguf": "<gpt-oss-20b-MXFP4.gguf>",
+    "startup_timeout_s": 300
+  }
+}
+```
+
+`gptoss_gguf` selects the gpt-oss family and takes the tokenizer from that file. The control plane renders
+the Harmony prompt from the Responses request (instructions, input items, tools, tool_choice, reasoning
+effort), sends the token ids to the worker, and turns the generated Harmony stream into reasoning,
+message and function_call items (buffered and streaming). The special markers of the template are written
+as private-use sentinel characters and only those become special tokens, so text from a client cannot
+forge a marker. Run `benchmarks/tools/Smoke-GptOssStack.ps1 -Model <gguf>` to check the whole stack:
+plain question, function call, tool-result round trip with prefix reuse (about 130 of 180 prompt tokens
+were cached on the second turn), and a streaming request. Not supported for this family: custom tools.
+Tool-call arguments arrive in one piece when the call ends (the stream decoder buffers them).
 ## Known limits / not done
 
 * The first-step log-probabilities differ slightly from llama.cpp's (0.4 vs 0.45 for the top token); the
@@ -48,5 +75,4 @@ every number; see the work results on STRA-214 and STRA-217 for the paired runs)
 * KV cache is f32 (about 98 KB per token): the default context is 16,384 tokens (1.6 GB). Long contexts
   need f16/q8 KV and the RAM planning of STRA-204/205/210. Cold-expert streaming (KAR) is not implemented.
 * One request at a time (by decision); sampling is temperature and top-p over the 1,024 best logits.
-* The control plane still tokenizes with its Qwen assets and parses Qwen output; pointing it at this worker
-  needs gpt-oss tokenizer and Harmony handling there. iGPU/NPU helpers for prefill (STRA-207) are a spike.
+* iGPU/NPU helpers for prefill (STRA-207) are a spike: the NPU driver is present on the reference laptop, OpenVINO is not installed yet.
