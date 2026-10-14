@@ -1,0 +1,13 @@
+[package]
+name = "leleka-cpu-kernels"
+version = "0.1.0"
+description = "Safe run-time ISA dispatch over the Leleka CPU runtime's kernels"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-cpu-sys = { path = "../cpu-sys" }
+
+[lints]
+workspace = true

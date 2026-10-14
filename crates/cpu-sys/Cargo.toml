@@ -1,0 +1,18 @@
+[package]
+name = "leleka-cpu-sys"
+version = "0.1.0"
+description = "C kernels of the Leleka CPU runtime behind a narrow, checked FFI (the only unsafe code of that runtime)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"
+
+# Deliberately NO `[lints] workspace = true`: this crate holds the FFI and therefore needs unsafe code.
+# Recorded exception (architecture decision STRA-199 v2, D3): owner Pavlo Ratushnyi, review date
+# 2026-12-14 or when a safe binding exists, whichever is first. Every other crate keeps
+# unsafe_code = "forbid" and reaches the kernels only through this crate's safe functions.

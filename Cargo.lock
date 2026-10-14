@@ -1008,6 +1008,20 @@ name = "leleka-backend-api"
 version = "0.1.0"
 
 [[package]]
+name = "leleka-cpu-kernels"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-sys",
+]
+
+[[package]]
+name = "leleka-cpu-sys"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
