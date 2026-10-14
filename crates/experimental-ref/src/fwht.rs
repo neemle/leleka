@@ -8,9 +8,9 @@
 //!   bit first);
 //! * [`fwht256_host_reference`] - the Original's host reference (`fwht256_host_reference` in
 //!   `kv_q4_parity.cpp`): butterflies first, scale last.
-//! Multiplying by 2^-4 is exact, so the two orders agree unless a partial sum underflows.
-//! [`fwht256_warp_model`] re-derives the kernel's one-warp register/lane split literally; a test pins it
-//! to the stage loop.
+//!   Multiplying by 2^-4 is exact, so the two orders agree unless a partial sum underflows.
+//!   [`fwht256_warp_model`] re-derives the kernel's one-warp register/lane split literally; a test pins it
+//!   to the stage loop.
 
 pub const N: usize = 256;
 pub const SCALE: f32 = 1.0 / 16.0;

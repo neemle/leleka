@@ -1,0 +1,9 @@
+//
+// PLACEHOLDER - NOT GENERATED PTX.
+// TODO-ROOT: compile experimental_qsa_attn.cu offline with the pinned toolchain
+//   nvcc 12.8.93 -std=c++17 -O3 -ptx -arch=sm_120 experimental_qsa_attn.cu -o experimental_qsa_attn.ptx
+// (precise math: no --use_fast_math; see docs/cuda-seal-plan-additions-experimental.json) then freeze the source
+// and PTX SHA-256 values in the matching pin of experimental.rs after the Root GPU smoke passes.
+// The driver refuses this asset while the pin is zero, and this text defines no kernel entry, so it can never be
+// mistaken for a qualified executable. EXPERIMENTAL: the program is only reachable through an explicit opt-in.
+//

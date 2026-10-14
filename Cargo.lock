@@ -1011,6 +1011,7 @@ version = "0.1.0"
 name = "leleka-cuda-driver"
 version = "0.1.0"
 dependencies = [
+ "leleka-experimental-ref",
  "leleka-model-format",
  "libc",
  "serde_json",

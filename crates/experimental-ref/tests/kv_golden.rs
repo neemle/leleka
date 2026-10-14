@@ -31,7 +31,7 @@ fn hex(s: &str) -> Vec<u8> {
 /// kernel resolve the tie differently (documented in `q4_0`).
 fn has_opposite_sign_tie(x: &[f32; 32]) -> bool {
     let amax = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    x.iter().any(|v| *v == amax) && x.iter().any(|v| *v == -amax)
+    x.contains(&amax) && x.iter().any(|v| *v == -amax)
 }
 
 #[test]

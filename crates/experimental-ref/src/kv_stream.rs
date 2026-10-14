@@ -538,7 +538,7 @@ mod tests {
         // fill every slot with blocks 0..1030
         for chunk in 0..(1030 / 40 + 1) {
             let first = chunk * 40;
-            let ids: Vec<i32> = (first as i32 * 4..(first as i32 + 40) * 4).collect();
+            let ids: Vec<i32> = (first * 4..(first + 40) * 4).collect();
             let steps = [0, 0, 0, ids.len() as i32];
             map.resolve(&ids, &steps, 1, ids.len(), 4, &MissOrder::Canonical).unwrap();
         }

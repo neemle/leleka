@@ -1,3 +1,4 @@
+#![allow(clippy::chunks_exact_to_as_chunks)]
 //! Shared test helpers: the deterministic generator mirrored from `oracle/emulate_common.h` and hex codecs.
 #![allow(dead_code)]
 

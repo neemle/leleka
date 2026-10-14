@@ -10,8 +10,8 @@
 //!   arrays the grouped expert kernels read, the compact result row of every entry), and
 //!   [`RemoteMeta::to_bytes`], the 1,608-byte device image of those arrays;
 //! * [`scatter`] - `finish`'s copy of the compact rows back to the routed rows.
-//! What is *not* here: the second CUDA context, the zero-copy mapped staging and the launches of the existing
-//! grouped expert kernels (`moe_grouped_s2` / `native_expert_grouped`) - they need two devices and a GPU.
+//!   What is *not* here: the second CUDA context, the zero-copy mapped staging and the launches of the existing
+//!   grouped expert kernels (`moe_grouped_s2` / `native_expert_grouped`) - they need two devices and a GPU.
 //!
 //! EXPERIMENTAL and off by default (charter deferred multi-GPU, AMD/HIP out of scope): the tier only exists when
 //! an operator names a second device and a slot count.
@@ -251,6 +251,7 @@ impl Dispatch {
 /// `RemoteExperts::begin` minus staging and launches. `ids` is `[n_tok][k]`, `kind` the primary verifier's
 /// classification (-1 = CPU candidate, null on the one-token path), `primary_res` the primary's
 /// `layer x expert -> slot` table.
+#[allow(clippy::needless_range_loop)] // the loop indices are begin()'s entry numbers
 pub fn dispatch(
     plan: &RemotePlan,
     layer: i64,

@@ -73,6 +73,21 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
+pub mod experimental;
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub mod experimental_gpu;
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_arch = "x86_64"
+))]
+#[path = "experimental_gpu_smoke.rs"]
+mod experimental_gpu_smoke;
 pub mod kar_decode_levels;
 #[cfg(all(
     feature = "cuda-driver",
@@ -310,6 +325,7 @@ impl<'driver> Device<'driver> {
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
+            experimental: std::array::from_fn(|_| Cell::new(None)),
         })
     }
 }
@@ -339,6 +355,7 @@ pub struct Context<'driver> {
     projection_kernels: [Cell<Option<ProjectionKernels>>; 8],
     qwen_kernels: qwen_dispatch::Cache,
     kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
+    experimental: [Cell<Option<experimental::LoadedProgram>>; 6],
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -1996,6 +2013,7 @@ impl Context<'_> {
             ),
         );
         let unload = combine(unload, self.unload_kar_levels());
+        let unload = combine(unload, self.unload_experimental());
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -2418,6 +2436,7 @@ mod tests {
             projection_kernels: std::array::from_fn(|_| Cell::new(None)),
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
+            experimental: std::array::from_fn(|_| Cell::new(None)),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

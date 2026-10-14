@@ -6,8 +6,8 @@
 //! * project: `h <- h - s_l (h . v_l) v_l` with `v_l = d / |d|`, `s_l = |d|` (the steered component is removed
 //!   or, for `s != 1`, scaled);
 //! * add: `h <- h + d` (llama.cpp's stock additive vector)
-//! for `l` in `[first, last]`; `d` is the sum over files of `scale * direction.<src>` with `src = l` or one fixed
-//! layer (`single:L`, project mode). Layer 0 has no direction.
+//!   for `l` in `[first, last]`; `d` is the sum over files of `scale * direction.<src>` with `src = l` or one fixed
+//!   layer (`single:L`, project mode). Layer 0 has no direction.
 //!
 //! EXPERIMENTAL: steering changes model output by design. Off unless a vector is loaded; a loaded one is
 //! switched per request (`on`); with the switch off and no pending write the kernel does nothing.
@@ -399,7 +399,7 @@ pub fn warp_xor_sum(mut lanes: [f32; 32]) -> f32 {
 /// One `cvec_apply` over a batch: `R` is `T` rows of `r_ld` floats, each holding `hc` streams of `n`. With
 /// `write`, the pending FFN write `R += bo * 2 sigmoid(inj / hc)` is applied first (`bo` rows of `bo_ld`,
 /// `inj` rows of `inj_ld`). Literal twin of `cvec_kernel`'s per-thread dataflow, including the reduction tree.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)] // thread/k indices mirror the CUDA text
 pub fn apply(
     r: &mut [f32],
     tables: &CvecTables,

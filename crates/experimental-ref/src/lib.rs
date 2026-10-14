@@ -12,6 +12,9 @@
 //!
 //! Nothing here claims a speed or model-quality result.
 
+// Literal ports keep the Original's loop and reborrow shapes (host-pool reborrows, exact chunking by constant sizes).
+#![allow(clippy::needless_option_as_deref, clippy::chunks_exact_to_as_chunks)]
+
 pub mod attn;
 pub mod cache;
 pub mod cvec;
