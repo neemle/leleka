@@ -137,8 +137,7 @@ __device__ __forceinline__ float warp_max(float x) {
     return x;
 }
 
-__launch_bounds__(QUANT_THREADS, 1)
-__global__ void native_quantize_q8_1_kernel(const float* __restrict__ x,
+__global__ __launch_bounds__(QUANT_THREADS, 1) void native_quantize_q8_1_kernel(const float* __restrict__ x,
                                            Q81Block* __restrict__ y, int n_in) {
     const int i = int(blockIdx.x) * QUANT_THREADS + int(threadIdx.x);
     if (i >= n_in) return; // n_in is a multiple of 32: only whole warps return.
@@ -217,8 +216,7 @@ __device__ __forceinline__ float q5_q8_dot(const Q5KBlock* __restrict__ bq5,
 // The generic ncols=1 oracle uses 4 warps and 1 row (or 4 rows for small K),
 // eight weight blocks per K iteration, warp-ascending shared sum, then XOR tree.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_q5_k_mmvq_kernel(const Q5KBlock* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_q5_k_mmvq_kernel(const Q5KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -285,8 +283,7 @@ __device__ __forceinline__ float q2_q8_dot(const Q20Block* __restrict__ w,
 // Q2_0 generic MMVQ: QK=64, QI=2, VDR=1, 64 blocks per iteration.
 // Preserve the same outer accumulation and cross-warp reduction as the oracle.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_q2_0_mmvq_kernel(const Q20Block* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_q2_0_mmvq_kernel(const Q20Block* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -373,8 +370,7 @@ __device__ __forceinline__ float q3_q8_dot(const Q3KBlock* __restrict__ w,
 
 // Q3_K generic MMVQ: QK=256, QI=16, VDR=1, eight blocks per iteration.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_q3_k_mmvq_kernel(const Q3KBlock* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_q3_k_mmvq_kernel(const Q3KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -454,8 +450,7 @@ __device__ __forceinline__ float iq4_xs_q8_dot(const IQ4XSBlock* __restrict__ w,
 
 // IQ4_XS generic MMVQ: QK=256, QI=32, VDR=4,16 blocks per iteration.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_iq4_xs_mmvq_kernel(const IQ4XSBlock* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_iq4_xs_mmvq_kernel(const IQ4XSBlock* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -549,8 +544,7 @@ __device__ __forceinline__ float q4_q8_dot(const Q4KBlock* __restrict__ bq4,
 // The generic ncols=1 oracle uses 4 warps and 1 row (or 4 rows for small K),
 // eight weight blocks per K iteration, warp-ascending shared sum, then XOR tree.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_q4_k_mmvq_kernel(const Q4KBlock* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_q4_k_mmvq_kernel(const Q4KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -624,8 +618,7 @@ __device__ __forceinline__ float q6_q8_dot(const Q6KBlock* __restrict__ w,
 
 // Q6_K generic MMVQ: QK=256, QI=32, VDR=1, four blocks per iteration.
 template<bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_q6_k_mmvq_kernel(const Q6KBlock* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_q6_k_mmvq_kernel(const Q6KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -736,8 +729,7 @@ __device__ __forceinline__ float small_q8_dot(const IQ4NLBlock* __restrict__ w,
 // QI=4 for Q4_0/Q5_0/IQ4_NL and QI=8 for Q8_0. With VDR=2 this preserves
 // the pinned 64/32-block iteration and 2048/1024-element small-K thresholds.
 template<typename Weight, int Qi, bool SmallK>
-__launch_bounds__(WARPS * WARP, 1)
-__global__ void native_small_mmvq_kernel(const Weight* __restrict__ w,
+__global__ __launch_bounds__(WARPS * WARP, 1) void native_small_mmvq_kernel(const Weight* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = SmallK ? WARPS : 1;
@@ -996,8 +988,7 @@ struct SmallTraits {
 // equal to ncols = 1 only to float rounding (the cross-warp reduction groups partial sums differently).
 
 
-__launch_bounds__(QUANT_THREADS, 1)
-extern "C" __global__ void head_quant(const float* __restrict__ x,
+extern "C" __global__ __launch_bounds__(QUANT_THREADS, 1) void head_quant(const float* __restrict__ x,
                                            Q81Block* __restrict__ y, int n_in) {
     const int i = int(blockIdx.x) * QUANT_THREADS + int(threadIdx.x);
     if (i >= n_in) return; // n_in is a multiple of 32: only whole warps return.
@@ -1010,8 +1001,7 @@ extern "C" __global__ void head_quant(const float* __restrict__ x,
     if (i % Q8K == 0) y[i / Q8K].ds = make_half2(d, sum);
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n2_s0(const Q40Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n2_s0(const Q40Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -1046,8 +1036,7 @@ extern "C" __global__ void head_n2_s0(const Q40Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n2_s1(const Q40Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n2_s1(const Q40Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -1082,8 +1071,7 @@ extern "C" __global__ void head_n2_s1(const Q40Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t2_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t2_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1127,8 +1115,7 @@ extern "C" __global__ void head_n2_t2_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t2_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t2_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1172,8 +1159,7 @@ extern "C" __global__ void head_n2_t2_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t2_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t2_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1217,8 +1203,7 @@ extern "C" __global__ void head_n2_t2_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t3_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t3_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1262,8 +1247,7 @@ extern "C" __global__ void head_n2_t3_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t3_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t3_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1307,8 +1291,7 @@ extern "C" __global__ void head_n2_t3_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t3_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t3_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1352,8 +1335,7 @@ extern "C" __global__ void head_n2_t3_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t4_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t4_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1397,8 +1379,7 @@ extern "C" __global__ void head_n2_t4_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t4_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t4_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1442,8 +1423,7 @@ extern "C" __global__ void head_n2_t4_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t4_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t4_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1487,8 +1467,7 @@ extern "C" __global__ void head_n2_t4_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t5_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t5_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1532,8 +1511,7 @@ extern "C" __global__ void head_n2_t5_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t5_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t5_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1577,8 +1555,7 @@ extern "C" __global__ void head_n2_t5_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n2_t5_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n2_t5_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -1622,8 +1599,7 @@ extern "C" __global__ void head_n2_t5_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t6_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t6_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1667,8 +1643,7 @@ extern "C" __global__ void head_n2_t6_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t6_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t6_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1712,8 +1687,7 @@ extern "C" __global__ void head_n2_t6_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n2_t6_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n2_t6_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -1757,8 +1731,7 @@ extern "C" __global__ void head_n2_t6_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t7_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t7_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1802,8 +1775,7 @@ extern "C" __global__ void head_n2_t7_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t7_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t7_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1847,8 +1819,7 @@ extern "C" __global__ void head_n2_t7_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n2_t7_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n2_t7_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -1892,8 +1863,7 @@ extern "C" __global__ void head_n2_t7_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t8_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t8_large(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1937,8 +1907,7 @@ extern "C" __global__ void head_n2_t8_large(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n2_t8_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n2_t8_small(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -1982,8 +1951,7 @@ extern "C" __global__ void head_n2_t8_small(const typename SmallTraits<Q40Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n2_t8_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n2_t8_upstream(const typename SmallTraits<Q40Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q40Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -2027,8 +1995,7 @@ extern "C" __global__ void head_n2_t8_upstream(const typename SmallTraits<Q40Blo
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n6_s0(const Q50Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n6_s0(const Q50Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -2063,8 +2030,7 @@ extern "C" __global__ void head_n6_s0(const Q50Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n6_s1(const Q50Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n6_s1(const Q50Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -2099,8 +2065,7 @@ extern "C" __global__ void head_n6_s1(const Q50Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t2_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t2_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2144,8 +2109,7 @@ extern "C" __global__ void head_n6_t2_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t2_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t2_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2189,8 +2153,7 @@ extern "C" __global__ void head_n6_t2_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t2_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t2_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2234,8 +2197,7 @@ extern "C" __global__ void head_n6_t2_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t3_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t3_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2279,8 +2241,7 @@ extern "C" __global__ void head_n6_t3_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t3_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t3_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2324,8 +2285,7 @@ extern "C" __global__ void head_n6_t3_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t3_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t3_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2369,8 +2329,7 @@ extern "C" __global__ void head_n6_t3_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t4_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t4_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2414,8 +2373,7 @@ extern "C" __global__ void head_n6_t4_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t4_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t4_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2459,8 +2417,7 @@ extern "C" __global__ void head_n6_t4_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t4_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t4_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2504,8 +2461,7 @@ extern "C" __global__ void head_n6_t4_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t5_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t5_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2549,8 +2505,7 @@ extern "C" __global__ void head_n6_t5_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t5_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t5_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2594,8 +2549,7 @@ extern "C" __global__ void head_n6_t5_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n6_t5_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n6_t5_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -2639,8 +2593,7 @@ extern "C" __global__ void head_n6_t5_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t6_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t6_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2684,8 +2637,7 @@ extern "C" __global__ void head_n6_t6_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t6_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t6_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2729,8 +2681,7 @@ extern "C" __global__ void head_n6_t6_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n6_t6_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n6_t6_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -2774,8 +2725,7 @@ extern "C" __global__ void head_n6_t6_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t7_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t7_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2819,8 +2769,7 @@ extern "C" __global__ void head_n6_t7_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t7_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t7_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2864,8 +2813,7 @@ extern "C" __global__ void head_n6_t7_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n6_t7_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n6_t7_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -2909,8 +2857,7 @@ extern "C" __global__ void head_n6_t7_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t8_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t8_large(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2954,8 +2901,7 @@ extern "C" __global__ void head_n6_t8_large(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n6_t8_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n6_t8_small(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -2999,8 +2945,7 @@ extern "C" __global__ void head_n6_t8_small(const typename SmallTraits<Q50Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n6_t8_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n6_t8_upstream(const typename SmallTraits<Q50Block, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q50Block, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -3044,8 +2989,7 @@ extern "C" __global__ void head_n6_t8_upstream(const typename SmallTraits<Q50Blo
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n8_s0(const Q80Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n8_s0(const Q80Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -3080,8 +3024,7 @@ extern "C" __global__ void head_n8_s0(const Q80Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n8_s1(const Q80Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n8_s1(const Q80Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -3116,8 +3059,7 @@ extern "C" __global__ void head_n8_s1(const Q80Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t2_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t2_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3161,8 +3103,7 @@ extern "C" __global__ void head_n8_t2_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t2_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t2_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3206,8 +3147,7 @@ extern "C" __global__ void head_n8_t2_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t2_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t2_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3251,8 +3191,7 @@ extern "C" __global__ void head_n8_t2_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t3_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t3_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3296,8 +3235,7 @@ extern "C" __global__ void head_n8_t3_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t3_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t3_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3341,8 +3279,7 @@ extern "C" __global__ void head_n8_t3_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t3_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t3_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3386,8 +3323,7 @@ extern "C" __global__ void head_n8_t3_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t4_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t4_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3431,8 +3367,7 @@ extern "C" __global__ void head_n8_t4_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t4_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t4_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3476,8 +3411,7 @@ extern "C" __global__ void head_n8_t4_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t4_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t4_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3521,8 +3455,7 @@ extern "C" __global__ void head_n8_t4_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t5_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t5_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3566,8 +3499,7 @@ extern "C" __global__ void head_n8_t5_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t5_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t5_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3611,8 +3543,7 @@ extern "C" __global__ void head_n8_t5_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n8_t5_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n8_t5_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -3656,8 +3587,7 @@ extern "C" __global__ void head_n8_t5_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t6_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t6_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3701,8 +3631,7 @@ extern "C" __global__ void head_n8_t6_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t6_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t6_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3746,8 +3675,7 @@ extern "C" __global__ void head_n8_t6_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n8_t6_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n8_t6_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -3791,8 +3719,7 @@ extern "C" __global__ void head_n8_t6_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t7_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t7_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3836,8 +3763,7 @@ extern "C" __global__ void head_n8_t7_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t7_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t7_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3881,8 +3807,7 @@ extern "C" __global__ void head_n8_t7_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n8_t7_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n8_t7_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -3926,8 +3851,7 @@ extern "C" __global__ void head_n8_t7_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t8_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t8_large(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -3971,8 +3895,7 @@ extern "C" __global__ void head_n8_t8_large(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n8_t8_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n8_t8_small(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4016,8 +3939,7 @@ extern "C" __global__ void head_n8_t8_small(const typename SmallTraits<Q80Block,
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n8_t8_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n8_t8_upstream(const typename SmallTraits<Q80Block, 8>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<Q80Block, 8>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -4061,8 +3983,7 @@ extern "C" __global__ void head_n8_t8_upstream(const typename SmallTraits<Q80Blo
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n20_s0(const IQ4NLBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n20_s0(const IQ4NLBlock* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -4097,8 +4018,7 @@ extern "C" __global__ void head_n20_s0(const IQ4NLBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n20_s1(const IQ4NLBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n20_s1(const IQ4NLBlock* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -4133,8 +4053,7 @@ extern "C" __global__ void head_n20_s1(const IQ4NLBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t2_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t2_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4178,8 +4097,7 @@ extern "C" __global__ void head_n20_t2_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t2_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t2_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4223,8 +4141,7 @@ extern "C" __global__ void head_n20_t2_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t2_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t2_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4268,8 +4185,7 @@ extern "C" __global__ void head_n20_t2_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t3_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t3_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4313,8 +4229,7 @@ extern "C" __global__ void head_n20_t3_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t3_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t3_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4358,8 +4273,7 @@ extern "C" __global__ void head_n20_t3_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t3_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t3_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4403,8 +4317,7 @@ extern "C" __global__ void head_n20_t3_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t4_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t4_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4448,8 +4361,7 @@ extern "C" __global__ void head_n20_t4_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t4_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t4_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4493,8 +4405,7 @@ extern "C" __global__ void head_n20_t4_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t4_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t4_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4538,8 +4449,7 @@ extern "C" __global__ void head_n20_t4_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t5_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t5_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4583,8 +4493,7 @@ extern "C" __global__ void head_n20_t5_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t5_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t5_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4628,8 +4537,7 @@ extern "C" __global__ void head_n20_t5_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n20_t5_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n20_t5_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -4673,8 +4581,7 @@ extern "C" __global__ void head_n20_t5_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t6_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t6_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4718,8 +4625,7 @@ extern "C" __global__ void head_n20_t6_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t6_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t6_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4763,8 +4669,7 @@ extern "C" __global__ void head_n20_t6_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n20_t6_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n20_t6_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -4808,8 +4713,7 @@ extern "C" __global__ void head_n20_t6_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t7_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t7_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4853,8 +4757,7 @@ extern "C" __global__ void head_n20_t7_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t7_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t7_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4898,8 +4801,7 @@ extern "C" __global__ void head_n20_t7_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n20_t7_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n20_t7_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -4943,8 +4845,7 @@ extern "C" __global__ void head_n20_t7_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t8_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t8_large(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -4988,8 +4889,7 @@ extern "C" __global__ void head_n20_t8_large(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n20_t8_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n20_t8_small(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5033,8 +4933,7 @@ extern "C" __global__ void head_n20_t8_small(const typename SmallTraits<IQ4NLBlo
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n20_t8_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n20_t8_upstream(const typename SmallTraits<IQ4NLBlock, 4>::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = SmallTraits<IQ4NLBlock, 4>::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -5078,8 +4977,7 @@ extern "C" __global__ void head_n20_t8_upstream(const typename SmallTraits<IQ4NL
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n11_s0(const Q3KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n11_s0(const Q3KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -5115,8 +5013,7 @@ extern "C" __global__ void head_n11_s0(const Q3KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n11_s1(const Q3KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n11_s1(const Q3KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -5152,8 +5049,7 @@ extern "C" __global__ void head_n11_s1(const Q3KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t2_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t2_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5197,8 +5093,7 @@ extern "C" __global__ void head_n11_t2_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t2_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t2_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5242,8 +5137,7 @@ extern "C" __global__ void head_n11_t2_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t2_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t2_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5287,8 +5181,7 @@ extern "C" __global__ void head_n11_t2_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t3_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t3_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5332,8 +5225,7 @@ extern "C" __global__ void head_n11_t3_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t3_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t3_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5377,8 +5269,7 @@ extern "C" __global__ void head_n11_t3_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t3_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t3_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5422,8 +5313,7 @@ extern "C" __global__ void head_n11_t3_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t4_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t4_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5467,8 +5357,7 @@ extern "C" __global__ void head_n11_t4_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t4_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t4_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5512,8 +5401,7 @@ extern "C" __global__ void head_n11_t4_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t4_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t4_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5557,8 +5445,7 @@ extern "C" __global__ void head_n11_t4_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t5_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t5_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5602,8 +5489,7 @@ extern "C" __global__ void head_n11_t5_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t5_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t5_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5647,8 +5533,7 @@ extern "C" __global__ void head_n11_t5_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n11_t5_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n11_t5_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -5692,8 +5577,7 @@ extern "C" __global__ void head_n11_t5_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t6_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t6_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5737,8 +5621,7 @@ extern "C" __global__ void head_n11_t6_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t6_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t6_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5782,8 +5665,7 @@ extern "C" __global__ void head_n11_t6_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n11_t6_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n11_t6_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -5827,8 +5709,7 @@ extern "C" __global__ void head_n11_t6_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t7_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t7_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5872,8 +5753,7 @@ extern "C" __global__ void head_n11_t7_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t7_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t7_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -5917,8 +5797,7 @@ extern "C" __global__ void head_n11_t7_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n11_t7_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n11_t7_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -5962,8 +5841,7 @@ extern "C" __global__ void head_n11_t7_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t8_large(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t8_large(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6007,8 +5885,7 @@ extern "C" __global__ void head_n11_t8_large(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n11_t8_small(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n11_t8_small(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6052,8 +5929,7 @@ extern "C" __global__ void head_n11_t8_small(const typename Q3KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n11_t8_upstream(const typename Q3KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n11_t8_upstream(const typename Q3KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q3KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -6097,8 +5973,7 @@ extern "C" __global__ void head_n11_t8_upstream(const typename Q3KTraits::Block*
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n12_s0(const Q4KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n12_s0(const Q4KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -6136,8 +6011,7 @@ extern "C" __global__ void head_n12_s0(const Q4KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n12_s1(const Q4KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n12_s1(const Q4KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -6175,8 +6049,7 @@ extern "C" __global__ void head_n12_s1(const Q4KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t2_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t2_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6220,8 +6093,7 @@ extern "C" __global__ void head_n12_t2_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t2_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t2_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6265,8 +6137,7 @@ extern "C" __global__ void head_n12_t2_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t2_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t2_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6310,8 +6181,7 @@ extern "C" __global__ void head_n12_t2_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t3_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t3_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6355,8 +6225,7 @@ extern "C" __global__ void head_n12_t3_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t3_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t3_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6400,8 +6269,7 @@ extern "C" __global__ void head_n12_t3_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t3_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t3_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6445,8 +6313,7 @@ extern "C" __global__ void head_n12_t3_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t4_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t4_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6490,8 +6357,7 @@ extern "C" __global__ void head_n12_t4_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t4_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t4_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6535,8 +6401,7 @@ extern "C" __global__ void head_n12_t4_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t4_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t4_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6580,8 +6445,7 @@ extern "C" __global__ void head_n12_t4_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t5_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t5_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6625,8 +6489,7 @@ extern "C" __global__ void head_n12_t5_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t5_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t5_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6670,8 +6533,7 @@ extern "C" __global__ void head_n12_t5_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n12_t5_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n12_t5_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -6715,8 +6577,7 @@ extern "C" __global__ void head_n12_t5_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t6_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t6_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6760,8 +6621,7 @@ extern "C" __global__ void head_n12_t6_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t6_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t6_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6805,8 +6665,7 @@ extern "C" __global__ void head_n12_t6_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n12_t6_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n12_t6_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -6850,8 +6709,7 @@ extern "C" __global__ void head_n12_t6_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t7_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t7_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6895,8 +6753,7 @@ extern "C" __global__ void head_n12_t7_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t7_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t7_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -6940,8 +6797,7 @@ extern "C" __global__ void head_n12_t7_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n12_t7_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n12_t7_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -6985,8 +6841,7 @@ extern "C" __global__ void head_n12_t7_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t8_large(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t8_large(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7030,8 +6885,7 @@ extern "C" __global__ void head_n12_t8_large(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n12_t8_small(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n12_t8_small(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7075,8 +6929,7 @@ extern "C" __global__ void head_n12_t8_small(const typename Q4KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n12_t8_upstream(const typename Q4KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n12_t8_upstream(const typename Q4KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q4KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -7120,8 +6973,7 @@ extern "C" __global__ void head_n12_t8_upstream(const typename Q4KTraits::Block*
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n13_s0(const Q5KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n13_s0(const Q5KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -7159,8 +7011,7 @@ extern "C" __global__ void head_n13_s0(const Q5KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n13_s1(const Q5KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n13_s1(const Q5KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -7198,8 +7049,7 @@ extern "C" __global__ void head_n13_s1(const Q5KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t2_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t2_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7243,8 +7093,7 @@ extern "C" __global__ void head_n13_t2_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t2_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t2_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7288,8 +7137,7 @@ extern "C" __global__ void head_n13_t2_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t2_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t2_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7333,8 +7181,7 @@ extern "C" __global__ void head_n13_t2_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t3_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t3_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7378,8 +7225,7 @@ extern "C" __global__ void head_n13_t3_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t3_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t3_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7423,8 +7269,7 @@ extern "C" __global__ void head_n13_t3_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t3_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t3_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7468,8 +7313,7 @@ extern "C" __global__ void head_n13_t3_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t4_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t4_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7513,8 +7357,7 @@ extern "C" __global__ void head_n13_t4_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t4_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t4_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7558,8 +7401,7 @@ extern "C" __global__ void head_n13_t4_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t4_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t4_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7603,8 +7445,7 @@ extern "C" __global__ void head_n13_t4_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t5_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t5_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7648,8 +7489,7 @@ extern "C" __global__ void head_n13_t5_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t5_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t5_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7693,8 +7533,7 @@ extern "C" __global__ void head_n13_t5_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n13_t5_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n13_t5_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -7738,8 +7577,7 @@ extern "C" __global__ void head_n13_t5_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t6_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t6_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7783,8 +7621,7 @@ extern "C" __global__ void head_n13_t6_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t6_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t6_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7828,8 +7665,7 @@ extern "C" __global__ void head_n13_t6_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n13_t6_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n13_t6_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -7873,8 +7709,7 @@ extern "C" __global__ void head_n13_t6_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t7_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t7_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7918,8 +7753,7 @@ extern "C" __global__ void head_n13_t7_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t7_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t7_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -7963,8 +7797,7 @@ extern "C" __global__ void head_n13_t7_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n13_t7_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n13_t7_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -8008,8 +7841,7 @@ extern "C" __global__ void head_n13_t7_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t8_large(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t8_large(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8053,8 +7885,7 @@ extern "C" __global__ void head_n13_t8_large(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n13_t8_small(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n13_t8_small(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8098,8 +7929,7 @@ extern "C" __global__ void head_n13_t8_small(const typename Q5KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n13_t8_upstream(const typename Q5KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n13_t8_upstream(const typename Q5KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q5KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -8143,8 +7973,7 @@ extern "C" __global__ void head_n13_t8_upstream(const typename Q5KTraits::Block*
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n14_s0(const Q6KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n14_s0(const Q6KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -8180,8 +8009,7 @@ extern "C" __global__ void head_n14_s0(const Q6KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n14_s1(const Q6KBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n14_s1(const Q6KBlock* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -8217,8 +8045,7 @@ extern "C" __global__ void head_n14_s1(const Q6KBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t2_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t2_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8262,8 +8089,7 @@ extern "C" __global__ void head_n14_t2_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t2_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t2_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8307,8 +8133,7 @@ extern "C" __global__ void head_n14_t2_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t2_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t2_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8352,8 +8177,7 @@ extern "C" __global__ void head_n14_t2_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t3_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t3_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8397,8 +8221,7 @@ extern "C" __global__ void head_n14_t3_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t3_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t3_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8442,8 +8265,7 @@ extern "C" __global__ void head_n14_t3_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t3_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t3_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8487,8 +8309,7 @@ extern "C" __global__ void head_n14_t3_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t4_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t4_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8532,8 +8353,7 @@ extern "C" __global__ void head_n14_t4_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t4_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t4_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8577,8 +8397,7 @@ extern "C" __global__ void head_n14_t4_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t4_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t4_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8622,8 +8441,7 @@ extern "C" __global__ void head_n14_t4_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t5_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t5_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8667,8 +8485,7 @@ extern "C" __global__ void head_n14_t5_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t5_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t5_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8712,8 +8529,7 @@ extern "C" __global__ void head_n14_t5_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n14_t5_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n14_t5_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -8757,8 +8573,7 @@ extern "C" __global__ void head_n14_t5_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t6_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t6_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8802,8 +8617,7 @@ extern "C" __global__ void head_n14_t6_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t6_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t6_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8847,8 +8661,7 @@ extern "C" __global__ void head_n14_t6_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n14_t6_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n14_t6_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -8892,8 +8705,7 @@ extern "C" __global__ void head_n14_t6_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t7_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t7_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8937,8 +8749,7 @@ extern "C" __global__ void head_n14_t7_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t7_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t7_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -8982,8 +8793,7 @@ extern "C" __global__ void head_n14_t7_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n14_t7_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n14_t7_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -9027,8 +8837,7 @@ extern "C" __global__ void head_n14_t7_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t8_large(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t8_large(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9072,8 +8881,7 @@ extern "C" __global__ void head_n14_t8_large(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n14_t8_small(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n14_t8_small(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9117,8 +8925,7 @@ extern "C" __global__ void head_n14_t8_small(const typename Q6KTraits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n14_t8_upstream(const typename Q6KTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n14_t8_upstream(const typename Q6KTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q6KTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -9162,8 +8969,7 @@ extern "C" __global__ void head_n14_t8_upstream(const typename Q6KTraits::Block*
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n23_s0(const IQ4XSBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n23_s0(const IQ4XSBlock* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -9199,8 +9005,7 @@ extern "C" __global__ void head_n23_s0(const IQ4XSBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n23_s1(const IQ4XSBlock* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n23_s1(const IQ4XSBlock* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -9236,8 +9041,7 @@ extern "C" __global__ void head_n23_s1(const IQ4XSBlock* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t2_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t2_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9281,8 +9085,7 @@ extern "C" __global__ void head_n23_t2_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t2_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t2_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9326,8 +9129,7 @@ extern "C" __global__ void head_n23_t2_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t2_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t2_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9371,8 +9173,7 @@ extern "C" __global__ void head_n23_t2_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t3_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t3_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9416,8 +9217,7 @@ extern "C" __global__ void head_n23_t3_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t3_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t3_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9461,8 +9261,7 @@ extern "C" __global__ void head_n23_t3_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t3_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t3_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9506,8 +9305,7 @@ extern "C" __global__ void head_n23_t3_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t4_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t4_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9551,8 +9349,7 @@ extern "C" __global__ void head_n23_t4_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t4_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t4_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9596,8 +9393,7 @@ extern "C" __global__ void head_n23_t4_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t4_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t4_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9641,8 +9437,7 @@ extern "C" __global__ void head_n23_t4_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t5_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t5_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9686,8 +9481,7 @@ extern "C" __global__ void head_n23_t5_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t5_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t5_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9731,8 +9525,7 @@ extern "C" __global__ void head_n23_t5_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n23_t5_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n23_t5_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -9776,8 +9569,7 @@ extern "C" __global__ void head_n23_t5_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t6_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t6_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9821,8 +9613,7 @@ extern "C" __global__ void head_n23_t6_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t6_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t6_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9866,8 +9657,7 @@ extern "C" __global__ void head_n23_t6_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n23_t6_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n23_t6_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -9911,8 +9701,7 @@ extern "C" __global__ void head_n23_t6_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t7_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t7_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -9956,8 +9745,7 @@ extern "C" __global__ void head_n23_t7_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t7_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t7_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10001,8 +9789,7 @@ extern "C" __global__ void head_n23_t7_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n23_t7_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n23_t7_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -10046,8 +9833,7 @@ extern "C" __global__ void head_n23_t7_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t8_large(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t8_large(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10091,8 +9877,7 @@ extern "C" __global__ void head_n23_t8_large(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n23_t8_small(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n23_t8_small(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10136,8 +9921,7 @@ extern "C" __global__ void head_n23_t8_small(const typename IQ4XSTraits::Block* 
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n23_t8_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n23_t8_upstream(const typename IQ4XSTraits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = IQ4XSTraits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -10181,8 +9965,7 @@ extern "C" __global__ void head_n23_t8_upstream(const typename IQ4XSTraits::Bloc
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n42_s0(const Q20Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n42_s0(const Q20Block* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = false ? WARPS : 1;
@@ -10218,8 +10001,7 @@ extern "C" __global__ void head_n42_s0(const Q20Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(WARPS * WARP, 1)
-extern "C" __global__ void head_n42_s1(const Q20Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(WARPS * WARP, 1) void head_n42_s1(const Q20Block* __restrict__ w,
                                         const Q81Block* __restrict__ x,
                                         float* __restrict__ y, int n_in, int n_out) {
     constexpr int ROWS = true ? WARPS : 1;
@@ -10255,8 +10037,7 @@ extern "C" __global__ void head_n42_s1(const Q20Block* __restrict__ w,
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t2_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t2_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10300,8 +10081,7 @@ extern "C" __global__ void head_n42_t2_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t2_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t2_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10345,8 +10125,7 @@ extern "C" __global__ void head_n42_t2_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t2_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t2_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10390,8 +10169,7 @@ extern "C" __global__ void head_n42_t2_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t3_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t3_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10435,8 +10213,7 @@ extern "C" __global__ void head_n42_t3_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t3_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t3_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10480,8 +10257,7 @@ extern "C" __global__ void head_n42_t3_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t3_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t3_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10525,8 +10301,7 @@ extern "C" __global__ void head_n42_t3_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t4_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t4_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10570,8 +10345,7 @@ extern "C" __global__ void head_n42_t4_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t4_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t4_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10615,8 +10389,7 @@ extern "C" __global__ void head_n42_t4_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t4_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t4_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10660,8 +10433,7 @@ extern "C" __global__ void head_n42_t4_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t5_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t5_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10705,8 +10477,7 @@ extern "C" __global__ void head_n42_t5_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t5_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t5_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10750,8 +10521,7 @@ extern "C" __global__ void head_n42_t5_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n42_t5_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n42_t5_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -10795,8 +10565,7 @@ extern "C" __global__ void head_n42_t5_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t6_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t6_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10840,8 +10609,7 @@ extern "C" __global__ void head_n42_t6_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t6_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t6_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10885,8 +10653,7 @@ extern "C" __global__ void head_n42_t6_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n42_t6_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n42_t6_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -10930,8 +10697,7 @@ extern "C" __global__ void head_n42_t6_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t7_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t7_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -10975,8 +10741,7 @@ extern "C" __global__ void head_n42_t7_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t7_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t7_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -11020,8 +10785,7 @@ extern "C" __global__ void head_n42_t7_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n42_t7_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n42_t7_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
@@ -11065,8 +10829,7 @@ extern "C" __global__ void head_n42_t7_upstream(const typename Q20Traits::Block*
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t8_large(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t8_large(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -11110,8 +10873,7 @@ extern "C" __global__ void head_n42_t8_large(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(4 * WARP, 1)
-extern "C" __global__ void head_n42_t8_small(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(4 * WARP, 1) void head_n42_t8_small(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 4 / WARPS;           // blocks per iteration scale with the warp count
@@ -11155,8 +10917,7 @@ extern "C" __global__ void head_n42_t8_small(const typename Q20Traits::Block* __
     }
 }
 
-__launch_bounds__(2 * WARP, 1)
-extern "C" __global__ void head_n42_t8_upstream(const typename Q20Traits::Block* __restrict__ w,
+extern "C" __global__ __launch_bounds__(2 * WARP, 1) void head_n42_t8_upstream(const typename Q20Traits::Block* __restrict__ w,
                                          const Q81Block* __restrict__ x,
                                          float* __restrict__ y, int n_in, int n_out) {
     constexpr int BPI = Q20Traits::BPI * 2 / WARPS;           // blocks per iteration scale with the warp count
