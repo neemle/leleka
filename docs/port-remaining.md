@@ -135,3 +135,8 @@ Everything is OFF: no engine path selects these programs and every pin is zero, 
 before any driver call. Not done (needs nvcc and a GPU): compiling the three `.cu` files, freezing the pins, running
 the smokes. The "misc" kernels of `mmq_original_prefill_misc.cu` already have their owner
 (`mmq_original_prefill_misc.rs`), so only the poison fill of `device.cu` was open.
+
+## 5-7. Not started
+
+* 5 (KAR routed/prefill experts): `engine/strata/src/core/experimental_routed.hpp` and `prefill/experimental_experts.hpp` are not in the imported tree (only `docs/experiments/2026-10-14-experimental-modes-port.md` names them as unported local patches), so there is no source to transcribe; the local-patch source has to be located first.
+* 6 (multi-GPU verify stage handoff) and 7 (`/api/requests` monitor, extra `/metrics` fields): open.
