@@ -354,7 +354,7 @@ int main(int argc, char** argv) {
                     emit_chain_case(name, l, nullptr, p, 0, std::vector<int>());
                 }
         // full-vocabulary sparse rows (the closed GPU op's geometry: 248,320 logits, up to 4,096 history slots)
-        for (int rep = 0; rep < 14; ++rep) {
+        for (int rep = 0; rep < 36; ++rep) {
             SparseLogits sp;
             sp.n = 248320;
             sp.fill = g.pick<float>({-5.0f, -9.5f, 0.0f});
@@ -368,7 +368,8 @@ int main(int argc, char** argv) {
             }
             if (rep % 4 == 1)
                 for (int i = 0; i < 8; ++i) { sp.set.push_back({1000 + 7 * i, 4.5f}); l[(size_t) (1000 + 7 * i)] = 4.5f; }  // ties
-            if (rep == 13) { sp.set.push_back({5, float_of(kNegInf)}); l[5] = float_of(kNegInf); }
+            if (rep % 13 == 12) { sp.set.push_back({5, float_of(kNegInf)}); l[5] = float_of(kNegInf); }
+            if (rep % 17 == 16) { sp.set.push_back({248319, float_of(kNaN)}); l[248319] = float_of(kNaN); }   // last index: NaN is never picked
             SamplerParams p = make_params(g, rep % 5 == 4);
             if (rep % 3 == 0) { p.penalty_last_n = 64; }
             std::vector<int> h(rep == 2 ? 4096 : 64, -1);
