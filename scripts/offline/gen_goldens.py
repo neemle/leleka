@@ -81,6 +81,52 @@ def gguf_headers():
     (OUT / 'gguf_headers.json').write_text(json.dumps({'cases': cases, 'geometry': geometry}, separators=(',', ':')) + '\n')
 
 
+@golden
+def tokenizer_oracle():
+    """Synthetic byte-level BPE vocabulary + what the unmodified tools/strata_tokenizer.py produces for it:
+    pre-tokenizer splits (sampled code points), encode with/without special parsing, decode."""
+    import random
+    import unicodedata
+    import diff_tokenizer as D
+    import regex
+    import strata_tokenizer as T
+    rng = random.Random(20261014)
+    tokens, merges = D.train_bpe(rng, 300)
+    types = [1] * len(tokens)
+    for text, ty in D.SPECIALS:
+        tokens.append(text)
+        types.append(ty)
+    tk = T.Tokenizer(tokens, merges, types, 'qwen35', {})
+    texts = [t for t in D.BOUNDARY if len(t) <= 1200] + [D.fuzz_text(rng) for _ in range(120)]
+    texts = [t for t in texts if len(t) <= 1200]
+    cases = [{'text': t, 'plain': tk.encode(t), 'special': tk.encode(t, parse_special=True)} for t in texts]
+    id_lists = [c['special'] for c in cases[:40]] + [[rng.randrange(len(tokens)) for _ in range(rng.randint(0, 20))]
+                                                      for _ in range(60)]
+    decodes = []
+    for ids in id_lists:
+        try:
+            decodes.append({'ids': ids, 'text': tk.decode(ids)})
+        except KeyError:
+            decodes.append({'ids': ids, 'text': None})
+    pattern = regex.compile(T.QWEN35_PATTERN)
+    splits = []
+    for c in range(0, 0x110000, 4001):
+        if 0xD800 <= c <= 0xDFFF or unicodedata.category(chr(c)) == 'Cn':
+            continue
+        for ctx in ('{c}', 'a{c}', '{c}a', ' {c}', '{c}\n'):
+            text = ctx.format(c=chr(c))
+            splits.append({'text': text, 'pieces': pattern.findall(text)})
+    for t in texts:
+        if len(t) <= 200:
+            splits.append({'text': t, 'pieces': pattern.findall(t)})
+    out = {'tokens': tokens, 'merges': merges, 'token_types': types, 'cases': cases, 'decodes': decodes,
+           'pre_tokenizer': splits, 'regex_version': regex.__version__}
+    target = REPO / 'crates/tokenizer/tests/fixtures'
+    target.mkdir(parents=True, exist_ok=True)
+    (target / 'tokenizer_oracle.json').write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n',
+                                                  encoding='utf-8')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)
