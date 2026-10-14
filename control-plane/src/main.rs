@@ -12,15 +12,36 @@ use strata_control::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
+        [command, sub, rest @ ..] if command == "tools" && sub == "mtp-fetch" => {
+            let code = strata_control::mtp_fetch::cli(rest).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
+        [command, rest @ ..] if command == "tools" => {
+            print!("{}", leleka_offline_tools::cli::run(rest)?);
+            Ok(())
+        }
         [command, rest @ ..] if command == "api-key" => {
             println!("{}", strata_control::key_init::run(rest)?);
             Ok(())
         }
-        [model, action, spec, source_flag, source, output_flag, output]
+        [model, action, spec, source_flag, source, output_flag, output, options @ ..]
             if model == "model" && action == "prepare-native-pack"
                 && source_flag == "--source-dir" && output_flag == "--output" => {
             let manifest = strata_control::model::Manifest::from_spec(spec).await?;
-            println!("{}", strata_control::native_pack::prepare(&manifest, Path::new(source), Path::new(output)).await?);
+            let mut pack = strata_control::native_pack::Options::default();
+            let mut options = options.iter();
+            while let Some(flag) = options.next() {
+                match flag.as_str() {
+                    "--compat-bf16" => pack.compat_bf16 = true,
+                    "--experts-bin" => pack.experts_bin = true,
+                    "--base" => pack.base = Some(options.next().ok_or("--base needs a pack directory")?.into()),
+                    _ => return Err(format!("unknown prepare-native-pack option {flag}").into()),
+                }
+            }
+            println!("{}", strata_control::native_pack::prepare_with(&manifest, Path::new(source), Path::new(output), &pack).await?);
             Ok(())
         }
         [command, flag, path, defer]
@@ -228,6 +249,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             println!("PLE maximum part elements: {limit}");
             println!("not eligible for serving without a full-model quality gate");
+            Ok(())
+        }
+        [model, action, path] if model == "model" && action == "inspect-metadata" => {
+            // Every key/value as one JSON object; non-finite floats are the strings "nan", "inf", "-inf".
+            let entries = gguf::metadata_entries(Path::new(path))?;
+            println!("{}", strata_control::gguf_json::metadata_json(entries));
             Ok(())
         }
         [model, action, path] if model == "model" && action == "inspect" => {
@@ -756,6 +783,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string(&tokenizer.decode(&ids)?)?);
             Ok(())
         }
+        // Batch forms for the differential harness (scripts/offline/diff_tokenizer.py): one JSON value per line.
+        [model, action] if model == "model" && action == "pre-tokenize-batch" => {
+            for line in std::io::stdin().lines() {
+                let text: String = serde_json::from_str(&line?)?;
+                let pieces = tokenizer::pre_tokenize(&text);
+                println!("{}", serde_json::to_string(&pieces.ok())?);
+            }
+            Ok(())
+        }
+        [model, action, path, rest @ ..]
+            if model == "model"
+                && action == "tokenize-batch"
+                && rest.iter().all(|flag| flag == "--special") =>
+        {
+            let tokenizer = tokenizer::Tokenizer::from_assets(Path::new(path))?;
+            for line in std::io::stdin().lines() {
+                let text: String = serde_json::from_str(&line?)?;
+                let ids = tokenizer.encode(&text, !rest.is_empty()).ok();
+                println!("{}", serde_json::to_string(&ids)?);
+            }
+            Ok(())
+        }
+        // JSON lines {"messages": [...], "tools": [...]|null, "add_generation_prompt": true, "kwargs": {...}} ->
+        // {"ok": "<prompt>"} or {"error": "<message>"}: the pinned chat template, for scripts/offline/diff_chat_template.py.
+        [model, action] if model == "model" && action == "render-chat" => {
+            use strata_control::prompt::{ChatInput, Json, pinned};
+            for line in std::io::stdin().lines() {
+                let request: Json = serde_json::from_str(&line?)?;
+                let array = |key: &str| match request.get(key) {
+                    Some(Json::Array(items)) => Some(items.as_slice()),
+                    _ => None,
+                };
+                let kwargs = match request.get("kwargs") {
+                    Some(Json::Object(fields)) => fields.iter().map(|(k, v)| (k.as_str(), v.clone())).collect(),
+                    _ => Vec::new(),
+                };
+                let rendered = pinned().render(&ChatInput {
+                    messages: array("messages").unwrap_or(&[]),
+                    tools: array("tools"),
+                    add_generation_prompt: !matches!(request.get("add_generation_prompt"), Some(Json::Bool(false))),
+                    kwargs,
+                });
+                println!(
+                    "{}",
+                    match rendered {
+                        Ok(text) => serde_json::json!({"ok": text}),
+                        Err(message) => serde_json::json!({"error": message}),
+                    }
+                );
+            }
+            Ok(())
+        }
+        [model, action, path] if model == "model" && action == "detokenize-batch" => {
+            let tokenizer = tokenizer::Tokenizer::from_assets(Path::new(path))?;
+            for line in std::io::stdin().lines() {
+                let ids: Vec<u32> = serde_json::from_str(&line?)?;
+                println!("{}", serde_json::to_string(&tokenizer.decode(&ids).ok())?);
+            }
+            Ok(())
+        }
         [version] if version == "--version" || version == "-V" => {
             println!("strata-next {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -765,7 +852,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             print!("{}", include_str!("../third_party/ggml/LICENSE"));
             Ok(())
         }
-        _ => Err("usage: strata-next [service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR|service-switch reconcile --catalog FILE --state-dir DIR --expected-journal-sha SHA256|api-key init --file ABSOLUTE_PATH|serve [--config FILE]|provision --config FILE [--defer-memory-check]|check-config [--config FILE]|wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]|service-control status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE]|service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] [--start|--start-ready --ready-url ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|doctor|engine-info|engine-help|--ggml-license|model prepare-native-pack MANIFEST --source-dir DIR --output DIR|model smoke-fixture --output FILE.kar|model fetch MANIFEST --output DIR|model verify MANIFEST --output DIR|model ensure-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model export-tensor-f32 FILE.gguf TENSOR --output FILE.f32|model inspect FILE.gguf|model index FILE.gguf [--hash]|model derive-iq3-identity FILE.gguf|model derive-mixed-identity FILE.gguf|model derive-sharded-identity MANIFEST --source-dir DIR|model prepare-f32-preview FILE.gguf --output FILE.kar --levels N|model prepare-iq3-preview FILE.gguf --output FILE.kar --levels N|model prepare-mixed-preview FILE.gguf --output FILE.kar --levels N|model prepare-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model inspect-kar FILE.kar|model plan-kar-memory FILE.kar --level N --budget-mib M|model plan-kar-overlay-memory --base BASE.kar --overlay OVERLAY.kar --base-level N --overlay-level N --budget-mib M|model resolve-kar-overlay --base FILE.kar --overlay FILE.kar|model checksum-kar-preview FILE.kar TENSOR LEVEL|model checksum-kar-row FILE.kar TENSOR LEVEL --row ROW_ID|model verify-kar FILE.kar [--manifest SPEC --source-dir DIR]|model verify-iq3-preview FILE.kar --source FILE.gguf|model verify-mixed-preview FILE.kar --source FILE.gguf|model verify-sharded-preview FILE.kar --manifest SPEC --source-dir DIR|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N --ple-part-elements E|model extract-tokenizer FILE.gguf --output DIR|model tokenize TOKENIZER_DIR TEXT [--special]|model tokenize TOKENIZER_DIR --stdin [--special]|model detokenize TOKENIZER_DIR IDS]".into()),
+        _ => Err("usage: strata-next [service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR|service-switch reconcile --catalog FILE --state-dir DIR --expected-journal-sha SHA256|api-key init --file ABSOLUTE_PATH|serve [--config FILE]|provision --config FILE [--defer-memory-check]|check-config [--config FILE]|wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]|service-control status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE]|service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] [--start|--start-ready --ready-url ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|doctor|engine-info|engine-help|--ggml-license|model prepare-native-pack MANIFEST --source-dir DIR --output DIR [--compat-bf16] [--experts-bin] [--base BASE_PACK_DIR]|model smoke-fixture --output FILE.kar|model fetch MANIFEST --output DIR|model verify MANIFEST --output DIR|model ensure-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model export-tensor-f32 FILE.gguf TENSOR --output FILE.f32|model inspect FILE.gguf|model inspect-metadata FILE.gguf|model index FILE.gguf [--hash]|model derive-iq3-identity FILE.gguf|model derive-mixed-identity FILE.gguf|model derive-sharded-identity MANIFEST --source-dir DIR|model prepare-f32-preview FILE.gguf --output FILE.kar --levels N|model prepare-iq3-preview FILE.gguf --output FILE.kar --levels N|model prepare-mixed-preview FILE.gguf --output FILE.kar --levels N|model prepare-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model inspect-kar FILE.kar|model plan-kar-memory FILE.kar --level N --budget-mib M|model plan-kar-overlay-memory --base BASE.kar --overlay OVERLAY.kar --base-level N --overlay-level N --budget-mib M|model resolve-kar-overlay --base FILE.kar --overlay FILE.kar|model checksum-kar-preview FILE.kar TENSOR LEVEL|model checksum-kar-row FILE.kar TENSOR LEVEL --row ROW_ID|model verify-kar FILE.kar [--manifest SPEC --source-dir DIR]|model verify-iq3-preview FILE.kar --source FILE.gguf|model verify-mixed-preview FILE.kar --source FILE.gguf|model verify-sharded-preview FILE.kar --manifest SPEC --source-dir DIR|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N --ple-part-elements E|model extract-tokenizer FILE.gguf --output DIR|model tokenize TOKENIZER_DIR TEXT [--special]|model tokenize TOKENIZER_DIR --stdin [--special]|model pre-tokenize-batch|model tokenize-batch TOKENIZER_DIR [--special]|model detokenize-batch TOKENIZER_DIR|model render-chat|model detokenize TOKENIZER_DIR IDS|tools embd-bf16-pack --model DIR --out FILE.gguf|tools ple-fp8-pack --model DIR --out FILE.gguf|tools draft-vocab --gguf FIRST.gguf [--base IDS.bin] [--add han,kana,hangul,cjk_punct,cjk,cyrillic] [--out IDS.bin] [--stats]|tools make-profile [TRACE ...] (--base PROFILE.bin | --no-base) --out PROFILE.bin [--n-expert N]|tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]|tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR] [--repo URL] [--sha256-file FILE]]".into()),
     }
 }
 
