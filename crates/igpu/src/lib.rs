@@ -113,6 +113,9 @@ pub struct Gpu {
     gemm_q8: wgpu::ComputePipeline,
     gemm_mxfp4: wgpu::ComputePipeline,
     rmsnorm_quant: wgpu::ComputePipeline,
+    rope: wgpu::ComputePipeline,
+    kv_store: wgpu::ComputePipeline,
+    attention: wgpu::ComputePipeline,
     /// Stands in for the bias binding when a product has none.
     no_bias: wgpu::Buffer,
     /// Outputs per thread along the activation rows and the weight rows.
@@ -135,6 +138,49 @@ struct NormParams {
     e: u32,
     nb: u32,
     eps: f32,
+}
+
+/// What attention needs to know about its operands (see [`Recorder::attention`]).
+#[derive(Clone, Copy, Debug)]
+pub struct AttentionShape {
+    /// Tokens in this batch, at positions `pos0..pos0 + m`.
+    pub m: usize,
+    pub pos0: usize,
+    /// Sliding-window length, or 0 for full attention.
+    pub window: usize,
+    /// KV width (`kv heads * 64`) and query width (`heads * 64`).
+    pub kv_width: usize,
+    pub q_width: usize,
+    pub scale: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct AttentionParams {
+    m: u32,
+    pos0: u32,
+    window: u32,
+    kw: u32,
+    qw: u32,
+    scale: f32,
+    pad: [u32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Quad {
+    a: u32,
+    b: u32,
+    c: u32,
+    d: u32,
+}
+
+/// Workgroup counts for `threads` threads in workgroups of `wg`, split over two dimensions when the count
+/// exceeds the 65535 limit of one (shaders recover the flat group index as `y * num_workgroups.x + x`).
+fn groups_1d(threads: usize, wg: usize) -> (u32, u32, u32) {
+    let total = threads.div_ceil(wg).max(1);
+    let x = total.min(65535);
+    (x as u32, total.div_ceil(x) as u32, 1)
 }
 
 fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -271,6 +317,9 @@ impl Gpu {
             gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn)),
             gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn)),
             rmsnorm_quant: pipeline("rmsnorm quant", shaders::RMSNORM_QUANT.to_owned()),
+            rope: pipeline("rope", shaders::ROPE.to_owned()),
+            kv_store: pipeline("kv store", shaders::KV_STORE.to_owned()),
+            attention: pipeline("attention", shaders::ATTENTION.to_owned()),
             no_bias,
             device,
             queue,
@@ -645,6 +694,142 @@ impl Recorder<'_> {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.dispatch_workgroups(rows as u32, 1, 1);
+        Ok(())
+    }
+
+    /// Launch a kernel whose bindings are one uniform block followed by storage buffers 1, 2, ...
+    fn run_simple<T: bytemuck::Pod>(
+        &mut self,
+        pipeline: &wgpu::ComputePipeline,
+        params: &T,
+        buffers: &[&wgpu::Buffer],
+        groups: (u32, u32, u32),
+    ) {
+        let uniform = self.uniform(params);
+        let mut entries = vec![entry(0, &uniform)];
+        entries.extend(
+            buffers
+                .iter()
+                .enumerate()
+                .map(|(i, b)| entry(i as u32 + 1, b)),
+        );
+        self.dispatch(pipeline, &entries, groups);
+    }
+
+    /// Rotate `m` tokens' `heads` heads of `hd` floats each in place with the per-token `(cos, sin)` table
+    /// `rot` (`[m][hd / 2][2]`).
+    pub fn rope(
+        &mut self,
+        x: &Buf,
+        rot: &Buf,
+        m: usize,
+        heads: usize,
+        hd: usize,
+    ) -> Result<(), GpuError> {
+        if hd == 0 || !hd.is_multiple_of(2) || x.len < m * heads * hd || rot.len < m * hd {
+            return Err(GpuError::Shape(format!("rope of {m} x {heads} x {hd}")));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.rope,
+            &Quad {
+                a: m as u32,
+                b: heads as u32,
+                c: hd as u32,
+                d: 0,
+            },
+            &[&x.buffer, &rot.buffer],
+            groups_1d(m * heads * hd / 2, 256),
+        );
+        Ok(())
+    }
+
+    /// Store `m` rows of `kw` floats as half precision into `cache` at positions `pos0..`.
+    pub fn kv_store(
+        &mut self,
+        src: &Buf,
+        cache: &Buf,
+        m: usize,
+        kw: usize,
+        pos0: usize,
+    ) -> Result<(), GpuError> {
+        if kw == 0 || !kw.is_multiple_of(2) || src.len < m * kw || cache.len < (pos0 + m) * kw / 2 {
+            return Err(GpuError::Shape(format!(
+                "kv store of {m} x {kw} at position {pos0}"
+            )));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.kv_store,
+            &Quad {
+                a: m as u32,
+                b: kw as u32,
+                c: pos0 as u32,
+                d: 0,
+            },
+            &[&src.buffer, &cache.buffer],
+            groups_1d(m * kw / 2, 256),
+        );
+        Ok(())
+    }
+
+    /// Causal sliding or full attention with sinks for `shape.m` tokens; head dimension 64, 8 query heads
+    /// per KV head. `queries` and `out` are `[m][q_width]`; the caches hold `[position][kv_width]` halves
+    /// (two per word) and must already contain the keys and values of positions up to `pos0 + m - 1`;
+    /// `sinks` has one logit per query head.
+    pub fn attention(
+        &mut self,
+        shape: AttentionShape,
+        queries: &Buf,
+        keys: &Buf,
+        values: &Buf,
+        sinks: &Buf,
+        out: &Buf,
+    ) -> Result<(), GpuError> {
+        let AttentionShape {
+            m,
+            pos0,
+            window,
+            kv_width,
+            q_width,
+            scale,
+        } = shape;
+        let (kv_heads, heads) = (kv_width / 64, q_width / 64);
+        let positions = pos0 + m;
+        if kv_width == 0
+            || !kv_width.is_multiple_of(64)
+            || q_width != kv_heads * 8 * 64
+            || queries.len < m * q_width
+            || out.len < m * q_width
+            || keys.len < positions * kv_width / 2
+            || values.len < positions * kv_width / 2
+            || sinks.len < heads
+            || m == 0
+            || m > 65535
+        {
+            return Err(GpuError::Shape(format!("attention shape {shape:?}")));
+        }
+        let gpu = self.gpu;
+        self.run_simple(
+            &gpu.attention,
+            &AttentionParams {
+                m: m as u32,
+                pos0: pos0 as u32,
+                window: window as u32,
+                kw: kv_width as u32,
+                qw: q_width as u32,
+                scale,
+                pad: [0; 2],
+            },
+            &[
+                &queries.buffer,
+                &keys.buffer,
+                &values.buffer,
+                &sinks.buffer,
+                &out.buffer,
+            ],
+            (kv_heads as u32, m as u32, 1),
+        );
         Ok(())
     }
 

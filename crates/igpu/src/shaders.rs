@@ -212,3 +212,155 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
     }
 }
 "#;
+
+/// Rotary embedding in place: `x` is `[m][heads][hd]` floats, `rot` the `(cos, sin)` pairs of each token's
+/// position (`[m][hd / 2][2]`, computed on the CPU by the decoder's own `Yarn::rotation`, so both sides use
+/// the same table). NeoX layout: pair `i` is `(x[i], x[i + hd / 2])`.
+///
+/// Bindings: 0 params `{m, heads, hd, pad}`; 1 `x` (read-write); 2 `rot`. One thread per rotary pair.
+pub const ROPE: &str = r#"
+struct P { m: u32, heads: u32, hd: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read_write> x: array<f32>;
+@group(0) @binding(2) var<storage, read> rot: array<f32>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+        @builtin(num_workgroups) nwg: vec3<u32>) {
+    let flat = (wid.y * nwg.x + wid.x) * 256u + lid.x;
+    let half = p.hd / 2u;
+    if (flat >= p.m * p.heads * half) { return; }
+    let i = flat % half;
+    let head = (flat / half) % p.heads;
+    let t = flat / (half * p.heads);
+    let c = rot[(t * half + i) * 2u];
+    let s = rot[(t * half + i) * 2u + 1u];
+    let base = (t * p.heads + head) * p.hd + i;
+    let a = x[base];
+    let b = x[base + half];
+    x[base] = a * c - b * s;
+    x[base + half] = a * s + b * c;
+}
+"#;
+
+/// Store `m` rows of `kw` floats into a half-precision cache at positions `pos0..` (two halves per word,
+/// `[position][kw / 2]` words).
+///
+/// Bindings: 0 params `{m, kw, pos0, pad}`; 1 source floats; 2 cache words. One thread per word.
+pub const KV_STORE: &str = r#"
+struct P { m: u32, kw: u32, pos0: u32, pad: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> src: array<f32>;
+@group(0) @binding(2) var<storage, read_write> dst: array<u32>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+        @builtin(num_workgroups) nwg: vec3<u32>) {
+    let flat = (wid.y * nwg.x + wid.x) * 256u + lid.x;
+    let hw = p.kw / 2u;
+    if (flat >= p.m * hw) { return; }
+    let t = flat / hw;
+    let j = flat % hw;
+    dst[(p.pos0 + t) * hw + j] = pack2x16float(vec2<f32>(src[t * p.kw + 2u * j], src[t * p.kw + 2u * j + 1u]));
+}
+"#;
+
+/// Causal attention with a learned sink for `m` tokens at positions `pos0..` over a half-precision cache,
+/// grouped-query: one workgroup per (token, KV head) serves the 8 query heads that share that KV head, so
+/// each key and value block is read once for all 8 (the same blocking the CPU kernels use).
+///
+/// 256 threads = 8 heads x 32 lanes. A block of 32 keys at a time: the block's K and V are unpacked to shared
+/// memory, lane `j` of head `h` scores key `j`, then an online softmax (running max starting at the sink
+/// logit, running sum starting at 1 for the sink) folds the block in; lane `l` owns output dimensions
+/// `2l, 2l + 1`. `window` is 0 for full attention or the sliding-window length.
+///
+/// Bindings: 0 params `{m, pos0, window, kw, qw, scale, pad, pad}`; 1 queries `[m][qw]`; 2 key cache words;
+/// 3 value cache words; 4 sinks (per query head); 5 output `[m][qw]`. Head dimension 64, group 8.
+pub const ATTENTION: &str = r#"
+struct P { m: u32, pos0: u32, window: u32, kw: u32, qw: u32, scale: f32, pad0: u32, pad1: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> q: array<f32>;
+@group(0) @binding(2) var<storage, read> kc: array<u32>;
+@group(0) @binding(3) var<storage, read> vc: array<u32>;
+@group(0) @binding(4) var<storage, read> sinks: array<f32>;
+@group(0) @binding(5) var<storage, read_write> o: array<f32>;
+
+const G: u32 = 8u;
+const HD: u32 = 64u;
+const KB: u32 = 32u;
+const KS: u32 = 65u;   // padded row of the key block: lanes read different rows at the same column
+
+var<workgroup> qs: array<f32, 512>;
+var<workgroup> ks: array<f32, 2080>;
+var<workgroup> vs: array<f32, 2048>;
+var<workgroup> sc: array<f32, 256>;
+var<workgroup> pr: array<f32, 256>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let kvh = wid.x;
+    let t = wid.y;
+    let tid = lid.x;
+    let h = tid / 32u;
+    let lane = tid % 32u;
+    let pos = p.pos0 + t;
+    var first = 0u;
+    if (p.window != 0u && pos + 1u > p.window) { first = pos + 1u - p.window; }
+    let n = pos + 1u - first;
+    let head = kvh * G + h;
+    for (var i = tid; i < G * HD; i += 256u) {
+        qs[i] = q[t * p.qw + kvh * G * HD + i];
+    }
+    var m = sinks[head];
+    var l = 1.0;
+    var acc0 = 0.0;
+    var acc1 = 0.0;
+    for (var base = 0u; base < n; base += KB) {
+        workgroupBarrier();
+        for (var i = tid; i < KB * 32u; i += 256u) {
+            let j = i / 32u;
+            let w = i % 32u;
+            var kv = vec2<f32>(0.0, 0.0);
+            var vv = vec2<f32>(0.0, 0.0);
+            if (base + j < n) {
+                let widx = ((first + base + j) * p.kw + kvh * HD) / 2u + w;
+                kv = unpack2x16float(kc[widx]);
+                vv = unpack2x16float(vc[widx]);
+            }
+            ks[j * KS + 2u * w] = kv.x;
+            ks[j * KS + 2u * w + 1u] = kv.y;
+            vs[j * HD + 2u * w] = vv.x;
+            vs[j * HD + 2u * w + 1u] = vv.y;
+        }
+        workgroupBarrier();
+        var s = 0.0;
+        for (var k = 0u; k < HD; k++) {
+            s += qs[h * HD + k] * ks[lane * KS + k];
+        }
+        s *= p.scale;
+        if (base + lane >= n) { s = -3.0e38; }
+        sc[h * KB + lane] = s;
+        workgroupBarrier();
+        var mnew = m;
+        for (var j = 0u; j < KB; j++) { mnew = max(mnew, sc[h * KB + j]); }
+        let alpha = exp(m - mnew);
+        pr[h * KB + lane] = exp(s - mnew);
+        workgroupBarrier();
+        var sum = 0.0;
+        var a0 = 0.0;
+        var a1 = 0.0;
+        for (var j = 0u; j < KB; j++) {
+            let pv = pr[h * KB + j];
+            sum += pv;
+            a0 += pv * vs[j * HD + 2u * lane];
+            a1 += pv * vs[j * HD + 2u * lane + 1u];
+        }
+        l = l * alpha + sum;
+        acc0 = acc0 * alpha + a0;
+        acc1 = acc1 * alpha + a1;
+        m = mnew;
+    }
+    o[t * p.qw + head * HD + 2u * lane] = acc0 / l;
+    o[t * p.qw + head * HD + 2u * lane + 1u] = acc1 / l;
+}
+"#;
