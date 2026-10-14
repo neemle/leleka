@@ -84,7 +84,9 @@ for pkg in "${packages[@]}"; do
   log="$logdir/$pkg.log"
   start=$SECONDS
   # --no-fail-fast: keep running every test binary even when one fails.
-  docker_run cargo test --locked --no-fail-fast --features leleka-cuda-driver/cuda-driver -p "$pkg" -- ${extra[@]+"${extra[@]}"} 2>&1 | tee "$log" | awk -v v="${LELEKA_TEST_VERBOSE:-}" 'v { print; next } /^warning/ { skip=1 } /^$/ { skip=0 } !skip { print }'
+  features=()
+  case "$pkg" in leleka-cuda-driver|leleka-runtime|leleka-native-cpu-expert) features=(--features leleka-cuda-driver/cuda-driver) ;; esac
+  docker_run cargo test --locked --no-fail-fast ${features[@]+"${features[@]}"} -p "$pkg" -- ${extra[@]+"${extra[@]}"} 2>&1 | tee "$log" | awk -v v="${LELEKA_TEST_VERBOSE:-}" 'v { print; next } /^warning/ { skip=1 } /^$/ { skip=0 } !skip { print }'
   status=${PIPESTATUS[0]}
   elapsed=$((SECONDS - start))
   # Sum libtest "test result:" lines across all binaries of this package.
