@@ -1,6 +1,6 @@
 //! The register-tiled kernels: every tile shape gives, for each (row, activation) pair, exactly the value
-//! of the 1x1 tile at the same level, the AVX2 and AVX-VNNI levels agree bit for bit, and all of them stay
-//! within the float summation tolerance of the portable reference.
+//! of the 1x1 tile at the same level, and all of them stay
+//! within the float summation tolerance of the portable reference. (AVX2 and AVX-VNNI differ from each\n//! other only in float rounding: they group the integer products into lanes differently.)
 
 use leleka_cpu_sys as sys;
 use leleka_cpu_sys::simd;
@@ -19,8 +19,7 @@ impl Rng {
 struct Data {
     mx_rows: Vec<Vec<u8>>,
     q8_rows: Vec<Vec<u8>>,
-    ys: Vec<Vec<f32>>,
-    yq: Vec<Vec<i8>>,
+    acts: Vec<sys::PreparedAct>,
     blocks: usize,
 }
 
@@ -46,46 +45,82 @@ fn make(rng: &mut Rng, blocks: usize) -> Data {
             v
         })
         .collect();
-    let ys = (0..4)
+    let acts = (0..4)
         .map(|_| {
-            (0..blocks)
+            let scales = (0..blocks)
                 .map(|_| 0.0005 + (rng.next() % 1000) as f32 * 1e-5)
-                .collect()
-        })
-        .collect();
-    let yq = (0..4)
-        .map(|_| {
-            (0..blocks * 32)
+                .collect();
+            let quants = (0..blocks * 32)
                 .map(|_| ((rng.next() % 255) as i64 - 127) as i8)
-                .collect()
+                .collect();
+            sys::PreparedAct::new(scales, quants).unwrap()
         })
         .collect();
     Data {
         mx_rows,
         q8_rows,
-        ys,
-        yq,
+        acts,
         blocks,
     }
 }
 
-type TileFn = fn(&[&[u8]], &[&[f32]], &[&[i8]], &mut [f32]) -> Result<(), sys::KernelError>;
+/// MXFP4 row with every value made non-negative (clear the sign bit of each nibble).
+fn abs_mx(row: &[u8]) -> Vec<u8> {
+    row.as_chunks::<17>()
+        .0
+        .iter()
+        .flat_map(|b| std::iter::once(b[0]).chain(b[1..].iter().map(|v| v & 0x77)))
+        .collect()
+}
+
+/// Q8_0 row with every quant made non-negative (saturating, so -128 becomes 127: still an upper bound
+/// up to one unit, which the tolerance absorbs).
+fn abs_q8(row: &[u8]) -> Vec<u8> {
+    row.as_chunks::<34>()
+        .0
+        .iter()
+        .flat_map(|b| {
+            b[..2]
+                .iter()
+                .copied()
+                .chain(b[2..].iter().map(|v| (*v as i8).saturating_abs() as u8))
+        })
+        .collect()
+}
+type TileFn = fn(&[&[u8]], &[sys::ActRef], &mut [f32]) -> Result<(), sys::KernelError>;
 
 /// Run `kernel` for every shape and compare with the 1x1 tile and the portable reference.
-fn check_level(d: &Data, rows: &[Vec<u8>], kernel: TileFn, reference: TileFn, label: &str) {
+fn check_level(
+    d: &Data,
+    rows: &[Vec<u8>],
+    abs_row: fn(&[u8]) -> Vec<u8>,
+    kernel: TileFn,
+    reference: TileFn,
+    label: &str,
+) {
+    let abs_rows: Vec<Vec<u8>> = rows.iter().map(|r| abs_row(r)).collect();
+    let abs_prepared: Vec<sys::PreparedAct> = d
+        .acts
+        .iter()
+        .map(|a| {
+            let q = a.quants.iter().map(|v| v.saturating_abs()).collect();
+            sys::PreparedAct::new(a.scales.clone(), q).unwrap()
+        })
+        .collect();
+    let abs_acts: Vec<sys::ActRef> = abs_prepared.iter().map(|a| a.view()).collect();
     for nr in 1..=sys::TILE_MAX {
         for na in 1..=sys::TILE_MAX {
+            let abs_x: Vec<&[u8]> = abs_rows[..nr].iter().map(Vec::as_slice).collect();
             let x: Vec<&[u8]> = rows[..nr].iter().map(Vec::as_slice).collect();
-            let ys: Vec<&[f32]> = d.ys[..na].iter().map(Vec::as_slice).collect();
-            let yq: Vec<&[i8]> = d.yq[..na].iter().map(Vec::as_slice).collect();
+            let acts: Vec<sys::ActRef> = d.acts[..na].iter().map(|a| a.view()).collect();
             let mut tile = vec![0f32; nr * na];
-            kernel(&x, &ys, &yq, &mut tile).unwrap();
+            kernel(&x, &acts, &mut tile).unwrap();
             let mut portable = vec![0f32; nr * na];
-            reference(&x, &ys, &yq, &mut portable).unwrap();
+            reference(&x, &acts, &mut portable).unwrap();
             for r in 0..nr {
                 for a in 0..na {
                     let mut one = [0f32; 1];
-                    kernel(&x[r..=r], &ys[a..=a], &yq[a..=a], &mut one).unwrap();
+                    kernel(&x[r..=r], &acts[a..=a], &mut one).unwrap();
                     assert_eq!(
                         tile[r * na + a].to_bits(),
                         one[0].to_bits(),
@@ -93,12 +128,14 @@ fn check_level(d: &Data, rows: &[Vec<u8>], kernel: TileFn, reference: TileFn, la
                         d.blocks
                     );
                     let (got, want) = (tile[r * na + a], portable[r * na + a]);
-                    // each block term is below 2^-3 * 127 * 127 * 32 * the scale product; use the
-                    // portable value's own magnitude plus a generous bound on the largest term
-                    let bound = (d.blocks as f32 + 16.0) * 2f32.powi(-23) * 4000.0;
+                    // float summation order: (blocks + 16) * 2^-23 * sum of |terms|, with the sum of
+                    // |terms| bounded by the same dot over absolute weights and activations
+                    let mut abs_dot = [0f32; 1];
+                    reference(&abs_x[r..=r], &abs_acts[a..=a], &mut abs_dot).unwrap();
+                    let bound = (d.blocks as f32 + 16.0) * 2f32.powi(-23) * abs_dot[0];
                     assert!(
-                        (got - want).abs() <= bound.max(want.abs() * 1e-5),
-                        "{label}: {nr}x{na}, ({r},{a}): {got} vs portable {want}"
+                        (got - want).abs() <= bound,
+                        "{label}: {nr}x{na}, ({r},{a}): {got} vs portable {want} (bound {bound})"
                     );
                 }
             }
@@ -111,33 +148,39 @@ fn bad_shapes_and_lengths_are_refused() {
     let mut rng = Rng(5);
     let d = make(&mut rng, 3);
     let one: Vec<&[u8]> = vec![&d.mx_rows[0]];
-    let ys: Vec<&[f32]> = vec![&d.ys[0]];
-    let yq: Vec<&[i8]> = vec![&d.yq[0]];
+    let acts = vec![d.acts[0].view()];
     let mut out = [0f32; 1];
     assert_eq!(
-        sys::mxfp4_q8r_tile_scalar(&[], &ys, &yq, &mut out),
+        sys::mxfp4_q8r_tile_scalar(&[], &acts, &mut out),
         Err(sys::KernelError::TileShape)
     );
     assert_eq!(
-        sys::mxfp4_q8r_tile_scalar(&one, &[], &[], &mut out),
+        sys::mxfp4_q8r_tile_scalar(&one, &[], &mut out),
         Err(sys::KernelError::TileShape)
     );
     let five: Vec<&[u8]> = (0..5).map(|_| d.mx_rows[0].as_slice()).collect();
     assert_eq!(
-        sys::mxfp4_q8r_tile_scalar(&five, &ys, &yq, &mut [0.0; 5]),
+        sys::mxfp4_q8r_tile_scalar(&five, &acts, &mut [0.0; 5]),
         Err(sys::KernelError::TileShape)
     );
     assert_eq!(
-        sys::mxfp4_q8r_tile_scalar(&one, &ys, &yq, &mut [0.0; 2]),
+        sys::mxfp4_q8r_tile_scalar(&one, &acts, &mut [0.0; 2]),
         Err(sys::KernelError::LengthMismatch)
     );
-    let short: Vec<&[i8]> = vec![&d.yq[0][..64]];
+    let mut short = d.acts[0].view();
+    short.quants = &short.quants[..64];
     assert_eq!(
-        sys::mxfp4_q8r_tile_scalar(&one, &ys, &short, &mut out),
+        sys::mxfp4_q8r_tile_scalar(&one, &[short], &mut out),
         Err(sys::KernelError::LengthMismatch)
     );
+    let mut no_corr = d.acts[0].view();
+    no_corr.corr = &no_corr.corr[..8];
+    assert_eq!(
+        sys::mxfp4_q8r_tile_scalar(&one, &[no_corr], &mut out),
+        Err(sys::KernelError::LengthMismatch)
+    );
+    assert!(sys::PreparedAct::new(vec![1.0], vec![0; 31]).is_err());
 }
-
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn tiles_match_the_one_by_one_tile_and_the_portable_reference() {
@@ -151,6 +194,7 @@ fn tiles_match_the_one_by_one_tile_and_the_portable_reference() {
         check_level(
             &d,
             &d.mx_rows,
+            abs_mx,
             sys::mxfp4_q8r_tile_avx2,
             sys::mxfp4_q8r_tile_scalar,
             "mxfp4 avx2",
@@ -158,6 +202,7 @@ fn tiles_match_the_one_by_one_tile_and_the_portable_reference() {
         check_level(
             &d,
             &d.q8_rows,
+            abs_q8,
             sys::q8_q8r_tile_avx2,
             sys::q8_q8r_tile_scalar,
             "q8 avx2",
@@ -166,6 +211,7 @@ fn tiles_match_the_one_by_one_tile_and_the_portable_reference() {
             check_level(
                 &d,
                 &d.mx_rows,
+                abs_mx,
                 sys::mxfp4_q8r_tile_avxvnni,
                 sys::mxfp4_q8r_tile_scalar,
                 "mxfp4 vnni",
@@ -173,20 +219,10 @@ fn tiles_match_the_one_by_one_tile_and_the_portable_reference() {
             check_level(
                 &d,
                 &d.q8_rows,
+                abs_q8,
                 sys::q8_q8r_tile_avxvnni,
                 sys::q8_q8r_tile_scalar,
                 "q8 vnni",
-            );
-            // the two levels agree bit for bit
-            let x: Vec<&[u8]> = d.mx_rows.iter().map(Vec::as_slice).collect();
-            let ys: Vec<&[f32]> = d.ys.iter().map(Vec::as_slice).collect();
-            let yq: Vec<&[i8]> = d.yq.iter().map(Vec::as_slice).collect();
-            let (mut a, mut b) = (vec![0f32; 16], vec![0f32; 16]);
-            sys::mxfp4_q8r_tile_avx2(&x, &ys, &yq, &mut a).unwrap();
-            sys::mxfp4_q8r_tile_avxvnni(&x, &ys, &yq, &mut b).unwrap();
-            assert_eq!(
-                a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                b.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
             );
         }
     }

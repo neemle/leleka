@@ -157,20 +157,48 @@ pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
     sum
 }
 
-/// A tile of MXFP4 rows by "q8r" activations, portable: `out[r * ys.len() + a]`.
-pub fn mxfp4_q8r_tile_scalar(x: &[&[u8]], ys: &[&[f32]], yq: &[&[i8]], out: &mut [f32]) {
+/// Bias that turns signed weights into unsigned ones for the VNNI tile kernels (`w + 128`).
+pub const WEIGHT_BIAS: i32 = 128;
+
+/// One quantized activation row for the tile kernels, in the layouts they read. All views describe the
+/// same `blocks` 32-element blocks; build them with [`prepare_act`].
+#[derive(Clone, Copy, Debug)]
+pub struct ActRef<'a> {
+    /// One f32 scale per block.
+    pub scales: &'a [f32],
+    /// Each scale repeated 8 times (`blocks * 8` values), so a kernel can load it as a vector.
+    pub scales_bcast: &'a [f32],
+    /// The int8 quants, `blocks * 32` values.
+    pub quants: &'a [i8],
+    /// `blocks * 8` values: lane 0 of each group of 8 holds `-WEIGHT_BIAS * sum(quants of the block)`,
+    /// the others zero. Added to the first accumulation it removes the bias of the unsigned weights.
+    pub corr: &'a [i32],
+}
+
+/// Fill `bcast` and `corr` for an activation with the given `scales` and `quants`.
+pub fn prepare_act(scales: &[f32], quants: &[i8], bcast: &mut [f32], corr: &mut [i32]) {
+    for (ib, block) in quants.chunks_exact(32).enumerate() {
+        bcast[ib * 8..ib * 8 + 8].fill(scales[ib]);
+        let sum: i32 = block.iter().map(|q| i32::from(*q)).sum();
+        corr[ib * 8..ib * 8 + 8].fill(0);
+        corr[ib * 8] = -WEIGHT_BIAS * sum;
+    }
+}
+
+/// A tile of MXFP4 rows by activations, portable: `out[r * acts.len() + a]`.
+pub fn mxfp4_q8r_tile_scalar(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
     for (r, row) in x.iter().enumerate() {
-        for a in 0..ys.len() {
-            out[r * ys.len() + a] = dot_mxfp4_q8r_scalar(row, ys[a], yq[a]);
+        for (a, act) in acts.iter().enumerate() {
+            out[r * acts.len() + a] = dot_mxfp4_q8r_scalar(row, act.scales, act.quants);
         }
     }
 }
 
-/// A tile of Q8_0 rows by "q8r" activations, portable: `out[r * ys.len() + a]`.
-pub fn q8_q8r_tile_scalar(x: &[&[u8]], ys: &[&[f32]], yq: &[&[i8]], out: &mut [f32]) {
+/// A tile of Q8_0 rows by activations, portable: `out[r * acts.len() + a]`.
+pub fn q8_q8r_tile_scalar(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
     for (r, row) in x.iter().enumerate() {
-        for a in 0..ys.len() {
-            out[r * ys.len() + a] = dot_q8_q8r_scalar(row, ys[a], yq[a]);
+        for (a, act) in acts.iter().enumerate() {
+            out[r * acts.len() + a] = dot_q8_q8r_scalar(row, act.scales, act.quants);
         }
     }
 }
@@ -793,16 +821,32 @@ pub mod x86 {
     // Each weight block is decoded once and used against all A activations; each activation block is
     // loaded once and used against all R rows. Every output has ONE accumulator that sums blocks in
     // order (8 float lanes, reduced at the end), so a tile of any shape gives bit-for-bit the same
-    // value for a (row, activation) pair as the 1x1 tile.
+    // value for a (row, activation) pair as the 1x1 tile at the same level.
+    //
+    // The AVX2 level multiplies `|w|` by `sign(x, w)` like the one-row kernels. The AVX-VNNI level uses
+    // unsigned weights instead (`w + 128`, no sign instruction) and removes the bias by starting each
+    // block's accumulation from `-128 * sum(x)` in lane 0 (the activation's `corr`), and reads the
+    // activation scale as a ready-made vector. Both give exact integer block sums.
 
-    /// MXFP4 rows against "q8r" activations. `x[r]` holds `nb` 17-byte blocks, `ys[a]` `nb` scales and
-    /// `yq[a]` `nb * 32` quants; `out[r * A + a]` receives the dot of row `r` with activation `a`.
+    use super::ActRef;
+
+    /// MXFP4 value table with every entry biased by 128 (as unsigned bytes).
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    unsafe fn mx_table_biased() -> __m256i {
+        let t = _mm_xor_si128(
+            _mm_loadu_si128(KVALUES_MXFP4.as_ptr() as *const __m128i),
+            _mm_set1_epi8(-128),
+        );
+        _mm256_set_m128i(t, t)
+    }
+
+    /// MXFP4 rows against activations, AVX2. `x[r]` holds `nb` 17-byte blocks; `out[r * A + a]`.
     #[inline]
     #[target_feature(enable = "avx2,fma")]
     unsafe fn mxfp4_tile_avx2<const R: usize, const A: usize>(
         x: [&[u8]; R],
-        ys: [&[f32]; A],
-        yq: [&[i8]; A],
+        acts: [&ActRef; A],
         out: &mut [f32],
     ) {
         let nb = x[0].len() / MXFP4_BYTES;
@@ -815,10 +859,11 @@ pub mod x86 {
                 let wabs = _mm256_sign_epi8(w, w);
                 let e = e8m0_half(*xb);
                 for a in 0..A {
-                    let xv = _mm256_loadu_si256(yq[a].as_ptr().add(ib * 32) as *const __m256i);
+                    let xv =
+                        _mm256_loadu_si256(acts[a].quants.as_ptr().add(ib * 32) as *const __m256i);
                     let p16 = _mm256_maddubs_epi16(wabs, _mm256_sign_epi8(xv, w));
                     let p = _mm256_madd_epi16(p16, ones);
-                    let s = *ys[a].get_unchecked(ib) * e;
+                    let s = *acts[a].scales.get_unchecked(ib) * e;
                     acc[r][a] =
                         _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(s), acc[r][a]);
                 }
@@ -831,31 +876,33 @@ pub mod x86 {
         }
     }
 
-    /// As [`mxfp4_tile_avx2`] with AVX-VNNI for the int8 products.
+    /// MXFP4 rows against activations, AVX-VNNI with unsigned weights.
     #[inline]
     #[target_feature(enable = "avx2,fma,avxvnni")]
     unsafe fn mxfp4_tile_avxvnni<const R: usize, const A: usize>(
         x: [&[u8]; R],
-        ys: [&[f32]; A],
-        yq: [&[i8]; A],
+        acts: [&ActRef; A],
         out: &mut [f32],
     ) {
         let nb = x[0].len() / MXFP4_BYTES;
-        let (table, low) = (mx_table(), _mm_set1_epi8(0x0F));
-        let zero = _mm256_setzero_si256();
+        let (table, low) = (mx_table_biased(), _mm_set1_epi8(0x0F));
         let mut acc = [[_mm256_setzero_ps(); A]; R];
         for ib in 0..nb {
             for r in 0..R {
                 let xb = x[r].as_ptr().add(ib * MXFP4_BYTES);
                 let w = mx_values(xb, table, low);
-                let wabs = _mm256_sign_epi8(w, w);
-                let e = e8m0_half(*xb);
+                let ev = _mm256_set1_ps(e8m0_half(*xb));
                 for a in 0..A {
-                    let xv = _mm256_loadu_si256(yq[a].as_ptr().add(ib * 32) as *const __m256i);
-                    let p = _mm256_dpbusd_avx_epi32(zero, wabs, _mm256_sign_epi8(xv, w));
-                    let s = *ys[a].get_unchecked(ib) * e;
-                    acc[r][a] =
-                        _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(s), acc[r][a]);
+                    let xv =
+                        _mm256_loadu_si256(acts[a].quants.as_ptr().add(ib * 32) as *const __m256i);
+                    let init =
+                        _mm256_loadu_si256(acts[a].corr.as_ptr().add(ib * 8) as *const __m256i);
+                    let p = _mm256_dpbusd_avx_epi32(init, w, xv);
+                    let s = _mm256_mul_ps(
+                        ev,
+                        _mm256_loadu_ps(acts[a].scales_bcast.as_ptr().add(ib * 8)),
+                    );
+                    acc[r][a] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), s, acc[r][a]);
                 }
             }
         }
@@ -866,13 +913,12 @@ pub mod x86 {
         }
     }
 
-    /// Q8_0 rows (34-byte blocks with a half scale) against "q8r" activations; same tile contract.
+    /// Q8_0 rows (34-byte blocks with a half scale) against activations, AVX2.
     #[inline]
     #[target_feature(enable = "avx2,fma,f16c")]
     unsafe fn q8_tile_avx2<const R: usize, const A: usize>(
         x: [&[u8]; R],
-        ys: [&[f32]; A],
-        yq: [&[i8]; A],
+        acts: [&ActRef; A],
         out: &mut [f32],
     ) {
         let nb = x[0].len() / Q8_0_BYTES;
@@ -885,10 +931,11 @@ pub mod x86 {
                 let wabs = _mm256_sign_epi8(w, w);
                 let d = half_to_f32(xb);
                 for a in 0..A {
-                    let xv = _mm256_loadu_si256(yq[a].as_ptr().add(ib * 32) as *const __m256i);
+                    let xv =
+                        _mm256_loadu_si256(acts[a].quants.as_ptr().add(ib * 32) as *const __m256i);
                     let p16 = _mm256_maddubs_epi16(wabs, _mm256_sign_epi8(xv, w));
                     let p = _mm256_madd_epi16(p16, ones);
-                    let s = *ys[a].get_unchecked(ib) * d;
+                    let s = *acts[a].scales.get_unchecked(ib) * d;
                     acc[r][a] =
                         _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(s), acc[r][a]);
                 }
@@ -901,30 +948,33 @@ pub mod x86 {
         }
     }
 
-    /// As [`q8_tile_avx2`] with AVX-VNNI for the int8 products.
+    /// Q8_0 rows against activations, AVX-VNNI with unsigned weights (`w ^ 0x80`).
     #[inline]
     #[target_feature(enable = "avx2,fma,f16c,avxvnni")]
     unsafe fn q8_tile_avxvnni<const R: usize, const A: usize>(
         x: [&[u8]; R],
-        ys: [&[f32]; A],
-        yq: [&[i8]; A],
+        acts: [&ActRef; A],
         out: &mut [f32],
     ) {
         let nb = x[0].len() / Q8_0_BYTES;
-        let zero = _mm256_setzero_si256();
+        let flip = _mm256_set1_epi8(-128);
         let mut acc = [[_mm256_setzero_ps(); A]; R];
         for ib in 0..nb {
             for r in 0..R {
                 let xb = x[r].as_ptr().add(ib * Q8_0_BYTES);
-                let w = _mm256_loadu_si256(xb.add(2) as *const __m256i);
-                let wabs = _mm256_sign_epi8(w, w);
-                let d = half_to_f32(xb);
+                let w = _mm256_xor_si256(_mm256_loadu_si256(xb.add(2) as *const __m256i), flip);
+                let dv = _mm256_set1_ps(half_to_f32(xb));
                 for a in 0..A {
-                    let xv = _mm256_loadu_si256(yq[a].as_ptr().add(ib * 32) as *const __m256i);
-                    let p = _mm256_dpbusd_avx_epi32(zero, wabs, _mm256_sign_epi8(xv, w));
-                    let s = *ys[a].get_unchecked(ib) * d;
-                    acc[r][a] =
-                        _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(s), acc[r][a]);
+                    let xv =
+                        _mm256_loadu_si256(acts[a].quants.as_ptr().add(ib * 32) as *const __m256i);
+                    let init =
+                        _mm256_loadu_si256(acts[a].corr.as_ptr().add(ib * 8) as *const __m256i);
+                    let p = _mm256_dpbusd_avx_epi32(init, w, xv);
+                    let s = _mm256_mul_ps(
+                        dv,
+                        _mm256_loadu_ps(acts[a].scales_bcast.as_ptr().add(ib * 8)),
+                    );
+                    acc[r][a] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), s, acc[r][a]);
                 }
             }
         }
@@ -935,67 +985,68 @@ pub mod x86 {
         }
     }
 
+    /// Slice of exactly `N` references to an array (the shape was checked by the caller).
+    #[inline(always)]
+    fn conv<T, const N: usize>(s: &[T]) -> [&T; N] {
+        std::array::from_fn(|i| &s[i])
+    }
+
+    /// Slice of exactly `N` slices to an array (the shape was checked by the caller).
+    #[inline(always)]
+    fn conv_rows<'a, const N: usize>(s: &[&'a [u8]]) -> [&'a [u8]; N] {
+        std::array::from_fn(|i| s[i])
+    }
+
     /// Expands to a `match` over the tile shapes `1..=4` rows by `1..=4` activations.
     macro_rules! tile_shapes {
-        ($generic:ident, $x:ident, $ys:ident, $yq:ident, $out:ident) => {
-            match ($x.len(), $ys.len()) {
-                (1, 1) => $generic::<1, 1>(conv($x), conv($ys), conv($yq), $out),
-                (1, 2) => $generic::<1, 2>(conv($x), conv($ys), conv($yq), $out),
-                (1, 3) => $generic::<1, 3>(conv($x), conv($ys), conv($yq), $out),
-                (1, 4) => $generic::<1, 4>(conv($x), conv($ys), conv($yq), $out),
-                (2, 1) => $generic::<2, 1>(conv($x), conv($ys), conv($yq), $out),
-                (2, 2) => $generic::<2, 2>(conv($x), conv($ys), conv($yq), $out),
-                (2, 3) => $generic::<2, 3>(conv($x), conv($ys), conv($yq), $out),
-                (2, 4) => $generic::<2, 4>(conv($x), conv($ys), conv($yq), $out),
-                (3, 1) => $generic::<3, 1>(conv($x), conv($ys), conv($yq), $out),
-                (3, 2) => $generic::<3, 2>(conv($x), conv($ys), conv($yq), $out),
-                (3, 3) => $generic::<3, 3>(conv($x), conv($ys), conv($yq), $out),
-                (3, 4) => $generic::<3, 4>(conv($x), conv($ys), conv($yq), $out),
-                (4, 1) => $generic::<4, 1>(conv($x), conv($ys), conv($yq), $out),
-                (4, 2) => $generic::<4, 2>(conv($x), conv($ys), conv($yq), $out),
-                (4, 3) => $generic::<4, 3>(conv($x), conv($ys), conv($yq), $out),
-                (4, 4) => $generic::<4, 4>(conv($x), conv($ys), conv($yq), $out),
+        ($generic:ident, $x:ident, $acts:ident, $out:ident) => {
+            match ($x.len(), $acts.len()) {
+                (1, 1) => $generic::<1, 1>(conv_rows($x), conv($acts), $out),
+                (1, 2) => $generic::<1, 2>(conv_rows($x), conv($acts), $out),
+                (1, 3) => $generic::<1, 3>(conv_rows($x), conv($acts), $out),
+                (1, 4) => $generic::<1, 4>(conv_rows($x), conv($acts), $out),
+                (2, 1) => $generic::<2, 1>(conv_rows($x), conv($acts), $out),
+                (2, 2) => $generic::<2, 2>(conv_rows($x), conv($acts), $out),
+                (2, 3) => $generic::<2, 3>(conv_rows($x), conv($acts), $out),
+                (2, 4) => $generic::<2, 4>(conv_rows($x), conv($acts), $out),
+                (3, 1) => $generic::<3, 1>(conv_rows($x), conv($acts), $out),
+                (3, 2) => $generic::<3, 2>(conv_rows($x), conv($acts), $out),
+                (3, 3) => $generic::<3, 3>(conv_rows($x), conv($acts), $out),
+                (3, 4) => $generic::<3, 4>(conv_rows($x), conv($acts), $out),
+                (4, 1) => $generic::<4, 1>(conv_rows($x), conv($acts), $out),
+                (4, 2) => $generic::<4, 2>(conv_rows($x), conv($acts), $out),
+                (4, 3) => $generic::<4, 3>(conv_rows($x), conv($acts), $out),
+                (4, 4) => $generic::<4, 4>(conv_rows($x), conv($acts), $out),
                 _ => unreachable!("tile shape is checked by the safe wrapper"),
             }
         };
     }
 
-    /// Slice of exactly `N` elements to an array (the shape was checked by the caller).
-    #[inline(always)]
-    fn conv<T: Copy, const N: usize>(s: &[T]) -> [T; N] {
-        s.try_into().expect("tile shape")
-    }
-
     /// Largest number of rows or activations in one tile.
     pub const TILE_MAX: usize = 4;
 
-    /// MXFP4 tile of `x.len()` rows by `ys.len()` activations (each in `1..=TILE_MAX`).
+    /// MXFP4 tile of `x.len()` rows by `acts.len()` activations (each in `1..=TILE_MAX`).
     #[target_feature(enable = "avx2,fma")]
-    pub unsafe fn mxfp4_q8r_tile_avx2(x: &[&[u8]], ys: &[&[f32]], yq: &[&[i8]], out: &mut [f32]) {
-        tile_shapes!(mxfp4_tile_avx2, x, ys, yq, out)
+    pub unsafe fn mxfp4_q8r_tile_avx2(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
+        tile_shapes!(mxfp4_tile_avx2, x, acts, out)
     }
 
     /// As [`mxfp4_q8r_tile_avx2`] with AVX-VNNI.
     #[target_feature(enable = "avx2,fma,avxvnni")]
-    pub unsafe fn mxfp4_q8r_tile_avxvnni(
-        x: &[&[u8]],
-        ys: &[&[f32]],
-        yq: &[&[i8]],
-        out: &mut [f32],
-    ) {
-        tile_shapes!(mxfp4_tile_avxvnni, x, ys, yq, out)
+    pub unsafe fn mxfp4_q8r_tile_avxvnni(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
+        tile_shapes!(mxfp4_tile_avxvnni, x, acts, out)
     }
 
-    /// Q8_0 tile of `x.len()` rows by `ys.len()` activations (each in `1..=TILE_MAX`).
+    /// Q8_0 tile of `x.len()` rows by `acts.len()` activations (each in `1..=TILE_MAX`).
     #[target_feature(enable = "avx2,fma,f16c")]
-    pub unsafe fn q8_q8r_tile_avx2(x: &[&[u8]], ys: &[&[f32]], yq: &[&[i8]], out: &mut [f32]) {
-        tile_shapes!(q8_tile_avx2, x, ys, yq, out)
+    pub unsafe fn q8_q8r_tile_avx2(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
+        tile_shapes!(q8_tile_avx2, x, acts, out)
     }
 
     /// As [`q8_q8r_tile_avx2`] with AVX-VNNI.
     #[target_feature(enable = "avx2,fma,f16c,avxvnni")]
-    pub unsafe fn q8_q8r_tile_avxvnni(x: &[&[u8]], ys: &[&[f32]], yq: &[&[i8]], out: &mut [f32]) {
-        tile_shapes!(q8_tile_avxvnni, x, ys, yq, out)
+    pub unsafe fn q8_q8r_tile_avxvnni(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
+        tile_shapes!(q8_tile_avxvnni, x, acts, out)
     }
 
     /// Float to half with the F16C instruction (to test the portable conversion against).

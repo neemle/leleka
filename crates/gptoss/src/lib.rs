@@ -461,6 +461,8 @@ pub struct State {
     capacity: usize,
     k: Vec<Arc<RwLock<Vec<f32>>>>,
     v: Vec<Arc<RwLock<Vec<f32>>>>,
+    /// The tokens whose keys and values are in the cache, at positions  ..tokens.len().
+    tokens: Vec<u32>,
     /// Logits of the last forward pass.
     pub logits: Vec<f32>,
     /// Phase timings accumulated over all tokens run with this state.
@@ -479,6 +481,7 @@ impl State {
             capacity,
             k: cache(),
             v: cache(),
+            tokens: Vec::new(),
             logits: vec![0.0; config.vocab],
             profile: Profile::default(),
         }
@@ -487,6 +490,28 @@ impl State {
     pub fn capacity(&self) -> usize {
         self.capacity
     }
+
+    /// The tokens the cache currently holds, in position order.
+    pub fn cached_tokens(&self) -> &[u32] {
+        &self.tokens
+    }
+
+    /// Forget every cached position at or after len (the cache contents are overwritten when the
+    /// positions are fed again).
+    pub fn truncate(&mut self, len: usize) {
+        self.tokens.truncate(len);
+    }
+}
+
+/// What [`Model::prefill_reuse`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reuse {
+    /// Leading prompt tokens whose cached keys and values were kept.
+    pub reused: usize,
+    /// Prompt tokens that were run through the model.
+    pub computed: usize,
+    /// Greedy token after the prompt.
+    pub next: u32,
 }
 
 fn half_to_f32(bits: u16) -> f32 {
@@ -674,6 +699,32 @@ impl Model {
         Ok(next)
     }
 
+    /// Run prompt through the model, keeping the cached keys and values of the longest common prefix
+    /// with what state already holds (the previous prompt and its generated tokens). The last prompt
+    /// token is always recomputed, because its logits are needed. The result is bit for bit what a fresh
+    /// state gives for the same prompt.
+    pub fn prefill_reuse(&self, state: &mut State, prompt: &[u32]) -> Result<Reuse, ModelError> {
+        if prompt.is_empty() {
+            return Err(ModelError::Invalid("empty prompt".into()));
+        }
+        let common = state
+            .tokens
+            .iter()
+            .zip(prompt)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let reused = common.min(prompt.len() - 1);
+        state.truncate(reused);
+        let next = self
+            .prefill(state, &prompt[reused..], reused)?
+            .expect("a non-empty suffix");
+        Ok(Reuse {
+            reused,
+            computed: prompt.len() - reused,
+            next,
+        })
+    }
+
     /// Tokens per prefill chunk.
     pub fn prefill_chunk(&self) -> usize {
         self.prefill_chunk
@@ -706,6 +757,12 @@ impl Model {
                 position: pos0 + n - 1,
                 capacity: state.capacity,
             });
+        }
+        if pos0 > state.tokens.len() {
+            return Err(ModelError::Invalid(format!(
+                "position {pos0} leaves a gap after the {} cached tokens",
+                state.tokens.len()
+            )));
         }
         let (e, hd) = (c.n_embd, c.head_dim);
         let (qw, kw) = (c.q_width(), c.kv_width());
@@ -985,6 +1042,8 @@ impl Model {
         }
         lap!(lm_head);
         state.profile.tokens += n as u32;
+        state.tokens.truncate(pos0);
+        state.tokens.extend_from_slice(tokens);
         Ok(next)
     }
 

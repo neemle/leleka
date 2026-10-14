@@ -357,27 +357,69 @@ pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<()
 
 // ------------------------------------------------------------------------------- tiles -----------
 
+pub use simd::ActRef;
+
 /// Largest number of rows or activations in one tile.
 pub const TILE_MAX: usize = 4;
 
-/// Checks a tile: `x.len()` rows of `block_bytes`-byte blocks against `ys.len()` activations in the
-/// "q8r" layout, and an output of `rows * activations` values.
+/// An activation row prepared for the tile kernels: the "q8r" scales and quants plus the vector forms
+/// the AVX-VNNI level reads (see [`ActRef`]).
+#[derive(Clone, Debug)]
+pub struct PreparedAct {
+    pub scales: Vec<f32>,
+    pub scales_bcast: Vec<f32>,
+    pub quants: Vec<i8>,
+    pub corr: Vec<i32>,
+}
+
+impl PreparedAct {
+    /// `scales` has one entry per 32 quants.
+    pub fn new(scales: Vec<f32>, quants: Vec<i8>) -> Result<Self, KernelError> {
+        if quants.len() != scales.len() * BLOCK_ELEMS {
+            return Err(KernelError::LengthMismatch);
+        }
+        let mut scales_bcast = vec![0.0; scales.len() * 8];
+        let mut corr = vec![0; scales.len() * 8];
+        simd::prepare_act(&scales, &quants, &mut scales_bcast, &mut corr);
+        Ok(Self {
+            scales,
+            scales_bcast,
+            quants,
+            corr,
+        })
+    }
+
+    pub fn view(&self) -> ActRef<'_> {
+        ActRef {
+            scales: &self.scales,
+            scales_bcast: &self.scales_bcast,
+            quants: &self.quants,
+            corr: &self.corr,
+        }
+    }
+}
+
+/// Checks a tile: `x.len()` rows of `block_bytes`-byte blocks against activations, and an output of
+/// `rows * activations` values.
 fn check_tile(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &[f32],
     block_bytes: usize,
 ) -> Result<(), KernelError> {
-    let (rows, acts) = (x.len(), ys.len());
-    if rows == 0 || rows > TILE_MAX || acts == 0 || acts > TILE_MAX || yq.len() != acts {
+    let (rows, n_acts) = (x.len(), acts.len());
+    if rows == 0 || rows > TILE_MAX || n_acts == 0 || n_acts > TILE_MAX {
         return Err(KernelError::TileShape);
     }
     let blocks = x[0].len() / block_bytes;
     let ok = x.iter().all(|r| r.len() == blocks * block_bytes)
-        && ys.iter().all(|s| s.len() == blocks)
-        && yq.iter().all(|q| q.len() == blocks * BLOCK_ELEMS)
-        && out.len() == rows * acts;
+        && acts.iter().all(|a| {
+            a.scales.len() == blocks
+                && a.scales_bcast.len() == blocks * 8
+                && a.quants.len() == blocks * BLOCK_ELEMS
+                && a.corr.len() == blocks * 8
+        })
+        && out.len() == rows * n_acts;
     if ok {
         Ok(())
     } else {
@@ -385,29 +427,26 @@ fn check_tile(
     }
 }
 
-/// A tile of MXFP4 weight rows against "q8r" activations, portable reference. `out[r * A + a]` is the
-/// dot of row `r` with activation `a`; each value equals the 1x1 tile (and the SIMD levels) up to float
-/// summation order.
+/// A tile of MXFP4 weight rows against prepared activations, portable reference. `out[r * A + a]` is
+/// the dot of row `r` with activation `a`; the SIMD levels equal it up to float summation order.
 pub fn mxfp4_q8r_tile_scalar(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, MXFP4_BLOCK_BYTES)?;
-    simd::mxfp4_q8r_tile_scalar(x, ys, yq, out);
+    check_tile(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    simd::mxfp4_q8r_tile_scalar(x, acts, out);
     Ok(())
 }
 
-/// A tile of Q8_0 weight rows against "q8r" activations, portable reference.
+/// A tile of Q8_0 weight rows against prepared activations, portable reference.
 pub fn q8_q8r_tile_scalar(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, Q8_0_BLOCK_BYTES)?;
-    simd::q8_q8r_tile_scalar(x, ys, yq, out);
+    check_tile(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    simd::q8_q8r_tile_scalar(x, acts, out);
     Ok(())
 }
 
@@ -415,50 +454,42 @@ pub fn q8_q8r_tile_scalar(
 #[cfg(target_arch = "x86_64")]
 pub fn mxfp4_q8r_tile_avx2(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, MXFP4_BLOCK_BYTES)?;
-    with_avx2!(simd::x86::mxfp4_q8r_tile_avx2(x, ys, yq, out))
+    check_tile(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    with_avx2!(simd::x86::mxfp4_q8r_tile_avx2(x, acts, out))
 }
 
-/// AVX-VNNI level of [`mxfp4_q8r_tile_scalar`]; bit-identical to the AVX2 level.
+/// AVX-VNNI level of [`mxfp4_q8r_tile_scalar`]. Every output is bit-identical to the 1x1 tile at this
+/// level; versus AVX2 it differs only in float rounding.
 #[cfg(target_arch = "x86_64")]
 pub fn mxfp4_q8r_tile_avxvnni(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, MXFP4_BLOCK_BYTES)?;
-    with_avxvnni!(simd::x86::mxfp4_q8r_tile_avxvnni(x, ys, yq, out))
+    check_tile(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    with_avxvnni!(simd::x86::mxfp4_q8r_tile_avxvnni(x, acts, out))
 }
 
 /// AVX2 level of [`q8_q8r_tile_scalar`].
 #[cfg(target_arch = "x86_64")]
-pub fn q8_q8r_tile_avx2(
-    x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
-    out: &mut [f32],
-) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, Q8_0_BLOCK_BYTES)?;
-    with_avx2!(simd::x86::q8_q8r_tile_avx2(x, ys, yq, out))
+pub fn q8_q8r_tile_avx2(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) -> Result<(), KernelError> {
+    check_tile(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    with_avx2!(simd::x86::q8_q8r_tile_avx2(x, acts, out))
 }
 
-/// AVX-VNNI level of [`q8_q8r_tile_scalar`]; bit-identical to the AVX2 level.
+/// AVX-VNNI level of [`q8_q8r_tile_scalar`].
 #[cfg(target_arch = "x86_64")]
 pub fn q8_q8r_tile_avxvnni(
     x: &[&[u8]],
-    ys: &[&[f32]],
-    yq: &[&[i8]],
+    acts: &[ActRef],
     out: &mut [f32],
 ) -> Result<(), KernelError> {
-    check_tile(x, ys, yq, out, Q8_0_BLOCK_BYTES)?;
-    with_avxvnni!(simd::x86::q8_q8r_tile_avxvnni(x, ys, yq, out))
+    check_tile(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    with_avxvnni!(simd::x86::q8_q8r_tile_avxvnni(x, acts, out))
 }
-
 /// Test-only access to the pinned ggml reference code (MIT, vendored in the control plane).
 /// Present only with the `ggml-oracle` feature; the runtime never enables it.
 #[cfg(feature = "ggml-oracle")]

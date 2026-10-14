@@ -16,6 +16,7 @@ const MXFP4: usize = 17;
 struct Acts {
     ys: Vec<Vec<f32>>,
     yq: Vec<Vec<i8>>,
+    prepared: Vec<sys::PreparedAct>,
 }
 
 /// Processes weight rows `lo..hi` against all activations; returns a checksum.
@@ -53,13 +54,13 @@ fn tiled(vnni: bool, tr: usize, ta: usize) -> Variant<'static> {
             let mut a = 0;
             while a < na {
                 let nta = ta.min(na - a);
-                let ys: Vec<&[f32]> = (a..a + nta).map(|i| acts.ys[i].as_slice()).collect();
-                let yq: Vec<&[i8]> = (a..a + nta).map(|i| acts.yq[i].as_slice()).collect();
+                let views: Vec<sys::ActRef> =
+                    (a..a + nta).map(|i| acts.prepared[i].view()).collect();
                 let o = &mut out[..nr * nta];
                 if vnni {
-                    sys::mxfp4_q8r_tile_avxvnni(&rows, &ys, &yq, o).unwrap();
+                    sys::mxfp4_q8r_tile_avxvnni(&rows, &views, o).unwrap();
                 } else {
-                    sys::mxfp4_q8r_tile_avx2(&rows, &ys, &yq, o).unwrap();
+                    sys::mxfp4_q8r_tile_avx2(&rows, &views, o).unwrap();
                 }
                 sum += o.iter().sum::<f32>();
                 a += nta;
@@ -92,18 +93,22 @@ fn main() {
             *b = next() as u8;
         }
     }
-    let acts = Acts {
-        ys: (0..n_acts)
-            .map(|_| vec![0.0625f32; BLOCKS_PER_ROW])
-            .collect(),
-        yq: (0..n_acts)
-            .map(|_| {
-                (0..BLOCKS_PER_ROW * 32)
-                    .map(|_| ((next() % 255) as i64 - 127) as i8)
-                    .collect()
-            })
-            .collect(),
-    };
+    let ys: Vec<Vec<f32>> = (0..n_acts)
+        .map(|_| vec![0.0625f32; BLOCKS_PER_ROW])
+        .collect();
+    let yq: Vec<Vec<i8>> = (0..n_acts)
+        .map(|_| {
+            (0..BLOCKS_PER_ROW * 32)
+                .map(|_| ((next() % 255) as i64 - 127) as i8)
+                .collect()
+        })
+        .collect();
+    let prepared = ys
+        .iter()
+        .zip(&yq)
+        .map(|(s, q)| sys::PreparedAct::new(s.clone(), q.clone()).unwrap())
+        .collect();
+    let acts = Acts { ys, yq, prepared };
 
     let vnni = sys::avxvnni_available();
     let mut variants: Vec<(String, Variant)> = vec![(
