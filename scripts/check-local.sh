@@ -29,6 +29,8 @@ cargo fmt --manifest-path "${repo_root}/crates/cuda-driver/Cargo.toml" --check
 cargo clippy --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver --all-targets --all-features -- -D warnings
 cargo test --manifest-path "${repo_root}/Cargo.toml" --locked -p leleka-cuda-driver
 "${repo_root}/scripts/test-cuda-driver-bootstrap.sh"
+# every ported .cu parses against the CUDA stub headers (no nvcc needed; see scripts/cuda-stubs/cuda_stub.h)
+if command -v clang++ >/dev/null 2>&1; then python3 "${repo_root}/scripts/cuda-stubs/check-cu.py"; fi
 cargo fmt --manifest-path "${repo_root}/control-plane/Cargo.toml" --check
 cargo clippy --manifest-path "${repo_root}/control-plane/Cargo.toml" --locked --all-targets -- -D warnings
 cargo test --manifest-path "${repo_root}/control-plane/Cargo.toml" --locked
