@@ -272,6 +272,33 @@ def setup_policy():
     (target / 'setup_policy_oracle.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
 
 
+@golden
+def chat_template_oracle():
+    """Generated conversations (all roles, list content with image parts, tool_calls, tools, kwargs) and what the Python
+    server's ChatTemplate renders - or the message it raises - for each."""
+    import random
+    import diff_chat_template as D
+    rng = random.Random(20261014)
+    template = D.ChatTemplate(REPO / 'engine/strata/serve/chat_template.jinja')
+    cases = {'ok': [], 'raised': []}
+    while len(cases['ok']) < 90 or len(cases['raised']) < 25:
+        req = {'messages': D.rand_messages(rng), 'tools': D.rand_tools(rng),
+               'add_generation_prompt': rng.random() < 0.9, 'kwargs': D.rand_kwargs(rng)}
+        if len(json.dumps(req)) > 2500:
+            continue
+        try:
+            text = template.render(req['messages'], req['tools'], req['add_generation_prompt'], **req['kwargs'])
+            if len(cases['ok']) < 90:
+                cases['ok'].append({**req, 'rendered': text})
+        except D.TemplateRequestError as e:
+            if len(cases['raised']) < 25:
+                cases['raised'].append({**req, 'error': str(e)})
+        except Exception:      # noqa: BLE001  (jinja2 errors: not part of the contract)
+            pass
+    (OUT / 'chat_template_oracle.json').write_text(json.dumps(cases, ensure_ascii=False, separators=(',', ':')) + '\n',
+                                                   encoding='utf-8')
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or list(GENERATORS)

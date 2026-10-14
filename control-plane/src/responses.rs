@@ -1664,7 +1664,6 @@ fn render_request_prompt(request: &CreateRequest) -> Result<String, String> {
             &catalog.flat
         },
     )
-    .map_err(str::to_owned)
 }
 
 fn stream_live_text(
