@@ -1017,6 +1017,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-experimental-ref"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
