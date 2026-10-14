@@ -4394,7 +4394,11 @@ mod tests {
         let plan = generate.unwrap().reasoning.expect("a plan");
         assert_eq!(plan.budget, 20);
         assert!(!plan.wrap_up.is_empty());
-        assert_eq!(plan.stop_ids, vec![257], "<|im_end|> of the test vocabulary");
+        assert_eq!(
+            plan.stop_ids,
+            vec![257],
+            "<|im_end|> of the test vocabulary"
+        );
         assert_eq!((plan.token_bytes)(79), b"O".to_vec());
         // Thinking off, a zero budget, or no budget at all: no plan.
         for body in [
@@ -4413,8 +4417,12 @@ mod tests {
         let (_, generate) = captured_generate(settings, thinking(json!({})), create).await;
         assert_eq!(generate.unwrap().reasoning.unwrap().budget, 50);
         let settings = crate::settings::Settings::default().with_reasoning_budget(Some(json!(50)));
-        let (_, generate) =
-            captured_generate(settings, thinking(json!({"reasoning_budget_tokens": 0})), create).await;
+        let (_, generate) = captured_generate(
+            settings,
+            thinking(json!({"reasoning_budget_tokens": 0})),
+            create,
+        )
+        .await;
         assert!(generate.unwrap().reasoning.is_none());
     }
 

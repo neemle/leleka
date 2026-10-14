@@ -531,3 +531,12 @@ pub async fn cors_layer(State(cors): State<Arc<Cors>>, request: Request, next: N
     }
     response
 }
+
+/// `GET /mcp`: the configured MCP servers, their state and tools (empty when there are none).
+pub async fn mcp_status(State(state): State<AppState>) -> Response {
+    let body = match &state.mcp {
+        Some(hub) => hub.status().await,
+        None => json!({"servers": [], "tools": 0}),
+    };
+    reply(StatusCode::OK, body)
+}

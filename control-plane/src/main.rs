@@ -841,6 +841,15 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         trusted_origins: Arc::new(config.trusted_origins.clone()),
         ..Default::default()
     };
+    if !config.mcp_servers.is_empty() {
+        let hub = Arc::new(strata_control::mcp::Hub::new(
+            std::mem::take(&mut config.mcp_servers),
+            config.mcp_settings.clone(),
+        ));
+        state.mcp = Some(hub.clone());
+        // Servers start in the background (npx may download a package first); GET /mcp shows progress.
+        tokio::spawn(async move { hub.start().await });
+    }
     if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
         eprintln!("CORS on /v1/*: WARNING: any web page may use the model (no API key)");
     }
@@ -880,6 +889,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     }
     eprintln!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
+    let state_mcp = state.mcp.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
     let result = axum::serve(listener, app::router(state))
@@ -893,6 +903,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         })
         .await;
     let _ = shutdown_tx.send(true);
+    if let Some(hub) = &state_mcp {
+        hub.close().await;
+    }
     if let Some(task) = worker_task {
         task.await?;
     }

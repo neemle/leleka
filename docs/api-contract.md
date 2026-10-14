@@ -199,6 +199,16 @@ Ported from `engine/strata/serve/server.py` and replayed against the real Python
   authentication; model `aliases`; unknown paths answer `{"error":{"message":"not found"}}`;
 - engine stall watchdog (`engine.stall_timeout_s`): no engine line for that long during a request
   ends the engine, fails the request with a clear error and uses the restart budget.
+- MCP hub (`control-plane/src/mcp.rs`, tested against `engine/strata/serve/mcp_fake_server.py` in
+  `control-plane/tests/mcp_hub.rs`): `mcp_servers` / Claude Desktop's `mcpServers` / `mcp_config_file`
+  and the `mcp` block (`timeout_s`, `max_result_chars`, `max_rounds`, `start_timeout_s`) are
+  validated at start; stdio and Streamable HTTP servers start in the background, tools are listed
+  (all pages) and namespaced `<server>__<tool>`, a server that stopped is started again by its next
+  call, results are text capped at `max_result_chars`, failures become `error:` text, a cancelled call
+  sends `notifications/cancelled`. `GET /mcp` (authenticated) reports servers, state and tools
+  (`{"servers":[],"tools":0}` when none). Not ported on purpose: the server-side tool loop
+  (`strata_mcp: true`, `run_with_mcp`) of the Python web page. Responses, Chat and Messages return
+  tool calls to the client, so no endpoint executes MCP tools on a client's behalf.
 
 Differences from the Python server: authentication is Bearer on every path except `/health` and
 `/api/health` (the Messages routes also take `x-api-key`), unknown paths need authentication too, and

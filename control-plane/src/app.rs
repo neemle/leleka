@@ -39,6 +39,8 @@ pub struct AppState {
     pub started_at: std::time::SystemTime,
     /// Source of the model's chat template, served by `/props`.
     pub chat_template: Option<Arc<str>>,
+    /// The MCP servers configured for the operator (`GET /mcp`).
+    pub mcp: Option<Arc<crate::mcp::Hub>>,
 }
 
 impl Default for AppState {
@@ -59,6 +61,7 @@ impl Default for AppState {
             control: None,
             started_at: std::time::SystemTime::now(),
             chat_template: None,
+            mcp: None,
         }
     }
 }
@@ -89,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         .route("/props", get(crate::server_api::props))
         .route("/slots", get(crate::server_api::slots))
         .route("/v1/status", get(crate::server_api::v1_status))
+        .route("/mcp", get(crate::server_api::mcp_status))
         .route(
             "/settings",
             get(crate::server_api::settings_get).post(crate::server_api::settings_post),

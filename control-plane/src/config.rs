@@ -42,6 +42,10 @@ pub struct Config {
     pub shared_settings_file: Option<PathBuf>,
     /// Unload the engine after this long without requests (`engine.idle_unload_s`).
     pub idle_unload: Option<Duration>,
+    /// MCP servers (`mcp_servers`, `mcpServers`, `mcp_config_file`); empty when there are none.
+    pub mcp_servers: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+    /// The `mcp` block: timeouts and caps.
+    pub mcp_settings: crate::mcp::Settings,
 }
 
 #[derive(Default, Deserialize)]
@@ -69,6 +73,11 @@ struct FileConfig {
     sampling: Option<serde_json::Value>,
     reasoning_budget_tokens: Option<serde_json::Value>,
     shared_settings_file: Option<PathBuf>,
+    mcp_servers: Option<serde_json::Value>,
+    #[serde(rename = "mcpServers")]
+    mcp_servers_desktop: Option<serde_json::Value>,
+    mcp_config_file: Option<PathBuf>,
+    mcp: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -481,7 +490,35 @@ impl Config {
                 .as_deref()
                 .map(crate::settings::default_shared_path)
         });
+        let mut mcp_servers = std::collections::BTreeMap::new();
+        let null = serde_json::Value::Null;
+        mcp_servers.extend(crate::mcp::servers_from(
+            file.mcp_servers.as_ref().unwrap_or(&null),
+            "config mcp_servers",
+        )?);
+        mcp_servers.extend(crate::mcp::servers_from(
+            file.mcp_servers_desktop.as_ref().unwrap_or(&null),
+            "config mcpServers",
+        )?);
+        if let Some(path) = &file.mcp_config_file {
+            // Claude Desktop's format; a name in both takes this file's entry.
+            let location = format!("mcp_config_file {}", path.display());
+            let text = std::fs::read_to_string(path)
+                .map_err(|error| format!("[strata] {location}: {error}"))?;
+            let data: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+                .map_err(|error| format!("[strata] {location}: {error}"))?;
+            let block = data
+                .get("mcpServers")
+                .or_else(|| data.get("mcp_servers"))
+                .ok_or_else(|| {
+                    format!("[strata] {location}: expected {{\"mcpServers\": {{...}}}}")
+                })?;
+            mcp_servers.extend(crate::mcp::servers_from(block, &location)?);
+        }
+        let mcp_settings = crate::mcp::settings_from(file.mcp.as_ref().unwrap_or(&null))?;
         Ok(Self {
+            mcp_servers,
+            mcp_settings,
             aliases,
             cors_origins,
             trusted_origins,

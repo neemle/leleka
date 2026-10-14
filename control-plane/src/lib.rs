@@ -66,3 +66,5 @@ pub mod sampling;
 pub mod server_api;
 
 pub mod settings;
+
+pub mod mcp;
