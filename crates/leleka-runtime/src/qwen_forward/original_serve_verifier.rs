@@ -30,8 +30,8 @@ pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServeFailure {
-    pub(in crate::qwen_forward) error: Error,
-    pub(in crate::qwen_forward) detail: Option<String>,
+    pub(crate) error: Error,
+    pub(crate) detail: Option<String>,
 }
 impl From<Error> for ServeFailure {
     fn from(error: Error) -> Self {

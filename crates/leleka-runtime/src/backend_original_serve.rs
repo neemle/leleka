@@ -1,0 +1,554 @@
+//! The Original verified-window serve path as a backend: explicit mode selection and the owner loop.
+//!
+//! Selection is pure. `Auto` takes the Original path only when every compiled asset and every verifier
+//! window producer it needs is present in this build and the operator configuration can feed it; anything
+//! else resolves to the preview path (the Rust-native decoder chain) with the reason logged. `Original`
+//! never falls back: it fails closed naming exactly what is missing. `Preview` never starts the Original.
+//!
+//! The owner loop (Linux x86_64) mirrors the preview loop's command handling and emission rules, but the
+//! work of a request is `OriginalServeStack::serve`: the Original's batched prompt read and the
+//! `OriginalSpecController` serve loop over the native Verifier with MTP drafting.
+use super::BackendError;
+use std::path::PathBuf;
+
+/// Which path serves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OriginalServeMode {
+    /// The Original path when it can start, otherwise the preview path.
+    Auto,
+    /// The Original path or a precise refusal.
+    Original,
+    /// The Rust-native preview decoder chain.
+    Preview,
+}
+impl OriginalServeMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "original" => Some(Self::Original),
+            "preview" => Some(Self::Preview),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Original => "original",
+            Self::Preview => "preview",
+        }
+    }
+}
+
+/// Operator choices of the Original path. Nothing here enters an RPC.
+#[derive(Clone, Debug)]
+pub struct OriginalServeOptions {
+    pub mode: OriginalServeMode,
+    /// Prompt chunk capacity of the batched prefill (an admitted Original capacity, at most 8192);
+    /// `None` takes the stack default.
+    pub prefill_capacity: Option<usize>,
+    /// `--mtp DIR`: the Original-literal MTP directory; `None` takes the digest-pinned pack of the binding.
+    pub mtp_rt_directory: Option<PathBuf>,
+    /// `--spec-min-p`: the draft-probability floor of a window (0 keeps the full window).
+    pub spec_min_p: f32,
+}
+impl Default for OriginalServeOptions {
+    fn default() -> Self {
+        Self { mode: OriginalServeMode::Auto, prefill_capacity: None, mtp_rt_directory: None, spec_min_p: 0.0 }
+    }
+}
+impl OriginalServeOptions {
+    pub(super) fn validate(&self) -> Result<(), BackendError> {
+        let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
+        let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
+        if !capacity_ok || !directory_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
+            return Err(super::invalid("invalid Original serve options"));
+        }
+        Ok(())
+    }
+}
+
+/// The resolved path.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OriginalServeChoice {
+    Original,
+    Preview { reason: String },
+}
+
+/// The facts of the operator configuration that decide eligibility.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ConfigFacts {
+    pub(super) kar_inherited: bool,
+    pub(super) kar_staged: bool,
+    pub(super) mtp: bool,
+    pub(super) kar_expert: bool,
+    pub(super) context_tokens: u32,
+}
+
+/// Why the configuration cannot feed the Original path, if it cannot.
+fn ineligible(facts: &ConfigFacts) -> Option<&'static str> {
+    if facts.kar_expert {
+        return Some(
+            "a KAR expert source is configured: the Original executors read the pinned model's own mapped routed experts, not a KAR level decode",
+        );
+    }
+    if !facts.kar_inherited || facts.kar_staged {
+        return Some("the Original path needs the inherited sealed KAR archive (no staged KAR source)");
+    }
+    if !facts.mtp {
+        return Some("the Original path needs the MTP pack");
+    }
+    if facts.context_tokens == 0 || u64::from(facts.context_tokens) > leleka_context::rope_scaling::TRAINED_CONTEXT {
+        return Some("the Original MTP drafter bank is frozen at the trained context");
+    }
+    None
+}
+
+/// Pure path selection. `unsealed` names what the build still lacks (`unsealed_original_serve_assets`).
+pub(super) fn choose(
+    mode: OriginalServeMode,
+    facts: &ConfigFacts,
+    unsealed: &[&str],
+) -> Result<OriginalServeChoice, BackendError> {
+    match mode {
+        OriginalServeMode::Preview => Ok(OriginalServeChoice::Preview { reason: "preview selected".to_owned() }),
+        OriginalServeMode::Auto => {
+            if let Some(why) = ineligible(facts) {
+                return Ok(OriginalServeChoice::Preview { reason: why.to_owned() });
+            }
+            if !unsealed.is_empty() {
+                return Ok(OriginalServeChoice::Preview {
+                    reason: format!("the build lacks: {}", unsealed.join(", ")),
+                });
+            }
+            Ok(OriginalServeChoice::Original)
+        }
+        OriginalServeMode::Original => {
+            if let Some(why) = ineligible(facts) {
+                return Err(super::invalid_dynamic(format!("Original serve cannot start: {why}")));
+            }
+            if !unsealed.is_empty() {
+                return Err(super::unsupported_dynamic(format!(
+                    "Original serve is selected but this build lacks: {}",
+                    unsealed.join(", ")
+                )));
+            }
+            Ok(OriginalServeChoice::Original)
+        }
+    }
+}
+
+/// Request-size admission shared with the stack: `n + max_new + 8 <= max_context`.
+pub(super) fn context_fits(prompt_tokens: usize, max_new: usize, max_context: u32) -> bool {
+    prompt_tokens
+        .checked_add(max_new)
+        .and_then(|n| n.checked_add(8))
+        .is_some_and(|needed| needed <= max_context as usize)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn current_unsealed() -> Vec<&'static str> {
+    leleka_cuda_driver::unsealed_original_serve_assets()
+}
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub(super) fn current_unsealed() -> Vec<&'static str> {
+    vec!["linux x86_64 CUDA platform"]
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) use runner::{run, Run};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod runner {
+    use super::super::{
+        emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,
+        ActiveGuard, BackendError, Command, ContractError, ErrorCode, FinishReason, GenerationEvent,
+        GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
+        Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
+    };
+    use super::{context_fits, OriginalServeOptions};
+    use crate::qwen_forward::{
+        contract::Error as ForwardError,
+        original_serve_engine::ServeStop,
+        original_serve_request::{Admission, ServeError, ServeRequest},
+        original_serve_stack::{OriginalServeStack, StackConfig},
+        original_serve_verifier::ServeFailure,
+    };
+    use leleka_backend_api::GenerationRequest;
+    use std::{
+        rc::Rc,
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            mpsc::{self, Receiver},
+        },
+        thread,
+        time::{Duration, Instant},
+    };
+
+    /// Everything the Original owner loop needs from `serve_load` once the context exists.
+    pub(in super::super) struct Run<'a, 'd> {
+        pub(in super::super) context_tokens: u32,
+        pub(in super::super) rx: &'a Receiver<Command>,
+        pub(in super::super) shared: &'a Shared,
+        pub(in super::super) binding: ModelBinding,
+        pub(in super::super) context: Rc<leleka_cuda_driver::Context<'d>>,
+        pub(in super::super) tokenizer: Tokenizer,
+        pub(in super::super) eos: u32,
+        pub(in super::super) loaded: LoadedModel,
+        pub(in super::super) reply: &'a Reply<LoadedModel>,
+        pub(in super::super) options: &'a OriginalServeOptions,
+    }
+
+    /// The operator-facing error for a stack that could not start: the class of the owner's refusal and its
+    /// fixed text (an unbound producer, an unsealed asset, a budget).
+    fn open_error(failure: &ServeFailure) -> BackendError {
+        let message = format!("Original serve stack could not start: {}", failure.describe());
+        let code = match failure.error {
+            ForwardError::InputAllocation => ErrorCode::ResourceExhausted,
+            ForwardError::Unsupported(_) => ErrorCode::UnsupportedModel,
+            ForwardError::IdentityMismatch | ForwardError::InvalidDimension => ErrorCode::InvalidRequest,
+            _ => ErrorCode::BackendUnavailable,
+        };
+        BackendError { code, message, retryable: false }
+    }
+
+    fn emit_event(
+        sink: &GenerationSink,
+        cancelled: &dyn Fn() -> bool,
+        event: GenerationEvent,
+    ) -> Result<(), GenerationFailure> {
+        let start = Instant::now();
+        loop {
+            if cancelled() {
+                return Err(GenerationFailure::Cancelled);
+            }
+            match sink.try_emit(event.clone()) {
+                Ok(()) => return Ok(()),
+                Err(ContractError::GenerationBackpressure) if start.elapsed() < BACKPRESSURE_TIMEOUT => {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(ContractError::GenerationClosed) => return Err(GenerationFailure::Cancelled),
+                _ => return Err(exhausted("generation output backpressure deadline exceeded").into()),
+            }
+        }
+    }
+
+    fn admission_error(admission: Admission) -> BackendError {
+        match admission {
+            Admission::Context => exhausted("prompt and output exceed configured context"),
+            _ => invalid("unsupported generation request"),
+        }
+    }
+
+    /// One request over the stack; the caller owns the stream/terminal bookkeeping.
+    #[allow(clippy::too_many_arguments)]
+    fn generate(
+        stack: &mut OriginalServeStack<'_, '_>,
+        tokenizer: &Tokenizer,
+        sink: &GenerationSink,
+        cancel: &AtomicBool,
+        shared: &Shared,
+        eos: u32,
+        prompt: &[u32],
+        request: &GenerationRequest,
+        spec_min_p: f32,
+    ) -> Result<(FinishReason, Usage), GenerationFailure> {
+        let sampler = request_sampler(request, clock_seed()).map_err(|_| invalid("unsupported generation request"))?;
+        let serve_request = ServeRequest::new(
+            prompt.iter().map(|&t| t as i32).collect(),
+            request.max_output_tokens as usize,
+            sampler.as_ref(),
+            clock_seed(),
+            spec_min_p,
+            vec![eos as i32],
+        );
+        let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
+        let start = Instant::now();
+        let mut utf8 = Utf8Pending::default();
+        let mut count: u64 = 0;
+        let mut captured: Option<GenerationFailure> = None;
+        let mut timed_out = false;
+        let result = {
+            let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
+                let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
+                    count += 1;
+                    if token as u32 == eos {
+                        // the authoritative EOS counts as an output token and carries no text
+                        return Ok(());
+                    }
+                    let bytes = tokenizer
+                        .decode_bytes(&[token as u32])
+                        .map_err(|_| unavailable("native token decoding failed"))?;
+                    if let Some(text) = utf8.push(&bytes)? {
+                        emit_event(sink, &cancelled, GenerationEvent::TextDelta { text })?;
+                    }
+                    Ok(())
+                };
+                for &token in tokens {
+                    if let Err(failure) = deliver(token) {
+                        captured = Some(failure);
+                        return Err(ForwardError::InputRead);
+                    }
+                }
+                Ok(())
+            };
+            let mut cancel_probe = || {
+                if start.elapsed() > GENERATION_TIMEOUT {
+                    timed_out = true;
+                    return true;
+                }
+                cancelled()
+            };
+            stack.serve(&serve_request, &mut emit, &mut cancel_probe)
+        };
+        if let Some(failure) = captured.take() {
+            return Err(failure);
+        }
+        if timed_out {
+            return Err(unavailable("generation deadline exceeded").into());
+        }
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(ServeError::Cancelled) => return Err(GenerationFailure::Cancelled),
+            Err(ServeError::Refused(admission)) => return Err(admission_error(admission).into()),
+            Err(ServeError::Failed(error)) => {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr().lock(), "leleka-serve request failed: class={error:?}");
+                return Err(unavailable("Original serve request failed").into());
+            }
+            Err(ServeError::Broken(error)) => {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack lost an owner: class={error:?}");
+                return Err(unavailable("Original serve stack lost a physical owner").into());
+            }
+        };
+        let reason = match outcome.stop {
+            ServeStop::Eos => FinishReason::Stop,
+            ServeStop::Length | ServeStop::Context => FinishReason::Length,
+        };
+        if matches!(reason, FinishReason::Length) {
+            utf8.finish_length(|text| emit_event(sink, &cancelled, GenerationEvent::TextDelta { text }))?;
+        } else {
+            utf8.finish()?;
+        }
+        let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: count, reused_input_tokens: 0 };
+        emit_event(sink, &cancelled, GenerationEvent::Usage(usage.clone()))?;
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-serve request outcome=completed produced={} rounds={}",
+                outcome.produced,
+                outcome.rounds
+            );
+        }
+        if cancelled() {
+            return Err(GenerationFailure::Cancelled);
+        }
+        Ok((reason, usage))
+    }
+
+    /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
+    /// target, as `serve_load` does after its loop.
+    pub(in super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
+        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options } = args;
+        options.validate()?;
+        let mut config = StackConfig::new(i64::from(context_tokens));
+        if let Some(capacity) = options.prefill_capacity {
+            config.capacity = capacity;
+        }
+        config.rt_directory = options.mtp_rt_directory.clone();
+        let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
+            load_failure(LoadPhase::OriginalStack, open_error(&failure))
+        })?;
+        let mut stack = Some(stack);
+        if shared.shutdown.load(Ordering::Acquire) {
+            if let Some(stack) = stack.take() {
+                let _ = stack.close();
+            }
+            return Err(load_failure(LoadPhase::Cancellation, unavailable("native load cancelled")));
+        }
+        shared.ready.store(true, Ordering::Release);
+        if reply.send(Ok(loaded.clone())).is_err() {
+            shared.ready.store(false, Ordering::Release);
+            if let Some(stack) = stack.take() {
+                let _ = stack.close();
+            }
+            drop(stack);
+            let _ = Rc::try_unwrap(context).map(|c| c.close());
+            return Ok(());
+        }
+        let mut unload_reply = None;
+        while !shared.shutdown.load(Ordering::Acquire) {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+                Ok(Command::Load(_, _, reply)) => {
+                    let _ = reply.send(Err(exhausted("unload the existing model before another load")));
+                }
+                Ok(Command::Unload(candidate, reply)) => {
+                    if candidate != loaded {
+                        let _ = reply.send(Err(invalid("unknown loaded model handle")));
+                    } else {
+                        unload_reply = Some(reply);
+                        break;
+                    }
+                }
+                Ok(Command::Generate(candidate, request, cancel, reply)) => {
+                    let _guard = ActiveGuard(shared);
+                    if candidate != loaded {
+                        let _ = reply.send(Err(invalid("unknown loaded model handle")));
+                        continue;
+                    }
+                    if !shared.ready.load(Ordering::Acquire) {
+                        let _ = reply.send(Err(unavailable("native model is not ready")));
+                        continue;
+                    }
+                    let prompt = match prepare_prompt(&tokenizer, &request, context_tokens) {
+                        Ok(prompt) => prompt,
+                        Err(error) => {
+                            let _ = reply.send(Err(error));
+                            continue;
+                        }
+                    };
+                    if !context_fits(prompt.len(), request.max_output_tokens as usize, context_tokens) {
+                        let _ = reply.send(Err(exhausted("prompt and output exceed configured context")));
+                        continue;
+                    }
+                    let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
+                        .map_err(|_| unavailable("generation queue unavailable"))?;
+                    if reply.send(Ok(stream)).is_err() {
+                        continue;
+                    }
+                    let Some(owner) = stack.as_mut() else {
+                        let _ = emit_terminal(
+                            &sink,
+                            GenerationTerminal::Failed {
+                                code: ErrorCode::BackendUnavailable,
+                                message: "Original serve stack is not available".into(),
+                                retryable: false,
+                            },
+                        );
+                        continue;
+                    };
+                    let result = generate(owner, &tokenizer, &sink, &cancel, shared, eos, &prompt, &request, options.spec_min_p);
+                    let terminal = match result {
+                        Ok((reason, usage)) => GenerationTerminal::Completed { reason, usage },
+                        Err(GenerationFailure::Cancelled) => GenerationTerminal::Cancelled,
+                        Err(GenerationFailure::Backend(error)) => GenerationTerminal::Failed {
+                            code: error.code,
+                            message: error.message,
+                            retryable: false,
+                        },
+                    };
+                    let _ = emit_terminal(&sink, terminal);
+                    if let Some(lost) = owner.health() {
+                        // a lost physical owner cannot be repaired in place: stop serving, keep the process
+                        // alive for an orderly unload
+                        use std::io::Write;
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack health: class={lost:?}");
+                        shared.ready.store(false, Ordering::Release);
+                    }
+                }
+            }
+        }
+        shared.ready.store(false, Ordering::Release);
+        let stack_closed = match stack.take() {
+            Some(stack) => stack.close().map_err(|_| unavailable("Original serve stack cleanup failed")),
+            None => Ok(()),
+        };
+        // the stack's borrow of the context ends with it
+        drop(stack);
+        let closed = Rc::try_unwrap(context)
+            .map_err(|_| unavailable("native context still borrowed"))?
+            .close()
+            .map_err(|_| unavailable("native context cleanup failed"));
+        let closed = closed.and(stack_closed);
+        if closed.is_err() {
+            shared.shutdown.store(true, Ordering::Release);
+        }
+        if let Some(reply) = unload_reply {
+            let _ = reply.send(closed);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts() -> ConfigFacts {
+        ConfigFacts { kar_inherited: true, kar_staged: false, mtp: true, kar_expert: false, context_tokens: 32768 }
+    }
+
+    #[test]
+    fn modes_parse_and_print_symmetrically() {
+        for mode in [OriginalServeMode::Auto, OriginalServeMode::Original, OriginalServeMode::Preview] {
+            assert_eq!(OriginalServeMode::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(OriginalServeMode::parse("AUTO"), None);
+        assert_eq!(OriginalServeMode::parse(""), None);
+    }
+
+    #[test]
+    fn auto_takes_the_original_path_only_when_everything_is_sealed_and_fed() {
+        assert_eq!(choose(OriginalServeMode::Auto, &facts(), &[]).unwrap(), OriginalServeChoice::Original);
+        let OriginalServeChoice::Preview { reason } = choose(OriginalServeMode::Auto, &facts(), &["router", "head"]).unwrap() else {
+            panic!("an unsealed build must stay on the preview path");
+        };
+        assert!(reason.contains("router") && reason.contains("head"), "{reason}");
+        for broken in [
+            ConfigFacts { kar_inherited: false, ..facts() },
+            ConfigFacts { kar_staged: true, ..facts() },
+            ConfigFacts { mtp: false, ..facts() },
+            ConfigFacts { kar_expert: true, ..facts() },
+            ConfigFacts { context_tokens: 0, ..facts() },
+            ConfigFacts { context_tokens: 262_145, ..facts() },
+        ] {
+            assert!(matches!(choose(OriginalServeMode::Auto, &broken, &[]).unwrap(), OriginalServeChoice::Preview { .. }), "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn explicit_original_never_falls_back_and_names_what_is_missing() {
+        assert_eq!(choose(OriginalServeMode::Original, &facts(), &[]).unwrap(), OriginalServeChoice::Original);
+        let missing = choose(OriginalServeMode::Original, &facts(), &["ple_layer1", "hc_read"]).unwrap_err();
+        assert!(missing.message.contains("ple_layer1") && missing.message.contains("hc_read"), "{}", missing.message);
+        let expert = choose(OriginalServeMode::Original, &ConfigFacts { kar_expert: true, ..facts() }, &[]).unwrap_err();
+        assert!(expert.message.contains("KAR expert source"), "{}", expert.message);
+        let kar = choose(OriginalServeMode::Original, &ConfigFacts { kar_inherited: false, ..facts() }, &[]).unwrap_err();
+        assert!(kar.message.contains("KAR archive"), "{}", kar.message);
+        let mtp = choose(OriginalServeMode::Original, &ConfigFacts { mtp: false, ..facts() }, &[]).unwrap_err();
+        assert!(mtp.message.contains("MTP"), "{}", mtp.message);
+    }
+
+    #[test]
+    fn preview_is_never_overridden() {
+        assert!(matches!(choose(OriginalServeMode::Preview, &facts(), &[]).unwrap(), OriginalServeChoice::Preview { .. }));
+    }
+
+    #[test]
+    fn options_validation_bounds_the_chunk_and_the_floor() {
+        assert!(OriginalServeOptions::default().validate().is_ok());
+        for capacity in [256usize, 2048, 8192] {
+            assert!(OriginalServeOptions { prefill_capacity: Some(capacity), ..Default::default() }.validate().is_ok());
+        }
+        for capacity in [0usize, 100, 16384] {
+            assert!(OriginalServeOptions { prefill_capacity: Some(capacity), ..Default::default() }.validate().is_err());
+        }
+        for floor in [-0.1f32, 1.1, f32::NAN] {
+            assert!(OriginalServeOptions { spec_min_p: floor, ..Default::default() }.validate().is_err());
+        }
+        assert!(OriginalServeOptions { mtp_rt_directory: Some(PathBuf::new()), ..Default::default() }.validate().is_err());
+    }
+
+    #[test]
+    fn the_request_fits_only_with_the_eight_cell_slack() {
+        assert!(context_fits(100, 20, 128));
+        assert!(!context_fits(100, 21, 128));
+        assert!(!context_fits(usize::MAX, 1, 128));
+        assert!(!context_fits(1, usize::MAX, 128));
+    }
+}

@@ -3185,7 +3185,7 @@ mod original_serve_assets;
     target_pointer_width = "64"
 ))]
 pub use original_serve_assets::{
-    OriginalAssetStatus, original_serve_asset_status, original_serve_assets_sealed,
+    OriginalAssetKind, OriginalAssetStatus, original_serve_asset_status, original_serve_assets_sealed,
     unsealed_original_serve_assets,
 };
 // Session-lineage reads over the verifier QSA journal (see the file header).

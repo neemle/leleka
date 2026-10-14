@@ -5,10 +5,19 @@
 //! can select the Original path only when it can actually start, and can name the exact missing assets when an
 //! operator selected it explicitly.
 
-/// One compiled asset the Original serve path cannot run without.
+/// What kind of gate an entry is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OriginalAssetKind {
+    /// A compiled PTX/program asset (`UnsupportedQwenOperation` while empty).
+    CompiledAsset,
+    /// A Verifier window producer with no capturable Rust owner yet (`record_all` names it).
+    WindowProducer,
+}
+/// One thing the Original serve path cannot run without.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OriginalAssetStatus {
     pub name: &'static str,
+    pub kind: OriginalAssetKind,
     pub sealed: bool,
 }
 
@@ -19,7 +28,17 @@ pub fn original_serve_asset_status() -> Vec<OriginalAssetStatus> {
     all.push(("original_sampler", crate::original_sampler::sampler_asset_sealed()));
     all.extend(crate::original_verify::verify_assets_sealed());
     all.extend(crate::mtp_dense_kv::session_assets_sealed());
-    all.into_iter().map(|(name, sealed)| OriginalAssetStatus { name, sealed }).collect()
+    let mut status: Vec<OriginalAssetStatus> = all
+        .into_iter()
+        .map(|(name, sealed)| OriginalAssetStatus { name, kind: OriginalAssetKind::CompiledAsset, sealed })
+        .collect();
+    // The window producers `record_all` still cannot capture (read-only view of the recorder's own list).
+    status.extend(crate::UNBOUND_PRODUCERS.iter().map(|&name| OriginalAssetStatus {
+        name,
+        kind: OriginalAssetKind::WindowProducer,
+        sealed: false,
+    }));
+    status
 }
 
 /// Names of the assets that are not sealed yet; empty when the Original serve stack can start.
@@ -43,10 +62,10 @@ mod tests {
     #[test]
     fn unsealed_names_keep_the_probe_order_and_only_the_missing_ones() {
         let status = [
-            OriginalAssetStatus { name: "a", sealed: true },
-            OriginalAssetStatus { name: "b", sealed: false },
-            OriginalAssetStatus { name: "c", sealed: true },
-            OriginalAssetStatus { name: "d", sealed: false },
+            OriginalAssetStatus { name: "a", kind: OriginalAssetKind::CompiledAsset, sealed: true },
+            OriginalAssetStatus { name: "b", kind: OriginalAssetKind::CompiledAsset, sealed: false },
+            OriginalAssetStatus { name: "c", kind: OriginalAssetKind::WindowProducer, sealed: true },
+            OriginalAssetStatus { name: "d", kind: OriginalAssetKind::WindowProducer, sealed: false },
         ];
         assert_eq!(unsealed_names(&status), vec!["b", "d"]);
         assert!(unsealed_names(&status[..1]).is_empty());
@@ -60,8 +79,10 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count, "an asset is listed twice");
-        // The three native-head assets, the sampler, the two verifier PTX and the two MTP session assets.
-        assert_eq!(count, 8);
+        // The three native-head assets, the sampler, the two verifier PTX and the two MTP session assets,
+        // then one entry per window producer the recorder still cannot capture.
+        assert_eq!(count, 8 + crate::UNBOUND_PRODUCERS.len());
+        assert!(status.iter().filter(|a| a.kind == OriginalAssetKind::WindowProducer).all(|a| !a.sealed));
         assert_eq!(original_serve_assets_sealed(), status.iter().all(|a| a.sealed));
     }
 }

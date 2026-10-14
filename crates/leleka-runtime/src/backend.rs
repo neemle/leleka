@@ -2,6 +2,9 @@
 //! CUDA owners and borrowed buffers remain ordinary locals on that thread.
 #[path = "backend_original_prompt.rs"]
 pub(crate) mod original_prompt;
+#[path = "backend_original_serve.rs"]
+mod original_serve;
+pub use original_serve::{OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
     KarArchiveRef, KarExpertLevels, KarExpertSourceConfig,
@@ -12,7 +15,6 @@ mod measurement;
 use crate::{
     model_binding::qwen4exp_input::{InputBindingError, InputConstants, ModelBinding},
     qwen_forward::{
-        original_serve_engine::OriginalServeSettings,
         contract::{Dimension, Position, TokenId},
         dense_weight_cache::DenseWeightCache,
         executor::{QwenForward, TargetStepProduct},
@@ -115,6 +117,8 @@ struct OptimizedBackendConfig {
 struct OwnerExecution {
     kind: EvaluationExecution,
     optimized: Option<OptimizedBackendConfig>,
+    /// The Original verified-window serve path (`backend_original_serve.rs`); exclusive with `optimized`.
+    original: Option<original_serve::OriginalServeOptions>,
 }
 const OPTIMIZED_EXECUTION: &str =
     "experimental-iq3-integer-window256-mtp-selected-qsa-router-shared-tail-indexed-lru-v1";
@@ -126,6 +130,8 @@ const RETAINED_SCRATCH_EXECUTION: &str =
     "experimental-iq3-window256-mtp-streamed-spill-retained-gdn-qk-qsa-attention-v1";
 const STREAMED_SPILL_EXECUTION: &str =
     "experimental-iq3-window256-mtp-queued-input-compact-head-gr-batch-digest-capture-spill-floor-1gib-v1";
+const ORIGINAL_SERVE_EXECUTION: &str =
+    "experimental-original-mode17-verified-window-batched-prefill-mtp-cpu-expert-tier-v1";
 const RANKED_EXPERT_PROFILE_SHA: &str =
     "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf";
 const RANKED_EXPERT_PROFILE_BYTES: usize = 196632;
@@ -204,6 +210,7 @@ pub fn spawn_backend_experimental_optimized_windowed256(
         config,
         None,
         OwnerExecution {
+            original: None,
             kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
             optimized: Some(OptimizedBackendConfig { ranked_profile, policy: OptimizedOwnerPolicy::Original }),
         },
@@ -230,6 +237,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
         config,
         None,
         OwnerExecution {
+            original: None,
             kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
             optimized: Some(OptimizedBackendConfig {
                 ranked_profile: Some(ranked_profile),
@@ -254,41 +262,78 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::StreamedSpill,
         }),
     })
 }
-/// Explicit Original-literal mode17 serve operator mode: the generate.cpp serve loop
-/// (`OriginalSpecController` over `OriginalServeEngine`) instead of the Rust-native decoder.
-/// Selection builds the production controller with the literal mode17 settings, then loads
-/// fail closed until the verified-window host owners exist (see PORT-GAPS-MODE17.md rows 2/3/5:
-/// the unbound Verifier window producers, the CPU pool/PCIe plan callbacks and verified-window
-/// session publication). No default or fallback path is substituted.
-pub fn spawn_backend_experimental_original_serve(
+/// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): pure over the
+/// configuration and the build's asset probe. `Auto` picks the Original path only when it can start;
+/// `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The caller
+/// spawns the matching backend (`spawn_backend_original_serve`, or its own preview chain).
+pub fn original_serve_choice(
+    mode: OriginalServeMode,
+    config: &NativeBackendConfig,
+) -> Result<OriginalServeChoice, BackendError> {
+    let facts = original_serve::ConfigFacts {
+        kar_inherited: config.kar_ple_inherited.is_some(),
+        kar_staged: config.kar_ple_source.is_some(),
+        mtp: config.mtp_source.is_some(),
+        kar_expert: config.kar_expert_source.is_some(),
+        context_tokens: config.context_tokens,
+    };
+    // The probe is only consulted when the mode could select the Original path.
+    let unsealed = if mode == OriginalServeMode::Preview { Vec::new() } else { original_serve::current_unsealed() };
+    original_serve::choose(mode, &facts, &unsealed)
+}
+/// The Original-literal mode17 serve backend: the generate.cpp serve loop (`OriginalSpecController` over
+/// `OriginalServeEngine` and the native Verifier) with the Original batched prompt read and MTP drafting,
+/// instead of the Rust-native preview decoder. `options.mode` is resolved with `original_serve_choice`;
+/// a mode that resolves to the preview path is refused here (spawn that backend instead). The expert tier
+/// is the all-CPU pool over the pinned model's mapped routed weights; selection certifies neither
+/// quality nor speed.
+pub fn spawn_backend_original_serve(
     config: NativeBackendConfig,
-    ranked_profile: RankedExpertProfileSource,
+    options: OriginalServeOptions,
 ) -> Result<Box<dyn Backend>, BackendError> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         return Err(unsupported("Original serve CUDA owners require Linux x86_64"));
     }
-    if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
-        || config.mtp_source.is_none() || ranked_profile.path.as_os_str().is_empty()
-        || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA
-        || config.context_tokens == 0 || config.context_tokens > 262_144
-    {
-        return Err(invalid("Original serve requires inherited sealed KAR, MTP, pinned profile and a valid context"));
+    options.validate()?;
+    match original_serve_choice(options.mode, &config)? {
+        OriginalServeChoice::Original => {}
+        OriginalServeChoice::Preview { reason } => {
+            return Err(invalid_dynamic(format!(
+                "the selected backend mode resolves to the preview path ({reason}); spawn the preview backend"
+            )));
+        }
     }
-    let settings = OriginalServeSettings::mode17(
-        i64::from(config.context_tokens),
-        248_320,
-        OriginalServeSettings::coupled_from_environment(),
-    );
-    settings.controller().map_err(|_| invalid("Original serve controller configuration was refused"))?;
-    Err(unsupported(
-        "Original mode17 serve is selected but the verified-window host owners are not wired in this build",
-    ))
+    spawn_backend_configured(
+        config,
+        None,
+        OwnerExecution {
+            original: Some(options),
+            kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
+            optimized: None,
+        },
+    )
+}
+/// Explicit Original-literal mode17 serve (the earlier factory name, kept for its callers): the pinned
+/// ranked profile is still validated as before but is not consumed (the Original expert tier here has no
+/// GPU residency to rank). Equivalent to `spawn_backend_original_serve` with `OriginalServeMode::Original`.
+pub fn spawn_backend_experimental_original_serve(
+    config: NativeBackendConfig,
+    ranked_profile: RankedExpertProfileSource,
+) -> Result<Box<dyn Backend>, BackendError> {
+    if ranked_profile.path.as_os_str().is_empty() || ranked_profile.sha256 != RANKED_EXPERT_PROFILE_SHA {
+        return Err(invalid("Original serve requires the pinned ranked profile selection"));
+    }
+    spawn_backend_original_serve(
+        config,
+        OriginalServeOptions { mode: OriginalServeMode::Original, ..OriginalServeOptions::default() },
+    )
 }
 /// Additional retained whole-buffer owners; distinct unadopted operator mode.
 pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
@@ -305,6 +350,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::RetainedScratch,
@@ -326,6 +372,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::ResidentOwners,
@@ -347,6 +394,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, None, OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
@@ -373,6 +421,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
         return Err(invalid("streamed spill requires inherited sealed KAR, MTP and pinned profile"));
     }
     spawn_backend_configured(config, Some(observer), OwnerExecution {
+        original: None,
         kind: EvaluationExecution::ExperimentalNativeIntegerIq3Windowed256RetainedGr,
         optimized: Some(OptimizedBackendConfig {
             ranked_profile: Some(ranked_profile), policy: OptimizedOwnerPolicy::AdaptiveSlots,
@@ -497,6 +546,7 @@ fn spawn_backend_inner(
         config,
         observer,
         OwnerExecution {
+            original: None,
             kind: execution,
             optimized: None,
         },
@@ -520,6 +570,7 @@ fn spawn_backend_configured(
     });
     let adaptive_slots = selection.optimized.as_ref().is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
     let resident_owners = selection.optimized.as_ref().is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
+    let original_serve = selection.original.is_some();
     if config.context_tokens == 0
         || u64::from(config.context_tokens) > leleka_context::rope_scaling::MAX_CHARTER_CONTEXT
         || config.gpu_budget_bytes == 0
@@ -566,6 +617,7 @@ fn spawn_backend_configured(
         retained_scratch,
         resident_owners,
         adaptive_slots,
+        original_serve,
     }))
 }
 
@@ -591,6 +643,7 @@ struct Proxy {
     retained_scratch: bool,
     resident_owners: bool,
     adaptive_slots: bool,
+    original_serve: bool,
 }
 type Reply<T> = SyncSender<Result<T, BackendError>>;
 enum Command {
@@ -648,7 +701,9 @@ impl Backend for Proxy {
     fn identity(&self) -> BackendIdentity {
         BackendIdentity {
             name: "leleka-native".into(),
-            implementation_version: if self.adaptive_slots {
+            implementation_version: if self.original_serve {
+                ORIGINAL_SERVE_EXECUTION.into()
+            } else if self.adaptive_slots {
                 ADAPTIVE_SLOTS_EXECUTION.into()
             } else if self.resident_owners {
                 RESIDENT_OWNERS_EXECUTION.into()
@@ -823,6 +878,7 @@ enum LoadPhase {
     KarCache,
     MoeWeightCache,
     DenseWeightCache,
+    OriginalStack,
     Identity,
 }
 
@@ -893,6 +949,7 @@ fn owner(
                         observer.as_ref(),
                         execution,
                         selection.optimized.as_ref(),
+                        selection.original.as_ref(),
                     ),
                 ) {
                     let _ = reply.send(Err(error));
@@ -922,11 +979,24 @@ fn serve_load(
         Option<&EvaluationObserver>,
         EvaluationExecution,
         Option<&OptimizedBackendConfig>,
+        Option<&original_serve::OriginalServeOptions>,
     ),
 ) -> Result<(), BackendError> {
-    let (instance, serial, observer, execution, optimized) = identity_and_observer;
+    let (instance, serial, observer, execution, optimized, original) = identity_and_observer;
     let identity = (instance, serial);
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
+    if original.is_some()
+        && (observer.is_some()
+            || optimized.is_some()
+            || config.kar_expert_source.is_some()
+            || !matches!(&requested.inference_mode,
+                InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE))
+    {
+        return Err(load_failure(
+            LoadPhase::Selection,
+            invalid("Original serve requires explicit KAR PLE MTP Load without observer, optimized owners or a KAR expert source"),
+        ));
+    }
     if matches!(
         execution,
         EvaluationExecution::ExperimentalResidentMmq
@@ -1113,6 +1183,11 @@ fn serve_load(
         Some(source) => kar_expert_mode_digest(&mode_identity_digest, source.identity_digest()),
         None => mode_identity_digest,
     };
+    let mode_identity_digest = if original.is_some() {
+        original_serve_execution_digest(&mode_identity_digest)
+    } else {
+        mode_identity_digest
+    };
     if shared.shutdown.load(Ordering::Acquire) {
         return Err(load_failure(
             LoadPhase::Cancellation,
@@ -1202,6 +1277,35 @@ fn serve_load(
         // Fail at Load, not at the first token, if the KAR level-decode PTX is
         // unpinned or does not load on this device.
         probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(options) = original {
+        let loaded = LoadedModel {
+            handle: format!("native-{}-{}-{}", std::process::id(), identity.0, identity.1),
+            descriptor: model,
+            load_config_version: LOAD_CONFIG_VERSION,
+            effective_mode,
+            mode_identity_digest,
+        };
+        loaded
+            .validate_for_load(&loaded.descriptor, &requested)
+            .map_err(|_| load_failure(LoadPhase::Identity, unavailable("native load identity failed")))?;
+        return original_serve::run(original_serve::Run {
+            context_tokens: config.context_tokens,
+            rx,
+            shared,
+            binding,
+            context,
+            tokenizer,
+            eos,
+            loaded,
+            reply,
+            options,
+        });
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    if original.is_some() {
+        return Err(load_failure(LoadPhase::Selection, unsupported("Original serve CUDA owners require Linux x86_64")));
     }
     let output = if queued_owners {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1945,6 +2049,28 @@ fn streamed_spill_execution_digest(bound_digest: &str, ranked_profile: &str) -> 
         ranked_profile, "compact-head-finite-greedy-v1", "gr-batch-inject-t1-t3-v1",
         "mtp-admitted-input-prefix-v1"] {
         digest.update(field.as_bytes()); digest.update(b"\n");
+    }
+    let mut result = String::from("sha256:");
+    for value in digest.finalize() {
+        use std::fmt::Write;
+        let _ = write!(result, "{value:02x}");
+    }
+    result
+}
+fn original_serve_execution_digest(bound_digest: &str) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        "leleka-original-serve-execution-v1",
+        bound_digest,
+        ORIGINAL_SERVE_EXECUTION,
+        "original-generate-cpp-mode17-spec4-suffix3-verify-t6-mtp-t4",
+        "original-batched-prefill-fused-gr-high-only-bf16-mixed-force-batched",
+        "native-verifier-window-gdn-journal-qsa-journal-accepted-prefix-commit",
+        "routed-experts-all-cpu-tier-empty-gpu-plan",
+        "request-reset-to-empty-prompt-no-conversation-cache",
+    ] {
+        digest.update(field.as_bytes());
+        digest.update(b"\n");
     }
     let mut result = String::from("sha256:");
     for value in digest.finalize() {
@@ -2863,6 +2989,12 @@ fn error(code: ErrorCode, message: &'static str) -> BackendError {
 fn invalid(message: &'static str) -> BackendError {
     error(ErrorCode::InvalidRequest, message)
 }
+fn invalid_dynamic(message: String) -> BackendError {
+    BackendError { code: ErrorCode::InvalidRequest, message, retryable: false }
+}
+fn unsupported_dynamic(message: String) -> BackendError {
+    BackendError { code: ErrorCode::UnsupportedModel, message, retryable: false }
+}
 fn unsupported(message: &'static str) -> BackendError {
     error(ErrorCode::UnsupportedModel, message)
 }
@@ -3160,6 +3292,7 @@ mod tests {
             retained_scratch: false,
             resident_owners: false,
             adaptive_slots: false,
+            original_serve: false,
         };
         let (reply, _) = mpsc::sync_channel(1);
         proxy
