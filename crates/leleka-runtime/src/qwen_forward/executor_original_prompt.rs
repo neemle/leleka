@@ -161,6 +161,46 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         let actor=self.mtp_actor(binding)?;
         draft.with_mtp_current_ring(binding,session,&origin,|ring,prior|actor.kv_restore(ring,prior,upto).map_err(driver_error))
     }
+    /// One-way handoff of the twelve resident QSA layers (index image + mapped K/V) to the native
+    /// verifier for a decode phase. All twelve are validated before any is moved, so a refusal leaves the
+    /// executor whole. While the owners are out the executor cannot run a prompt transaction; `adopt_qsa_owners`
+    /// takes the very same physical owners back.
+    #[allow(clippy::type_complexity)]
+    pub(in crate::qwen_forward) fn take_qsa_owners(&mut self)->Result<[Option<(leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>,
+        leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>)>;48]>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        for layer in self.layers.iter().flatten(){layer.check_handoff()?;}
+        if self.layers.iter().flatten().count()!=12{return Err(Error::IdentityMismatch);}
+        let mut owners:[Option<(leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>,leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>)>;48]=
+            std::array::from_fn(|_|None);
+        for(slot,layer)in self.layers.iter_mut().enumerate(){if let Some(layer)=layer.take(){
+            // the session keeps the lineage prior; only the physical owners travel
+            let(index,kv,_prior)=layer.into_verifier_owners()?;owners[slot]=Some((index,kv));
+        }}
+        Ok(owners)
+    }
+    /// The reverse of `take_qsa_owners`, after the verifier closed and its journal returned the owners.
+    /// Each layer is rebuilt at the session's current lineage prior and its physical image rolled back to it.
+    #[allow(clippy::type_complexity)]
+    pub(in crate::qwen_forward) fn adopt_qsa_owners(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&QwenSession<'ctx>,owners:[Option<(leleka_cuda_driver::OriginalQsaResidentIndex<'ctx>,
+        leleka_cuda_driver::OriginalQsaMappedJournal<'ctx>)>;48])->Result<()>{
+        if self.failed||self.context.is_poisoned()||self.layers.iter().any(Option::is_some){return Err(Error::IdentityMismatch);}
+        let base=session.original_verified_base()?;
+        let context=dense.retained_context(binding,session.mtp_context()?)?;
+        let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+        let mut first=None;
+        for(slot,owner)in owners.into_iter().enumerate(){if let Some((index,kv))=owner{
+            let rebuilt=base.qsa[slot].clone().ok_or(Error::IdentityMismatch).and_then(|prior|
+                ResidentQsaLayer::from_verifier_owners(binding,dense,session,index,kv,prior,&mut workspace));
+            match rebuilt{Ok(layer)=>self.layers[slot]=Some(layer),Err(error)=>{first.get_or_insert(error);}}
+        }}
+        drop(workspace);
+        if let Some(error)=first{self.failed=true;return Err(error);}
+        Ok(())
+    }
+    /// Whether the twelve resident layers are home (a prompt transaction can run).
+    pub(in crate::qwen_forward) fn qsa_owners_home(&self)->bool{self.layers.iter().flatten().count()==12}
     fn validate(&self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>)->Result<()> {
         if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
         if !self.binding.matches(&binding.identity())||!std::ptr::eq(self.context,session.mtp_context()?)

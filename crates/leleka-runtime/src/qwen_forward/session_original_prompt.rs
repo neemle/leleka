@@ -76,7 +76,8 @@ pub(in crate::qwen_forward) struct OriginalSessionCheckpoint<'driver>{
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn original_checkpoint(&mut self,binding:&ModelBinding)->Result<OriginalSessionCheckpoint<'driver>>{
         let origin=self.target_origin()?;
-        if !self.binding.matches(&binding.identity())||self.layer_count!=48{return Err(Error::IdentityMismatch);}
+        // a checkpoint of lagging recurrent priors would name a state the session does not hold
+        if !self.binding.matches(&binding.identity())||self.layer_count!=48||self.state_lag.is_some(){return Err(Error::IdentityMismatch);}
         for slot in 0..48{if self.qsa_layers[slot]{let layer=LayerId::new(slot as u64,Dimension::new(48)?)?;
             self.resident_qsa_states[slot].as_ref().ok_or(Error::IdentityMismatch)?
                 .validate_for_session(binding,self,layer,self.next_position)?;
@@ -115,6 +116,8 @@ impl<'driver> QwenSession<'driver> {
         self.complete_cuda()?;
         self.next_position=prior.origin.next_position();self.predecessors=prior.predecessors;
         self.ple_state=prior.ple.clone();self.gdn_states=prior.gdn.clone();
+        // every recurrent prior was just replaced from the checkpoint: nothing lags any more
+        self.state_lag=None;
         self.qsa_states=std::array::from_fn(|_|None);self.resident_qsa_states=restored;Ok(())
     }
 }
@@ -240,6 +243,7 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
     pub(in crate::qwen_forward) fn begin(session:&'session mut QwenSession<'driver>,
         binding:&ModelBinding,source:&Rc<OriginalPromptInput>,count:usize)->Result<Self> {
         let origin=session.target_origin()?;
+        if session.state_lag.is_some(){return Err(Error::IdentityMismatch);}
         let tokens=source.window(binding,session.next_position,count)?;
         for slot in 0..48 {
             if session.qsa_layers[slot] {
@@ -326,7 +330,7 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
             layer_count:48,ple_required:self.session.ple_required,ple_owner:self.session.ple_owner.clone(),
             ple_state:self.session.ple_state.clone(),gdn_layers:self.session.gdn_layers,
             gdn_owner:self.session.gdn_owner.clone(),gdn_states:self.session.gdn_states.clone(),
-            qsa_layers:self.session.qsa_layers,qsa_owner:self.session.qsa_owner.clone(),qsa_states:self.session.qsa_states.clone(),resident_qsa_states:self.session.resident_qsa_states.clone()};
+            qsa_layers:self.session.qsa_layers,qsa_owner:self.session.qsa_owner.clone(),qsa_states:self.session.qsa_states.clone(),state_lag:None,resident_qsa_states:self.session.resident_qsa_states.clone()};
         let operation=(||{let mut step=view.begin(token,position)?;
             let input=execute(&mut step)?;step.stage_input(input)})();
         match operation {Ok(input)=>{self.inputs.push(input);self.predecessors=[self.predecessors[1],token.get() as i32];Ok(())},

@@ -509,6 +509,11 @@ pub(crate) struct QwenSession<'driver> {
     qsa_layers: [bool; STATE_CAPACITY],
     qsa_owner: QsaOwner,
     qsa_states: [Option<QsaIndexPrior>; STATE_CAPACITY],
+    /// While the native verifier owns the recurrent state of a decode phase, the session publishes only
+    /// the cheap lineage (position, predecessors, resident QSA witnesses) per committed round. The GDN and
+    /// PLE host priors then stay at this position until `publish_original_resident_state` reads the
+    /// verifier's canonical image back once; `None` means they are in step with `next_position`.
+    state_lag: Option<u64>,
     #[cfg(all(target_os="linux",target_arch="x86_64"))]
     resident_qsa_states: [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
@@ -790,6 +795,7 @@ impl<'driver> QwenSession<'driver> {
             }),
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            state_lag: None,
             #[cfg(all(target_os="linux",target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }
@@ -921,6 +927,7 @@ impl<'driver> QwenSession<'driver> {
         self.gdn_states = std::array::from_fn(|_| None);
         self.qsa_owner = QsaOwner::new();
         self.qsa_states = std::array::from_fn(|_| None);
+        self.state_lag = None;
         #[cfg(all(target_os="linux",target_arch="x86_64"))]
         {self.resident_qsa_states=std::array::from_fn(|_|None);}
         self.cuda_failed = false;
@@ -950,6 +957,7 @@ impl QwenSession<'_> {
             qsa_layers: [false; STATE_CAPACITY],
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
+            state_lag: None,
             #[cfg(all(target_os="linux",target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }

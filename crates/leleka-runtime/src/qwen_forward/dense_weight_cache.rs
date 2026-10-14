@@ -1234,6 +1234,26 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         retained.try_into().map_err(|_| Error::InvalidDimension)
     }
+    /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
+    /// indexer append re-normalizes each raw index key with exactly these cache allocations.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn original_verify_qsa_gamma<'a>(
+        &'a self,
+        binding: &ModelBinding,
+    ) -> Result<[&'a DeviceBuffer<'ctx>; 12]> {
+        self.check(binding)?;
+        let mut gamma = Vec::new();
+        gamma.try_reserve_exact(12).map_err(|_| Error::InputAllocation)?;
+        for layer in binding.ordered_layers() {
+            if layer.kind() != BoundLayerKind::Qsa {
+                continue;
+            }
+            let resident = self.qsa(binding, layer.index())?;
+            // norms: [q, k, index q, index k]
+            gamma.push(self.qsa_norms(resident)?[3]);
+        }
+        gamma.try_into().map_err(|_| Error::InvalidDimension)
+    }
     pub(super) fn qsa_matrix(
         &self,
         entry: &QsaResident,
