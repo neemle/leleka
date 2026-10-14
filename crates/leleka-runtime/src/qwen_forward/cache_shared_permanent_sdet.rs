@@ -98,8 +98,12 @@ fn original_plan_first_shared_main_only_precharge_and_actual_role_counter_ledger
         bad = key; bad.expert = Some(0); assert!(!pool.contains(bad));
         pool.fill(key, key.bytes, key.bytes);
     }
-    let mut malformed = shared_keys.clone(); malformed[47][3].layer = 0;
+    // A quartet that is internally consistent but sits at the wrong layer index is an identity mismatch;
+    // a quartet whose members disagree on the layer fails descriptor validation first.
+    let mut malformed = shared_keys.clone(); malformed[47].iter_mut().for_each(|key| key.layer = 0);
     assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::IdentityMismatch)));
+    let mut malformed = shared_keys.clone(); malformed[47][3].layer = 0;
+    assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::InvalidDimension)));
     let mut malformed = shared_keys.clone(); malformed[0][0].bytes -= 1;
     assert!(matches!(SharedPermanentPool::new(malformed), Err(Error::InvalidDimension)));
     let mut malformed = shared_keys.clone(); malformed.pop();
