@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / 'control-plane/tests/fixtures/offline'
 sys.path.insert(0, str(REPO / 'engine/strata/tools'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(REPO / 'engine/strata'))
 
 GENERATORS = {}
 
@@ -219,6 +220,56 @@ def tools_oracle():
     target = REPO / 'crates/offline-tools/tests/fixtures'
     target.mkdir(parents=True, exist_ok=True)
     (target / 'tools_oracle.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
+
+
+@golden
+def setup_policy():
+    """`import setup` answers over a grid: derived_factor/resolve_rope, ram_ctx, ctx_ram_need, resident_budget_gib and
+    the low_ram_* family.  Floats are stored as their Python repr (shortest round-trip)."""
+    import setup
+    out = {'models': {k: {'ram_gb': v['ram_gb'], 'arena_gb': v['arena_gb']} for k, v in setup.MODELS.items()},
+           'contexts': setup.CONTEXTS}
+    ctxs = sorted({*setup.CONTEXTS, 1, 4096, 131071, 262143, 262144, 262145, 300000, 393216, 600000, 1048576})
+    out['derived_factor'] = [{'ctx': c, 'trained': t, 'result': setup.derived_factor(c, t)}
+                             for c in ctxs for t in (262144, 131072, 100000)]
+    resolve = []
+    for c in ctxs:
+        for scaling in (None, 'none', 'linear', 'yarn'):
+            for scale in (None, 1.0, 1.5, 1.8, 2.0, 4.0):
+                try:
+                    res = setup.resolve_rope(c, scaling, scale)
+                    resolve.append({'ctx': c, 'scaling': scaling, 'scale': scale,
+                                    'result': None if res == (None, None) else list(res)})
+                except ValueError:
+                    resolve.append({'ctx': c, 'scaling': scaling, 'scale': scale, 'error': True})
+    out['resolve_rope'] = resolve
+    rams = [8, 24, 32, 47.9, 48, 62, 64.5, 96, 256]
+    vrams = [0, 5, 12, 24, 48]
+    out['ram_ctx'] = [{'model': m, 'ram': r, 'low_ram': lr, 'result': setup.ram_ctx(m, r, lr)}
+                      for m in setup.MODELS for r in rams + [60.2, 62.4, 67.5, 75.3] for lr in (False, True)]
+    out['ctx_ram_need'] = [{'model': m, 'ctx': c, 'low_ram': lr, 'result': setup.ctx_ram_need(m, c, lr)}
+                           for m in setup.MODELS for c in setup.CONTEXTS + [300000] for lr in (False, True)]
+    out['resident_budget'] = [{'model': m, 'ram': r, 'kv': kv, 'result': setup.resident_budget_gib(m, r, kv)}
+                              for m in setup.MODELS for r in rams + [0.5, 2.5, 63.5] for kv in (0.0, 0.1, 3.5, 40.0)]
+    low = []
+    for m in setup.MODELS:
+        for r in rams:
+            low.append({'fn': 'needed', 'model': m, 'ram': r, 'result': setup.low_ram_needed(m, r)})
+            for v in vrams:
+                low.append({'fn': 'fits', 'model': m, 'ram': r, 'vram': v, 'result': setup.low_ram_fits(m, r, v)})
+        for v in vrams:
+            for ctx in (8192, 65536, 262144, 524288):
+                for kv in ('int8', 'q4_0', 'k8v4'):
+                    low.append({'fn': 'gpu_gb', 'model': m, 'vram': v, 'ctx': ctx, 'kv': kv,
+                                'result': setup.low_ram_gpu_gb(m, v, ctx, kv),
+                                'share': setup.low_ram_gpu_share(m, v, ctx, kv)})
+                    for r in (32, 64, 96):
+                        low.append({'fn': 'resident', 'model': m, 'ram': r, 'vram': v, 'ctx': ctx, 'kv': kv,
+                                    'result': setup.low_ram_resident(m, r, v, ctx, kv)})
+    out['low_ram'] = low
+    target = REPO / 'crates/context/tests/fixtures'
+    target.mkdir(parents=True, exist_ok=True)
+    (target / 'setup_policy_oracle.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
 
 
 def main():
