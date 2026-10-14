@@ -60,3 +60,17 @@ are the visible costs, and attention over long contexts needs the scoring loop o
 Long-prompt A/B (2k-8k tokens) against the CPU path with token counts and distributions as the charter requires;
 overlap weight upload with GPU work; optional resident weights when free RAM allows; attention scoring
 optimization; the worker-side switch with free-RAM admission (Phase D).
+
+## The worker (`leleka-igpu-worker`)
+
+`cargo build --release -p leleka-igpu-worker` makes a worker with the CPU worker's protocol and decoder plus the
+GPU prefill: `leleka-igpu-worker --serve --model <gpt-oss.gguf> [--gpu-min-tokens 256] [--gpu-batch 512]` (other
+arguments as for `leleka-cpu-worker`). It is a separate executable so that the CPU worker keeps no GPU dependency.
+Prompts with at least `--gpu-min-tokens` tokens to compute (after prefix reuse) are prefilled on the GPU; shorter
+ones and all decoding run on the CPU. With no usable GPU it says so on standard error and serves from the CPU; if
+a GPU prefill fails the request is redone on the CPU and the GPU is not used again in that session. The control
+plane starts it like any worker (set the worker executable to this binary).
+
+Not done yet: admission by free RAM (the GPU path needs about 2 GB of device memory beside the model mapping at
+batch 512, and the repacking thread competes with the GPU for memory bandwidth), and an A/B run of a full agent
+workload through the control plane.

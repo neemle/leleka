@@ -4,7 +4,7 @@ use crate::serve::Decoder;
 use leleka_cpu_kernels::Dispatch;
 use leleka_cpu_sys::mapping::Mapping;
 use leleka_gguf::Gguf;
-use leleka_gptoss::{Model, State};
+use leleka_gptoss::{Model, PrefillAccelerator, State};
 use leleka_tokenizer::gguf_bpe::GgufBpe;
 use std::fs::File;
 use std::io::BufReader;
@@ -16,6 +16,23 @@ pub struct GptOssEngine {
     model: Model,
     state: State,
     context: usize,
+    /// Optional prefill on other hardware, used when at least `accelerate_from` prompt tokens need
+    /// computing. The CPU worker itself has none; the GPU worker installs one.
+    accelerator: Option<Box<dyn PrefillAccelerator + Send>>,
+    accelerate_from: usize,
+}
+
+impl GptOssEngine {
+    /// Run long prefills (at least `min_tokens` tokens to compute) on `accelerator`. If it fails, the
+    /// request is redone on the CPU and the accelerator is dropped for the rest of the session.
+    pub fn set_accelerator(
+        &mut self,
+        accelerator: Box<dyn PrefillAccelerator + Send>,
+        min_tokens: usize,
+    ) {
+        self.accelerator = Some(accelerator);
+        self.accelerate_from = min_tokens;
+    }
 }
 
 /// What loading found out, for the log and the stop tokens.
@@ -80,6 +97,8 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
             model,
             state,
             context,
+            accelerator: None,
+            accelerate_from: usize::MAX,
         },
         stop_tokens,
     })
@@ -95,6 +114,23 @@ impl Decoder for GptOssEngine {
         prompt: &[u32],
         progress: &mut dyn FnMut(usize, usize) -> bool,
     ) -> Result<Option<usize>, String> {
+        if let Some(accelerator) = self.accelerator.as_mut() {
+            match self.model.prefill_reuse_accelerated(
+                &mut self.state,
+                prompt,
+                accelerator.as_mut(),
+                self.accelerate_from,
+                progress,
+            ) {
+                Ok(done) => return Ok(done.map(|r| r.reused)),
+                Err(e) => {
+                    eprintln!(
+                        "leleka-cpu-worker: accelerated prefill failed ({e}); redoing it on the CPU and disabling the accelerator"
+                    );
+                    self.accelerator = None;
+                }
+            }
+        }
         self.model
             .prefill_reuse_with(&mut self.state, prompt, progress)
             .map(|r| r.map(|r| r.reused))
