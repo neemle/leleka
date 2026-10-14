@@ -83,3 +83,5 @@ pub(crate) mod output_native;
 mod original_mtp_full_owner;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 mod original_mtp_verified_adapter;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+mod original_serve_native;

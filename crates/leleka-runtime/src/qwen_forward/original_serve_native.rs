@@ -1,0 +1,181 @@
+//! Native binding of `OriginalServePort` to the genuine driver Verifier.
+//!
+//! The Verifier itself (`OriginalVerifier::run/commit/wait_commit/completed_window`)
+//! is bound here directly: windows are only the receipts of a genuinely completed
+//! `run`, the commit is the driver's asynchronous event commit, and the accepted
+//! prefix is cross-checked against the driver's own staged commit tokens before the
+//! session lineage is published. Everything that needs owners that do not exist as
+//! typed runtime objects yet is demanded from a `NativeServeHost` implementation
+//! (PLE rows, request penalty history/sampler, the CPU expert pool and PCIe plan
+//! callbacks, target/draft lineage checkpoints, the MTP ring and drafter, and the
+//! verified-window session publication). Nothing here fabricates one of them.
+use super::contract::{Error,Result};
+use super::original_serve_engine::{DraftCompletion,OriginalServePort};
+use leleka_cuda_driver::{NativeHeadSelection,OriginalNativeHeadGraphResources,OriginalVerifier,
+    OriginalVerifyGraphResources,OriginalVerifyWindow,OriginalVerifyWindowResult};
+use std::cell::RefCell;
+
+/// What the serving owner must supply for the verified-window serve path.
+pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
+    type TargetCheckpoint;
+    type DraftCheckpoint;
+    type Adaptive;
+    type Seed;
+    fn validate_current(&self,consumed:&[i32],input:i32,position:i64)->Result<()>;
+    fn checkpoint_target(&self)->Result<Self::TargetCheckpoint>;
+    fn checkpoint_draft(&self)->Result<Self::DraftCheckpoint>;
+    fn restore_target(&mut self,checkpoint:&Self::TargetCheckpoint)->Result<()>;
+    fn restore_draft(&mut self,checkpoint:&Self::DraftCheckpoint)->Result<()>;
+    fn apply_pending(&mut self)->Result<()>;
+    /// Stage literal per-row penalty histories (counter = cell), the PLE rows and the CPU
+    /// pool/PCIe callbacks, and call `verifier.run` on the authenticated window.
+    fn run_window<R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>>(
+        &mut self,verifier:&mut OriginalVerifier<'ctx,R>,position:i64,inputs:&[i32],consumed:&[i32],
+    )->Result<OriginalVerifyWindowResult>;
+    /// Publish the accepted prefix (target position, predecessors, PLE history, GDN and QSA
+    /// lineage) AFTER the driver commit event completed. `committed` are the accepted input
+    /// tokens exactly as the driver staged them.
+    fn publish_committed<R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>>(
+        &mut self,verifier:&mut OriginalVerifier<'ctx,R>,position:i64,committed:&[i32],
+    )->Result<()>;
+    fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive>;
+    fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()>;
+    fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()>;
+    /// Literal `OriginalMtpDrafter::draft_from_verifier` over the same ring/snapshot lineage.
+    #[allow(clippy::too_many_arguments)]
+    fn draft_committed(&mut self,window:OriginalVerifyWindow<'ctx>,selection:NativeHeadSelection,position:i64,
+        accepted_row:usize,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion>;
+    fn drain_draft(&mut self)->Result<()>;
+    #[allow(clippy::too_many_arguments)]
+    fn draft_first(&mut self,seed:&Self::Seed,t:usize,cell:i64,token:i32,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion>;
+    fn drain_first(&mut self)->Result<()>;
+}
+
+/// Receipt of one completed driver window. The head selection is single-use: the
+/// draft consumes it exactly once, mirroring `draft_from_verifier`'s by-value argument.
+pub(in crate::qwen_forward) struct NativeWindow {
+    generation:u64,position:i64,rows:usize,ids:Vec<i32>,inputs:Vec<i32>,
+    selection:RefCell<Option<NativeHeadSelection>>,keep:Option<usize>,
+}
+impl NativeWindow {
+    pub(in crate::qwen_forward) fn generation(&self)->u64 {self.generation}
+}
+
+pub(in crate::qwen_forward) struct NativeServePort<'ctx,R,H>
+where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>,H:NativeServeHost<'ctx> {
+    verifier:OriginalVerifier<'ctx,R>,host:H,pending_publish:Option<(i64,Vec<i32>)>,failed:bool,
+}
+impl<'ctx,R,H> NativeServePort<'ctx,R,H>
+where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>,H:NativeServeHost<'ctx> {
+    pub(in crate::qwen_forward) fn new(verifier:OriginalVerifier<'ctx,R>,host:H)->Self {
+        Self{verifier,host,pending_publish:None,failed:false}
+    }
+    pub(in crate::qwen_forward) fn verifier(&self)->&OriginalVerifier<'ctx,R> {&self.verifier}
+    pub(in crate::qwen_forward) fn verifier_mut(&mut self)->&mut OriginalVerifier<'ctx,R> {&mut self.verifier}
+    pub(in crate::qwen_forward) fn host(&self)->&H {&self.host}
+    pub(in crate::qwen_forward) fn into_parts(self)->(OriginalVerifier<'ctx,R>,H) {(self.verifier,self.host)}
+    fn live(&self)->Result<()> {if self.failed {Err(Error::IdentityMismatch)} else {Ok(())}}
+}
+
+impl<'ctx,R,H> OriginalServePort for NativeServePort<'ctx,R,H>
+where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>,H:NativeServeHost<'ctx> {
+    type Window=NativeWindow;
+    type Seed=H::Seed;
+    type TargetCheckpoint=H::TargetCheckpoint;
+    type DraftCheckpoint=H::DraftCheckpoint;
+    type Adaptive=H::Adaptive;
+    fn validate_current(&self,consumed:&[i32],input:i32,position:i64)->Result<()> {
+        self.live()?;self.host.validate_current(consumed,input,position)
+    }
+    fn checkpoint_target(&self)->Result<Self::TargetCheckpoint> {self.live()?;self.host.checkpoint_target()}
+    fn checkpoint_draft(&self)->Result<Self::DraftCheckpoint> {self.live()?;self.host.checkpoint_draft()}
+    fn restore_target(&mut self,checkpoint:&Self::TargetCheckpoint)->Result<()> {
+        // Whatever was in flight is dead: the window state is discarded by the driver (the
+        // uncommitted window never touched GDN state, and a committed one is fenced first).
+        self.pending_publish=None;
+        let restored=self.host.restore_target(checkpoint);
+        if restored.is_err() {self.failed=true;}restored
+    }
+    fn restore_draft(&mut self,checkpoint:&Self::DraftCheckpoint)->Result<()> {
+        let restored=self.host.restore_draft(checkpoint);
+        if restored.is_err() {self.failed=true;}restored
+    }
+    fn apply_pending(&mut self)->Result<()> {self.live()?;self.host.apply_pending()}
+    fn run_window(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<NativeWindow> {
+        self.live()?;
+        let first=usize::try_from(position).map_err(|_|Error::InvalidPosition)?;
+        let result=self.host.run_window(&mut self.verifier,position,inputs,consumed)?;
+        // The driver's own receipt is authoritative: it must describe exactly this window.
+        let t=inputs.len();
+        let ok=result.rows==t&&result.first_position==first&&result.selection.ids().len()==t
+            &&result.selection.position()==position as u64;
+        if !ok {self.failed=true;return Err(Error::IdentityMismatch);}
+        let ids=result.selection.ids().to_vec();
+        Ok(NativeWindow{generation:result.generation,position,rows:t,ids,inputs:inputs.to_vec(),
+            selection:RefCell::new(Some(result.selection)),keep:None})
+    }
+    fn validate_window(&self,window:&NativeWindow,position:i64,inputs:&[i32])->Result<()> {
+        self.live()?;
+        if window.position!=position||window.inputs!=inputs {return Err(Error::IdentityMismatch);}
+        // A capture-only or already-superseded window cannot pass: the driver mints
+        // `completed_window` only for the genuinely completed current generation.
+        let completed=self.verifier.completed_window().map_err(|_|Error::IdentityMismatch)?;
+        if completed.generation()!=window.generation||completed.rows()!=window.rows
+            ||completed.first_position()!=usize::try_from(position).map_err(|_|Error::InvalidPosition)? {
+            return Err(Error::IdentityMismatch);
+        }
+        if let Some(selection)=window.selection.borrow().as_ref() {
+            completed.validate_selection(selection).map_err(|_|Error::IdentityMismatch)?;
+        }
+        Ok(())
+    }
+    fn window_outputs<'a>(&self,window:&'a NativeWindow)->&'a[i32] {&window.ids}
+    fn commit_window(&mut self,window:&mut NativeWindow,keep:usize)->Result<()> {
+        self.live()?;
+        if keep==0||keep>window.rows||window.keep.is_some()||self.pending_publish.is_some() {return Err(Error::IdentityMismatch);}
+        if let Err(_e)=self.verifier.commit(keep,true) {self.failed=true;return Err(Error::CudaExecution);}
+        window.keep=Some(keep);
+        self.pending_publish=Some((window.position,window.inputs[..keep].to_vec()));Ok(())
+    }
+    fn wait_commit(&mut self)->Result<()> {
+        let Some((position,expected))=self.pending_publish.take() else {
+            // nothing outstanding on our side; the driver event must agree
+            return match self.verifier.wait_commit() {Ok(())=>Ok(()),Err(_)=>{self.failed=true;Err(Error::CudaExecution)}};
+        };
+        if self.verifier.wait_commit().is_err() {self.failed=true;return Err(Error::CudaExecution);}
+        // The driver staged the commit tokens itself; they must be exactly the accepted prefix.
+        let staged=match self.verifier.accepted_tokens() {Ok(t)=>t.to_vec(),Err(_)=>{self.failed=true;return Err(Error::CudaExecution);}};
+        if staged!=expected {self.failed=true;return Err(Error::IdentityMismatch);}
+        let published=self.host.publish_committed(&mut self.verifier,position,&expected);
+        if published.is_err() {self.failed=true;}published
+    }
+    fn drain_window(&mut self,_window:NativeWindow)->Result<()> {
+        // The retained residuals belong to the driver bank; they stay alive until the next
+        // window (the bank, not this receipt, owns them), so draining releases only the receipt.
+        Ok(())
+    }
+    fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive> {self.live()?;self.host.begin_adaptation(next_round)}
+    fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()> {self.host.join_adaptation(work)}
+    fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()> {self.live()?;self.host.stage_draft_history(consumed,next)}
+    fn draft_committed(&mut self,window:&NativeWindow,position:i64,accepted_row:usize,outputs:&[i32],
+        max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion> {
+        self.live()?;
+        // Literal order: commit enqueued first, draft depends on its event on the same stream.
+        if window.keep!=Some(accepted_row+1)||window.position!=position||outputs!=window.ids.as_slice() {
+            return Err(Error::IdentityMismatch);
+        }
+        let completed=self.verifier.completed_window().map_err(|_|Error::IdentityMismatch);
+        let selection=window.selection.borrow_mut().take().ok_or(Error::IdentityMismatch);
+        let (completed,selection)=match (completed,selection) {(Ok(c),Ok(s))=>(c,s),(Err(e),_)|(_,Err(e))=>return Err(e)};
+        let draft=self.host.draft_committed(completed,selection,position,accepted_row,max_drafts,min_p,coupled);
+        if draft.is_err() {self.failed=true;}draft
+    }
+    fn drain_draft(&mut self)->Result<()> {
+        let drained=self.host.drain_draft();
+        if drained.is_err() {self.failed=true;}drained
+    }
+    fn draft_first(&mut self,seed:&H::Seed,t:usize,cell:i64,token:i32,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion> {
+        self.live()?;self.host.draft_first(seed,t,cell,token,max_drafts,min_p,coupled)
+    }
+    fn drain_first(&mut self)->Result<()> {self.host.drain_first()}
+}
