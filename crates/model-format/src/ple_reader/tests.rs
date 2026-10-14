@@ -547,3 +547,13 @@ fn aligned_buffers_start_on_a_page() {
         assert_eq!(b.window(2 * PAGE).as_ptr() as usize % PAGE, 0);
     }
 }
+
+#[test]
+fn probe_reads_an_aligned_page_and_reports_failures() {
+    let src = Mem::new(table(0, 200, 90));
+    assert!(probe_aligned_read(src.as_ref(), 5000));
+    assert_eq!(src.log.lock().unwrap()[0], (4096, PAGE));
+    src.fail.store(true, Ordering::SeqCst);
+    assert!(!probe_aligned_read(src.as_ref(), 0));
+    assert!(!probe_aligned_read(Mem::new(vec![]).as_ref(), 0));
+}

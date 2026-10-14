@@ -26,6 +26,10 @@ pub(crate) use ple::{PleMatrixRole, PleWeights};
 mod mtp;
 pub(crate) use mtp::{MtpKind, MtpRole, MtpWeights};
 
+#[path = "qwen4exp_ple_reader.rs"]
+mod ple_reader;
+pub(crate) use ple_reader::PlePending;
+
 #[path = "qwen4exp_moe_route.rs"]
 mod moe_route;
 pub(crate) use moe_route::MoeRouteWeights;
@@ -174,6 +178,8 @@ pub(crate) struct ModelBinding {
     expert_used_count: u32,
     kar_ple: Option<super::qwen4exp_kar_ple::KarPleBinding>,
     mtp: Option<MtpWeights>,
+    /// Lazily opened batched PLE reader; `None` inside means synchronous reads.
+    ple_reader: std::cell::OnceCell<Option<leleka_model_format::ple_reader::PleReader>>,
 }
 impl ModelBinding {
     pub(crate) fn bind() -> Result<Self, BindingError> {
@@ -203,6 +209,7 @@ impl ModelBinding {
             expert_used_count,
             kar_ple: None,
             mtp: None,
+            ple_reader: std::cell::OnceCell::new(),
         })
     }
     /// Select the experimental provider before publishing the binding. There
