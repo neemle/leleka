@@ -78,6 +78,8 @@ Limits of this result: synthetic random-id prompts (not an agent trace), three t
 and the GPU path's quality is the borderline gate result above. Time-to-first-token for a real request also
 includes the CPU's lm-head and the control plane; the end-to-end agent workload A/B is still to do.
 
+After the A/B above, staging two shared-dimension blocks per barrier pair in the MXFP4 GEMM (bit-identical output) took a single 1024-token GPU prefill from 15.9 s to 13.6 s (75 tok/s; the A/B table was measured before this change). Other expert tiles per thread (6x6, 4x3, 3x4, 6x4, 4x6, 5x5, `LELEKA_IGPU_MOE_TILE`) were not faster than 4x4; the machine warmed up during that sweep, so small differences there are not meaningful.
+
 Where the GPU time goes (earlier single runs): experts are the floor (the grouped GEMM runs at 0.6-0.85 TOPS of
 integer work against 4.49 TOPS for `dot4I8Packed` alone, `examples/dot4_peak.rs`, tile sweep with
 `LELEKA_IGPU_TILE`), and attention grows with the square of the context (one full layer over a 512-token batch

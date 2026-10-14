@@ -125,6 +125,8 @@ pub struct Gpu {
     no_bias: wgpu::Buffer,
     /// Outputs per thread along the activation rows and the weight rows.
     tile: (u32, u32),
+    /// Outputs per thread of the grouped expert products (their own tile: rows per expert are few).
+    moe_tile: (u32, u32),
 }
 
 #[repr(C)]
@@ -378,6 +380,14 @@ impl Gpu {
         if !(1..=8).contains(&tm) || !(1..=8).contains(&tn) {
             return Err(GpuError::Shape(format!("tile {tm}x{tn} is outside 1..=8")));
         }
+        // experiment hook: LELEKA_IGPU_MOE_TILE=TMxTN
+        let moe_tile = std::env::var("LELEKA_IGPU_MOE_TILE")
+            .ok()
+            .and_then(|s| {
+                let (a, b) = s.split_once('x')?;
+                Some((a.parse().ok()?, b.parse().ok()?))
+            })
+            .unwrap_or((tm, tn));
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -424,7 +434,7 @@ impl Gpu {
             ),
             gemm_moe: pipeline(
                 "gemm moe mxfp4",
-                shaders::gemm(WeightKind::Mxfp4, tm, tn, true),
+                shaders::gemm(WeightKind::Mxfp4, moe_tile.0, moe_tile.1, true),
             ),
             quantize: pipeline("quantize", shaders::with_helpers(shaders::QUANTIZE)),
             swiglu_quant: pipeline("swiglu quant", shaders::with_helpers(shaders::SWIGLU_QUANT)),
@@ -442,6 +452,7 @@ impl Gpu {
             queue,
             info,
             tile: (tm, tn),
+            moe_tile,
         })
     }
 
@@ -688,7 +699,7 @@ impl Gpu {
         for (i, expert) in chosen.iter().enumerate() {
             per_expert[*expert as usize].push((i / used) as u32);
         }
-        let rows_per_tile = 8 * self.tile.0 as usize;
+        let rows_per_tile = 8 * self.moe_tile.0 as usize;
         let mut rowmap = Vec::with_capacity(chosen.len());
         let mut tiles = Vec::new();
         let mut first = vec![0usize; experts];
@@ -1077,7 +1088,7 @@ impl Recorder<'_> {
         let dims_buf = self.uniform(&dims);
         let bias_buffer = bias.map_or(&self.gpu.no_bias, |b| &b.buffer);
         let groups = (
-            n.div_ceil(8 * self.gpu.tile.1 as usize) as u32,
+            n.div_ceil(8 * self.gpu.moe_tile.1 as usize) as u32,
             plan.tile_count as u32,
             1,
         );
