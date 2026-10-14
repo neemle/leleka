@@ -5,7 +5,10 @@ import contextlib
 import hashlib
 import io
 import json
+import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +20,7 @@ import bringup_lib as L  # noqa: E402
 import compile_assets as C  # noqa: E402
 import rustpins as R  # noqa: E402
 import seal_pins as S  # noqa: E402
+import smoke_inventory as SI  # noqa: E402
 
 REPO = L.REPO
 V = R.PinValues(raw_len=1234, ptx_sha256=hashlib.sha256(b"ptx").digest(), source_sha256=hashlib.sha256(b"cu").digest())
@@ -556,6 +560,192 @@ class RealTreeFakeSeal(unittest.TestCase):
             self.assertEqual(code, 0, err)
             abi = (scratch / L.ABI_SOURCE).read_text()
             self.assertIn("state == AbiState::Extended,", abi)
+
+
+# ---------------------------------------------------------------------------------- smoke inventory
+class SmokeInventory(unittest.TestCase):
+    def test_every_real_ignore_attribute_is_found_and_comments_are_not(self):
+        smokes = SI.scan(REPO)
+        raw = 0
+        for p in (REPO / "crates").rglob("*.rs"):
+            if "target" in p.parts:
+                continue
+            raw += len(re.findall(r"(?m)^[ \t]*#\[ignore", p.read_text(errors="replace")))
+        self.assertEqual(len(smokes), raw)
+        self.assertGreaterEqual(len(smokes), 100)
+        self.assertFalse([s for s in smokes if s.file.endswith(("experimental.rs", "kar_decode_levels.rs"))])
+
+    def test_gates_values_and_classes_on_known_tests(self):
+        by = {s.name: s for s in SI.scan(REPO)}
+        win = by["sealed_window_assets_load_on_the_device_and_export_every_named_entry"]
+        self.assertEqual(win.gates, {"LELEKA_VERIFY_WINDOW_GPU": "yes"})
+        self.assertEqual(win.klass, "device")
+        basic = by["installed_driver_fixed_kernels"]
+        self.assertEqual(basic.gates, {"LELEKA_CUDA_REAL_GPU": "1"})
+        self.assertEqual(by["installed_driver_q5_numeric_refusals"].klass, "device")
+        self.assertEqual(by["installed_driver_q5_native_parity"].klass, "assets")
+        self.assertEqual(by["isolated_q5_protocol_matrix"].klass, "mock")
+        self.assertEqual(by["pinned_artifact_two_tokens_finish_all_layers_and_commit_state"].klass
+                         if "pinned_artifact_two_tokens_finish_all_layers_and_commit_state" in by else "assets", "assets")
+        self.assertEqual(by["actual_expert215_native_resident_gu_and_same_source_down_diagnostic"].klass, "assets")
+        self.assertEqual(by["experimental_gpu_fwht256_matches_cpu"].gates, {})
+
+    def test_every_smoke_lands_in_a_declared_group_and_dependencies_precede(self):
+        data = SI.load_groups()
+        smokes = SI.scan(REPO)
+        SI.assign(smokes, data)
+        declared = {g["name"] for g in data["groups"]} | {data["asset_group"], data["mock_group"]}
+        self.assertEqual({s.group for s in smokes} - declared, set())
+        self.assertEqual([s for s in smokes if s.group == data["fallback_group"]], [], "new smokes need a home in smoke-groups.json")
+        self.assertEqual(SI.unique_filters(smokes), [])
+        order = SI.select_order(data, None, [], False)
+        for g in data["groups"]:
+            for d in g["depends_on"]:
+                self.assertLess(order.index(d), order.index(g["name"]))
+
+    def test_selection_pulls_in_dependencies_and_guards_assets(self):
+        data = SI.load_groups()
+        self.assertEqual(SI.select_order(data, ["runtime-gr"], [], False), ["driver-basic", "transport", "gr", "runtime-gr"])
+        with self.assertRaises(SystemExit):
+            SI.select_order(data, ["model-assets"], [], False)
+        self.assertNotIn("model-assets", SI.select_order(data, None, [], False))
+        self.assertIn("model-assets", SI.select_order(data, None, [], True))
+
+    def test_doc_table_is_current(self):
+        doc = REPO / "docs/gpu-bringup.md"
+        if not doc.exists():
+            self.skipTest("docs/gpu-bringup.md not written yet")
+        smokes = SI.scan(REPO)
+        SI.assign(smokes, SI.load_groups())
+        text = doc.read_text()
+        start, end = text.index(SI.TABLE_START) + len(SI.TABLE_START), text.index(SI.TABLE_END)
+        self.assertEqual(text[start:end].strip("\n"), SI.emit_table(smokes, markdown=True),
+                         "run: python3 scripts/gpu-bringup/smoke_inventory.py --update-doc docs/gpu-bringup.md")
+
+    def test_synthetic_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "crates/cuda-driver/src"
+            src.mkdir(parents=True)
+            lines = [
+                'const ENABLE: &str = "LELEKA_X_GPU";',
+                '/// docs mention #[ignore] and "LELEKA_NOT_A_GATE"',
+                '#[test]', '#[ignore = "Root-only"]', 'fn a_smoke() {',
+                '    assert_eq!(std::env::var(ENABLE).as_deref(), Ok("yes"));', '}',
+                '#[test]', '#[ignore]', 'fn a_smoke_longer() {',
+                '    let _ = std::env::var("LELEKA_Y_SHARD0");',
+                '    assert_eq!(std::env::var("LELEKA_Y_RUN_Z").as_deref(), Ok("1"));', '}',
+            ]
+            (src / "x_gpu.rs").write_text("\n".join(lines) + "\n")
+            smokes = SI.scan(Path(d))
+            self.assertEqual([s.name for s in smokes], ["a_smoke", "a_smoke_longer"])
+            self.assertEqual(smokes[0].gates, {"LELEKA_X_GPU": "yes"})
+            self.assertEqual(smokes[1].gates, {"LELEKA_Y_RUN_Z": "1"})
+            self.assertEqual(smokes[1].klass, "assets")
+            self.assertEqual(smokes[0].expected, 2)  # the cargo filter "a_smoke" also matches a_smoke_longer
+
+
+STUB_CARGO = """#!/usr/bin/env bash
+name="${@: -1}"
+echo "running 1 test"
+if [[ ",${STUB_FAIL:-}," == *",$name,"* ]]; then echo "test $name ... FAILED"; echo "test result: FAILED. 0 passed; 1 failed; 0 ignored"; exit 101; fi
+if [[ ",${STUB_ZERO:-}," == *",$name,"* ]]; then echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out"; exit 0; fi
+echo "test $name ... ok"; echo "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out"
+"""
+STUB_SMI = """#!/usr/bin/env bash
+case "$*" in
+  *query-compute-apps*) [[ -n "${STUB_BUSY:-}" ]] && echo "4242, strata, 1000 MiB" ;;
+  *memory.free*) echo "${STUB_FREE:-32000}" ;;
+  *query-gpu*) echo "2026/10/14 20:00:00.000, NVIDIA GeForce RTX 5090, 595.91, 100 MiB, 32607 MiB, 40, 30.0 W, 210 MHz, 405 MHz, 0 %" ;;
+  *) echo "nvidia-smi -q (stub)" ;;
+esac
+"""
+
+
+class RunSmokesScript(unittest.TestCase):
+    script = HERE.parent / "run_gpu_smokes.sh"
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.bin = Path(self.d.name) / "bin"
+        self.bin.mkdir()
+        for name, body in (("cargo", STUB_CARGO), ("nvidia-smi", STUB_SMI)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.run_dir = Path(self.d.name) / "run"
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def run_script(self, *args, **env):
+        e = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", SMOKES_ALLOW_NON_LINUX="1", **env)
+        return subprocess.run([str(self.script), *args], capture_output=True, text=True, env=e, cwd=str(REPO))
+
+    def results(self):
+        rows = [l.split("\t") for l in (self.run_dir / "results.tsv").read_text().splitlines()[1:]]
+        return {r[2]: r[3] for r in rows}
+
+    def status(self, g):
+        return (self.run_dir / "status" / g).read_text().strip()
+
+    def test_plan_mode_prints_commands_and_does_not_need_a_gpu(self):
+        p = self.run_script("--plan", "--groups", "seal-loads")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("LELEKA_VERIFY_WINDOW_GPU=yes cargo test --locked -p leleka-cuda-driver --features cuda-driver --lib", p.stdout)
+        self.assertIn("# dependency order: driver-basic seal-loads", p.stdout)
+
+    def test_all_pass(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(set(self.results().values()), {"PASS"})
+        self.assertTrue((self.run_dir / "nvidia-smi.before.txt").exists() and (self.run_dir / "nvidia-smi.after.txt").exists())
+        self.assertIn("# group gr start", (self.run_dir / "gpu-timeline.csv").read_text())
+        self.assertNotIn("model-assets", p.stdout)  # never started by default
+
+    def test_failure_stops_its_group_skips_dependents_and_continues_independent_groups(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_FAIL="fixed_down_pack_matches_original_upload_and_refuses_before_copy")
+        self.assertEqual(p.returncode, 1)
+        r = self.results()
+        self.assertTrue(r["fixed_down_pack_matches_original_upload_and_refuses_before_copy"].startswith("FAIL"))
+        self.assertTrue(r["complete_selected_matrices_match_legacy_64_row_bits"].startswith("PASS"))  # before it in the group
+        self.assertTrue(r["prepared_routed_gate_up_reuses_exact_native_q8_and_refuses_invalid_owners"].startswith("NOT-RUN"))
+        self.assertEqual(self.status("transport"), "FAIL")
+        self.assertEqual(self.status("gr"), "SKIPPED-DEP")
+        self.assertEqual(self.status("runtime-gr"), "SKIPPED-DEP")
+        self.assertEqual(self.status("seal-loads"), "PASS")  # independent of transport
+        self.assertEqual(self.status("new-pins"), "PASS")
+
+    def test_a_filter_that_matches_nothing_is_a_failure(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "driver-basic", STUB_ZERO="installed_driver_fixed_kernels")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("filter matched nothing", self.results()["installed_driver_fixed_kernels"])
+
+    def test_first_group_failure_skips_everything_after(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_FAIL="installed_driver_fixed_kernels")
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(self.status("driver-basic"), "FAIL")
+        self.assertEqual({self.status(g) for g in ("seal-loads", "new-pins", "transport", "gr")}, {"SKIPPED-DEP"})
+
+    def test_busy_gpu_and_low_vram_are_refused_without_touching_anything(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_BUSY="1")
+        self.assertEqual(p.returncode, 3)
+        self.assertIn("other processes hold the GPU", p.stderr)
+        self.assertFalse(self.run_dir.exists())
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), STUB_FREE="100")
+        self.assertEqual(p.returncode, 3)
+
+    def test_model_assets_need_the_flag_and_the_caller_supplied_env(self):
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "model-assets")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertFalse(self.run_dir.exists())
+        p = self.run_script("--run", "--run-dir", str(self.run_dir), "--groups", "model-assets", "--allow-model-runs")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("skipped", p.stdout)
+        self.assertTrue(all(v.startswith("SKIPPED") for v in self.results().values()))
+
+    def test_existing_run_dir_is_never_reused(self):
+        self.run_dir.mkdir()
+        p = self.run_script("--run", "--run-dir", str(self.run_dir))
+        self.assertEqual(p.returncode, 2)
 
 
 if __name__ == "__main__":
