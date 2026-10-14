@@ -1,7 +1,7 @@
 //! Model-lifetime immutable MTP allocations. Cached CUDA graphs own real Rc
 //! allocations, so a per-call matrix borrow can never outlive its weight bank.
 use super::*;
-use super::output_native::OriginalMtpNativeHead;
+use super::super::output_native::OriginalMtpNativeHead;
 struct RetainedDense<'ctx>{role:MtpRole,kind:MtpKind,rows:usize,columns:usize,buffer:Rc<DeviceBuffer<'ctx>>}
 pub(in crate::qwen_forward) struct RetainedOriginalMtpWeights<'ctx>{
     binding:BindingIdentity,context:&'ctx Context<'ctx>,dense:Vec<RetainedDense<'ctx>>,
@@ -80,7 +80,7 @@ impl<'ctx> RetainedOriginalMtpWeights<'ctx>{
     /// cache never fabricates a replacement head buffer or dispatch profile.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn full_forward_weights(
-        &self,binding:&ModelBinding,context:&Context<'ctx>,
+        &self,binding:&ModelBinding,context:&'ctx Context<'ctx>,
         prefix:Rc<leleka_cuda_driver::OriginalMtpRetainedPrefix<'ctx>>,
         head:&OriginalMtpNativeHead<'ctx>,id_vocab:usize,
         subset:Option<(Rc<DeviceBuffer<'ctx>>,Rc<DeviceBuffer<'ctx>>)>,

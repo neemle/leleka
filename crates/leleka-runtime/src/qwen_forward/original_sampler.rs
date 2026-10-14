@@ -1,7 +1,7 @@
 //! Literal Original sampler host histories and absolute coupled draw positions.
 //! These are metadata helpers, never model/session/commit capabilities. The
 //! caller must pass the actual consumed tail and genuine current verify window.
-use cuda_driver::SamplerParams;
+use leleka_cuda_driver::SamplerParams;
 use super::contract::{Error, Result};
 pub(crate) const PENALTY_WINDOW_CAP: usize = 4096;
 

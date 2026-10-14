@@ -19,7 +19,7 @@ use leleka_cuda_driver::{Context,OriginalPromptDevice,OriginalGdnPromptDevice,Or
     OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
 
 pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx>{
-    context:&'ctx Context<'ctx>,binding:BindingIdentity,capacity:usize,fused:bool,
+    pub(in crate::qwen_forward) context:&'ctx Context<'ctx>,binding:BindingIdentity,capacity:usize,fused:bool,
     prompt:Option<OriginalPromptDevice<'ctx>>,gdn:Option<OriginalGdnPromptDevice<'ctx>>,
     qsa:Option<OriginalQsaResidentPromptDevice<'ctx>>,transport:Option<OriginalQsaResidentTransport<'ctx>>,
     attention:Option<OriginalQsaResidentAttention<'ctx>>,

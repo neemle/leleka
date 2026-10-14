@@ -64,6 +64,7 @@ mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
 pub use mtp_dense_kv::MtpDenseKvRing;
+pub use mtp_dense_kv::MTP_ORIGINAL_WINDOW;
 pub use mtp_dense_kv::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
     MtpOriginalMixed, MtpOriginalQuery,

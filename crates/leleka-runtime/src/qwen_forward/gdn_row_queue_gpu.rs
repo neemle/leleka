@@ -198,7 +198,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
             .unwrap();
         // The three device-only products refuse a wrong role and a roleless use.
         assert_eq!(
-            chain.device_buffer(&alpha, Role::Z).err(),
+            chain.operand_buffer(&alpha, Role::Z).err(),
             Some(Error::IdentityMismatch)
         );
         assert_eq!(
@@ -263,7 +263,7 @@ fn queued_gdn_chain_matches_scalar_oracles_refuses_and_cleans_up() {
                 .project_device(&weights.alpha, GdnMatrixKind::Bf16, &source, Role::Alpha)
                 .unwrap();
             assert_eq!(
-                chain.device_buffer(&foreign, Role::Alpha).err(),
+                chain.operand_buffer(&foreign, Role::Alpha).err(),
                 Some(Error::IdentityMismatch)
             );
             other.finish().unwrap();

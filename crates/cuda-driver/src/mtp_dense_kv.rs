@@ -196,6 +196,7 @@ mod gpu_tests;
 // Separate literal Original INT8 drafter; the historical F16 owner stays unchanged.
 #[path = "mtp_original_int8.rs"]
 mod original_int8;
+pub use original_int8::MTP_ORIGINAL_WINDOW;
 pub use original_int8::{
     CompletedMtpAttention, CompletedMtpKvReplay, MtpInt8OwnerId, MtpInt8Snapshot, MtpOriginalInt8,
     MtpOriginalMixed, MtpOriginalQuery, OriginalMtpSkippedPrefix,

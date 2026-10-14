@@ -1383,7 +1383,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if self
             .bank
             .as_ref()
-            .is_none_or(|actual| !std::ptr::eq(actual, bank))
+            .is_none_or(|actual| !std::ptr::eq(&**actual, bank))
         {
             return Err(Error::IdentityMismatch);
         }
@@ -1401,7 +1401,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 .iter()
                 .find(|entry| entry.role == role)
                 .ok_or(Error::IdentityMismatch)?;
-            if !std::ptr::eq(&actual.buffer, buffer) {
+            if !std::ptr::eq(&*actual.buffer, buffer) {
                 return Err(Error::IdentityMismatch);
             }
         }

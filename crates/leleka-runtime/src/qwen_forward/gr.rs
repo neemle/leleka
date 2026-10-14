@@ -7,8 +7,9 @@ use super::dense_weight_cache::DenseWeightCache;
 use super::input::PleReady;
 use super::session::QwenStepTxn;
 use crate::model_binding::qwen4exp_input::{
-    BindingIdentity, GrRole, GrWeights, InputBindingError, ModelBinding,
+    BindingIdentity, GrWeights, InputBindingError, ModelBinding,
 };
+pub(crate) use crate::model_binding::qwen4exp_input::GrRole;
 use leleka_cuda_driver::{Context, DeviceBuffer, Error as DriverError};
 use std::{
     cell::{Cell, RefCell, RefMut},

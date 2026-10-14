@@ -251,6 +251,9 @@ fn raw_format(format: MmqFormat) -> RoutedFormat {
         MmqFormat::Iq2SGateUp => RoutedFormat::IQ2_S,
         MmqFormat::Iq4NlDown => RoutedFormat::IQ4_NL,
         MmqFormat::Q2Down => RoutedFormat::Q2_0,
+        MmqFormat::Iq3SGateUp => RoutedFormat::IQ3_S,
+        MmqFormat::Iq4XsGateUp => RoutedFormat::IQ4_XS,
+        MmqFormat::Iq4NlGateUp => RoutedFormat::IQ4_NL,
     }
 }
 fn native_owner(c: &Context<'_>, dual: &MmqWeights<'_>, raw: &[u8], data: &[u8]) {

@@ -8,7 +8,7 @@ mod platform{
  impl<'ctx> NativeGpu<'ctx>{pub fn new(context:&'ctx Context<'ctx>)->Result<Self,String>{Ok(Self{owner:context.native_parity()?})}}
  impl<'ctx> ParityGpu for NativeGpu<'ctx>{
   type Expert=NativeParityExpert<'ctx>;
-  fn prepare_expert(&mut self,f:&NativeFormat,blob:&[u8],input:&[f32])->Result<Self::Expert,String>{f.validate().map_err(|e|e.to_string())?;if f.n_embd!=2560||f.n_ff!=640{return Err("Original benchmark geometry".into());}self.owner.prepare_expert(f.gu.original_id(),f.down.original_id(),blob,input)}
+  fn prepare_expert(&mut self,f:&NativeFormat,blob:&[u8],input:&[f32])->Result<Self::Expert,String>{f.validate().map_err(|e|format!("{e:?}"))?;if f.n_embd!=2560||f.n_ff!=640{return Err("Original benchmark geometry".into());}self.owner.prepare_expert(f.gu.original_id(),f.down.original_id(),blob,input)}
   fn enqueue_expert(&mut self,e:&mut Self::Expert)->Result<(),String>{self.owner.enqueue_expert(e)}
   fn download_expert(&mut self,e:&mut Self::Expert)->Result<Vec<f32>,String>{self.owner.download_expert(e)}
   fn old_kernels(&self)->bool{self.owner.old_kernels()}

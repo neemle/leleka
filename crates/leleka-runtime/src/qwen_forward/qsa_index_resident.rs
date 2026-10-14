@@ -348,6 +348,7 @@ fn synthetic_late_prior(position: u64) -> QsaPrior {
         pooled: Directory::from_entries(vec![row; position as usize / 4]).unwrap(),
         tail: [0.; 384],
         dead: [0.25; 128],
+        native_kv: None,
     }))
 }
 #[cfg(test)]
