@@ -1,0 +1,21 @@
+[package]
+name = "leleka-cpu-worker"
+version = "0.1.0"
+description = "Leleka CPU (AVX2 / AVX-VNNI) inference worker: serves the control plane's line protocol on stdin/stdout"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "leleka-cpu-worker"
+path = "src/main.rs"
+
+[dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-cpu-sys = { path = "../cpu-sys" }
+leleka-gguf = { path = "../gguf" }
+leleka-gptoss = { path = "../gptoss" }
+leleka-tokenizer = { path = "../tokenizer" }
+
+[lints]
+workspace = true

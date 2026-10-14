@@ -13,6 +13,7 @@
 
 pub mod ops;
 pub mod pool;
+pub mod sampling;
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_gguf::{Gguf, TensorInfo, TensorType};
@@ -461,7 +462,7 @@ pub struct State {
     capacity: usize,
     k: Vec<Arc<RwLock<Vec<f32>>>>,
     v: Vec<Arc<RwLock<Vec<f32>>>>,
-    /// The tokens whose keys and values are in the cache, at positions  ..tokens.len().
+    /// The tokens whose keys and values are in the cache, at positions `0..tokens.len()`.
     tokens: Vec<u32>,
     /// Logits of the last forward pass.
     pub logits: Vec<f32>,
@@ -699,11 +700,25 @@ impl Model {
         Ok(next)
     }
 
-    /// Run prompt through the model, keeping the cached keys and values of the longest common prefix
-    /// with what state already holds (the previous prompt and its generated tokens). The last prompt
+    /// Run `prompt` through the model, keeping the cached keys and values of the longest common prefix
+    /// with what `state` already holds (the previous prompt and its generated tokens). The last prompt
     /// token is always recomputed, because its logits are needed. The result is bit for bit what a fresh
     /// state gives for the same prompt.
     pub fn prefill_reuse(&self, state: &mut State, prompt: &[u32]) -> Result<Reuse, ModelError> {
+        Ok(self
+            .prefill_reuse_with(state, prompt, &mut |_, _| true)?
+            .expect("the progress callback never cancels"))
+    }
+
+    /// As [`Model::prefill_reuse`], calling `progress(done, total)` after every chunk (`done` counts the
+    /// reused tokens too). If it returns `false` the prefill stops and `None` is returned; the cache then
+    /// holds the tokens processed so far.
+    pub fn prefill_reuse_with(
+        &self,
+        state: &mut State,
+        prompt: &[u32],
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Option<Reuse>, ModelError> {
         if prompt.is_empty() {
             return Err(ModelError::Invalid("empty prompt".into()));
         }
@@ -715,14 +730,21 @@ impl Model {
             .count();
         let reused = common.min(prompt.len() - 1);
         state.truncate(reused);
-        let next = self
-            .prefill(state, &prompt[reused..], reused)?
-            .expect("a non-empty suffix");
-        Ok(Reuse {
+        let mut next = None;
+        let mut done = reused;
+        while done < prompt.len() {
+            let end = (done + self.prefill_chunk).min(prompt.len());
+            next = self.forward_chunk(state, &prompt[done..end], done, end == prompt.len())?;
+            done = end;
+            if !progress(done, prompt.len()) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Reuse {
             reused,
             computed: prompt.len() - reused,
-            next,
-        })
+            next: next.expect("the last chunk produces logits"),
+        }))
     }
 
     /// Tokens per prefill chunk.
