@@ -3,6 +3,31 @@ use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_kv::checked;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 pub(crate) const MAP_BYTES: usize = 163904; // five8192*i32 owners +16i32 ctl
+/// Page-table entries `leleka_qsa_stream_reset` clears in the committed PTX (`262144 / 4`).
+const FROZEN_RESET_BLOCKS: usize = 65536;
+const RESOLVER_PTX: &str = include_str!("qsa_prompt_resolver.ptx");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResetAbi {
+    /// Seven parameters, the page count baked in the kernel.
+    Frozen,
+    /// Regenerated PTX: an eighth `n_blocks` parameter.
+    Extended,
+}
+
+/// Inspect the embedded PTX once; anything but the frozen or the extended list is refused.
+fn reset_abi() -> Result<ResetAbi> {
+    use leleka_context::ptx_abi::{AbiState, abi_state};
+    static ABI: std::sync::OnceLock<Result<ResetAbi>> = std::sync::OnceLock::new();
+    ABI.get_or_init(
+        || match abi_state(RESOLVER_PTX, "leleka_qsa_stream_reset", 7, 1) {
+            AbiState::Frozen => Ok(ResetAbi::Frozen),
+            AbiState::Extended => Ok(ResetAbi::Extended),
+            AbiState::Unknown => Err(Error::UnsupportedQwenOperation),
+        },
+    )
+    .clone()
+}
 pub(crate) struct Resolver<'ctx> {
     context: &'ctx Context<'ctx>,
     slots: [Option<DeviceBuffer<'ctx>>; 5],
@@ -140,7 +165,17 @@ impl<'ctx> Resolver<'ctx> {
         combine(combine(op, sync), pop)
     }
     pub(crate) fn reset(&mut self, w: &mut NativeBatchWorkspace<'ctx>, table: u64) -> Result<()> {
-        let a = Arguments::new(self.addresses(table)?)?;
+        let mut values = self.addresses(table)?;
+        let pages = crate::serving_context::geometry().pages();
+        match reset_abi()? {
+            // The committed PTX bakes 65536 page-table entries (the trained 262144 cells).
+            ResetAbi::Frozen if pages > FROZEN_RESET_BLOCKS => {
+                return Err(Error::UnsupportedQwenOperation);
+            }
+            ResetAbi::Frozen => {}
+            ResetAbi::Extended => values.push(Arg::I64(pages as i64)),
+        }
+        let a = Arguments::new(values)?;
         self.run(w, 0, [128, 1, 1], 256, a)?;
         self.epoch = 0;
         Ok(())

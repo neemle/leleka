@@ -3,7 +3,10 @@
 use super::*;
 use std::cell::Cell;
 const ROW_BYTES: usize = 128 * 4;
-const MAX_ROWS: usize = CONTEXT / 4 + 1;
+/// Pooled key rows of the serving context (`65537` at 262144 cells).
+fn max_rows() -> usize {
+    context() / 4 + 1
+}
 #[derive(Debug, PartialEq, Eq)]
 enum Update {
     Reuse,
@@ -53,10 +56,10 @@ fn update(old: &QsaPrior, next: &QsaPrior) -> Result<Update> {
     }
 }
 fn capacity(rows: usize) -> Result<usize> {
-    if rows == 0 || rows > MAX_ROWS {
+    if rows == 0 || rows > max_rows() {
         return Err(Error::InvalidDimension);
     }
-    Ok(MAX_ROWS)
+    Ok(max_rows())
 }
 fn upload_words(values: &[f32]) -> Result<Vec<u8>> {
     validate_values(values, values.len())?;
@@ -98,12 +101,12 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        let bytes = MAX_ROWS.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
+        let bytes = max_rows().checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
         let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
         if context
             .allocated_bytes()
             .checked_add(total)
-            .and_then(|n| n.checked_add(DEVICE_PEAK))
+            .and_then(|n| n.checked_add(device_peak()))
             .is_none_or(|n| n > context.budget_bytes())
         {
             return Err(Error::InputAllocation);
@@ -248,7 +251,7 @@ mod tests {
         index[512..].fill(p as f32 + 0.5);
         let identity = TokenLayer::new(
             TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-            Position::new(p, Dimension::new(CONTEXT as u64).unwrap()).unwrap(),
+            Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
             prior.layer(),
         );
         QsaPending::new(prior, identity, &[0; KV * 2], &[0; KV * 2], &index)
@@ -314,10 +317,10 @@ mod tests {
     #[test]
     fn resident_capacity_and_tail_guards_at_190k() {
         assert_eq!(capacity(0), Err(Error::InvalidDimension));
-        assert_eq!(capacity(MAX_ROWS + 1), Err(Error::InvalidDimension));
-        assert_eq!(capacity(190000 / 4 + 1), Ok(MAX_ROWS));
-        assert_eq!(capacity(MAX_ROWS), Ok(MAX_ROWS));
-        assert_eq!(MAX_ROWS * ROW_BYTES * 12, 402659328);
+        assert_eq!(capacity(max_rows() + 1), Err(Error::InvalidDimension));
+        assert_eq!(capacity(190000 / 4 + 1), Ok(max_rows()));
+        assert_eq!(capacity(max_rows()), Ok(max_rows()));
+        assert_eq!(max_rows() * ROW_BYTES * 12, 402659328);
         assert!(upload_words(&[1., f32::NAN]).is_err());
         let empty = QsaPrior::empty(
             BindingIdentity::test_identity(),
@@ -363,7 +366,7 @@ mod late_cpu {
         index[512..].fill(2.0);
         let identity = TokenLayer::new(
             TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-            Position::new(190003, Dimension::new(CONTEXT as u64).unwrap()).unwrap(),
+            Position::new(190003, crate::qwen_forward::contract::position_dimension()).unwrap(),
             prior.layer(),
         );
         let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index)
@@ -411,7 +414,7 @@ mod gpu {
             index[512..].fill(2.0);
             let identity = TokenLayer::new(
                 TokenId::new(0, Dimension::new(1).unwrap()).unwrap(),
-                Position::new(p, Dimension::new(CONTEXT as u64).unwrap()).unwrap(),
+                Position::new(p, crate::qwen_forward::contract::position_dimension()).unwrap(),
                 prior.layer(),
             );
             let next = QsaPending::new(&prior, identity, &[0; KV * 2], &[0; KV * 2], &index)

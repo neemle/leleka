@@ -1008,9 +1008,17 @@ name = "leleka-backend-api"
 version = "0.1.0"
 
 [[package]]
+name = "leleka-context"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-cuda-driver"
 version = "0.1.0"
 dependencies = [
+ "leleka-context",
  "leleka-model-format",
  "libc",
  "serde_json",
@@ -1043,6 +1051,7 @@ name = "leleka-runtime"
 version = "0.1.0"
 dependencies = [
  "leleka-backend-api",
+ "leleka-context",
  "leleka-cuda-driver",
  "leleka-model-format",
  "leleka-native-cpu-expert",

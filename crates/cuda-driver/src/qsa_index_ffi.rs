@@ -5,6 +5,14 @@ pub(crate) enum Arg { Address(BufferHandle),I32(i32),I64(i64),U32(u32),F32(f32) 
 enum Value { Address(u64),I32(i32),I64(i64),U32(u32),F32(f32) }
 pub(crate) struct Arguments { values:Box<[Value]>, pointers:Vec<*mut std::ffi::c_void> }
 impl Arguments {
+    /// The arguments of `shape` followed, where its kernel takes them, by the serving context's RoPE constants.
+    pub(crate) fn for_launch(shape:Launch,mut values:Vec<Arg>)->Result<Self> {
+        if shape.carries_rope() {
+            let serving=crate::serving_context::serving_context();
+            values.extend(rope_tail(rope_abi()?,serving.rope_is_scaled(),serving.rope_args)?);
+        }
+        Self::new(values)
+    }
     pub(crate) fn new(values:Vec<Arg>)->Result<Self> {
         let mut pointers=Vec::new();pointers.try_reserve_exact(values.len()).map_err(|_|Error::HostAllocation)?;
         let mut stored=Vec::new();stored.try_reserve_exact(values.len()).map_err(|_|Error::HostAllocation)?;
@@ -12,6 +20,63 @@ impl Arguments {
         Ok(Self{values:stored.into_boxed_slice(),pointers})
     }
 }
+// ---- ROPE-ARGS ABI 1 -------------------------------------------------------------------------------------
+// The five rotating-index kernels used to bake the identity RoPE (`freq_scale=1, corr=0, ext=0, mscale=1`). The
+// `.cu` sources now take those as five trailing arguments, but the committed PTX is built separately (on the Linux
+// host, pinned toolkit): until it is regenerated its entries still have the old parameter lists. The embedded PTX
+// is therefore inspected once and the launch arguments follow whatever it declares; a scaled RoPE against the
+// frozen PTX, or a half-regenerated asset set, is refused before any launch.
+const INDEX_PTX: &str = include_str!("qsa_prompt_indexer.ptx");
+const POSTOPS_PTX: &str = include_str!("qsa_prompt_postops.ptx");
+const DECODE_POSTOPS_PTX: &str = include_str!("qsa_decode_postops.ptx");
+/// (PTX, entry, frozen parameter count) of every ROPE-ARGS entry; five parameters are appended.
+const ROPE_ENTRIES: [(&str, &str, usize); 5] = [
+    (INDEX_PTX, "qsa_append_first", 6),
+    (INDEX_PTX, "qsa_append_blocks", 13),
+    (INDEX_PTX, "qsa_decode_append", 11),
+    (POSTOPS_PTX, "qsa_rope_rows", 6),
+    (DECODE_POSTOPS_PTX, "qsa_decode_rope", 6),
+];
+pub(crate) const ROPE_ARGS: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RopeAbi {
+    /// The committed PTX: no scaling arguments, identity RoPE only.
+    Frozen,
+    /// Regenerated PTX: five trailing scaling arguments on every ROPE-ARGS entry.
+    Extended,
+}
+
+/// Classify the embedded PTX set. `Err` for a mixed or unrecognised set.
+pub(crate) fn rope_abi_of(entries: &[(&str, &str, usize)]) -> Result<RopeAbi> {
+    use leleka_context::ptx_abi::{SetAbi, classify_set};
+    match classify_set(entries, ROPE_ARGS) {
+        Some(SetAbi::Frozen) => Ok(RopeAbi::Frozen),
+        Some(SetAbi::Extended) => Ok(RopeAbi::Extended),
+        None => Err(Error::UnsupportedQwenOperation),
+    }
+}
+
+pub(crate) fn rope_abi() -> Result<RopeAbi> {
+    static ABI: std::sync::OnceLock<Result<RopeAbi>> = std::sync::OnceLock::new();
+    ABI.get_or_init(|| rope_abi_of(&ROPE_ENTRIES)).clone()
+}
+
+/// The trailing arguments for `abi` and the configured serving RoPE, or the refusal.
+pub(crate) fn rope_tail(abi: RopeAbi, scaled: bool, r: leleka_context::rope_scaling::RopeKernelArgs) -> Result<Vec<Arg>> {
+    match (abi, scaled) {
+        (RopeAbi::Frozen, false) => Ok(Vec::new()),
+        (RopeAbi::Frozen, true) => Err(Error::UnsupportedQwenOperation),
+        (RopeAbi::Extended, _) => Ok(vec![
+            Arg::F32(r.freq_scale),
+            Arg::F32(r.corr_low),
+            Arg::F32(r.corr_high),
+            Arg::F32(r.ext_factor),
+            Arg::F32(r.attn_factor),
+        ]),
+    }
+}
+
 #[derive(Clone,Copy)]
 pub(crate) enum Entry {First,Blocks,Tail,Rms, Rope,Split,Scan,ScoreScan,Round,Tc,ScoreTail,Topk,DecodeAppend,DecodeScores,DecodeRms,DecodeRope}
 impl Entry {
@@ -25,12 +90,16 @@ impl Entry {
 #[derive(Clone,Copy)]
 pub(crate) enum Launch { First,Blocks(u32),Tail,Rms(u32),Rope(u32),Split(u32),Scan(u32),ScoreScan(u32),Round(u32),Tc{t:u32,reach:u32},ScoreTail(u32),Topk(u32),DecodeAppend,DecodeScores,DecodeRms(u32),DecodeRope(u32) }
 impl Launch {
+    /// The launches whose kernels carry the ROPE-ARGS trailing arguments.
+    fn carries_rope(self) -> bool {
+        matches!(self, Self::First | Self::Blocks(_) | Self::Rope(_) | Self::DecodeAppend | Self::DecodeRope(_))
+    }
     fn shape(self)->Result<(Entry,u32,u32,u32,u32)> {
         let (entry,x,y,threads,shared)=match self {
             Self::First=>(Entry::First,1,1,256,0),Self::Blocks(n)=>(Entry::Blocks,n,1,256,0),Self::Tail=>(Entry::Tail,3,1,128,0),
             Self::Rms(n)=>(Entry::Rms,n,1,256,0),Self::Rope(n)=>(Entry::Rope,n,1,32,0),Self::Split(n)=>(Entry::Split,n.div_ceil(256),1,256,0),
             Self::Round(n)=>(Entry::Round,n.div_ceil(256),1,256,0),Self::Scan(n)=>(Entry::Scan,n.div_ceil(256),1,256,0),Self::ScoreScan(n)=>(Entry::ScoreScan,n.div_ceil(256),1,256,0),
-            Self::Tc{t,reach}=> {if !(1..=256).contains(&t)||reach==0||reach>65538{return Err(Error::InvalidQwenShape);} (Entry::Tc,reach.div_ceil(128),t.div_ceil(16),128,49920)},
+            Self::Tc{t,reach}=> {if !(1..=256).contains(&t)||reach==0||reach as usize>crate::serving_context::geometry().max_blocks(){return Err(Error::InvalidQwenShape);} (Entry::Tc,reach.div_ceil(128),t.div_ceil(16),128,49920)},
             Self::ScoreTail(t)=>(Entry::ScoreTail,t,1,32,0),Self::Topk(t)=>(Entry::Topk,t,1,256,0),
             Self::DecodeRms(n)=>{if ![2,4,24].contains(&n){return Err(Error::InvalidQwenShape);}(Entry::DecodeRms,n,1,256,0)},
             Self::DecodeRope(n)=>{if ![2,4,24].contains(&n){return Err(Error::InvalidQwenShape);}(Entry::DecodeRope,1,n,128,0)},

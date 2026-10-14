@@ -1046,6 +1046,18 @@ impl Context<'_> {
         buffers: &[&DeviceBuffer<'_>],
         value: u32,
     ) -> Result<()> {
+        // These four fixed kernels bake the identity RoPE (a private theta word, no scaling arguments); the
+        // committed assets cannot rotate a scaled context, so a scaled serving context must never reach them.
+        if matches!(
+            operation,
+            Operation::QsaRopeQ
+                | Operation::QsaRopeK
+                | Operation::QsaRopeIndexQ
+                | Operation::QsaIndexAppend
+        ) && crate::serving_context::serving_context().rope_is_scaled()
+        {
+            return Err(Error::UnsupportedQwenOperation);
+        }
         let (asset, layout, handles) = admission(
             self,
             buffers,
@@ -2130,7 +2142,7 @@ mod tests {
             let value = if operation == Operation::QsaAttend {
                 2051
             } else {
-                262143
+                crate::MAX_CONTEXT_CELLS as u32 - 1
             };
             let layout = qwen_ffi::qsa_layout(operation, value).unwrap();
             let handles =
@@ -3276,7 +3288,7 @@ mod tests {
             .collect();
         let (inputs, out) = buffers.split_at_mut(3);
         assert_eq!(
-            context.mtp_dense_attend_f16(&inputs[0], &inputs[1], &inputs[2], &mut out[0], 262144),
+            context.mtp_dense_attend_f16(&inputs[0], &inputs[1], &inputs[2], &mut out[0], crate::MAX_CONTEXT_CELLS as u32),
             Err(Error::InvalidQwenShape)
         );
         let prior = out[0].bytes;

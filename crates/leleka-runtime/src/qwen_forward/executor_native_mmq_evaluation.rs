@@ -78,7 +78,7 @@ pub(in crate::qwen_forward) fn check_native_mmq_on_loaded<'driver>(
 ) -> NativeMmqReport {
     use crate::qwen_forward::mtp_decode::MtpDecoder;
     let vocab = Dimension::new(248320).expect("vocabulary refused");
-    let bounds = Dimension::new(262144).expect("context refused");
+    let bounds = crate::qwen_forward::contract::position_dimension();
     let ids: Vec<_> = [0, 1, 0, 1]
         .into_iter()
         .map(|n| TokenId::new(n, vocab).expect("fixed token refused"))

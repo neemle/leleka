@@ -319,7 +319,7 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
         self.check()?;
         if self.phase.phase.get()!=DevicePhase::Staging || self.inputs.len()>=self.tokens.len(){return Err(Error::IdentityMismatch);}
         let index=self.inputs.len();let token=self.tokens[index];
-        let position=Position::new(self.phase.first+index as u64,Dimension::new(262144)?)?;
+        let position=Position::new(self.phase.first+index as u64,crate::qwen_forward::contract::position_dimension())?;
         let mut view=QwenSession{binding:self.session.binding.clone(),owner:Rc::clone(&self.session.owner),
             owner_thread:self.session.owner_thread,predecessors:self.predecessors,next_position:position.get(),
             cuda:self.session.cuda.clone(),checkpoint_generation:self.session.checkpoint_generation,cuda_failed:false,
@@ -352,13 +352,13 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
         if let Some(prior)=self.gdn_priors.borrow()[slot].as_ref(){return Ok(prior.clone());}
         let prior=match &self.session.gdn_states[slot]{Some(prior)=>prior.clone(),None if self.phase.first==0=>
             GdnPrior::zero(self.session.binding.clone(),&self.session.gdn_owner,layer)?,None=>return Err(Error::IdentityMismatch)};
-        prior.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.phase.first,Dimension::new(262144)?)?)?;
+        prior.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.phase.first,crate::qwen_forward::contract::position_dimension())?)?;
         self.gdn_priors.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?[slot]=Some(prior.clone());Ok(prior)
     }
     pub(in crate::qwen_forward) fn stage_gdn(&self,prior:&GdnPrior,next:GdnPrior)->Result<()> {
         let layer=prior.layer();let actual=self.gdn_prior(layer)?;
         if !actual.same_state(prior){return Err(Error::IdentityMismatch);}
-        next.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.phase.end,Dimension::new(262144)?)?)?;
+        next.validate(&self.session.binding,&self.session.gdn_owner,layer,Position::new(self.phase.end,crate::qwen_forward::contract::position_dimension())?)?;
         self.next_gdn.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?[layer.get() as usize]=Some(next);
         self.gdn_completed.set(self.gdn_completed.get()|(1<<layer.get()));Ok(())
     }
@@ -368,7 +368,7 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
         if let Some(prior)=self.ple_prior.borrow().as_ref(){return Ok(prior.clone());}
         let prior=match &self.session.ple_state{Some(prior)=>prior.clone(),None if self.phase.first==0=>
             PlePrior::zero(self.session.binding.clone(),&self.session.ple_owner)?,None=>return Err(Error::IdentityMismatch)};
-        prior.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.first,Dimension::new(262144)?)?)?;
+        prior.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.first,crate::qwen_forward::contract::position_dimension())?)?;
         *self.ple_prior.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?=Some(prior.clone());Ok(prior)
     }
     pub(in crate::qwen_forward) fn stage_ple(&self,prior:&PlePrior,next:PlePrior)->Result<()> {
@@ -377,9 +377,9 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
         let actual=self.ple_prior.borrow().clone().ok_or(Error::IdentityMismatch)?;
         // Initial zero prior must be retained by the authentic producer; its
         // owner/range validation is authoritative even when no prior is stored.
-        prior.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.first,Dimension::new(262144)?)?)?;
+        prior.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.first,crate::qwen_forward::contract::position_dimension())?)?;
         if !actual.same_state(prior){return Err(Error::IdentityMismatch);}
-        next.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.end,Dimension::new(262144)?)?)?;
+        next.validate(&self.session.binding,&self.session.ple_owner,Position::new(self.phase.end,crate::qwen_forward::contract::position_dimension())?)?;
         *self.next_ple.try_borrow_mut().map_err(|_|Error::IdentityMismatch)?=Some(next);Ok(())
     }
     pub(in crate::qwen_forward) fn qsa_prior(&self,binding:&ModelBinding,layer:LayerId)->Result<ResidentQsaPrior<'driver>> {
@@ -439,7 +439,7 @@ impl<'session,'driver> OriginalPromptTxn<'session,'driver> {
         draft_kv.validate(binding,self,completed)?;
         if draft_kv.last_next(binding,self,completed)?!=sample.next(){return Err(Error::IdentityMismatch);}
         let draft_permit=draft.prepare_publication(binding,self,draft_kv.completed())?;
-        let end=Position::new(self.phase.end,Dimension::new(262144)?)?;
+        let end=Position::new(self.phase.end,crate::qwen_forward::contract::position_dimension())?;
         let ple=self.next_ple.get_mut().clone();let gdn=self.next_gdn.get_mut().clone();
         let mut qsa=std::mem::replace(self.next_qsa.get_mut(),std::array::from_fn(|_|None));
         if self.session.ple_required {ple.as_ref().ok_or(Error::IdentityMismatch)?.validate(&self.session.binding,&self.session.ple_owner,end)?;}

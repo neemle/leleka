@@ -159,7 +159,7 @@ impl<'ctx> QsaSelectedCache<'ctx> {
             return Err(Error::CudaExecution);
         }
         let required = WORKSPACE_BYTES
-            .checked_add(DEVICE_PEAK)
+            .checked_add(device_peak())
             .ok_or(Error::Overflow)?;
         if context
             .allocated_bytes()
@@ -289,7 +289,7 @@ mod tests {
     fn append(prior: &QsaPrior, word: u16) -> Result<QsaPrior> {
         let identity = TokenLayer::new(
             TokenId::new(7, Dimension::new(248320)?)?,
-            Position::new(prior.next_position(), Dimension::new(CONTEXT as u64)?)?,
+            Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension())?,
             prior.layer(),
         );
         let mut index = [0.0; 640];

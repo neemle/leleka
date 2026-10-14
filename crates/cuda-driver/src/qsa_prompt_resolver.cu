@@ -121,8 +121,10 @@ extern "C" __global__ void leleka_qsa_miss_copy(int32_t*ctl,int32_t*miss_block,i
     }
 }
 
-extern "C" __global__ void leleka_qsa_stream_reset(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot) {
-    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,65536,8192};
+// `n_blocks` is the page count of the serving context (cells / 4; 65536 at the trained 262144): the old kernel baked
+// 65536, which would leave every page-table entry past it uninitialised at a larger context.
+extern "C" __global__ void leleka_qsa_stream_reset(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,int64_t n_blocks) {
+    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,n_blocks,8192};
     const long long i0 = (long long) blockIdx.x * blockDim.x + threadIdx.x, st = (long long) gridDim.x * blockDim.x;
     for (long long i = i0; i < m.n_blocks; i += st) m.page_table[i] = -1;
     for (long long i = i0; i < m.n_slots; i += st) {

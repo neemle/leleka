@@ -13,6 +13,7 @@ leleka-tokenizer = { path = "../tokenizer" }
 leleka-model-format = { path = "../model-format" }
 leleka-quant-core = { path = "../quant-core" }
 leleka-sampler-ref = { path = "../sampler-ref" }
+leleka-context = { path = "../context" }
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

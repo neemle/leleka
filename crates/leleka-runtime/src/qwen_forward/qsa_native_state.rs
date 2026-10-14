@@ -31,7 +31,7 @@ impl QsaPending {
         let old=prior.native_snapshot(kv)?;
         let pos=usize::try_from(prior.next_position()).map_err(|_|Error::Overflow)?;
         let end=pos.checked_add(1).ok_or(Error::Overflow)?;
-        if end>CONTEXT||identity.layer()!=prior.layer()||identity.position().get()!=pos as u64
+        if end>context()||identity.layer()!=prior.layer()||identity.position().get()!=pos as u64
             ||snapshot.next_position()!=end||index.end_position()as usize!=end
             ||!old.owner_id().same_owner(&snapshot.owner_id()) {return Err(Error::IdentityMismatch);}
         kv.validate_snapshot(&snapshot).map_err(driver_error)?;

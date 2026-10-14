@@ -50,7 +50,7 @@ impl DenseKv {
             || !Rc::ptr_eq(&self.owner, &frame.epoch)
             || frame.generation != frame.epoch.get()
             || frame.position.get() != self.next_position
-            || self.next_position >= 262144
+            || self.next_position >= crate::qwen_forward::contract::serving_cells()
         {
             return Err(Error::IdentityMismatch);
         }
@@ -467,7 +467,7 @@ impl MtpSession {
             || !Rc::ptr_eq(&self.kv.owner, &self.epoch)
             || self.kv.next_position != self.next_position
             || self.next_position == 0
-            || self.next_position > 262144
+            || self.next_position > crate::qwen_forward::contract::serving_cells()
             || self
                 .target_owner
                 .as_ref()
@@ -537,7 +537,7 @@ mod tests {
         let frame = MtpFrame {
             binding: binding.clone(),
             token: TokenId::new(1, Dimension::new(248320).unwrap()).unwrap(),
-            position: Position::new(0, Dimension::new(262144).unwrap()).unwrap(),
+            position: Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap(),
             origin: target.target_origin().unwrap(),
             epoch: Rc::clone(&epoch),
             generation: 0,
@@ -580,7 +580,7 @@ mod tests {
             let seed_residual = Rc::clone(seed.residual.as_ref().unwrap());
             if extra_prediction {
                 let mut next = frame.clone();
-                next.position = Position::new(1, Dimension::new(262144).unwrap()).unwrap();
+                next.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
                 next.depth = 1;
                 let tail = pending(&draft, &next);
                 draft.commit(&next, tail, vec![2.0; 10240].into_boxed_slice()).unwrap();
@@ -702,7 +702,7 @@ mod tests {
             .commit(&frame, first.clone(), vec![0.0; 10240].into_boxed_slice())
             .unwrap();
         let mut next_frame = frame.clone();
-        next_frame.position = Position::new(1, Dimension::new(262144).unwrap()).unwrap();
+        next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
         let next = pending(&draft, &next_frame);
         assert!(next.ring_append(&first, &next_frame).unwrap());
         let branch = pending(&draft, &next_frame);
@@ -731,7 +731,7 @@ mod tests {
             .unwrap();
         let checkpoint = draft.checkpoint().unwrap();
         let mut next_frame = frame.clone();
-        next_frame.position = Position::new(1, Dimension::new(262144).unwrap()).unwrap();
+        next_frame.position = Position::new(1, crate::qwen_forward::contract::position_dimension()).unwrap();
         let second = pending(&draft, &next_frame);
         draft
             .commit(&next_frame, second, vec![0.0; 10240].into_boxed_slice())

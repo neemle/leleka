@@ -158,7 +158,14 @@ impl InputConstants {
     pub(crate) fn eos(&self) -> u32 {
         self.eos
     }
+    /// The serving context in cells (the bound of every `Position`): 262144 unless the process configured a
+    /// larger one. NOT the artifact's metadata value; that is [`Self::trained_context`].
     pub(crate) fn context_length(&self) -> u32 {
+        crate::qwen_forward::contract::serving_cells() as u32
+    }
+    /// The context the artifact was trained over (`context_length` metadata), validated to be 262144.
+    #[allow(dead_code)]
+    pub(crate) fn trained_context(&self) -> u32 {
         self.context_length
     }
 }

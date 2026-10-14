@@ -5,7 +5,7 @@ use std::cell::Cell;
 struct Coverage{end:Cell<usize>}
 #[derive(Clone)]
 pub struct OriginalQsaMappedPrefix{origin:QsaKvOwnerId,epoch:u64,coverage:Rc<Coverage>,end:usize}
-impl OriginalQsaMappedPrefix{pub fn next_position(&self)->usize{self.end}pub fn owner_id(&self)->QsaKvOwnerId{self.origin.clone()}pub fn validate_retained(&self)->Result<()>{if self.end>262144||self.end>self.coverage.end.get(){return Err(Error::InvalidQwenShape)}Ok(())}}
+impl OriginalQsaMappedPrefix{pub fn next_position(&self)->usize{self.end}pub fn owner_id(&self)->QsaKvOwnerId{self.origin.clone()}pub fn validate_retained(&self)->Result<()>{if self.end>crate::serving_context::geometry().cells()||self.end>self.coverage.end.get(){return Err(Error::InvalidQwenShape)}Ok(())}}
 pub struct OriginalQsaMappedAppend{first:usize,rows:usize,final_prefix:OriginalQsaMappedPrefix}
 impl OriginalQsaMappedAppend{
  pub fn rows(&self)->usize{self.rows}pub fn first_position(&self)->usize{self.first}
@@ -27,7 +27,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  pub fn validate_context(&self,c:&Context<'_>)->Result<()>{self.owner.validate_context(c)?;if self.is_failed(){return Err(Error::ContextPoisoned)}Ok(())}
  pub fn empty_prefix(&self)->Result<OriginalQsaMappedPrefix>{self.validate_context(self.owner.context)?;if self.end!=0{return Err(Error::InvalidQwenShape)}Ok(self.prefix())}
  fn prefix(&self)->OriginalQsaMappedPrefix{OriginalQsaMappedPrefix{origin:self.owner.owner_id(),epoch:self.epoch,coverage:self.coverage.clone(),end:self.end}}
- pub fn validate_prefix(&self,p:&OriginalQsaMappedPrefix)->Result<()>{self.validate_context(self.owner.context)?;if !p.origin.same_owner(&self.owner.owner_id())||p.epoch!=self.epoch||p.end>p.coverage.end.get()||p.end>self.end||p.end>262144{return Err(Error::InvalidQwenShape)}Ok(())}
+ pub fn validate_prefix(&self,p:&OriginalQsaMappedPrefix)->Result<()>{self.validate_context(self.owner.context)?;if !p.origin.same_owner(&self.owner.owner_id())||p.epoch!=self.epoch||p.end>p.coverage.end.get()||p.end>self.end||p.end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}Ok(())}
  pub fn rollback(&mut self,w:&mut NativeBatchWorkspace<'ctx>,p:&OriginalQsaMappedPrefix)->Result<()>{self.validate_prefix(p)?;w.validate_context(self.owner.context)?;
   // Every producer has drained before coverage changes. Positional rejected
   // cells remain initialized but become unreachable through genuine bounds.
@@ -56,7 +56,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
             || prior
                 .end
                 .checked_add(t)
-                .is_none_or(|n| n > QSA_PROMPT_MAX_CELLS)
+                .is_none_or(|n| n > crate::serving_context::geometry().cells())
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -83,7 +83,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
         // Original kv_stage_from_host: shared arena stage belongs to another
         // layer/chunk until the authoritative real mapped prefix is copied.
         let stage_spans=inputs.kv_stage_spans(self.owner.context)?;
-        for(i,h)in stage_spans.iter().enumerate(){self.owner.reject_original_span(*h,STAGE[i])?;}
+        for(i,h)in stage_spans.iter().enumerate(){self.owner.reject_original_span(*h,stage_runs()?[i])?;}
         stage.copy_prefix(workspace,hp,stage_spans,prior.end.div_ceil(4))?;
         let guard = Arguments::new(vec![
             Arg::U64(k),
@@ -162,7 +162,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
             || prior
                 .end
                 .checked_add(t)
-                .is_none_or(|n| n > QSA_PROMPT_MAX_CELLS)
+                .is_none_or(|n| n > crate::serving_context::geometry().cells())
         {
             return Err(Error::InvalidQwenShape);
         }

@@ -34,7 +34,7 @@ impl MtpKvPrefill {
         original: &MtpSession,
         tokens: &[TokenId],
     ) -> Result<Self> {
-        if tokens.len() < 2 || tokens.len() > 262144 {
+        if tokens.len() < 2 || tokens.len() as u64 > crate::qwen_forward::contract::serving_cells() {
             return Err(Error::InvalidDimension);
         }
         let vocab = Dimension::new(248320)?;

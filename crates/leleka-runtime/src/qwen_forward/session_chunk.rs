@@ -183,7 +183,7 @@ impl GdnChunkStart {
         let phase=txn.phase();let owner=phase.journal_owner();
         let start=Self(Rc::new(GdnChunkAnchor{binding:txn.original_session().binding.clone(),
             chunk:Rc::clone(&owner),prior:prior.clone(),layer,
-            first:Position::new(txn.start_position(),Dimension::new(262144)?)?,
+            first:Position::new(txn.start_position(),crate::qwen_forward::contract::position_dimension())?,
             end:txn.end_position(),count:txn.len()}));
         start.validate_binding(&txn.original_session().binding)?;
         let mut rows=Vec::new();rows.try_reserve_exact(txn.len()).map_err(|_|Error::InputAllocation)?;
@@ -372,7 +372,7 @@ fn host_charge(tokens: usize, end: u64) -> Result<usize> {
     host_charge_bounded(tokens, end, 64)
 }
 fn host_charge_bounded(tokens: usize, end: u64, limit: usize) -> Result<usize> {
-    if !(1..=limit).contains(&tokens) || end > 262144 {
+    if !(1..=limit).contains(&tokens) || end > crate::qwen_forward::contract::serving_cells() {
         return Err(Error::InvalidDimension);
     }
     let rolling: usize = 36 * (786432 + 30720) * 4 + 9 * 10240 * 4;
@@ -471,7 +471,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             .checked_add(tokens.len() as u64)
             .ok_or(Error::Overflow)?;
         let context_bound = Dimension::new(u64::from(binding.input_constants().context_length()))?;
-        if end >= u64::from(context_bound.get()) || end >= 262144 {
+        if end >= u64::from(context_bound.get()) || end >= crate::qwen_forward::contract::serving_cells() {
             return Err(Error::InvalidPosition);
         }
         let vocab = Dimension::new(248320)?;
@@ -779,7 +779,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 .checked_add(residual.streams().len())
                 .ok_or(Error::Overflow)?;
         }
-        let end = Position::new(self.end, Dimension::new(262144)?)?;
+        let end = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
         if self.session.gdn_layers[0] {
             self.next_gdn[0]
                 .as_ref()
@@ -1043,7 +1043,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
                 &self.session.binding,
                 &self.session.gdn_owner,
                 layer,
-                Position::new(self.end, Dimension::new(262144)?)?,
+                Position::new(self.end, crate::qwen_forward::contract::position_dimension())?,
             )?;
             Ok(prior)
         });
@@ -2302,7 +2302,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         for witness in &self.witnesses {
             self.validate_row(witness)?;
         }
-        let end_position = Position::new(self.end, Dimension::new(262144)?)?;
+        let end_position = Position::new(self.end, crate::qwen_forward::contract::position_dimension())?;
         if self.session.ple_required {
             self.next_ple
                 .as_ref()
@@ -2411,7 +2411,7 @@ mod refusal_tests {
     fn fixture<'a>(session: &'a mut QwenSession<'static>) -> QwenChunkTxn<'a, 'static> {
         session.layer_count = 48;
         let origin = session.target_origin().unwrap();
-        let position = Position::new(0, Dimension::new(262144).unwrap()).unwrap();
+        let position = Position::new(0, crate::qwen_forward::contract::position_dimension()).unwrap();
         QwenChunkTxn {
             verification: None,
             next_ple: None,
@@ -2583,7 +2583,7 @@ pub(in crate::qwen_forward) struct TestGdnComponentRows {
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 impl TestGdnComponentRows {
     pub(in crate::qwen_forward) fn new(prior: GdnPrior, binding: BindingIdentity) -> Result<Self> {
-        let first = Position::new(prior.next_position(), Dimension::new(262144)?)?;
+        let first = Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension())?;
         let end = first.get().checked_add(65).ok_or(Error::Overflow)?;
         let start = GdnChunkStart(Rc::new(GdnChunkAnchor {
             binding,
@@ -2619,7 +2619,7 @@ impl TestGdnComponentRows {
                         .get()
                         .checked_add(index as u64)
                         .ok_or(Error::Overflow)?,
-                    Dimension::new(262144)?,
+                    crate::qwen_forward::contract::position_dimension(),
                 )?,
                 self.start.0.layer,
             ),

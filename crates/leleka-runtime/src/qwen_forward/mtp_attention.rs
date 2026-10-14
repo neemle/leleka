@@ -507,7 +507,7 @@ struct DenseGeometry {
     device_bytes: usize,
 }
 fn geometry(position: u64) -> Result<DenseGeometry> {
-    if position >= 262144 {
+    if position >= crate::qwen_forward::contract::serving_cells() {
         return Err(Error::InvalidPosition);
     }
     let position = u32::try_from(position).map_err(|_| Error::InvalidPosition)?;
@@ -704,7 +704,7 @@ mod tests {
             );
             assert_eq!(g.device_bytes, 2 * half_bytes + scratch + 49152 + 2097152);
         }
-        for position in [262144, u32::MAX as u64, u64::MAX] {
+        for position in [crate::qwen_forward::contract::serving_cells(), u32::MAX as u64, u64::MAX] {
             assert!(matches!(geometry(position), Err(Error::InvalidPosition)));
         }
     }

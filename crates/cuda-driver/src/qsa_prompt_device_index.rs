@@ -13,7 +13,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         let mut steps=Vec::new();steps.try_reserve_exact(n*16).map_err(|_|Error::HostAllocation)?;
         for row in 0..n{let pos=p+row;for x in [pos,pos+1,(pos+1)/4,(pos+1).min(CAP)]{steps.extend((x as i32).to_le_bytes());}}
         let zero=vec![0u8;64];let mut flags=vec![0u8;64];let status=self.handle(10,64)?;let mut commands:Vec<(Launch,Arguments)>=Vec::new();commands.try_reserve_exact(32+4*n.div_ceil(256)).map_err(|_|Error::HostAllocation)?;
-        let mut push=|shape,args|->Result<()>{commands.push((shape,Arguments::new(args)?));Ok(())};
+        let mut push=|shape,args|->Result<()>{commands.push((shape,Arguments::for_launch(shape,args)?));Ok(())};
         let theta=crate::qsa_index_ffi::theta();if !theta.is_finite()||theta<=0.0{return Err(Error::InvalidDriverValue("QSA theta"));}
         let mut decode_positions=Vec::new();
         let positions=if decode {
@@ -53,7 +53,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         }
         push(Launch::Scan((n*512)as u32),vec![A::Address(iq_h),A::I64((n*512)as i64),A::Address(status),A::U32(2)])?;
         if decode {
-            push(Launch::DecodeAppend,vec![A::Address(raw_h),A::Address(out[4]),A::I32(0),A::Address(gamma[3]),A::F32(1e-6),A::Address(tail_h),A::Address(dead_h),A::Address(pooled_h),A::Address(self.handle(3,4)?),A::I32(262144),A::F32(theta)])?;
+            push(Launch::DecodeAppend,vec![A::Address(raw_h),A::Address(out[4]),A::I32(0),A::Address(gamma[3]),A::F32(1e-6),A::Address(tail_h),A::Address(dead_h),A::Address(pooled_h),A::Address(self.handle(3,4)?),A::I32(crate::serving_context::geometry().cells() as i32),A::F32(theta)])?;
         } else {
         if p==0{push(Launch::First,vec![A::Address(raw_h),A::Address(gamma[3]),A::F32(1e-6),A::Address(dead_h),A::Address(pooled_h),A::F32(theta)])?;}
         let first=if p<=3{0}else{(p-3).div_ceil(4)};let hi=if end-1>=3{Some((end-4)/4)}else{None};
@@ -64,7 +64,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         // Original prompt selection reuses one 256-row score tile. Every
         // offset is checked against the actual whole producer allocation.
         let tile_rows=if decode {1}else{n.min(256)};
-        let scores=self.handle(9,tile_rows*MAX_BLOCKS*4)?;
+        let scores=self.handle(9,tile_rows*max_blocks()*4)?;
         for first_row in (0..n).step_by(256) {
             let count=(n-first_row).min(256);let ct=count as u32;
             let iq_tile=iq_h.checked_subspan(n*512*4,first_row*512*4,count*512*4)?;
@@ -72,13 +72,13 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
             let ids_tile=out[3].checked_subspan(n*CAP*4,first_row*CAP*4,count*CAP*4)?;
             let tile_reach=(p+first_row+count)/4+1;
             if decode {
-                push(Launch::DecodeScores,vec![A::Address(pooled_h),A::Address(dead_h),A::Address(iq_tile),A::Address(steps_tile),A::I32(1),A::I64(MAX_BLOCKS as i64),A::Address(scores)])?;
+                push(Launch::DecodeScores,vec![A::Address(pooled_h),A::Address(dead_h),A::Address(iq_tile),A::Address(steps_tile),A::I32(1),A::I64(max_blocks() as i64),A::Address(scores)])?;
             } else {
-                push(Launch::Tc{t:ct,reach:tile_reach as u32},vec![A::Address(pooled_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(count as i64),A::I64(MAX_BLOCKS as i64),A::I64(tile_reach as i64),A::Address(scores)])?;
-                push(Launch::ScoreTail(ct),vec![A::Address(dead_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(MAX_BLOCKS as i64),A::Address(scores)])?;
+                push(Launch::Tc{t:ct,reach:tile_reach as u32},vec![A::Address(pooled_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(count as i64),A::I64(max_blocks() as i64),A::I64(tile_reach as i64),A::Address(scores)])?;
+                push(Launch::ScoreTail(ct),vec![A::Address(dead_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(max_blocks() as i64),A::Address(scores)])?;
             }
-            push(Launch::ScoreScan((count*MAX_BLOCKS)as u32),vec![A::Address(scores),A::Address(steps_tile),A::I32(count as i32),A::I64(MAX_BLOCKS as i64),A::Address(status),A::U32(4)])?;
-            push(Launch::Topk(ct),vec![A::Address(scores),A::Address(steps_tile),A::I64(MAX_BLOCKS as i64),A::I64(CAP as i64),A::Address(ids_tile)])?;
+            push(Launch::ScoreScan((count*max_blocks())as u32),vec![A::Address(scores),A::Address(steps_tile),A::I32(count as i32),A::I64(max_blocks() as i64),A::Address(status),A::U32(4)])?;
+            push(Launch::Topk(ct),vec![A::Address(scores),A::Address(steps_tile),A::I64(max_blocks() as i64),A::I64(CAP as i64),A::Address(ids_tile)])?;
         }
         push(Launch::Round((n*128)as u32),vec![A::Address(raw_h),A::I64((n*128)as i64)])?;
         push(Launch::Scan((n*128)as u32),vec![A::Address(raw_h),A::I64((n*128)as i64),A::Address(status),A::U32(5)])?;

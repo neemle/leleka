@@ -17,14 +17,14 @@ impl<'ctx> Context<'ctx> {
         {
             return Err(Error::UnsupportedQwenOperation);
         }
-        let mut sizes = SIZES;
+        let mut sizes = sizes();
         for n in &mut sizes[..4] {
             *n = 4;
         }
         sizes[4] = 608;
         sizes[7] = 49152;
         sizes[8] = 2048;
-        sizes[9] = MAX_BLOCKS * 4;
+        sizes[9] = max_blocks() * 4;
         let bytes = sizes.iter().try_fold(0usize, |sum, n| {
             sum.checked_add(*n).ok_or(Error::BudgetExceeded)
         })?;
@@ -104,7 +104,7 @@ impl<'ctx> OriginalQsaResidentScalarIndex<'ctx> {
         if resident.in_flight
             || resident.unpublished
             || resident.next_position() != p
-            || p >= 262144
+            || p >= crate::serving_context::geometry().cells()
             || !std::ptr::eq(resident.context, context)
         {
             return Err(Error::InvalidQwenShape);

@@ -69,7 +69,7 @@ impl MtpVerifiedWindow {
 // temporaries: actual 64MiB payload, cell/allocator metadata, three bounded
 // pointer vectors, and conversion Vec + immutable actual whole-prompt Box.
 fn kv_prefill_host_charge(prompt_len: usize) -> Result<usize> {
-    if !(2..=262144).contains(&prompt_len) {
+    if !(2..=crate::qwen_forward::contract::serving_cells() as usize).contains(&prompt_len) {
         return Err(Error::InvalidDimension);
     }
     (64usize * 1024 * 1024)
@@ -107,7 +107,7 @@ impl MtpDecoder {
         if prompt.len() == 1 {
             return Ok(decoder);
         }
-        if !(2..=262144).contains(&prompt.len()) {
+        if !(2..=crate::qwen_forward::contract::serving_cells() as usize).contains(&prompt.len()) {
             return Err(Error::InvalidDimension);
         }
         // Admit this persistent baseline before allocating the owner/queue.
@@ -167,7 +167,7 @@ impl MtpDecoder {
     ) -> Result<()> {
         let (token, position, _, origin) = source.mtp_source(binding, target)?;
         if committed.is_empty()
-            || committed.len() > 262144
+            || committed.len() as u64 > crate::qwen_forward::contract::serving_cells()
             || position.get().checked_add(1) != Some(committed.len() as u64)
             || committed.last().copied() != Some(token.get())
         {
@@ -648,7 +648,7 @@ impl MtpDecoder {
                 let product = QwenForward::step_for_mtp_cached(
                     binding,
                     expected,
-                    Position::new(position, Dimension::new(262144)?)?,
+                    Position::new(position, crate::qwen_forward::contract::position_dimension())?,
                     target,
                     output,
                     kar_cache.as_deref_mut(),
@@ -720,7 +720,7 @@ fn needed_draft_predictions(capacity: usize, limit: usize) -> Result<usize> {
 
 fn window_limit(position: u64, depth: usize, remaining: usize) -> Result<usize> {
     let next = position.checked_add(1).ok_or(Error::Overflow)?;
-    let available = 262144_u64.checked_sub(next).ok_or(Error::InvalidPosition)?;
+    let available = crate::qwen_forward::contract::serving_cells().checked_sub(next).ok_or(Error::InvalidPosition)?;
     let limit = depth
         .min(remaining)
         .min(usize::try_from(available).map_err(|_| Error::Overflow)?);

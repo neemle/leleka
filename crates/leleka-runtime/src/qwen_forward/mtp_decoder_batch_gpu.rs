@@ -287,7 +287,7 @@ fn check_loaded<'ctx>(
             crate::model_binding::qwen4exp_input::BoundLayerKind::Qsa => (g, q + 1),
         });
     assert_eq!(disposition, (36, 12));
-    let bounds = Dimension::new(262144).unwrap();
+    let bounds = crate::qwen_forward::contract::position_dimension();
     let vocab = Dimension::new(VOCAB as u64).unwrap();
     let zero = TokenId::new(0, vocab).unwrap();
     let mut target = QwenSession::for_binding_on_shared_device(binding, Rc::clone(context));

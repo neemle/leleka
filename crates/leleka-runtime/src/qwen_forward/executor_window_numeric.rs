@@ -126,7 +126,7 @@ fn run<'driver>(
     dense: &DenseWeightCache<'_>,
 ) -> Result<WindowProofReport> {
     let vocab = Dimension::new(248320)?;
-    let bounds = Dimension::new(262144)?;
+    let bounds = crate::qwen_forward::contract::position_dimension();
     let ids = tokens(4, vocab)?;
     let next = TokenId::new(0, vocab)?;
     let follow = TokenId::new(1, vocab)?;

@@ -27,7 +27,7 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  pub fn new(context:&'ctx Context<'ctx>,indices:[OriginalQsaResidentIndex<'ctx>;12],mapped:[OriginalQsaMappedJournal<'ctx>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>)->Result<Rc<Self>>{
   let end=indices[0].next_position();for(i,m)in indices.iter().zip(mapped.iter()){i.validate_context(context)?;m.validate_context(context)?;if i.in_flight||i.unpublished||i.end!=end||m.next_position()!=end{return Err(Error::InvalidQwenShape)}}
   for g in gamma{whole(context,g,512)?;for i in &indices{for b in i.image.iter().flatten(){if overlaps(g,b)?{return Err(Error::OutputAliasesInput)}}}}
-  rope.validate(context,262144)?;
+  rope.validate(context,crate::serving_context::geometry().cells())?;
   for i in &indices{for b in i.image.iter().flatten(){if let Some(p)=rope.positions{if overlaps(p,b)?{return Err(Error::OutputAliasesInput)}}if let Some((cos,sin,_))=rope.angles{if overlaps(cos,b)?||overlaps(sin,b)?{return Err(Error::OutputAliasesInput)}}}}
   Ok(Rc::new(Self{context,indices:indices.map(RefCell::new),mapped:mapped.map(RefCell::new),gamma,rope,live:RefCell::new(Live{generation:0,position:end,rows:0,armed:false}),failed:Cell::new(false)}))
  }
@@ -68,7 +68,7 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
   self.validate_context(journal.context())?;let t=journal.geometry().max_t;if layer>=12||begin>=end||end>t{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;let gamma=whole(self.context,self.gamma[layer],512)?;
   let mut commands=Vec::new();commands.try_reserve_exact(end-begin).map_err(|_|Error::HostAllocation)?;let r=self.rope;
   let (name,cos,sin,max_pos)=match r.angles{Some((c,s,n))=>("verify_qsa_append_table",whole(self.context,c,n*128)?,whole(self.context,s,n*128)?,n as i32),None=>("verify_qsa_append_analytic",0,0,0)};
-  let positions=r.positions.map(|b|whole(self.context,b,262144*12)).transpose()?.unwrap_or(0);
+  let positions=r.positions.map(|b|whole(self.context,b,crate::serving_context::geometry().cells()*12)).transpose()?.unwrap_or(0);
   for row in begin..end{commands.push(Command::new(name,[1,1,1],[256,1,1],0,vec![Arg::Address(journal.address("idx_raw_L",(layer*t+row)*512,512)?),Arg::Address(if commit{journal.address("commit",(2+row)*4,4)?}else{journal.address("step",row*16,4)?}),Arg::I32(0),Arg::Address(gamma),Arg::F32(1e-6),Arg::Address(i.h(1,0,1536)?.qwen_address()),Arg::Address(i.h(2,0,512)?.qwen_address()),Arg::Address(i.h(0,0,i.image[0].as_ref().ok_or(Error::ContextPoisoned)?.len())?.qwen_address()),Arg::Address(i.h(3,0,4)?.qwen_address()),Arg::I32(journal.geometry().max_cells as i32),Arg::F32(r.theta_scale),Arg::F32(r.freq_scale),Arg::F32(r.corr_low),Arg::F32(r.corr_high),Arg::F32(r.ext_factor),Arg::F32(r.magnitude),Arg::Address(positions),Arg::Address(cos),Arg::Address(sin),Arg::I32(max_pos)])?);}journal.submit_qsa(capture,commands)
  }
  /// Publish the K/V half of a verifier window only from the append receipts

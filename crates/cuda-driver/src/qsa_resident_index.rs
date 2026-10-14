@@ -3,30 +3,30 @@
 use super::*;
 use std::{cell::Cell,rc::Rc};
 use super::resident_transfer::Transfer;
-const IMAGE_BYTES:usize=SIZES[0]+1536+512+4;
+fn image_bytes()->usize{sizes()[0]+1536+512+4}
 const CHECKPOINT_BYTES:usize=1536+512+512+4;
 struct Origin;
 struct Coverage{end:Cell<usize>}
 struct Saved<'ctx>{origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,end:usize,bytes:DeviceBuffer<'ctx>}
 #[derive(Clone)]
 pub struct OriginalQsaIndexCheckpoint<'ctx>(Rc<Saved<'ctx>>);
-impl OriginalQsaIndexCheckpoint<'_>{pub fn next_position(&self)->usize{self.0.end}pub fn device_bytes(&self)->usize{CHECKPOINT_BYTES}pub fn validate_retained(&self,context:&Context<'_>)->Result<()>{if !std::ptr::eq(context,self.0.bytes.context){return Err(Error::ContextMismatch)}if self.0.bytes.context.is_poisoned(){return Err(Error::ContextPoisoned)}if self.0.end>262144||self.0.end>self.0.coverage.end.get()||self.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}self.0.bytes.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(CHECKPOINT_BYTES,4)}}
+impl OriginalQsaIndexCheckpoint<'_>{pub fn next_position(&self)->usize{self.0.end}pub fn device_bytes(&self)->usize{CHECKPOINT_BYTES}pub fn validate_retained(&self,context:&Context<'_>)->Result<()>{if !std::ptr::eq(context,self.0.bytes.context){return Err(Error::ContextMismatch)}if self.0.bytes.context.is_poisoned(){return Err(Error::ContextPoisoned)}if self.0.end>crate::serving_context::geometry().cells()||self.0.end>self.0.coverage.end.get()||self.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}self.0.bytes.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(CHECKPOINT_BYTES,4)}}
 pub struct OriginalQsaResidentIndex<'ctx>{
  pub(super) context:&'ctx Context<'ctx>,origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,pub(super) end:usize,
  image:[Option<DeviceBuffer<'ctx>>;4],copy:Option<Transfer>,failed:bool,pub(super) in_flight:bool,pub(super) unpublished:bool,
 }
 impl<'ctx> Context<'ctx>{pub fn original_qsa_resident_index(&'ctx self)->Result<OriginalQsaResidentIndex<'ctx>>{OriginalQsaResidentIndex::new(self)}}
 impl<'ctx> OriginalQsaResidentIndex<'ctx>{
- pub const fn device_bytes()->usize{IMAGE_BYTES}
+ pub fn device_bytes()->usize{image_bytes()}
  fn new(context:&'ctx Context<'ctx>)->Result<Self>{
-  let n=IMAGE_BYTES.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
+  let n=image_bytes().checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
   if context.is_poisoned(){return Err(Error::ContextPoisoned)}
   if context.allocated_bytes().checked_add(n).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<n{return Err(Error::BudgetExceeded)}
   let mut s=Self{context,origin:Rc::new(Origin),epoch:0,coverage:Rc::new(Coverage{end:Cell::new(0)}),end:0,image:std::array::from_fn(|_|None),copy:None,failed:false,in_flight:false,unpublished:false};
   let op=(||->Result<()>{s.copy=Some(Transfer::new()?);
    // One-time bounded initialization, never a whole host index image. Each
    // upload owns its actual staging until completion; no 33MiB host allocation.
-   let zero=[0u8;65536];for(i,n)in [SIZES[0],1536,512,4].into_iter().enumerate(){
+   let zero=[0u8;65536];for(i,n)in [sizes()[0],1536,512,4].into_iter().enumerate(){
     s.image[i]=Some(context.allocate(n)?);let b=s.image[i].as_mut().ok_or(Error::ContextPoisoned)?;
     for offset in (0..n).step_by(zero.len()){b.copy_from_range(offset,&zero[..(n-offset).min(zero.len())]).map_err(|e|{if !matches!(e,Error::HostAllocation){context.poison();context.retain_driver();}e})?;}
    }if context.memory_info()?.0<RESERVE{return Err(Error::BudgetExceeded)}Ok(())})();
@@ -37,9 +37,9 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
  pub fn next_position(&self)->usize{self.end}
  pub fn validate_context(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}self.validate()}
  pub(super) fn validate(&self)->Result<()>{if self.is_failed()||self.copy.is_none(){return Err(Error::ContextPoisoned)}
-  for(i,n)in [SIZES[0],1536,512,4].into_iter().enumerate(){let b=self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;if !std::ptr::eq(b.context,self.context)||b.len()!=n{return Err(Error::InvalidQwenShape)}b.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(n,4)?;}Ok(())}
+  for(i,n)in [sizes()[0],1536,512,4].into_iter().enumerate(){let b=self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;if !std::ptr::eq(b.context,self.context)||b.len()!=n{return Err(Error::InvalidQwenShape)}b.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(n,4)?;}Ok(())}
  pub fn validate_checkpoint(&self,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{self.validate()?;
-  if !Rc::ptr_eq(&self.origin,&s.0.origin)||self.epoch!=s.0.epoch||s.0.end>s.0.coverage.end.get()||s.0.end>262144||!std::ptr::eq(self.context,s.0.bytes.context)||s.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}Ok(())}
+  if !Rc::ptr_eq(&self.origin,&s.0.origin)||self.epoch!=s.0.epoch||s.0.end>s.0.coverage.end.get()||s.0.end>crate::serving_context::geometry().cells()||!std::ptr::eq(self.context,s.0.bytes.context)||s.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}Ok(())}
  pub(super) fn h(&self,i:usize,o:usize,n:usize)->Result<ffi::BufferHandle>{let b=self.image[i].as_ref().ok_or(Error::ContextPoisoned)?;b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(),o,n)}
  pub(super) fn copy_ranges(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,ranges:&[(ffi::BufferHandle,ffi::BufferHandle,usize)])->Result<()>{
   self.validate()?;ws.validate_context(self.context)?;
@@ -66,7 +66,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
   self.validate()?;if !std::ptr::eq(self.context,w.context){return Err(Error::ContextMismatch)}
   struct Placement<'a,'ctx>{owner:&'a mut OriginalQsaResidentIndex<'ctx>,workspace:&'a mut QsaPromptIndexWorkspace<'ctx>,sizes:[usize;4]}
   impl Drop for Placement<'_, '_>{fn drop(&mut self){for i in 0..4{std::mem::swap(&mut self.owner.image[i],&mut self.workspace.buffers[i]);self.workspace.sizes[i]=self.sizes[i];}if self.workspace.is_failed(){self.owner.failed=true}}}
-  let sizes=std::array::from_fn(|i|w.sizes[i]);for i in 0..4{std::mem::swap(&mut self.image[i],&mut w.buffers[i]);w.sizes[i]=[SIZES[0],1536,512,4][i];}
+  let image_sizes=[sizes()[0],1536,512,4];let sizes=std::array::from_fn(|i|w.sizes[i]);for i in 0..4{std::mem::swap(&mut self.image[i],&mut w.buffers[i]);w.sizes[i]=image_sizes[i];}
   let placement=Placement{owner:self,workspace:w,sizes};f(&mut *placement.workspace)
  }
  pub fn reset(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<()>{self.validate()?;if self.in_flight{return Err(Error::InvalidQwenShape)}ws.validate_context(self.context)?;

@@ -10,7 +10,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         if resident.in_flight||resident.unpublished||resident.next_position()!=prior.next_position()||!std::ptr::eq(resident.context,self.context){return Err(Error::InvalidQwenShape)}
         let p=prior.next_position();let p0=u32::try_from(p).map_err(|_|Error::InvalidQwenShape)?;let t=read.rows();
         if t==0||t>self.capacity{return Err(Error::InvalidQwenShape)}
-        if p.checked_add(t).is_none_or(|end|end>262144){return Err(Error::InvalidQwenShape)}
+        if p.checked_add(t).is_none_or(|end|end>crate::serving_context::geometry().cells()){return Err(Error::InvalidQwenShape)}
         let needed=(t*512).checked_add(2564+RESERVE).ok_or(Error::BudgetExceeded)?;
         if self.context.allocated_bytes().checked_add(needed).is_none_or(|x|x>self.context.budget_bytes())||self.context.memory_info()?.0<needed{return Err(Error::BudgetExceeded)}
         let start=resident.checkpoint(ws)?;let raw_rows=self.context.allocate(t*512)?;
@@ -37,7 +37,8 @@ impl<'lease,'index,'weights,'arena,'loan,'ctx> OriginalQsaResidentSelection<'lea
     pub(crate) fn attention_spans(&self,c:&Context<'_>)->Result<(ffi::BufferHandle,ffi::BufferHandle,ffi::BufferHandle,ffi::BufferHandle)>{self.validate(c)?;let b=self.owner.steps.as_ref().ok_or(Error::ContextPoisoned)?;Ok((arena_span(&self.read,"q",24576)?,arena_span(&self.read,"sel_ids",CAP*4)?,b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(),0,self.rows()*16)?,arena_span(&self.read,"attn",24576)?))}
     pub(crate) fn kv_stage_spans(&self,c:&Context<'_>)->Result<[ffi::BufferHandle;4]>{
         self.validate(c)?;let mut spans=Vec::new();spans.try_reserve_exact(4).map_err(|_|Error::HostAllocation)?;
-        for(name,bytes)in[("kv_k_q",134217728),("kv_v_q",134217728),("kv_k_scale",4194304),("kv_v_scale",4194304)]{
+        let runs=crate::serving_context::geometry().stage_runs().map_err(|_|Error::InvalidSize)?;
+        for(name,bytes)in[("kv_k_q",runs[0]),("kv_v_q",runs[1]),("kv_k_scale",runs[2]),("kv_v_scale",runs[3])]{
             let(h,n)=self.read.lease().span(PrefillPhase::Common,name)?;if n!=bytes{return Err(Error::InvalidQwenShape)}h.validate_projection_extent(n,256)?;
             for(old,size)in &spans{if h.overlaps(n,*old,*size){return Err(Error::OutputAliasesInput)}}
             for(q,nq)in [(arena_span(&self.read,"Kc",2048)?,self.rows()*2048),(arena_span(&self.read,"Vc",2048)?,self.rows()*2048),(arena_span(&self.read,"q",24576)?,self.rows()*24576),(arena_span(&self.read,"sel_ids",CAP*4)?,self.rows()*CAP*4),(arena_span(&self.read,"attn",24576)?,self.rows()*24576),(common(&self.read,S::Block,10240)?,self.rows()*10240)]{if h.overlaps(n,q,nq){return Err(Error::OutputAliasesInput)}}spans.push((h,n));
@@ -86,7 +87,7 @@ impl<'lease,'index,'weights,'arena,'loan,'ctx> OriginalQsaResidentSelection<'lea
 pub struct OriginalQsaResidentPromptDevice<'ctx>{inner:OriginalQsaPromptDevice<'ctx>}
 impl<'ctx> Context<'ctx>{pub fn original_qsa_resident_prompt_device(&'ctx self,capacity:usize,packing:QsaNativePacking)->Result<OriginalQsaResidentPromptDevice<'ctx>>{Ok(OriginalQsaResidentPromptDevice{inner:OriginalQsaPromptDevice::new_resident(self,capacity,packing)?})}}
 impl<'ctx> OriginalQsaResidentPromptDevice<'ctx>{
- pub fn device_bytes(capacity:usize)->Result<usize>{OriginalQsaPromptDevice::device_bytes(capacity)?.checked_sub(SIZES[0]+SIZES[1]+SIZES[2]+SIZES[3]).and_then(|n|n.checked_add(16)).ok_or(Error::BudgetExceeded)}
+ pub fn device_bytes(capacity:usize)->Result<usize>{OriginalQsaPromptDevice::device_bytes(capacity)?.checked_sub({let z=sizes();z[0]+z[1]+z[2]+z[3]}).and_then(|n|n.checked_add(16)).ok_or(Error::BudgetExceeded)}
  pub fn allocated_bytes(&self)->usize{self.inner.allocated_bytes()}pub fn is_failed(&self)->bool{self.inner.is_failed()}
  #[allow(clippy::too_many_arguments)]
  pub fn prepare<'lease,'index,'weights,'arena,'loan>(&'lease mut self,read:OriginalDeviceGrRead<'arena,'loan,'ctx>,ws:&mut NativeBatchWorkspace<'ctx>,resident:&'index mut OriginalQsaResidentIndex<'ctx>,prior:&OriginalQsaIndexCheckpoint<'ctx>,weights:OriginalQsaPromptWeights<'weights,'ctx>)->Result<OriginalQsaResidentSelection<'lease,'index,'weights,'arena,'loan,'ctx>>{self.inner.prepare_resident(read,ws,resident,prior,weights)}
@@ -100,7 +101,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         if [INDEX,SELECT,POSTOPS,DECODE_POSTOPS].iter().any(|x|x.starts_with(b"// UNSEALED")){return Err(Error::UnsupportedQwenOperation)}
         if context.is_poisoned(){return Err(Error::ContextPoisoned)}
         if context.allocated_bytes().checked_add(required).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<required{return Err(Error::BudgetExceeded)}
-        let mut sizes=SIZES;for n in &mut sizes[..4]{*n=4;}for i in [4,5,6,7,8]{sizes[i]=4}sizes[9]=capacity.min(256)*MAX_BLOCKS*4;
+        let mut sizes=sizes();for n in &mut sizes[..4]{*n=4;}for i in [4,5,6,7,8]{sizes[i]=4}sizes[9]=capacity.min(256)*max_blocks()*4;
         let index=QsaPromptIndexWorkspace{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,failed:false};
         let mut owner=Self{context,capacity,packing,index:Some(index),scratch:None,steps:None,dequant:None,pack:None,gate:None,failed:false};
         let operation=(||->Result<()>{for(i,n)in sizes.into_iter().enumerate(){owner.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i]=Some(context.allocate(n)?)}

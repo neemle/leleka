@@ -11,7 +11,7 @@ fn token(value: u64) -> TokenId {
 }
 
 fn position(value: u64) -> Position {
-    Position::new(value, Dimension::new(262_144).unwrap()).unwrap()
+    Position::new(value, crate::qwen_forward::contract::position_dimension()).unwrap()
 }
 
 fn layer(value: u64) -> LayerId {
