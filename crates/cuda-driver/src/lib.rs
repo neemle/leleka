@@ -59,6 +59,7 @@ mod mtp_dense_kv;
 mod original_mtp_actor;
 mod original_mtp_coupled;
 mod original_mtp_loader;
+mod original_mtp_rt;
 mod original_session_state;
 mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
