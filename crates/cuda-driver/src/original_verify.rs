@@ -100,6 +100,21 @@ impl Physical<'_>{
   for(name,ptx,entries)in sealed{match Module::load(ptx,entries){Ok(m)=>{match self.window.try_borrow_mut(){Ok(mut w)=>w.push((name,m)),Err(_)=>{result=combine(result,Err(Error::InvalidQwenShape));break}}},Err(error)=>{result=combine(result,Err(error));break}}}
   let pop=guard.finish();if result.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}combine(result,pop)
  }
+ /// `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` of loaded window entries, once, before any capture
+ /// (what Original does for the fused GR down kernels).
+ fn configure_window_shared(&self,attrs:&[(&'static kernels::AssetSpec,&'static str,usize)])->Result<()>{
+  self.validate(self.context)?;if attrs.is_empty(){return Ok(())}
+  let guard=self.context.enter()?;let mut result=Ok(());
+  {let loaded=self.window.try_borrow().map_err(|_|Error::InvalidQwenShape)?;for(spec,entry,bytes)in attrs{match loaded.iter().find(|(n,_)|*n==spec.name){Some((_,m))=>{result=combine(result,m.set_max_dynamic_shared(entry,*bytes))},None=>{result=combine(result,Err(Error::InvalidDriverValue(spec.unsealed)))}}}}
+  let pop=guard.finish();if result.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}combine(result,pop)
+ }
+ /// `cuDeviceGetAttribute` of the verifier context's device (compute capability and shared-memory limits that Original
+ /// reads when it picks kernel variants).
+ fn window_device_attribute(&self,attribute:i32)->Result<i32>{
+  self.validate(self.context)?;let guard=self.context.enter()?;
+  let value=match self.module.as_ref(){Some(m)=>m.device_attribute(attribute),None=>Err(Error::ContextPoisoned)};
+  let pop=guard.finish();if value.as_ref().err().is_some_and(transport)||pop.is_err(){self.failed.set(true);poison(self.context)}pop?;value
+ }
  fn mapped_address(&self,i:usize,offset:usize,bytes:usize)->Result<u64>{self.mapped.get(i).ok_or(Error::InvalidQwenShape)?.try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.address(offset,bytes)}
  fn close(&mut self)->Result<()>{if self.arena.is_none()&&self.prof.is_none()&&self.module.is_none()&&self.qsa_module.is_none()&&self.window.get_mut().is_empty(){return Ok(())}self.failed.set(true);if self.context.is_poisoned(){if let Some(b)=self.arena.take(){std::mem::forget(b)}if let Some(b)=self.prof.take(){std::mem::forget(b)}if let Some(m)=self.module.take(){std::mem::forget(m)}if let Some(m)=self.qsa_module.take(){std::mem::forget(m)}for(_,m)in self.window.get_mut().drain(..){std::mem::forget(m)}for m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){std::mem::forget(m)}return Err(Error::ContextPoisoned)}let sync=self.context.synchronize();if sync.is_err(){poison(self.context);return combine(sync,self.close())}let mut result=combine(self.arena.take().map_or(Ok(()),DeviceBuffer::release),self.prof.take().map_or(Ok(()),DeviceBuffer::release));if self.context.is_poisoned(){return combine(result,self.close())}let guard=match self.context.enter(){Ok(g)=>g,Err(e)=>return combine(combine(result,Err(e)),self.close())};for mut m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){result=combine(result,m.close());if result.is_err(){std::mem::forget(m)}}let mut unload=combine(self.module.take().map_or(Ok(()),Module::close),self.qsa_module.take().map_or(Ok(()),Module::close));for(_,m)in self.window.get_mut().drain(..){unload=combine(unload,m.close());}let pop=guard.finish();if unload.is_err()||pop.is_err(){poison(self.context)}combine(combine(result,unload),pop)}
 }
@@ -216,6 +231,8 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
  }
  /// Pre-capture: load the sealed PTX assets the window producers will launch from.
  pub(crate) fn ensure_window_assets(&self,specs:&[&'static kernels::AssetSpec])->Result<()>{self.physical.ensure_window_assets(specs)}
+ pub(crate) fn configure_window_shared(&self,attrs:&[(&'static kernels::AssetSpec,&'static str,usize)])->Result<()>{self.physical.configure_window_shared(attrs)}
+ pub(crate) fn window_device_attribute(&self,attribute:i32)->Result<i32>{self.physical.window_device_attribute(attribute)}
  /// Launch window kernels (any loaded sealed asset) on the capture stream, in order.
  pub(crate) fn submit_launches(&self,capture:&mut OriginalCapture<'_, 'ctx>,launches:Vec<kernels::Launch>)->Result<()>{
   capture.validate_context(self.physical.context)?;let stream=capture.stream_handle(self.physical.context)?;
