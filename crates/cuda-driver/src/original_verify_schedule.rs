@@ -5,6 +5,7 @@ use super::*;
 use crate::{OriginalGpuStream,OriginalGpuEvent,OriginalGpuGraph,OriginalCapturePolicy,OriginalStreamKind,OriginalEventKind,NativeHeadSampling,NativeHeadSelection};
 use crate::OriginalNativeHeadGraphResources;
 use std::time::{Duration,Instant};
+use std::io::Write;
 /// CPU source callback receives borrowed actual mapped layer rows. No tensor or
 /// source certificate is minted; Root keeps descriptor/cache owners through it.
 pub struct OriginalVerifyCpuRows<'a>{pub layer:usize,pub group:usize,pub first_row:usize,pub activation:&'a [f32],pub ids:&'a [i32],pub route_weights:&'a [f32]}
@@ -17,11 +18,15 @@ pub struct OriginalVerifier<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNa
  bank:Option<OriginalVerifyBank<'ctx>>,compute:Option<OriginalGpuStream<'ctx>>,copy:Option<OriginalGpuStream<'ctx>>,
  window:[Option<OriginalGpuGraph<'ctx,R>>;8],commit:Option<OriginalGpuGraph<'ctx,R>>,event:Option<OriginalGpuEvent<'ctx>>,
  split:bool,groups:[usize;8],commit_pending:bool,window_ready:bool,active:bool,failed:bool,windows:u64,commits:u64,resource_keys:Option<(usize,usize)>,completed_generation:Option<u64>,completed_ids:[i32;8],
+ registration:Option<diag::Registration>,released:bool,profile:OriginalVerifyProfile,test_stall:u64,
 }
 impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>> OriginalVerifier<'ctx,R>{
  pub fn new(context:&'ctx Context<'ctx>,geometry:OriginalVerifyGeometry)->Result<Self>{
-  let mut owner=Self{bank:None,compute:None,copy:None,window:std::array::from_fn(|_|None),commit:None,event:None,split:false,groups:[0;8],commit_pending:false,window_ready:false,active:false,failed:false,windows:0,commits:0,resource_keys:None,completed_generation:None,completed_ids:[0;8]};
-  let operation=(||{owner.bank=Some(context.original_verify_bank(geometry)?);owner.copy=Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);owner.compute=Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);owner.event=Some(context.original_gpu_event(OriginalEventKind::Completion)?);Ok(())})();
+  let mut owner=Self{bank:None,compute:None,copy:None,window:std::array::from_fn(|_|None),commit:None,event:None,split:false,groups:[0;8],commit_pending:false,window_ready:false,active:false,failed:false,windows:0,commits:0,resource_keys:None,completed_generation:None,completed_ids:[0;8],registration:None,released:false,profile:OriginalVerifyProfile::default(),test_stall:0};
+  let operation=(||{owner.bank=Some(context.original_verify_bank(geometry)?);
+   // #267 test hook, off unless set: withhold the last layer's flag in the N-th window (1-based).
+   owner.test_stall=std::env::var("STRATA_TEST_VERIFY_STALL").ok().and_then(|v|v.trim().parse::<u64>().ok()).unwrap_or(0);
+   owner.registration=Some(diag::Registration::new(owner.bank.as_ref().ok_or(Error::ContextPoisoned)?.host_words()?));owner.copy=Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);owner.compute=Some(context.original_gpu_stream(OriginalStreamKind::NonBlocking)?);owner.event=Some(context.original_gpu_event(OriginalEventKind::Completion)?);Ok(())})();
   if let Err(primary)=operation{return combine(Err(primary),owner.close_inner())}Ok(owner)
  }
  pub fn bank(&self)->Result<&OriginalVerifyBank<'ctx>>{self.bank.as_ref().ok_or(Error::ContextPoisoned)}
@@ -48,6 +53,8 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  /// Callback must finish actual expert/source work before returning. An error
  /// releases every wait and drains both streams before preserving that primary.
  pub fn run(&mut self,tokens:&[i32],position:usize,ple:Option<&[f32]>,sampling:NativeHeadSampling<'_,'ctx>,mut pool:impl FnMut(OriginalVerifyCpuRows<'_>,&mut OriginalVerifyCpuSink<'_,'ctx>,&mut OriginalGpuStream<'ctx>)->Result<()>)->Result<OriginalVerifyWindowResult>{
+  // #267: a released verifier (a window the GPU never finished) refuses every later window.
+  if self.released||self.registration.as_ref().is_some_and(diag::Registration::is_released){return Err(Error::InvalidDriverValue("Verifier released: an earlier window never finished on the GPU (#267)"))}
   if self.failed||self.active||self.window_ready||self.commit.is_none(){return Err(Error::InvalidQwenShape)}if sampling.position!=position as u64{return Err(Error::InvalidQwenShape)}let t=tokens.len();if !(1..=self.bank()?.geometry().max_t).contains(&t)||self.window[t-1].is_none(){return Err(Error::InvalidQwenShape)}
   let wants_ple=self.window[t-1].as_ref().ok_or(Error::InvalidQwenShape)?.verifier_uses_ple()?;
   if wants_ple!=ple.is_some(){return Err(Error::InvalidQwenShape)}
@@ -57,13 +64,14 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   let generation=self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage(tokens,position)?;
   if let Some(ple)=ple{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_ple(ple)?}
   self.window[t-1].as_ref().ok_or(Error::ContextPoisoned)?.verifier_begin_window(self.bank()?)?;
-  self.active=true;
+  self.active=true;if let Some(r)=&self.registration{r.begin_window(t,position as u64)}
   let operation=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<NativeHeadSelection>{
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
    let _=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;
    let groups=self.groups[t-1];for k in 0..48*groups{
     let layer=k/groups;let group=k%groups;let want=(k+1)as u32;let start=Instant::now();let mut last_flush=start;let mut spins=0u32;
-    loop{if self.bank()?.doorbell_sequence()?>=want{break}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue}let now=Instant::now();if now.duration_since(last_flush)>Duration::from_micros(2000){last_flush=now;let q=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;if q&&self.bank()?.doorbell_sequence()?<want{return Err(Error::InvalidDriverValue("Verifier layer never rang"))}}if now.duration_since(start)>Duration::from_secs(20){return Err(Error::InvalidDriverValue("Verifier layer doorbell timeout"))}}
+    if let Some(r)=&self.registration{r.layer_step(want)}
+    loop{if self.bank()?.doorbell_sequence()?>=want{break}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue}let now=Instant::now();if self.registration.as_ref().is_some_and(diag::Registration::is_released){return Err(Error::InvalidDriverValue("Verifier window released while waiting for a layer (#267)"))}if now.duration_since(last_flush)>Duration::from_micros(2000){last_flush=now;let q=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;if q&&self.bank()?.doorbell_sequence()?<want{return Err(Error::InvalidDriverValue("Verifier layer never rang"))}}if now.duration_since(start)>Duration::from_secs(20){return Err(Error::InvalidDriverValue("Verifier layer doorbell timeout"))}}
     let begin=if group==0{0}else{t.div_ceil(2)};let end=if groups==2&&group==0{t.div_ceil(2)}else{t};let rows=end-begin;let g=self.bank()?.geometry();let physical=self.bank()?.physical.clone();
     let x=physical.mapped[6].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let ids=physical.mapped[7].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
@@ -74,14 +82,18 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
     // producers publish A and raise B only from completed host callbacks.
     let flag=self.bank()?.physical.mapped[11].try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)?;
     if flag!=want{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(group,want)?}
-    self.bank.as_mut().ok_or(Error::ContextPoisoned)?.physical.mapped[10].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,want)?;
+    let stalled=self.test_stall>0&&self.windows+1==self.test_stall&&k+1==48*groups;
+    if !stalled{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.physical.mapped[10].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,want)?;}
    }
    // Original order: compute fence, then copy-stream fence (no late flag B),
    // then request sampling with Philox counter tied to actual position.
    let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;
    self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+   // The window's GPU stage stamps (single-group windows only, as in Original).
+   if groups==1&&self.bank()?.profile_enabled(){let stamps=self.bank()?.read_profile()?;self.profile.add_window(&stamps,48,|l|l%4==3);}
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.verifier_head_after_drain(self.compute.as_mut().ok_or(Error::ContextPoisoned)?,&receipt,sampling)
   }));
+  if let Some(r)=&self.registration{r.end_window()}
   match operation{Ok(Ok(selection))=>{if selection.ids().len()!=t||selection.position()!=position as u64||selection.vocabulary()!=self.bank()?.geometry().vocabulary{self.failed=true;return combine(Err(Error::InvalidQwenShape),self.abort_gpu_waits())}self.completed_ids[..t].copy_from_slice(selection.ids());self.active=false;self.window_ready=true;self.completed_generation=Some(generation);self.windows=self.windows.checked_add(1).ok_or(Error::InvalidSize)?;Ok(OriginalVerifyWindowResult{selection,generation,first_position:position,rows:t})},Ok(Err(primary))=>{self.failed=true;let cleanup=self.abort_gpu_waits();combine(Err(primary),cleanup)},Err(panic)=>{self.failed=true;let _=self.abort_gpu_waits();std::panic::resume_unwind(panic)}}
  }
  /// n_keep is meaningful only after the actual preceding window completes.
@@ -109,8 +121,58 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   let resources=commit.resources_after_wait()?;resources.verifier_journal().canonical.with_layer(layer,consume)
  }
  pub fn with_committed_qsa<R0>(&mut self,layer:usize,consume:impl FnOnce(&mut crate::OriginalQsaResidentIndex<'ctx>)->Result<R0>)->Result<R0>{if self.active||self.failed||self.window_ready{return Err(Error::InvalidQwenShape)}self.wait_commit()?;if self.commits==0{return Err(Error::InvalidQwenShape)}let commit=self.commit.as_mut().ok_or(Error::InvalidQwenShape)?;let resources=commit.resources_after_wait()?;resources.verifier_qsa().with_committed_index(layer,consume)}
+ /// The watchdog's view of this verifier's window (issue #31 `Verifier::diag`). `None` once closed.
+ pub fn diag(&self)->Option<OriginalVerifyDiag>{self.registration.as_ref().map(diag::Registration::snapshot)}
+ pub fn write_diag(&self,f:&mut dyn Write)->std::io::Result<()>{match self.diag(){Some(d)=>d.write_to(f),None=>Ok(())}}
+ /// True once a release ran: every later window is refused.
+ pub fn is_released(&self)->bool{self.released||self.registration.as_ref().is_some_and(diag::Registration::is_released)}
+ /// #267 `release_gpu_waits(timeout_ms)` on the owner thread: raise every flag the window's spin
+ /// kernels wait on past any ring so a window the GPU cannot finish drains, then wait up to
+ /// `timeout` for both streams. `Ok(true)` when they finished. This verifier then refuses every
+ /// later window (the window ran on whatever the flags guarded). A watchdog THREAD uses
+ /// `original_verify_release_live`, which needs no driver call.
+ pub fn release_gpu_waits(&mut self,timeout:Duration)->Result<bool>{
+  self.released=true;if let Some(r)=&self.registration{r.mark_released()}
+  let mut result=self.bank.as_mut().map_or(Ok(()),OriginalVerifyBank::release_gpu_waits);let start=Instant::now();let mut drained=true;
+  for stream in [self.compute.as_ref(),self.copy.as_ref()].into_iter().flatten(){loop{match stream.query(){Ok(true)=>break,Ok(false)=>{if start.elapsed()>timeout{drained=false;break}std::thread::sleep(Duration::from_millis(1))},Err(error)=>{result=combine(result,Err(error));drained=false;break}}}}
+  result.map(|()|drained)
+ }
+ /// `STRATA_VERIFY_PROFILE=1` GPU stage times of the windows since the last call, as one line;
+ /// empty when the profile is off or nothing was measured.
+ pub fn profile_report(&mut self)->String{self.profile.report()}
+ /// The completed window whose head logits may be read: a genuine `run` of the CURRENT staged
+ /// generation. A graph that was only captured (or one superseded by a newer stage) never qualifies.
+ fn with_completed_logits<T>(&self,read:impl FnOnce(&DeviceBuffer<'ctx>,usize,usize,usize)->Result<T>)->Result<T>{
+  self.require_completed_window()?;let bank=self.bank()?;let t=bank.last_t;let vocabulary=bank.geometry().vocabulary;
+  let logits=self.window.get(t.wrapping_sub(1)).and_then(Option::as_ref).ok_or(Error::InvalidQwenShape)?.verifier_completed_logits()?;
+  if logits.len()!=t.checked_mul(vocabulary).and_then(|n|n.checked_mul(4)).ok_or(Error::InvalidSize)?{return Err(Error::InvalidQwenShape)}
+  read(logits,t,vocabulary,bank.last_position)
+ }
+ fn read_logit_rows(&self,logits:&DeviceBuffer<'ctx>,first_row:usize,rows:usize,vocabulary:usize)->Result<Vec<f32>>{
+  let context=self.bank()?.physical.context;let bytes_len=rows.checked_mul(vocabulary).and_then(|n|n.checked_mul(4)).ok_or(Error::InvalidSize)?;
+  let span=handle(logits)?.checked_subspan(logits.len(),first_row*vocabulary*4,bytes_len)?;
+  let mut bytes=zero(bytes_len)?;let guard=context.enter()?;let copy=context.driver.api.copy_to(span,&mut bytes);let sync=context.driver.api.synchronize();let pop=guard.finish();
+  if copy.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){poison(context);std::mem::forget(bytes);return combine(combine(copy,sync),pop).map(|()|unreachable!())}
+  combine(combine(copy,sync),pop)?;
+  let mut values=Vec::new();values.try_reserve_exact(rows*vocabulary).map_err(|_|Error::HostAllocation)?;values.extend(bytes.as_chunks::<4>().0.iter().map(|b|f32::from_le_bytes(*b)));Ok(values)
+ }
+ /// `Verifier::copy_logits`: row `t` of the last completed window's head logits, `vocabulary` floats.
+ pub fn copy_logits(&self,t:usize,host:&mut [f32])->Result<()>{
+  self.with_completed_logits(|logits,rows,vocabulary,_|{if t>=rows||host.len()!=vocabulary{return Err(Error::InvalidQwenShape)}host.copy_from_slice(&self.read_logit_rows(logits,t,1,vocabulary)?);Ok(())})
+ }
+ /// `Verifier::window_logprobs` with `STRATA_LOGPOS_TOPK` from the environment: one line per row of
+ /// the last completed window. `targets[t]` is the token at `first_position + t + 1`.
+ pub fn window_logprobs(&self,targets:&[i32],extra_id:i32,out:&mut dyn Write)->Result<()>{self.window_logprobs_topk(targets,extra_id,logpos_topk_from_environment(),out)}
+ pub fn window_logprobs_topk(&self,targets:&[i32],extra_id:i32,topk:usize,out:&mut dyn Write)->Result<()>{
+  self.with_completed_logits(|logits,rows,vocabulary,first|{
+   if targets.is_empty()||targets.len()>rows{return Err(Error::InvalidQwenShape)}
+   let values=self.read_logit_rows(logits,0,targets.len(),vocabulary)?;
+   write_window_logprobs(out,&values,vocabulary,targets,first as i64,extra_id,topk).map_err(|_|Error::InvalidDriverValue("window_logprobs output"))
+  })
+ }
  pub fn windows(&self)->u64{self.windows}
  fn abort_gpu_waits(&mut self)->Result<()>{
+  self.released=true;if let Some(r)=&self.registration{r.mark_released()}
   let mut result=self.bank.as_mut().map_or(Ok(()),OriginalVerifyBank::release_gpu_waits);let start=Instant::now();
   // Original #267 bounded release: no blocking wait on a spin kernel forever.
   for s in [self.compute.as_ref(),self.copy.as_ref()].into_iter().flatten(){loop{match s.query(){Ok(true)=>break,Ok(false)=>{if start.elapsed()>Duration::from_millis(5000){if let Some(bank)=&self.bank{poison(bank.physical.context)}result=combine(result,Err(Error::InvalidDriverValue("Verifier release timeout")));break}std::thread::sleep(Duration::from_millis(1));},Err(error)=>{result=combine(result,Err(error));break}}}}
@@ -118,6 +180,6 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   self.active=false;self.commit_pending=false;result
  }
  pub fn close(mut self)->Result<()>{self.close_inner()}
- fn close_inner(&mut self)->Result<()>{let mut result=if self.active||self.failed||self.window_ready{self.abort_gpu_waits()}else{self.wait_commit()};for graph in self.window.iter_mut().filter_map(Option::take).chain(self.commit.take()){result=combine(result,graph.close())}if let Some(e)=self.event.take(){result=combine(result,e.close())}if let Some(s)=self.compute.take(){result=combine(result,s.close())}if let Some(s)=self.copy.take(){result=combine(result,s.close())}if let Some(b)=self.bank.take(){result=combine(result,b.close())}result}
+ fn close_inner(&mut self)->Result<()>{let mut result=if self.active||self.failed||self.window_ready{self.abort_gpu_waits()}else{self.wait_commit()};for graph in self.window.iter_mut().filter_map(Option::take).chain(self.commit.take()){result=combine(result,graph.close())}if let Some(e)=self.event.take(){result=combine(result,e.close())}if let Some(s)=self.compute.take(){result=combine(result,s.close())}if let Some(s)=self.copy.take(){result=combine(result,s.close())}self.registration=None;if let Some(b)=self.bank.take(){result=combine(result,b.close())}result}
 }
 impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>> Drop for OriginalVerifier<'ctx,R>{fn drop(&mut self){let _=self.close_inner();}}

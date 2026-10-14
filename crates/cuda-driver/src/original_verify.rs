@@ -4,7 +4,13 @@
 #[path="original_verify_ffi.rs"] #[allow(unsafe_code)] pub(crate) mod abi;
 #[path="original_verify_mapped.rs"] #[allow(unsafe_code)] mod mapped;
 #[path="original_verify_layout.rs"] mod layout;
+#[path="original_verify_diag.rs"] #[allow(unsafe_code)] mod diag;
+#[path="original_verify_profile.rs"] mod profile;
+#[path="original_verify_logits.rs"] mod logits;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
+pub use diag::{OriginalVerifyDiag,original_verify_diagnostics,original_verify_live_count,original_verify_release_live,write_original_verify_diagnostics};
+pub use profile::{OriginalVerifyProfile,PROFILE_STAMPS_PER_LAYER,profile_stamp_slot,profile_stamp_words};
+pub use logits::{RowLogprob,analyse_row,logpos_topk_from_environment,top_k,write_row_line,write_window_logprobs};
 use abi::{Arg,Command,Module};
 use mapped::MappedAllocation;
 use crate::{Context,DeviceBuffer,Error,Result,combine};
@@ -68,12 +74,12 @@ impl OriginalVerifyCanonicalGdn<'_>{
  pub fn close(self)->Result<()>{match Rc::try_unwrap(self.inner){Ok(mut owner)=>owner.close_inner(),Err(_)=>Err(Error::InvalidQwenShape)}}
 }
 
-struct Physical<'ctx>{context:&'ctx Context<'ctx>,layout:OriginalVerifyLayout,arena:Option<DeviceBuffer<'ctx>>,mapped:[RefCell<Option<MappedAllocation>>;15],module:Option<Module>,qsa_module:Option<Module>,generation:Cell<u64>,failed:Cell<bool>}
+struct Physical<'ctx>{context:&'ctx Context<'ctx>,layout:OriginalVerifyLayout,arena:Option<DeviceBuffer<'ctx>>,prof:Option<DeviceBuffer<'ctx>>,mapped:[RefCell<Option<MappedAllocation>>;15],module:Option<Module>,qsa_module:Option<Module>,generation:Cell<u64>,failed:Cell<bool>}
 impl Physical<'_>{
  fn validate(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}if self.failed.get()||c.is_poisoned()||self.module.is_none()||self.qsa_module.is_none(){return Err(Error::ContextPoisoned)}admit(c,self.arena.as_ref().ok_or(Error::ContextPoisoned)?,self.layout.bytes).map(|_|())}
  fn span(&self,name:&str,offset:usize,bytes:usize)->Result<u64>{self.validate(self.context)?;let s=self.layout.span(name)?;let b=self.arena.as_ref().ok_or(Error::ContextPoisoned)?;if bytes==0||offset.checked_add(bytes).is_none_or(|n|n>s.bytes){return Err(Error::InvalidSize)}Ok(handle(b)?.checked_subspan(b.len(),s.offset+offset,bytes)?.qwen_address())}
  fn mapped_address(&self,i:usize,offset:usize,bytes:usize)->Result<u64>{self.mapped.get(i).ok_or(Error::InvalidQwenShape)?.try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.address(offset,bytes)}
- fn close(&mut self)->Result<()>{if self.arena.is_none()&&self.module.is_none()&&self.qsa_module.is_none(){return Ok(())}self.failed.set(true);if self.context.is_poisoned(){if let Some(b)=self.arena.take(){std::mem::forget(b)}if let Some(m)=self.module.take(){std::mem::forget(m)}if let Some(m)=self.qsa_module.take(){std::mem::forget(m)}for m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){std::mem::forget(m)}return Err(Error::ContextPoisoned)}let sync=self.context.synchronize();if sync.is_err(){poison(self.context);return combine(sync,self.close())}let mut result=self.arena.take().map_or(Ok(()),DeviceBuffer::release);if self.context.is_poisoned(){return combine(result,self.close())}let guard=match self.context.enter(){Ok(g)=>g,Err(e)=>return combine(combine(result,Err(e)),self.close())};for mut m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){result=combine(result,m.close());if result.is_err(){std::mem::forget(m)}}let unload=combine(self.module.take().map_or(Ok(()),Module::close),self.qsa_module.take().map_or(Ok(()),Module::close));let pop=guard.finish();if unload.is_err()||pop.is_err(){poison(self.context)}combine(combine(result,unload),pop)}
+ fn close(&mut self)->Result<()>{if self.arena.is_none()&&self.prof.is_none()&&self.module.is_none()&&self.qsa_module.is_none(){return Ok(())}self.failed.set(true);if self.context.is_poisoned(){if let Some(b)=self.arena.take(){std::mem::forget(b)}if let Some(b)=self.prof.take(){std::mem::forget(b)}if let Some(m)=self.module.take(){std::mem::forget(m)}if let Some(m)=self.qsa_module.take(){std::mem::forget(m)}for m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){std::mem::forget(m)}return Err(Error::ContextPoisoned)}let sync=self.context.synchronize();if sync.is_err(){poison(self.context);return combine(sync,self.close())}let mut result=combine(self.arena.take().map_or(Ok(()),DeviceBuffer::release),self.prof.take().map_or(Ok(()),DeviceBuffer::release));if self.context.is_poisoned(){return combine(result,self.close())}let guard=match self.context.enter(){Ok(g)=>g,Err(e)=>return combine(combine(result,Err(e)),self.close())};for mut m in self.mapped.iter_mut().filter_map(|m|m.get_mut().take()){result=combine(result,m.close());if result.is_err(){std::mem::forget(m)}}let unload=combine(self.module.take().map_or(Ok(()),Module::close),self.qsa_module.take().map_or(Ok(()),Module::close));let pop=guard.finish();if unload.is_err()||pop.is_err(){poison(self.context)}combine(combine(result,unload),pop)}
 }
 impl Drop for Physical<'_>{fn drop(&mut self){let _=self.close();}}
 /// One genuine fixed max-T bank. Root keeps this in every captured graph's
@@ -82,7 +88,7 @@ pub struct OriginalVerifyBank<'ctx>{physical:Rc<Physical<'ctx>>,last_t:usize,las
 impl<'ctx> OriginalVerifyBank<'ctx>{
  fn new(context:&'ctx Context<'ctx>,geometry:OriginalVerifyGeometry)->Result<Self>{
   let layout=OriginalVerifyLayout::new(geometry)?;let asset=sealed_asset(ASSET,ASSET_SHA)?;let qsa_asset=sealed_asset(QSA_ASSET,QSA_ASSET_SHA)?;admission(context,layout.bytes)?;
-  let mut owner=Physical{context,layout,arena:None,mapped:std::array::from_fn(|_|RefCell::new(None)),module:None,qsa_module:None,generation:Cell::new(0),failed:Cell::new(false)};
+  let mut owner=Physical{context,layout,arena:None,prof:None,mapped:std::array::from_fn(|_|RefCell::new(None)),module:None,qsa_module:None,generation:Cell::new(0),failed:Cell::new(false)};
   let operation=(||{
    let guard=context.enter()?;
    let loaded=(||{
@@ -90,7 +96,10 @@ impl<'ctx> OriginalVerifyBank<'ctx>{
     // Original mapped staging is retained and memset before the arena carve.
     for(i,n)in owner.layout.mapped_bytes.into_iter().enumerate(){*owner.mapped[i].get_mut()=Some(MappedAllocation::new(n)?);owner.mapped[i].get_mut().as_mut().ok_or(Error::ContextPoisoned)?.initialize_zero()?;}
     admission(context,owner.layout.bytes)?;owner.arena=Some(context.allocate(owner.layout.bytes)?);
-    let arena=owner.arena.as_ref().ok_or(Error::ContextPoisoned)?;context.driver.api.zero(handle(arena)?.qwen_address(),arena.len())
+    let arena=owner.arena.as_ref().ok_or(Error::ContextPoisoned)?;context.driver.api.zero(handle(arena)?.qwen_address(),arena.len())?;
+    // STRATA_VERIFY_PROFILE: the device stamp words (Verifier::init `prof_`); a failed allocation just turns the profile off.
+    if std::env::var_os("STRATA_VERIFY_PROFILE").is_some(){let bytes=profile::profile_stamp_words(48)*8;if let Ok(b)=context.allocate(bytes){let zeroed=handle(&b).and_then(|h|context.driver.api.zero(h.qwen_address(),bytes));if zeroed.is_ok(){owner.prof=Some(b)}else{let _=b.release();}}}
+    Ok(())
    })();let sync=context.driver.api.synchronize();let pop=guard.finish();if loaded.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){poison(context)}combine(combine(loaded,sync),pop)
   })();if let Err(primary)=operation{return combine(Err(primary),owner.close())}Ok(Self{physical:Rc::new(owner),last_t:0,last_position:0,last_tokens:[0;8],generation:0,last_keep:0,released:false})
  }
@@ -119,6 +128,17 @@ impl<'ctx> OriginalVerifyBank<'ctx>{
  pub(crate) fn stage_ple(&mut self,values:&[f32])->Result<()>{self.validate_context(self.physical.context)?;if self.last_t==0||values.len()!=self.last_t*self.geometry().n||values.iter().any(|x|!x.is_finite()){return Err(Error::InvalidQwenShape)}let m=&self.physical.mapped;let mut slot=m[4].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let m=slot.as_mut().ok_or(Error::ContextPoisoned)?;for(i,x)in values.iter().enumerate(){m.write(i*4,&x.to_le_bytes())?}Ok(())}
  pub(crate) fn stage_commit(&mut self,keep:usize)->Result<()>{self.validate_context(self.physical.context)?;if !(1..=self.last_t).contains(&keep){return Err(Error::InvalidQwenShape)}let m=&self.physical.mapped;let mut slot=m[3].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let m=slot.as_mut().ok_or(Error::ContextPoisoned)?;m.write(0,&(keep as i32).to_le_bytes())?;m.write(4,&(keep as i32-1).to_le_bytes())?;for t in 0..self.geometry().max_t{let p=if t<keep{(self.last_position+t)as i32}else{-1};m.write((2+t)*4,&p.to_le_bytes())?}std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);self.last_keep=keep;Ok(())}
  pub(crate) fn release_gpu_waits(&mut self)->Result<()>{self.released=true;let m=&self.physical.mapped;for i in 10..=12{m[i].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,u32::MAX)?}std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);Ok(())}
+ /// Host words the live release/diagnostic registry may read and raise.
+ pub(in crate::original_verify) fn host_words(&self)->Result<diag::HostWords>{let w=|i:usize|->Result<usize>{self.physical.mapped.get(i).ok_or(Error::InvalidQwenShape)?.try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.host_address(0,4)};Ok(diag::HostWords{seq:w(9)?,served:w(10)?,plan:w(11)?,copies:w(12)?})}
+ pub fn profile_enabled(&self)->bool{self.physical.prof.is_some()}
+ /// The window's GPU stage stamps, read only after the genuine post-window fences.
+ pub(crate) fn read_profile(&self)->Result<Vec<u64>>{
+  let b=self.physical.prof.as_ref().ok_or(Error::InvalidQwenShape)?;self.validate_context(self.physical.context)?;
+  let words=profile::profile_stamp_words(48);let mut bytes=zero(words*8)?;let guard=self.physical.context.enter()?;
+  let copy=self.physical.context.driver.api.copy_to(handle(b)?,&mut bytes);let sync=self.physical.context.driver.api.synchronize();let pop=guard.finish();
+  if copy.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){self.physical.failed.set(true);poison(self.physical.context);std::mem::forget(bytes);return combine(combine(copy,sync),pop).map(|()|unreachable!())}
+  combine(combine(copy,sync),pop)?;Ok(bytes.as_chunks::<8>().0.iter().map(|b|u64::from_le_bytes(*b)).collect())
+ }
  pub fn doorbell_sequence(&self)->Result<u32>{self.physical.mapped[9].try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)}
  pub(crate) fn publish_empty_plan(&mut self,group:usize,ring:u32)->Result<()>{if group>1||ring==0||ring>96{return Err(Error::InvalidQwenShape)}let m=&self.physical.mapped;let mut slot=m[14].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let p=slot.as_mut().ok_or(Error::ContextPoisoned)?;let base=group*self.physical.layout.plan_i32*4;for o in [0,4,8,16,(self.physical.layout.plan_i32-self.geometry().max_t*self.geometry().k-2)*4]{p.write(base+o,&0i32.to_le_bytes())?}m[11].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,ring)?;m[12].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.raise_u32(0,ring)}
  pub fn close(self)->Result<()>{match Rc::try_unwrap(self.physical){Ok(mut owner)=>owner.close(),Err(_)=>Err(Error::InvalidQwenShape)}}
@@ -177,6 +197,14 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
   let g=self.geometry();if !(1..=g.max_t).contains(&t){return Err(Error::InvalidQwenShape)}let mut commands=Vec::new();commands.try_reserve_exact(4).map_err(|_|Error::HostAllocation)?;
   for(name,slot,count)in [("tok",0,t),("step",1,t*4),("pos",2,g.max_t*(g.heads+g.kv_heads+g.index_heads))]{commands.push(command("verify_copy_i32_from_mapped_kernel",[1,1,1],[128,1,1],vec![Arg::Address(self.physical.span(name,0,count*4)?),Arg::Address(self.physical.mapped_address(slot,0,count*4)?),Arg::I32(count as i32)])?);}
   if self.ple.is_some(){let words=t*g.n;commands.push(command("verify_copy_from_mapped_kernel",[(words/4).div_ceil(256).min(64)as u32,1,1],[256,1,1],vec![Arg::Address(self.physical.span("ple",0,words*4)?),Arg::Address(self.physical.mapped_address(4,0,words*4)?),Arg::I64((words/4)as i64)])?);}self.submit(capture,commands)
+ }
+ /// Literal `gpu_stamp(prof_, l*33+i, cs)` of `STRATA_VERIFY_PROFILE`; recorded for group 0 only
+ /// and a no-op when the profile is off, so the captured graph is Original's either way.
+ pub fn capture_stamp(&self,capture:&mut OriginalCapture<'_, 'ctx>,layer:usize,stage:usize)->Result<()>{
+  let Some(b)=self.physical.prof.as_ref()else{return Ok(())};
+  if layer>48||stage>=profile::PROFILE_STAMPS_PER_LAYER||(layer==48&&stage>1){return Err(Error::InvalidQwenShape)}
+  let slot=profile::profile_stamp_slot(layer,stage);
+  self.submit(capture,vec![command("verify_gpu_stamp_kernel",[1,1,1],[1,1,1],vec![Arg::Address(handle(b)?.qwen_address()),Arg::I32(slot as i32)])?])
  }
  /// Real group doorbell after the original router. The host may borrow only
  /// this completed group's mapped rows, while the captured GPU waits for M/A/B.

@@ -85,4 +85,19 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         r.verifier_qsa().abandon_after_drain();
         Ok(())
     }
+    /// Whole completed head logits of the LAST launched window, for the
+    /// measurement/diagnostic readout only. A graph that was captured but never
+    /// replayed, or one whose launch has not been drained, has no completed
+    /// logits and is refused (`last` is set only by `enqueue`).
+    pub(crate) fn verifier_completed_logits(&self) -> Result<&crate::DeviceBuffer<'ctx>> {
+        self.validate()?;
+        if self.launched || self.last.is_none() || self.last_sequence == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.resources
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)?
+            .native_head_rows()?
+            .completed_logits()
+    }
 }

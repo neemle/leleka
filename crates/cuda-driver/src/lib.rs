@@ -3080,6 +3080,18 @@ pub use original_verify::{
     OriginalVerifyLayout, OriginalVerifyResources, OriginalVerifyRow, OriginalVerifySpan,
     OriginalVerifyWindow, OriginalVerifyWindowResult,
 };
+// Live verifier release/diagnostic owner, profile report and completed-logit readout.
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_verify::{
+    OriginalVerifyDiag, OriginalVerifyProfile, PROFILE_STAMPS_PER_LAYER, RowLogprob, analyse_row,
+    logpos_topk_from_environment, original_verify_diagnostics, original_verify_live_count,
+    original_verify_release_live, profile_stamp_slot, profile_stamp_words, top_k, write_row_line,
+    write_window_logprobs, write_original_verify_diagnostics,
+};
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
