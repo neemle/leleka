@@ -5,8 +5,8 @@
   {
    "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
    "cu_pin": {
-    "sha256": "7a3a9afcc08393086f6077bbe093747ce9cdc9e903a45b6a9368810ec59ad034",
-    "bytes": 23743
+    "sha256": "6ee7f0d468a714767f684ebe302cd2e269f68764944dd862ed92a94813c7f1e4",
+    "bytes": 23880
    },
    "ptx": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
    "flags": [

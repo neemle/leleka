@@ -39,6 +39,21 @@
 #define __CUDA_ARCH_LIST__ 1200
 
 // ---------------------------------------------------------------------------------------------------- qualifiers
+#if defined(__CUDA__)
+// clang's CUDA frontend (check-cu.py --cuda): the qualifiers are real, so host/device call legality, __shared__ rules and
+// the <<<>>> syntax are checked by the compiler itself. Everything below is declared __host__ __device__ (the region ends
+// at the bottom of this file); the builtin variables and the libm overloads are __device__.
+#define __global__ __attribute__((global))
+#define __device__ __attribute__((device))
+#define __host__ __attribute__((host))
+#define __shared__ __attribute__((shared))
+#define __constant__ __attribute__((constant))
+#define __managed__ __attribute__((managed))
+#define __forceinline__ __inline__ __attribute__((always_inline))
+#define __launch_bounds__(...) __attribute__((launch_bounds(__VA_ARGS__)))
+#define __grid_constant__ __attribute__((grid_constant))
+#define CUDA_STUB_DEVVAR __device__
+#else
 #define __global__
 #define __device__
 #define __host__
@@ -47,15 +62,19 @@
 #define __shared__
 #define __constant__
 #define __managed__
+#define __launch_bounds__(...)
+#define __grid_constant__
+#define CUDA_STUB_DEVVAR
+#endif
 #define __restrict__ __restrict
 #define __align__(n) __attribute__((aligned(n)))
-#define __launch_bounds__(...)
 #define __builtin_align__(n) __attribute__((aligned(n)))
 #define __maxnreg__(n)
 #define __cluster_dims__(...)
-#define __grid_constant__
 #define __builtin_assume(x) ((void) 0)
-#define CUDA_STUB_HOST_DEVICE
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device begin
+#endif
 
 // ---------------------------------------------------------------------------------------------------- vector types
 #define CUDA_STUB_VEC1(T, N) struct N##1 { T x; }; static inline N##1 make_##N##1(T x) { return N##1{x}; }
@@ -124,11 +143,11 @@ struct dim3 {
     constexpr dim3(uint3 v) : x(v.x), y(v.y), z(v.z) {}
     constexpr operator uint3() const { return uint3{x, y, z}; }
 };
-extern const uint3 threadIdx;
-extern const uint3 blockIdx;
-extern const dim3 blockDim;
-extern const dim3 gridDim;
-extern const int warpSize;
+extern CUDA_STUB_DEVVAR const uint3 threadIdx;
+extern CUDA_STUB_DEVVAR const uint3 blockIdx;
+extern CUDA_STUB_DEVVAR const dim3 blockDim;
+extern CUDA_STUB_DEVVAR const dim3 gridDim;
+extern CUDA_STUB_DEVVAR const int warpSize;
 
 // ---------------------------------------------------------------------------------------------------- errors / runtime API
 typedef int cudaError_t;
@@ -186,6 +205,9 @@ cudaError_t cudaMemGetInfo(size_t*, size_t*);
 cudaError_t cudaMallocHost(void**, size_t);
 cudaError_t cudaFreeHost(void*);
 cudaError_t cudaMemset(void*, int, size_t);
+// driver API / cuBLAS names that ggml-cuda/common.cuh mentions in host helpers
+CUresult cuGetErrorString(CUresult, const char**);
+const char* cublasGetStatusString(int);
 cudaError_t cudaLaunchKernel(const void*, dim3, dim3, void**, size_t, cudaStream_t);
 
 // ---------------------------------------------------------------------------------------------------- integer / float intrinsics
@@ -351,7 +373,9 @@ static inline int __vimax_s32(int a, int b) { return max(a, b); }
 static inline int __vimin_s32(int a, int b) { return min(a, b); }
 
 // ---------------------------------------------------------------------------------------------------- synchronisation, warp, memory
+#if !defined(__CUDA__)
 void __syncthreads();
+#endif
 int __syncthreads_count(int);
 int __syncthreads_and(int);
 int __syncthreads_or(int);
@@ -361,7 +385,6 @@ void __threadfence_block();
 void __threadfence_system();
 void __nanosleep(unsigned);
 long long clock64();
-clock_t clock();
 void __trap();
 void __brkpt();
 unsigned __activemask();
@@ -445,8 +468,116 @@ template <class A, class B> cuda_stub_cfg_t cuda_stub_cfg(A&&, B&&) { return {};
 template <class A, class B, class C> cuda_stub_cfg_t cuda_stub_cfg(A&&, B&&, C&&) { return {}; }
 template <class A, class B, class C, class D> cuda_stub_cfg_t cuda_stub_cfg(A&&, B&&, C&&, D&&) { return {}; }
 
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device end
 #endif
-
-// driver API / cuBLAS names that ggml-cuda/common.cuh mentions in host helpers
-CUresult cuGetErrorString(CUresult, const char**);
-const char* cublasGetStatusString(int);
+#if defined(__CUDA__)
+extern "C" unsigned __cudaPushCallConfiguration(dim3, dim3, size_t = 0, void* = nullptr);
+extern "C" int cudaConfigureCall(dim3, dim3, size_t = 0, void* = nullptr);   // older toolkit spelling, clang looks for either
+#endif
+// ---- device libm: __host__ __device__ statics so device code resolves expf(x) etc. (clang's own wrappers do the same)
+#if defined(__CUDA__)
+static __device__ inline float sinf(float x) { return __builtin_sinf(x); }
+static __device__ inline float cosf(float x) { return __builtin_cosf(x); }
+static __device__ inline float tanf(float x) { return __builtin_tanf(x); }
+static __device__ inline float asinf(float x) { return __builtin_asinf(x); }
+static __device__ inline float acosf(float x) { return __builtin_acosf(x); }
+static __device__ inline float atanf(float x) { return __builtin_atanf(x); }
+static __device__ inline float sinhf(float x) { return __builtin_sinhf(x); }
+static __device__ inline float coshf(float x) { return __builtin_coshf(x); }
+static __device__ inline float tanhf(float x) { return __builtin_tanhf(x); }
+static __device__ inline float asinhf(float x) { return __builtin_asinhf(x); }
+static __device__ inline float acoshf(float x) { return __builtin_acoshf(x); }
+static __device__ inline float atanhf(float x) { return __builtin_atanhf(x); }
+static __device__ inline float expf(float x) { return __builtin_expf(x); }
+static __device__ inline float exp2f(float x) { return __builtin_exp2f(x); }
+static __device__ inline float expm1f(float x) { return __builtin_expm1f(x); }
+static __device__ inline float logf(float x) { return __builtin_logf(x); }
+static __device__ inline float log2f(float x) { return __builtin_log2f(x); }
+static __device__ inline float log10f(float x) { return __builtin_log10f(x); }
+static __device__ inline float log1pf(float x) { return __builtin_log1pf(x); }
+static __device__ inline float sqrtf(float x) { return __builtin_sqrtf(x); }
+static __device__ inline float cbrtf(float x) { return __builtin_cbrtf(x); }
+static __device__ inline float fabsf(float x) { return __builtin_fabsf(x); }
+static __device__ inline float floorf(float x) { return __builtin_floorf(x); }
+static __device__ inline float ceilf(float x) { return __builtin_ceilf(x); }
+static __device__ inline float roundf(float x) { return __builtin_roundf(x); }
+static __device__ inline float rintf(float x) { return __builtin_rintf(x); }
+static __device__ inline float truncf(float x) { return __builtin_truncf(x); }
+static __device__ inline float nearbyintf(float x) { return __builtin_nearbyintf(x); }
+static __device__ inline float erff(float x) { return __builtin_erff(x); }
+static __device__ inline float erfcf(float x) { return __builtin_erfcf(x); }
+static __device__ inline float lgammaf(float x) { return __builtin_lgammaf(x); }
+static __device__ inline float tgammaf(float x) { return __builtin_tgammaf(x); }
+static __device__ inline float logbf(float x) { return __builtin_logbf(x); }
+static __device__ inline float atan2f(float x, float y) { return __builtin_atan2f(x, y); }
+static __device__ inline float powf(float x, float y) { return __builtin_powf(x, y); }
+static __device__ inline float fmaxf(float x, float y) { return __builtin_fmaxf(x, y); }
+static __device__ inline float fminf(float x, float y) { return __builtin_fminf(x, y); }
+static __device__ inline float fmodf(float x, float y) { return __builtin_fmodf(x, y); }
+static __device__ inline float copysignf(float x, float y) { return __builtin_copysignf(x, y); }
+static __device__ inline float hypotf(float x, float y) { return __builtin_hypotf(x, y); }
+static __device__ inline float remainderf(float x, float y) { return __builtin_remainderf(x, y); }
+static __device__ inline float nextafterf(float x, float y) { return __builtin_nextafterf(x, y); }
+static __device__ inline float fdimf(float x, float y) { return __builtin_fdimf(x, y); }
+static __device__ inline double sin(double x) { return __builtin_sin(x); }
+static __device__ inline double cos(double x) { return __builtin_cos(x); }
+static __device__ inline double tan(double x) { return __builtin_tan(x); }
+static __device__ inline double asin(double x) { return __builtin_asin(x); }
+static __device__ inline double acos(double x) { return __builtin_acos(x); }
+static __device__ inline double atan(double x) { return __builtin_atan(x); }
+static __device__ inline double sinh(double x) { return __builtin_sinh(x); }
+static __device__ inline double cosh(double x) { return __builtin_cosh(x); }
+static __device__ inline double tanh(double x) { return __builtin_tanh(x); }
+static __device__ inline double exp(double x) { return __builtin_exp(x); }
+static __device__ inline double exp2(double x) { return __builtin_exp2(x); }
+static __device__ inline double expm1(double x) { return __builtin_expm1(x); }
+static __device__ inline double log(double x) { return __builtin_log(x); }
+static __device__ inline double log2(double x) { return __builtin_log2(x); }
+static __device__ inline double log10(double x) { return __builtin_log10(x); }
+static __device__ inline double log1p(double x) { return __builtin_log1p(x); }
+static __device__ inline double sqrt(double x) { return __builtin_sqrt(x); }
+static __device__ inline double cbrt(double x) { return __builtin_cbrt(x); }
+static __device__ inline double fabs(double x) { return __builtin_fabs(x); }
+static __device__ inline double floor(double x) { return __builtin_floor(x); }
+static __device__ inline double ceil(double x) { return __builtin_ceil(x); }
+static __device__ inline double round(double x) { return __builtin_round(x); }
+static __device__ inline double rint(double x) { return __builtin_rint(x); }
+static __device__ inline double trunc(double x) { return __builtin_trunc(x); }
+static __device__ inline double nearbyint(double x) { return __builtin_nearbyint(x); }
+static __device__ inline double erf(double x) { return __builtin_erf(x); }
+static __device__ inline double erfc(double x) { return __builtin_erfc(x); }
+static __device__ inline double lgamma(double x) { return __builtin_lgamma(x); }
+static __device__ inline double tgamma(double x) { return __builtin_tgamma(x); }
+static __device__ inline double atan2(double x, double y) { return __builtin_atan2(x, y); }
+static __device__ inline double pow(double x, double y) { return __builtin_pow(x, y); }
+static __device__ inline double fmax(double x, double y) { return __builtin_fmax(x, y); }
+static __device__ inline double fmin(double x, double y) { return __builtin_fmin(x, y); }
+static __device__ inline double fmod(double x, double y) { return __builtin_fmod(x, y); }
+static __device__ inline double copysign(double x, double y) { return __builtin_copysign(x, y); }
+static __device__ inline double hypot(double x, double y) { return __builtin_hypot(x, y); }
+static __device__ inline double remainder(double x, double y) { return __builtin_remainder(x, y); }
+static __device__ inline float fmaf(float x, float y, float z) { return __builtin_fmaf(x, y, z); }
+static __device__ inline double fma(double x, double y, double z) { return __builtin_fma(x, y, z); }
+static __device__ inline float ldexpf(float x, int e) { return __builtin_ldexpf(x, e); }
+static __device__ inline float frexpf(float x, int* e) { return __builtin_frexpf(x, e); }
+static __device__ inline float scalbnf(float x, int e) { return __builtin_scalbnf(x, e); }
+static __device__ inline long lroundf(float x) { return __builtin_lroundf(x); }
+static __device__ inline long lrintf(float x) { return __builtin_lrintf(x); }
+static __device__ inline int abs(int x) { return x < 0 ? -x : x; }
+static __device__ inline long long llabs(long long x) { return x < 0 ? -x : x; }
+static __device__ inline bool isnan(float x) { return __builtin_isnan(x); }
+static __device__ inline bool isinf(float x) { return __builtin_isinf(x); }
+static __device__ inline bool isfinite(float x) { return __builtin_isfinite(x); }
+static __device__ inline bool isnan(double x) { return __builtin_isnan(x); }
+static __device__ inline bool isinf(double x) { return __builtin_isinf(x); }
+static __device__ inline bool isfinite(double x) { return __builtin_isfinite(x); }
+static __device__ inline void* memcpy(void* d, const void* s, size_t n) { return __builtin_memcpy(d, s, n); }
+static __device__ inline void* memset(void* d, int c, size_t n) { return __builtin_memset(d, c, n); }
+static __device__ inline void* memmove(void* d, const void* s, size_t n) { return __builtin_memmove(d, s, n); }
+static __device__ inline int memcmp(const void* a, const void* b, size_t n) { return __builtin_memcmp(a, b, n); }
+extern "C" __device__ int vprintf(const char*, const char*);
+template <class... A> __device__ inline int cuda_stub_printf(const char*, A...) { return 0; }   // check-cu.py rewrites printf( call sites to it
+static __device__ inline bool signbit(float x) { return __builtin_signbit(x); }
+#endif
+#endif

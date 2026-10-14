@@ -3,6 +3,9 @@
 #include "cuda_stub.h"
 #ifndef LELEKA_CUDA_STUB_BF16
 #define LELEKA_CUDA_STUB_BF16
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device begin
+#endif
 struct __nv_bfloat16_raw { unsigned short x; };
 struct __nv_bfloat162_raw { unsigned short x, y; };
 struct __nv_bfloat16 {
@@ -45,4 +48,7 @@ __nv_bfloat16 __hneg(__nv_bfloat16); __nv_bfloat16 __habs(__nv_bfloat16);
 __nv_bfloat162 __hadd2(__nv_bfloat162, __nv_bfloat162); __nv_bfloat162 __hmul2(__nv_bfloat162, __nv_bfloat162);
 __nv_bfloat162 __hfma2(__nv_bfloat162, __nv_bfloat162, __nv_bfloat162);
 struct __nv_bfloat16_raw __nv_cvt_e8m0_to_bf16raw(unsigned char);
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device end
+#endif
 #endif

@@ -4,6 +4,9 @@
 #include "cuda_stub.h"
 #ifndef LELEKA_CUDA_STUB_FP16
 #define LELEKA_CUDA_STUB_FP16
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device begin
+#endif
 struct __half_raw { unsigned short x; };
 struct __half2_raw { unsigned short x, y; };
 struct __half {
@@ -96,4 +99,7 @@ __half2 __shfl_sync(unsigned, __half2, int, int = 32);
 __half2 __ldg(const __half2*); __half __ldg(const __half*);
 void atomicAdd(__half*, __half);
 __half2 atomicAdd(__half2*, __half2);
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device end
+#endif
 #endif

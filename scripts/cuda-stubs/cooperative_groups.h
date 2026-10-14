@@ -1,6 +1,9 @@
 // Stub of <cooperative_groups.h>: thread_block / tiled_partition / this_thread_block / reduce.
 #pragma once
 #include "cuda_stub.h"
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device begin
+#endif
 namespace cooperative_groups {
 struct thread_block {
     void sync() const; unsigned thread_rank() const; unsigned size() const; dim3 group_index() const; uint3 thread_index() const; dim3 group_dim() const;
@@ -17,3 +20,6 @@ template <class T> struct maximum { T operator()(T a, T b) const { return a > b 
 template <class T> struct less { T operator()(T a, T b) const { return a < b ? a : b; } };
 template <class G, class T, class Op> T reduce(const G&, T v, Op) { return v; }
 }
+#if defined(__CUDA__)
+#pragma clang force_cuda_host_device end
+#endif

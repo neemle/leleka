@@ -100,6 +100,12 @@ def rewrite_asm(text):
         pos = end
     return ''.join(out)
 
+PRINTF_CALL = re.compile(r'(?<=[;{}):,(])(\s*)printf(\s*\()')
+
+def rewrite_printf(text):
+    """clang only lowers device printf when it compiles the device side; a host-only pass sees a call to a host function."""
+    return PRINTF_CALL.sub(r'\1cuda_stub_printf\2', text)
+
 def rewrite_launches(text):
     """K<<<a, b, c, d>>>(args) -> (cuda_stub_cfg(a, b, c, d), K(args))"""
     while True:
@@ -136,18 +142,21 @@ def lint(path):
             msgs.append(f'{path}:{n}: error: __shared__ variable with an initializer (nvcc: "initializer not allowed for __shared__ variable")')
     return msgs
 
-def check(path, fast_math, keep):
+def check(path, fast_math, keep, cuda=True):
     inc = []
     for d in INCLUDES: inc += ['-I', d]
     extra = ['-D__USE_FAST_MATH__=1'] if fast_math else []
-    pre = subprocess.run(['clang++', '-E', '-x', 'c++', '-include', 'cuda_runtime.h'] + COMMON + extra + inc + [path], capture_output=True, text=True)
+    lang = ['-x', 'cuda', '--cuda-host-only', '-nocudainc', '-nocudalib'] if cuda else ['-x', 'c++']
+    pre = subprocess.run(['clang++', '-E'] + lang + ['-include', 'cuda_runtime.h'] + COMMON + extra + inc + [path], capture_output=True, text=True)
     if pre.returncode != 0:
         return path, False, pre.stderr, 0
-    src = rewrite_launches(rewrite_asm(pre.stdout))
+    src = rewrite_asm(pre.stdout)
+    if cuda: src = rewrite_printf(src)
+    if not cuda: src = rewrite_launches(src)
     fd, tmp = tempfile.mkstemp(suffix='.ii', dir=keep)
     os.write(fd, src.encode()); os.close(fd)
     try:
-        r = subprocess.run(['clang++', '-fsyntax-only', '-x', 'c++-cpp-output'] + COMMON + WARN + [tmp], capture_output=True, text=True)
+        r = subprocess.run(['clang++', '-fsyntax-only'] + (['-x', 'cuda-cpp-output', '--cuda-host-only', '-nocudainc', '-nocudalib'] if cuda else ['-x', 'c++-cpp-output']) + COMMON + WARN + [tmp], capture_output=True, text=True)
     finally:
         if not keep: os.unlink(tmp)
     nwarn = r.stderr.count('warning:')
@@ -160,13 +169,14 @@ def main():
     ap.add_argument('-j', type=int, default=os.cpu_count() or 4)
     ap.add_argument('-v', action='store_true', help='print diagnostics of passing files too')
     ap.add_argument('--fast-math', action='store_true')
+    ap.add_argument('--plain', action='store_true', help='C++-only pass (qualifiers erased) instead of clang\'s CUDA frontend')
     ap.add_argument('--keep', help='directory to keep the rewritten translation units in')
     ap.add_argument('--max-errors', type=int, default=12)
     a = ap.parse_args()
     files = a.files or sorted(os.path.join(SRC, f) for f in os.listdir(SRC) if f.endswith('.cu'))
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
-        for path, ok, err, nwarn in ex.map(lambda p: check(os.path.abspath(p), a.fast_math, a.keep), files):
+        for path, ok, err, nwarn in ex.map(lambda p: check(os.path.abspath(p), a.fast_math, a.keep, not a.plain), files):
             name = os.path.relpath(path, ROOT)
             if ok:
                 print(f'ok    {name}' + (f'  ({nwarn} warnings)' if nwarn else ''))
