@@ -1,0 +1,18 @@
+[package]
+name = "leleka-gptoss"
+version = "0.1.0"
+description = "gpt-oss decoder on the Leleka CPU kernels (correctness first, no unsafe)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-gguf = { path = "../gguf" }
+
+[dev-dependencies]
+# Tests build tiny quantized models with ggml's own reference quantizers and map files.
+leleka-cpu-sys = { path = "../cpu-sys", features = ["ggml-oracle"] }
+
+[lints]
+workspace = true

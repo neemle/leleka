@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+pub mod mapping;
 pub mod topology;
 
 /// ABI version this crate was written against; compared with the C library at run time.

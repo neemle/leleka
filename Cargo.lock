@@ -1026,6 +1026,15 @@ name = "leleka-gguf"
 version = "0.1.0"
 
 [[package]]
+name = "leleka-gptoss"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-kernels",
+ "leleka-cpu-sys",
+ "leleka-gguf",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
