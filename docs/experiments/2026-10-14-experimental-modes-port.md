@@ -16,7 +16,7 @@ every PTX pin is zero, so nothing reaches the driver until Root builds the PTX a
 | Seal plan | `docs/cuda-seal-plan-additions-experimental.json` (`oracle/gen_seal_additions.py`) | flags `-ptx -O3 -arch=sm_120 -std=c++17`, precise math |
 
 Rust driver: `cuda-driver/src/experimental.rs` (modes, opt-in, pins, entry signatures, geometry, admission; pure),
-`experimental_gpu.rs` (Linux facade, one `cuMemAlloc`-bounded launch builder, one drain per sequence),
+`experimental_gpu.rs` (Linux facade, a bounds-, alias- and signature-checked launch builder, one drain per sequence),
 `experimental_gpu_smoke.rs` (`#[ignore]`d). Runtime: `leleka-runtime/src/experimental.rs` + `NativeBackendConfig::experimental`.
 
 ## Verification (no nvcc, no GPU)
