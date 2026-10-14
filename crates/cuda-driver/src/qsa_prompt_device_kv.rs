@@ -11,7 +11,7 @@ impl<'ctx> QsaPromptKv<'ctx>{
                 .0
                 .end
                 .checked_add(t)
-                .is_none_or(|n| n > QSA_PROMPT_MAX_CELLS)
+                .is_none_or(|n| n > crate::serving_context::geometry().cells())
         {
             return Err(Error::InvalidQwenShape);
         }

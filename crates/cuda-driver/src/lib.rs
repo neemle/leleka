@@ -63,6 +63,11 @@ mod original_session_state;
 mod qwen_dispatch;
 pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
+mod serving_context;
+pub use serving_context::{
+    MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS, configure_serving_context,
+    serving_context,
+};
 pub use mtp_dense_kv::MtpDenseKvRing;
 pub use mtp_dense_kv::MTP_ORIGINAL_WINDOW;
 pub use mtp_dense_kv::{

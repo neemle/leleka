@@ -3276,7 +3276,7 @@ mod tests {
             .collect();
         let (inputs, out) = buffers.split_at_mut(3);
         assert_eq!(
-            context.mtp_dense_attend_f16(&inputs[0], &inputs[1], &inputs[2], &mut out[0], 262144),
+            context.mtp_dense_attend_f16(&inputs[0], &inputs[1], &inputs[2], &mut out[0], crate::MAX_CONTEXT_CELLS as u32),
             Err(Error::InvalidQwenShape)
         );
         let prior = out[0].bytes;

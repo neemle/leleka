@@ -82,6 +82,14 @@ impl QsaGeometry {
     pub const fn pages(self) -> usize {
         self.cells / PAGE_CELLS
     }
+    /// Pooled index key rows kept per layer: one per 4-cell block plus the spare (`65537`).
+    pub const fn pooled_rows(self) -> usize {
+        self.pages() + 1
+    }
+    /// Score row stride of the index selection: blocks plus the tail and spare (`65538`).
+    pub const fn max_blocks(self) -> usize {
+        self.pages() + 2
+    }
     /// The identity page table, one `i32` per page: `4 * pages == cells` bytes (`262144`).
     pub const fn page_table_bytes(self) -> usize {
         self.pages() * 4
@@ -161,6 +169,8 @@ mod tests {
         assert_eq!(g.cells(), 262_144);
         assert_eq!(g.pages(), 65_536);
         assert_eq!(g.page_table_bytes(), 262_144);
+        assert_eq!(g.pooled_rows(), 65_537); // qsa_prompt_index SIZES[0] = 65537 * 128 * 4
+        assert_eq!(g.max_blocks(), 65_538); // qsa_prompt_index MAX_BLOCKS
         assert_eq!(g.host_payload_bytes(), Ok(276_824_064)); // QSA_PROMPT_MAX_SNAPSHOT_PAYLOAD_BYTES
         assert_eq!(g.mapped_host_bytes(), Ok(276_825_088)); // QSA_PROMPT_MAPPED_HOST_BYTES, host BYTES
         assert_eq!(

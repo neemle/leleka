@@ -554,7 +554,7 @@ fn mtp_input_layout(operation: Operation) -> Option<Layout> {
 /// Position derives the entire causal window and launch geometry. The caller
 /// supplies only exact contiguous ascending cell-major FP16 K/V buffers.
 pub(super) fn mtp_dense_layout(operation: Operation, position: u32) -> Result<Layout> {
-    if position >= 262144 {
+    if position >= crate::MAX_CONTEXT_CELLS as u32 {
         return Err(Error::InvalidQwenShape);
     }
     let width = (position + 1).min(32768);
@@ -2470,7 +2470,7 @@ mod tests {
             .filter(|op| *op != Operation::QsaAttend)
         {
             assert!(qsa_layout(operation, 262143).is_ok());
-            for position in [262144, u32::MAX] {
+            for position in [crate::MAX_CONTEXT_CELLS as u32, u32::MAX] {
                 assert!(matches!(
                     qsa_layout(operation, position),
                     Err(Error::InvalidQwenShape)
@@ -2817,7 +2817,7 @@ mod tests {
             assert_eq!(merge.integer, Some((chunks, 4)));
             assert_eq!((merge.grid, merge.block, merge.outputs), (24, 256, 8));
         }
-        for position in [262144, u32::MAX] {
+        for position in [crate::MAX_CONTEXT_CELLS as u32, u32::MAX] {
             assert_eq!(
                 mtp_dense_layout(Operation::MtpDenseChunk, position).err(),
                 Some(Error::InvalidQwenShape)

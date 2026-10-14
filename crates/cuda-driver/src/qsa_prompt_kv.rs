@@ -4,7 +4,11 @@ use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_host_ffi::MappedAllocation;
 use crate::qsa_prompt_resolver::{MAP_BYTES, Resolver};
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
+use crate::serving_context::geometry;
 use std::rc::Rc;
+// The `pub const` sizes below are the frozen TRAINED-context (262144 cells) values and are kept for the
+// public API; every internal use derives the size of the configured serving context from
+// `serving_context::geometry()`, which equals these at the default (asserted in `leleka-context`).
 pub const QSA_PROMPT_MAX_CELLS: usize = 262144;
 pub const QSA_PROMPT_RESIDENT_BYTES: usize = 34_865_152 + MAP_BYTES;
 pub const QSA_PROMPT_STAGE_BYTES: usize = 277_086_212; // four pools, identity table,4B status
@@ -22,10 +26,16 @@ pub const QSA_PROMPT_MAX_SNAPSHOT_METADATA_BYTES: usize = std::mem::size_of::<Sn
             + std::mem::size_of::<Page>()
             + 2 * std::mem::size_of::<usize>());
 pub const QSA_PROMPT_MAPPED_HOST_BYTES: usize = 276_825_088;
-const OFFSETS: [usize; 4] = [0, 134217728, 268435456, 272629760];
 const RESERVE: usize = 128 * 1024 * 1024;
 const PAGE: [usize; 4] = [2048, 2048, 64, 64];
-const STAGE: [usize; 4] = [134217728, 134217728, 4194304, 4194304];
+/// Run offsets inside the mapped allocation for the configured context.
+fn offsets() -> Result<[usize; 4]> {
+    geometry().stage_offsets().map_err(|_| Error::InvalidSize)
+}
+/// Run lengths of the full staging pool for the configured context.
+fn stage_runs() -> Result<[usize; 4]> {
+    geometry().stage_runs().map_err(|_| Error::InvalidSize)
+}
 const RESIDENT: [usize; 4] = [16777216, 16777216, 524288, 524288];
 /// A real borrowed normalized/RoPE K and raw V pair. Shape is not readiness.
 pub struct QsaKvInputs<'loan, 'buffers> {
@@ -89,7 +99,7 @@ impl QsaKvSnapshot {
     /// Diagnostic comparison of actual encoded logical cells. Completed batch
     /// snapshots may retain future backing; it is excluded from causal equality.
     pub fn logical_payload_eq(&self, other: &Self) -> bool {
-        if self.0.end != other.0.end || self.0.end > QSA_PROMPT_MAX_CELLS {
+        if self.0.end != other.0.end || self.0.end > geometry().cells() {
             return false;
         }
         let pages = self.0.end.div_ceil(4);
@@ -151,7 +161,7 @@ impl<'ctx> Pools<'ctx> {
         for (i, n) in sizes.into_iter().enumerate() {
             self.buffers[i] = Some(c.allocate(n)?);
         }
-        self.table = Some(c.allocate(262144)?);
+        self.table = Some(c.allocate(geometry().page_table_bytes())?);
         Ok(())
     }
     fn addresses(&self) -> Result<[u64; 4]> {
@@ -182,7 +192,7 @@ impl<'ctx> Pools<'ctx> {
         checked(
             c,
             self.table.as_ref().ok_or(Error::ContextPoisoned)?,
-            262144,
+            geometry().page_table_bytes(),
         )?;
         Ok(())
     }
@@ -240,7 +250,7 @@ fn admit(c: &Context<'_>, n: usize) -> Result<()> {
 }
 fn bytes_i32(xs: impl Iterator<Item = i32>) -> Result<Vec<u8>> {
     let mut v = Vec::new();
-    v.try_reserve_exact(262144)
+    v.try_reserve_exact(xs.size_hint().0.saturating_mul(4))
         .map_err(|_| Error::HostAllocation)?;
     for x in xs {
         v.extend_from_slice(&x.to_le_bytes());
@@ -277,7 +287,12 @@ impl Context<'_> {
 }
 impl<'ctx> QsaPromptKv<'ctx> {
     fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        admit(c, QSA_PROMPT_RESIDENT_BYTES)?;
+        admit(
+            c,
+            geometry()
+                .resident_bytes(MAP_BYTES)
+                .map_err(|_| Error::BudgetExceeded)?,
+        )?;
         let mut o = Self {
             context: c,
             origin: Rc::new(Origin),
@@ -305,7 +320,10 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 })
                 .and_then(|n| n.checked_mul(1024))
                 .ok_or(Error::HostAllocation)?;
-            if available < QSA_PROMPT_MAPPED_HOST_BYTES + 8 * 1024 * 1024 * 1024 {
+            let mapped_host = geometry()
+                .mapped_host_bytes()
+                .map_err(|_| Error::HostAllocation)?;
+            if available < mapped_host + 8 * 1024 * 1024 * 1024 {
                 return Err(Error::HostAllocation);
             }
             let g = c.enter()?;
@@ -380,9 +398,9 @@ impl<'ctx> QsaPromptKv<'ctx> {
     pub fn validate_snapshot(&self, s: &QsaKvSnapshot) -> Result<()> {
         self.validate()?;
         if !Rc::ptr_eq(&s.0.origin, &self.origin)
-            || s.0.end > QSA_PROMPT_MAX_CELLS
+            || s.0.end > geometry().cells()
             || s.0.pages.len() < s.0.end.div_ceil(4)
-            || s.0.pages.len() > 65536
+            || s.0.pages.len() > geometry().pages()
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -397,11 +415,12 @@ impl<'ctx> QsaPromptKv<'ctx> {
     }
     fn host_addresses(&self) -> Result<[u64; 4]> {
         let m = self.mapped.as_ref().ok_or(Error::ContextPoisoned)?;
+        let (offsets, runs) = (offsets()?, stage_runs()?);
         Ok([
-            m.address(OFFSETS[0], STAGE[0])?,
-            m.address(OFFSETS[1], STAGE[1])?,
-            m.address(OFFSETS[2], STAGE[2])?,
-            m.address(OFFSETS[3], STAGE[3])?,
+            m.address(offsets[0], runs[0])?,
+            m.address(offsets[1], runs[1])?,
+            m.address(offsets[2], runs[2])?,
+            m.address(offsets[3], runs[3])?,
         ])
     }
     fn restore(&mut self, w: &mut NativeBatchWorkspace<'ctx>, s: &QsaKvSnapshot) -> Result<()> {
@@ -421,6 +440,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         let previous = self.mapped_current.take();
         self.current = None;
         let m = self.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
+        let offsets = offsets()?;
         for (p, page) in s.0.pages.iter().take(s.0.end.div_ceil(4)).enumerate() {
             if previous.as_ref().is_some_and(|old| {
                 Rc::ptr_eq(&old.origin, &s.0.origin)
@@ -430,7 +450,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 continue;
             }
             for i in 0..4 {
-                m.write(OFFSETS[i] + p * PAGE[i], &page.bytes[i])?;
+                m.write(offsets[i] + p * PAGE[i], &page.bytes[i])?;
             }
         }
         self.resolver
@@ -511,7 +531,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
                 .0
                 .end
                 .checked_add(t)
-                .is_none_or(|n| n > QSA_PROMPT_MAX_CELLS)
+                .is_none_or(|n| n > geometry().cells())
         {
             return Err(Error::InvalidQwenShape);
         }
@@ -735,7 +755,12 @@ impl Drop for QsaPromptKv<'_> {
 }
 impl<'ctx> QsaPromptStage<'ctx> {
     fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
-        admit(c, QSA_PROMPT_STAGE_BYTES)?;
+        admit(
+            c,
+            geometry()
+                .stage_bytes()
+                .map_err(|_| Error::BudgetExceeded)?,
+        )?;
         let g = c.enter()?;
         let load = Module::load(
             include_bytes!("qsa_prompt_kv.ptx"),
@@ -766,13 +791,13 @@ impl<'ctx> QsaPromptStage<'ctx> {
             failed: false,
         };
         let r = (|| {
-            s.pools.allocate(c, STAGE)?;
+            s.pools.allocate(c, stage_runs()?)?;
             s.status = Some(c.allocate(4)?);
             s.pools
                 .table
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
-                .copy_from(&bytes_i32((0..65536).map(|x| x as i32))?)?;
+                .copy_from(&bytes_i32((0..geometry().pages()).map(|x| x as i32))?)?;
             if c.memory_info()?.0 < RESERVE {
                 return Err(Error::BudgetExceeded);
             }
@@ -796,7 +821,7 @@ impl<'ctx> QsaPromptStage<'ctx> {
         if self.is_failed() || self.module.is_none() {
             return Err(Error::ContextPoisoned);
         }
-        self.pools.validate(c, STAGE)?;
+        self.pools.validate(c, stage_runs()?)?;
         checked(c, self.status.as_ref().ok_or(Error::ContextPoisoned)?, 4)?;
         Ok(())
     }
@@ -804,9 +829,9 @@ impl<'ctx> QsaPromptStage<'ctx> {
         self.validate(self.context)?;
         owner.validate_context(self.context)?;
         owner.validate_snapshot(s)?;
-        if s.0.end > QSA_PROMPT_MAX_CELLS
+        if s.0.end > geometry().cells()
             || s.0.pages.len() < s.0.end.div_ceil(4)
-            || s.0.pages.len() > 65536
+            || s.0.pages.len() > geometry().pages()
         {
             return Err(Error::InvalidQwenShape);
         }

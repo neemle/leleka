@@ -11,4 +11,5 @@
 pub mod context_policy;
 pub mod geometry;
 pub mod memory_plan;
+pub mod ptx_abi;
 pub mod rope_scaling;

@@ -143,8 +143,9 @@ __device__ __forceinline__ float norm_scale(float mean, float* partials, int d) 
 }
 // cell 0 of a sequence: the spare (every gather index names cell 0), written to pooled[0] and dead
 extern "C" __global__ void qsa_append_first(const float* __restrict__ raw, const float* __restrict__ gamma, float epsilon,
-                             float* __restrict__ dead, float* __restrict__ pooled, float theta_scale) {
-    const float freq_scale=1.0f,corr_low=0.0f,corr_high=0.0f,ext_factor=0.0f,mscale=1.0f;
+                             float* __restrict__ dead, float* __restrict__ pooled, float theta_scale,
+                             float freq_scale, float corr_low, float corr_high, float ext_factor, float mscale) {
+    // ROPE-ARGS ABI 1: the scaling constants are the five trailing arguments (identity = 1,0,0,0,1), no longer baked.
     const int32_t* mtab=nullptr; const RopeTab rt{};
     const int d = threadIdx.x;
     __shared__ float values[D];
@@ -170,8 +171,9 @@ extern "C" __global__ void qsa_append_first(const float* __restrict__ raw, const
 extern "C" __global__ void qsa_append_blocks(const float* __restrict__ raw, int64_t n, int64_t p0, int pos_base,
                               const float* __restrict__ gamma, float epsilon, const float* __restrict__ tail,
                               const float* __restrict__ dead, float* __restrict__ pooled, int32_t* __restrict__ block_pos,
-                              int64_t first_block, int64_t last_block, float theta_scale) {
-    const float freq_scale=1.0f,corr_low=0.0f,corr_high=0.0f,ext_factor=0.0f,mscale=1.0f;
+                              int64_t first_block, int64_t last_block, float theta_scale,
+                              float freq_scale, float corr_low, float corr_high, float ext_factor, float mscale) {
+    // ROPE-ARGS ABI 1 (see qsa_append_first).
     const int32_t* mtab=nullptr; const RopeTab rt{};
     const int64_t b = first_block + blockIdx.x;
     const int d = threadIdx.x;
@@ -215,9 +217,11 @@ extern "C" __global__ void qsa_append_tail(const float* __restrict__ raw, int64_
 extern "C" __global__ void qsa_decode_append(const float* __restrict__ raw,
     const int32_t* __restrict__ pos_dev, int pos_base, const float* __restrict__ gamma,
     float epsilon, float* __restrict__ tail, float* __restrict__ dead,
-    float* __restrict__ pooled, int32_t* __restrict__ block_pos, int max_cells, float theta_scale) {
+    float* __restrict__ pooled, int32_t* __restrict__ block_pos, int max_cells, float theta_scale,
+    float freq_scale, float corr_low, float corr_high, float ext_factor, float mscale) {
+    // ROPE-ARGS ABI 1 (see qsa_append_first). `max_cells` is the serving context in cells, not a constant:
+    // a position at or past it is silently skipped by the guard below.
     constexpr bool TAB=false;
-    const float freq_scale=1.0f,corr_low=0.0f,corr_high=0.0f,ext_factor=0.0f,mscale=1.0f;
     const int32_t* mtab=nullptr; const RopeTab rt{};
     const int pos = *pos_dev, d = threadIdx.x;
     if (pos < 0 || pos >= max_cells) return;

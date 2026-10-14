@@ -15,7 +15,7 @@ fn mul(a:usize,b:usize)->Result<usize>{a.checked_mul(b).ok_or(Error::InvalidSize
 fn align(n:usize,a:usize)->Result<usize>{Ok(add(n,a-1)?&!(a-1))}
 impl OriginalVerifyGeometry{
  pub fn validate(self)->Result<()>{
-  if !(2..=8).contains(&self.max_t)||self.n!=2560||self.hc!=4||self.lr!=320||self.ff!=640||self.experts!=512||self.k!=10||self.channels!=10240||self.value_heads!=48||self.key_heads!=16||self.heads!=24||self.kv_heads!=2||self.head_dim!=256||self.index_heads!=4||self.index_dim!=128||self.index_block!=4||self.selection!=2051||self.max_cells<self.max_t||self.max_cells>262144||self.max_cells%4!=0||self.vocabulary==0||self.vocabulary>i32::MAX as usize||self.max_expert_blob==0||self.max_expert_blob>8*1024*1024||self.max_expert_blob%16!=0{return Err(Error::InvalidQwenShape)}Ok(())
+  if !(2..=8).contains(&self.max_t)||self.n!=2560||self.hc!=4||self.lr!=320||self.ff!=640||self.experts!=512||self.k!=10||self.channels!=10240||self.value_heads!=48||self.key_heads!=16||self.heads!=24||self.kv_heads!=2||self.head_dim!=256||self.index_heads!=4||self.index_dim!=128||self.index_block!=4||self.selection!=2051||self.max_cells<self.max_t||self.max_cells>crate::MAX_CONTEXT_CELLS||self.max_cells%4!=0||self.vocabulary==0||self.vocabulary>i32::MAX as usize||self.max_expert_blob==0||self.max_expert_blob>8*1024*1024||self.max_expert_blob%16!=0{return Err(Error::InvalidQwenShape)}Ok(())
  }
 }
 impl OriginalVerifyLayout{

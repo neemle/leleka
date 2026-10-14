@@ -63,11 +63,12 @@ extern "C" __global__ void qsa_decode_rms(const float* input, const float* __res
         output[col] = scale * input[col] * gamma[col];
 }
 extern "C" __global__ void qsa_decode_rope(const float* x, float* out, int rows, int width,
-                                          float theta_scale, const int* positions) {
+                                          float theta_scale, const int* positions,
+                                          float freq_scale, float corr_low, float corr_high, float ext_factor,
+                                          float mscale) {
+    // ROPE-ARGS ABI 1: the scaling constants are the five trailing arguments (identity = 1,0,0,0,1), no longer baked.
     constexpr bool TAB = false;
     const int n_rot = 64;
-    const float freq_scale = 1.0f, corr_low = 0.0f, corr_high = 0.0f;
-    const float ext_factor = 0.0f, mscale = 1.0f;
     const int32_t* mtab = nullptr;
     const RopeTab rt{};
     const int row = blockIdx.y;

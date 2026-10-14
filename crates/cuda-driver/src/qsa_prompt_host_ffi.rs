@@ -1,6 +1,12 @@
 //! Private fixed mapped-host allocation. Caller holds actual Context and drains before CPU access/free.
 use crate::{Error, Result};
-const BYTES: usize = 276_825_088; // Original payload + four256B cursor alignment allowances.
+/// Original payload + four 256 B cursor alignment allowances, for the configured serving context
+/// (`276_825_088` at the trained 262144 cells).
+fn configured_bytes() -> Result<usize> {
+    crate::serving_context::geometry()
+        .mapped_host_bytes()
+        .map_err(|_| Error::InvalidSize)
+}
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",
@@ -45,6 +51,7 @@ mod enabled {
         library: Option<Library>,
         host: Option<usize>,
         alias: u64,
+        bytes: usize,
         free: Free,
     }
     impl MappedAllocation {
@@ -58,8 +65,9 @@ mod enabled {
             let alloc = sym!(library, c"cuMemHostAlloc", Alloc);
             let address = sym!(library, c"cuMemHostGetDevicePointer_v2", Address);
             let free = sym!(library, c"cuMemFreeHost", Free);
+            let bytes = configured_bytes()?;
             let mut ptr = std::ptr::null_mut();
-            check("cuMemHostAlloc", unsafe { alloc(&mut ptr, BYTES, 3) })?;
+            check("cuMemHostAlloc", unsafe { alloc(&mut ptr, bytes, 3) })?;
             if ptr.is_null() {
                 return Err(Error::InvalidDriverValue("cuMemHostAlloc"));
             }
@@ -67,6 +75,7 @@ mod enabled {
                 library: Some(library),
                 host: Some(ptr as usize),
                 alias: 0,
+                bytes,
                 free,
             };
             let op = check("cuMemHostGetDevicePointer_v2", unsafe {
@@ -82,12 +91,12 @@ mod enabled {
                 return Err(Error::InvalidDriverValue("mapped-host-alignment"));
             }
             unsafe {
-                std::ptr::write_bytes(ptr.cast::<u8>(), 0, BYTES);
+                std::ptr::write_bytes(ptr.cast::<u8>(), 0, bytes);
             } // initialized final whole owner; never resized.
             Ok(owner)
         }
         pub(crate) fn bytes(&self) -> usize {
-            BYTES
+            self.bytes
         }
         pub(crate) fn address(&self, offset: usize, n: usize) -> Result<u64> {
             self.range(offset, n)?;
@@ -97,7 +106,7 @@ mod enabled {
         }
         fn range(&self, o: usize, n: usize) -> Result<usize> {
             let p = self.host.ok_or(Error::ContextPoisoned)?;
-            if n == 0 || o.checked_add(n).is_none_or(|e| e > BYTES) {
+            if n == 0 || o.checked_add(n).is_none_or(|e| e > self.bytes) {
                 return Err(Error::InvalidSize);
             }
             p.checked_add(o).ok_or(Error::InvalidSize)
@@ -150,7 +159,7 @@ impl MappedAllocation {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn bytes(&self) -> usize {
-        BYTES
+        configured_bytes().unwrap_or(0)
     }
     pub(crate) fn address(&self, _: usize, _: usize) -> Result<u64> {
         Err(Error::UnsupportedPlatform)

@@ -14,6 +14,10 @@ use std::{
 };
 
 pub const MTP_ORIGINAL_WINDOW: usize = 32768;
+/// The MTP drafter bank is FROZEN at the trained 262144-cell geometry (its mapped host image, page table and
+/// ring layouts are literal). It is deliberately NOT derived from the serving context:
+/// `validate_existing_int8_bank` refuses any other session geometry, and the runtime refuses the MTP modes for a
+/// context past the trained one. Re-deriving and qualifying it is a separate piece of work.
 pub const MTP_ORIGINAL_MAX_CELLS: usize = 262144;
 pub const MTP_ORIGINAL_PINNED_HOST_BYTES: usize = 276825088;
 pub const MTP_ORIGINAL_SNAPSHOT_PAYLOAD_BYTES: usize = 276824064;

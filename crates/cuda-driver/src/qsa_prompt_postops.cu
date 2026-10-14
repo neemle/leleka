@@ -35,8 +35,10 @@ extern "C" __global__ void qsa_rms_rows(float* __restrict__ x, const float* __re
 // no table applies - the default - so the default kernel is 0.1.31's code exactly (the table read is not in it;
 // with it merely skipped at run time, the compiled default path changed its results).
 extern "C" __global__ void qsa_rope_rows(float* __restrict__ x, int64_t heads, int64_t dim, int64_t ld, int64_t pos0,
-                            float theta_scale) {
-    constexpr bool TAB=false; const float freq_scale=1.0f,corr_low=0.0f,corr_high=0.0f,ext_factor=0.0f,mscale=1.0f;
+                            float theta_scale, float freq_scale, float corr_low, float corr_high, float ext_factor,
+                            float mscale) {
+    // ROPE-ARGS ABI 1: the scaling constants are the five trailing arguments (identity = 1,0,0,0,1), no longer baked.
+    constexpr bool TAB=false;
     const int32_t* mtab=nullptr; const strata::kernels::RopeTab rt{};
     const int64_t row = blockIdx.x;             // t * heads + h
     const int pair = threadIdx.x;               // 0..31

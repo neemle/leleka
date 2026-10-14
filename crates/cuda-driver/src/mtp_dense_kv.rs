@@ -12,7 +12,7 @@ pub struct MtpDenseKvRing<'ctx> {
     failed: bool,
 }
 fn shape(position: u32) -> Result<(usize, usize)> {
-    if position >= 262144 {
+    if position >= crate::MAX_CONTEXT_CELLS as u32 {
         return Err(Error::InvalidQwenShape);
     }
     let next = position as usize + 1;
@@ -183,7 +183,8 @@ mod tests {
                 assert_eq!((start + i) % WINDOW, (oldest + i) % WINDOW);
             }
         }
-        assert!(shape(262144).is_err());
+        assert!(shape(crate::MAX_CONTEXT_CELLS as u32).is_err());
+        assert!(shape(crate::TRAINED_CONTEXT_CELLS as u32).is_ok());
         assert!(finite(&[0, 0x7c], 2).is_err());
         assert!(finite(&[0], 2).is_err());
     }

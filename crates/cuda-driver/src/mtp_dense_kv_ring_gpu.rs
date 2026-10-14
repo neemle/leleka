@@ -115,7 +115,7 @@ fn duplicated_ring_same_attention_reload_append_wrap() {
         );
     }
     let before = context.allocated_bytes();
-    assert!(ring.reload(262144, &[], &[]).is_err());
+    assert!(ring.reload(crate::MAX_CONTEXT_CELLS as u32, &[], &[]).is_err());
     // Mature-window reload must reject short extents independently.
     assert!(
         ring.reload(262143, &cell(262143, false), &cell(262143, true))

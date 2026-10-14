@@ -23,7 +23,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
     pub fn device_bytes(capacity:usize)->Result<usize>{if !(1..=8192).contains(&capacity){return Err(Error::InvalidQwenShape)}
         // Only real index images and a <=256 score tile persist. All row
         // projection/normalized/IDs/attn/Out payloads are actual arena spans.
-        (SCRATCH+SIZES[0]+SIZES[1]+SIZES[2]+SIZES[3]+5*4+64).checked_add(capacity.min(256)*MAX_BLOCKS*4).and_then(|x|x.checked_add(capacity*16)).ok_or(Error::BudgetExceeded)
+        (SCRATCH+{let z=sizes();z[0]+z[1]+z[2]+z[3]}+5*4+64).checked_add(capacity.min(256)*max_blocks()*4).and_then(|x|x.checked_add(capacity*16)).ok_or(Error::BudgetExceeded)
     }
     fn new(context:&'ctx Context<'ctx>,capacity:usize,packing:QsaNativePacking)->Result<Self>{
         let required=Self::device_bytes(capacity)?.checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
@@ -31,7 +31,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         if [INDEX,SELECT,POSTOPS,DECODE_POSTOPS].iter().any(|x|x.starts_with(b"// UNSEALED")){return Err(Error::UnsupportedQwenOperation)}
         if context.is_poisoned(){return Err(Error::ContextPoisoned)}
         if context.allocated_bytes().checked_add(required).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<required{return Err(Error::BudgetExceeded)}
-        let mut sizes=SIZES;for i in [4,5,6,7,8]{sizes[i]=4}sizes[9]=capacity.min(256)*MAX_BLOCKS*4;
+        let mut sizes=sizes();for i in [4,5,6,7,8]{sizes[i]=4}sizes[9]=capacity.min(256)*max_blocks()*4;
         let index=QsaPromptIndexWorkspace{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,failed:false};
         let mut owner=Self{context,capacity,packing,index:Some(index),scratch:None,steps:None,dequant:None,pack:None,gate:None,failed:false};
         let operation=(||->Result<()>{for(i,n)in sizes.into_iter().enumerate(){owner.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i]=Some(context.allocate(n)?)}
@@ -90,7 +90,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'lease,'arena,'loan>(&'lease mut self,read:OriginalDeviceGrRead<'arena,'loan,'ctx>,ws:&mut NativeBatchWorkspace<'ctx>,p0:u32,pooled:&[f32],tail:&[f32],dead:&[f32],weights:OriginalQsaPromptWeights<'_,'ctx>)->Result<OriginalQsaDeviceSelection<'lease,'arena,'loan,'ctx>>{
         let t=read.rows();let p=p0 as usize;
-        if p.checked_add(t).is_none_or(|end|end>262144)||pooled.len()!=p/4*128||tail.len()!=384||dead.len()!=128{return Err(Error::InvalidQwenShape)}
+        if p.checked_add(t).is_none_or(|end|end>crate::serving_context::geometry().cells())||pooled.len()!=p/4*128||tail.len()!=384||dead.len()!=128{return Err(Error::InvalidQwenShape)}
         if pooled.iter().chain(tail).chain(dead).any(|x|!x.is_finite()){return Err(Error::NonFiniteMmqOutput("QSA prior"))}
         let(w,gamma)=self.admit(&read,&weights,ws)?;let half=common(&read,S::MixedHalf,5120)?;let high=common(&read,S::MixedHigh,5120)?;
         for(i,name,n)in[(0,"Kc",512),(1,"Vc",512),(2,"Qf",12288),(3,"idx_raw",128),(4,"q_idx",512)]{self.project(&read,ws,w[i],if i<3{Some(weights.kinds[i])}else{None},n,2560,if i<3{half}else{high},arena_span(&read,name,n*4)?)?;}
