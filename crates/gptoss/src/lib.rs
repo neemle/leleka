@@ -575,6 +575,9 @@ struct Chunk {
 
 type ChunkResults = Result<Vec<(usize, Vec<f32>)>, ModelError>;
 
+/// What one participant of the attention region returns: `(token, KV head, outputs of its query heads)`.
+type AttentionParts = Result<Vec<(usize, usize, Vec<f32>)>, ModelError>;
+
 /// Greedy choice: the first index holding the largest value.
 fn argmax(values: &[f32]) -> usize {
     let mut best = 0usize;
@@ -880,7 +883,8 @@ impl Model {
             let sinks = layer.sinks.clone();
             let counter = ChunkCounter::new(n * c.n_head_kv);
             let (n_head_kv, window, sliding) = (c.n_head_kv, c.sliding_window, c.is_sliding(l));
-            let parts: Vec<Vec<(usize, usize, Vec<f32>)>> = self.pool.broadcast(move |_| {
+            let dispatch = self.dispatch;
+            let parts: Vec<AttentionParts> = self.pool.broadcast(move |_| {
                 let kc = kc.read().expect("KV cache lock");
                 let vc = vc.read().expect("KV cache lock");
                 let mut done = Vec::new();
@@ -893,30 +897,38 @@ impl Model {
                     } else {
                         0
                     };
-                    scores.resize(pos + 1, 0.0f32);
+                    let attended = pos + 1 - first;
+                    scores.resize(group * attended, 0.0f32);
                     let mut out = vec![0.0f32; group * hd];
-                    for g in 0..group {
-                        let head = kvh * group + g;
-                        ops::attend_with_sink(
-                            ops::Head {
-                                query: &qs[t * qw + head * hd..t * qw + (head + 1) * hd],
-                                scale: 1.0 / (hd as f32).sqrt(),
-                                sink: sinks[head],
-                            },
-                            |p| &kc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
-                            |p| &vc[p * kw + kvh * hd..p * kw + (kvh + 1) * hd],
-                            first..pos + 1,
-                            &mut scores,
-                            &mut out[g * hd..(g + 1) * hd],
-                        );
-                    }
+                    let start = first * kw + kvh * hd;
+                    // the query heads kvh * group .. (kvh + 1) * group are adjacent in `qs`
+                    let query_start = t * qw + kvh * group * hd;
+                    ops::attend_group_with_sink(
+                        ops::Group {
+                            queries: &qs[query_start..query_start + group * hd],
+                            sinks: &sinks[kvh * group..(kvh + 1) * group],
+                            scale: 1.0 / (hd as f32).sqrt(),
+                        },
+                        ops::KvRows {
+                            keys: &kc[start..],
+                            values: &vc[start..],
+                            stride: kw,
+                        },
+                        attended,
+                        &dispatch,
+                        &mut scores,
+                        &mut out,
+                    )
+                    .map_err(|e| ModelError::Invalid(format!("attention kernel: {e}")))?;
                     done.push((t, kvh, out));
                 }
-                done
+                Ok(done)
             });
             let mut attns = vec![vec![0.0f32; qw]; n];
-            for (t, kvh, out) in parts.into_iter().flatten() {
-                attns[t][kvh * group * hd..(kvh + 1) * group * hd].copy_from_slice(&out);
+            for part in parts {
+                for (t, kvh, out) in part? {
+                    attns[t][kvh * group * hd..(kvh + 1) * group * hd].copy_from_slice(&out);
+                }
             }
             lap!(attention);
             let aqs = attns

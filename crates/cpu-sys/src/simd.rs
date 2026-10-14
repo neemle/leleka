@@ -157,6 +157,75 @@ pub fn dot_q8_q8r_scalar(x: &[u8], ys: &[f32], yq: &[i8]) -> f32 {
     sum
 }
 
+// ------------------------------------------------------------------- attention kernels ----------
+//
+// Single-precision helpers for attention over a key/value cache laid out with a fixed stride between
+// positions (`stride` floats from one position to the next, one head's `hd` floats used per position).
+// They work on a group of `heads` query heads that share the same keys and values (grouped-query
+// attention), so each key and value row is read once for the whole group.
+
+/// Positions handled per block: the rows of a block stay in the L1 cache while every head uses them.
+pub const ATTN_BLOCK: usize = 16;
+
+/// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` for each head `g` and
+/// position `i < n`, with `hd = q.len() / heads`.
+pub fn attn_scores_scalar(
+    q: &[f32],
+    heads: usize,
+    keys: &[f32],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) {
+    let hd = q.len() / heads;
+    for g in 0..heads {
+        let query = &q[g * hd..(g + 1) * hd];
+        for i in 0..n {
+            let k = &keys[i * stride..i * stride + hd];
+            let mut dot = 0.0f32;
+            for (a, b) in query.iter().zip(k) {
+                dot += a * b;
+            }
+            out[g * n + i] = dot * scale;
+        }
+    }
+}
+
+/// `out[g * hd ..][..hd] = sum_i weights[g * n + i] * values[i * stride ..][..hd]`, with
+/// `hd = out.len() / heads`.
+pub fn attn_weighted_sum_scalar(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[f32],
+    stride: usize,
+    out: &mut [f32],
+) {
+    let hd = out.len() / heads;
+    out.fill(0.0);
+    for g in 0..heads {
+        for i in 0..n {
+            let w = weights[g * n + i];
+            for (o, v) in out[g * hd..(g + 1) * hd]
+                .iter_mut()
+                .zip(&values[i * stride..i * stride + hd])
+            {
+                *o += w * v;
+            }
+        }
+    }
+}
+
+/// Replaces every `x[i]` by `exp(x[i] - max)` and returns the sum of the results.
+pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> f32 {
+    let mut sum = 0.0f32;
+    for v in x {
+        *v = (*v - max).exp();
+        sum += *v;
+    }
+    sum
+}
 /// Bias that turns signed weights into unsigned ones for the VNNI tile kernels (`w + 128`).
 pub const WEIGHT_BIAS: i32 = 128;
 
@@ -271,7 +340,13 @@ pub mod x86 {
     // The bodies are intrinsics from top to bottom; wrapping each in its own `unsafe` block would
     // only add noise, so the function-level `unsafe` covers them (as the C kernels did). The safety
     // contract is stated once in the module documentation above.
-    #![allow(unsafe_op_in_unsafe_fn, clippy::missing_safety_doc)]
+    // `excessive_precision`: the exp polynomial keeps the published Cephes coefficients digit for digit
+    // so they can be checked against the source; the compiler rounds them to f32.
+    #![allow(
+        unsafe_op_in_unsafe_fn,
+        clippy::missing_safety_doc,
+        clippy::excessive_precision
+    )]
 
     use super::{KVALUES_MXFP4, MXFP4_BYTES, Q8_0_BYTES, e8m0_half};
     use std::arch::x86_64::*;
@@ -1047,6 +1122,183 @@ pub mod x86 {
     #[target_feature(enable = "avx2,fma,f16c,avxvnni")]
     pub unsafe fn q8_q8r_tile_avxvnni(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
         tile_shapes!(q8_tile_avxvnni, x, acts, out)
+    }
+
+    // ---- attention ----
+
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    unsafe fn attn_dot(q: *const f32, k: *const f32, hd: usize) -> f32 {
+        let (mut a0, mut a1, mut a2, mut a3) = (
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+            _mm256_setzero_ps(),
+        );
+        let mut j = 0;
+        while j + 32 <= hd {
+            a0 = _mm256_fmadd_ps(_mm256_loadu_ps(q.add(j)), _mm256_loadu_ps(k.add(j)), a0);
+            a1 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(q.add(j + 8)),
+                _mm256_loadu_ps(k.add(j + 8)),
+                a1,
+            );
+            a2 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(q.add(j + 16)),
+                _mm256_loadu_ps(k.add(j + 16)),
+                a2,
+            );
+            a3 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(q.add(j + 24)),
+                _mm256_loadu_ps(k.add(j + 24)),
+                a3,
+            );
+            j += 32;
+        }
+        while j + 8 <= hd {
+            a0 = _mm256_fmadd_ps(_mm256_loadu_ps(q.add(j)), _mm256_loadu_ps(k.add(j)), a0);
+            j += 8;
+        }
+        let mut sum = hsum_ps(_mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3)));
+        while j < hd {
+            sum += *q.add(j) * *k.add(j);
+            j += 1;
+        }
+        sum
+    }
+
+    #[target_feature(enable = "avx2,fma")]
+    pub unsafe fn attn_scores_avx2(
+        q: &[f32],
+        heads: usize,
+        keys: &[f32],
+        stride: usize,
+        n: usize,
+        scale: f32,
+        out: &mut [f32],
+    ) {
+        let hd = q.len() / heads;
+        let mut first = 0;
+        while first < n {
+            let block = (n - first).min(super::ATTN_BLOCK);
+            for g in 0..heads {
+                let query = q.as_ptr().add(g * hd);
+                for i in first..first + block {
+                    *out.get_unchecked_mut(g * n + i) =
+                        attn_dot(query, keys.as_ptr().add(i * stride), hd) * scale;
+                }
+            }
+            first += block;
+        }
+    }
+
+    #[target_feature(enable = "avx2,fma")]
+    pub unsafe fn attn_weighted_sum_avx2(
+        weights: &[f32],
+        heads: usize,
+        n: usize,
+        values: &[f32],
+        stride: usize,
+        out: &mut [f32],
+    ) {
+        let hd = out.len() / heads;
+        out.fill(0.0);
+        // columns in chunks of up to 64 floats (eight accumulators), positions in L1-sized blocks
+        let mut col = 0;
+        while col + 8 <= hd {
+            let width = (hd - col).min(64) / 8 * 8;
+            let vectors = width / 8;
+            let mut first = 0;
+            while first < n {
+                let block = (n - first).min(super::ATTN_BLOCK);
+                for g in 0..heads {
+                    let dst = out.as_mut_ptr().add(g * hd + col);
+                    let mut acc = [_mm256_setzero_ps(); 8];
+                    for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+                        *a = _mm256_loadu_ps(dst.add(v * 8));
+                    }
+                    for i in first..first + block {
+                        let wv = _mm256_set1_ps(*weights.get_unchecked(g * n + i));
+                        let row = values.as_ptr().add(i * stride + col);
+                        for (v, a) in acc.iter_mut().enumerate().take(vectors) {
+                            *a = _mm256_fmadd_ps(wv, _mm256_loadu_ps(row.add(v * 8)), *a);
+                        }
+                    }
+                    for (v, a) in acc.iter().enumerate().take(vectors) {
+                        _mm256_storeu_ps(dst.add(v * 8), *a);
+                    }
+                }
+                first += block;
+            }
+            col += width;
+        }
+        // columns left over when hd is not a multiple of 8
+        while col < hd {
+            for g in 0..heads {
+                let mut sum = 0.0f32;
+                for i in 0..n {
+                    sum +=
+                        *weights.get_unchecked(g * n + i) * *values.get_unchecked(i * stride + col);
+                }
+                out[g * hd + col] = sum;
+            }
+            col += 1;
+        }
+    }
+    /// `exp` of eight floats, relative error below 3e-7 for inputs above -87 (results below that are 0).
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    unsafe fn exp256(x: __m256) -> __m256 {
+        let underflow = _mm256_cmp_ps::<_CMP_LT_OQ>(x, _mm256_set1_ps(-87.0));
+        let x = _mm256_min_ps(x, _mm256_set1_ps(88.0));
+        let n = _mm256_round_ps::<{ _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC }>(
+            _mm256_mul_ps(x, _mm256_set1_ps(std::f32::consts::LOG2_E)),
+        );
+        // r = x - n ln 2, with ln 2 split into a short high part and a low correction
+        let r = _mm256_fnmadd_ps(n, _mm256_set1_ps(0.693_359_375), x);
+        let r = _mm256_fnmadd_ps(n, _mm256_set1_ps(-2.121_944_4e-4), r);
+        // Cephes polynomial for exp(r) - 1 - r on |r| <= ln 2 / 2
+        let mut p = _mm256_set1_ps(1.987_569_15e-4);
+        for c in [
+            1.398_199_950_7e-3f32,
+            8.333_451_907_3e-3,
+            4.166_579_589_4e-2,
+            1.666_666_545_9e-1,
+            5.000_000_120_1e-1,
+        ] {
+            p = _mm256_fmadd_ps(p, r, _mm256_set1_ps(c));
+        }
+        let y = _mm256_fmadd_ps(
+            _mm256_mul_ps(p, r),
+            r,
+            _mm256_add_ps(r, _mm256_set1_ps(1.0)),
+        );
+        // multiply by 2^n through the exponent field
+        let pow2 = _mm256_castsi256_ps(_mm256_slli_epi32::<23>(_mm256_add_epi32(
+            _mm256_cvtps_epi32(n),
+            _mm256_set1_epi32(127),
+        )));
+        _mm256_andnot_ps(underflow, _mm256_mul_ps(y, pow2))
+    }
+
+    #[target_feature(enable = "avx2,fma")]
+    pub unsafe fn exp_shift_sum_avx2(x: &mut [f32], max: f32) -> f32 {
+        let m = _mm256_set1_ps(max);
+        let mut acc = _mm256_setzero_ps();
+        let mut i = 0;
+        while i + 8 <= x.len() {
+            let e = exp256(_mm256_sub_ps(_mm256_loadu_ps(x.as_ptr().add(i)), m));
+            _mm256_storeu_ps(x.as_mut_ptr().add(i), e);
+            acc = _mm256_add_ps(acc, e);
+            i += 8;
+        }
+        let mut sum = hsum_ps(acc);
+        while i < x.len() {
+            x[i] = (x[i] - max).exp();
+            sum += x[i];
+            i += 1;
+        }
+        sum
     }
 
     /// Float to half with the F16C instruction (to test the portable conversion against).

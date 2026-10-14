@@ -3,6 +3,8 @@
 //! RoPE with the iterative angle recurrence, softmax with a learned sink, router top-k with softmax over
 //! the selected logits, and the clamped gated activation of the experts. Written for Leleka.
 
+use leleka_cpu_kernels::{Dispatch, KernelError};
+
 /// `y = x / sqrt(mean(x^2) + eps) * weight`; the sum of squares is accumulated in f64 like ggml.
 pub fn rms_norm(x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
     debug_assert!(x.len() == weight.len() && x.len() == out.len());
@@ -94,38 +96,90 @@ pub struct Head<'q> {
     pub sink: f32,
 }
 
-pub fn attend_with_sink<'a>(
+/// The attended part of a key/value cache for one KV head: both slices begin at the first attended
+/// position's slice of this head, and consecutive positions are `stride` floats apart.
+pub struct KvRows<'a> {
+    pub keys: &'a [f32],
+    pub values: &'a [f32],
+    pub stride: usize,
+}
+
+/// Attention of `head` over `n` cached positions (see [`attend_group_with_sink`]).
+pub fn attend_with_sink(
     head: Head<'_>,
-    keys: impl Fn(usize) -> &'a [f32],
-    values: impl Fn(usize) -> &'a [f32],
-    positions: std::ops::Range<usize>,
+    kv: KvRows<'_>,
+    n: usize,
+    dispatch: &Dispatch,
     scores: &mut [f32],
     out: &mut [f32],
-) {
+) -> Result<(), KernelError> {
     let Head { query, scale, sink } = head;
-    let n = positions.len();
-    let mut max = sink;
-    for (i, p) in positions.clone().enumerate() {
-        let k = keys(p);
-        let mut dot = 0.0f32;
-        for (a, b) in query.iter().zip(k) {
-            dot += a * b;
+    attend_group_with_sink(
+        Group {
+            queries: query,
+            sinks: &[sink],
+            scale,
+        },
+        kv,
+        n,
+        dispatch,
+        scores,
+        out,
+    )
+}
+
+/// The query heads that share one KV head (grouped-query attention): `queries` holds the heads one
+/// after the other (`head_dim` floats each) and `sinks` one learned sink logit per head.
+pub struct Group<'a> {
+    pub queries: &'a [f32],
+    pub sinks: &'a [f32],
+    pub scale: f32,
+}
+
+/// Attention of a group of heads over `n` cached positions. `scores` is scratch of at least
+/// `heads * n` entries and `out` receives `heads * head_dim` values. The keys and values are read once
+/// for the whole group (the kernels block over positions); the softmax normalisation is applied once to
+/// each head's weighted sum.
+pub fn attend_group_with_sink(
+    group: Group<'_>,
+    kv: KvRows<'_>,
+    n: usize,
+    dispatch: &Dispatch,
+    scores: &mut [f32],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    let Group {
+        queries,
+        sinks,
+        scale,
+    } = group;
+    let heads = sinks.len();
+    if n == 0 {
+        out.fill(0.0);
+        return Ok(());
+    }
+    let scores = scores
+        .get_mut(..heads * n)
+        .ok_or(KernelError::LengthMismatch)?;
+    dispatch.attn_scores(queries, heads, kv.keys, kv.stride, n, scale, scores)?;
+    let mut inverse = [0.0f32; 32];
+    let inverse = inverse
+        .get_mut(..heads)
+        .ok_or(KernelError::LengthMismatch)?;
+    for (g, sink) in sinks.iter().enumerate() {
+        let row = &mut scores[g * n..(g + 1) * n];
+        let max = row.iter().fold(*sink, |m, s| m.max(*s));
+        let denom = dispatch.exp_shift_sum(row, max)? + (sink - max).exp();
+        inverse[g] = 1.0 / denom;
+    }
+    dispatch.attn_weighted_sum(scores, heads, n, kv.values, kv.stride, out)?;
+    let hd = out.len() / heads;
+    for (g, inv) in inverse.iter().enumerate() {
+        for o in &mut out[g * hd..(g + 1) * hd] {
+            *o *= inv;
         }
-        scores[i] = dot * scale;
-        max = max.max(scores[i]);
     }
-    let mut denom = (sink - max).exp();
-    for s in &mut scores[..n] {
-        *s = (*s - max).exp();
-        denom += *s;
-    }
-    out.fill(0.0);
-    for (i, p) in positions.enumerate() {
-        let w = scores[i] / denom;
-        for (o, v) in out.iter_mut().zip(values(p)) {
-            *o += w * v;
-        }
-    }
+    Ok(())
 }
 
 /// Indices of the `k` largest logits (ties go to the lower index) and the softmax over exactly
@@ -239,45 +293,62 @@ mod tests {
         assert!((after / before - m).abs() < 1e-4);
     }
 
+    fn flat<const N: usize>(rows: &[[f32; N]]) -> Vec<f32> {
+        rows.iter().flatten().copied().collect()
+    }
+
+    /// Runs `attend_with_sink` at every kernel level this machine supports.
+    fn attend_everywhere(
+        query: &[f32],
+        scale: f32,
+        sink: f32,
+        keys: &[f32],
+        values: &[f32],
+        stride: usize,
+        n: usize,
+    ) -> Vec<Vec<f32>> {
+        let mut results = Vec::new();
+        for isa in leleka_cpu_kernels::Isa::ALL {
+            let Ok(dispatch) = Dispatch::with_isa(isa) else {
+                continue;
+            };
+            let mut scores = vec![0.0f32; n.max(1)];
+            let mut out = vec![9.0f32; query.len()];
+            attend_with_sink(
+                Head { query, scale, sink },
+                KvRows {
+                    keys,
+                    values,
+                    stride,
+                },
+                n,
+                &dispatch,
+                &mut scores,
+                &mut out,
+            )
+            .unwrap();
+            results.push(out);
+        }
+        results
+    }
+
     #[test]
     fn attention_with_a_huge_sink_attends_to_nothing_and_a_very_negative_sink_is_plain_softmax() {
         let q = [1.0f32, 0.0];
-        let ks = [[1.0f32, 0.0], [0.0, 1.0], [2.0, 0.0]];
-        let vs = [[1.0f32, 10.0], [2.0, 20.0], [3.0, 30.0]];
-        let mut scores = [0.0f32; 3];
-        let mut out = [0.0f32; 2];
-        attend_with_sink(
-            Head {
-                query: &q,
-                scale: 1.0,
-                sink: 1000.0,
-            },
-            |p| &ks[p],
-            |p| &vs[p],
-            0..3,
-            &mut scores,
-            &mut out,
-        );
-        assert!(
-            out.iter().all(|v| v.abs() < 1e-6),
-            "sink absorbs all weight: {out:?}"
-        );
-        attend_with_sink(
-            Head {
-                query: &q,
-                scale: 1.0,
-                sink: -1000.0,
-            },
-            |p| &ks[p],
-            |p| &vs[p],
-            0..3,
-            &mut scores,
-            &mut out,
-        );
+        let ks = flat(&[[1.0f32, 0.0], [0.0, 1.0], [2.0, 0.0]]);
+        let vs = flat(&[[1.0f32, 10.0], [2.0, 20.0], [3.0, 30.0]]);
+        for out in attend_everywhere(&q, 1.0, 1000.0, &ks, &vs, 2, 3) {
+            assert!(
+                out.iter().all(|v| v.abs() < 1e-6),
+                "sink absorbs all weight: {out:?}"
+            );
+        }
         let e: Vec<f64> = [1.0f64, 0.0, 2.0].iter().map(|s| s.exp()).collect();
         let z: f64 = e.iter().sum();
         let expected0 = (e[0] * 1.0 + e[1] * 2.0 + e[2] * 3.0) / z;
-        assert!((f64::from(out[0]) - expected0).abs() < 1e-5);
+        for out in attend_everywhere(&q, 1.0, -1000.0, &ks, &vs, 2, 3) {
+            assert!((f64::from(out[0]) - expected0).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -289,20 +360,8 @@ mod tests {
         let vs: Vec<[f32; 3]> = (0..6).map(|i| [i as f32, -(i as f32), 1.0]).collect();
         let sink = 0.8f32;
         let scale = 0.125f32;
-        let mut scores = [0.0f32; 6];
-        let mut out = [0.0f32; 3];
-        attend_with_sink(
-            Head {
-                query: &q,
-                scale,
-                sink,
-            },
-            |p| &ks[p],
-            |p| &vs[p],
-            1..6,
-            &mut scores,
-            &mut out,
-        );
+        // positions 1..6: the slices begin at position 1
+        let (kf, vf) = (flat(&ks), flat(&vs));
         let logits: Vec<f64> = (1..6)
             .map(|p| {
                 (0..3)
@@ -314,14 +373,119 @@ mod tests {
         let m = logits.iter().cloned().fold(f64::from(sink), f64::max);
         let z: f64 =
             logits.iter().map(|l| (l - m).exp()).sum::<f64>() + (f64::from(sink) - m).exp();
-        for d in 0..3 {
-            let expected: f64 = (1..6)
-                .map(|p| (logits[p - 1] - m).exp() / z * f64::from(vs[p][d]))
-                .sum();
-            assert!((f64::from(out[d]) - expected).abs() < 1e-5, "dim {d}");
+        for out in attend_everywhere(&q, scale, sink, &kf[3..], &vf[3..], 3, 5) {
+            for d in 0..3 {
+                let expected: f64 = (1..6)
+                    .map(|p| (logits[p - 1] - m).exp() / z * f64::from(vs[p][d]))
+                    .sum();
+                assert!((f64::from(out[d]) - expected).abs() < 1e-5, "dim {d}");
+            }
         }
     }
 
+    #[test]
+    fn a_group_of_heads_equals_the_same_heads_one_at_a_time() {
+        let (hd, stride, n, heads) = (64usize, 128usize, 100usize, 4usize);
+        let mut state = 0xABCDu64;
+        let mut rnd = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 3.0
+        };
+        let queries: Vec<f32> = (0..heads * hd).map(|_| rnd()).collect();
+        let sinks: Vec<f32> = (0..heads).map(|_| rnd()).collect();
+        let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        for isa in leleka_cpu_kernels::Isa::ALL {
+            let Ok(dispatch) = Dispatch::with_isa(isa) else {
+                continue;
+            };
+            let kv = || KvRows {
+                keys: &ks,
+                values: &vs,
+                stride,
+            };
+            let mut grouped = vec![0.0f32; heads * hd];
+            attend_group_with_sink(
+                Group {
+                    queries: &queries,
+                    sinks: &sinks,
+                    scale: 0.125,
+                },
+                kv(),
+                n,
+                &dispatch,
+                &mut vec![0.0; heads * n],
+                &mut grouped,
+            )
+            .unwrap();
+            for g in 0..heads {
+                let mut single = vec![0.0f32; hd];
+                attend_with_sink(
+                    Head {
+                        query: &queries[g * hd..(g + 1) * hd],
+                        scale: 0.125,
+                        sink: sinks[g],
+                    },
+                    kv(),
+                    n,
+                    &dispatch,
+                    &mut vec![0.0; n],
+                    &mut single,
+                )
+                .unwrap();
+                assert_eq!(
+                    &grouped[g * hd..(g + 1) * hd],
+                    &single[..],
+                    "{isa} head {g}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn attention_over_a_realistic_cache_agrees_across_kernel_levels() {
+        // 64-wide heads at the cache stride of a KV head pair, 300 positions
+        let (hd, stride, n) = (64usize, 128usize, 300usize);
+        let mut state = 0x1234_5678u64;
+        let mut rnd = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 4.0
+        };
+        let q: Vec<f32> = (0..hd).map(|_| rnd()).collect();
+        let ks: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let vs: Vec<f32> = (0..(n - 1) * stride + hd).map(|_| rnd()).collect();
+        let results = attend_everywhere(&q, 0.125, 0.5, &ks, &vs, stride, n);
+        assert!(!results.is_empty());
+        for out in &results[1..] {
+            for (a, b) in results[0].iter().zip(out) {
+                assert!((a - b).abs() < 2e-5 * (1.0 + a.abs()), "{a} vs {b}");
+            }
+        }
+        // against an f64 softmax
+        let scale = 0.125f64;
+        let logits: Vec<f64> = (0..n)
+            .map(|i| {
+                (0..hd)
+                    .map(|j| f64::from(q[j]) * f64::from(ks[i * stride + j]))
+                    .sum::<f64>()
+                    * scale
+            })
+            .collect();
+        let m = logits.iter().cloned().fold(0.5f64, f64::max);
+        let z: f64 = logits.iter().map(|l| (l - m).exp()).sum::<f64>() + (0.5f64 - m).exp();
+        for j in 0..hd {
+            let expected: f64 = (0..n)
+                .map(|i| (logits[i] - m).exp() / z * f64::from(vs[i * stride + j]))
+                .sum();
+            assert!(
+                (f64::from(results[0][j]) - expected).abs() < 1e-4 * (1.0 + expected.abs()),
+                "column {j}"
+            );
+        }
+    }
     #[test]
     fn routing_picks_the_largest_logits_and_softmaxes_only_those() {
         let logits = [0.1f32, 2.0, -1.0, 2.0, 0.5, 1.0];

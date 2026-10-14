@@ -104,6 +104,10 @@ type DotMx = fn(&[u8], &[u8]) -> Result<f32, KernelError>;
 type IsumsMx = fn(&[u8], &[u8], &mut [i32]) -> Result<(), KernelError>;
 type QuantQ8 = fn(&[f32], &mut [u8]) -> Result<(), KernelError>;
 type DotMxR = fn(&[u8], &[f32], &[i8]) -> Result<f32, KernelError>;
+type AttnScores =
+    fn(&[f32], usize, &[f32], usize, usize, f32, &mut [f32]) -> Result<(), KernelError>;
+type AttnSum = fn(&[f32], usize, usize, &[f32], usize, &mut [f32]) -> Result<(), KernelError>;
+type ExpSum = fn(&mut [f32], f32) -> Result<f32, KernelError>;
 
 /// A resolved set of kernels for one level. Cheap to copy; resolve once at startup.
 #[derive(Clone, Copy)]
@@ -117,6 +121,9 @@ pub struct Dispatch {
     dot_mxfp4_q8r: DotMxR,
     dot_q8_0_q8_0: DotMx,
     isums_q8_0_q8_0: IsumsMx,
+    attn_scores: AttnScores,
+    attn_weighted_sum: AttnSum,
+    exp_shift_sum: ExpSum,
 }
 
 impl fmt::Debug for Dispatch {
@@ -147,6 +154,9 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r_scalar,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_scalar,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_scalar,
+                attn_scores: leleka_cpu_sys::attn_scores_scalar,
+                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_scalar,
+                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_scalar,
             },
             #[cfg(target_arch = "x86_64")]
             Isa::Avx2 => Self {
@@ -159,6 +169,9 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avx2,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avx2,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avx2,
+                attn_scores: leleka_cpu_sys::attn_scores_avx2,
+                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_avx2,
+                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
             },
             #[cfg(target_arch = "x86_64")]
             Isa::AvxVnni => Self {
@@ -172,6 +185,10 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avxvnni,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avxvnni,
+                // attention and softmax are float work: the VNNI level shares the AVX2 + FMA kernels
+                attn_scores: leleka_cpu_sys::attn_scores_avx2,
+                attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_avx2,
+                exp_shift_sum: leleka_cpu_sys::exp_shift_sum_avx2,
             },
             #[cfg(not(target_arch = "x86_64"))]
             Isa::Avx2 | Isa::AvxVnni => return Err(DispatchError::Unsupported(isa)),
@@ -238,6 +255,43 @@ impl Dispatch {
     /// exact at every level, float combination differs only in summation order.
     pub fn dot_q8_0_q8_0(&self, x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
         (self.dot_q8_0_q8_0)(x, y)
+    }
+
+    /// Attention scores for a group of `heads` query heads sharing the keys:
+    /// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])`, `hd = q.len() / heads`.
+    /// SIMD levels differ from the portable one only in float summation order.
+    // The argument list mirrors the kernel's, which is what its callers and tests read against.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attn_scores(
+        &self,
+        q: &[f32],
+        heads: usize,
+        keys: &[f32],
+        stride: usize,
+        n: usize,
+        scale: f32,
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.attn_scores)(q, heads, keys, stride, n, scale, out)
+    }
+
+    /// Weighted value sums for a group of heads:
+    /// `out[g * hd ..][..hd] = sum_i weights[g * n + i] * values[i * stride ..][..hd]`, `hd = out.len() / heads`.
+    pub fn attn_weighted_sum(
+        &self,
+        weights: &[f32],
+        heads: usize,
+        n: usize,
+        values: &[f32],
+        stride: usize,
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.attn_weighted_sum)(weights, heads, n, values, stride, out)
+    }
+
+    /// Replaces each `x[i]` by `exp(x[i] - max)` and returns their sum (softmax numerators).
+    pub fn exp_shift_sum(&self, x: &mut [f32], max: f32) -> Result<f32, KernelError> {
+        (self.exp_shift_sum)(x, max)
     }
 
     /// The exact per-block integer sums behind [`Dispatch::dot_q8_0_q8_0`], for testing.

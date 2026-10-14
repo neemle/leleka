@@ -355,6 +355,143 @@ pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<()
     with_avxvnni!(simd::x86::q8_0_q8_0_isums_avxvnni(x, y, out))
 }
 
+// -------------------------------------------------------------------------- attention -----------
+
+/// Largest start offset plus width a strided read may touch, or `None` when it would overflow.
+fn strided_extent(count: usize, stride: usize, width: usize) -> Option<usize> {
+    if count == 0 {
+        return Some(0);
+    }
+    (count - 1).checked_mul(stride)?.checked_add(width)
+}
+
+fn check_strided(
+    count: usize,
+    stride: usize,
+    width: usize,
+    data_len: usize,
+) -> Result<(), KernelError> {
+    if width == 0 || strided_extent(count, stride, width).is_none_or(|need| need > data_len) {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(())
+}
+
+/// Checks the shapes of a group of `heads` query heads (`q.len() = heads * hd`) over `n` positions.
+fn check_scores(
+    q: &[f32],
+    heads: usize,
+    keys: &[f32],
+    stride: usize,
+    n: usize,
+    out: &[f32],
+) -> Result<(), KernelError> {
+    if heads == 0 || q.is_empty() || !q.len().is_multiple_of(heads) {
+        return Err(KernelError::LengthMismatch);
+    }
+    check_strided(n, stride, q.len() / heads, keys.len())?;
+    if heads.checked_mul(n).is_none_or(|need| out.len() < need) {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(())
+}
+
+fn check_weighted_sum(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[f32],
+    stride: usize,
+    out: &[f32],
+) -> Result<(), KernelError> {
+    if heads == 0 || out.is_empty() || !out.len().is_multiple_of(heads) {
+        return Err(KernelError::LengthMismatch);
+    }
+    check_strided(n, stride, out.len() / heads, values.len())?;
+    if heads.checked_mul(n).is_none_or(|need| weights.len() < need) {
+        return Err(KernelError::LengthMismatch);
+    }
+    Ok(())
+}
+
+/// Attention scores for a group of `heads` query heads that share the keys:
+/// `out[g * n + i] = scale * dot(q[g * hd ..][..hd], keys[i * stride ..][..hd])` with
+/// `hd = q.len() / heads` (portable). `keys` must hold every position read.
+pub fn attn_scores_scalar(
+    q: &[f32],
+    heads: usize,
+    keys: &[f32],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_scores(q, heads, keys, stride, n, out)?;
+    simd::attn_scores_scalar(q, heads, keys, stride, n, scale, out);
+    Ok(())
+}
+
+/// AVX2 + FMA level of [`attn_scores_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn attn_scores_avx2(
+    q: &[f32],
+    heads: usize,
+    keys: &[f32],
+    stride: usize,
+    n: usize,
+    scale: f32,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_scores(q, heads, keys, stride, n, out)?;
+    with_avx2!(simd::x86::attn_scores_avx2(
+        q, heads, keys, stride, n, scale, out
+    ))
+}
+
+/// Weighted sums of the values for a group of heads:
+/// `out[g * hd ..][..hd] = sum_i weights[g * n + i] * values[i * stride ..][..hd]` with
+/// `hd = out.len() / heads` (portable).
+pub fn attn_weighted_sum_scalar(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[f32],
+    stride: usize,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_weighted_sum(weights, heads, n, values, stride, out)?;
+    simd::attn_weighted_sum_scalar(weights, heads, n, values, stride, out);
+    Ok(())
+}
+
+/// AVX2 + FMA level of [`attn_weighted_sum_scalar`]; equal within float summation order.
+#[cfg(target_arch = "x86_64")]
+pub fn attn_weighted_sum_avx2(
+    weights: &[f32],
+    heads: usize,
+    n: usize,
+    values: &[f32],
+    stride: usize,
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_weighted_sum(weights, heads, n, values, stride, out)?;
+    with_avx2!(simd::x86::attn_weighted_sum_avx2(
+        weights, heads, n, values, stride, out
+    ))
+}
+
+/// Replaces each `x[i]` by `exp(x[i] - max)` and returns their sum (portable).
+pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> Result<f32, KernelError> {
+    Ok(simd::exp_shift_sum_scalar(x, max))
+}
+
+/// AVX2 + FMA level of [`exp_shift_sum_scalar`]: relative error below 3e-7 per element for arguments
+/// above -87 (smaller arguments give 0).
+#[cfg(target_arch = "x86_64")]
+pub fn exp_shift_sum_avx2(x: &mut [f32], max: f32) -> Result<f32, KernelError> {
+    with_avx2!(simd::x86::exp_shift_sum_avx2(x, max))
+}
+
 // ------------------------------------------------------------------------------- tiles -----------
 
 pub use simd::ActRef;
