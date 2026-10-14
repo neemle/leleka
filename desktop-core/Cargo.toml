@@ -11,6 +11,8 @@ path = "src/main.rs"
 [dependencies]
 leleka-backend-api = { path = "../crates/backend-api" }
 leleka-runtime = { path = "../crates/leleka-runtime" }
+leleka-sampler-ref = { path = "../crates/sampler-ref" }
+leleka-serving-policy = { path = "../crates/serving-policy" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }

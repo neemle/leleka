@@ -522,6 +522,7 @@ mod tests {
                     prompt: String::new(),
                     max_output_tokens: 1,
                     temperature_milli: 0,
+                    ..Default::default()
                 })
                 .await
                 .unwrap();

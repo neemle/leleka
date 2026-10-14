@@ -1,4 +1,4 @@
-use std::{env, io::Read, path::Path, sync::Arc};
+use std::{env, io::Read, path::Path, sync::Arc, time::Duration};
 
 use tokio::sync::{mpsc, watch};
 
@@ -822,30 +822,74 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     };
     config.provision().await?;
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
+    let mut settings = strata_control::settings::Settings::new(config.sampling.clone())
+        .with_reasoning_budget(config.reasoning_budget_tokens.clone());
+    if let Some(path) = config.shared_settings_file.clone() {
+        settings = settings.with_shared_file(path);
+    }
     let mut state = app::AppState {
         queue_timeout: config.queue_timeout,
         lifecycle: strata_control::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
         response_history: Arc::new(tokio::sync::RwLock::new(response_history)),
         api_key: config.api_key.clone(),
         model: config.model.clone(),
+        settings: Arc::new(settings),
+        aliases: Arc::new(config.aliases.clone()),
+        cors: Arc::new(leleka_serving_policy::cors::Cors::new(
+            config.cors_origins.clone(),
+        )),
+        trusted_origins: Arc::new(config.trusted_origins.clone()),
         ..Default::default()
     };
+    if !config.mcp_servers.is_empty() {
+        let hub = Arc::new(strata_control::mcp::Hub::new(
+            std::mem::take(&mut config.mcp_servers),
+            config.mcp_settings.clone(),
+        ));
+        state.mcp = Some(hub.clone());
+        // Servers start in the background (npx may download a package first); GET /mcp shows progress.
+        tokio::spawn(async move { hub.start().await });
+    }
+    if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
+        eprintln!("CORS on /v1/*: WARNING: any web page may use the model (no API key)");
+    }
     if let Some(path) = config.tokenizer_dir.as_deref() {
         state.tokenizer = Some(Arc::new(tokenizer::Tokenizer::from_assets(path)?));
+        state.chat_template = std::fs::read_to_string(path.join("chat_template.jinja"))
+            .ok()
+            .map(Arc::from);
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let worker_task = config.worker.map(|config| {
         let (sender, receiver) = mpsc::channel(16);
+        let (control_sender, control_receiver) = mpsc::channel(16);
         state.generation = Some(sender);
-        tokio::spawn(worker::run_with_requests(
+        state.control = Some(control_sender);
+        tokio::spawn(worker::run_supervised(
             config,
             state.worker.clone(),
             shutdown_rx,
             receiver,
+            control_receiver,
         ))
     });
+    if let (Some(idle), true) = (config.idle_unload, state.control.is_some()) {
+        eprintln!(
+            "the model unloads after {} s without requests",
+            idle.as_secs_f64()
+        );
+        let poll = Duration::from_secs_f64(leleka_serving_policy::idle::poll_interval_s(
+            idle.as_secs_f64(),
+        ));
+        tokio::spawn(strata_control::server_api::idle_unload_loop(
+            state.clone(),
+            idle,
+            poll,
+        ));
+    }
     eprintln!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
+    let state_mcp = state.mcp.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
     let result = axum::serve(listener, app::router(state))
@@ -859,6 +903,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         })
         .await;
     let _ = shutdown_tx.send(true);
+    if let Some(hub) = &state_mcp {
+        hub.close().await;
+    }
     if let Some(task) = worker_task {
         task.await?;
     }

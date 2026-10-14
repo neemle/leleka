@@ -67,6 +67,17 @@ message OperationResult {
 message GenerateRequest {
   string request_id = 1; string expected_epoch = 2; string handle = 3;
   string prompt = 4; uint32 max_output_tokens = 5; uint32 temperature_milli = 6;
+  // Remaining Original sampling controls (fixed point; an absent field keeps the Original's default).
+  // top_p/min_p/repetition_penalty are millionths, frequency/presence penalties signed millionths;
+  // top_k 0 or above 64 selects the widest list; seed absent or 0 draws a fresh seed per request.
+  optional uint32 top_p_micro = 7;
+  optional uint32 top_k = 8;
+  optional uint32 min_p_micro = 9;
+  optional uint32 repetition_penalty_micro = 10;
+  optional sint32 frequency_penalty_micro = 11;
+  optional sint32 presence_penalty_micro = 12;
+  optional uint32 penalty_last_n = 13;
+  optional uint64 seed = 14;
 }
 message CancelRequest { string request_id = 1; string expected_epoch = 2; }
 message CancelAck { string request_id = 1; string epoch = 2; bool acknowledged = 3; }

@@ -60,3 +60,11 @@ pub mod cuda_memory;
 pub mod service_switch;
 
 pub mod queue;
+
+pub mod sampling;
+
+pub mod server_api;
+
+pub mod settings;
+
+pub mod mcp;

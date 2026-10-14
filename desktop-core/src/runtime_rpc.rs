@@ -545,15 +545,20 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         if command.prompt.len() > 1024 * 1024
             || command.max_output_tokens == 0
             || command.max_output_tokens > 4096
-            // Sampling is validated and served by the backend (Original sampler chain);
-            // only the documented range is enforced at this boundary.
-            || command.temperature_milli > 2000
         {
             return Err(refusal(
                 tonic::Code::InvalidArgument,
                 "unsupported_generation_request",
             ));
         }
+        // Sampling is served by the backend (Original sampler chain); the Original's documented
+        // ranges are enforced here too, so an out-of-contract request never reaches a worker.
+        let sampling = crate::runtime_sampling::to_backend(&command).map_err(|()| {
+            refusal(
+                tonic::Code::InvalidArgument,
+                "unsupported_generation_request",
+            )
+        })?;
         let loaded = {
             let mut state = lock(&self.inner.state)?;
             fence(&state, &command.expected_epoch)?;
@@ -594,7 +599,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             prompt: command.prompt,
             max_output_tokens: command.max_output_tokens,
             temperature_milli: command.temperature_milli,
-            sampling: Default::default(),
+            sampling,
         };
         let mut acceptance_guard = AcceptanceGuard {
             inner: self.inner.clone(),
@@ -1308,6 +1313,7 @@ mod tests {
             prompt: prompt.into(),
             max_output_tokens: 2,
             temperature_milli: 0,
+            ..Default::default()
         }
     }
     #[tokio::test(flavor = "current_thread")]

@@ -1080,6 +1080,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-serving-policy"
+version = "0.1.0"
+dependencies = [
+ "leleka-sampler-ref",
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [
@@ -2079,6 +2087,8 @@ dependencies = [
  "jsonschema",
  "leleka-model-format",
  "leleka-quant-core",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
  "leleka-tokenizer",
  "libc",
  "regex",
@@ -2103,6 +2113,8 @@ dependencies = [
  "jsonschema",
  "leleka-backend-api",
  "leleka-runtime",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
  "prost",
  "protoc-bin-vendored",
  "regex",
