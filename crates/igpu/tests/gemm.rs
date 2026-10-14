@@ -177,3 +177,46 @@ fn shapes_that_do_not_fit_are_refused_without_touching_the_gpu_state() {
     assert!(gpu.matmul(&w, &a).is_err()); // 2 blocks per weight row, 1 per activation row
     assert!(w.cols() == 64 && w.rows() == 1 && a.rows() == 1);
 }
+
+#[test]
+fn bias_and_accumulation_are_added_in_the_epilogue() {
+    let Some(gpu) = gpu() else { return };
+    let d = Dispatch::best();
+    let mut rng = Rng(77);
+    let (m, n, blocks) = (9usize, 21usize, 4usize);
+    let w = q8_weights(&mut rng, n, blocks);
+    let a = quantize(&d, &mut rng, m, blocks);
+    let wm = gpu
+        .upload_matrix(WeightKind::Q8_0, n, blocks * 32, &w)
+        .unwrap();
+    let am = gpu.upload_activations(m, blocks * 32, &a).unwrap();
+    let plain = gpu.matmul(&wm, &am).unwrap();
+    let bias: Vec<f32> = (0..n).map(|_| rng.unit()).collect();
+    let start: Vec<f32> = (0..m * n).map(|_| rng.unit()).collect();
+    let bias_buf = gpu.buf_f32(&bias);
+    for (use_bias, accumulate) in [(true, false), (false, true), (true, true)] {
+        let out = gpu.buf_f32(&start);
+        let mut rec = gpu.recorder();
+        rec.matmul(&wm, &am, &out, use_bias.then_some(&bias_buf), accumulate)
+            .unwrap();
+        rec.submit().unwrap();
+        let got = gpu.read_f32(&out).unwrap();
+        for i in 0..m {
+            for j in 0..n {
+                let mut want = plain[i * n + j];
+                if use_bias {
+                    want += bias[j];
+                }
+                if accumulate {
+                    want += start[i * n + j];
+                }
+                let g = got[i * n + j];
+                // the same f32 adds in the same order inside the kernel: equal up to the one rounding
+                assert!(
+                    (g - want).abs() <= 1e-5 * (1.0 + want.abs()),
+                    "bias={use_bias} acc={accumulate} ({i},{j}): {g} vs {want}"
+                );
+            }
+        }
+    }
+}

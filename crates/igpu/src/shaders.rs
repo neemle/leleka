@@ -35,7 +35,7 @@ pub fn gemm(kind: WeightKind, tm: u32, tn: u32) -> String {
             multiply += &format!("            s_{i}_{j} += dot4I8Packed(a{i}, b{j});\n");
             scale += &format!("        acc_{i}_{j} += f32(s_{i}_{j}) * (sa{i} * sw{j});\n");
             store += &format!(
-                "    {{ let r = row0 + ty * {tm}u + {i}u; let cc = col0 + tx * {tn}u + {j}u; if (r < dims.m && cc < dims.n) {{ c[r * dims.n + cc] = acc_{i}_{j}; }} }}\n"
+                "    {{ let r = row0 + ty * {tm}u + {i}u; let cc = col0 + tx * {tn}u + {j}u; if (r < dims.m && cc < dims.n) {{ var v = acc_{i}_{j}; if ((dims.flags & 1u) != 0u) {{ v += bias[cc]; }} if ((dims.flags & 2u) != 0u) {{ v += c[r * dims.n + cc]; }} c[r * dims.n + cc] = v; }} }}\n"
             );
         }
     }
@@ -72,13 +72,14 @@ pub fn gemm(kind: WeightKind, tm: u32, tn: u32) -> String {
         r#"
 requires packed_4x8_integer_dot_product;
 
-struct Dims {{ m: u32, n: u32, nb: u32, pad: u32 }}
+struct Dims {{ m: u32, n: u32, nb: u32, flags: u32 }}   // flags: 1 adds bias[n], 2 adds the existing output
 @group(0) @binding(0) var<uniform> dims: Dims;
 @group(0) @binding(1) var<storage, read> wq: array<u32>;
 @group(0) @binding(2) var<storage, read> ws: array<u32>;
 @group(0) @binding(3) var<storage, read> aq: array<u32>;
 @group(0) @binding(4) var<storage, read> asc: array<f32>;
 @group(0) @binding(5) var<storage, read_write> c: array<f32>;
+@group(0) @binding(6) var<storage, read> bias: array<f32>;
 
 const BM: u32 = {bm}u;
 const BN: u32 = {bn}u;
@@ -153,3 +154,61 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>,
         tb = bn * 8,
     )
 }
+
+/// RMSNorm of `m` rows of `e` floats followed by Q8_0 quantization of the result.
+///
+/// Bindings: 0 params `{m, e, nb, eps}`; 1 input `x` (`[m][e]`); 2 norm weights (`[e]`); 3 normalized rows
+/// (f32, `[m][e]`, for the router); 4 quantized words (`[m][nb][8]`); 5 block scales (f32, already rounded to
+/// half precision like ggml's, `[m][nb]`). One workgroup per row. The sum of squares is f32 here (the CPU
+/// decoder sums in f64); the quantizer follows ggml's reference: `d = amax / 127`, `q = round_even(x / d)`.
+pub const RMSNORM_QUANT: &str = r#"
+struct P { m: u32, e: u32, nb: u32, eps: f32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> x: array<f32>;
+@group(0) @binding(2) var<storage, read> w: array<f32>;
+@group(0) @binding(3) var<storage, read_write> h: array<f32>;
+@group(0) @binding(4) var<storage, read_write> aq: array<u32>;
+@group(0) @binding(5) var<storage, read_write> asc: array<f32>;
+
+var<workgroup> partial: array<f32, 256>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let row = wid.x;
+    let t = lid.x;
+    var s = 0.0;
+    for (var i = t; i < p.e; i += 256u) {
+        let v = x[row * p.e + i];
+        s += v * v;
+    }
+    partial[t] = s;
+    workgroupBarrier();
+    for (var stride = 128u; stride > 0u; stride >>= 1u) {
+        if (t < stride) { partial[t] += partial[t + stride]; }
+        workgroupBarrier();
+    }
+    let scale = 1.0 / sqrt(partial[0] / f32(p.e) + p.eps);
+    for (var b = t; b < p.nb; b += 256u) {
+        var amax = 0.0;
+        for (var i = 0u; i < 32u; i++) {
+            let k = b * 32u + i;
+            amax = max(amax, abs(x[row * p.e + k] * scale * w[k]));
+        }
+        let d = amax / 127.0;
+        var id = 0.0;
+        if (d != 0.0) { id = 1.0 / d; }
+        for (var wd = 0u; wd < 8u; wd++) {
+            var packed = 0u;
+            for (var j = 0u; j < 4u; j++) {
+                let k = b * 32u + wd * 4u + j;
+                let hv = x[row * p.e + k] * scale * w[k];
+                h[row * p.e + k] = hv;
+                let q = i32(clamp(round(hv * id), -127.0, 127.0));
+                packed |= (u32(q) & 255u) << (8u * j);
+            }
+            aq[(row * p.nb + b) * 8u + wd] = packed;
+        }
+        asc[row * p.nb + b] = unpack2x16float(pack2x16float(vec2<f32>(d, 0.0))).x;
+    }
+}
+"#;

@@ -1304,6 +1304,7 @@ dependencies = [
  "leleka-cpu-kernels",
  "leleka-cpu-sys",
  "leleka-gguf",
+ "leleka-gptoss",
  "pollster",
  "wgpu",
 ]

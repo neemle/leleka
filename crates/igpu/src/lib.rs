@@ -1,8 +1,9 @@
 //! Integrated-GPU kernels for the Leleka gpt-oss runtime, written for `wgpu` with WGSL shaders.
 //!
-//! Phase A of the iGPU prefill backend (STRA-219): int8 matrix products over Q8_0 and MXFP4 weights with
-//! the block scales applied, checked against the CPU kernels. The crate is safe Rust; the GPU is optional
-//! and every entry point reports why it cannot run instead of falling back silently.
+//! STRA-219: a prefill backend. Phase A gave int8 matrix products over Q8_0 and MXFP4 weights with the block
+//! scales applied; phase B adds device-resident buffers, a [`Recorder`] that batches kernel launches into one
+//! submission, and the layer's other kernels, each checked against the CPU decoder. The crate is safe Rust;
+//! the GPU is optional and every entry point reports why it cannot run instead of falling back silently.
 //!
 //! Weights are repacked when they are uploaded: ggml's 34-byte Q8_0 and 17-byte MXFP4 blocks are not
 //! aligned for 32-bit access, so quants and scales go to separate word arrays (see [`shaders::gemm`]).
@@ -45,6 +46,23 @@ impl fmt::Display for GpuError {
 
 impl std::error::Error for GpuError {}
 
+/// A device-resident array of 32-bit values (floats or words).
+pub struct Buf {
+    buffer: wgpu::Buffer,
+    len: usize,
+}
+
+impl Buf {
+    /// Number of 32-bit elements.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
 /// Weights as the shaders read them.
 pub struct GpuMatrix {
     kind: WeightKind,
@@ -69,7 +87,7 @@ impl GpuMatrix {
     }
 }
 
-/// Quantized activations as the shaders read them (`[m][blocks]`).
+/// Quantized activations as the shaders read them (`[m][blocks]`): int8 words and f32 block scales.
 pub struct GpuActivations {
     m: usize,
     blocks: usize,
@@ -81,6 +99,10 @@ impl GpuActivations {
     pub fn rows(&self) -> usize {
         self.m
     }
+
+    pub fn blocks(&self) -> usize {
+        self.blocks
+    }
 }
 
 /// A device and queue plus the compiled kernels.
@@ -90,6 +112,9 @@ pub struct Gpu {
     info: wgpu::AdapterInfo,
     gemm_q8: wgpu::ComputePipeline,
     gemm_mxfp4: wgpu::ComputePipeline,
+    rmsnorm_quant: wgpu::ComputePipeline,
+    /// Stands in for the bias binding when a product has none.
+    no_bias: wgpu::Buffer,
     /// Outputs per thread along the activation rows and the weight rows.
     tile: (u32, u32),
 }
@@ -100,7 +125,16 @@ struct Dims {
     m: u32,
     n: u32,
     nb: u32,
-    pad: u32,
+    flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct NormParams {
+    m: u32,
+    e: u32,
+    nb: u32,
+    eps: f32,
 }
 
 fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
@@ -180,6 +214,10 @@ fn half_to_f32(bits: u16) -> f32 {
     }
 }
 
+const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
+    .union(wgpu::BufferUsages::COPY_SRC)
+    .union(wgpu::BufferUsages::COPY_DST);
+
 impl Gpu {
     /// Open the high-performance adapter (Vulkan or DX12) and compile the kernels.
     pub fn new() -> Result<Self, GpuError> {
@@ -210,13 +248,13 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| GpuError::Unavailable(e.to_string()))?;
-        let pipeline = |kind: WeightKind| {
+        let pipeline = |label: &str, source: String| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("gemm"),
-                source: wgpu::ShaderSource::Wgsl(shaders::gemm(kind, tm, tn).into()),
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
             });
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("gemm"),
+                label: Some(label),
                 layout: None,
                 module: &module,
                 entry_point: Some("main"),
@@ -224,9 +262,16 @@ impl Gpu {
                 cache: None,
             })
         };
+        let no_bias = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("no bias"),
+            contents: &[0u8; 16],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         Ok(Self {
-            gemm_q8: pipeline(WeightKind::Q8_0),
-            gemm_mxfp4: pipeline(WeightKind::Mxfp4),
+            gemm_q8: pipeline("gemm q8_0", shaders::gemm(WeightKind::Q8_0, tm, tn)),
+            gemm_mxfp4: pipeline("gemm mxfp4", shaders::gemm(WeightKind::Mxfp4, tm, tn)),
+            rmsnorm_quant: pipeline("rmsnorm quant", shaders::RMSNORM_QUANT.to_owned()),
+            no_bias,
             device,
             queue,
             info,
@@ -244,9 +289,90 @@ impl Gpu {
                 label: Some(label),
                 // a zero-length binding is invalid: keep at least one word
                 contents: if words.is_empty() { &[0u8; 4] } else { words },
-                usage: wgpu::BufferUsages::STORAGE,
+                usage: STORAGE,
             })
     }
+
+    // ---- device buffers ----
+
+    pub fn buf_f32(&self, data: &[f32]) -> Buf {
+        Buf {
+            buffer: self.storage("f32 buffer", bytemuck::cast_slice(data)),
+            len: data.len(),
+        }
+    }
+
+    pub fn buf_u32(&self, data: &[u32]) -> Buf {
+        Buf {
+            buffer: self.storage("u32 buffer", bytemuck::cast_slice(data)),
+            len: data.len(),
+        }
+    }
+
+    pub fn zeros(&self, len: usize) -> Buf {
+        Buf {
+            buffer: self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("zeroed buffer"),
+                size: (len.max(1) * 4) as u64,
+                usage: STORAGE,
+                mapped_at_creation: false,
+            }),
+            len,
+        }
+    }
+
+    fn read_bytes(&self, buffer: &wgpu::Buffer, bytes: usize) -> Result<Vec<u8>, GpuError> {
+        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: bytes as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(buffer, 0, &read, 0, bytes as u64);
+        self.queue.submit([encoder.finish()]);
+        let slice = read.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = sender.send(r);
+        });
+        self.device
+            .poll(wgpu::PollType::Wait)
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        receiver
+            .recv()
+            .map_err(|e| GpuError::Readback(e.to_string()))?
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        let data = slice.get_mapped_range().to_vec();
+        read.unmap();
+        Ok(data)
+    }
+
+    pub fn read_f32(&self, buf: &Buf) -> Result<Vec<f32>, GpuError> {
+        Ok(
+            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, buf.len.max(1) * 4)?)[..buf.len]
+                .to_vec(),
+        )
+    }
+
+    pub fn read_u32(&self, buf: &Buf) -> Result<Vec<u32>, GpuError> {
+        Ok(
+            bytemuck::cast_slice(&self.read_bytes(&buf.buffer, buf.len.max(1) * 4)?)[..buf.len]
+                .to_vec(),
+        )
+    }
+
+    /// The int8 words and f32 block scales of device-resident activations.
+    pub fn read_activations(&self, a: &GpuActivations) -> Result<(Vec<u32>, Vec<f32>), GpuError> {
+        let quants = self.read_bytes(&a.quants, a.m * a.blocks * 8 * 4)?;
+        let scales = self.read_bytes(&a.scales, a.m * a.blocks * 4)?;
+        Ok((
+            bytemuck::cast_slice(&quants).to_vec(),
+            bytemuck::cast_slice(&scales).to_vec(),
+        ))
+    }
+
+    // ---- weights and activations ----
 
     /// Upload `rows` rows of `cols` columns in ggml block layout.
     pub fn upload_matrix(
@@ -317,89 +443,40 @@ impl Gpu {
         })
     }
 
+    /// Empty activations for `m` rows of `cols` columns, to be filled by a kernel.
+    pub fn new_activations(&self, m: usize, cols: usize) -> Result<GpuActivations, GpuError> {
+        if m == 0 || cols == 0 || !cols.is_multiple_of(BLOCK) {
+            return Err(GpuError::Shape(format!("{m} x {cols} activations")));
+        }
+        let blocks = cols / BLOCK;
+        Ok(GpuActivations {
+            m,
+            blocks,
+            quants: self.zeros(m * blocks * 8).buffer,
+            scales: self.zeros(m * blocks).buffer,
+        })
+    }
+
+    /// A recorder that batches kernel launches into one submission.
+    pub fn recorder(&self) -> Recorder<'_> {
+        Recorder {
+            gpu: self,
+            encoder: self.device.create_command_encoder(&Default::default()),
+        }
+    }
+
     /// `C[m][n] = A x W^T` for the activations `a` and weight rows `w`, read back as `m * n` floats.
     pub fn matmul(&self, w: &GpuMatrix, a: &GpuActivations) -> Result<Vec<f32>, GpuError> {
-        if w.blocks != a.blocks {
-            return Err(GpuError::Shape(format!(
-                "weights have {} blocks per row, activations {}",
-                w.blocks, a.blocks
-            )));
-        }
-        let (m, n) = (a.m, w.rows);
-        if m == 0 || n == 0 {
+        if a.m == 0 || w.rows == 0 {
             return Ok(Vec::new());
         }
-        let size = (m * n * 4) as u64;
-        let out = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gemm out"),
-            size,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gemm readback"),
-            size,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let dims = Dims {
-            m: m as u32,
-            n: n as u32,
-            nb: w.blocks as u32,
-            pad: 0,
-        };
-        let dims_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("dims"),
-                contents: bytemuck::bytes_of(&dims),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let pipeline = match w.kind {
-            WeightKind::Q8_0 => &self.gemm_q8,
-            WeightKind::Mxfp4 => &self.gemm_mxfp4,
-        };
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                entry(0, &dims_buf),
-                entry(1, &w.quants),
-                entry(2, &w.scales),
-                entry(3, &a.quants),
-                entry(4, &a.scales),
-                entry(5, &out),
-            ],
-        });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_compute_pass(&Default::default());
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(
-                n.div_ceil(8 * self.tile.1 as usize) as u32,
-                m.div_ceil(8 * self.tile.0 as usize) as u32,
-                1,
-            );
-        }
-        encoder.copy_buffer_to_buffer(&out, 0, &read, 0, size);
-        self.queue.submit([encoder.finish()]);
-        let slice = read.slice(..);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = sender.send(r);
-        });
-        self.device
-            .poll(wgpu::PollType::Wait)
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-        receiver
-            .recv()
-            .map_err(|e| GpuError::Readback(e.to_string()))?
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-        let values = bytemuck::cast_slice(&slice.get_mapped_range()).to_vec();
-        read.unmap();
-        Ok(values)
+        let out = self.zeros(a.m * w.rows);
+        let mut rec = self.recorder();
+        rec.matmul(w, a, &out, None, false)?;
+        rec.submit()?;
+        self.read_f32(&out)
     }
+
     /// Run the product `iterations` times back to back on the GPU (no readback) and return the mean time
     /// per product in seconds, for benchmarks.
     pub fn time_matmul(
@@ -408,69 +485,177 @@ impl Gpu {
         a: &GpuActivations,
         iterations: usize,
     ) -> Result<f64, GpuError> {
-        if w.blocks != a.blocks || iterations == 0 {
-            return Err(GpuError::Shape(
-                "mismatched operands or zero iterations".into(),
-            ));
+        if iterations == 0 {
+            return Err(GpuError::Shape("zero iterations".into()));
         }
-        let (m, n) = (a.m, w.rows);
-        let out = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("gemm out"),
-            size: (m * n * 4) as u64,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let dims = Dims {
-            m: m as u32,
-            n: n as u32,
-            nb: w.blocks as u32,
-            pad: 0,
-        };
-        let dims_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("dims"),
-                contents: bytemuck::bytes_of(&dims),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let pipeline = match w.kind {
-            WeightKind::Q8_0 => &self.gemm_q8,
-            WeightKind::Mxfp4 => &self.gemm_mxfp4,
-        };
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                entry(0, &dims_buf),
-                entry(1, &w.quants),
-                entry(2, &w.scales),
-                entry(3, &a.quants),
-                entry(4, &a.scales),
-                entry(5, &out),
-            ],
-        });
+        let out = self.zeros(a.m * w.rows);
         let run = |count: usize| -> Result<(), GpuError> {
-            let mut encoder = self.device.create_command_encoder(&Default::default());
+            let mut rec = self.recorder();
             for _ in 0..count {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &bind, &[]);
-                pass.dispatch_workgroups(
-                    n.div_ceil(8 * self.tile.1 as usize) as u32,
-                    m.div_ceil(8 * self.tile.0 as usize) as u32,
-                    1,
-                );
+                rec.matmul(w, a, &out, None, false)?;
             }
-            self.queue.submit([encoder.finish()]);
-            self.device
-                .poll(wgpu::PollType::Wait)
-                .map_err(|e| GpuError::Readback(e.to_string()))?;
-            Ok(())
+            rec.submit()
         };
         run(1)?;
         let start = std::time::Instant::now();
         run(iterations)?;
         Ok(start.elapsed().as_secs_f64() / iterations as f64)
+    }
+}
+
+/// Kernel launches recorded for one submission. Nothing runs until [`Recorder::submit`].
+pub struct Recorder<'g> {
+    gpu: &'g Gpu,
+    encoder: wgpu::CommandEncoder,
+}
+
+impl Recorder<'_> {
+    fn dispatch(
+        &mut self,
+        pipeline: &wgpu::ComputePipeline,
+        entries: &[wgpu::BindGroupEntry<'_>],
+        groups: (u32, u32, u32),
+    ) {
+        let bind = self
+            .gpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries,
+            });
+        let mut pass = self.encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups(groups.0, groups.1, groups.2);
+    }
+
+    fn uniform<T: bytemuck::Pod>(&self, value: &T) -> wgpu::Buffer {
+        self.gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("params"),
+                contents: bytemuck::bytes_of(value),
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+    }
+
+    /// `out[m][n] = a x w^T`, plus `bias[n]` when given, plus the previous contents of `out` when
+    /// `accumulate` is set (the residual add of a projection).
+    pub fn matmul(
+        &mut self,
+        w: &GpuMatrix,
+        a: &GpuActivations,
+        out: &Buf,
+        bias: Option<&Buf>,
+        accumulate: bool,
+    ) -> Result<(), GpuError> {
+        if w.blocks != a.blocks {
+            return Err(GpuError::Shape(format!(
+                "weights have {} blocks per row, activations {}",
+                w.blocks, a.blocks
+            )));
+        }
+        let (m, n) = (a.m, w.rows);
+        if out.len < m * n || bias.is_some_and(|b| b.len < n) {
+            return Err(GpuError::Shape(format!(
+                "output of {} floats or bias too small for {m} x {n}",
+                out.len
+            )));
+        }
+        let dims = Dims {
+            m: m as u32,
+            n: n as u32,
+            nb: w.blocks as u32,
+            flags: u32::from(bias.is_some()) | (u32::from(accumulate) << 1),
+        };
+        let dims_buf = self.uniform(&dims);
+        let pipeline = match w.kind {
+            WeightKind::Q8_0 => &self.gpu.gemm_q8,
+            WeightKind::Mxfp4 => &self.gpu.gemm_mxfp4,
+        };
+        let bias_buffer = bias.map_or(&self.gpu.no_bias, |b| &b.buffer);
+        let groups = (
+            n.div_ceil(8 * self.gpu.tile.1 as usize) as u32,
+            m.div_ceil(8 * self.gpu.tile.0 as usize) as u32,
+            1,
+        );
+        self.dispatch(
+            pipeline,
+            &[
+                entry(0, &dims_buf),
+                entry(1, &w.quants),
+                entry(2, &w.scales),
+                entry(3, &a.quants),
+                entry(4, &a.scales),
+                entry(5, &out.buffer),
+                entry(6, bias_buffer),
+            ],
+            groups,
+        );
+        Ok(())
+    }
+
+    /// RMSNorm of `x` (`rows` rows of `e` floats) with `weight`, written to `normalized` and quantized to
+    /// Q8_0 into `act` (which must have at least `rows` rows and `e` columns).
+    #[allow(clippy::too_many_arguments)] // mirrors the kernel's bindings
+    pub fn rmsnorm_quant(
+        &mut self,
+        x: &Buf,
+        weight: &Buf,
+        eps: f32,
+        rows: usize,
+        e: usize,
+        normalized: &Buf,
+        act: &GpuActivations,
+    ) -> Result<(), GpuError> {
+        if e == 0 || !e.is_multiple_of(BLOCK) || act.m < rows || act.blocks != e / BLOCK {
+            return Err(GpuError::Shape(format!(
+                "{rows} x {e} norm does not fit the activations ({} x {})",
+                act.m,
+                act.blocks * BLOCK
+            )));
+        }
+        if x.len < rows * e || normalized.len < rows * e || weight.len < e {
+            return Err(GpuError::Shape("a norm buffer is too small".into()));
+        }
+        let params = self.uniform(&NormParams {
+            m: rows as u32,
+            e: e as u32,
+            nb: (e / BLOCK) as u32,
+            eps,
+        });
+        let pipeline = &self.gpu.rmsnorm_quant;
+        let bind = self
+            .gpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    entry(0, &params),
+                    entry(1, &x.buffer),
+                    entry(2, &weight.buffer),
+                    entry(3, &normalized.buffer),
+                    entry(4, &act.quants),
+                    entry(5, &act.scales),
+                ],
+            });
+        let mut pass = self.encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.dispatch_workgroups(rows as u32, 1, 1);
+        Ok(())
+    }
+
+    /// Submit everything recorded and wait for it to finish.
+    pub fn submit(self) -> Result<(), GpuError> {
+        self.gpu.queue.submit([self.encoder.finish()]);
+        self.gpu
+            .device
+            .poll(wgpu::PollType::Wait)
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        Ok(())
     }
 }
 
@@ -520,8 +705,7 @@ mod tests {
     }
 
     #[test]
-    fn upload_shapes_are_checked_before_any_gpu_work() {
-        // no device needed: the checks come first, so build the error paths through the pure helpers
+    fn empty_inputs_repack_to_nothing() {
         assert!(repack_q8_0(&[]).0.is_empty());
         assert!(repack_mxfp4(&[0u8; 16]).0.is_empty());
     }
