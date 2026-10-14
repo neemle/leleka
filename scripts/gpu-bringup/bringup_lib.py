@@ -616,7 +616,8 @@ def apply_flag_overrides(assets: List[Asset], specs: List[str]) -> None:
 
 # PTX ISA version -> minimum NVIDIA driver able to JIT it.  8.7 is CUDA 12.8 (R570); 9.0 is CUDA 13.0 (R580,
 # GA 580.65.06, deploy/README.md).  An unknown version is an error: extend this table, do not guess.
-ISA_MIN_DRIVER = {"7.0": "450.80", "8.0": "525.60", "8.7": "570.26", "9.0": "580.65.06"}
+# 9.1/9.2: CUDA 13.1/13.2 minimum Linux drivers per the CUDA release notes (to be confirmed by a real module load on the host).
+ISA_MIN_DRIVER = {"7.0": "450.80", "8.0": "525.60", "8.7": "570.26", "9.0": "580.65.06", "9.1": "590.44.01", "9.2": "595.45.04"}
 
 
 def ptx_isa_version(data: bytes) -> Optional[str]:
