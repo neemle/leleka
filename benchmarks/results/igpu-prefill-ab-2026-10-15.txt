@@ -1,0 +1,50 @@
+# paired prefill A/B (warm)
+model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
+cpu: 14 threads, kernels avx-vnni; gpu: Intel(R) Graphics (Vulkan), batch 512; context capacity = prompt + 1
+date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)
+
+## 512 prompt tokens, 5 pairs
+pair  first      cpu s      gpu s  speed-up  next tokens
+   1    cpu      30.21       9.62     3.14x  cpu 27 gpu 27
+   2    gpu      32.04       9.80     3.27x  cpu 27 gpu 27
+   3    cpu      31.64      12.44     2.54x  cpu 27 gpu 27
+   4    gpu      32.18      12.73     2.53x  cpu 27 gpu 27
+   5    cpu      28.75      10.07     2.85x  cpu 27 gpu 27
+cpu: mean 30.96 s (sd 1.46), median 31.64, min 28.75, max 32.18 => 16.2 tok/s at the median
+gpu: mean 10.93 s (sd 1.52), median 10.07, min 9.62, max 12.73 => 50.8 tok/s at the median
+paired speed-up cpu/gpu: mean 2.87x, 95% CI [2.45, 3.29], median 2.85x (5 pairs)
+
+## 1024 prompt tokens, 5 pairs
+pair  first      cpu s      gpu s  speed-up  next tokens
+   1    cpu      59.40      19.00     3.13x  cpu 27 gpu 27
+   2    gpu      61.72      18.04     3.42x  cpu 27 gpu 27
+   3    cpu      57.98      17.80     3.26x  cpu 27 gpu 27
+   4    gpu      73.83      17.33     4.26x  cpu 27 gpu 27
+   5    cpu      60.37      20.49     2.95x  cpu 27 gpu 27
+cpu: mean 62.66 s (sd 6.39), median 60.37, min 57.98, max 73.83 => 17.0 tok/s at the median
+gpu: mean 18.53 s (sd 1.25), median 18.04, min 17.33, max 20.49 => 56.8 tok/s at the median
+paired speed-up cpu/gpu: mean 3.40x, 95% CI [2.77, 4.04], median 3.26x (5 pairs)
+
+# paired prefill A/B (warm)
+model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
+cpu: 14 threads, kernels avx-vnni; gpu: Intel(R) Graphics (Vulkan), batch 512; context capacity = prompt + 1
+date: 2026-10-15 00:50  (hardware/driver/power state are not controlled; see docs/igpu-prefill.md)
+
+## 2048 prompt tokens, 3 pairs
+pair  first      cpu s      gpu s  speed-up  next tokens
+   1    cpu     126.57      31.83     3.98x  cpu 27 gpu 27
+   2    gpu     133.17      31.74     4.20x  cpu 27 gpu 27
+   3    cpu     122.45      32.84     3.73x  cpu 27 gpu 27
+cpu: mean 127.40 s (sd 5.41), median 126.57, min 122.45, max 133.17 => 16.2 tok/s at the median
+gpu: mean 32.14 s (sd 0.61), median 31.83, min 31.74, max 32.84 => 64.3 tok/s at the median
+paired speed-up cpu/gpu: mean 3.97x, 95% CI [3.39, 4.55], median 3.98x (3 pairs)
+
+## 4096 prompt tokens, 3 pairs
+pair  first      cpu s      gpu s  speed-up  next tokens
+   1    cpu     270.03      80.68     3.35x  cpu 27 gpu 27
+   2    gpu     256.68      73.91     3.47x  cpu 27 gpu 27
+   3    cpu     288.72      74.38     3.88x  cpu 27 gpu 27
+cpu: mean 271.81 s (sd 16.10), median 270.03, min 256.68, max 288.72 => 15.2 tok/s at the median
+gpu: mean 76.32 s (sd 3.78), median 74.38, min 73.91, max 80.68 => 55.1 tok/s at the median
+paired speed-up cpu/gpu: mean 3.57x, 95% CI [2.87, 4.26], median 3.47x (3 pairs)
+

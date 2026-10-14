@@ -56,22 +56,34 @@ Conclusion: borderline against the strict llama.cpp criterion on the one referen
 floor everywhere else; it stays experimental and off by default until the gate has more reference text.
 Greedy continuations of a 128-token synthetic prompt were identical from both caches (8 tokens).
 
-## Speed (first measurements, no claim yet)
+## Speed: paired A/B (warm), 2026-10-15
 
-Not a performance result: single runs on a machine under no load control, synthetic random-id prompts, no paired
-A/B at the workloads in the charter, GPU numbers include the CPU repack thread competing for memory bandwidth.
+`crates/gptoss-igpu/examples/ab_prefill.rs`, raw output in `benchmarks/results/igpu-prefill-ab-2026-10-15.txt`.
+CPU decoder (AVX-VNNI, 14 threads) against the GPU prefill (batch 512), same random-id prompts, runs alternating
+in order in one process with a fresh cache each time, one untimed warm-up of each path first. Core Ultra 7 265U,
+Intel iGPU via Vulkan (driver version and power limit not recorded), model gpt-oss-20b-MXFP4 (SHA-256
+65d06d31…cde53ab), commit of this document's parent (HEAD at the time: f07302b plus the example). Warm only; no
+cold-cache runs; prompt tokens as listed, 0 output tokens (prefill only; both paths returned the same next token
+in every run, 27).
 
-| Prompt | CPU (AVX-VNNI, 10 threads) | GPU prefill | Where the GPU time went |
-| --- | --- | --- | --- |
-| 128 tokens | 7.0 s (18 tok/s) | 11.3 s (weights not yet overlapped) | upload 6.0 s |
-| 1024 tokens | 54.0 s (19.0 tok/s) | 20.9 s (48.9 tok/s) | attention 6.4, experts 13.8 |
-| 4096 tokens | 247 s (16.6 tok/s, earlier session) | 91.9 s (44.6 tok/s) with the first attention kernel, 67.5 s (60.7 tok/s) with the vec4 one | attention 45.3 -> 22.8, experts 44 |
-| 8192 tokens | not run | 244.9 s (33.5 tok/s) with the first attention kernel | attention 147, experts 95 |
+| Prompt tokens | pairs | CPU median s (tok/s) | GPU median s (tok/s) | paired speed-up, mean (95% CI) |
+| --- | --- | --- | --- | --- |
+| 512 | 5 | 31.6 (16.2) | 10.1 (50.8) | 2.87x (2.45-3.29) |
+| 1024 | 5 | 60.4 (17.0) | 18.0 (56.8) | 3.40x (2.77-4.04) |
+| 2048 | 3 | 126.6 (16.2) | 31.8 (64.3) | 3.97x (3.39-4.55) |
+| 4096 | 3 | 270.0 (15.2) | 74.4 (55.1) | 3.57x (2.87-4.26) |
 
-At short prompts the GPU path is not faster (hence the default 256-token threshold in the worker). Long prompts:
-experts are the floor (the grouped GEMM runs at about 0.6 TOPS of integer work, `crates/igpu/examples/gemm_bench.rs`)
-and attention grows with the square of the context (one full layer over a 512-token batch ending at position 4096:
-0.52 s with the first kernel, 0.22 s with the vec4 one; sliding layers 0.008 s).
+Limits of this result: synthetic random-id prompts (not an agent trace), three to five pairs per size (enough for a
+3x effect, not for percent-level claims), the machine was otherwise idle but clocks and power were not controlled,
+and the GPU path's quality is the borderline gate result above. Time-to-first-token for a real request also
+includes the CPU's lm-head and the control plane; the end-to-end agent workload A/B is still to do.
+
+Where the GPU time goes (earlier single runs): experts are the floor (the grouped GEMM runs at 0.6-0.85 TOPS of
+integer work against 4.49 TOPS for `dot4I8Packed` alone, `examples/dot4_peak.rs`, tile sweep with
+`LELEKA_IGPU_TILE`), and attention grows with the square of the context (one full layer over a 512-token batch
+ending at position 4096: 0.52 s with the first kernel, 0.22 s with the vec4 one). Below about 256 prompt tokens
+the GPU is not faster (128 tokens: CPU 7.0 s, GPU 11.3 s before the upload overlap), hence the worker's default
+threshold.
 
 ## Next
 
