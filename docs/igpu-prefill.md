@@ -87,6 +87,29 @@ ending at position 4096: 0.52 s with the first kernel, 0.22 s with the vec4 one)
 the GPU is not faster (128 tokens: CPU 7.0 s, GPU 11.3 s before the upload overlap), hence the worker's default
 threshold.
 
+## Agent-shaped episode through the control plane (paired, alternating)
+
+`benchmarks/tools/Compare-PrefillWorkers.ps1`, raw lines in `benchmarks/results/agent-episode-ab-2026-10-15.jsonl`.
+Each arm starts the control plane with one worker and replays the same episode on `/v1/responses`: four turns, turn
+k carrying k scripted (function_call, function_call_output) pairs whose outputs are about 1380 tokens of
+deterministic pseudo-source each, 32 output tokens per turn. Earlier turns are an exact prefix of later ones, so
+each turn after the first processes only the newest tool output (prompt tokens 1511, 2901, 4281, 5665; cached 59,
+1511, 2901, 4281). Fresh worker process per arm, model file warm, one untimed request per start, three pairs with
+alternating order (cpu,gpu / gpu,cpu / cpu,gpu), GPU worker threshold 256 tokens. Same machine caveats as above.
+
+| Turn (new tokens ≈ 1380 each, except turn 1: 1452) | CPU worker wall s (3 runs) | GPU worker wall s (3 runs) |
+| --- | --- | --- |
+| 1 | 79.8, 79.9, 79.5 | 25.0, 25.6, 23.7 |
+| 2 | 79.3, 80.1, 81.0 | 29.0, 31.0, 30.8 |
+| 3 | 83.8, 84.8, 84.0 | 32.7, 32.6, 31.0 |
+| 4 | 88.4, 89.5, 89.0 | 40.7, 34.9, 38.1 |
+| episode total | 331.2, 334.4, 333.5 (mean 333.0) | 127.5, 123.9, 123.6 (mean 125.0) |
+
+Paired episode speed-up CPU/GPU: 2.60x, 2.70x, 2.70x (mean 2.67x). Wall time includes the 32 decoded tokens (about
+3 s each, identical code on both sides), the control plane and the Harmony rendering; it is less than the 3-4x of the
+prefill-only A/B because of that fixed part and because the context (so attention) grows from turn to turn. The
+quality caveat of the gate section applies to the GPU arm; the answers of these requests were not compared.
+
 ## Next
 
 Long-prompt A/B (2k-8k tokens) against the CPU path with token counts and distributions as the charter requires;

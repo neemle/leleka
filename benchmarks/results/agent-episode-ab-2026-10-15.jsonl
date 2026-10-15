@@ -1,0 +1,25 @@
+{"kind":"meta","tool_tokens":1000,"turns":4,"threads":10,"max_output":32,"date":"2026-10-15 01:36","pairs":3,"model":"C:\\Users\\P7513062\\.lmstudio\\models\\lmstudio-community\\gpt-oss-20b-GGUF\\gpt-oss-20b-MXFP4.gguf","gpu_min_tokens":256,"context":16384}
+{"worker":"leleka-cpu-worker","turn":1,"wall_s":79.8,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":1}
+{"worker":"leleka-cpu-worker","turn":2,"wall_s":79.26,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":1}
+{"worker":"leleka-cpu-worker","turn":3,"wall_s":83.77,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":1}
+{"worker":"leleka-cpu-worker","turn":4,"wall_s":88.38,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":1}
+{"worker":"leleka-igpu-worker","turn":1,"wall_s":24.97,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":1}
+{"worker":"leleka-igpu-worker","turn":2,"wall_s":29.02,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":1}
+{"worker":"leleka-igpu-worker","turn":3,"wall_s":32.74,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":1}
+{"worker":"leleka-igpu-worker","turn":4,"wall_s":40.74,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":1}
+{"worker":"leleka-igpu-worker","turn":1,"wall_s":25.59,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":2}
+{"worker":"leleka-igpu-worker","turn":2,"wall_s":30.98,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":2}
+{"worker":"leleka-igpu-worker","turn":3,"wall_s":32.64,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":2}
+{"worker":"leleka-igpu-worker","turn":4,"wall_s":34.85,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":2}
+{"worker":"leleka-cpu-worker","turn":1,"wall_s":79.86,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":2}
+{"worker":"leleka-cpu-worker","turn":2,"wall_s":80.14,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":2}
+{"worker":"leleka-cpu-worker","turn":3,"wall_s":84.84,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":2}
+{"worker":"leleka-cpu-worker","turn":4,"wall_s":89.54,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":2}
+{"worker":"leleka-cpu-worker","turn":1,"wall_s":79.48,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":3}
+{"worker":"leleka-cpu-worker","turn":2,"wall_s":81.01,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":3}
+{"worker":"leleka-cpu-worker","turn":3,"wall_s":84.02,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":3}
+{"worker":"leleka-cpu-worker","turn":4,"wall_s":88.97,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":3}
+{"worker":"leleka-igpu-worker","turn":1,"wall_s":23.7,"input_tokens":1511,"cached_tokens":59,"output_tokens":32,"pair":3}
+{"worker":"leleka-igpu-worker","turn":2,"wall_s":30.83,"input_tokens":2901,"cached_tokens":1511,"output_tokens":32,"pair":3}
+{"worker":"leleka-igpu-worker","turn":3,"wall_s":30.96,"input_tokens":4281,"cached_tokens":2901,"output_tokens":32,"pair":3}
+{"worker":"leleka-igpu-worker","turn":4,"wall_s":38.12,"input_tokens":5665,"cached_tokens":4281,"output_tokens":32,"pair":3}
