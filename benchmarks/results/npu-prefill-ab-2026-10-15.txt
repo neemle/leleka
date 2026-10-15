@@ -1,0 +1,22 @@
+﻿# paired prefill A/B (warm)
+model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
+cpu: 14 threads, kernels avx-vnni; npu service device: Intel(R) AI Boost, batch 2048; context capacity = prompt + 1
+date: 2026-10-15 12:22  (hardware/driver/power state are not controlled; see docs/npu-service.md)
+
+## 1024 prompt tokens, 3 pairs
+pair  first      cpu s      npu s  speed-up  next tokens
+   1    cpu      64.39      25.66     2.51x  cpu 27 npu 27
+   2    npu      63.29      20.92     3.03x  cpu 27 npu 27
+   3    cpu      63.18      20.28     3.12x  cpu 27 npu 27
+cpu: mean 63.62 s (sd 0.67), median 63.29, min 63.18, max 64.39 => 16.2 tok/s at the median
+npu: mean 22.28 s (sd 2.94), median 20.92, min 20.28, max 25.66 => 48.9 tok/s at the median
+paired speed-up cpu/npu: mean 2.88x, 95% CI [2.07, 3.70], median 3.03x (3 pairs)
+
+## 4096 prompt tokens, 3 pairs
+pair  first      cpu s      npu s  speed-up  next tokens
+   1    cpu     275.17      93.59     2.94x  cpu 27 npu 27
+   2    npu     295.32      84.63     3.49x  cpu 27 npu 27
+   3    cpu     297.32      83.86     3.55x  cpu 27 npu 27
+cpu: mean 289.27 s (sd 12.25), median 295.32, min 275.17, max 297.32 => 13.9 tok/s at the median
+npu: mean 87.36 s (sd 5.41), median 84.63, min 83.86, max 93.59 => 48.4 tok/s at the median
+paired speed-up cpu/npu: mean 3.33x, 95% CI [2.49, 4.16], median 3.49x (3 pairs)
