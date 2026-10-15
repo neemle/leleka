@@ -104,7 +104,7 @@ Call sites for the serve host (nothing in `backend.rs` or `original_serve_*.rs` 
 | `OriginalServePort::draft_committed(.., coupled)` | `coupled = s.coupled_active()` |
 | `backend.rs` `generate_mtp_resume` | drop the `sampling is unavailable with MTP` branch and pass the `request_sampler` result to the port |
 
-Still GPU-bound: the device sampler and verifier assets are unsealed, so nothing above has run on a device; the
+Still GPU-bound: the device sampler and verifier assets were sealed on 2026-10-15 (nvcc 13.2.86), but nothing above has run on a device yet; the
 host sampler of the plain path (`step_sampler.rs`) remains the only live sampled path.
 
 ## 4. Rust owners for the kernels no Rust code launched

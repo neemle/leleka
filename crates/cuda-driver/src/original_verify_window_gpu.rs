@@ -18,7 +18,7 @@ fn sealed_window_assets_load_on_the_device_and_export_every_named_entry() {
     let bank = context.original_verify_bank(kernels::test_geometry()).expect("bank");
     let all = window_ops::all_window_assets();
     // Every sealed module is loaded (cuModuleLoadData + cuModuleGetFunction per named entry); the first
-    // placeholder is then reported by name.
+    // asset that is unsealed (none when every pin holds) is then reported by name.
     let result = bank.physical.ensure_window_assets(&all);
     let sealed = all.iter().filter(|a| a.sealed().is_ok()).map(|a| a.key()).collect::<std::collections::BTreeSet<_>>();
     let loaded = bank.physical.window.borrow().iter().map(|(name, _, _)| *name).collect::<std::collections::BTreeSet<_>>();

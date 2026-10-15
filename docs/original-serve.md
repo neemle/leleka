@@ -77,9 +77,11 @@ first missing producer's name; that is the expected result until they are bound.
 
 ## Open items
 
-* The compiled assets the probe lists as unsealed: native head, sampler, MTP session PTX and the two window
-  kernels (`original_verify_window_moe_experts.ptx`, `original_verify_window_qsa_gate.ptx`), which fail the
-  whole window before capture until Root seals them. All 21 former window producers are bound by the
+* The compiled assets the probe lists as unsealed: the native head, sampler, MTP session PTX and the two window
+  kernels (`original_verify_window_moe_experts.ptx`, `original_verify_window_qsa_gate.ptx`) were sealed with nvcc
+  13.2.86 on 2026-10-15 (GPU load is verified separately by the host smokes; no numerical claim). A window asset
+  whose bytes stop matching its pin fails the whole window before capture. Remaining placeholders
+  (`mmq_original_group_*`, `mtp_original_scalar_{gr,norm}`, `native_parity`) are still reported as unsealed. All 21 former window producers are bound by the
   planner; the runtime attaches projections, hyper-connection/PLE, QSA and router/shared-expert operands
   (`dense_original_verify.rs`, `cache_original_verify.rs`) to every window graph.
 * A new `OriginalVerifier` is assembled and its graphs captured for every request (the QSA owners move one

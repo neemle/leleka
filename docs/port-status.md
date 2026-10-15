@@ -21,10 +21,10 @@ Verification level (the highest level reached, never a claim about correctness b
 | **O** | Executed on macOS CPU against an oracle built from the **unmodified Original** (Python tool or the Original's own C++ host code compiled on the dev machine), committed as goldens or run live. |
 | **T** | Rust unit or integration tests executed on macOS with no Original oracle (self-consistency, invariants, hand-derived values). |
 | **L** | Type-checked for `x86_64-unknown-linux-gnu` (`cargo check --all-targets`, `leleka-cuda-driver` with `--features cuda-driver`, `leleka-runtime`); the tests compile but were not run. |
-| **S** | Source only: `.cu` text not compiled by nvcc here. |
+| **S** | Source only: no GPU run and no numerical check. Thirty `.cu` files were compiled with nvcc 13.2.86 and their PTX sealed on 2026-10-15 (pin = checked-in bytes); that is a build and provenance fact, not evidence of correct output. |
 | **G** | Run on a GPU. **No row in this table has this level.** |
 
-A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; both are named when they differ. A committed `.ptx` file is not evidence of a build: sealing and pin freezing are separate open work (see the end of this page).
+A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; both are named when they differ. A committed `.ptx` file is evidence of a build only where its pin is frozen (30 assets sealed 2026-10-15; six placeholders remain, see the end of this page); GPU load is verified separately by the host smokes.
 
 ## Offline tooling (Python oracle, `engine/strata/tools`, `setup.py`, `serve/`)
 
@@ -65,7 +65,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 | --- | --- | --- | --- |
 | `sampler.hpp`, host reference of `sampler_parity.cpp` (Philox, penalties, top-k/top-p/min-p, temperature, pick) | `crates/sampler-ref` | full | O: 322 cases from the unmodified Original host reference, bitwise; mutation checks fail the suite |
 | `coupled_draft.hpp` counter and ring arithmetic | `crates/sampler-ref/src/coupled.rs` | full | O (cross-checked against `mirror_pick`; the kernels have no host twin) |
-| `sampler.cu` kernels | `crates/cuda-driver/src/original_sampler{,_params,_ffi,_mapped}.rs`, `original_sampler.cu`, `native_head_sampler.cu` | full source; `SamplerParams` ABI checked | O for the 64-byte ABI and helpers; S for the kernels; asset pin unset, constructors refuse |
+| `sampler.cu` kernels | `crates/cuda-driver/src/original_sampler{,_params,_ffi,_mapped}.rs`, `original_sampler.cu`, `native_head_sampler.cu` | full source; `SamplerParams` ABI checked | O for the 64-byte ABI and helpers; S for the kernels; PTX sealed with nvcc 13.2.86 on 2026-10-15 (no GPU run) |
 | Per-request host sampler on the plain decode path | `leleka-runtime/src/qwen_forward/step_sampler.rs`, `output.rs` | full | O (shim crate, `oracle/run_port_host_tests.sh`), L |
 | `spec/{suffix_drafter,draft_policy,controller}` | `leleka-runtime/src/qwen_forward/original_spec_{policy,suffix,controller,draft}.rs` | full; the controller is unused by the Original's production path | T: fake-engine state-machine tests; L |
 | `generate.cpp` serve loop (draft, verify, commit, rollback) | `original_serve_engine.rs`, `original_serve_native.rs`, `cuda-driver/.../original_spec` bindings, `original_mtp_verified_adapter.rs` | partial: concrete engine over a verifier/session/draft port; selection in the actual serving owner open | T with a fake engine; L |
@@ -85,7 +85,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 
 | Original unit | Rust file(s) | Completeness | Verification |
 | --- | --- | --- | --- |
-| Embedding, native head, NativeEmbed (`layer.cpp`, `native_head.cpp`) | `cuda-driver/src/native_head*.rs`, `native_head_{iq,native,sampler}.cu`, `leleka-runtime/.../output_native*.rs` | partial: head banks complete; `native_dense.cpp` has the planner half only | S, L; head assets unsealed, constructors refuse; `model-format/src/native_dense_plan.rs` is T |
+| Embedding, native head, NativeEmbed (`layer.cpp`, `native_head.cpp`) | `cuda-driver/src/native_head*.rs`, `native_head_{iq,native,sampler}.cu`, `leleka-runtime/.../output_native*.rs` | partial: head banks complete; `native_dense.cpp` has the planner half only | S, L; head assets sealed with nvcc 13.2.86 on 2026-10-15 (no GPU run); `model-format/src/native_dense_plan.rs` is T |
 | PLE hash, gather, post-ops, batch, KAR PLE cache | `qwen_forward/{input_hash,kar_ple_cache}.rs`, `ple_native_batch.cu`, `ple_prompt_device.cu`, `offline_ple_kernel.cu` | hash full; post-ops partial (prompt batch path) | hash T; kernels S, host L; KAR PLE cache is an independent Leleka implementation, not a port |
 | GR / hyper-connection (`gr.cu`, `fused_gr.cu`, native GR, prefill `gr_*`) | `mtp_original_full_*gr*.cu`, `gr_native_batch.cu`, `gr_prompt_device.cu`, `gr_*.rs` | partial: all variants present as source for MTP and prompt; target-decode fused GR is wired only through the window planner | S, L; window planner T |
 | GDN (4 variants) | `gdn_*.rs`, `offline_gdn_*_kernel.cu`, `original_verify.cu` | partial: fused T1, prefill option B and verify-multi are literal or adapted; legacy `gdn.cu` and `native_gdn.cu` are re-derived | S, L; scalar helpers T |
@@ -127,7 +127,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 
 ## What is open for every row
 
-1. **PTX build and seal.** Regenerate the four RoPE/stream PTX (`qsa_prompt_indexer`, `qsa_prompt_postops`, `qsa_decode_postops`, `qsa_prompt_resolver`), seal `original_verify_window_moe_experts` and `original_verify_window_qsa_gate`, seal any remaining placeholder PTX, freeze `experimental::PINS`, and resolve the fast-math question in `docs/cuda-seal-plan-additions-window.json`. The seal-plan JSON files in `docs/` list the recipes.
+1. **PTX build and seal.** Done 2026-10-15 with nvcc 13.2.86 (30 assets, including the four RoPE/stream PTX, `original_verify_window_moe_experts`, `original_verify_window_qsa_gate` and `experimental::PINS`; GPU load is verified separately by the host smokes, no numerical claim). Still open: seal the six remaining placeholder PTX (`mmq_original_group_*`, `mtp_original_scalar_{gr,norm}`, `native_parity`) and resolve the fast-math question in `docs/cuda-seal-plan-additions-window.json`. The seal-plan JSON files in `docs/` list the recipes.
 2. **Linking and wiring.** Window recorder runtime wiring, the serving owner that selects `OriginalSpecController`, the multi-GPU stage handoff, and the consumers for the experimental formats.
 3. **Linux execution.** Run the Linux-gated tests of `leleka-cuda-driver` and `leleka-runtime`, then the `#[ignore]` GPU smokes on the GPU host.
 4. **Original17 parity.** Greedy token-id equality against the Original on shared prompts, then seeded sampled-path parity.

@@ -165,8 +165,12 @@ NUL, `concat!(include_str!(..), "\0")` assets without; atomic groups (rope, mmq_
 rope PTX re-pin every old digest it finds and refuse if the old digest is pinned anywhere unexpected; nothing is written
 unless every check passed; fake-nvcc output is refused. Touched `.rs` files that were rustfmt-clean stay so.
 
-After sealing, `cargo test` has tests that assert the *placeholder* state and will now fail by design. The seal manifest lists
-them (`followup_tests`, per file): `placeholder_assets_are_well_formed_but_unpinned_so_admission_fails_closed` (experimental),
+After sealing, `cargo test` had tests that asserted the *placeholder* state and failed by design. They were flipped on the Mac
+after the 2026-10-15 nvcc 13.2.86 seal (now `sealed_assets_match_their_pins_and_export_every_entry` in `closed_kernels` and
+`experimental`, `sealed_ptx_matches_its_pin_and_every_admission_deviation_fails` in `kar_decode_levels`, and the window
+`expert_*` / `the_new_gate_*` / `every_window_asset_is_sealed_*` tests): they assert the pin equals the checked-in PTX, real sm_120 with
+every named entry, and that one-byte-corrupted / wrong-length / wrong-digest synthetic copies are still refused. No GPU load or numerical
+claim is made by them. The historical list the seal manifest produced (`followup_tests`, per file): `placeholder_assets_are_well_formed_but_unpinned_so_admission_fails_closed` (experimental),
 `placeholder_ptx_is_well_formed_but_unpinned_so_every_admission_fails` (kar), `expert_asset_is_an_unsealed_placeholder_until_root_seals_it`
 and `expert_launches_are_refused_while_the_asset_is_unsealed` (window moe), `the_new_gate_asset_is_an_unsealed_placeholder_with_a_matching_source`
 (window qsa). Flip them to "sealed" expectations on the Mac after the session (step g); any *other* failure is a real problem.

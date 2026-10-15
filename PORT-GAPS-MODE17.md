@@ -31,15 +31,18 @@ This is a bounded core-path ledger, not a whole-project completion certificate.
   and release. This audit does not certify every optional `session.cpp` graph,
   replay sweep or loop frontend as ported.
 
-## Sealing is separately pending, not a new arithmetic gap
+## Sealing status, not an arithmetic gap
 
 `original_serve_assets.rs` reports which compiled assets are unsealed in a build; the serving backend reads it.
 
-`native_head.rs` NATIVE/IQ/SAMPLER_ASSET and `original_verify.rs` ASSET/QSA_ASSET
-are explicitly `None`; constructors refuse. MTP scalar/full leaves also check
-unsealed compiled assets. Source-first authorization prohibits building here;
-Root must seal actual recipes only after source closure. A filename/PTX placeholder
-is not an executable or numerical acceptance result.
+Thirty assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15 (pins patched in Rust, including
+`native_head.rs` NATIVE/IQ/SAMPLER_ASSET, `original_verify.rs` ASSET/QSA_ASSET and both new window sources
+`original_verify_window_moe_experts` / `original_verify_window_qsa_gate`). The unit tests assert the sealed state
+(pin = length + sha256 of the checked-in PTX, real sm_120, every named entry exported) and that corrupted synthetic
+copies are still refused. Loading on a GPU is verified separately by the host smokes. Sealing is a structural and
+provenance fact only: it is not a numerical acceptance result. Six PTX files remain placeholders
+(`mmq_original_group_{fixup,mul,swiglu}`, `mtp_original_scalar_{gr,norm}`, `native_parity`); constructors that need
+them still refuse and the MTP scalar/full leaves still check for them.
 
 ## Observed source pins
 

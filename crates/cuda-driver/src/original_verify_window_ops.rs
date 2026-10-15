@@ -51,8 +51,8 @@ pub(super) fn all_window_assets() -> Vec<&'static AssetSpec> {
     }
     all
 }
-/// The kernel assets that are placeholders or fail their SHA-256 pin (none in a tree whose PTX was sealed with
-/// nvcc 13.2.86 on 2026-10-15): a window cannot be recorded while any is listed
+/// The kernel assets that are placeholders or fail their SHA-256 pin (none while every window PTX is the one
+/// sealed with nvcc 13.2.86 on 2026-10-15): a window cannot be recorded while any is listed
 /// (`scripts/build-original-verify-ptx.sh`, `docs/cuda-seal-plan-additions-window.json`).
 pub fn unsealed_window_assets() -> Vec<&'static str> {
     unsealed_keys(all_window_assets())
