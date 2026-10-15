@@ -101,9 +101,11 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  // Called only by the closed graph bridge after its actual commit receipt.
  pub(crate) fn complete_commit(&self,bank:&OriginalVerifyBank<'ctx>)->Result<()>{self.validate_context(self.context)?;let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let (generation,position,rows)=bank.staged_window()?;let keep=bank.staged_keep()?;if !live.armed||live.generation!=generation||live.position!=position||live.rows!=rows||keep==0||keep>rows{return Err(Error::InvalidQwenShape)}let end=position.checked_add(keep).ok_or(Error::InvalidSize)?;
   for i in &self.indices{let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;if !i.in_flight||!i.unpublished{return Err(Error::InvalidQwenShape)}}
-  // The graph bridge must have committed the actual K/V append before the
-  // index images become visible.  Do not publish an index-only verifier state.
-  for m in &self.mapped{if m.try_borrow().map_err(|_|Error::InvalidQwenShape)?.next_position()!=end{return Err(Error::InvalidQwenShape)}}
+  // The window graph appended the actual K/V (resident pool and host copy) before the index images are made visible; publish
+  // that K/V half on the host here, after the commit drain, and only then the index half. Do not publish an index-only
+  // verifier state: every journal must stand at `position` and every one is advanced together.
+  for m in &self.mapped{if m.try_borrow().map_err(|_|Error::InvalidQwenShape)?.next_position()!=position{return Err(Error::InvalidQwenShape)}}
+  for m in &self.mapped{m.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.publish_window_rows(position,keep)?;}
   for i in &self.indices{let mut i=i.borrow_mut();i.coverage.end.set(i.coverage.end.get().min(position));i.coverage=Rc::new(Coverage{end:Cell::new(end)});i.end=end;i.in_flight=false;i.unpublished=false;}live.armed=false;Ok(())
  }
  pub(crate) fn abandon_after_drain(&self){self.failed.set(true);for i in &self.indices{if let Ok(mut i)=i.try_borrow_mut(){i.in_flight=false;i.unpublished=true;}}}
