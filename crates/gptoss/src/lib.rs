@@ -344,6 +344,70 @@ fn f32_tensor(
         .collect())
 }
 
+
+/// EXPERIMENTAL, quality probe only: `LELEKA_EXPERIMENTAL_FAKE_BITS=N` re-rounds the attention and output Q8_0
+/// weights to an N-bit symmetric grid per block of 32 (absmax scale in half precision) while keeping them in Q8_0
+/// storage, to measure how much quality an N-bit (plus 0.5 bit of scale) format would cost. Gives no speed-up.
+fn fake_bits_for(name: &str) -> Option<u32> {
+    if !(name.contains("attn_") || name == "output.weight") {
+        return None;
+    }
+    std::env::var("LELEKA_EXPERIMENTAL_FAKE_BITS")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|b| (2..8).contains(b))
+}
+
+fn f32_to_half_bits(x: f32) -> u16 {
+    let bits = x.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let mant = bits & 0x7f_ffff;
+    if exp >= 31 {
+        return sign | 0x7bff;
+    }
+    if exp <= 0 {
+        // half-precision subnormal: shift the mantissa (with its implicit one) into place, rounding to nearest
+        if exp < -10 {
+            return sign;
+        }
+        let m = mant | 0x80_0000;
+        let shift = (14 - exp) as u32;
+        let mut h = m >> shift;
+        if (m >> (shift - 1)) & 1 == 1 {
+            h += 1;
+        }
+        return sign | h as u16;
+    }
+    let mut h = ((exp as u32) << 10) | (mant >> 13);
+    if mant & 0x1000 != 0 {
+        h += 1;
+    }
+    sign | h as u16
+}
+
+fn fake_quantize_q8_0(bytes: &[u8], bits: u32) -> Vec<u8> {
+    // two bits give the levels -1, 0, 1; three bits give -3..3, and so on
+    let levels = ((1u32 << (bits - 1)) - 1) as f32;
+    let mut out = Vec::with_capacity(bytes.len());
+    for block in bytes.as_chunks::<Q8_0_BYTES>().0 {
+        let d = half_to_f32(u16::from_le_bytes([block[0], block[1]]));
+        let values: Vec<f32> = block[2..].iter().map(|&q| d * f32::from(q as i8)).collect();
+        let max = values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let new_d_bits = f32_to_half_bits(max / levels);
+        let new_d = half_to_f32(new_d_bits);
+        out.extend_from_slice(&new_d_bits.to_le_bytes());
+        for v in values {
+            let q = if new_d > 0.0 {
+                (v / new_d).round().clamp(-levels, levels)
+            } else {
+                0.0
+            };
+            out.push(q as i8 as u8);
+        }
+    }
+    out
+}
 fn q_tensor(
     file: &Arc<dyn ModelBytes>,
     g: &Gguf,
@@ -371,6 +435,18 @@ fn q_tensor(
         )));
     }
     let (offset, len) = bytes_of(file.as_ref(), g, t, name)?;
+    if let (Kind::Q8_0, Some(bits)) = (kind, fake_bits_for(name)) {
+        let owned = fake_quantize_q8_0(&file.bytes()[offset..offset + len], bits);
+        let len = owned.len();
+        return Ok(QMatrix {
+            bytes: Arc::new(owned),
+            offset: 0,
+            len,
+            rows,
+            cols,
+            kind,
+        });
+    }
     Ok(QMatrix {
         bytes: file.clone(),
         offset,

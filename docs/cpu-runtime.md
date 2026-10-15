@@ -98,3 +98,21 @@ gate allows it). Decode and teacher-forced quality against llama.cpp on `table-i
 | 2 | 12.8 | 51.0% / 52.4% | 0.460 / 0.477 |
 
 Removing expert bytes costs far more quality than it buys speed; not recommended.
+
+### Experimental quality probe: attention and output weights at fewer bits
+
+`LELEKA_EXPERIMENTAL_FAKE_BITS=N` re-rounds the attention and output Q8_0 weights to an N-bit symmetric grid per block of
+32 (absmax scale in half precision), stored in Q8_0 so there is no speed change; it only measures what an N-bit format
+would cost. Teacher-forced against llama.cpp on `table-igpu` (set2; baseline 8-bit: mean KL 0.016, 93.4% agreement):
+
+| bits per weight (scale not counted) | best-token agreement | mean KL |
+| --- | --- | --- |
+| 7 | 84.9% | 0.053 |
+| 6 | 81.4% | 0.071 |
+| 5 | 76.4% | 0.112 |
+| 4 | 63.5% | 0.270 |
+
+Plain block rounding of the attention and output layers is not usable below 8 bits on this model; a 2.5-bit format of that
+kind (a KAR-style group-32 scale-plus-planes layout is the same rounding) is far outside what the model tolerates. Only
+calibrated quantization could do better, and that was not tried. The first run of this probe had a half-precision
+conversion bug (small scales flushed to zero); the numbers above are from the fixed code.
