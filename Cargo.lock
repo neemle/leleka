@@ -1301,6 +1301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-gptoss-npu"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-kernels",
+ "leleka-cpu-sys",
+ "leleka-gguf",
+ "leleka-gptoss",
+ "leleka-shm",
+]
+
+[[package]]
 name = "leleka-harmony"
 version = "0.1.0"
 dependencies = [
@@ -1336,6 +1347,14 @@ dependencies = [
  "leleka-gguf",
  "leleka-openvino",
  "leleka-shm",
+]
+
+[[package]]
+name = "leleka-npu-worker"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-worker",
+ "leleka-gptoss-npu",
 ]
 
 [[package]]

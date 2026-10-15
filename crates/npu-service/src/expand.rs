@@ -180,3 +180,124 @@ mod tests {
         }
     }
 }
+
+/// Round `x` to the nearest half float (ties to even) and return its bits; values beyond the half range
+/// saturate to the largest finite half.
+pub fn f32_to_f16_bits(x: f32) -> u16 {
+    let bits = x.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let magnitude = bits & 0x7FFF_FFFF;
+    if magnitude >= 0x4780_0000 {
+        // 65536 and above (or infinity/NaN): saturate
+        return sign | 0x7BFF;
+    }
+    if magnitude < 0x3300_0000 {
+        // below 2^-25: rounds to zero
+        return sign;
+    }
+    let exp = (magnitude >> 23) as i32 - 127;
+    if exp < -14 {
+        // subnormal half: a multiple of 2^-24
+        let shift = (-exp - 14 + 13) as u32; // right shift of the 24-bit significand
+        let significand = (magnitude & 0x7F_FFFF) | 0x80_0000;
+        let kept = significand >> shift;
+        let rest = significand & ((1 << shift) - 1);
+        let half = 1 << (shift - 1);
+        let rounded = kept + u32::from(rest > half || (rest == half && kept & 1 == 1));
+        return sign | rounded as u16;
+    }
+    let mantissa = magnitude & 0x7F_FFFF;
+    let kept = mantissa >> 13;
+    let rest = mantissa & 0x1FFF;
+    let rounded = kept + u32::from(rest > 0x1000 || (rest == 0x1000 && kept & 1 == 1));
+    let packed = (((exp + 15) as u32) << 10) + rounded; // a mantissa carry increments the exponent
+    sign | packed.min(0x7BFF) as u16
+}
+
+/// The NPU flushes half-precision subnormals to zero, which would erase every weight block whose scale is
+/// below 2^-14 (common in Q8_0 attention weights). For each row whose scales (`s`: little-endian halves, a
+/// whole number per row) include a subnormal, multiply all scales of that row by `2^shift` so the smallest
+/// becomes normal, and return the shifts (one per row, 0 for untouched rows): the product row has to be scaled
+/// back by `2^-shift`.
+pub fn normalize_scales(s: &mut [u8], rows: usize) -> Vec<u8> {
+    let per_row = s.len() / 2 / rows.max(1);
+    let mut shifts = vec![0u8; rows];
+    for (row, shift) in s.chunks_exact_mut(per_row * 2).zip(shifts.iter_mut()) {
+        let smallest = row
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .filter(|bits| *bits != 0 && (*bits & 0x7FFF) < 0x0400)
+            .map(|bits| bits & 0x7FFF)
+            .min();
+        let Some(smallest) = smallest else { continue };
+        // value = smallest * 2^-24; want >= 2^-14, i.e. a factor of 2^(10 - floor(log2(smallest)))
+        let s_exp = 10 - smallest.ilog2();
+        *shift = s_exp as u8;
+        for b in row.as_chunks_mut::<2>().0.iter_mut() {
+            let bits = u16::from_le_bytes(*b);
+            if bits & 0x7FFF == 0 {
+                continue;
+            }
+            let value = half_bits_to_f32(bits) * (1u32 << s_exp) as f32;
+            *b = f32_to_f16_bits(value).to_le_bytes();
+        }
+    }
+    shifts
+}
+
+fn half_bits_to_f32(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 != 0 { -1.0f32 } else { 1.0 };
+    let exp = i32::from((bits >> 10) & 31);
+    let man = f32::from(bits & 1023);
+    sign * if exp == 0 {
+        man * 2f32.powi(-24)
+    } else {
+        (1.0 + man / 1024.0) * 2f32.powi(exp - 15)
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    #[test]
+    fn rounding_to_half_matches_known_values() {
+        for (x, bits) in [
+            (1.0f32, 0x3C00u16),
+            (-2.0, 0xC000),
+            (65504.0, 0x7BFF),
+            (1e9, 0x7BFF),
+            (2f32.powi(-14), 0x0400),
+            (2f32.powi(-24), 0x0001),
+            (2f32.powi(-25), 0x0000),
+            (1.0 + 2f32.powi(-11), 0x3C00), // tie goes to even
+            (1.0 + 3.0 * 2f32.powi(-11), 0x3C02),
+            (0.0, 0),
+        ] {
+            assert_eq!(f32_to_f16_bits(x), bits, "{x}");
+        }
+        // every half converts back to itself
+        for bits in (0u16..0x7C00).chain(0x8000..0xFC00) {
+            assert_eq!(f32_to_f16_bits(half_bits_to_f32(bits)), bits, "{bits:#06x}");
+        }
+    }
+
+    #[test]
+    fn rows_with_subnormal_scales_are_boosted_and_the_shift_recorded() {
+        // row 0: scales 0x0010 (subnormal), 0x3000 (normal); row 1: all normal; row 2: has a zero scale too
+        let halves = [0x0010u16, 0x3000, 0x3C00, 0x3800, 0x0000, 0x0200];
+        let mut s: Vec<u8> = halves.iter().flat_map(|h| h.to_le_bytes()).collect();
+        let shifts = normalize_scales(&mut s, 3);
+        let get = |i: usize| u16::from_le_bytes([s[i * 2], s[i * 2 + 1]]);
+        // 0x0010 = 16 * 2^-24: shift 10 - 4 = 6 -> 2^-14 exactly (0x0400)
+        assert_eq!(shifts, vec![6, 0, 1]);
+        assert_eq!(get(0), 0x0400);
+        assert_eq!(half_bits_to_f32(get(1)), half_bits_to_f32(0x3000) * 64.0);
+        assert_eq!((get(2), get(3)), (0x3C00, 0x3800), "untouched row");
+        assert_eq!(get(4), 0, "zero stays zero");
+        // 0x0200 = 512 * 2^-24: shift 10 - 9 = 1
+        assert_eq!(get(5), 0x0400);
+    }
+}

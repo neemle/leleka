@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Row counts the compiled graphs are specialised for; a product is padded up to the next one.
 pub const BUCKETS: [usize; 6] = [32, 64, 128, 256, 512, 1024];
@@ -40,6 +40,9 @@ pub struct Product {
 pub struct Done {
     pub micros: u64,
     pub bucket: usize,
+    /// The weight needed its scales boosted (see `expand::normalize_scales`): the per-column shifts follow
+    /// the result in the shared region, one byte per column, and the client divides column `c` by `2^shift[c]`.
+    pub shifted: bool,
 }
 
 /// The model file: tensors found by name, bytes borrowed from the mapping.
@@ -109,6 +112,8 @@ struct Slot {
     s: Tensor,
     /// The weight currently in `w` and `s`, so consecutive products with it skip the expansion.
     loaded: Option<(String, Option<usize>)>,
+    /// Per-row scale shifts of the loaded weight (empty when none was needed).
+    shifts: Vec<u8>,
 }
 
 /// OpenVINO objects: the compiled graphs and the request slots built on them.
@@ -155,6 +160,7 @@ impl Runtime {
                     w,
                     s,
                     loaded: None,
+                    shifts: Vec::new(),
                 },
             );
         }
@@ -168,6 +174,7 @@ pub struct Engine {
     shm: Shared,
     device_name: String,
     scratch: Vec<u8>,
+    profile: Profile,
 }
 
 fn io_error(what: &str, e: impl std::fmt::Display) -> String {
@@ -210,6 +217,7 @@ impl Engine {
             shm,
             device_name,
             scratch: Vec::new(),
+            profile: Profile::default(),
         })
     }
 
@@ -226,6 +234,11 @@ impl Engine {
     /// little-endian half floats: `rows * k` in, `rows * n` out.
     pub fn run(&mut self, p: &Product) -> Result<Done, String> {
         let started = Instant::now();
+        let mut lap = Instant::now();
+        let mut tick = |total: &mut Duration| {
+            *total += lap.elapsed();
+            lap = Instant::now();
+        };
         if p.rows == 0 {
             return Err("a product needs at least one row".into());
         }
@@ -245,8 +258,10 @@ impl Engine {
         self.shm
             .read(p.in_offset, &mut buffer[..in_bytes])
             .map_err(|e| io_error("reading the activations", e))?;
+        tick(&mut self.profile.read_in);
 
         let slot = self.runtime.slot(k, n, bucket)?;
+        tick(&mut self.profile.compile);
         let id = (p.name.clone(), p.expert);
         if slot.loaded.as_ref() != Some(&id) {
             expand::expand_parallel(
@@ -255,23 +270,73 @@ impl Engine {
                 slot.w.bytes_mut().map_err(ov_error)?,
                 slot.s.bytes_mut().map_err(ov_error)?,
             );
+            tick(&mut self.profile.expand);
+            slot.shifts = expand::normalize_scales(slot.s.bytes_mut().map_err(ov_error)?, n);
+            if slot.shifts.iter().all(|s| *s == 0) {
+                slot.shifts.clear();
+            }
             slot.loaded = Some(id);
+            tick(&mut self.profile.normalize);
         }
         slot.x.write(0, &buffer[..in_bytes]).map_err(ov_error)?;
         slot.x.bytes_mut().map_err(ov_error)?[in_bytes..].fill(0);
+        tick(&mut self.profile.x_write);
         slot.request.infer().map_err(ov_error)?;
+        tick(&mut self.profile.infer);
         slot.request
             .output(0)
             .map_err(ov_error)?
             .read(0, &mut buffer[..out_bytes])
             .map_err(ov_error)?;
+        tick(&mut self.profile.out_read);
         self.shm
             .write(p.out_offset, &buffer[..out_bytes])
             .map_err(|e| io_error("writing the result", e))?;
+        let shifted = !slot.shifts.is_empty();
+        if shifted {
+            self.shm
+                .write(p.out_offset + out_bytes, &slot.shifts)
+                .map_err(|e| io_error("writing the scale shifts", e))?;
+        }
         self.scratch = buffer;
+        tick(&mut self.profile.shm_write);
+        self.profile.calls += 1;
         Ok(Done {
             micros: started.elapsed().as_micros() as u64,
             bucket,
+            shifted,
         })
     }
+
+    /// Where the time of all products so far went, one line.
+    pub fn profile_report(&self) -> String {
+        let p = &self.profile;
+        let ms = |d: Duration| d.as_secs_f64() * 1e3;
+        format!(
+            "{} products: read activations {:.0} ms | slot/compile {:.0} | expand weights {:.0} | scale shifts {:.0} | write activations {:.0} | infer {:.0} | read result {:.0} | write result {:.0}",
+            p.calls,
+            ms(p.read_in),
+            ms(p.compile),
+            ms(p.expand),
+            ms(p.normalize),
+            ms(p.x_write),
+            ms(p.infer),
+            ms(p.out_read),
+            ms(p.shm_write)
+        )
+    }
+}
+
+/// Time spent in each phase of `Engine::run`, summed over products.
+#[derive(Default)]
+struct Profile {
+    calls: u64,
+    read_in: Duration,
+    compile: Duration,
+    expand: Duration,
+    normalize: Duration,
+    x_write: Duration,
+    infer: Duration,
+    out_read: Duration,
+    shm_write: Duration,
 }

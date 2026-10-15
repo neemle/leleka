@@ -15,7 +15,8 @@ param(
   [int] $Port = 8081,
   [int] $Context = 8192,
   [int] $Threads = 10,
-  [ValidateSet('leleka-cpu-worker', 'leleka-igpu-worker')] [string] $Worker = 'leleka-cpu-worker',
+  [ValidateSet('leleka-cpu-worker', 'leleka-igpu-worker', 'leleka-npu-worker')] [string] $Worker = 'leleka-cpu-worker',
+  [string] $OpenVinoRoot = '',
   [int] $GpuMinTokens = 256
 )
 $ErrorActionPreference = 'Stop'
@@ -27,7 +28,7 @@ $config = @{
   bind = "127.0.0.1:$Port"; model = 'gpt-oss-20b'
   engine = @{
     executable = (Join-Path $bin "$Worker.exe")
-    args = @('--model', $Model, '--ctx', "$Context", '--threads', "$Threads") + $(if ($Worker -eq 'leleka-igpu-worker') { @('--gpu-min-tokens', "$GpuMinTokens") } else { @() })
+    args = @('--model', $Model, '--ctx', "$Context", '--threads', "$Threads") + $(if ($Worker -eq 'leleka-igpu-worker') { @('--gpu-min-tokens', "$GpuMinTokens") } elseif ($Worker -eq 'leleka-npu-worker') { @('--npu-min-tokens', "$GpuMinTokens", '--openvino-root', $OpenVinoRoot) } else { @() })
     gptoss_gguf = $Model; startup_timeout_s = 300; generation_timeout_s = 600
   }
 } | ConvertTo-Json -Depth 5

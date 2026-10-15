@@ -15,7 +15,11 @@ fn f16_to_f64(bits: u16) -> f64 {
     let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = i32::from((bits >> 10) & 31);
     let man = f64::from(bits & 1023);
-    sign * if exp == 0 { man * 2f64.powi(-24) } else { (1.0 + man / 1024.0) * 2f64.powi(exp - 15) }
+    sign * if exp == 0 {
+        man * 2f64.powi(-24)
+    } else {
+        (1.0 + man / 1024.0) * 2f64.powi(exp - 15)
+    }
 }
 
 fn f32_to_f16(x: f32) -> u16 {
@@ -41,7 +45,11 @@ fn env() -> Option<Env> {
     let model = PathBuf::from(std::env::var("LELEKA_GPTOSS_GGUF").ok()?);
     let root = PathBuf::from(std::env::var("LELEKA_OPENVINO_ROOT").ok()?);
     let device = std::env::var("LELEKA_OPENVINO_DEVICE").unwrap_or_else(|_| "NPU".into());
-    Some(Env { model, root, device })
+    Some(Env {
+        model,
+        root,
+        device,
+    })
 }
 
 struct Service {
@@ -58,9 +66,9 @@ impl Service {
         let shm = Shared::create(&path, 64 << 20).unwrap();
         let bin = env.root.join("runtime/bin/intel64/Release");
         let tbb = env.root.join("runtime/3rdparty/tbb/bin");
-        let search = std::env::join_paths(
-            [bin.clone(), tbb].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-        )
+        let search = std::env::join_paths([bin.clone(), tbb].into_iter().chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
         .unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_leleka-npu-service"))
             .env("PATH", search)
@@ -82,7 +90,13 @@ impl Service {
         stdout.read_line(&mut line).unwrap();
         assert!(line.starts_with("READY"), "{line:?}");
         eprintln!("service: {}", line.trim_end());
-        Self { child, stdin, stdout, shm, path }
+        Self {
+            child,
+            stdin,
+            stdout,
+            shm,
+            path,
+        }
     }
 
     fn ask(&mut self, line: &str) -> String {
@@ -126,7 +140,11 @@ fn reference_rows(env: &Env, name: &str, first: usize, n: usize) -> (Vec<f64>, u
             match t.tensor_type {
                 TensorType::Q8_0 => {
                     let scale = f16_to_f64(u16::from_le_bytes([all[at], all[at + 1]]));
-                    out.extend(all[at + 2..at + 34].iter().map(|q| scale * f64::from(*q as i8)));
+                    out.extend(
+                        all[at + 2..at + 34]
+                            .iter()
+                            .map(|q| scale * f64::from(*q as i8)),
+                    );
                 }
                 _ => {
                     const HALVES: [f64; 8] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0];
@@ -145,11 +163,23 @@ fn reference_rows(env: &Env, name: &str, first: usize, n: usize) -> (Vec<f64>, u
     (out, k)
 }
 
-fn compare(env: &Env, svc: &mut Service, name: &str, expert: Option<usize>, rows: usize, seed: u64) {
+fn compare(
+    env: &Env,
+    svc: &mut Service,
+    name: &str,
+    expert: Option<usize>,
+    rows: usize,
+    seed: u64,
+) {
     let info_dims = {
         let file = std::fs::File::open(&env.model).unwrap();
         let size = file.metadata().unwrap().len();
-        Gguf::read(BufReader::new(file), size).unwrap().tensor(name).unwrap().dims.clone()
+        Gguf::read(BufReader::new(file), size)
+            .unwrap()
+            .tensor(name)
+            .unwrap()
+            .dims
+            .clone()
     };
     let (n, first) = match expert {
         None => (info_dims[1..].iter().product::<u64>() as usize, 0),
@@ -172,18 +202,41 @@ fn compare(env: &Env, svc: &mut Service, name: &str, expert: Option<usize>, rows
     assert!(answer.starts_with("OK"), "{name}: {answer}");
     let mut out = vec![0u8; rows * n * 2];
     svc.shm.read(out_off, &mut out).unwrap();
+    // the service reports a boost of subnormal scales and appends one shift per column
+    let shifted = answer.split_whitespace().nth(3) == Some("1");
+    let mut shifts = vec![0u8; n];
+    if shifted {
+        svc.shm.read(out_off + rows * n * 2, &mut shifts).unwrap();
+    }
     let (mut num, mut den, mut worst) = (0f64, 0f64, 0f64);
+    let mut by_eighth = [(0f64, 0f64); 8];
     for r in 0..rows {
         for c in 0..n {
-            let want: f64 = (0..k).map(|i| f16_to_f64(x[r * k + i]) * w[c * k + i]).sum();
-            let got = f16_to_f64(u16::from_le_bytes([out[(r * n + c) * 2], out[(r * n + c) * 2 + 1]]));
+            let want: f64 = (0..k)
+                .map(|i| f16_to_f64(x[r * k + i]) * w[c * k + i])
+                .sum();
+            let raw = f16_to_f64(u16::from_le_bytes([
+                out[(r * n + c) * 2],
+                out[(r * n + c) * 2 + 1],
+            ]));
+            let got = raw / 2f64.powi(i32::from(shifts[c]));
             num += (got - want) * (got - want);
             den += want * want;
             worst = worst.max((got - want).abs());
+            by_eighth[c * 8 / n].0 += (got - want) * (got - want);
+            by_eighth[c * 8 / n].1 += want * want;
         }
     }
     let rel = (num / den).sqrt();
-    eprintln!("{name} expert {expert:?} rows {rows}: relative rms error {rel:.2e}, worst abs {worst:.3e}, {answer}");
+    let shown: Vec<String> = by_eighth
+        .iter()
+        .map(|(a, b)| format!("{:.1e}", (a / b.max(1e-30)).sqrt()))
+        .collect();
+    eprintln!(
+        "{name} expert {expert:?} rows {rows}: relative rms error {rel:.2e}, worst abs {worst:.3e}, shifted columns {}, {answer}\n  error by eighth of the columns: {}",
+        shifts.iter().filter(|s| **s > 0).count(),
+        shown.join(" ")
+    );
     assert!(rel < 5e-3, "{name}: relative rms error {rel}");
 }
 
@@ -197,12 +250,17 @@ fn products_match_the_dequantized_reference() {
     assert_eq!(svc.ask("PING"), "PONG");
     // Q8_0 attention weights, a row count that is not a bucket
     compare(&env, &mut svc, "blk.0.attn_k.weight", None, 37, 1);
+    compare(&env, &mut svc, "blk.0.attn_q.weight", None, 37, 5);
+    compare(&env, &mut svc, "blk.0.attn_output.weight", None, 37, 6);
     // MXFP4 experts: two different experts, then the first again (reload), another row count
     compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(5), 70, 2);
     compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(9), 70, 3);
     compare(&env, &mut svc, "blk.2.ffn_down_exps.weight", Some(5), 33, 4);
     // errors are replies, not crashes
     assert!(svc.ask("MM blk.0.nope.weight - 4 0 8").starts_with("ERR"));
-    assert!(svc.ask("MM blk.0.attn_k.weight - 5000 0 8").starts_with("ERR"));
+    assert!(
+        svc.ask("MM blk.0.attn_k.weight - 5000 0 8")
+            .starts_with("ERR")
+    );
     assert_eq!(svc.ask("PING"), "PONG");
 }

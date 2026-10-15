@@ -72,5 +72,8 @@ fn main() -> ExitCode {
             break;
         }
     }
+    if std::env::var_os("LELEKA_NPU_PROFILE").is_some() {
+        eprintln!("leleka-npu-service: {}", engine.profile_report());
+    }
     ExitCode::SUCCESS
 }

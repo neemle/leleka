@@ -1,0 +1,19 @@
+[package]
+name = "leleka-gptoss-npu"
+version = "0.1.0"
+description = "NPU-assisted prefill for the Leleka gpt-oss decoder: the matrix products run in the NPU service process, everything else on the CPU, and the KV cache goes to the CPU decoder (experimental)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-gptoss = { path = "../gptoss" }
+leleka-shm = { path = "../shm" }
+
+[dev-dependencies]
+leleka-cpu-sys = { path = "../cpu-sys" }
+leleka-gguf = { path = "../gguf" }
+
+[lints]
+workspace = true

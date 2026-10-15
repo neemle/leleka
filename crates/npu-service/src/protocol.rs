@@ -1,7 +1,7 @@
 //! The line protocol between the client and the service (docs/npu-service.md).
 //!
 //! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `QUIT`.
-//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket>` or `ERR <message>`
+//! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR <message>`
 //! per line. Offsets are byte offsets into the shared region; activations and results are half floats.
 
 use crate::engine::{Done, Product};
@@ -51,7 +51,12 @@ pub fn ready_line(device_name: &str) -> String {
 }
 
 pub fn ok_line(done: Done) -> String {
-    format!("OK {} {}", done.micros, done.bucket)
+    format!(
+        "OK {} {} {}",
+        done.micros,
+        done.bucket,
+        u8::from(done.shifted)
+    )
 }
 
 pub fn err_line(message: &str) -> String {
@@ -98,9 +103,10 @@ mod tests {
         assert_eq!(
             ok_line(Done {
                 micros: 12,
-                bucket: 64
+                bucket: 64,
+                shifted: false
             }),
-            "OK 12 64"
+            "OK 12 64 0"
         );
     }
 }
