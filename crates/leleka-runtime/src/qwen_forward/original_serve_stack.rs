@@ -135,6 +135,18 @@ fn failure(error: Error) -> ServeFailure {
     ServeFailure::from(error)
 }
 
+/// Name the startup step in a refusal so a failed open says where it stopped.
+fn at<E: Into<ServeFailure>>(step: &'static str) -> impl FnOnce(E) -> ServeFailure {
+    move |error| {
+        let mut failure: ServeFailure = error.into();
+        failure.detail = Some(match failure.detail.take() {
+            Some(detail) => format!("{step}: {detail}"),
+            None => format!("{step}: {:?}", failure.error),
+        });
+        failure
+    }
+}
+
 impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// `generate.cpp` startup over the binding: embedding table, native head + embedding, dense weights at
     /// the prompt capacity, the MoE arena cache, the target session, the prompt executor with the MTP
@@ -146,7 +158,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         shared: Rc<Context<'ctx>>,
         config: StackConfig,
     ) -> std::result::Result<Self, ServeFailure> {
-        config.validate()?;
+        config.validate().map_err(at("config.validate"))?;
         if !std::ptr::eq(context, &*shared) {
             return Err(failure(Error::IdentityMismatch));
         }
@@ -161,20 +173,20 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         let max_cells = usize::try_from(super::contract::serving_cells()).map_err(|_| failure(Error::Overflow))?;
         let settings = OriginalServeSettings::mode17(config.max_context, VOCABULARY, config.coupled);
-        let controller = settings.controller()?;
+        let controller = settings.controller().map_err(at("settings.controller"))?;
         let rope = RopeConstants::from_serving_context();
-        let blobs = ExpertBlobSizes::from_binding(binding)?;
-        let formats = expert_formats(binding)?;
+        let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
+        let formats = expert_formats(binding).map_err(at("expert_formats"))?;
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
-        let embedding = OriginalPromptEmbedding::load(binding, context)?;
-        let output = OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true)?;
+        let embedding = OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?;
+        let output = OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?;
         let kar = match binding.kar_ple_binding() {
-            Some(provider) => Some(KarPleCache::new(context, provider)?),
+            Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
             None => None,
         };
-        let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity)?;
-        let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout)?;
+        let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?;
+        let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?;
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
         let request = OriginalMtpRequest::ring_int8(settings.mtp_max_t, config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
         let (executor, draft) = match &config.rt_directory {
@@ -185,21 +197,21 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             None => {
                 let mut executor = OriginalPromptExecutor::new(
                     binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_max_t, true,
-                )?;
+                ).map_err(at("OriginalPromptExecutor::new"))?;
                 let assembly = OriginalMtpFullOwner::assemble(binding, &session, context, &moe, &embedding, &output, &request)
                     .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
-                let draft = executor.install_full_mtp(binding, &session, assembly)?;
+                let draft = executor.install_full_mtp(binding, &session, assembly).map_err(at("install_full_mtp"))?;
                 (executor, draft)
             }
         };
         let mut executor = executor;
-        let arena = context.original_prefill_arena(layout)?;
-        let history = OriginalNativePenaltyHistory::new(binding, context)?;
-        let ple_history = context.allocate(PLE_HISTORY_BYTES)?;
-        let ple_scratch = context.allocate(PLE_SCRATCH_BYTES)?;
-        let pool = CpuExpertPool::new(binding, config.cpu_workers)?;
-        let empty_session = executor.checkpoint_session(binding, &mut session)?;
-        let empty_draft = draft.checkpoint(binding, &session)?;
+        let arena = context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?;
+        let history = OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?;
+        let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
+        let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
+        let pool = CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?;
+        let empty_session = executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?;
+        let empty_draft = draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?;
         Ok(Self {
             binding,
             context,
