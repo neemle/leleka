@@ -1,0 +1,23 @@
+[package]
+name = "leleka-npu-service"
+version = "0.1.0"
+description = "Leleka NPU runtime: a service process that runs the matrix products of a gpt-oss prefill on the Intel NPU through OpenVINO, with the model weights it reads itself (experimental)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "leleka_npu_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "leleka-npu-service"
+path = "src/main.rs"
+
+[dependencies]
+leleka-gguf = { path = "../gguf" }
+leleka-openvino = { path = "../openvino" }
+leleka-shm = { path = "../shm" }
+
+[lints]
+workspace = true

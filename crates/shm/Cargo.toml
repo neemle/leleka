@@ -1,0 +1,13 @@
+[package]
+name = "leleka-shm"
+version = "0.1.0"
+description = "File mappings for the Leleka runtimes: a read-only view of a model file and a read-write region two processes share (the only unsafe code of this crate)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Deliberately NO `[lints] workspace = true`: a file mapping needs unsafe code.
+# Recorded exception (see docs/npu-service.md): owner Pavlo Ratushnyi, review date 2027-01-14. Callers reach the
+# mapping only through this crate's safe API.
+
+[dependencies]

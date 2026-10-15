@@ -1330,6 +1330,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-npu-service"
+version = "0.1.0"
+dependencies = [
+ "leleka-gguf",
+ "leleka-openvino",
+ "leleka-shm",
+]
+
+[[package]]
+name = "leleka-openvino"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+]
+
+[[package]]
+name = "leleka-shm"
+version = "0.1.0"
+
+[[package]]
 name = "leleka-tokenizer"
 version = "0.1.0"
 dependencies = [

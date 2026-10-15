@@ -1,0 +1,14 @@
+[package]
+name = "leleka-openvino"
+version = "0.1.0"
+description = "Minimal binding to the OpenVINO C API, loaded at run time from an absolute path: compile an IR model for a device, run it with host tensors (the only unsafe code of the NPU runtime)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Deliberately NO `[lints] workspace = true`: calling a C library through a loaded symbol table needs unsafe code.
+# Recorded exception (see docs/npu-service.md): owner Pavlo Ratushnyi, review date 2027-01-14. This crate belongs to
+# the NPU runtime only; the CPU runtime never links or loads it (decision STRA-199 v2, D1).
+
+[dependencies]
+libloading = "0.8"
