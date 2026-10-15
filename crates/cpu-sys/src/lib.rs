@@ -593,6 +593,24 @@ pub fn f32_to_f16_slice_avx2(src: &[f32], dst: &mut [u16]) -> Result<(), KernelE
     }
     with_avx2!(simd::x86::f32_to_f16_slice_avx2(src, dst))
 }
+/// IEEE half bit patterns to floats (portable). The slices must be equally long.
+pub fn f16_to_f32_slice_scalar(src: &[u16], dst: &mut [f32]) -> Result<(), KernelError> {
+    if src.len() != dst.len() {
+        return Err(KernelError::LengthMismatch);
+    }
+    simd::f16_to_f32_slice_scalar(src, dst);
+    Ok(())
+}
+
+/// F16C level of [`f16_to_f32_slice_scalar`]; bit-identical to it.
+#[cfg(target_arch = "x86_64")]
+pub fn f16_to_f32_slice_avx2(src: &[u16], dst: &mut [f32]) -> Result<(), KernelError> {
+    if src.len() != dst.len() {
+        return Err(KernelError::LengthMismatch);
+    }
+    with_avx2!(simd::x86::f16_to_f32_slice_avx2(src, dst))
+}
+
 /// Replaces each `x[i]` by `exp(x[i] - max)` and returns their sum (portable).
 pub fn exp_shift_sum_scalar(x: &mut [f32], max: f32) -> Result<f32, KernelError> {
     Ok(simd::exp_shift_sum_scalar(x, max))

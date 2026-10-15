@@ -99,7 +99,11 @@ fn model(m: usize, k: usize, n: usize, int8: bool, param: bool) -> (String, Vec<
             let v = ((rng.next() % 2001) as f32 - 1000.0) * 1e-5;
             bin.extend_from_slice(&f32_to_f16(v).to_le_bytes());
         }
-        write!(xml, "<layer id=\"1\" name=\"w\" type=\"Const\" version=\"opset1\"><data element_type=\"f16\" shape=\"{n},{k}\" offset=\"0\" size=\"{size}\"/><output><port id=\"0\" precision=\"FP16\">{}</port></output></layer>", dims(n, k)).unwrap();
+        if param {
+            write!(xml, "<layer id=\"1\" name=\"w\" type=\"Parameter\" version=\"opset1\"><data shape=\"{n},{k}\" element_type=\"f16\"/><output><port id=\"0\" precision=\"FP16\" names=\"w\">{}</port></output></layer>", dims(n, k)).unwrap();
+        } else {
+            write!(xml, "<layer id=\"1\" name=\"w\" type=\"Const\" version=\"opset1\"><data element_type=\"f16\" shape=\"{n},{k}\" offset=\"0\" size=\"{size}\"/><output><port id=\"0\" precision=\"FP16\">{}</port></output></layer>", dims(n, k)).unwrap();
+        }
         weight_out = (1, 0);
     }
     write!(xml, "<layer id=\"5\" name=\"mm\" type=\"MatMul\" version=\"opset1\"><data transpose_a=\"false\" transpose_b=\"true\"/><input><port id=\"0\" precision=\"FP16\">{}</port><port id=\"1\" precision=\"FP16\">{}</port></input><output><port id=\"2\" precision=\"FP16\" names=\"y\">{}</port></output></layer>", dims(m, k), dims(n, k), dims(m, n)).unwrap();
@@ -158,7 +162,8 @@ fn main() {
     let work = std::path::PathBuf::from(&a[2]);
     let device = CString::new(a[3].as_str()).unwrap();
     let int8 = a[4] == "i8" || a[4] == "i8p";
-    let param = a[4] == "i8p";
+    let f16p = a[4] == "f16p";
+    let param = a[4] == "i8p" || f16p;
     let mx = a[4] == "mx";
     let group = a[4] == "i8g" || mx;
     let (k, n): (usize, usize) = (a[5].parse().unwrap(), a[6].parse().unwrap());
@@ -218,6 +223,11 @@ fn main() {
         unsafe extern "C" fn(*mut c_void) -> i32
     );
     let free_str = sym!(lib, "ov_free", unsafe extern "C" fn(*const c_char));
+    let get_output = sym!(
+        lib,
+        "ov_infer_request_get_output_tensor_by_index",
+        unsafe extern "C" fn(*const c_void, usize, *mut *mut c_void) -> i32
+    );
 
     unsafe {
         let mut core = std::ptr::null_mut();
@@ -267,6 +277,12 @@ fn main() {
                 *v = f32_to_f16(((rng.next() % 2001) as f32 - 1000.0) * 1e-3);
             }
             check(set_input(req, 0, tensor), "set_input", err);
+            let mut last_w: *mut c_void = std::ptr::null_mut();
+            let mut last_s: *mut c_void = std::ptr::null_mut();
+            let last_x: *mut c_void = data;
+            let qmax: i32 = std::env::var("SPIKE_QMAX").ok().and_then(|s| s.parse().ok()).unwrap_or(127);
+            let wide = std::env::var_os("SPIKE_WIDE_SCALES").is_some();
+            let tiny = std::env::var_os("SPIKE_TINY_SCALES").is_some();
             if group {
                 let g = k / 32;
                 let make = |elem: u32, dims: &[i64]| {
@@ -282,8 +298,9 @@ fn main() {
                 let wbytes = if mx { n * k / 2 } else { n * k };
                 let ws = std::slice::from_raw_parts_mut(wd as *mut u8, wbytes);
                 for v in ws.iter_mut() {
-                    *v = rng.next() as u8;
+                    *v = if mx { rng.next() as u8 } else { (((rng.next() % (2 * qmax as u64 + 1)) as i32) - qmax) as i8 as u8 };
                 }
+                last_w = wd;
                 check(set_input(req, 1, wt), "set_input w", err);
                 let (st, sd) = make(if mx { 25 } else { 3 }, &[n as i64, g as i64, 1]);
                 if mx {
@@ -294,9 +311,10 @@ fn main() {
                 } else {
                     let ss = std::slice::from_raw_parts_mut(sd as *mut u16, n * g);
                     for v in ss.iter_mut() {
-                        *v = f32_to_f16(0.0005);
+                        *v = if tiny { 1 + (rng.next() % 1000) as u16 } else if wide { f32_to_f16(2f32.powi(-14 + (rng.next() % 7) as i32) * (1.0 + (rng.next() % 100) as f32 / 100.0)) } else { f32_to_f16(0.0005) };
                     }
                 }
+                last_s = sd;
                 check(set_input(req, 2, st), "set_input s", err);
             }
             if param {
@@ -304,7 +322,7 @@ fn main() {
                 let mut wshape = Shape { rank: 0, dims: std::ptr::null_mut() };
                 check(shape_create(2, wdims.as_ptr(), &mut wshape), "shape_create", err);
                 let mut wt = std::ptr::null_mut();
-                check(tensor_create(7, wshape, &mut wt), "tensor_create i8", err);
+                check(tensor_create(if f16p { 3 } else { 7 }, wshape, &mut wt), "tensor_create w", err);
                 let mut wd = std::ptr::null_mut();
                 check(tensor_data(wt, &mut wd), "tensor_data", err);
                 let ws = std::slice::from_raw_parts_mut(wd as *mut u8, n * k);
@@ -316,6 +334,44 @@ fn main() {
             let t = Instant::now();
             check(infer(req), "first infer", err);
             let first = t.elapsed().as_secs_f64() * 1e3;
+            if group && !mx && std::env::var_os("SPIKE_ACCURACY").is_some() {
+                // reference in f64 from the very bytes handed to the device
+                let g = k / 32;
+                let qmax: i32 = std::env::var("SPIKE_QMAX").ok().and_then(|s| s.parse().ok()).unwrap_or(127);
+                let _ = qmax;
+                let mut out_t = std::ptr::null_mut();
+                check(get_output(req, 0, &mut out_t), "get_output", err);
+                let mut od = std::ptr::null_mut();
+                check(tensor_data(out_t, &mut od), "tensor_data", err);
+                let y = std::slice::from_raw_parts(od as *const u16, m * n);
+                let h2f = |b: u16| {
+                    let e = i32::from((b >> 10) & 31);
+                    let man = f64::from(b & 1023);
+                    let s = if b & 0x8000 != 0 { -1.0 } else { 1.0 };
+                    s * if e == 0 { man * 2f64.powi(-24) } else { (1.0 + man / 1024.0) * 2f64.powi(e - 15) }
+                };
+                let wsl = std::slice::from_raw_parts(last_w as *const u8, n * k);
+                let ssl = std::slice::from_raw_parts(last_s as *const u16, n * g);
+                let xsl = std::slice::from_raw_parts(last_x as *const u16, m * k);
+                let (mut num, mut den) = (0f64, 0f64);
+                for r in 0..m.min(8) {
+                    for c in 0..n {
+                        let mut acc = 0f64;
+                        for gi in 0..g {
+                            let sc = h2f(ssl[c * g + gi]);
+                            let mut part = 0f64;
+                            for j in 0..32 {
+                                part += h2f(xsl[r * k + gi * 32 + j]) * f64::from(wsl[(c * g + gi) * 32 + j] as i8);
+                            }
+                            acc += sc * part;
+                        }
+                        let got = h2f(y[r * n + c]);
+                        num += (got - acc) * (got - acc);
+                        den += acc * acc;
+                    }
+                }
+                println!("       accuracy: relative rms error {:.2e} (first {} rows)", (num / den).sqrt(), m.min(8));
+            }
             let t = Instant::now();
             for _ in 0..iters {
                 check(infer(req), "infer", err);

@@ -69,6 +69,7 @@ fn main() {
         openvino_root: PathBuf::from(&a[1]),
         device: a[3].clone(),
         model: path.to_path_buf(),
+        cache_dir: None,
     };
     let mut accel = NpuPrefill::start(&config, batch).expect("start the NPU service");
     if let Ok(shadow_device) = std::env::var("LELEKA_SHADOW_DEVICE") {

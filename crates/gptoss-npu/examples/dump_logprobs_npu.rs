@@ -54,6 +54,7 @@ fn main() {
         openvino_root: args[1].clone().into(),
         device: args[3].clone(),
         model: path.to_path_buf(),
+        cache_dir: None,
     };
     let mut accel = NpuPrefill::start(&config, batch).expect("start the NPU service");
     let hidden = accel

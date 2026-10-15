@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 leleka-cpu-worker = { path = "../cpu-worker" }
 leleka-gptoss-npu = { path = "../gptoss-npu" }
+sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 
 [lints]
 workspace = true

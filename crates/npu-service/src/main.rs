@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 fn parse_args() -> Result<Options, String> {
     let mut args = std::env::args().skip(1);
-    let (mut dll, mut model, mut shm) = (None, None, None);
+    let (mut dll, mut model, mut shm, mut cache_dir) = (None, None, None, None);
     let mut device = "NPU".to_owned();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
@@ -19,6 +19,7 @@ fn parse_args() -> Result<Options, String> {
             "--openvino" => dll = Some(PathBuf::from(value("--openvino")?)),
             "--model" => model = Some(PathBuf::from(value("--model")?)),
             "--shm" => shm = Some(PathBuf::from(value("--shm")?)),
+            "--cache-dir" => cache_dir = Some(PathBuf::from(value("--cache-dir")?)),
             "--device" => device = value("--device")?,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -28,6 +29,7 @@ fn parse_args() -> Result<Options, String> {
         device,
         model: model.ok_or("--model is required")?,
         shm: shm.ok_or("--shm is required")?,
+        cache_dir,
     })
 }
 
@@ -57,11 +59,43 @@ fn main() -> ExitCode {
     if reply(&mut out, &protocol::ready_line(engine.device_name())).is_err() {
         return ExitCode::FAILURE;
     }
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    while let Some(Ok(line)) = lines.next() {
         let answer = match protocol::parse(&line) {
             Ok(Command::Quit) => break,
             Ok(Command::Ping) => "PONG".to_owned(),
+            Ok(Command::Batch(count)) => {
+                // read all the products first so each one's successor is known
+                let mut products = Vec::with_capacity(count);
+                let mut bad = None;
+                for _ in 0..count {
+                    let Some(Ok(next)) = lines.next() else {
+                        bad = Some("the input ended inside a batch".to_owned());
+                        break;
+                    };
+                    match protocol::parse(&next) {
+                        Ok(Command::Product(p)) => products.push(p),
+                        _ => bad = Some(format!("not a product inside a batch: {next}")),
+                    }
+                }
+                let results = match &bad {
+                    Some(m) => vec![Err(m.clone()); count],
+                    None => engine.run_batch(&products),
+                };
+                let mut broken = false;
+                for result in results {
+                    let line = match result {
+                        Ok(done) => protocol::ok_line(done),
+                        Err(m) => protocol::err_line(&m),
+                    };
+                    broken |= reply(&mut out, &line).is_err();
+                }
+                if broken {
+                    break;
+                }
+                continue;
+            }
             Ok(Command::Product(p)) => match engine.run(&p) {
                 Ok(done) => protocol::ok_line(done),
                 Err(m) => protocol::err_line(&m),

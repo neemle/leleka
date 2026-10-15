@@ -1,6 +1,7 @@
 //! The line protocol between the client and the service (docs/npu-service.md).
 //!
-//! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `QUIT`.
+//! Client to service: `PING`, `MM <tensor> <expert|-> <rows> <in_offset> <out_offset>`, `BATCH <n>` followed by
+//! `n` `MM` lines, `QUIT`.
 //! Service to client: `READY <device name>` once at start, then `PONG`, `OK <micros> <bucket> <shifted>` or `ERR <message>`
 //! per line. Offsets are byte offsets into the shared region; activations and results are half floats.
 
@@ -11,6 +12,9 @@ pub enum Command {
     Ping,
     Product(Product),
     Quit,
+    /// `BATCH <n>`: the next `n` lines are `MM` commands, run in order with the weights of each prepared
+    /// while the previous one runs; one reply line per product follows.
+    Batch(usize),
 }
 
 pub fn parse(line: &str) -> Result<Command, String> {
@@ -18,6 +22,11 @@ pub fn parse(line: &str) -> Result<Command, String> {
     match fields.next() {
         Some("PING") => Ok(Command::Ping),
         Some("QUIT") => Ok(Command::Quit),
+        Some("BATCH") => fields
+            .next()
+            .and_then(|n| n.parse().ok())
+            .map(Command::Batch)
+            .ok_or_else(|| "BATCH needs a count".to_owned()),
         Some("MM") => {
             let name = fields.next().ok_or("MM needs a tensor name")?.to_owned();
             let expert = match fields.next().ok_or("MM needs an expert or -")? {
@@ -91,6 +100,8 @@ mod tests {
     fn other_commands_and_errors() {
         assert_eq!(parse("PING").unwrap(), Command::Ping);
         assert_eq!(parse("QUIT").unwrap(), Command::Quit);
+        assert_eq!(parse("BATCH 12").unwrap(), Command::Batch(12));
+        assert!(parse("BATCH x").is_err());
         assert!(parse("MM x - 1 2").is_err());
         assert!(parse("MM x e 1 2 3").is_err());
         assert!(parse("NOPE").is_err());

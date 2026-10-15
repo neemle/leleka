@@ -276,6 +276,13 @@ pub fn swiglu_oai_scalar(gate: &[f32], up: &[f32], alpha: f32, limit: f32, out: 
     }
 }
 
+/// Converts IEEE half bit patterns to floats, `dst.len() == src.len()`.
+pub fn f16_to_f32_slice_scalar(src: &[u16], dst: &mut [f32]) {
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = f16_to_f32(*s);
+    }
+}
+
 /// Converts floats to IEEE half bit patterns (round to nearest even), `dst.len() == src.len()`.
 pub fn f32_to_f16_slice_scalar(src: &[f32], dst: &mut [u16]) {
     for (d, s) in dst.iter_mut().zip(src) {
@@ -1481,6 +1488,21 @@ pub mod x86 {
         }
         while i < src.len() {
             dst[i] = cvt_f32_f16(src[i]);
+            i += 1;
+        }
+    }
+
+    /// Converts half bit patterns to floats with F16C; `dst.len() == src.len()`.
+    #[target_feature(enable = "avx2,f16c")]
+    pub unsafe fn f16_to_f32_slice_avx2(src: &[u16], dst: &mut [f32]) {
+        let mut i = 0;
+        while i + 8 <= src.len() {
+            let h = _mm_loadu_si128(src.as_ptr().add(i) as *const __m128i);
+            _mm256_storeu_ps(dst.as_mut_ptr().add(i), _mm256_cvtph_ps(h));
+            i += 8;
+        }
+        while i < src.len() {
+            dst[i] = super::f16_to_f32(src[i]);
             i += 1;
         }
     }

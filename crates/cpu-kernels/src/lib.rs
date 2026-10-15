@@ -108,6 +108,7 @@ type AttnScores =
     fn(&[f32], usize, &[u16], usize, usize, f32, &mut [f32]) -> Result<(), KernelError>;
 type AttnSum = fn(&[f32], usize, usize, &[u16], usize, &mut [f32]) -> Result<(), KernelError>;
 type ToHalf = fn(&[f32], &mut [u16]) -> Result<(), KernelError>;
+type FromHalf = fn(&[u16], &mut [f32]) -> Result<(), KernelError>;
 type RowsDot = fn(&[f32], &[f32], usize, usize, &mut [f32]) -> Result<(), KernelError>;
 type Swiglu = fn(&[f32], &[f32], f32, f32, &mut [f32]) -> Result<(), KernelError>;
 type ExpSum = fn(&mut [f32], f32) -> Result<f32, KernelError>;
@@ -128,6 +129,7 @@ pub struct Dispatch {
     attn_weighted_sum: AttnSum,
     exp_shift_sum: ExpSum,
     f32_to_f16: ToHalf,
+    f16_to_f32: FromHalf,
     rows_dot: RowsDot,
     swiglu_oai: Swiglu,
 }
@@ -163,6 +165,7 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_scalar,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
+                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_scalar,
                 rows_dot: |q, rows, stride, n, out| {
                     leleka_cpu_sys::attn_scores_scalar(q, 1, rows, stride, n, 1.0, out)
                 },
@@ -183,6 +186,7 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
                 rows_dot: |q, rows, stride, n, out| {
                     leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out)
                 },
@@ -205,6 +209,7 @@ impl Dispatch {
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
+                f16_to_f32: leleka_cpu_sys::f16_to_f32_slice_avx2,
                 rows_dot: |q, rows, stride, n, out| {
                     leleka_cpu_sys::attn_scores_avx2(q, 1, rows, stride, n, 1.0, out)
                 },
@@ -337,6 +342,11 @@ impl Dispatch {
     /// Floats to half-precision bit patterns (round to nearest even); the slices must be equally long.
     pub fn f32_to_f16(&self, src: &[f32], dst: &mut [u16]) -> Result<(), KernelError> {
         (self.f32_to_f16)(src, dst)
+    }
+
+    /// Half bit patterns to floats (exact), `dst.len() == src.len()`.
+    pub fn f16_to_f32(&self, src: &[u16], dst: &mut [f32]) -> Result<(), KernelError> {
+        (self.f16_to_f32)(src, dst)
     }
 
     /// Replaces each `x[i]` by `exp(x[i] - max)` and returns their sum (softmax numerators).

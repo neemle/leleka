@@ -371,3 +371,29 @@ fn the_expert_activation_matches_an_f64_reference_including_extremes() {
         Err(sys::KernelError::LengthMismatch)
     );
 }
+
+#[test]
+fn the_vector_half_to_float_conversion_is_exact_for_every_bit_pattern() {
+    if !sys::avx2_available() {
+        return;
+    }
+    // every half, padded so the vector body and the scalar tail both run
+    let all: Vec<u16> = (0..=u16::MAX).collect();
+    for len in [65_536usize, 65_531, 7, 8, 9, 0] {
+        let src = &all[..len];
+        let (mut a, mut b) = (vec![0f32; len], vec![0f32; len]);
+        sys::f16_to_f32_slice_scalar(src, &mut a).unwrap();
+        sys::f16_to_f32_slice_avx2(src, &mut b).unwrap();
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            // NaN payloads are not part of the contract
+            assert!(
+                x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()),
+                "half {i:#06x}: {x} vs {y}"
+            );
+        }
+    }
+    assert_eq!(
+        sys::f16_to_f32_slice_avx2(&[0u16; 3], &mut [0f32; 2]),
+        Err(sys::KernelError::LengthMismatch)
+    );
+}

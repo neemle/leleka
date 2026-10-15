@@ -90,6 +90,7 @@ fn main() {
             openvino_root: PathBuf::from(&a[1]),
             device: device.to_owned(),
             model: path.to_path_buf(),
+            cache_dir: None,
         };
         let mut client = Client::start(&config, 64).unwrap();
         client.put(client.layout.input_a, &halves).unwrap();

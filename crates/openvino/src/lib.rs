@@ -284,6 +284,7 @@ impl OpenVino {
 pub struct Core {
     ov: Arc<OpenVino>,
     raw: *mut c_void,
+    cache_dir: Option<CString>,
 }
 
 // SAFETY: the core is used from one thread at a time (no Sync), and moving it between threads is allowed by
@@ -298,7 +299,17 @@ impl Core {
         Ok(Self {
             ov: ov.clone(),
             raw,
+            cache_dir: None,
         })
+    }
+
+    /// Keep compiled blobs in `dir` (OpenVINO's `CACHE_DIR` property): compiling the same model again, in this
+    /// or a later process, imports the blob instead of compiling.
+    pub fn with_cache_dir(mut self, dir: &std::path::Path) -> Result<Self, Error> {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Error::Invalid(format!("{}: {e}", dir.display())))?;
+        self.cache_dir = Some(cstring(&dir.to_string_lossy())?);
+        Ok(self)
     }
 
     /// Names of the devices OpenVINO can use, such as `CPU`, `GPU`, `NPU`.
@@ -366,9 +377,23 @@ impl Core {
         )?;
         let d = cstring(device)?;
         let mut compiled = std::ptr::null_mut();
-        // SAFETY: valid core, model and device name; zero optional properties (the variadic tail is empty).
-        let status =
-            unsafe { (self.ov.fns.compile)(self.raw, model, d.as_ptr(), 0usize, &mut compiled) };
+        let key = cstring("CACHE_DIR")?;
+        // SAFETY: valid core, model and device name; the variadic tail is empty or one (key, value) pair of
+        // NUL-terminated strings that live through the call, announced by the count of 2 (the C API counts the arguments, not the pairs).
+        let status = unsafe {
+            match &self.cache_dir {
+                Some(dir) => (self.ov.fns.compile)(
+                    self.raw,
+                    model,
+                    d.as_ptr(),
+                    2usize,
+                    &mut compiled,
+                    key.as_ptr(),
+                    dir.as_ptr(),
+                ),
+                None => (self.ov.fns.compile)(self.raw, model, d.as_ptr(), 0usize, &mut compiled),
+            }
+        };
         // SAFETY: the model was created above and is not needed once compiled (or if compiling failed).
         unsafe { (self.ov.fns.model_free)(model) };
         self.ov.check(status, "ov_core_compile_model")?;

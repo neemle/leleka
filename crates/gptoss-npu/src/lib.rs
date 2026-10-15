@@ -14,16 +14,16 @@ pub mod client;
 mod half;
 mod par;
 
-use client::{Client, Layout, Region, ServiceConfig};
+use client::{Client, Layout, Region, ServiceConfig, Spec};
 use leleka_cpu_kernels::Dispatch;
 use leleka_gptoss::{
     LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT, State, ops,
 };
 use std::time::{Duration, Instant};
 
-/// Rows per batch of prompt tokens (the largest bucket of the service).
-pub const DEFAULT_BATCH: usize = 512;
-const MAX_ROWS: usize = 1024;
+/// Rows per batch of prompt tokens unless changed (the service has graphs for up to 4096 rows).
+pub const DEFAULT_BATCH: usize = 2048;
+const MAX_ROWS: usize = 4096;
 
 /// Where the time of the last prefill went.
 #[derive(Clone, Debug, Default)]
@@ -34,22 +34,41 @@ pub struct Timings {
     pub attention: Duration,
     /// The rest of the CPU work (norms, RoPE, router, activation, conversions).
     pub other: Duration,
+    /// `other` by step: norm and upload, projections to caches, attention upload, residual and router,
+    /// residual add, expert gather, expert activation, expert combine.
+    pub parts: [Duration; 8],
     pub total: Duration,
 }
 
 impl Timings {
+    fn part(&mut self, i: usize, d: Duration) {
+        self.other += d;
+        self.parts[i] += d;
+    }
+
     pub fn report(&self) -> String {
         let s = |d: Duration| d.as_secs_f64();
         format!(
-            "{} tokens in {:.2} s: npu {:.2} | cpu attention {:.2} | cpu other {:.2}",
+            "{} tokens in {:.2} s: npu {:.2} | cpu attention {:.2} | cpu other {:.2} (norm+upload {:.2}, qkv to caches {:.2}, attention upload {:.2}, residual+router {:.2}, residual add {:.2}, expert gather {:.2}, expert activation {:.2}, expert combine {:.2})",
             self.tokens,
             s(self.total),
             s(self.npu),
             s(self.attention),
-            s(self.other)
+            s(self.other),
+            s(self.parts[0]),
+            s(self.parts[1]),
+            s(self.parts[2]),
+            s(self.parts[3]),
+            s(self.parts[4]),
+            s(self.parts[5]),
+            s(self.parts[6]),
+            s(self.parts[7])
         )
     }
 }
+
+/// Reports the memory that can be used without paging (the OS's "available" figure).
+pub type MemoryProbe = Box<dyn Fn() -> Option<u64> + Send>;
 
 pub struct NpuPrefill {
     client: Client,
@@ -57,10 +76,19 @@ pub struct NpuPrefill {
     timings: Timings,
     /// A second service on another device whose results every product is compared with (debugging).
     shadow: Option<Client>,
+    memory_probe: Option<MemoryProbe>,
     /// Round the activations through the CPU decoder's Q8_0 quantisation before the device sees them.
     quantize_activations: bool,
+    dispatch: Dispatch,
     /// Scale shifts reported for the last product written to a region (by offset), applied when it is read.
     shifts: std::collections::HashMap<usize, Vec<u8>>,
+}
+
+/// A run of consecutive entries that all go to one expert (at most `MAX_ROWS` of them).
+struct Chunk {
+    ex: usize,
+    start: usize,
+    rows: usize,
 }
 
 fn fail(e: impl std::fmt::Display) -> ModelError {
@@ -71,13 +99,15 @@ impl NpuPrefill {
     /// Start the service process and wait until its device is ready.
     pub fn start(config: &ServiceConfig, batch: usize) -> Result<Self, String> {
         let batch = batch.clamp(1, MAX_ROWS);
-        let client = Client::start(config, MAX_ROWS)?;
+        let client = Client::start(config, batch)?;
         Ok(Self {
             client,
             batch,
             timings: Timings::default(),
             shadow: None,
+            memory_probe: None,
             quantize_activations: false,
+            dispatch: Dispatch::best(),
             shifts: std::collections::HashMap::new(),
         })
     }
@@ -85,7 +115,7 @@ impl NpuPrefill {
     /// Compare every product with the same product on a second service (another device) and report the
     /// ones that differ (debugging).
     pub fn with_shadow(mut self, config: &ServiceConfig) -> Result<Self, String> {
-        self.shadow = Some(Client::start(config, MAX_ROWS)?);
+        self.shadow = Some(Client::start(config, self.batch)?);
         Ok(self)
     }
 
@@ -95,6 +125,28 @@ impl NpuPrefill {
     pub fn q8_activations(mut self) -> Self {
         self.quantize_activations = true;
         self
+    }
+
+    /// Admit an NPU prefill only while `probe` reports enough free memory for it (see
+    /// [`NpuPrefill::estimate_bytes`]); otherwise the request is left to the CPU path.
+    pub fn with_memory_probe(mut self, probe: MemoryProbe) -> Self {
+        self.memory_probe = Some(probe);
+        self
+    }
+
+    /// A conservative estimate of the memory a prefill of `tokens` tokens adds (the model's pages are shared
+    /// with the service and already counted): the shared region, the expert-path float arrays of one batch (gate,
+    /// up, activation, down, gathered inputs), the hidden states and caches of the whole prompt, the service's
+    /// slots, and 512 MiB of headroom.
+    pub fn estimate_bytes(&self, model: &Model, tokens: usize) -> u64 {
+        let c = &model.config;
+        let batch = self.batch.min(tokens);
+        let entries = batch * c.n_expert_used;
+        let arrays = 5 * entries * c.n_ff.max(c.n_embd) * 4;
+        let hidden = tokens * c.n_embd * 4;
+        let caches = 2 * tokens * c.kv_width() * 2;
+        let slots = 256 << 20;
+        (self.client.layout.total + arrays + hidden + caches + slots + (512 << 20)) as u64
     }
 
     pub fn device_name(&self) -> &str {
@@ -121,10 +173,13 @@ impl NpuPrefill {
     /// `rows` half floats from `region` as floats.
     fn fetch(&self, region: Region, rows: usize, width: usize) -> Result<Vec<f32>, ModelError> {
         let halves = self.client.get(region, rows * width).map_err(fail)?;
+        let dispatch = self.dispatch;
         let mut out = vec![0.0f32; rows * width];
         par::for_chunks(&mut out, width * 16, |i, chunk| {
             let start = i * width * 16;
-            half::to_f32(&halves[start..start + chunk.len()], chunk);
+            dispatch
+                .f16_to_f32(&halves[start..start + chunk.len()], chunk)
+                .expect("equal lengths");
         });
         if let Some(shifts) = self.shifts.get(&region.offset) {
             scale_columns(&mut out, width, shifts);
@@ -224,12 +279,18 @@ impl NpuPrefill {
                 capacity: state.capacity(),
             });
         }
-        for width in [e, qw, ff] {
-            if width % 32 != 0 || width > 4096 {
+        for (width, limit) in [(e, 3072), (ff, 3072), (qw, 4096)] {
+            if width % 32 != 0 || width > limit {
                 return Err(ModelError::Unsupported(format!(
-                    "the NPU prefill handles layer widths up to 4096 in blocks of 32, not {width}"
+                    "the NPU prefill handles layer widths in blocks of 32 up to {limit} here, not {width}"
                 )));
             }
+        }
+        if c.n_expert_used * self.batch > 4 * self.batch {
+            return Err(ModelError::Unsupported(format!(
+                "the shared region has room for 4 experts per token, the model uses {}",
+                c.n_expert_used
+            )));
         }
         let layout: Layout = self.client.layout;
         let dispatch = *model.dispatch();
@@ -273,7 +334,7 @@ impl NpuPrefill {
                     )
                 });
                 self.put_floats(&dispatch, layout.input_a, &h)?;
-                self.timings.other += t0.elapsed();
+                self.timings.part(0, t0.elapsed());
                 self.product(
                     &name("attn_q"),
                     None,
@@ -333,7 +394,7 @@ impl NpuPrefill {
                             .expect("equal lengths");
                     });
                 }
-                self.timings.other += t1.elapsed();
+                self.timings.part(1, t1.elapsed());
 
                 // --- attention over the cache ---
                 let t2 = Instant::now();
@@ -385,7 +446,7 @@ impl NpuPrefill {
                 // --- output projection and residual ---
                 let t3 = Instant::now();
                 self.put_floats(&dispatch, layout.input_a, &attn)?;
-                self.timings.other += t3.elapsed();
+                self.timings.part(2, t3.elapsed());
                 self.product(
                     &name("attn_output"),
                     None,
@@ -439,22 +500,17 @@ impl NpuPrefill {
                         per_expert[*ex].push((t, *weight));
                     }
                 }
-                self.timings.other += t4.elapsed();
+                self.timings.part(3, t4.elapsed());
 
                 // --- experts ---
-                let mut moe = vec![0.0f32; m * e];
-                for (ex, list) in per_expert.iter().enumerate() {
-                    for rows in list.chunks(MAX_ROWS) {
-                        self.expert(&dispatch, &view, &name, ex, rows, &h2f, e, ff, &mut moe)?;
-                    }
-                }
+                let moe = self.experts(&dispatch, &view, l, &per_expert, &h2f, m, (e, ff))?;
                 let t5 = Instant::now();
                 par::for_chunks(&mut xs[b0 * e..(b0 + m) * e], e, |t, row| {
                     for (x, d) in row.iter_mut().zip(&moe[t * e..(t + 1) * e]) {
                         *x += d;
                     }
                 });
-                self.timings.other += t5.elapsed();
+                self.timings.part(4, t5.elapsed());
             }
 
             state.store_kv(l, pos0, &kc[pos0 * kw..], &vc[pos0 * kw..]);
@@ -471,62 +527,103 @@ impl NpuPrefill {
         }))
     }
 
-    /// One expert over up to `MAX_ROWS` of the batch's tokens: gate and up, the activation, down, and the
-    /// weighted add into `moe`.
+    /// All experts of one batch at once. The entries (token, expert pairs) are sorted by expert and gathered into
+    /// one array in the shared region; the gate and up products of every expert go to the service as one batch,
+    /// the activation runs on all cores, then the down products go as another batch. Because the service sees the
+    /// whole list it prepares each product's weights while the device runs the one before it. Returns the
+    /// weighted expert outputs per token (`m * e`).
     #[allow(clippy::too_many_arguments)] // the pieces of one layer step, passed explicitly
-    fn expert(
+    fn experts(
         &mut self,
         dispatch: &Dispatch,
         view: &LayerView<'_>,
-        name: &dyn Fn(&str) -> String,
-        ex: usize,
-        rows: &[(usize, f32)],
+        layer: usize,
+        per_expert: &[Vec<(usize, f32)>],
         h2f: &[u16],
-        e: usize,
-        ff: usize,
-        moe: &mut [f32],
-    ) -> Result<(), ModelError> {
+        m: usize,
+        (e, ff): (usize, usize),
+    ) -> Result<Vec<f32>, ModelError> {
         let layout = self.client.layout;
         let t0 = Instant::now();
-        let r = rows.len();
-        let mut gathered = vec![0u16; r * e];
-        for (i, (t, _)) in rows.iter().enumerate() {
-            gathered[i * e..(i + 1) * e].copy_from_slice(&h2f[t * e..(t + 1) * e]);
-        }
-        self.client.put(layout.input_a, &gathered).map_err(fail)?;
-        self.timings.other += t0.elapsed();
-        self.product(
-            &name("ffn_gate_exps"),
-            Some(ex),
-            r,
-            (e, ff),
-            layout.input_a,
-            layout.out[0],
-        )?;
-        self.product(
-            &name("ffn_up_exps"),
-            Some(ex),
-            r,
-            (e, ff),
-            layout.input_a,
-            layout.out[1],
-        )?;
-        let t1 = Instant::now();
-        let mut gate = self.fetch(layout.out[0], r, ff)?;
-        let mut up = self.fetch(layout.out[1], r, ff)?;
-        let (gate_b, up_b) = (
-            &view.gate_b[ex * ff..(ex + 1) * ff],
-            &view.up_b[ex * ff..(ex + 1) * ff],
-        );
-        let mut act = vec![0.0f32; r * ff];
-        let rows_per = 16;
-        // the bias adds, then the activation over blocks of rows on all cores
-        for (g, u) in gate.chunks_exact_mut(ff).zip(up.chunks_exact_mut(ff)) {
-            for ((x, b), (y, c)) in g.iter_mut().zip(gate_b).zip(u.iter_mut().zip(up_b)) {
-                *x += b;
-                *y += c;
+        let name = |part: &str| format!("blk.{layer}.{part}.weight");
+        let mut chunks: Vec<Chunk> = Vec::new();
+        let mut entry_token: Vec<usize> = Vec::new();
+        let mut entry_expert: Vec<usize> = Vec::new();
+        let mut token_entries: Vec<Vec<(usize, f32)>> = vec![Vec::new(); m];
+        for (ex, list) in per_expert.iter().enumerate() {
+            for rows in list.chunks(MAX_ROWS) {
+                chunks.push(Chunk {
+                    ex,
+                    start: entry_token.len(),
+                    rows: rows.len(),
+                });
+                for (t, w) in rows {
+                    token_entries[*t].push((entry_token.len(), *w));
+                    entry_token.push(*t);
+                    entry_expert.push(ex);
+                }
             }
         }
+        let total = entry_token.len();
+        let mut gathered = vec![0u16; total * e];
+        par::for_chunks(&mut gathered, e, |i, row| {
+            let t = entry_token[i];
+            row.copy_from_slice(&h2f[t * e..(t + 1) * e]);
+        });
+        self.client
+            .put_at(layout.expert[0].offset, &gathered)
+            .map_err(fail)?;
+        // result offsets: one product after the other inside each region
+        let offsets = |region: usize, cols: usize| -> Vec<usize> {
+            let mut at = layout.expert[region].offset;
+            chunks
+                .iter()
+                .map(|c| {
+                    let here = at;
+                    at += client::out_stride(c.rows, cols);
+                    here
+                })
+                .collect()
+        };
+        let (gate_at, up_at, down_at) = (offsets(1, ff), offsets(2, ff), offsets(4, e));
+        let mut specs = Vec::with_capacity(chunks.len() * 2);
+        for (c, ch) in chunks.iter().enumerate() {
+            let input = layout.expert[0].offset + ch.start * e * 2;
+            for (part, out) in [("ffn_gate_exps", gate_at[c]), ("ffn_up_exps", up_at[c])] {
+                specs.push(Spec {
+                    name: name(part),
+                    expert: Some(ch.ex),
+                    rows: ch.rows,
+                    cols: ff,
+                    input,
+                    out,
+                });
+            }
+        }
+        self.timings.part(5, t0.elapsed());
+        let t1 = Instant::now();
+        let shifts = self.client.products(&specs).map_err(fail)?;
+        self.timings.npu += t1.elapsed();
+
+        let t2 = Instant::now();
+        let gate_shifts: Vec<_> = shifts.iter().step_by(2).collect();
+        let up_shifts: Vec<_> = shifts.iter().skip(1).step_by(2).collect();
+        let mut gate = self.read_results(&chunks, &gate_at, ff, &gate_shifts)?;
+        let mut up = self.read_results(&chunks, &up_at, ff, &up_shifts)?;
+        par::for_chunks(&mut gate, ff, |i, row| {
+            let b = &view.gate_b[entry_expert[i] * ff..(entry_expert[i] + 1) * ff];
+            for (x, b) in row.iter_mut().zip(b) {
+                *x += b;
+            }
+        });
+        par::for_chunks(&mut up, ff, |i, row| {
+            let b = &view.up_b[entry_expert[i] * ff..(entry_expert[i] + 1) * ff];
+            for (x, b) in row.iter_mut().zip(b) {
+                *x += b;
+            }
+        });
+        let mut act = vec![0.0f32; total * ff];
+        let rows_per = 16;
         par::for_chunks(&mut act, ff * rows_per, |i, out| {
             let first = i * rows_per;
             let count = out.len() / ff;
@@ -540,30 +637,74 @@ impl NpuPrefill {
                 )
                 .expect("activation kernel");
         });
-        self.put_floats(dispatch, layout.input_b, &act)?;
-        self.timings.other += t1.elapsed();
-        self.product(
-            &name("ffn_down_exps"),
-            Some(ex),
-            r,
-            (ff, e),
-            layout.input_b,
-            layout.out[3],
-        )?;
-        let t2 = Instant::now();
-        let down = self.fetch(layout.out[3], r, e)?;
-        let down_b = &view.down_b[ex * e..(ex + 1) * e];
-        for (i, (t, weight)) in rows.iter().enumerate() {
-            for ((m, d), b) in moe[t * e..(t + 1) * e]
-                .iter_mut()
-                .zip(&down[i * e..(i + 1) * e])
-                .zip(down_b)
-            {
-                *m += weight * (d + b);
+        let halves = halves_of(dispatch, &act, self.quantize_activations);
+        self.client
+            .put_at(layout.expert[3].offset, &halves)
+            .map_err(fail)?;
+        let down_specs: Vec<Spec> = chunks
+            .iter()
+            .enumerate()
+            .map(|(c, ch)| Spec {
+                name: name("ffn_down_exps"),
+                expert: Some(ch.ex),
+                rows: ch.rows,
+                cols: e,
+                input: layout.expert[3].offset + ch.start * ff * 2,
+                out: down_at[c],
+            })
+            .collect();
+        self.timings.part(6, t2.elapsed());
+        let t3 = Instant::now();
+        let down_shifts = self.client.products(&down_specs).map_err(fail)?;
+        self.timings.npu += t3.elapsed();
+
+        let t4 = Instant::now();
+        let down_refs: Vec<_> = down_shifts.iter().collect();
+        let down = self.read_results(&chunks, &down_at, e, &down_refs)?;
+        let mut moe = vec![0.0f32; m * e];
+        par::for_chunks(&mut moe, e, |t, row| {
+            for (idx, weight) in &token_entries[t] {
+                let ex = entry_expert[*idx];
+                let d = &down[idx * e..(idx + 1) * e];
+                let bias = &view.down_b[ex * e..(ex + 1) * e];
+                for ((m, d), b) in row.iter_mut().zip(d).zip(bias) {
+                    *m += weight * (d + b);
+                }
+            }
+        });
+        self.timings.part(7, t4.elapsed());
+        Ok(moe)
+    }
+
+    /// The results of a batch laid out chunk after chunk at `offsets`, as one `[entries][width]` array of floats
+    /// with the scale shifts (if any) divided out.
+    fn read_results(
+        &self,
+        chunks: &[Chunk],
+        offsets: &[usize],
+        width: usize,
+        shifts: &[&Option<Vec<u8>>],
+    ) -> Result<Vec<f32>, ModelError> {
+        let dispatch = self.dispatch;
+        let total: usize = chunks.iter().map(|c| c.rows).sum();
+        let mut out = vec![0.0f32; total * width];
+        for (c, ch) in chunks.iter().enumerate() {
+            let halves = self
+                .client
+                .get_at(offsets[c], ch.rows * width)
+                .map_err(fail)?;
+            let dst = &mut out[ch.start * width..(ch.start + ch.rows) * width];
+            let block = width * 16;
+            par::for_chunks(dst, block, |i, chunk| {
+                dispatch
+                    .f16_to_f32(&halves[i * block..i * block + chunk.len()], chunk)
+                    .expect("equal lengths");
+            });
+            if let Some(s) = shifts[c] {
+                scale_columns(dst, width, s);
             }
         }
-        self.timings.other += t2.elapsed();
-        Ok(())
+        Ok(out)
     }
 }
 
@@ -577,6 +718,25 @@ impl PrefillAccelerator for NpuPrefill {
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
         self.run(model, state, tokens, pos0, progress, false)
+    }
+
+    fn admit(&mut self, model: &Model, tokens: usize) -> bool {
+        let Some(probe) = self.memory_probe.as_ref() else {
+            return true;
+        };
+        let Some(available) = probe() else {
+            return true;
+        };
+        let needed = self.estimate_bytes(model, tokens);
+        let admitted = available >= needed;
+        if !admitted {
+            eprintln!(
+                "leleka-gptoss-npu: NPU prefill of {tokens} tokens needs about {} MiB and {} MiB are available; using the CPU for this prompt",
+                needed >> 20,
+                available >> 20
+            );
+        }
+        admitted
     }
 }
 

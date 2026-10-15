@@ -143,6 +143,7 @@ fn main() -> ExitCode {
                 openvino_root,
                 device: args.device.clone(),
                 model: args.model.clone(),
+                cache_dir: None,
             };
             match NpuPrefill::start(&config, args.batch) {
                 Ok(npu) => {
@@ -152,7 +153,10 @@ fn main() -> ExitCode {
                         args.min_tokens,
                         args.batch
                     );
-                    engine.set_accelerator(Box::new(npu), args.min_tokens);
+                    engine.set_accelerator(
+                        Box::new(npu.with_memory_probe(Box::new(available_memory))),
+                        args.min_tokens,
+                    );
                 }
                 Err(e) => eprintln!("leleka-npu-worker: {e}; serving from the CPU only"),
             }
@@ -172,4 +176,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Memory the OS can hand out without paging (free plus reclaimable cache), in bytes.
+fn available_memory() -> Option<u64> {
+    let mut system = sysinfo::System::new();
+    system.refresh_memory();
+    Some(system.available_memory()).filter(|bytes| *bytes > 0)
 }
