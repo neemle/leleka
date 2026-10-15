@@ -6,10 +6,11 @@
 //!
 //! Every mode is OFF by default and named: [`OptIn::default`] enables nothing, and a program refuses to open
 //! ([`ExperimentalError::NotEnabled`]) unless one of the modes that need it was explicitly enabled, then refuses
-//! again ([`ExperimentalError::Unpinned`]) while its PTX pin is zero.
+//! again ([`ExperimentalError::Unpinned`]) while its PTX pin is zero or does not match the bytes.
 //!
-//! STATUS: none of the six `.cu` files has been compiled (no nvcc on the authoring host) and no GPU run has
-//! happened. Every pin below is zero, so [`admit_ptx`] refuses every asset until Root freezes real digests.
+//! STATUS: the six PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15; every pin below matches
+//! the checked-in bytes, and [`admit_ptx`] still refuses any zero pin, malformed bytes or digest mismatch.
+//! Loading on a GPU is verified separately by the host smokes; no numerical claim is made here.
 
 use crate::{Context, Error, qwen_ffi};
 use leleka_experimental_ref::{cvec, keyless, kv_q8, layout::QsaShapes, q4_0};
@@ -882,7 +883,11 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_assets_are_well_formed_but_unpinned_so_admission_fails_closed() {
+    fn sealed_assets_match_their_pins_and_export_every_entry() {
+        use crate::sealed_ptx::test_support::{
+            assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul,
+            without_terminator,
+        };
         let all = OptIn::NONE
             .with(Mode::KvQ40)
             .with(Mode::KvK8V4)
@@ -890,29 +895,39 @@ mod tests {
             .with(Mode::KvStreamed)
             .with(Mode::ControlVectors);
         for program in Program::ALL {
+            // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim, GPU load is
+            // verified separately by the host smokes).
             let ptx = program.ptx();
-            assert_eq!(ptx.last(), Some(&0));
-            assert!(ptx[..ptx.len() - 1].is_ascii() && !ptx[..ptx.len() - 1].contains(&0));
-            assert!(
-                !std::str::from_utf8(ptx).unwrap().contains(".entry"),
-                "placeholder must define no entry"
-            );
+            let names = program.entries().iter().map(|e| e.name.to_str().unwrap());
+            assert_real_sm120_ptx(program.name(), ptx, names);
+            assert_nvcc_13_2_86(program.name(), ptx);
+            let pin = program.pin();
+            assert_ne!(pin.source_sha256, [0; 32], "{}", program.name());
+            assert_ne!(pin.ptx_sha256, [0; 32], "{}", program.name());
+            assert_eq!(pin.ptx_sha256, qwen_ffi::sha256(&ptx[..ptx.len() - 1]), "{}", program.name());
+            assert_eq!(pin.source_sha256, qwen_ffi::sha256(program.source().as_bytes()), "{}", program.name());
+            assert_eq!(admit(program, &all), Ok(()), "{}", program.name());
+            // the opt-in gate still comes first
             assert_eq!(
-                *program.pin(),
-                PtxPin {
-                    source_sha256: [0; 32],
-                    ptx_sha256: [0; 32]
-                }
+                admit(program, &OptIn::NONE),
+                Err(ExperimentalError::NotEnabled(program.name()))
             );
-            assert_eq!(
-                admit(program, &all),
-                Err(ExperimentalError::Unpinned(program.name()))
-            );
-            assert!(
-                program.source().contains("NOT COMPILED OR RUN"),
-                "{}",
-                program.name()
-            );
+            // the pin guard still refuses every deviation, on synthetic copies of the real PTX
+            let refuse = Err(ExperimentalError::Unpinned(program.name()));
+            assert_eq!(admit_ptx(program, one_byte_corrupted(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, one_byte_shorter(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, one_byte_longer(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, with_embedded_nul(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, without_terminator(ptx), pin), refuse);
+            let mut wrong_digest = *pin;
+            wrong_digest.ptx_sha256[0] ^= 1;
+            assert_eq!(admit_ptx(program, ptx, &wrong_digest), refuse);
+            for zeroed in [
+                PtxPin { source_sha256: [0; 32], ..*pin },
+                PtxPin { ptx_sha256: [0; 32], ..*pin },
+            ] {
+                assert_eq!(admit_ptx(program, ptx, &zeroed), refuse);
+            }
         }
     }
 

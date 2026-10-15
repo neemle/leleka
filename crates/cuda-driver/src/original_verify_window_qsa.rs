@@ -17,7 +17,7 @@
 //!   `qsa_split_q` copy kernel instead. Both move the identical 32-bit words
 //!   (`q[t][h][d] = qfull[t][h][0][d]`), so the bytes are bit-identical.
 //! * gate: Original `native_qsa.cu` `gate` under `--use_fast_math`; no sealed PTX holds it with the
-//!   Original ABI, so `original_verify_window_qsa_gate.cu` carries it (placeholder PTX, unsealed).
+//!   Original ABI, so `original_verify_window_qsa_gate.cu` carries it (PTX compiled with nvcc 13.2.86 and sealed on 2026-10-15).
 //! * K/V append: `mtp_original_append` (Original `kv_append_q8_kernel`, step driven).
 //! * scores / top-k / resolve / attention: `qsa_decode_scores` (Original
 //!   `block_scores_multi_kernel`, the Original dispatch for 1..=8 queries), `qsa_topk_ref`,
@@ -115,7 +115,7 @@ pub(crate) static ATTENTION: AssetSpec = AssetSpec {
     entries: ATTENTION_ENTRIES,
     unsealed: "Original verifier asset unsealed: mtp_original_full_attention.ptx (QSA decode attention)",
 };
-/// Original `native_qsa.cu` `gate` under `--use_fast_math`. NEW source; the digest is all zero until Root seals it.
+/// Original `native_qsa.cu` `gate` under `--use_fast_math`. NEW source; PTX compiled with nvcc 13.2.86 and sealed on 2026-10-15.
 pub(crate) static GATE: AssetSpec = AssetSpec {
     name: "original_verify_window_qsa_gate.ptx",
     ptx: include_bytes!("original_verify_window_qsa_gate.ptx"),
@@ -822,18 +822,12 @@ mod tests {
         rest[..end].matches(".param").count()
     }
     fn assert_abi(l: &Launch) {
-        if l.asset.sha == [0; 32] {
-            return;
-        }
         assert_eq!(declared_params(l.asset.ptx, l.entry), l.args.len(), "{}", l.label());
     }
 
     #[test]
     fn sealed_assets_are_pinned_and_export_every_named_entry() {
         for spec in assets() {
-            if std::ptr::eq(spec, &GATE) {
-                continue;
-            }
             spec.sealed().unwrap_or_else(|e| panic!("{}: {e:?}", spec.name));
             let text = String::from_utf8_lossy(spec.ptx);
             for e in spec.entries {
@@ -843,11 +837,10 @@ mod tests {
     }
 
     #[test]
-    fn the_new_gate_asset_is_an_unsealed_placeholder_with_a_matching_source() {
-        assert_eq!(GATE.sealed().unwrap_err(), Error::InvalidDriverValue(GATE.unsealed));
-        assert!(GATE.ptx.windows(8).any(|w| w == b"UNSEALED"));
+    fn the_new_gate_asset_is_sealed_with_a_matching_source() {
+        // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim).
+        GATE.assert_sealed_and_fail_closed();
         assert_eq!(GATE.ptx.iter().filter(|&&b| b == 0).count(), 1);
-        assert_eq!(GATE.sha, [0; 32]);
         let source = include_str!("original_verify_window_qsa_gate.cu");
         for e in GATE.entries {
             assert!(source.contains(&format!("extern \"C\" __global__ void {e}(")), "{e}");
@@ -1318,13 +1311,21 @@ mod tests {
     }
 
     #[test]
-    fn the_unsealed_gate_fails_closed_when_its_module_is_loaded_but_other_plans_are_unaffected() {
-        // loading goes through `AssetSpec::sealed`, which names the missing asset
-        let err = GATE.sealed().unwrap_err();
-        assert!(matches!(err, Error::InvalidDriverValue(m) if m.contains("original_verify_window_qsa_gate.ptx")));
+    fn a_corrupted_gate_pin_fails_closed_by_name_but_other_plans_are_unaffected() {
+        assert!(GATE.sealed().is_ok());
+        // loading goes through `AssetSpec::sealed`, which names the refused asset; exercised on synthetic copies
+        // (a one-byte-corrupted body and a wrong digest) of the real gate PTX
+        let bytes = GATE.derived(crate::sealed_ptx::test_support::one_byte_corrupted(GATE.ptx), GATE.sha);
+        let digest = GATE.derived(GATE.ptx, [3; 32]);
+        for bad in [bytes, digest] {
+            let err = bad.sealed().unwrap_err();
+            assert!(matches!(err, Error::InvalidDriverValue(m) if m.contains("original_verify_window_qsa_gate.ptx")));
+            assert!(!bad.entries.is_empty() && bad.has_entry("verify_window_qsa_gate"));
+        }
         let (m, g) = setup();
         let w = window(&m, g);
         assert!(w.kv_resolve(0, &layer(), rows(0, 2)).is_ok());
+        assert!(w.gate(0, rows(0, 2), true).is_ok());
     }
 
     #[test]

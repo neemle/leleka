@@ -51,6 +51,51 @@ impl AssetSpec {
     }
 }
 
+#[cfg(test)]
+impl AssetSpec {
+    /// A leaked copy of this spec with other bytes and/or another pin (same name, entries and refusal text), so a
+    /// test can exercise the fail-closed paths on synthetic corrupted copies without touching the real PTX.
+    pub(crate) fn derived(&self, ptx: &'static [u8], sha: [u8; 32]) -> &'static AssetSpec {
+        Box::leak(Box::new(AssetSpec { name: self.name, ptx, sha, entries: self.entries, unsealed: self.unsealed }))
+    }
+
+    /// The real asset is sealed (pin + structure: nvcc 13.2.86, sm_120, every named entry exported, no marker)
+    /// and every deviation from it is refused with the asset's own refusal text, on synthetic copies.
+    /// Structure and pin only: GPU load is verified separately by the host smokes; no numerical claim.
+    pub(crate) fn assert_sealed_and_fail_closed(&self) {
+        use crate::sealed_ptx::test_support::*;
+        let refuse = Err(Error::InvalidDriverValue(self.unsealed));
+        assert_eq!(self.sealed(), Ok(self.ptx), "{}", self.name);
+        assert_ne!(self.sha, [0; 32], "{}", self.name);
+        assert_eq!(self.sha, crate::qwen_ffi::sha256(&self.ptx[..self.ptx.len() - 1]), "{}", self.name);
+        assert_real_sm120_ptx(self.name, self.ptx, self.entries.iter().copied());
+        if matches!(self.name, "original_verify_window_moe_experts.ptx" | "original_verify_window_qsa_gate.ptx") {
+            assert_nvcc_13_2_86(self.name, self.ptx); // the two NEW sources are compiled only by the 2026-10-15 seal
+        }
+        // wrong bytes against the real pin
+        for copy in [
+            one_byte_corrupted(self.ptx),
+            one_byte_shorter(self.ptx),
+            one_byte_longer(self.ptx),
+            with_embedded_nul(self.ptx),
+            without_terminator(self.ptx),
+        ] {
+            assert_eq!(self.derived(copy, self.sha).sealed(), refuse, "{}", self.name);
+        }
+        // the real bytes against a wrong or zero pin
+        let mut wrong = self.sha;
+        wrong[31] ^= 1;
+        assert_eq!(self.derived(self.ptx, wrong).sealed(), refuse, "{}", self.name);
+        assert_eq!(self.derived(self.ptx, [0; 32]).sealed(), refuse, "{}", self.name);
+        // a placeholder marker is refused even when its digest matches the bytes
+        let mut marked = b"// UNSEALED placeholder\n".to_vec();
+        marked.extend_from_slice(&self.ptx[..self.ptx.len() - 1]);
+        let digest = crate::qwen_ffi::sha256(&marked);
+        marked.push(0);
+        assert_eq!(self.derived(leak(marked), digest).sealed(), refuse, "{}", self.name);
+    }
+}
+
 /// One kernel argument (the ABI `Arg` without a driver object, so plans compare in tests).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum A {

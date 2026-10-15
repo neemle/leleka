@@ -27,9 +27,9 @@
 //! * `combine`: `native_moe_combine_multi` (batched) / `native_moe_combine` / `moe_combine` per token.
 //!
 //! The gate/up and down grouped kernels are TEMPLATES no sealed PTX instantiates for the target's formats;
-//! they live in the new source `original_verify_window_moe_experts.cu` (placeholder PTX until Root seals it),
-//! so the expert producers fail closed with the asset's refusal text until then. Everything else launches
-//! from PTX that is already sealed in this tree.
+//! they live in the new source `original_verify_window_moe_experts.cu` (PTX compiled with nvcc 13.2.86 and sealed
+//! on 2026-10-15). An asset whose bytes stop matching its pin makes the expert producers fail closed with the
+//! asset's refusal text. GPU load is verified separately by the host smokes; no numerical claim.
 use super::kernels::{A, ArenaMap, AssetSpec, Launch};
 use super::proj::{self, NativeWeight, plan_bf16_gemv, plan_mmvq, plan_quantize_q8_1};
 use super::window_plan::{PlanLayout, WINDOW_LAYERS};
@@ -166,8 +166,9 @@ const EXPERT_ENTRIES: &[&str] = &[
     "window_moe_gu_8", "window_moe_down_20", "window_moe_down_23", "window_moe_down_42", "window_moe_down_7",
     "window_moe_down_8",
 ];
-/// The grouped native-expert gate/up and down kernels (UNSEALED placeholder: no sealed PTX instantiates
-/// `native_gu(_multi)_kernel<T>` / `native_down(_multi)_kernel<T>` for the target's formats).
+/// The grouped native-expert gate/up and down kernels (new source `original_verify_window_moe_experts.cu`: the
+/// `native_gu(_multi)_kernel<T>` / `native_down(_multi)_kernel<T>` templates instantiated for the target's formats;
+/// PTX compiled with nvcc 13.2.86 and sealed on 2026-10-15).
 pub(crate) static EXPERTS: AssetSpec = AssetSpec {
     name: "original_verify_window_moe_experts.ptx",
     ptx: include_bytes!("original_verify_window_moe_experts.ptx"),
@@ -904,16 +905,11 @@ mod tests {
     }
 
     #[test]
-    fn expert_asset_is_an_unsealed_placeholder_until_root_seals_it() {
-        assert_eq!(
-            EXPERTS.sealed().unwrap_err(),
-            Error::InvalidDriverValue(EXPERTS.unsealed),
-            "the placeholder must refuse to load"
-        );
-        assert!(EXPERTS.ptx.windows(8).any(|w| w == b"UNSEALED"));
-        assert_eq!(EXPERTS.ptx.last(), Some(&0));
-        assert!(!EXPERTS.ptx[..EXPERTS.ptx.len() - 1].contains(&0));
-        assert_eq!(EXPERTS.sha, [0; 32]);
+    fn expert_asset_is_sealed_and_a_corrupted_copy_still_refuses_to_load() {
+        // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim).
+        EXPERTS.assert_sealed_and_fail_closed();
+        assert_eq!(EXPERTS.entries.len(), 16);
+        assert!(EXPERTS.unsealed.contains("original_verify_window_moe_experts.ptx"));
     }
 
     #[test]
@@ -967,9 +963,6 @@ mod tests {
     /// recorded argument count and widths.
     fn assert_abi(launches: &[Launch]) {
         for l in launches {
-            if l.asset.sha == [0; 32] {
-                continue; // placeholder
-            }
             let text = String::from_utf8_lossy(l.asset.ptx);
             let types = param_types(&text, l.entry);
             let want: Vec<&str> = l.args.iter().map(expected_type).collect();
@@ -1290,7 +1283,7 @@ mod tests {
         let m = map();
         let g = test_geometry();
         let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 5, rows(0, 3, 0), ExpertTier::Vram);
-        // the kernels live in the unsealed asset, but the plan itself is pure data
+        // the plan itself is pure data
         let l = l.unwrap();
         assert_eq!(entries(&l).len(), 4);
         // PlanLayout(capx = 80): start 4, dst 85, tok 165, ptr 246, ptr2 406, start2 566; device stride 664 words
@@ -1404,12 +1397,19 @@ mod tests {
     }
 
     #[test]
-    fn expert_launches_are_refused_while_the_asset_is_unsealed() {
+    fn expert_launches_load_when_sealed_and_are_refused_on_a_corrupted_pin() {
         let m = map();
         let g = test_geometry();
         let l = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &formats(), 0, rows(0, 1, 0), ExpertTier::Vram).unwrap();
-        assert_eq!(l[0].asset.sealed().unwrap_err(), Error::InvalidDriverValue(EXPERTS.unsealed));
+        assert!(std::ptr::eq(l[0].asset, &EXPERTS));
+        assert!(l[0].asset.sealed().is_ok());
         assert!(l[1].asset.sealed().is_ok());
+        // The same launch against a one-byte-corrupted copy of the asset (synthetic; the real PTX is untouched)
+        // is refused with the asset's refusal text, exactly as the unsealed placeholder was.
+        let bad = EXPERTS.derived(crate::sealed_ptx::test_support::one_byte_corrupted(EXPERTS.ptx), EXPERTS.sha);
+        let launch = Launch::new(bad, l[0].entry, l[0].grid, l[0].block, l[0].shared, l[0].args.clone()).unwrap();
+        assert_eq!(launch.asset.sealed().unwrap_err(), Error::InvalidDriverValue(EXPERTS.unsealed));
+        assert!(launch.command().is_ok(), "the plan itself is pure data and unaffected");
     }
 
     // ---- hit add, combine ----------------------------------------------------------------------

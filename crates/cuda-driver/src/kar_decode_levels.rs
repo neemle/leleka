@@ -7,8 +7,10 @@
 //! `leleka_model_format::kar_kernel_model`; the runtime crate cross-checks
 //! this module against it. The CUDA source is `kar_decode_levels.cu`.
 //!
-//! STATUS: the kernel has not been compiled. `KAR_DECODE_LEVELS_PIN` is zero,
-//! so `admit_ptx` refuses every asset until Root freezes real digests.
+//! STATUS: the kernel was compiled with nvcc 13.2.86 and sealed on 2026-10-15;
+//! `KAR_DECODE_LEVELS_PIN` matches the checked-in source and PTX, and `admit_ptx`
+//! still refuses a zero pin, malformed bytes or a digest mismatch. GPU load is
+//! verified separately by the host smokes; no numerical claim is made here.
 
 use crate::{Context, Error, combine, qwen_ffi};
 use std::{ffi::CStr, fmt};
@@ -587,17 +589,45 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_ptx_is_well_formed_but_unpinned_so_every_admission_fails() {
+    fn sealed_ptx_matches_its_pin_and_every_admission_deviation_fails() {
+        use crate::sealed_ptx::test_support::{
+            assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul,
+            without_terminator,
+        };
         let ptx = KAR_DECODE_LEVELS_PTX;
-        assert!(ptx.is_ascii() && ptx.last() == Some(&0) && !ptx[..ptx.len() - 1].contains(&0));
-        // The shipped placeholder defines no kernel.
-        assert!(!std::str::from_utf8(ptx).unwrap().contains(".entry"));
-        assert_eq!(KAR_DECODE_LEVELS_PIN.source_sha256, [0; 32]);
-        assert_eq!(KAR_DECODE_LEVELS_PIN.ptx_sha256, [0; 32]);
-        assert_eq!(
-            admit_ptx(ptx, &KAR_DECODE_LEVELS_PIN),
-            Err(KarDecodeError::Unpinned)
+        // Sealed with nvcc 13.2.86 on 2026-10-15; structure and pin only (no numerical claim, GPU load is
+        // verified separately by the host smokes).
+        assert_real_sm120_ptx(
+            "kar_decode_levels",
+            ptx,
+            [ENTRY_DECODE, ENTRY_MULTIPLY, ENTRY_SWIGLU].map(|e| e.to_str().unwrap()),
         );
+        assert_nvcc_13_2_86("kar_decode_levels", ptx);
+        assert_ne!(KAR_DECODE_LEVELS_PIN.source_sha256, [0; 32]);
+        assert_ne!(KAR_DECODE_LEVELS_PIN.ptx_sha256, [0; 32]);
+        assert_eq!(
+            KAR_DECODE_LEVELS_PIN.ptx_sha256,
+            qwen_ffi::sha256(&ptx[..ptx.len() - 1])
+        );
+        assert_eq!(
+            KAR_DECODE_LEVELS_PIN.source_sha256,
+            qwen_ffi::sha256(include_str!("kar_decode_levels.cu").as_bytes())
+        );
+        assert_eq!(admit_ptx(ptx, &KAR_DECODE_LEVELS_PIN), Ok(()));
+        // The guard still refuses every deviation, on synthetic copies of the real PTX.
+        let pin = &KAR_DECODE_LEVELS_PIN;
+        for copy in [
+            one_byte_corrupted(ptx),
+            one_byte_shorter(ptx),
+            one_byte_longer(ptx),
+            with_embedded_nul(ptx),
+            without_terminator(ptx),
+        ] {
+            assert_eq!(admit_ptx(copy, pin), Err(KarDecodeError::Unpinned));
+        }
+        let mut wrong_digest = *pin;
+        wrong_digest.ptx_sha256[0] ^= 1;
+        assert_eq!(admit_ptx(ptx, &wrong_digest), Err(KarDecodeError::Unpinned));
         // A computed digest alone is not qualification: a zero source pin or a
         // zero PTX pin still refuses, and a wrong digest refuses.
         let digest = qwen_ffi::sha256(&ptx[..ptx.len() - 1]);

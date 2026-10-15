@@ -3,13 +3,14 @@
 //! block), the legacy S-form GEMVs (`s_gemv.cu`, `s2_gemv*.cu`, dynamic shared memory) and the arena poison fill
 //! (`device.cu`). The Linux-gated driver half is `closed_kernels_gpu`.
 //!
-//! Like the experimental programs, a program refuses to open while its PTX pin is zero ([`ExperimentalError::Unpinned`]);
+//! Like the experimental programs, a program refuses to open while its PTX pin is zero or does not match the bytes ([`ExperimentalError::Unpinned`]);
 //! nothing in the engine selects any of these by default. Entry names, argument layouts and launch geometry are fixed
 //! tables here, cross-checked against the checked-in `.cu` text by the unit tests; the planners and admission rules
 //! they call are the already tested pure modules (`native_flash_attn`, `s_gemv_legacy`, `device_arena`).
 //!
-//! STATUS: none of the three `.cu` files has been compiled (no nvcc on the authoring host) and no GPU run has
-//! happened; every pin is zero. The `#[ignore]`d smokes are in `closed_kernels_gpu_smoke.rs`.
+//! STATUS: the three PTX assets were compiled with nvcc 13.2.86 and sealed on 2026-10-15 (the pins match the
+//! checked-in bytes). Loading on a GPU is verified separately by the host smokes (`closed_kernels_gpu_smoke.rs`,
+//! `#[ignore]`d); no numerical claim is made here.
 
 use crate::{
     experimental::{Arg, ExperimentalError, MAX_ENTRY_ARGUMENTS, PtxPin, Result, invalid},
@@ -834,31 +835,40 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_assets_are_well_formed_but_unpinned_so_admission_fails_closed() {
+    fn sealed_assets_match_their_pins_and_export_every_entry() {
+        use crate::sealed_ptx::test_support::{
+            assert_nvcc_13_2_86, assert_real_sm120_ptx, one_byte_corrupted, one_byte_longer, one_byte_shorter, with_embedded_nul,
+            without_terminator,
+        };
         for program in Program::ALL {
-            // The checked-in placeholders are comment-only files ("UNSEALED") that already end in a NUL; a real PTX
-            // replaces them, and `admit_ptx` below refuses embedded NULs, so a placeholder can never be admitted.
+            // Sealed with nvcc 13.2.86 on 2026-10-15; this checks structure and the pin only (no numerical claim,
+            // GPU load is verified separately by the host smokes).
             let ptx = program.ptx();
-            assert_eq!(ptx.last(), Some(&0));
-            let text = std::str::from_utf8(ptx).unwrap();
-            assert!(text.starts_with("// UNSEALED"), "{}", program.name());
-            assert!(!text.contains(".entry"), "placeholder must define no entry");
-            assert_eq!(
-                *program.pin(),
-                PtxPin {
-                    source_sha256: [0; 32],
-                    ptx_sha256: [0; 32]
-                }
-            );
-            assert_eq!(
-                admit(program),
-                Err(ExperimentalError::Unpinned(program.name()))
-            );
-            assert!(
-                program.source().contains("NOT COMPILED OR RUN"),
-                "{}",
-                program.name()
-            );
+            let names = program.entries().iter().map(|e| e.name.to_str().unwrap());
+            assert_real_sm120_ptx(program.name(), ptx, names);
+            assert_nvcc_13_2_86(program.name(), ptx);
+            let pin = program.pin();
+            assert_ne!(pin.source_sha256, [0; 32], "{}", program.name());
+            assert_ne!(pin.ptx_sha256, [0; 32], "{}", program.name());
+            assert_eq!(pin.ptx_sha256, qwen_ffi::sha256(&ptx[..ptx.len() - 1]), "{}", program.name());
+            assert_eq!(pin.source_sha256, qwen_ffi::sha256(program.source().as_bytes()), "{}", program.name());
+            assert_eq!(admit(program), Ok(()), "{}", program.name());
+            // the guard still refuses every deviation, on synthetic copies of the real PTX
+            let refuse = Err(ExperimentalError::Unpinned(program.name()));
+            assert_eq!(admit_ptx(program, one_byte_corrupted(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, one_byte_shorter(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, one_byte_longer(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, with_embedded_nul(ptx), pin), refuse);
+            assert_eq!(admit_ptx(program, without_terminator(ptx), pin), refuse);
+            let mut wrong_digest = *pin;
+            wrong_digest.ptx_sha256[0] ^= 1;
+            assert_eq!(admit_ptx(program, ptx, &wrong_digest), refuse);
+            for zeroed in [
+                PtxPin { source_sha256: [0; 32], ..*pin },
+                PtxPin { ptx_sha256: [0; 32], ..*pin },
+            ] {
+                assert_eq!(admit_ptx(program, ptx, &zeroed), refuse);
+            }
         }
         // a matching pin admits; any difference refuses
         static GOOD: &[u8] = b".version 8.7\n.target sm_120\n\0";

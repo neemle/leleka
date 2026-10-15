@@ -51,11 +51,17 @@ pub(super) fn all_window_assets() -> Vec<&'static AssetSpec> {
     }
     all
 }
-/// The kernel assets that are placeholders or fail their SHA-256 pin: a window cannot be recorded until Root
-/// seals them (`scripts/build-original-verify-ptx.sh`, `docs/cuda-seal-plan-additions-window.json`).
+/// The kernel assets that are placeholders or fail their SHA-256 pin (none in a tree whose PTX was sealed with
+/// nvcc 13.2.86 on 2026-10-15): a window cannot be recorded while any is listed
+/// (`scripts/build-original-verify-ptx.sh`, `docs/cuda-seal-plan-additions-window.json`).
 pub fn unsealed_window_assets() -> Vec<&'static str> {
+    unsealed_keys(all_window_assets())
+}
+
+/// The distinct module keys, in order, of the specs that are not sealed.
+fn unsealed_keys(specs: impl IntoIterator<Item = &'static AssetSpec>) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
-    for spec in all_window_assets() {
+    for spec in specs {
         if spec.sealed().is_err() && !out.contains(&spec.key()) {
             out.push(spec.key());
         }
@@ -587,12 +593,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exactly_the_new_sources_are_unsealed_until_root_seals_them() {
-        // The two NEW sources (grouped native experts, fast-math QSA gate) are placeholders; every other asset is a
-        // pinned, sealed PTX. A window cannot be recorded while any asset it uses is unsealed.
-        let mut unsealed = unsealed_window_assets();
-        unsealed.sort_unstable();
-        assert_eq!(unsealed, ["original_verify_window_moe_experts.ptx", "original_verify_window_qsa_gate.ptx"]);
+    fn every_window_asset_is_sealed_and_a_corrupted_pin_is_reported_by_name() {
+        // Sealed with nvcc 13.2.86 on 2026-10-15, so nothing is unsealed and a window may be recorded.
+        assert_eq!(unsealed_window_assets(), Vec::<&str>::new());
+        let all = all_window_assets();
+        assert!(!all.is_empty());
+        for spec in &all {
+            spec.assert_sealed_and_fail_closed();
+        }
+        // The two NEW sources (grouped native experts, fast-math QSA gate) are real sealed PTX too.
+        for new in [&moe::EXPERTS, &qsa::GATE] {
+            assert!(all.iter().any(|a| std::ptr::eq(*a, new)), "{}", new.name);
+        }
+        // Fail-closed reporting is alive: a one-byte-corrupted copy, a wrong digest and a zero pin of a sealed asset
+        // are each reported by module key (once), and the untouched specs stay out of the list.
+        let corrupted = moe::EXPERTS.derived(crate::sealed_ptx::test_support::one_byte_corrupted(moe::EXPERTS.ptx), moe::EXPERTS.sha);
+        let wrong_digest = qsa::GATE.derived(qsa::GATE.ptx, [7; 32]);
+        let zero_pin = gr::assets()[0].derived(gr::assets()[0].ptx, [0; 32]);
+        assert_eq!(
+            unsealed_keys([corrupted, &qsa::GATE, wrong_digest, zero_pin, corrupted]),
+            [corrupted.key(), wrong_digest.key(), zero_pin.key()]
+        );
+        assert!(unsealed_keys([&moe::EXPERTS, &qsa::GATE]).is_empty());
     }
 
     #[test]
