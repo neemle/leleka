@@ -130,7 +130,6 @@ NORM_WARP:
     and.b32 %r3, %r1, 31;
     shr.u32 %r4, %r1, 5;
     mov.u64 %rd6, norm_sums;
-    cvta.to.shared.u64 %rd6, %rd6;
     setp.ne.u32 %p2, %r3, 0;
     @%p2 bra NORM_STORED;
     mul.wide.u32 %rd7, %r4, 4;

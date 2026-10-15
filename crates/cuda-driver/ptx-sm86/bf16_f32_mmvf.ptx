@@ -67,7 +67,6 @@
     setp.ge.u32 %p2, %r1, 32;
     @%p2 bra INIT_DONE;
     mov.u64 %rd7, partials;
-    cvta.to.shared.u64 %rd7, %rd7;
     cvt.u64.u32 %rd6, %r1;
     shl.b64 %rd6, %rd6, 2;
     add.u64 %rd6, %rd7, %rd6;
@@ -143,7 +142,6 @@ WARP_REDUCE:
     cvt.u64.u32 %rd6, %r13;
     shl.b64 %rd6, %rd6, 2;
     mov.u64 %rd7, partials;
-    cvta.to.shared.u64 %rd7, %rd7;
     add.u64 %rd6, %rd7, %rd6;
     st.shared.f32 [%rd6], %f4;
 WARP_STORE_DONE:
@@ -153,7 +151,6 @@ WARP_STORE_DONE:
     setp.ge.u32 %p7, %r1, 32;
     @%p7 bra STORE_ROW;
     mov.u64 %rd7, partials;
-    cvta.to.shared.u64 %rd7, %rd7;
     cvt.u64.u32 %rd6, %r5;
     shl.b64 %rd6, %rd6, 2;
     add.u64 %rd6, %rd7, %rd6;

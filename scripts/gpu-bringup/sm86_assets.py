@@ -313,7 +313,7 @@ def mask_names(ptx: bytes) -> bytes:
     return re.sub(rb"_GLOBAL__N__[0-9a-f]{8}_", b"_GLOBAL__N__xxxxxxxx_", ptx)
 
 
-def mask_entries(e: Dict[str, int]) -> Dict[str, int]:
+def mask_entries(e: Dict[str, object]) -> Dict[str, object]:
     return {_NS_HASH.sub("_GLOBAL__N__xxxxxxxx_", k): v for k, v in e.items()}
 
 
@@ -347,6 +347,8 @@ def cmd_infer(args) -> int:
 # ------------------------------------------------------------------------------------------------ build
 
 _GRIDDEP = re.compile(rb"^[ \t]*griddepcontrol\.(?:wait|launch_dependents)[ \t]*;[ \t]*\n", re.M)
+_SHARED_CVTA = re.compile(rb"^([ \t]*mov\.u64[ \t]+(%\w+)[ \t]*,[ \t]*(\w+)[ \t]*;[ \t]*\n)[ \t]*cvta\.to\.shared\.u64[ \t]+\2[ \t]*,[ \t]*\2[ \t]*;[ \t]*\n", re.M)
+_SHARED_DECL = re.compile(rb"\.shared\s+(?:\.align\s+\d+\s+)?\.\w+\s+(\w+)")
 _MIN_RELU = re.compile(rb"^([ \t]*)min\.relu\.s32[ \t]+(%\w+)[ \t]*,[ \t]*(%\w+)[ \t]*,[ \t]*(%\w+)[ \t]*;", re.M)
 
 
@@ -360,6 +362,10 @@ def retarget(committed: bytes) -> Tuple[bytes, List[dict]]:
                 prerequisite grid and the instruction is a no-op.
       min_relu  `min.relu.s32 d,a,b;` (sm_90+) becomes `min.s32 d,a,b;` + `max.s32 d,d,0;` (the same value,
                 max(0, min(a,b))), only when d is neither a nor b.
+      shared_cvta  hand-written PTX (bf16_f32_mmvf, gr_fixed, gr_batch_preview) does `mov.u64 R, shared_sym;` and then
+                `cvta.to.shared.u64 R, R;`, i.e. converts an address that is already a shared-window address as if it
+                were generic. The cvta line is deleted. Found by running on the 3080: sm_86 faults (illegal address,
+                code 700) on it where sm_120 does not.
     Everything else is kept byte for byte."""
     applied: List[dict] = []
     lines = committed.split(b"\n")
@@ -372,6 +378,18 @@ def retarget(committed: bytes) -> Tuple[bytes, List[dict]]:
     text, n = _GRIDDEP.subn(b"", text)
     if n:
         applied.append({"rule": "griddep", "count": n})
+
+    shared_symbols = set(_SHARED_DECL.findall(text))
+
+    def shared(m: "re.Match[bytes]") -> bytes:
+        # `mov.u64 R, sym` of a .shared variable already yields a shared-window address; the hand-written PTX then
+        # applies cvta.to.shared to it as if it were generic.  Keep the mov, drop the cvta (see the module docstring).
+        return m.group(1) if m.group(3) in shared_symbols else m.group(0)
+
+    text = _SHARED_CVTA.sub(shared, text)
+    n_removed = sum(1 for m in _SHARED_CVTA.finditer(committed) if m.group(3) in shared_symbols)
+    if n_removed:
+        applied.append({"rule": "shared_cvta", "count": n_removed})
 
     def relu(m: "re.Match[bytes]") -> bytes:
         ind, d, a, b = m.groups()
@@ -556,7 +574,7 @@ def compare_one(nvcc: str, tk: Path, work: Path, ptx_rel: str, recipe: dict, ins
     comp = body_of((ROOT / OUT_REL / installed["name"]).read_bytes())
     pok, pmsg = ptxas_check(tk, out, ARCH, timeout)
     ne, ce = mask_entries(entries_with_params(nat)), mask_entries(entries_with_params(comp))
-    gn, gc = geometry(nat), geometry(comp)
+    gn, gc = mask_entries(geometry(nat)), mask_entries(geometry(comp))
     rec.update(native="compiled", ptxas_ok=pok, native_bytes=len(nat), entries_equal=ne == ce,
                only_native=sorted(set(ne) - set(ce))[:3], only_companion=sorted(set(ce) - set(ne))[:3],
                geometry_equal=gn == gc, static_shared_native=static_shared_bytes(nat), static_shared_companion=static_shared_bytes(comp),

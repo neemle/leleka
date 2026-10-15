@@ -98,6 +98,10 @@
     {
      "rule": "target",
      "count": 1
+    },
+    {
+     "rule": "shared_cvta",
+     "count": 3
     }
    ],
    "sm120_bytes": 5980,
@@ -105,8 +109,8 @@
    "sm120_path": "crates/cuda-driver/src/bf16_f32_mmvf.ptx",
    "sm120_sha256": "044543f681bb23eb9cae602b1a16aa7b2386d6d5c3b15cc41987338bd613b1c3",
    "sm120_stored_nul": false,
-   "sm86_bytes": 5979,
-   "sm86_sha256": "a411243ebea0921be4d3ba823a4d6cffa1d2ed8b1918949a01444a244974ba66"
+   "sm86_bytes": 5874,
+   "sm86_sha256": "54a33146558ef76c817fc8e556f709228f90e2ccd6565f57c4f8ec4646e6c442"
   },
   {
    "entries": 1,
@@ -278,6 +282,10 @@
     {
      "rule": "target",
      "count": 1
+    },
+    {
+     "rule": "shared_cvta",
+     "count": 1
     }
    ],
    "sm120_bytes": 24701,
@@ -285,8 +293,8 @@
    "sm120_path": "crates/cuda-driver/src/gr_batch_preview.ptx",
    "sm120_sha256": "c856b6f52d41d7e8f88d7c63ed683b947310088710f662bcad0afced3ef65cac",
    "sm120_stored_nul": false,
-   "sm86_bytes": 24700,
-   "sm86_sha256": "8d110fc6f313fe9bda2b70703e258376136680257d029a147194933af0fe012e"
+   "sm86_bytes": 24665,
+   "sm86_sha256": "8b51d3673bce018b587ea81c5ab2e9d7dd4d75d0014f6cfd4f7cf5fc17cd4cb3"
   },
   {
    "entries": 5,
@@ -298,6 +306,10 @@
     {
      "rule": "target",
      "count": 1
+    },
+    {
+     "rule": "shared_cvta",
+     "count": 1
     }
    ],
    "sm120_bytes": 22739,
@@ -305,8 +317,8 @@
    "sm120_path": "crates/cuda-driver/src/gr_fixed.ptx",
    "sm120_sha256": "deaa95e61d25ff87fd531b62d5c29309b69a377118204eefaee310af4ecffa8b",
    "sm120_stored_nul": false,
-   "sm86_bytes": 22738,
-   "sm86_sha256": "3ad9956cca9641a82f3dea260658b7347fdfcbcb484cfb21b24b93b75886b181"
+   "sm86_bytes": 22703,
+   "sm86_sha256": "891862f3d1040d14bfd38ff00e19ea42f4c630ddccfda1699ff5c68fa126d966"
   },
   {
    "entries": 8,
