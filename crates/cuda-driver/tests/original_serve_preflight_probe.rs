@@ -12,7 +12,9 @@
 //! Environment overrides (all optional):
 //!   PROBE_BUDGET_GIB       context budget in GiB                            (default 6)
 //!   PROBE_CAPACITY         prompt chunk capacity of the prefill arena       (default 1024)
-//!   PROBE_MAX_T            verifier window width / MTP max_t                (default 8)
+//!   PROBE_VERIFY_MAX_T     verifier window width (`settings.max_t` = SPEC+2)  (default 6)
+//!   PROBE_MTP_MAX_T        MTP `max_t` (`settings.mtp_max_t` = SPEC)          (default 4)
+//!   PROBE_MAX_T            max_t of the lazy-constructor sweep               (default 8)
 //!   PROBE_CELLS            serving cell count `max_cells`                   (default 262144, the trained context)
 //!   PROBE_GU_MAX/DOWN_MAX/MAX_BLOB   per-expert byte sizes the arena is carved from
 //!                          (defaults: IQ3_S gate+up 1408000, IQ4_NL down 921600, blob 2329600)
@@ -233,79 +235,60 @@ fn embed_row_bytes(kind: i32) -> usize {
 /// `OriginalMtpFullOwner::assemble` over SYNTHETIC (uninitialised, correctly sized) weights: the retained
 /// bank, `original_mtp_shared_layout_with_ring` (every `mtp_original_*` module load and pin), the drafter, the
 /// load plan/meter and `OriginalMtpActor::adopt`. Nothing is launched; the bytes are not model weights.
-#[test]
-#[ignore = "GPU bring-up probe; no model"]
-fn preflight_30_synthetic_mtp_full_owner() {
+/// `head` lends the native-head allocation (as `OriginalNativeOutput::mtp_head` does); `None` allocates one.
+#[allow(clippy::too_many_arguments)]
+fn synthetic_mtp<'ctx>(
+    context: &'ctx Context<'ctx>,
+    head: Option<std::rc::Rc<DeviceBuffer<'ctx>>>,
+    head_kind: u32,
+    vocab: usize,
+    mtp_max_t: usize,
+    capacity: usize,
+    coupled: bool,
+) -> Option<(MtpOriginalInt8<'ctx>, OriginalMtpActor<'ctx>)> {
     use std::rc::Rc;
-    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    let driver = Driver::load().expect("driver");
-    let device = driver.device(0).expect("device 0");
-    let context = device.create_context(budget()).expect("context");
-    let max_t = env_usize("PROBE_MAX_T", 8);
-    let capacity = env_usize("PROBE_CAPACITY", 1024);
-    let vocab = env_usize("PROBE_VOCAB", 248_320);
-    let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
     let embed_kind = env_usize("PROBE_EMBED_KIND", 21) as i32;
-    let coupled = env_usize("PROBE_COUPLED", 1) != 0;
     let alloc = |bytes: usize| context.allocate(bytes);
     let rc = |bytes: usize| alloc(bytes).map(Rc::new);
 
     // ---- scalar prefix bank (11 roles + the whole embedding table)
     let extents = [10240, 2560 * 80 * 34, 40960, 2560 * 80 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 512 * 80 * 34, 512 * 80 * 34, 1024, 4 * 10240 * 2];
-    let roles: Vec<_> = extents.iter().map(|&n| rc(n)).collect();
-    if let Some(e) = roles.iter().find_map(|r| r.as_ref().err()) {
-        eprintln!("PREFLIGHT synthetic scalar roles alloc ERR: {e:?}");
-        return;
+    let mut roles = Vec::new();
+    for &n in &extents {
+        roles.push(step!(format!("synthetic scalar role alloc {n}"), rc(n))?);
     }
-    let roles: Vec<_> = roles.into_iter().map(Result::unwrap).collect();
     let row_bytes = embed_row_bytes(embed_kind);
-    let table = match rc(row_bytes * vocab) {
-        Ok(t) => t,
-        Err(e) => return eprintln!("PREFLIGHT synthetic embedding alloc ERR: {e:?}"),
-    };
-    let descriptor = step!("OriginalMtpEmbedding::native", OriginalMtpEmbedding::native(&table, embed_kind, row_bytes, vocab));
-    let Some(descriptor) = descriptor else { return };
+    let table = step!("synthetic embedding alloc", rc(row_bytes * vocab))?;
+    let descriptor = step!("OriginalMtpEmbedding::native", OriginalMtpEmbedding::native(&table, embed_kind, row_bytes, vocab))?;
     let scalar_roles: [Rc<DeviceBuffer>; 11] = roles.try_into().ok().expect("11 roles");
     let scalar = step!(
         "OriginalMtpRetainedScalarWeights::retain",
-        OriginalMtpRetainedScalarWeights::retain(&context, scalar_roles, Rc::clone(&table), &descriptor)
-    );
-    let Some(scalar) = scalar else { return };
-    let prefix = step!("OriginalMtpRetainedPrefix::from_scalar", OriginalMtpRetainedPrefix::from_scalar(Rc::new(scalar)).map(Rc::new));
-    let Some(prefix) = prefix else { return };
+        OriginalMtpRetainedScalarWeights::retain(context, scalar_roles, Rc::clone(&table), &descriptor)
+    )?;
+    let prefix = step!("OriginalMtpRetainedPrefix::from_scalar", OriginalMtpRetainedPrefix::from_scalar(Rc::new(scalar)).map(Rc::new))?;
 
     // ---- full-forward bank
     let full_extents: [usize; 15] = [
         12288 * 80 * 34, 1024, 2560 * 192 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 4 * 10240 * 2, 512 * 2560 * 2,
         640 * 80 * 34, 640 * 80 * 34, 2560 * 20 * 34, 5120, 40960, 320 * 10240 * 2, 10240 * 320 * 2,
     ];
-    let full_roles: Vec<_> = full_extents.iter().map(|&n| rc(n)).collect();
-    if let Some(e) = full_roles.iter().find_map(|r| r.as_ref().err()) {
-        return eprintln!("PREFLIGHT synthetic full roles alloc ERR: {e:?}");
+    let mut full_roles = Vec::new();
+    for &n in &full_extents {
+        full_roles.push(step!(format!("synthetic full role alloc {n}"), rc(n))?);
     }
-    let full_roles: Vec<_> = full_roles.into_iter().map(Result::unwrap).collect();
     let full_roles: [Rc<DeviceBuffer>; 15] = full_roles.try_into().ok().expect("15 roles");
-    let experts = match rc(512 * 1_382_400) {
-        Ok(b) => b,
-        Err(e) => return eprintln!("PREFLIGHT synthetic experts alloc ERR: {e:?}"),
+    let experts = step!("synthetic experts alloc", rc(512 * 1_382_400))?;
+    let head_row = step!(format!("native_head_row_bytes({head_kind})"), native_head_row_bytes(head_kind, 2560))?;
+    let head = match head {
+        Some(head) => head,
+        None => step!("synthetic head alloc", rc(head_row * vocab))?,
     };
-    let head_row = match native_head_row_bytes(head_kind, 2560) {
-        Ok(n) => n,
-        Err(e) => return eprintln!("PREFLIGHT native_head_row_bytes({head_kind}) ERR: {e:?}"),
-    };
-    let head = match rc(head_row * vocab) {
-        Ok(b) => b,
-        Err(e) => return eprintln!("PREFLIGHT synthetic head alloc ERR: {e:?}"),
-    };
-    eprintln!("PREFLIGHT synthetic banks allocated={}MiB", context.allocated_bytes() >> 20);
+    eprintln!("PREFLIGHT synthetic mtp banks allocated={}MiB", context.allocated_bytes() >> 20);
     let weights = step!(
         "OriginalMtpRetainedFullWeights::retain",
-        OriginalMtpRetainedFullWeights::retain(
-            &context, prefix, full_roles, experts, head, head_kind, vocab, vocab, None, NativeHeadDispatch::default()
-        )
-        .map(Rc::new)
-    );
-    let Some(weights) = weights else { return };
+        OriginalMtpRetainedFullWeights::retain(context, prefix, full_roles, experts, head, head_kind, vocab, vocab, None, NativeHeadDispatch::default())
+            .map(Rc::new)
+    )?;
 
     // ---- plan + meter exactly as OriginalMtpFullOwner::assemble does
     let capture = OriginalMtpCapture {
@@ -313,44 +296,61 @@ fn preflight_30_synthetic_mtp_full_owner() {
         n_expert: 512,
         top_k: 10,
         max_cells: env_usize("PROBE_CELLS", 262_144) as u64,
-        max_t: max_t as u64,
+        max_t: mtp_max_t as u64,
         window: MTP_ORIGINAL_WINDOW as i64,
         vocabulary: vocab as u64,
         kv: OriginalMtpKvStartup::ring_int8(20_480),
         coupled_requested: coupled,
     };
-    let plan = step!("OriginalMtpLoadPlan::new", OriginalMtpLoadPlan::new(capture, 116_099_072).map_err(|e| e.message()));
-    let Some(plan) = plan else { return };
-    let layout_coupled = step!("plan.coupled_layout(None)", plan.coupled_layout(None).map_err(|e| e.message()));
-    let Some(layout_coupled) = layout_coupled else { return };
-    let meter = OriginalMtpLoadMeter::start(&context);
-    let layout = step!(
+    let plan = step!("OriginalMtpLoadPlan::new", OriginalMtpLoadPlan::new(capture, 116_099_072).map_err(|e| e.message()))?;
+    let layout_coupled = step!("plan.coupled_layout(None)", plan.coupled_layout(None).map_err(|e| e.message()))?;
+    let meter = OriginalMtpLoadMeter::start(context);
+    let (ring, scalar_prefill, full) = step!(
         "original_mtp_shared_layout_with_ring",
-        context.original_mtp_shared_layout_with_ring(Rc::clone(&weights), max_t, capacity, layout_coupled)
-    );
-    let Some((ring, scalar_prefill, full)) = layout else { return };
-    eprintln!("PREFLIGHT shared layout allocated={}MiB", context.allocated_bytes() >> 20);
-    let drafter = step!("OriginalMtpDrafter::new(full, scalar)", OriginalMtpDrafter::new(full, scalar_prefill));
-    let Some(drafter) = drafter else {
+        context.original_mtp_shared_layout_with_ring(Rc::clone(&weights), mtp_max_t, capacity, layout_coupled)
+    )?;
+    eprintln!("PREFLIGHT mtp shared layout allocated={}MiB", context.allocated_bytes() >> 20);
+    let Some(drafter) = step!("OriginalMtpDrafter::new(full, scalar)", OriginalMtpDrafter::new(full, scalar_prefill)) else {
         let _ = ring.close();
-        return;
+        return None;
     };
-    let evidence = step!("meter.finish", meter.finish(&context, None, 0).map_err(|e| e.message().to_owned()));
-    let Some(evidence) = evidence else {
+    let Some(evidence) = step!("meter.finish", meter.finish(context, None, 0).map_err(|e| e.message().to_owned())) else {
         let _ = drafter.close();
         let _ = ring.close();
-        return;
+        return None;
     };
     let actor = step!(
         "OriginalMtpActor::adopt",
-        OriginalMtpActor::adopt(&context, plan, drafter, &ring, Rc::clone(&weights), evidence).map_err(|e| e.message().to_owned())
+        OriginalMtpActor::adopt(context, plan, drafter, &ring, Rc::clone(&weights), evidence).map_err(|e| e.message().to_owned())
     );
-    if let Some(actor) = actor {
-        eprintln!("PREFLIGHT actor vram={}MiB device={}", actor.vram_bytes() >> 20, actor.device());
-        let _ = step!("actor.close", actor.close());
+    let Some(actor) = actor else {
+        let _ = ring.close();
+        return None;
+    };
+    eprintln!("PREFLIGHT actor vram={}MiB device={}", actor.vram_bytes() >> 20, actor.device());
+    Some((ring, actor))
+}
+
+#[test]
+#[ignore = "GPU bring-up probe; no model"]
+fn preflight_30_synthetic_mtp_full_owner() {
+    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device 0");
+    let context = device.create_context(budget()).expect("context");
+    let mtp_max_t = env_usize("PROBE_MTP_MAX_T", 4);
+    let capacity = env_usize("PROBE_CAPACITY", 1024);
+    let vocab = env_usize("PROBE_VOCAB", 248_320);
+    let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
+    // the serve stack uses coupled = false unless STRATA_SPEC_COUPLED is set; run both layouts
+    for coupled in [false, true] {
+        eprintln!("PREFLIGHT ==== mtp owner coupled={coupled} max_t={mtp_max_t} capacity={capacity}");
+        if let Some((ring, actor)) = synthetic_mtp(&context, None, head_kind, vocab, mtp_max_t, capacity, coupled) {
+            let _ = step!("actor.close", actor.close());
+            let _ = step!("ring.close", ring.close());
+        }
+        eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
     }
-    let _ = step!("ring.close", ring.close());
-    eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
 }
 
 fn env_list(name: &str, default: &str) -> Vec<u32> {
@@ -396,6 +396,14 @@ fn synthetic_verifier<'ctx>(
     let head = need!("original_native_head", context.original_native_head(head_kind, 2560, vocab, &vec![0u8; head_bytes], NativeHeadDispatch::default()));
     let embed_bytes = need!("embed bytes", size(embed_kind, 2560, vocab));
     let embed = need!("original_native_embed", context.original_native_embed(embed_kind, 2560, vocab, &vec![0u8; embed_bytes]));
+
+    // ---- the MTP drafter over the same head allocation (the serve stack lends `OriginalNativeOutput::mtp_head`)
+    let mut mtp = if std::env::var("PROBE_DRAFT").map_or(true, |v| v != "0") {
+        let head_weights = need!("head.retain_weights", head.retain_weights());
+        synthetic_mtp(context, Some(head_weights), head_kind, vocab, env_usize("PROBE_MTP_MAX_T", 4), env_usize("PROBE_CAPACITY", 1024), false)
+    } else {
+        None
+    };
 
     // ---- weights (shared across layers where the binding allows it)
     macro_rules! buf {
@@ -470,142 +478,203 @@ fn synthetic_verifier<'ctx>(
     let norm = buf!("alloc gdn norm", 128 * 4);
     eprintln!("PREFLIGHT synthetic verifier weights allocated={}MiB", context.allocated_bytes() >> 20);
 
-    // ---- QSA owners, canonical GDN, verifier
-    let mut indices = Vec::new();
-    let mut mapped = Vec::new();
-    let mut batch_ws = need!("native_batch_workspace", context.native_batch_workspace());
-    for _ in 0..12 {
-        indices.push(need!("original_qsa_resident_index", context.original_qsa_resident_index()));
-        let mut journal = need!("qsa_prompt_kv.into_original_mapped_journal", context.qsa_prompt_kv().and_then(|k| k.into_original_mapped_journal()));
-        // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE token
-        // never runs it, so the verifier window would refuse. Reset it here as a prefill would.
-        if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
-            let _ = need!("mapped_journal.reset(workspace)", journal.reset(&mut batch_ws));
+    // The stack assembles a NEW verifier per request (bank, graphs, QSA journal) over the same MTP drafter; run PROBE_REQUESTS of them.
+    let requests = env_usize("PROBE_REQUESTS", 2);
+    let mut reset_snapshot = None;
+    for request in 0..requests {
+        eprintln!("PREFLIGHT ---- request {request}");
+        if request > 0 {
+            // the stack resets the draft ring to the empty prompt between requests
+            if let Some((ring, _)) = mtp.as_mut() {
+                let mut ws = need!("native_batch_workspace (ring reset)", context.native_batch_workspace());
+                let empty = need!("ring.empty_snapshot (reset)", ring.empty_snapshot());
+                let _ = step!("ring.restore(empty)", ring.restore(&mut ws, &empty));
+                reset_snapshot = Some(empty);
+            }
         }
-        mapped.push(journal);
-    }
-    let indices: [_; 12] = indices.try_into().ok().expect("12");
-    let mapped: [_; 12] = mapped.try_into().ok().expect("12");
-    let rope = OriginalVerifyRope {
-        theta_scale: 1e7f32.powf(-2.0 / 64.0),
-        freq_scale: 1.0,
-        corr_low: 0.0,
-        corr_high: 0.0,
-        ext_factor: 0.0,
-        magnitude: 1.0,
-        positions: None,
-        angles: None,
-    };
-    let gamma: [&DeviceBuffer<'ctx>; 12] = std::array::from_fn(|i| &gamma_bufs[i]);
-    let qsa_journal = need!("OriginalVerifyQsaJournal::new", OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope));
-    let states = vec![0.0f32; 128 * 48 * 128];
-    let histories = vec![0.0f32; 10240 * 3];
-    let mut canonical = need!(
-        "original_verify_canonical_gdn",
-        context.original_verify_canonical_gdn(std::array::from_fn(|_| states.as_slice()), std::array::from_fn(|_| histories.as_slice()))
-    );
-    let mut verifier = need!("OriginalVerifier::new", OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, g));
-
-    // ---- one aggregate per window width plus the commit graph
-    let mut windows = Vec::new();
-    for t in 1..=max_t + 1 {
-        let window_t = if t <= max_t { t } else { max_t };
-        let gdn_weights: [OriginalVerifyGdnWeights<'_, 'ctx>; 36] =
-            std::array::from_fn(|_| OriginalVerifyGdnWeights { conv: &conv, alpha: &alpha, beta: &beta, dt: &dt, a: &a, norm: &norm });
-        let bank = need!("verifier.bank()", verifier.bank());
-        let journal = need!(format!("gdn_journal(t={window_t})"), bank.gdn_journal(&mut canonical, gdn_weights, Some(&ple_history)));
-        let head_rows = need!(format!("head.rows({window_t})"), head.rows(window_t));
-        let resources = need!(format!("OriginalVerifyResources::new(t={window_t})"), OriginalVerifyResources::new(context, journal, Rc::clone(&qsa_journal), head_rows));
-        let embed_rows = need!(format!("embed.rows({window_t})"), embed.rows(window_t));
-        let w = need!(format!("OriginalVerifyWindowResources::new(t={window_t})"), OriginalVerifyWindowResources::new(context, resources, embed_rows, layout.clone(), window_t));
-        let w = need!("with_projections", OriginalVerifyProjBinding::new(context, &g, gdn_proj(), qsa_proj()).and_then(|p| w.with_projections(p)));
-        let layers: Vec<_> = (0..48).map(|_| HcLayerBuffers { attention: half(), ffn: half() }).collect();
-        let output = HcOutputBuffers { norm: &hc_norm, down: &hc_down, up: &hc_up };
-        let ple = PleBuffers {
-            key: PleKeyBuffer::Bf16(&ple_key),
-            value: &ple_value,
-            norm_key: &ple_norm_key,
-            norm_query: &ple_norm_query,
-            norm_conv: &ple_norm_conv,
-            conv1d: &ple_conv1d,
-            scratch: &ple_scratch,
-            history: &ple_history,
+        // ---- QSA owners, canonical GDN, verifier
+        let mut indices = Vec::new();
+        let mut mapped = Vec::new();
+        let mut batch_ws = need!("native_batch_workspace", context.native_batch_workspace());
+        for _ in 0..12 {
+            indices.push(need!("original_qsa_resident_index", context.original_qsa_resident_index()));
+            let mut journal = need!("qsa_prompt_kv.into_original_mapped_journal", context.qsa_prompt_kv().and_then(|k| k.into_original_mapped_journal()));
+            // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE token
+            // never runs it, so the verifier window would refuse. Reset it here as a prefill would.
+            if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
+                let _ = need!("mapped_journal.reset(workspace)", journal.reset(&mut batch_ws));
+            }
+            mapped.push(journal);
+        }
+        let indices: [_; 12] = indices.try_into().ok().expect("12");
+        let mapped: [_; 12] = mapped.try_into().ok().expect("12");
+        let rope = OriginalVerifyRope {
+            theta_scale: 1e7f32.powf(-2.0 / 64.0),
+            freq_scale: 1.0,
+            corr_low: 0.0,
+            corr_high: 0.0,
+            ext_factor: 0.0,
+            magnitude: 1.0,
+            positions: None,
+            angles: None,
         };
-        let w = need!("with_gr", OriginalVerifyGrBinding::new(context, layers, output, Some(ple)).and_then(|b| w.with_gr(b)));
-        let qsa_layers: [OriginalVerifyQsaLayerWeights<'_, 'ctx>; 12] = std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
-            attn_q_norm: &qsa_bufs[i][0],
-            attn_k_norm: &qsa_bufs[i][1],
-            index_q_norm: &qsa_bufs[i][2],
-            index_k_proj: &qsa_bufs[i][3],
-            index_q_proj: &qsa_bufs[i][4],
-        });
-        let w = need!("with_qsa", OriginalVerifyQsaBinding::new(context, g, qsa_layers).and_then(|b| w.with_qsa(b)));
-        let moe_layers: Vec<_> = (0..48)
-            .map(|_| OriginalVerifyMoeLayerWeights {
-                router: &router,
-                gate_inp_shexp: &gate_inp,
-                gate_shexp: &sh_gate,
-                gate_shexp_type: shared[0],
-                up_shexp: &sh_up,
-                up_shexp_type: shared[1],
-                down_shexp: &sh_down,
-                down_shexp_type: shared[2],
-            })
-            .collect();
-        let w = need!("with_moe", OriginalVerifyMoeBinding::new(context, &g, moe_layers, formats.clone()).and_then(|b| w.with_moe(b)));
-        windows.push(Some(w));
-    }
-    let commit = windows.pop().flatten().expect("commit aggregate");
-    let started = std::time::Instant::now();
-    let recorded = verifier.record_all(
-        OriginalVerifyWindowPolicy::mode17(),
-        |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(Error::InvalidQwenShape),
-        commit,
-    );
-    let recorded_ok = recorded.is_ok();
-    let _ = step!(format!("record_all (T=1..{max_t} + commit) in {:?}", started.elapsed()), recorded);
-    drop(windows);
-    if recorded_ok && std::env::var("PROBE_REPLAY").map_or(true, |v| v != "0") {
-        // Replay the recorded graphs over zero weights: the host plays the all-CPU expert pool (zeros) and the
-        // empty GPU plan. This runs every captured kernel with its real launch parameters (shared-memory
-        // attributes, grids, the doorbell/ring spin kernels). A stuck window ends after the 20 s doorbell timeout.
-        let mut position = 0usize;
-        let mut publish_ws = need!("native_batch_workspace (publish)", context.native_batch_workspace());
-        for t in [1usize, 2, max_t] {
-            let tokens: Vec<i32> = (0..t).map(|i| 100 + i as i32).collect();
-            let ple = vec![0.0f32; t * 2560];
-            let mut params = SamplerParams::default();
-            params.greedy = true;
-            params.temperature = 0.0;
-            params.seed = 1;
-            let sampling = NativeHeadSampling { position: position as u64, params, history: None, history_len: 0, path: SamplerPath::Split, enabled: false };
-            let started = std::time::Instant::now();
-            let mut groups_seen = 0usize;
-            let result = verifier.run(&tokens, position, Some(&ple), sampling, |_rows, sink, _copy| {
-                groups_seen += 1;
-                sink.with_output(|out| {
-                    out.fill(0.0);
-                    Ok(())
-                })
+        let gamma: [&DeviceBuffer<'ctx>; 12] = std::array::from_fn(|i| &gamma_bufs[i]);
+        let qsa_journal = need!("OriginalVerifyQsaJournal::new", OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope));
+        let states = vec![0.0f32; 128 * 48 * 128];
+        let histories = vec![0.0f32; 10240 * 3];
+        let mut canonical = need!(
+            "original_verify_canonical_gdn",
+            context.original_verify_canonical_gdn(std::array::from_fn(|_| states.as_slice()), std::array::from_fn(|_| histories.as_slice()))
+        );
+        let mut verifier = need!("OriginalVerifier::new", OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, g));
+
+        // ---- one aggregate per window width plus the commit graph
+        let mut windows = Vec::new();
+        for t in 1..=max_t + 1 {
+            let window_t = if t <= max_t { t } else { max_t };
+            let gdn_weights: [OriginalVerifyGdnWeights<'_, 'ctx>; 36] =
+                std::array::from_fn(|_| OriginalVerifyGdnWeights { conv: &conv, alpha: &alpha, beta: &beta, dt: &dt, a: &a, norm: &norm });
+            let bank = need!("verifier.bank()", verifier.bank());
+            let journal = need!(format!("gdn_journal(t={window_t})"), bank.gdn_journal(&mut canonical, gdn_weights, Some(&ple_history)));
+            let head_rows = need!(format!("head.rows({window_t})"), head.rows(window_t));
+            let resources = need!(format!("OriginalVerifyResources::new(t={window_t})"), OriginalVerifyResources::new(context, journal, Rc::clone(&qsa_journal), head_rows));
+            let embed_rows = need!(format!("embed.rows({window_t})"), embed.rows(window_t));
+            let w = need!(format!("OriginalVerifyWindowResources::new(t={window_t})"), OriginalVerifyWindowResources::new(context, resources, embed_rows, layout.clone(), window_t));
+            let w = need!("with_projections", OriginalVerifyProjBinding::new(context, &g, gdn_proj(), qsa_proj()).and_then(|p| w.with_projections(p)));
+            let layers: Vec<_> = (0..48).map(|_| HcLayerBuffers { attention: half(), ffn: half() }).collect();
+            let output = HcOutputBuffers { norm: &hc_norm, down: &hc_down, up: &hc_up };
+            let ple = PleBuffers {
+                key: PleKeyBuffer::Bf16(&ple_key),
+                value: &ple_value,
+                norm_key: &ple_norm_key,
+                norm_query: &ple_norm_query,
+                norm_conv: &ple_norm_conv,
+                conv1d: &ple_conv1d,
+                scratch: &ple_scratch,
+                history: &ple_history,
+            };
+            let w = need!("with_gr", OriginalVerifyGrBinding::new(context, layers, output, Some(ple)).and_then(|b| w.with_gr(b)));
+            let qsa_layers: [OriginalVerifyQsaLayerWeights<'_, 'ctx>; 12] = std::array::from_fn(|i| OriginalVerifyQsaLayerWeights {
+                attn_q_norm: &qsa_bufs[i][0],
+                attn_k_norm: &qsa_bufs[i][1],
+                index_q_norm: &qsa_bufs[i][2],
+                index_k_proj: &qsa_bufs[i][3],
+                index_q_proj: &qsa_bufs[i][4],
             });
-            match step!(format!("verifier.run(t={t}, position={position}) in {:?}, {groups_seen} pool groups", started.elapsed()), result) {
-                Some(window) => eprintln!("PREFLIGHT window t={t} sampled ids {:?}", window.selection.ids()),
-                None => break,
-            }
-            // alternate the synchronous and the asynchronous (event) commit; the next run / read joins the event
-            let async_commit = t == 2;
-            if step!(format!("verifier.commit(keep={t}, async={async_commit})"), verifier.commit(t, async_commit)).is_none() {
-                break;
-            }
-            // the reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit
-            let _ = step!("verifier.accepted_tokens", verifier.accepted_tokens().map(|a| a.len()));
-            let _ = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)).map(|_| ()));
-            let _ = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0).map(|p| p.next_position()));
-            let _ = step!("with_committed_gdn(0)", verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len()))));
-            position += t;
+            let w = need!("with_qsa", OriginalVerifyQsaBinding::new(context, g, qsa_layers).and_then(|b| w.with_qsa(b)));
+            let moe_layers: Vec<_> = (0..48)
+                .map(|_| OriginalVerifyMoeLayerWeights {
+                    router: &router,
+                    gate_inp_shexp: &gate_inp,
+                    gate_shexp: &sh_gate,
+                    gate_shexp_type: shared[0],
+                    up_shexp: &sh_up,
+                    up_shexp_type: shared[1],
+                    down_shexp: &sh_down,
+                    down_shexp_type: shared[2],
+                })
+                .collect();
+            let w = need!("with_moe", OriginalVerifyMoeBinding::new(context, &g, moe_layers, formats.clone()).and_then(|b| w.with_moe(b)));
+            windows.push(Some(w));
         }
+        let commit = windows.pop().flatten().expect("commit aggregate");
+        let started = std::time::Instant::now();
+        let recorded = verifier.record_all(
+            OriginalVerifyWindowPolicy::mode17(),
+            |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(Error::InvalidQwenShape),
+            commit,
+        );
+        let recorded_ok = recorded.is_ok();
+        let _ = step!(format!("record_all (T=1..{max_t} + commit) in {:?}", started.elapsed()), recorded);
+        drop(windows);
+        if recorded_ok && std::env::var("PROBE_REPLAY").map_or(true, |v| v != "0") {
+            // Replay the recorded graphs over zero weights: the host plays the all-CPU expert pool (zeros) and the
+            // empty GPU plan. This runs every captured kernel with its real launch parameters (shared-memory
+            // attributes, grids, the doorbell/ring spin kernels). A stuck window ends after the 20 s doorbell timeout.
+            let mut position = 0usize;
+            let mut publish_ws = need!("native_batch_workspace (publish)", context.native_batch_workspace());
+            for t in [1usize, 2, max_t] {
+                let tokens: Vec<i32> = (0..t).map(|i| 100 + i as i32).collect();
+                let ple = vec![0.0f32; t * 2560];
+                let mut params = SamplerParams::default();
+                params.greedy = true;
+                params.temperature = 0.0;
+                params.seed = 1;
+                let sampling = NativeHeadSampling { position: position as u64, params, history: None, history_len: 0, path: SamplerPath::Split, enabled: false };
+                let started = std::time::Instant::now();
+                let mut groups_seen = 0usize;
+                let result = verifier.run(&tokens, position, Some(&ple), sampling, |_rows, sink, _copy| {
+                    groups_seen += 1;
+                    sink.with_output(|out| {
+                        out.fill(0.0);
+                        Ok(())
+                    })
+                });
+                let mut selection = None;
+                let mut completed = None;
+                match step!(format!("verifier.run(t={t}, position={position}) in {:?}, {groups_seen} pool groups", started.elapsed()), result) {
+                    Some(window) => {
+                        eprintln!("PREFLIGHT window t={t} sampled ids {:?}", window.selection.ids());
+                        completed = step!("verifier.completed_window", verifier.completed_window());
+                        selection = Some(window.selection);
+                    }
+                    None => break,
+                }
+                // alternate the synchronous and the asynchronous (event) commit; the next run / read joins the event
+                let async_commit = t == 2;
+                if step!(format!("verifier.commit(keep={t}, async={async_commit})"), verifier.commit(t, async_commit)).is_none() {
+                    break;
+                }
+                // the reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit
+                let _ = step!("verifier.accepted_tokens", verifier.accepted_tokens().map(|a| a.len()));
+                let _ = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)).map(|_| ()));
+                let _ = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0).map(|p| p.next_position()));
+                let _ = step!("with_committed_gdn(0)", verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len()))));
+                if t == 1 {
+                    if let (Some((ring, actor)), Some(selection), Some(done)) = (mtp.as_mut(), selection.take(), completed.take()) {
+                        // `OriginalServeHost::draft_committed`: the MTP drafter over the completed window (first call records its graphs)
+                        actor.set_prompt_len(1);
+                        actor.set_max_drafts(3);
+                        let policy = OriginalMtpFullPolicy {
+                            native_router: true,
+                            legacy_router_mode: 0,
+                            native_shared_scalar: true,
+                            native_combine: true,
+                            old_grouped_s2: false,
+                            native_final_gr: true,
+                            fp32_final_gr: false,
+                            gr: OriginalMtpGrVariant::Plain,
+                            kv: DraftKvPolicy::original_int8(1e7f32.powf(-2.0 / 64.0)),
+                            coupled_j: None,
+                        };
+                        // the draft session restores a stored checkpoint and uses that very snapshot as `prior`
+                    let prior = match reset_snapshot.take() {
+                        Some(restored) => Some(restored),
+                        None => step!("ring.empty_snapshot", ring.empty_snapshot()),
+                    };
+                    if let Some(prior) = prior {
+                            let started = std::time::Instant::now();
+                            let drafted = actor.draft_from_verifier(ring, &prior, done, selection, t - 1, 0.0, &policy);
+                            let _ = step!(format!("actor.draft_from_verifier in {:?}", started.elapsed()), drafted.map(|d| (d.ids().to_vec(), d.first_position())));
+                            let _ = step!("actor.idle", actor.idle());
+                        }
+                    }
+                }
+                position += t;
+            }
+        }
+        // `disassemble`: closing the verifier must succeed after a request that drafted, or the stack is marked broken
+        if std::env::var_os("PROBE_NO_RELEASE").is_none() {
+            if let Some((_, actor)) = mtp.as_mut() {
+                let _ = step!(format!("actor.release_verifier_bindings (request {request})"), actor.release_verifier_bindings());
+            }
+        }
+        let _ = step!(format!("verifier.close (request {request})"), verifier.close());
     }
-    let _ = step!("verifier.close", verifier.close());
+    if let Some((ring, actor)) = mtp {
+        let _ = step!("mtp actor.close", actor.close());
+        let _ = step!("mtp ring.close", ring.close());
+    }
 }
 
 /// Records the verifier window graphs over synthetic weights; one run per projection-kind set.
@@ -618,7 +687,7 @@ fn preflight_40_synthetic_verifier_record_all() {
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device 0");
     let context = device.create_context(budget()).expect("context");
-    let max_t = env_usize("PROBE_MAX_T", 8);
+    let max_t = env_usize("PROBE_VERIFY_MAX_T", 6);
     let cells = env_usize("PROBE_CELLS", 262_144);
     let vocab = env_usize("PROBE_VOCAB", 248_320);
     let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
