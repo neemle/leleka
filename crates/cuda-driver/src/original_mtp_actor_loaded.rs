@@ -288,6 +288,15 @@ impl<'ctx> OriginalMtpActor<'ctx> {
             .idle_public()
     }
 
+    /// Release everything the drafter bound to the verifier bank of the request that just ended (see
+    /// `OriginalMtpDrafter::release_verifier_bindings`). Call it before the verifier is closed.
+    pub fn release_verifier_bindings(&mut self) -> Result<()> {
+        self.drafter
+            .as_mut()
+            .ok_or(Error::ContextPoisoned)?
+            .release_verifier_bindings()
+    }
+
     /// `kv_restore(upto)`: refill the draft ring's window for a sequence that
     /// continues at `upto` from the host pages `prior` authenticates. A no-op
     /// when the ring is fully resident, exactly as in Original.

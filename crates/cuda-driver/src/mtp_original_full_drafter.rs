@@ -388,6 +388,24 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             accepted_row: a,
         })
     }
+    /// End of a verifier's life (the serve stack assembles a NEW verifier bank per request). The cached round programs of the
+    /// direct mode captured the OLD bank's final-R span and keep its completed window alive, and the tail owner keeps the last
+    /// staged window: that blocks `OriginalVerifyBank::close` (the bank is still shared) and makes the next request's first
+    /// draft refuse (`stage_round`: the new bank's R is another address). Drain the draft stream, drop the cached programs and
+    /// the staged window and forget the direct mode, so the next request captures against its own bank. The ring, the scalar
+    /// prefix and the weights are untouched.
+    pub fn release_verifier_bindings(&mut self) -> Result<()> {
+        self.validate_context(self.context)?;
+        self.stream.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        let cleared = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.clear();
+        self.graph_metadata = 0;
+        self.direct_window_mode = None;
+        let source = self.full.as_ref().ok_or(Error::ContextPoisoned)?.release_staged_source();
+        if cleared.is_err() || source.is_err() {
+            self.failed = true;
+        }
+        combine(cleared, source)
+    }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
     }

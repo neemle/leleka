@@ -149,6 +149,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
     pub(in crate::qwen_forward) fn mtp_idle(&mut self,binding:&ModelBinding)->Result<()> {
         self.mtp_actor(binding)?.idle().map_err(driver_error)
     }
+    /// End of a request's verifier: release what the MTP drafter bound to that verifier's bank (its cached round programs read the
+    /// bank's final-R span and its tail keeps the last staged window), so the bank can close and the next request's first draft
+    /// captures against its own bank. See `OriginalMtpActor::release_verifier_bindings`.
+    pub(in crate::qwen_forward) fn mtp_release_verifier(&mut self,binding:&ModelBinding)->Result<()> {
+        self.mtp_actor(binding)?.release_verifier_bindings().map_err(driver_error)
+    }
     /// `MtpDrafter::device()`.
     pub(in crate::qwen_forward) fn mtp_device(&mut self,binding:&ModelBinding)->Result<i32> {
         Ok(self.mtp_actor(binding)?.device())

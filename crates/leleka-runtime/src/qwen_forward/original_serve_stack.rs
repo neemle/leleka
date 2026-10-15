@@ -410,6 +410,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 }
             }
         };
+        // The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
+        // bank closes (it is shared while they live) and so the next request captures against its own bank.
+        if let Err(error) = executor.mtp_release_verifier(binding) {
+            operator_line("release MTP verifier bindings", &failure(error));
+            broken.get_or_insert(error);
+        }
         // Close the verifier (drains both streams, drops the graphs) and take the physical owners back at
         // the session's lineage; an abandoned window is rolled back there.
         match disassemble(DecodeResources { verifier, qsa, slots }) {
