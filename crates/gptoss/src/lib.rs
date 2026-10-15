@@ -96,6 +96,20 @@ pub struct Config {
     pub context_length: usize,
 }
 
+/// EXPERIMENTAL and lossy: `LELEKA_EXPERIMENTAL_EXPERTS_USED=N` routes every token to N experts instead of the
+/// model's own count (fewer expert bytes per decoded token). Off unless set; not covered by any quality gate.
+fn experimental_experts_used(model_value: usize) -> usize {
+    let Some(n) = std::env::var("LELEKA_EXPERIMENTAL_EXPERTS_USED")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| (1..model_value).contains(n))
+    else {
+        return model_value;
+    };
+    eprintln!("leleka-gptoss: EXPERIMENTAL lossy mode: {n} experts per token instead of {model_value}");
+    n
+}
+
 impl Config {
     pub fn from_gguf(g: &Gguf) -> Result<Self, ModelError> {
         let arch = g
@@ -137,7 +151,7 @@ impl Config {
             n_head_kv: u("attention.head_count_kv")?,
             head_dim,
             n_expert: u("expert_count")?,
-            n_expert_used: u("expert_used_count")?,
+            n_expert_used: experimental_experts_used(u("expert_used_count")?),
             n_ff: u("expert_feed_forward_length")?,
             sliding_window: u("attention.sliding_window")?,
             rms_eps: f("attention.layer_norm_rms_epsilon")?,

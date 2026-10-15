@@ -75,3 +75,26 @@ Tool-call arguments arrive in one piece when the call ends (the stream decoder b
 * The KV cache holds half-precision keys and values (about 49 KB per token, as llama.cpp's default): the worker's default context is 32,768 tokens (1.6 GB). A 131,072-token context would take 6.4 GB; RAM planning for it with the 12 GB model (STRA-204/205/210) and cold-expert streaming (KAR) are not done.
 * One request at a time (by decision); sampling is temperature and top-p over the 1,024 best logits.
 * iGPU/NPU helpers for prefill (STRA-207) are a spike: the NPU driver is present on the reference laptop, OpenVINO is not installed yet.
+
+## Decode speed limit on the reference laptop (2026-10-15)
+
+The reference laptop has one 32 GB DDR5-5600 module (single channel, 44.8 GB/s peak). One decoded token of gpt-oss-20b
+reads about 2.56 GB (experts 1.27, attention Q8_0 0.68, output layer 0.62), so decode is capped near 14-15 tokens/s at
+the measured 36-40 GB/s, for this runtime and for llama.cpp alike. The CPU and the integrated GPU share that channel:
+streaming from both at once gave about 37 GB/s in total (GPU 28 GB/s alone, about 21 GB/s while the CPU decoded), so
+splitting decode across them does not add bandwidth. Verifying several tokens in one CPU pass is compute-bound at about
+70 ms per token on a noisy machine, which limits CPU-side speculative decoding. Prompt-lookup drafting accepted only
+1.03-1.2 tokens per step on the four set2 texts. A second memory module (dual channel) is the lossless way past the cap.
+
+### Experimental lossy mode: fewer experts per token
+
+`LELEKA_EXPERIMENTAL_EXPERTS_USED=N` routes each token to N experts instead of 4 (off unless set; logs a warning; no quality
+gate allows it). Decode and teacher-forced quality against llama.cpp on `table-igpu` / `docs-cpu` (set2), one noisy run:
+
+| experts | decode tok/s | best-token agreement | mean KL |
+| --- | --- | --- | --- |
+| 4 (model) | 8.7 | 93.4% / 92.7% | 0.016 / 0.023 |
+| 3 | 10.2 | 70.4% / 72.8% | 0.161 / 0.185 |
+| 2 | 12.8 | 51.0% / 52.4% | 0.460 / 0.477 |
+
+Removing expert bytes costs far more quality than it buys speed; not recommended.
