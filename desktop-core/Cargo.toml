@@ -37,6 +37,9 @@ jsonschema = { version = "=0.58.5", default-features = false }
 regex = "=1.13.1"
 regex-syntax = "=0.8.11"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.5", features = ["fs"] }
+
 [build-dependencies]
 tonic-prost-build = "0.14.6"
 protoc-bin-vendored = "3"
