@@ -1425,6 +1425,9 @@ fn plan_stream_rows(
             ..
         }
         | TensorRole::Global(GlobalRole::OutputHcUp) => (320, 10240, false),
+        // The complete vocabulary-major head / embedding table: the native head and embedding owners
+        // (`generate.cpp` NativeHead / embedding upload) read each as ONE whole-tensor stream.
+        TensorRole::Global(GlobalRole::Output | GlobalRole::TokenEmbedding) => (2560, 248320, false),
         _ => return Err(BindingError::Range("row_count")),
     };
     let expected = [columns, rows, 512];
