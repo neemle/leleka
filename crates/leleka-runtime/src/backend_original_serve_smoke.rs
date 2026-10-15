@@ -54,13 +54,16 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
-    let binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
+    let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
     )
     .expect("actual pinned KAR+MTP binding failed");
+    eprintln!("DBG smoke: binding ready, loading resident expert source");
+    let resident = binding.load_resident_expert_source().expect("resident expert source load failed");
+    eprintln!("DBG smoke: resident expert source loaded: {resident:?}");
     let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
@@ -69,11 +72,13 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(4096);
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    eprintln!("DBG smoke: opening serve stack (budget {budget_gib} GiB, capacity {})", config.capacity);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
 
+    eprintln!("DBG smoke: stack open");
     let prompt = tokenizer.encode(PROMPT, true).expect("prompt tokenization failed");
     assert!(prompt.len() >= 8, "the smoke prompt must exercise the batched read");
 

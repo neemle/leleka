@@ -28,33 +28,38 @@ impl<'ctx> MoeWeightCache<'ctx> {
         if !(1..=8192).contains(&capacity) || binding.layer_count() != 48 {
             return Err(Error::InvalidDimension);
         }
-        let (lease, members) = binding.retained_expert_bank_members().map_err(binding_error)?;
+        eprintln!("DBG arena: start capacity={capacity}");
+        let (lease, members) = binding.retained_expert_bank_members().map_err(|e|{eprintln!("DBG arena members err: {e:?}");binding_error(e)})?;
+        eprintln!("DBG arena: members ok ({})", members.len());
         let mut workspace = context.native_integer_iq3_mmq_original_formats_workspace()
-            .map_err(driver_error)?;
+            .map_err(|e|{eprintln!("DBG arena step 1 driver err: {e:?}");driver_error(e)})?;
         if let Err(primary) = workspace.enable_original_expert_group_arena(capacity) {
             let _ = workspace.close();
             return Err(driver_error(primary));
         }
-        let mut cache = Self::assemble_mmq(binding, context, workspace)?;
+        eprintln!("DBG arena: workspace+group arena ok");
+        let mut cache = match Self::assemble_mmq(binding, context, workspace) { Ok(c)=>c, Err(e)=>{eprintln!("DBG arena assemble_mmq err: {e:?}");return Err(e)} };
+        eprintln!("DBG arena: assemble_mmq ok");
         cache.original_prompt_mmq = true;
         cache.mmq_policy = MmqRoutingPolicy::NativeIntegerIq3;
         let result = (|| {
             // Create persistent actual streams/events before model cache fills.
             // Slot count comes from the same options used to carve the arena.
-            cache.original_copy_schedule = Some(context.original_mmq_copy_schedule(options.original_ring_slots().map_err(driver_error)?)
-                .map_err(driver_error)?);
+            cache.original_copy_schedule = Some(context.original_mmq_copy_schedule(options.original_ring_slots().map_err(|e|{eprintln!("DBG arena step 2 driver err: {e:?}");driver_error(e)})?)
+                .map_err(|e|{eprintln!("DBG arena step 3 driver err: {e:?}");driver_error(e)})?);
             cache.original_prompt_device = Some(context.original_moe_prompt_device(capacity as usize)
-                .map_err(driver_error)?);
+                .map_err(|e|{eprintln!("DBG arena step 4 driver err: {e:?}");driver_error(e)})?);
             cache.original_expert_bank = Some(Rc::new(context.mapped_expert_bank(lease, members)
-                .map_err(driver_error)?));
+                .map_err(|e|{eprintln!("DBG arena step 5 driver err: {e:?}");driver_error(e)})?));
             let schedule = cache.original_copy_schedule.as_ref().ok_or(Error::IdentityMismatch)?;
             let bank = cache.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
-            cache.original_prompt_metadata_bytes = schedule.metadata_bytes().map_err(driver_error)?
+            cache.original_prompt_metadata_bytes = schedule.metadata_bytes().map_err(|e|{eprintln!("DBG arena step 6 driver err: {e:?}");driver_error(e)})?
                 .checked_add(bank.metadata_bytes()).and_then(|n|n.checked_add(leleka_cuda_driver::OriginalPromptLeaseIdentity::metadata_bytes()))
                 .ok_or(Error::Overflow)?;
             if cache.original_prompt_metadata_bytes > 16<<20 {return Err(Error::InputAllocation)}
-            cache.room(0)?;
-            cache.validate(binding, context)
+            eprintln!("DBG arena: schedule/device/bank ok");
+            cache.room(0).map_err(|e|{eprintln!("DBG arena room err: {e:?}");e})?;
+            cache.validate(binding, context).map_err(|e|{eprintln!("DBG arena validate err: {e:?}");e})
         })();
         if let Err(primary) = result { let _ = cache.close(); return Err(primary); }
         Ok(cache)
