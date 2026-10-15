@@ -54,7 +54,7 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
             let result = (|| {
                 let mut m = std::ptr::null_mut(); // SAFETY: actual immutable pinned NUL PTX.
                 check("cuModuleLoadData", unsafe {
-                    load(&mut m, ptx.as_ptr().cast())
+                    load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
                 })?;
                 if m.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleLoadData"));

@@ -155,7 +155,7 @@ impl Api {
         }
         let mut m = std::ptr::null_mut();
         check("cuModuleLoadData", unsafe {
-            (self.load)(&mut m, ptx.as_ptr().cast())
+            (self.load)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
         })?;
         if m.is_null() {
             Err(Error::InvalidDriverValue("cuModuleLoadData"))

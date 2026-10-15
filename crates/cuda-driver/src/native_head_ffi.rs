@@ -137,7 +137,7 @@ impl Module {
         let operation = (|| {
             let mut h = std::ptr::null_mut();
             check("cuModuleLoadData", unsafe {
-                load(&mut h, ptx.as_ptr().cast())
+                load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             if h.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));

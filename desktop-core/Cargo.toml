@@ -37,6 +37,10 @@ jsonschema = { version = "=0.58.5", default-features = false }
 regex = "=1.13.1"
 regex-syntax = "=0.8.11"
 
+[features]
+# Forwards leleka-runtime/sm86 (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+sm86 = ["leleka-runtime/sm86"]
+
 [build-dependencies]
 tonic-prost-build = "0.14.6"
 protoc-bin-vendored = "3"

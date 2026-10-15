@@ -15,7 +15,7 @@ impl Api {
         let mut module = std::ptr::null_mut();
         // SAFETY: fixed NUL-terminated pinned PTX and the current owning context.
         check("cuModuleLoadData", unsafe {
-            (self.load_module)(&mut module, ptx.as_ptr().cast())
+            (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
         })?;
         ModuleHandle::qwen_success(module as usize)
     }

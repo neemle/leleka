@@ -135,7 +135,7 @@ mod enabled {
             let result = (|| {
                 let mut m = std::ptr::null_mut();
                 check("cuModuleLoadData", unsafe {
-                    load(&mut m, ptx.as_ptr().cast())
+                    load(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
                 })?;
                 if m.is_null() {
                     return Err(Error::InvalidDriverValue("cuModuleLoadData"));
