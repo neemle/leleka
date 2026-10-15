@@ -1,0 +1,11 @@
+[package]
+name = "npu-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "EXPERIMENT (STRA-207): matrix-multiply throughput of the Intel NPU through the OpenVINO C API (loaded dynamically). Not part of the workspace; delete when the spike is decided."
+
+[workspace]
+
+[dependencies]
+libloading = "0.8"
