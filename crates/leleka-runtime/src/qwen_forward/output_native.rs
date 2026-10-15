@@ -23,11 +23,13 @@ pub(in crate::qwen_forward) struct OriginalNativeOutput<'ctx>{binding:BindingIde
 fn driver(e:leleka_cuda_driver::Error)->Error{use leleka_cuda_driver::Error as D;match e{D::UnsupportedQwenOperation=>Error::Unsupported(Stage::Output),D::HostAllocation|D::BudgetExceeded=>Error::InputAllocation,D::InvalidQwenShape|D::InvalidQ6KProjectionShape|D::InvalidQ8Activation|D::InvalidSize|D::ShapeMismatch{..}=>Error::InvalidDimension,D::ContextMismatch|D::UnexpectedContext=>Error::IdentityMismatch,_=>Error::CudaExecution}}
 impl<'ctx> OriginalNativeOutput<'ctx>{
  pub(in crate::qwen_forward) fn load(binding:&ModelBinding,context:&'ctx Context<'ctx>,dispatch:NativeHeadDispatch,with_embedding:bool)->Result<Self>{
-  let weights=binding.native_output_block(NativeOutputRole::Head).map_err(|_|Error::InvalidDimension)?;
+  // A refusal here is reported with its cause on stderr: the class alone (InvalidDimension) hides which of the
+  // binding, the weight block or the driver refused.
+  let weights=binding.native_output_block(NativeOutputRole::Head).map_err(|e|{eprintln!("OriginalNativeOutput::load: head block refused: {e:?}");Error::InvalidDimension})?;
   if !weights.matches(&binding.identity()){return Err(Error::IdentityMismatch);}
-  let head=context.original_native_head(weights.kind(),weights.columns(),weights.vocabulary(),weights.bytes(),dispatch).map_err(driver)?;
+  let head=context.original_native_head(weights.kind(),weights.columns(),weights.vocabulary(),weights.bytes(),dispatch).map_err(|e|{eprintln!("OriginalNativeOutput::load: native head refused: {e:?}");driver(e)})?;
   let mut owner=Self{binding:binding.identity(),context,head:Some(head),embed:None};
-  let operation=(||{if with_embedding{let embedding=binding.native_output_block(NativeOutputRole::Embedding).map_err(|_|Error::InvalidDimension)?;if !embedding.matches(&binding.identity()){return Err(Error::IdentityMismatch);}owner.embed=Some(context.original_native_embed(embedding.kind(),embedding.columns(),embedding.vocabulary(),embedding.bytes()).map_err(driver)?);}Ok(())})();
+  let operation=(||{if with_embedding{let embedding=binding.native_output_block(NativeOutputRole::Embedding).map_err(|e|{eprintln!("OriginalNativeOutput::load: embedding block refused: {e:?}");Error::InvalidDimension})?;if !embedding.matches(&binding.identity()){return Err(Error::IdentityMismatch);}owner.embed=Some(context.original_native_embed(embedding.kind(),embedding.columns(),embedding.vocabulary(),embedding.bytes()).map_err(|e|{eprintln!("OriginalNativeOutput::load: native embedding refused: {e:?}");driver(e)})?);}Ok(())})();
   if let Err(primary)=operation{let _=owner.close();return Err(primary);}Ok(owner)
  }
  fn validate(&self,binding:&ModelBinding,context:&Context<'_>)->Result<()>{if !self.binding.matches(&binding.identity())||!std::ptr::eq(context,self.context){return Err(Error::IdentityMismatch);}self.head.as_ref().ok_or(Error::IdentityMismatch)?.validate_context(context).map_err(driver)}
