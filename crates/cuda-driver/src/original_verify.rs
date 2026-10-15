@@ -28,7 +28,7 @@ use std::{cell::{Cell,RefCell},rc::Rc};
 const ASSET:&[u8]=concat!(include_str!("original_verify.ptx"),"\0").as_bytes();
 const QSA_ASSET:&[u8]=concat!(include_str!("original_verify_qsa.ptx"),"\0").as_bytes();
 const ASSET_SHA:[u8;32]=[208,218,218,103,21,251,128,139,179,40,130,145,253,74,92,41,231,143,215,250,110,112,242,185,77,34,15,134,11,180,51,83];
-const QSA_ASSET_SHA:[u8;32]=[130,225,214,191,118,57,197,214,252,147,5,82,181,230,245,44,154,21,248,242,171,148,103,186,214,91,145,199,227,210,24,150];
+const QSA_ASSET_SHA:[u8;32]=[245,123,65,130,226,25,43,231,245,211,25,231,165,224,47,170,95,194,69,192,97,66,108,210,191,193,57,207,69,58,220,5];
 const QSA_ENTRIES:&[&str]=&["verify_qsa_append_analytic","verify_qsa_append_table"];
 const RESERVE:usize=128<<20;
 const STATE_WORDS:usize=128*48*128;

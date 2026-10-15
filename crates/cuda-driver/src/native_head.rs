@@ -17,15 +17,15 @@ use std::{
     rc::Rc,
 };
 // Only integration's pinned compiled Original assets can replace these None values.
-const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+const NATIVE_ASSET_PIN: Option<(usize, [u8; 32])> = Some((7397248, [9, 86, 82, 197, 103, 14, 252, 128, 40, 47, 95, 117, 45, 14, 181, 89, 147, 96, 252, 1, 165, 192, 231, 41, 33, 195, 25, 199, 33, 163, 113, 227]));
 fn native_asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("native_head_native.ptx"), "\0").as_bytes(), NATIVE_ASSET_PIN)
 }
-const IQ_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+const IQ_ASSET_PIN: Option<(usize, [u8; 32])> = Some((752986, [100, 56, 247, 147, 26, 148, 169, 237, 58, 155, 164, 25, 175, 192, 224, 2, 130, 99, 51, 156, 74, 236, 201, 189, 213, 83, 138, 147, 224, 42, 1, 230]));
 fn iq_asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("native_head_iq.ptx"), "\0").as_bytes(), IQ_ASSET_PIN)
 }
-const SAMPLER_ASSET_PIN: Option<(usize, [u8; 32])> = None;
+const SAMPLER_ASSET_PIN: Option<(usize, [u8; 32])> = Some((497892, [134, 61, 177, 61, 198, 80, 35, 32, 110, 177, 164, 95, 41, 212, 185, 144, 166, 89, 87, 186, 21, 215, 131, 194, 50, 155, 189, 136, 236, 97, 51, 63]));
 fn sampler_asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("native_head_sampler.ptx"), "\0").as_bytes(), SAMPLER_ASSET_PIN)
 }

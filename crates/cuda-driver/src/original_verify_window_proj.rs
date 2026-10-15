@@ -100,7 +100,7 @@ const BF16_ENTRIES:&[&str]=&[
 pub(crate) static HEAD_NATIVE: AssetSpec = AssetSpec {
     name: "mtp_original_full_head_native.ptx",
     ptx: include_bytes!("mtp_original_full_head_native.ptx"),
-    sha: [218,92,166,59,230,97,73,85,77,24,176,58,230,163,234,41,95,123,44,151,175,189,100,145,68,94,225,174,10,41,226,66],
+    sha: [43,29,62,182,146,25,48,2,93,112,148,24,9,106,162,67,119,35,242,95,94,124,135,231,205,212,219,217,32,68,222,141],
     entries: HEAD_NATIVE_ENTRIES,
     unsealed: "Original verifier asset unsealed: mtp_original_full_head_native.ptx (native MMVQ / q8_1 quantize)",
 };

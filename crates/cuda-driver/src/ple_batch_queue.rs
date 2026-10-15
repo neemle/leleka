@@ -38,11 +38,11 @@ const ENTRIES: [&CStr; 7] = [
 // Root must replace BOTH with an actual compiled asset+SHA after source intake.
 // The placeholder never becomes a runnable success stand-in.
 const PACK_ENTRIES: [&CStr; 1] = [c"ple_pack"];
-const PTX_SHA256: Option<[u8; 32]> = Some([26, 56, 44, 190, 134, 123, 193, 147, 198, 175, 82, 146, 194, 203, 207, 189, 142, 47, 87, 205, 25, 80, 201, 13, 228, 243, 0, 0, 54, 116, 16, 179]);
+const PTX_SHA256: Option<[u8; 32]> = Some([95, 165, 201, 48, 244, 12, 180, 157, 158, 121, 163, 94, 25, 17, 198, 133, 129, 249, 44, 9, 119, 80, 239, 242, 140, 36, 94, 40, 112, 150, 74, 64]);
 const PACK_PTX_SHA256: Option<[u8; 32]> = Some([1, 89, 40, 237, 226, 2, 66, 198, 49, 81, 48, 123, 213, 2, 191, 152, 244, 251, 88, 11, 173, 43, 125, 52, 114, 238, 187, 161, 18, 149, 48, 179]);
 const PACK_PTX_BYTES: Option<usize> = Some(8276);
 const PACK_PTX: &[u8] = concat!(include_str!("ple_bf16_pack.ptx"), "\0").as_bytes();
-const PTX_BYTES: Option<usize> = Some(20911);
+const PTX_BYTES: Option<usize> = Some(19699);
 const PTX: &[u8] = concat!(include_str!("ple_native_batch.ptx"), "\0").as_bytes();
 fn assets() -> Result<[&'static [u8]; 2]> {
     let expected = PTX_SHA256.ok_or(Error::UnsupportedQwenOperation)?;

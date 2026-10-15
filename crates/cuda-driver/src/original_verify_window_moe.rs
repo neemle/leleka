@@ -64,7 +64,7 @@ const E_ROUTE: &str = "mtp_full_route";
 pub(crate) static ROUTER: AssetSpec = AssetSpec {
     name: "mtp_original_full_router.ptx",
     ptx: include_bytes!("mtp_original_full_router.ptx"),
-    sha: [197,185,51,181,1,6,131,169,42,218,65,77,49,33,86,187,222,135,198,197,155,177,248,131,113,58,6,130,161,89,32,228],
+    sha: [190,110,60,145,228,246,131,20,100,245,153,55,135,240,191,249,105,188,93,40,57,95,36,34,107,136,103,107,48,105,168,203],
     entries: &[E_ROUTE],
     unsealed: "Original verifier asset unsealed: mtp_original_full_router.ptx (native router top-10)",
 };
@@ -171,7 +171,7 @@ const EXPERT_ENTRIES: &[&str] = &[
 pub(crate) static EXPERTS: AssetSpec = AssetSpec {
     name: "original_verify_window_moe_experts.ptx",
     ptx: include_bytes!("original_verify_window_moe_experts.ptx"),
-    sha: [0; 32],
+    sha: [36, 210, 140, 205, 156, 58, 91, 190, 219, 235, 147, 59, 79, 235, 55, 111, 132, 10, 116, 226, 26, 68, 130, 23, 72, 140, 6, 238, 35, 130, 17, 87],
     entries: EXPERT_ENTRIES,
     unsealed: "Original verifier asset unsealed: original_verify_window_moe_experts.ptx (grouped native expert gate/up and down)",
 };

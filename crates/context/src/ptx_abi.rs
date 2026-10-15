@@ -110,7 +110,7 @@ mod tests {
             let text = committed(file);
             let state = abi_state(&text, entry, frozen, extra);
             assert!(
-                matches!(state, AbiState::Frozen | AbiState::Extended),
+                state == AbiState::Extended,
                 "{file}:{entry} has {:?} params, expected {frozen} or {}",
                 entry_param_count(&text, entry),
                 frozen + extra

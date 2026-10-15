@@ -87,8 +87,14 @@ pub struct PtxPin {
 }
 /// TODO-ROOT: freeze after `nvcc` build and the `#[ignore]d` GPU smoke.
 pub const KAR_DECODE_LEVELS_PIN: PtxPin = PtxPin {
-    source_sha256: [0; 32],
-    ptx_sha256: [0; 32],
+    source_sha256: [
+        19, 150, 144, 13, 105, 87, 184, 78, 93, 160, 43, 71, 157, 11, 101, 150, 134, 16, 117, 250,
+        161, 60, 121, 117, 131, 93, 199, 90, 90, 111, 127, 126,
+    ],
+    ptx_sha256: [
+        236, 105, 119, 135, 224, 0, 83, 16, 0, 94, 177, 105, 167, 88, 49, 94, 181, 80, 58, 199, 103,
+        26, 56, 73, 94, 234, 234, 244, 251, 42, 142, 201,
+    ],
 };
 
 /// Fail closed: zero pins, malformed bytes or a digest mismatch all refuse.

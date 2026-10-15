@@ -88,11 +88,11 @@
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_gr_norm.ptx",
-      "sha256": "ba95d7c5b27cc9d4c1cfbc6b3bcd000e5ba29b124c661c090515c86d8237e05c"
+      "sha256": "06d6177b482cb67413c6596a0291b4dab1850332164a9212aff67b9efdf21120"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_gr_post.ptx",
-      "sha256": "e884c4a3a20695c798d48b156657ff24b9322c1568430f5144cfdaeed14ef25a"
+      "sha256": "9b479c0f412ae00773815c9a6d89d7f4c3f7a9f0f691876de805eb38178d9790"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
@@ -100,11 +100,11 @@
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
-      "sha256": "da5ca63be66149554d18b03ae6a3ea295f7b2c97afbd6491445ee1ae0a29e242"
+      "sha256": "2b1d3eb6921930025d709418096aa2437723f25f5e7c87e7cdd4dbd92044de8d"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_router.ptx",
-      "sha256": "c5b933b5010683a92ada414d312156bbde87c6c59bb1f883713a0682a15920e4"
+      "sha256": "be6e3c91e4f6831464f5993787f0bff969bc5d28395f24226b88676b3069a8cb"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx",
@@ -124,19 +124,19 @@
     },
     {
       "ptx": "crates/cuda-driver/src/ple_native_batch.ptx",
-      "sha256": "1a382cbe867bc193c6af5292c2cbcfbd8e2f57cd1950c90de4f30000367410b3"
+      "sha256": "5fa5c930f40cb49d9e79a35e1911c68581f92c097750eff28c245e2870964a40"
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_decode_postops.ptx",
-      "sha256": "000a824e087c569bfa4cbad8dc919f845cba2a86348bbff1e7fcd206dc28b3a9"
+      "sha256": "fd76e6f84557d7f2a62ac56e16d5e4f78862e756ef9852b04d591999213a5119"
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
-      "sha256": "261233f1975941a86d0ffa7b9a2e26250163ddea682874bc85aaad8d9b20c1a0"
+      "sha256": "486a73b06b3a34f298f57e92c20cc8394dc59d7bd84b5cccf8da53aa5081ac9f"
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
-      "sha256": "ab672a54a7b9131d85b248cf56b409342634f9280b9b18482850fba3b66b1100"
+      "sha256": "748a2e0d5fcd12a9d49a20fa1556190b22b0630680c7a4ef398d901f47f471b3"
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_prompt_select.ptx",

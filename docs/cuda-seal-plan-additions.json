@@ -24,8 +24,8 @@
    },
    "rust_fields_to_fill": {},
    "encoding": "include_bytes",
-   "seal_sha256": null,
-   "seal_length": null,
+   "seal_sha256": "9041e250f6ffca2f849c20605a3f758c54f7856e7cd015c8a1da6625048d6aac",
+   "seal_length": 216290,
    "entries": [
     "leleka_qsa_prompt_attn_v1_i8",
     "leleka_qsa_prompt_attn_f16",
@@ -71,8 +71,8 @@
     ]
    },
    "encoding": "concat_include_str",
-   "seal_sha256": null,
-   "seal_length": null,
+   "seal_sha256": "be353e619a15a566e57bae12a0bf30cc1712a281bce6928f3bb76c14e5114bba",
+   "seal_length": 208590,
    "entries": [
     "leleka_native_flash_attn_short"
    ],
@@ -100,8 +100,8 @@
    },
    "rust_fields_to_fill": {},
    "encoding": "include_bytes",
-   "seal_sha256": null,
-   "seal_length": null,
+   "seal_sha256": "3e57326d0dd6aec8147e6cf837ceca9d779ba06ea67bf4311b3ce0baa6d04d69",
+   "seal_length": 5267,
    "entries": [
     "leleka_original_mmq_copy1",
     "leleka_original_mmq_strata_q2",
@@ -144,8 +144,8 @@
     ]
    },
    "encoding": "concat_include_str",
-   "seal_sha256": null,
-   "seal_length": null,
+   "seal_sha256": "587b097a201a6730e8fe5543291987bbf807da72da12b8e0a169f9e5e8f6a658",
+   "seal_length": 870,
    "entries": [
     "leleka_poison_f32"
    ],
@@ -186,8 +186,8 @@
     ]
    },
    "encoding": "concat_include_str",
-   "seal_sha256": null,
-   "seal_length": null,
+   "seal_sha256": "3ab4d12a5e97c4e2f4602c6c872372c5c0685d8cf1a20260af6e0f5205ac76d5",
+   "seal_length": 303521,
    "entries": [
     "leleka_s_gemv_2",
     "leleka_s_gemv_4",

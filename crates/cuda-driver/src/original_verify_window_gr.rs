@@ -83,8 +83,8 @@ pub(crate) static GR_NORM: AssetSpec = AssetSpec {
     name: "mtp_original_full_gr_norm.ptx",
     ptx: include_bytes!("mtp_original_full_gr_norm.ptx"),
     sha: [
-        186, 149, 215, 197, 178, 124, 201, 212, 193, 207, 188, 107, 59, 205, 0, 14, 91, 162, 155, 18, 76, 102, 28, 9, 5,
-        21, 200, 109, 130, 55, 224, 92,
+        6, 214, 23, 123, 72, 44, 182, 116, 19, 198, 89, 106, 2, 145, 180, 218, 177, 133, 3, 50, 22,
+        74, 146, 18, 175, 246, 123, 158, 253, 242, 17, 32,
     ],
     entries: &["mtp_full_gr_norm"],
     unsealed: "Original verifier asset unsealed: mtp_original_full_gr_norm.ptx (native weighted RMS norm)",
@@ -93,8 +93,8 @@ pub(crate) static GR_POST: AssetSpec = AssetSpec {
     name: "mtp_original_full_gr_post.ptx",
     ptx: include_bytes!("mtp_original_full_gr_post.ptx"),
     sha: [
-        232, 132, 196, 163, 162, 6, 149, 199, 152, 212, 139, 21, 102, 87, 255, 36, 185, 50, 44, 21, 104, 67, 15, 81, 68,
-        207, 218, 238, 209, 78, 242, 90,
+        155, 71, 156, 15, 65, 42, 224, 7, 115, 129, 92, 154, 109, 137, 215, 244, 195, 247, 169, 240,
+        246, 145, 135, 109, 232, 5, 235, 56, 23, 141, 151, 144,
     ],
     entries: &["mtp_full_down_silu", "mtp_full_pre_final", "mtp_full_native_write"],
     unsealed: "Original verifier asset unsealed: mtp_original_full_gr_post.ptx (native hc silu / gate / write)",
@@ -103,8 +103,8 @@ pub(crate) static PLE_BATCH: AssetSpec = AssetSpec {
     name: "ple_native_batch.ptx",
     ptx: concat!(include_str!("ple_native_batch.ptx"), "\0").as_bytes(),
     sha: [
-        26, 56, 44, 190, 134, 123, 193, 147, 198, 175, 82, 146, 194, 203, 207, 189, 142, 47, 87, 205, 25, 80, 201, 13, 228,
-        243, 0, 0, 54, 116, 16, 179,
+        95, 165, 201, 48, 244, 12, 180, 157, 158, 121, 163, 94, 25, 17, 198, 133, 129, 249, 44, 9,
+        119, 80, 239, 242, 140, 36, 94, 40, 112, 150, 74, 64,
     ],
     entries: &["ple_gate", "ple_rms", "ple_broadcast", "ple_conv", "ple_history"],
     unsealed: "Original verifier asset unsealed: ple_native_batch.ptx (native PLE post-ops)",

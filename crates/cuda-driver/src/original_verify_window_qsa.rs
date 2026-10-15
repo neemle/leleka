@@ -54,8 +54,8 @@ pub(crate) static DECODE_POSTOPS: AssetSpec = AssetSpec {
     name: "qsa_decode_postops.ptx",
     ptx: include_bytes!("qsa_decode_postops.ptx"),
     sha: [
-        0, 10, 130, 78, 8, 124, 86, 155, 250, 76, 186, 216, 220, 145, 159, 132, 92, 186, 42, 134, 52, 139, 191, 241,
-        231, 252, 210, 6, 220, 40, 179, 169,
+        253, 118, 230, 248, 69, 87, 215, 242, 166, 42, 197, 110, 22, 213, 228, 247, 136, 98, 231,
+        86, 239, 152, 82, 176, 77, 89, 25, 153, 33, 58, 81, 25,
     ],
     entries: DECODE_POSTOPS_ENTRIES,
     unsealed: "Original verifier asset unsealed: qsa_decode_postops.ptx (QSA RMS norm / RoPE)",
@@ -65,8 +65,8 @@ pub(crate) static SPLIT: AssetSpec = AssetSpec {
     name: "qsa_prompt_postops.ptx",
     ptx: include_bytes!("qsa_prompt_postops.ptx"),
     sha: [
-        38, 18, 51, 241, 151, 89, 65, 168, 109, 15, 250, 123, 154, 46, 38, 37, 1, 99, 221, 234, 104, 40, 116, 188,
-        133, 170, 173, 141, 155, 32, 193, 160,
+        72, 106, 115, 176, 107, 58, 52, 242, 152, 245, 126, 146, 194, 12, 200, 57, 77, 197, 157,
+        123, 216, 75, 92, 204, 248, 218, 83, 170, 80, 129, 172, 159,
     ],
     entries: SPLIT_ENTRIES,
     unsealed: "Original verifier asset unsealed: qsa_prompt_postops.ptx (QSA q/gate split)",
@@ -98,8 +98,8 @@ pub(crate) static RESOLVER: AssetSpec = AssetSpec {
     name: "qsa_prompt_resolver.ptx",
     ptx: include_bytes!("qsa_prompt_resolver.ptx"),
     sha: [
-        171, 103, 42, 84, 167, 185, 19, 29, 133, 178, 72, 207, 86, 180, 9, 52, 38, 52, 249, 40, 11, 155, 24, 72, 40,
-        80, 251, 163, 182, 107, 17, 0,
+        116, 138, 46, 13, 95, 205, 18, 169, 212, 154, 32, 250, 21, 86, 25, 11, 34, 176, 99, 6, 128,
+        199, 164, 239, 57, 141, 144, 31, 71, 244, 113, 179,
     ],
     entries: RESOLVER_ENTRIES,
     unsealed: "Original verifier asset unsealed: qsa_prompt_resolver.ptx (KV streaming resolve)",
@@ -119,7 +119,7 @@ pub(crate) static ATTENTION: AssetSpec = AssetSpec {
 pub(crate) static GATE: AssetSpec = AssetSpec {
     name: "original_verify_window_qsa_gate.ptx",
     ptx: include_bytes!("original_verify_window_qsa_gate.ptx"),
-    sha: [0; 32],
+    sha: [16, 128, 124, 76, 98, 216, 191, 75, 231, 92, 251, 26, 80, 119, 252, 62, 0, 220, 143, 64, 234, 102, 155, 34, 220, 255, 123, 120, 83, 171, 121, 73],
     entries: GATE_ENTRIES,
     unsealed: "Original verifier asset unsealed: original_verify_window_qsa_gate.ptx (QSA output gate, native_qsa.cu --use_fast_math)",
 };

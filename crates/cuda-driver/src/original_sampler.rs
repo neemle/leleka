@@ -19,7 +19,7 @@ const ENTRIES: &[&CStr] = &[
 ];
 // Root supplies only a pinned NUL-terminated compiled Original asset after integration.
 // No executable placeholder and no environment substitution.
-const ASSET_PIN: Option<(usize, [u8; 32])> = None;
+const ASSET_PIN: Option<(usize, [u8; 32])> = Some((475756, [89, 26, 163, 221, 165, 47, 65, 240, 209, 149, 65, 108, 240, 147, 150, 37, 104, 210, 248, 61, 111, 118, 42, 150, 120, 190, 97, 148, 108, 236, 183, 91]));
 fn asset() -> Option<&'static [u8]> {
     crate::sealed_ptx::pinned(concat!(include_str!("original_sampler.ptx"), "\0").as_bytes(), ASSET_PIN)
 }
