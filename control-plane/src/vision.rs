@@ -326,7 +326,7 @@ impl Vision {
         if self.alive().await {
             return Ok(());
         }
-        eprintln!("starting the vision encoder again ...");
+        crate::elog!("starting the vision encoder again ...");
         self.restart().await
     }
 

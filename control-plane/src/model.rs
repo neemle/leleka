@@ -93,7 +93,7 @@ pub async fn verify(manifest: &Manifest, output: &Path) -> Result<()> {
     for file in &manifest.files {
         let path = output.join(&file.name);
         verify_one(file, &path).await?;
-        eprintln!("verified {}", path.display());
+        crate::elog!("verified {}", path.display());
     }
     Ok(())
 }
@@ -163,7 +163,7 @@ async fn fetch_one_with_retry(
             Ok(()) => return Ok(()),
             Err(error) if attempt < FETCH_ATTEMPTS && retryable_fetch_error(error.as_ref()) => {
                 let delay = Duration::from_secs(1 << (attempt - 1));
-                eprintln!(
+                crate::elog!(
                     "temporary download failure for {} (attempt {attempt}/{FETCH_ATTEMPTS}): {error}; retrying in {}s",
                     file.name,
                     delay.as_secs()
@@ -226,7 +226,7 @@ async fn fetch_one(
     match fs::metadata(&destination).await {
         Ok(_) => {
             verify_one(file, &destination).await?;
-            eprintln!("already verified {}", destination.display());
+            crate::elog!("already verified {}", destination.display());
             return Ok(());
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -288,7 +288,7 @@ async fn fetch_one(
         .await?;
     let mut received = offset;
     let mut progress_at = tokio::time::Instant::now();
-    eprintln!("fetching {}: {received}/{} bytes", file.name, file.size);
+    crate::elog!("fetching {}: {received}/{} bytes", file.name, file.size);
     while let Some(chunk) = response.chunk().await? {
         received = received
             .checked_add(chunk.len() as u64)
@@ -299,7 +299,7 @@ async fn fetch_one(
         writer.write_all(&chunk).await?;
         hasher.update(&chunk);
         if progress_at.elapsed() >= Duration::from_secs(10) {
-            eprintln!(
+            crate::elog!(
                 "fetching {}: {received}/{} bytes ({:.1}%)",
                 file.name,
                 file.size,
@@ -327,7 +327,7 @@ async fn fetch_one(
         return Err(format!("SHA-256 mismatch for {}", file.name).into());
     }
     fs::rename(&partial, &destination).await?;
-    eprintln!("downloaded {}", destination.display());
+    crate::elog!("downloaded {}", destination.display());
     Ok(())
 }
 

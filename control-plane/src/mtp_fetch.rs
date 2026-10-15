@@ -331,7 +331,7 @@ impl Fetcher {
                 Err(error) if attempt + 1 == HEADERS_ATTEMPTS => return Err(error),
                 Err(error) => {
                     tokio::time::sleep((self.backoff)(attempt)).await;
-                    eprintln!("retry {url}: {error}");
+                    crate::elog!("retry {url}: {error}");
                 }
             }
         }
@@ -351,7 +351,9 @@ impl Fetcher {
             && response.status() == StatusCode::NOT_FOUND
             && !self.repo.contains("/resolve/main/")
         {
-            eprintln!("the checkpoint's pinned revision is gone: reading its current files (main)");
+            crate::elog!(
+                "the checkpoint's pinned revision is gone: reading its current files (main)"
+            );
             if let Some(at) = self.repo.rfind("/resolve/") {
                 self.repo = format!("{}/resolve/main/", &self.repo[..at]);
             }
@@ -538,7 +540,7 @@ impl Fetcher {
                         .await?;
                     file.write_all(&data)?;
                     position = end + 1;
-                    eprintln!(
+                    crate::elog!(
                         "{} {:.0}%",
                         row.name,
                         100.0 * (position - row.start) as f64 / row.bytes as f64
@@ -563,7 +565,7 @@ impl Fetcher {
                     )
                     .into());
                 }
-                eprintln!(
+                crate::elog!(
                     "{}: wrong bytes (sha256 {}...), fetching it again",
                     row.name,
                     &digest[..12]
@@ -674,7 +676,7 @@ pub async fn cli(args: &[String]) -> Result<i32> {
         "verify" => {
             let bad = fetcher.verify(&out);
             for name in &bad {
-                eprintln!("MTP tensor missing or corrupt: {name}");
+                crate::elog!("MTP tensor missing or corrupt: {name}");
             }
             Ok(if bad.is_empty() { 0 } else { BAD })
         }

@@ -484,7 +484,7 @@ impl Config {
             file.sampling.as_ref().unwrap_or(&serde_json::Value::Null),
         )?;
         for ignored in &sampling.ignored {
-            eprintln!("config sampling.{ignored}: unknown key, ignored");
+            crate::elog!("config sampling.{ignored}: unknown key, ignored");
         }
         if let Some(value) = &file.reasoning_budget_tokens {
             leleka_serving_policy::reasoning::parse_budget(None, Some(value))
@@ -628,9 +628,11 @@ impl Config {
             crate::doctor::check(requirement).await?;
             if let Some(policy) = self.cuda_memory {
                 let selected = policy.select().await?;
-                eprintln!(
+                crate::elog!(
                     "cuda_memory: selected {} for declared {} + {} MiB; allocation is not reserved",
-                    selected.uuid, policy.required_mib, policy.reserve_mib
+                    selected.uuid,
+                    policy.required_mib,
+                    policy.reserve_mib
                 );
                 self.worker
                     .as_mut()

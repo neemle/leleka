@@ -938,7 +938,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         tokio::spawn(async move { hub.start().await });
     }
     if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
-        eprintln!("CORS on /v1/*: WARNING: any web page may use the model (no API key)");
+        strata_control::elog!(
+            "CORS on /v1/*: WARNING: any web page may use the model (no API key)"
+        );
     }
     if let Some(path) = config.tokenizer_dir.as_deref() {
         state.tokenizer = Some(Arc::new(tokenizer::Tokenizer::from_assets(path)?));
@@ -949,7 +951,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     // The image encoder starts before the engine: a GPU encoder takes its VRAM first, and the engine sizes its
     // cache from what is left.
     if let Some(vision) = config.vision.take() {
-        eprintln!("loading the vision encoder ...");
+        strata_control::elog!("loading the vision encoder ...");
         state.vision = Some(strata_control::vision::Vision::start(vision).await?);
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -968,7 +970,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         ))
     });
     if let (Some(idle), true) = (config.idle_unload, state.control.is_some()) {
-        eprintln!(
+        strata_control::elog!(
             "the model unloads after {} s without requests",
             idle.as_secs_f64()
         );
@@ -981,7 +983,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             poll,
         ));
     }
-    eprintln!("strata-control listening on {}", listener.local_addr()?);
+    strata_control::elog!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let state_mcp = state.mcp.clone();
     let state_vision = state.vision.clone();
@@ -992,7 +994,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             shutdown_signal().await;
             lifecycle.begin_shutdown();
             if !shutdown_grace.is_zero() && !lifecycle.wait_drained(shutdown_grace).await {
-                eprintln!("Shutdown admission grace expired; stopping worker");
+                strata_control::elog!("Shutdown admission grace expired; stopping worker");
             }
             let _ = server_shutdown.send(true);
         })
