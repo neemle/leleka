@@ -47,3 +47,26 @@ prefills the ids on the integrated GPU (every position's hidden state), projects
 same format. Against `llama-reference.jsonl` (two kernel variants, see the table in `docs/igpu-prefill.md`): 97.1% / mean KL 0.0100 and 95.3% / 0.0121; first variant: best token agrees 97.1% (372/383), mean KL 0.0100, NLL 1.2976 vs
 1.2828. Against the CPU decoder's own dump: 97.4% (373/383), mean KL 0.0067, NLL 1.2976 vs 1.2979. Details and
 caveats in `docs/igpu-prefill.md`.
+
+## Longer reference set (`set2/`, 2026-10-15)
+
+Four texts of 770-957 tokens (excerpts of this repository's design notes and one Rust source file, wrapped in the
+Harmony format; `*.txt`, ids in `*.ids`) with llama.cpp 2.55.0 top-20 log-probabilities (`*.llama.jsonl`; same server
+settings as above, ids from the server's `/tokenize` with special tokens parsed). 3,395 positions in total.
+
+Mean KL against llama.cpp (best-token agreement in brackets):
+
+| Text | CPU AVX-VNNI | iGPU prefill | NPU prefill |
+| --- | --- | --- | --- |
+| code-rust (957) | 0.037 (93.3%) | 0.042 (92.1%) | 0.051 (92.3%) |
+| docs-cpu (864) | 0.023 (92.7%) | 0.031 (91.6%) | 0.034 (92.1%) |
+| docs-npu (804) | 0.042 (91.3%) | 0.036 (92.9%) | 0.043 (90.9%) |
+| table-igpu (770) | 0.016 (93.4%) | 0.020 (91.6%) | 0.023 (90.8%) |
+
+Noise floor on `table-igpu` (the CPU build against itself): scalar kernels vs AVX-VNNI give KL 0.016 and 92.5%
+agreement, the same as the CPU against llama.cpp (0.016, 93.4%); AVX2 and AVX-VNNI are bit-identical (KL 0). So on
+texts of this length the 95% / 0.012 criteria above are tighter than the rounding noise between two correct builds,
+and they must not be applied to these texts. Use the set2 table as a relative comparison: the iGPU and NPU prefill
+paths sit 0.004-0.015 KL above the CPU path, about one noise-floor step, with next-token NLL differences within
++-0.03 of llama.cpp's. The criteria still need a recalibration (for example against the noise floor of each text);
+that has not been done.
