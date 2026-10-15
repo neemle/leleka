@@ -1,0 +1,2482 @@
+{
+ "schema": 1,
+ "tool": "scripts/gpu-bringup/sm86_assets.py build",
+ "target_arch": "sm_86",
+ "source_arch": "sm_120",
+ "nvcc": "Cuda compilation tools, release 13.2, V13.2.86",
+ "toolkit_lock_sha256": "3dc04516bf58fd215d4a7421b874d64a26e230a214192790b4a654bb4026fdfb",
+ "toolkit_provenance_present": true,
+ "claims": "structural only: ptxas -arch=sm_86 accepts each file and it exports the same .entry names with the same parameter counts as its sm_120 original; no numerical or performance claim",
+ "assets": [
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qwen_qsa_attention.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 26737,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/assets/qwen_qsa_attention.ptx",
+   "sm120_sha256": "91219cfbc1a77c4bb66661060ac939a50dc4c4d7d4db8d50bc59fbcd167562b2",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 26736,
+   "sm86_sha256": "c111c6126a3a675ec88720881d4699a6e72184d2f455879ae0855c56b848bea1"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qwen_qsa_attention_native.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 3139,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/assets/qwen_qsa_attention_native.ptx",
+   "sm120_sha256": "7772e4e75d78a9910144ca108551800fd4296955781540afb65f53d612d7e1f3",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 3138,
+   "sm86_sha256": "dab3fd1ce3de7efc941ecb2684336dea26e361d6c50abd45dcf20f2e1e8f86dd"
+  },
+  {
+   "entries": 9,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qwen_qsa_native.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 31598,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/assets/qwen_qsa_native.ptx",
+   "sm120_sha256": "d60489fb70ce4370047bf54fae8dd46dfb53bb73b1618c58942932a789d064c5",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 31597,
+   "sm86_sha256": "918c741ab3de0c8e3a4db0f454bcfc739b9badcd58dd047cc5fd872e99c01ef0"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qwen_qsa_select.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 41468,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/assets/qwen_qsa_select.ptx",
+   "sm120_sha256": "e094e10f84cca612ca28596aa394ee999e33fe7bc84b359bfab6da0730d4a519",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 41467,
+   "sm86_sha256": "e8adf45c34908fa7f1583d1da0c58304fa0229bc2e3743c2aa3058f9e26ff27b"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "bf16_f32_mmvf.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5980,
+   "sm120_nvcc": null,
+   "sm120_path": "crates/cuda-driver/src/bf16_f32_mmvf.ptx",
+   "sm120_sha256": "044543f681bb23eb9cae602b1a16aa7b2386d6d5c3b15cc41987338bd613b1c3",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 5979,
+   "sm86_sha256": "a411243ebea0921be4d3ba823a4d6cffa1d2ed8b1918949a01444a244974ba66"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "device_poison.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 870,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/device_poison.ptx",
+   "sm120_sha256": "587b097a201a6730e8fe5543291987bbf807da72da12b8e0a169f9e5e8f6a658",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 869,
+   "sm86_sha256": "ab97015fd47e02e2bfde42492562a552ef78b60b99f0f1f3bb435a3c0c8259a9"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_cvec.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 28943,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_cvec.ptx",
+   "sm120_sha256": "193add5cb448f5e193f20ff248ca4459abb962b472663c00d18941313bfa3ebc",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 28942,
+   "sm86_sha256": "0943c5c04ef8634b8eb61133329ad730f6bc39dc4e55ce9ac625871fa1625878"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_keyless.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 3760,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_keyless.ptx",
+   "sm120_sha256": "1ab8b8156e8c824131c00cecda177fe57d74b286a02b7e5afdfa39acadaa33e6",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 3759,
+   "sm86_sha256": "0a16c1195e25747cb07b1834f7c452b8910c27ac2b7d30b9f6687d28cc76b8b9"
+  },
+  {
+   "entries": 4,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_kv_q4.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 36319,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_kv_q4.ptx",
+   "sm120_sha256": "74665b016fde9dc4f50a36e62cbf2e578c735e48e3be51b70734e9e53942cde7",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 36318,
+   "sm86_sha256": "361db3e8471e42778a4b7d459af7289aa8e8017bb3a7455e6aa2e049b22ad093"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_kv_q8.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 32973,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_kv_q8.ptx",
+   "sm120_sha256": "43c308960830833e29329907e27be5203ef3bc89cc7d0a9176270dc18732d600",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 32972,
+   "sm86_sha256": "4be6eba3ae08f212eb89607cea56638c10fa12ee40985bebee997544aed7adc7"
+  },
+  {
+   "entries": 5,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_kv_stream.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 34329,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_kv_stream.ptx",
+   "sm120_sha256": "4f71e720e0ca950d321ba3cbb20082ca473e9839b76d08898e95b6623bfffe50",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 34328,
+   "sm86_sha256": "9f992044702d0ca2f8cc0bfdfdb75547599f912615ffdb7cdb56cc063ce8d6cf"
+  },
+  {
+   "entries": 4,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "experimental_qsa_attn.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 128247,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/experimental_qsa_attn.ptx",
+   "sm120_sha256": "5623a5ae9b2ebd2fa010c334367ffc54879ac6df76aef08381dbd32b0f7ef311",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 128246,
+   "sm86_sha256": "2de609a4bf6eb880be594d47c07fe40a78d25d70c74ecda79582bd61217499e2"
+  },
+  {
+   "entries": 6,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "gdn_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 35268,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/gdn_fixed.ptx",
+   "sm120_sha256": "7b2f203ce1b1b4c7e63bb56a1f7c351a213e1f5df9711ad2d8db3047aead9e25",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 35267,
+   "sm86_sha256": "0982298ea9f8e4bfa70eefb1dee0a4307374389b3d604df5ea507f35b52fe410"
+  },
+  {
+   "entries": 5,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "gr_batch_preview.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 24701,
+   "sm120_nvcc": null,
+   "sm120_path": "crates/cuda-driver/src/gr_batch_preview.ptx",
+   "sm120_sha256": "c856b6f52d41d7e8f88d7c63ed683b947310088710f662bcad0afced3ef65cac",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 24700,
+   "sm86_sha256": "8d110fc6f313fe9bda2b70703e258376136680257d029a147194933af0fe012e"
+  },
+  {
+   "entries": 5,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "gr_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 22739,
+   "sm120_nvcc": null,
+   "sm120_path": "crates/cuda-driver/src/gr_fixed.ptx",
+   "sm120_sha256": "deaa95e61d25ff87fd531b62d5c29309b69a377118204eefaee310af4ecffa8b",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 22738,
+   "sm86_sha256": "3ad9956cca9641a82f3dea260658b7347fdfcbcb484cfb21b24b93b75886b181"
+  },
+  {
+   "entries": 8,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "gr_native_batch.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 29664,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/gr_native_batch.ptx",
+   "sm120_sha256": "10a3e836b902e9a387055e980c3ed045e90bdc251ee1e6be576681618f621db2",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 29663,
+   "sm86_sha256": "daec53684c0cc3088d46e924142dd36132a59fb787165694d14827afd310d9c9"
+  },
+  {
+   "entries": 9,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "gr_prompt_device.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 46298,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/gr_prompt_device.ptx",
+   "sm120_sha256": "39c4eacc211fa45fe368ee502d3d3ff21241e6fe24d5d1211c6e18ef0d372870",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 46297,
+   "sm86_sha256": "1ccff9a5ce9f1ab79cf8f5c81dfd2a775ad838115c09414e0e1cdb3f347f356b"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "head_greedy.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 4291,
+   "sm120_nvcc": null,
+   "sm120_path": "crates/cuda-driver/src/head_greedy.ptx",
+   "sm120_sha256": "789fb7fcd5564deaac9ebd24797d3a15cdbb7c45f397a772057a6c5ed3f52eb1",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 4290,
+   "sm86_sha256": "00a5e1176cc8952819415f622b886eeac3d67b1f2bd5a4f9c72ede9785dfd86e"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "iq2_s_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 46912,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/iq2_s_q8_1.ptx",
+   "sm120_sha256": "a31e653da8c222e1671cf25ed19017eeb0b3ef4d890c0142b181f3d5bcfcfb2c",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 46911,
+   "sm86_sha256": "c6cae7c0396179040b0c88f3cebd2470df9269ad5dc66e9e227f600d1e79ed9b"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "iq3_native_integer_mma.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 17927,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/iq3_native_integer_mma.ptx",
+   "sm120_sha256": "3bfb20c531d0d574cdd012da9fd0cae063f616d1a070e0201799ab11d7368e63",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 17926,
+   "sm86_sha256": "710eda43a5428c1fbeccc676820893980ea3cf1df1224717ea9519b2e139e376"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "iq3_s_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 24712,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/iq3_s_q8_1.ptx",
+   "sm120_sha256": "94f798c00813c2fb860b4bf77be9225767d408955e3421330ac34a4ebd43978f",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 24711,
+   "sm86_sha256": "b19860070e69dccd5e98d1e6bc7cddcda2928efbd3f0bd21568fd1ae7d4ae927"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "iq3_xxs_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 15564,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/iq3_xxs_q8_1.ptx",
+   "sm120_sha256": "f9c10814f37b75babcaee1028b4a1375e530220f863ab3801beb8fcb5a19733f",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 15563,
+   "sm86_sha256": "94655f228915dd3d0ae5dc3adedef8fceb069820ae17e15db94944427948afda"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "iq4_nl_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 38554,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/iq4_nl_q8_1.ptx",
+   "sm120_sha256": "189b02cee8186379fb7b0bd07a831e1fb2764d29a98a17fd2b516c5459f9d4ce",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 38553,
+   "sm86_sha256": "eb57bbff87556375e2f984955b7d289df1fcabf8ca208488fa73bb3dc2e81176"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "iq4_xs_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 62854,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/iq4_xs_q8_1.ptx",
+   "sm120_sha256": "2c853bade2bb62b67167b7cbe00324616c7287c60ab5fb8a41d2b5690197f1b4",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 62853,
+   "sm86_sha256": "49bf1b116ad9a8427d7b6401ae414a2bd7813c744d968a9926b9cc4a223e96d6"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "kar_decode_levels.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 18428,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/kar_decode_levels.ptx",
+   "sm120_sha256": "ec697787e0005310005eb169a758315eb5503ac7671a38495eeaeaf4fb2a8ec9",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 18427,
+   "sm86_sha256": "b941afb117d77a5732c1666a25291ab9bfd6172528bd6b527c37397f24fd77c4"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "kar_ple_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5210,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/kar_ple_fixed.ptx",
+   "sm120_sha256": "03c9f663495beaf1dd42025f14809b7bfb8cd7ad4c7fb55e173a79b1a9720c3b",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 5209,
+   "sm86_sha256": "76da126439b093f39eda7714299b6df9c9a60faf43cb758f49f3124275cecf56"
+  },
+  {
+   "entries": 24,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-adaptive-fixup.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 445570,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-adaptive-fixup.ptx",
+   "sm120_sha256": "e814d75021a73c3831023d29818472232db44729213df10d60c47863aa477278",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 445569,
+   "sm86_sha256": "a50b8a994009a3c60ed829aa45f7b17123401295bdaa4e03e871b4393c2af91c"
+  },
+  {
+   "entries": 24,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-adaptive-selected.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 3249625,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-adaptive-selected.ptx",
+   "sm120_sha256": "0c7fa10828020b9ec89b8b2fe585502c8489be92f1f825187d4c6b90f1064948",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 3249624,
+   "sm86_sha256": "3f3cbc5f2d2dc82383b15a0daff07fb677cc4e45fb35737ddc61412fff3f792c"
+  },
+  {
+   "entries": 4,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-fixup-selected.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 183342,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-fixup-selected.ptx",
+   "sm120_sha256": "32a0c8c5458bce5f2e07c7957e39aa97beac8d79bfad4a954c91dce397a47971",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 183341,
+   "sm86_sha256": "bd2a21aa9859c31d70979d897ce7b79cd4483cded80a3b11bc2424dc13bc670c"
+  },
+  {
+   "entries": 14,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-original-formats-fixup.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 309892,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-original-formats-fixup.ptx",
+   "sm120_sha256": "a66a856ce4978220bbb01257f334e44846ceb34d5dc306dfbeba95657e050bf3",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 309891,
+   "sm86_sha256": "d2166931f05452de65ed06d1b060a94c27a8688ef59b5ffc960869647a44848b"
+  },
+  {
+   "entries": 14,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-original-formats.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 2072448,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-original-formats.ptx",
+   "sm120_sha256": "29d92dea14099586c57c970a3646a78e631a499a7157d56aa0e20ac1e0b40136",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 2072447,
+   "sm86_sha256": "e06dadbb57a9f0dc0b20d8b47fdd62a4c84675ccd4170d4248956c09b4fbd21e"
+  },
+  {
+   "entries": 4,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq-selected.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 955352,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq-selected.ptx",
+   "sm120_sha256": "5a56d8eb66f1f98e3cb3ab75181e0f263e4d51c4e71e27ab2bc99a1a3b7c01cb",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 955351,
+   "sm86_sha256": "c15b580a9fdc856739fca0a56857fc7e7ec01b4f1c993ffb2ede046601048628"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq_native_resident_d4.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5199,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq_native_resident_d4.ptx",
+   "sm120_sha256": "ea33d3d1dbc3c6398155efa192b5bb4d5a25f73f6e8af65f2ddc1b9195bb3eeb",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 5198,
+   "sm86_sha256": "954e265c1d6a60536c936d3e01240213c50df2aec88c5f4288a5d5f6e3b7c114"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mmq_original_prefill_misc.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5267,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mmq_original_prefill_misc.ptx",
+   "sm120_sha256": "3e57326d0dd6aec8147e6cf837ceca9d779ba06ea67bf4311b3ce0baa6d04d69",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 5266,
+   "sm86_sha256": "7fb74e54b7af58dd650d17aaa40ca23157d7b9886bbaf70f8b7109c5a7a974f2"
+  },
+  {
+   "entries": 3,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mmq_resident_helpers.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 4045,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mmq_resident_helpers.ptx",
+   "sm120_sha256": "870c6bc8a6ec320a059c50be9d5c962fedec86634d988fc0e6b9d7edea118d89",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 4044,
+   "sm86_sha256": "668f3595ce0dc712772b80bda3b85b5f05dd89232a0a150046ff1fc4b1379094"
+  },
+  {
+   "entries": 4,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "moe_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 24983,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/moe_fixed.ptx",
+   "sm120_sha256": "eb25f45f2bf1cd3be57e0b5f326a63f666059a58706d7a2bd470526c22c0f67a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 24982,
+   "sm86_sha256": "67258fde60e2e5d0e50be8cbd63b0de42e33f722b16140e1b071857b47aaa8be"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_down_iq4_nl.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 8620,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_down_iq4_nl.ptx",
+   "sm120_sha256": "0b7ba2b00b91b664505182bef32cacad063f11ee37ed931329648d3ee4a04d5a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 8619,
+   "sm86_sha256": "7dcfdb608316cb28f0776a10f840b19881435c75b7f4f22ba2c3fef9e5bb89cb"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_down_q2_0.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 13458,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_down_q2_0.ptx",
+   "sm120_sha256": "947d08c4109a197aa1fafca4e8c9823c91a8bda034b162792c839a67975519da",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 13457,
+   "sm86_sha256": "fc1afa0b724338d931481f41616b8d251f150d065d91151a7712f9a941ce254f"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq2_s.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 42048,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq2_s.ptx",
+   "sm120_sha256": "1e5c057cfb36d351ccb2ba546cf295d13bfa003065eb9b415bf0c0118bd4804a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 42047,
+   "sm86_sha256": "e8cb4620f1e2cf38d56b875533c39e279594862f779e731e501ded50b2f8f592"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq3_s.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 25114,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq3_s.ptx",
+   "sm120_sha256": "58d068ff3acc4211614f70ab04703a40858e148f9aef8503ed66f7640ae2e2aa",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 25113,
+   "sm86_sha256": "36c2f68c0d3a3c524787ecf03a1f33e2da930a4917419ea5893ccaa28c33a88c"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq3_s_nc4.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 36382,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq3_s_nc4.ptx",
+   "sm120_sha256": "be6ee907c0b370cb99894a03419466f1aa465ba9b8e2e8cf603887f534450d0c",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 36381,
+   "sm86_sha256": "23b702aaf1278dd3d436142b9c27321921f36dda7606d1f756973e5dfcbd4537"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq3_xxs.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 16161,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq3_xxs.ptx",
+   "sm120_sha256": "7882054865e555010d4d60fc21f1aebb97b10dc06af1afe3d09fce2196ac3767",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 16160,
+   "sm86_sha256": "d767ad5a01050a8ec68b73c3b5300509402a5f2514d672f1930171a5ef9865bc"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq4_xs.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 63256,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq4_xs.ptx",
+   "sm120_sha256": "c8880ef08dcc6bfa4accc98987c45c641e472c5206ad9d389f5e94385cd8c984",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 63255,
+   "sm86_sha256": "722effee9355d3e13973d8ec9e77de98fec0fd4a97eafebb550cf9ddfd55c02b"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "moe_group_iq4_xs_nc4.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 74210,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/moe_group_iq4_xs_nc4.ptx",
+   "sm120_sha256": "0611aa386b2b366e9942d537175be5b1d96e9c33be5e1236c8b46a8318f6b6c1",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 74209,
+   "sm86_sha256": "7cf96332592e399b49e84e5340ffbbab26db49259a9b5e0304794c1c0f547941"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "moe_group_swiglu.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 4684,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/moe_group_swiglu.ptx",
+   "sm120_sha256": "fe6fba86654b64651feee84391ba77b2b0abff8b0623cdad4169769544397aea",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 4683,
+   "sm86_sha256": "be949a3ef8c43c2fa11a73637d2d2b9c8d83df56c2784921eb7bc2b4f0b57226"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "moe_route_top10.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 61900,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/moe_route_top10.ptx",
+   "sm120_sha256": "4804ccadee77aabda880fbc0a5b34f10e85851c169eaa896f3314bed6478e225",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 61899,
+   "sm86_sha256": "e3297c8c544ce84015b5ba734557d51ed777ed4046f74f09331b63569e01b583"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mtp_attention_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 75847,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mtp_attention_fixed.ptx",
+   "sm120_sha256": "e11ac4de66c99c31ec953727bdac91cac97d58d82a3dcbe06ef4c6e8dc2a4c66",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 75846,
+   "sm86_sha256": "a05cff97bd7e4e0ac924adb9f01f7b6ca8e967113f84a1687e0976b56413a837"
+  },
+  {
+   "entries": 3,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mtp_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 15190,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mtp_fixed.ptx",
+   "sm120_sha256": "ada87a1bd6ff2f6013d2bd641a3786eb46b9c9fcf3586c66609c8eeea4b107e8",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 15189,
+   "sm86_sha256": "62d0430e9eaf35d21b95adc818d57bb85eaf0a746606870dd5f1f2ed25c1f727"
+  },
+  {
+   "entries": 4,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mtp_gr_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 103348,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mtp_gr_fixed.ptx",
+   "sm120_sha256": "7aba700145b19a091d1ca277446201ff4769baa366e7d5a0294a91e76ba609d4",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 103347,
+   "sm86_sha256": "cfa885cd69f951d36167319ab05b5a6bbdce9598c9133cd4300d18a1928f24dd"
+  },
+  {
+   "entries": 4,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_attention.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 54452,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
+   "sm120_sha256": "3fb235ca405d24c3b8d0ec46611d9d640103b71a65859923194f02f06b482f6c",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 54451,
+   "sm86_sha256": "dc1acb712c993b09aa87867213d523d86d342c91e733f2db80497b85dcdd0b41"
+  },
+  {
+   "entries": 32,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_bf16.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 461120,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_bf16.ptx",
+   "sm120_sha256": "a16dfcfc9a49ccab25d8030293d5826f8f75e2868fae1b6c4cef706b6dfc3d08",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 461119,
+   "sm86_sha256": "07f4de80cbb0dc7dc2b75f756e241b3089d3cd97c7336ae5f6be0fa642783d81"
+  },
+  {
+   "entries": 13,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_checks.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 115740,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_checks.ptx",
+   "sm120_sha256": "da0475854d7cd5664399600a0f18dee50c9e3cc32d853b39375579b44ae54975",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 115739,
+   "sm86_sha256": "91db4a421aba05c5642b29ccdc73e8b34df0ff4de9281550993481e2b7ccad84"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_combine.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 12958,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_combine.ptx",
+   "sm120_sha256": "2253fe2d641350f4445a0a69c4a0fc22b85c2fffca7cbd536ffe5d2912f81fb7",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 12957,
+   "sm86_sha256": "6e0fba41ea8b0fe60b1fc51eb3e70f5fc9b35163ceff1db436d62ef67e9abdfe"
+  },
+  {
+   "entries": 8,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_coupled.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 482063,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_coupled.ptx",
+   "sm120_sha256": "554741611cc03e2c35b7ab1dfca9c6d6c01b37c17dd491000ccf0a23c3bbcbf9",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 482062,
+   "sm86_sha256": "ee6c579d55156e903af6c18e6a4732955fc126d48a028604db99a4cc2fcf4d80"
+  },
+  {
+   "entries": 17,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_element.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 54956,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_element.ptx",
+   "sm120_sha256": "8fdfdf8ef616698c12301f7df4716fc022bf34b419099e4c972729920bd5f4a7",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 54955,
+   "sm86_sha256": "e3d7506373a9301c4d0ebd4013172cce6091fcd587b2adc3541b6a55b9d5f1fd"
+  },
+  {
+   "entries": 12,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_fused_gr.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 422848,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
+   "sm120_sha256": "ac5400a7972b3f242648c2de71ef4f178466d38b1392a83a9591b3b24e92c59b",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 422847,
+   "sm86_sha256": "e4c8ccbbfb68267ca0bac4fdbd910422a316870b0f799c48529c8a9db9eaa8e6"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_full_gr_norm.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 29069,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_gr_norm.ptx",
+   "sm120_sha256": "06d6177b482cb67413c6596a0291b4dab1850332164a9212aff67b9efdf21120",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 29068,
+   "sm86_sha256": "aa51981394a94ae222f44c239dff1ef23ca7abda2ab08f179543d62e7119d21a"
+  },
+  {
+   "entries": 7,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_full_gr_post.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 35821,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_gr_post.ptx",
+   "sm120_sha256": "9b479c0f412ae00773815c9a6d89d7f4c3f7a9f0f691876de805eb38178d9790",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 35820,
+   "sm86_sha256": "7793322e19002fe81997bcab03b9f4ced6ce0762de886bede9bb11a9d380f64c"
+  },
+  {
+   "entries": 18,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_gr_write.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 133910,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_gr_write.ptx",
+   "sm120_sha256": "881e38f0c9786ced238b7a00148a2e16acff927f7b8de66a1dd583abf81cf5b1",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 133909,
+   "sm86_sha256": "3bb1460de35da442217ff035387cafc5333a7d6b6c3116c58ab30aced9620cd1"
+  },
+  {
+   "entries": 36,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_head_iq.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 792363,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
+   "sm120_sha256": "3c5f13d5747f78a04be4155f0824b91f7e4b10ca3796add24912228fab5a4520",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 792362,
+   "sm86_sha256": "2a0696f44dc282076c835d95eddd9976780cdd7af77cd6ff7706e75b2349d4d0"
+  },
+  {
+   "entries": 232,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_full_head_native.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 7457890,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
+   "sm120_sha256": "2b1d3eb6921930025d709418096aa2437723f25f5e7c87e7cdd4dbd92044de8d",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 7457889,
+   "sm86_sha256": "08072539f1291328d71f04925e27e0d537a94ad59dbd2b6c7f0f0570888b992c"
+  },
+  {
+   "entries": 8,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_head_sampler.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 504479,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_head_sampler.ptx",
+   "sm120_sha256": "b048ca90f97e6e6f2c0d93e5c124e5d4adbc7b340974e45a4f98dc15d0b1bc59",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 504478,
+   "sm86_sha256": "a245c85c87bdf20313bff42207bbd6fba6da148ad3a0894d6a5ebfa3398ecac7"
+  },
+  {
+   "entries": 5,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_qnorm.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 36079,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_qnorm.ptx",
+   "sm120_sha256": "a0bcfebd6bf477cd3ad13607e2f01f3c0a9e4c702287213620d91c89b9298eb1",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 36078,
+   "sm86_sha256": "0f71c460d40a3efbc468bac34bb93f62a71737d7283192175cff7e133238207f"
+  },
+  {
+   "entries": 4,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_qsa_gate.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 26053,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_qsa_gate.ptx",
+   "sm120_sha256": "21f1a014bfa059743a7c9d553a4615f548820bb4e7c48f4ef1d71f05077b4b25",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 26052,
+   "sm86_sha256": "b4228c015bb0b0626d314062772094390ad3baa68664d7299b2a171180a47c64"
+  },
+  {
+   "entries": 6,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_quant80.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 96194,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_quant80.ptx",
+   "sm120_sha256": "d1ae17cecc24e24e0e1fc95a73527989719b945dfeed689e8067a58f10181190",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 96193,
+   "sm86_sha256": "33980b2ad218eb46b64c3ff0f2e73eba2dde43eda7bf128c62c408ade02bbd83"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_full_router.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 107477,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_router.ptx",
+   "sm120_sha256": "be6e3c91e4f6831464f5993787f0bff969bc5d28395f24226b88676b3069a8cb",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 107476,
+   "sm86_sha256": "17a94fd3c2a1e28c56bd8510bad4b1daa3db39ec0136dbc0334a00faadaf0c47"
+  },
+  {
+   "entries": 4,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_router_legacy.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 159038,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx",
+   "sm120_sha256": "a58412249757cc351eb8332e807e79f1b3da5865574d0fb7179ef558df70af24",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 159037,
+   "sm86_sha256": "a92bf0c3fc4cc5312c14a552f7244d4a7e1026bb7932b0561d7357d8ec41727f"
+  },
+  {
+   "entries": 24,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_s2.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 408620,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
+   "sm120_sha256": "fbb917d590ea80338a7bdf07b2ca6d458fa72763ba279e576bcc1eec8836fd55",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 408619,
+   "sm86_sha256": "84fca0771fef371349c72addaf76738ae9b7553989b5abf6600a22359395ae83"
+  },
+  {
+   "entries": 14,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_shared.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 45827,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_shared.ptx",
+   "sm120_sha256": "b36f432692e43f7948a2538c22cab55ef67c625b8d4461c67ca2a27519b9e0f0",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 45826,
+   "sm86_sha256": "e922496b44ddb0de6900b5beec4b3509f2fa7e2a172c3fe176c16edd10185290"
+  },
+  {
+   "entries": 28,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_full_verify.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 179130,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_full_verify.ptx",
+   "sm120_sha256": "bebbefc65c2cc21c548471f690ce02c673418e8ac066d49f948d0e6e35cfa203",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 179129,
+   "sm86_sha256": "8e1961f36f409dea3860666bc8d767951c50bbac96366a9ec5d99d87bec4e930"
+  },
+  {
+   "entries": 4,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_kv.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 16734,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_kv.ptx",
+   "sm120_sha256": "e0c1ff10d3d4bcf8fd3369713079b232e62cdb2c3a345faec49d1e66763f911f",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 16733,
+   "sm86_sha256": "b961a6bcaf309bca67abf6c37b8e303b165fcd8f51c68f6311c5a0e13f861f8b"
+  },
+  {
+   "entries": 17,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_prefill.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 68280,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_prefill.ptx",
+   "sm120_sha256": "f0a0673d72e2af9baa481464bd2f07042a6698d46413fe6a854cc8301dba675a",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 68279,
+   "sm86_sha256": "c3ba39e3c2be4efb0aca0019e2aae747ff001d13631016e5cc9fef867e9ac1af"
+  },
+  {
+   "entries": 37,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_prefill_embedding.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 847405,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_prefill_embedding.ptx",
+   "sm120_sha256": "7e49c03b933cdf6a4a79376ffa97f061887a5492467743d08e285a1395580fc8",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 847404,
+   "sm86_sha256": "2ce1d3e9aa972f1fd0c134272166d27222e93bae18da19fc1197416f264ae554"
+  },
+  {
+   "entries": 11,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_prefill_fixup.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 325813,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_prefill_fixup.ptx",
+   "sm120_sha256": "29fd3f75986439757c3a6eb17d93e3ed124cc4185197a2b4458410d1e7f7ec4b",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 325812,
+   "sm86_sha256": "43a2a52443cf7a2e2ee658f593b0feb3933db7379369ef1915fe23996acada84"
+  },
+  {
+   "entries": 11,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_prefill_mmq.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 1850087,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_prefill_mmq.ptx",
+   "sm120_sha256": "3e67467d412dbf181200d3ca10f2b66995afe316cbe40260dea21d97318b61e1",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 1850086,
+   "sm86_sha256": "2fdee9f3c3067e276430c6b61545b1f8592260d462649889a8c93baadf4692aa"
+  },
+  {
+   "cu": "crates/cuda-driver/src/mtp_original_prefill_quant.cu",
+   "cu_sha256": "f093e83abfa9ca91dce78c37a1a3c987a6d023b1ea4c178992a76a78d0ebdcd4",
+   "entries": 14,
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_86",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false",
+    "-Iengine/strata/include",
+    "-Iengine/strata/third_party/ggml",
+    "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "-Icrates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "-Iengine/strata/src"
+   ],
+   "isa": "9.2",
+   "method": "recompile",
+   "name": "mtp_original_prefill_quant.ptx",
+   "ptxas": "ok",
+   "recipe": "precise",
+   "recipe_confidence": "entries+flag-mode",
+   "retarget_rejected": "ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
+   "rules": [],
+   "sm120_bytes": 1343875,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_prefill_quant.ptx",
+   "sm120_sha256": "d5a67b91e2bd308b6c5b3cf380f4b140004328bd264c988370b71437f96b864c",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 217572,
+   "sm86_sha256": "cba720bb6bfb9841fac5716f84886c947f36f4f0210de910d3995c1d8e620dd7"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_session_legacy_rope.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 12202,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_session_legacy_rope.ptx",
+   "sm120_sha256": "9bba3b35850ce3869e32c56c9de66a0652691188f4c7ff1dc4b1ee9b2f9d0d9f",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 12201,
+   "sm86_sha256": "257e321abea330926b299a6a03030d4cd2df98e1f97ffe072dc183c11c5b9de7"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_session_native_rope.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 10518,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_session_native_rope.ptx",
+   "sm120_sha256": "85b7ef7ca5943dbd7107106b3029d5027b4644148d7005a47def7fa901a3d70a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 10517,
+   "sm86_sha256": "8e24c9e80ee311c782770077703c7c112a163bb1123c95b8c312380df7140325"
+  },
+  {
+   "entries": 13,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "mtp_original_tail.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 115740,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_tail.ptx",
+   "sm120_sha256": "da0475854d7cd5664399600a0f18dee50c9e3cc32d853b39375579b44ae54975",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 115739,
+   "sm86_sha256": "91db4a421aba05c5642b29ccdc73e8b34df0ff4de9281550993481e2b7ccad84"
+  },
+  {
+   "entries": 5,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mtp_s2_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 103812,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mtp_s2_fixed.ptx",
+   "sm120_sha256": "0bf7b8128c2d590e36c8c55597b4d02f3c507e120f3d091cb354eaee9e0974f7",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 103811,
+   "sm86_sha256": "97ef26180d6ca0a6c3b4e28c555bf49412175b7c652d71a31dc4ee097dc2c1b2"
+  },
+  {
+   "entries": 7,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "mtp_s2_full_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 142044,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/mtp_s2_full_fixed.ptx",
+   "sm120_sha256": "43814a9c179ababa8fe0a80b88a315bc94c438f39b3842f4e4301e96a032f78d",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 142043,
+   "sm86_sha256": "4841df978e702ad91adfd6b17fd31e53a41204f80cbca0df2b6fadeff35a3b78"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "native_flash_attn.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 208590,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/native_flash_attn.ptx",
+   "sm120_sha256": "be353e619a15a566e57bae12a0bf30cc1712a281bce6928f3bb76c14e5114bba",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 208589,
+   "sm86_sha256": "6eafd57d2fcf6871b8224fe9485259d1ec750fb176a268966b1de43ffa756297"
+  },
+  {
+   "entries": 36,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "native_head_iq.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 752985,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/native_head_iq.ptx",
+   "sm120_sha256": "6438f7931a94a9ed3a9ba419afc0e0028263339c4aecc9bdd5538a93e02a01e6",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 752984,
+   "sm86_sha256": "fbe16bce1c507e533b8d608a3cc1cbbdbf0f0631ab463a1282cb1432ea27bd7f"
+  },
+  {
+   "entries": 232,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "native_head_native.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 7397247,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/native_head_native.ptx",
+   "sm120_sha256": "095652c5670efc80282f5f752d0eb5599360fc01a5c0e72921c319c721a371e3",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 7397246,
+   "sm86_sha256": "0bc160d3295f0daa99b527332960d169cac5fa0ad6265ecb45799fb20849d16c"
+  },
+  {
+   "entries": 8,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "native_head_sampler.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    },
+    {
+     "rule": "min_relu",
+     "count": 4
+    }
+   ],
+   "sm120_bytes": 497891,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/native_head_sampler.ptx",
+   "sm120_sha256": "863db13dc65023206eb1a45f29d4b990a65957ba15d783c2329bbd88ec61333f",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 497972,
+   "sm86_sha256": "e86439009f42e6bf64bffae81cdc7eef693fac9c0932803ff0208f85071a8649"
+  },
+  {
+   "entries": 7,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "offline_gdn_fused_t1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 51663,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/offline_gdn_fused_t1.ptx",
+   "sm120_sha256": "7bd00909273c410655c3e1781e58d21ae154181fbd74c6b21155748c97035dd3",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 51662,
+   "sm86_sha256": "5d2da820dbc93138e6a7ce8592c71ec3d6a2b10d57d189a2ab507dce5b20d01c"
+  },
+  {
+   "entries": 11,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "offline_gdn_prefill.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 52304,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/offline_gdn_prefill.ptx",
+   "sm120_sha256": "5cc3a0285db983cebe9e35fac2d53e573268af817f131b2340bd003ae3e164ce",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 52303,
+   "sm86_sha256": "1271ac056ea0132bda7d11570a296d00811d82e3901d6c5d771477f8d9606c37"
+  },
+  {
+   "entries": 7,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "offline_moe_prefill.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 71011,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/offline_moe_prefill.ptx",
+   "sm120_sha256": "075ef438cdb621150546dbeff8f5e6fdc4aaebc2e7fa1099e6cc6eff3f5b6f34",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 71010,
+   "sm86_sha256": "e15e0223ec1d555a3b89d7cbe3a6e9a0fe45b65d39029010d519c7313248cc7f"
+  },
+  {
+   "entries": 6,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "offline_native_dequant_f16.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 58080,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/offline_native_dequant_f16.ptx",
+   "sm120_sha256": "020bc797fc5a8f3623075436b44e021a2e97ffbaaabf54d273eacec13132eb2a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 58079,
+   "sm86_sha256": "2431c28a19525c64b7f975306e0199ce0f0d68f55d2239e4b472809f1e173670"
+  },
+  {
+   "entries": 8,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "original_sampler.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    },
+    {
+     "rule": "min_relu",
+     "count": 4
+    }
+   ],
+   "sm120_bytes": 475755,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_sampler.ptx",
+   "sm120_sha256": "591aa3dda52f41f0d195416cf093962568d2f83d6f762a9678be61946cecb75b",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 475836,
+   "sm86_sha256": "3cf7a30f816f9f27a22ff821117e9bff7cbcc31969ac255d32b40ddd4ddadc40"
+  },
+  {
+   "entries": 31,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "original_verify.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 154200,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/original_verify.ptx",
+   "sm120_sha256": "d0dada6715fb808bb3288291fd4a5c29e78fd7fa6e70f2b94d220f860bb43353",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 154199,
+   "sm86_sha256": "ba92fe4e9b5ae048864a1ccba86450224a0783672c0c2b99e4ec3202e1660355"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "original_verify_qsa.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 19585,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_verify_qsa.ptx",
+   "sm120_sha256": "f57b4182e2192be7f5d319e7a5e02faa5fc245c061426cd2bfc139cf453adc05",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 19584,
+   "sm86_sha256": "22d69a56f388c1b383c7b125eb11cb36b5b0e8026e957b87ad06ce07c8025240"
+  },
+  {
+   "entries": 52,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "original_verify_window_moe_experts.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 991906,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_moe_experts.ptx",
+   "sm120_sha256": "24d28ccd9c3a5bbedbeb933b4feb376f840a74e21a448217488c06ee23821157",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 991905,
+   "sm86_sha256": "f6bec9bb67e45aa8404faafd44dc30b790bf2908f45f0c7bb0ef86a04ead9723"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "original_verify_window_qsa_gate.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 2232,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_qsa_gate.ptx",
+   "sm120_sha256": "10807c4c62d8bf4be75cfb1a5077fc3e00dc8f40ea669b22dcff7b7853ab7949",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 2231,
+   "sm86_sha256": "0c13a5f2953f707bb287bc532583f3fd69ae8e80a76e61dc8827e13f006b4849"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "ple_bf16_pack.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 8276,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/ple_bf16_pack.ptx",
+   "sm120_sha256": "015928ede20242c63151307bd502bf98f4fb580bad2b7d3472eebba1129530b3",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 8275,
+   "sm86_sha256": "b5e99b5310cf1c9211674506426ee89968d14ab77180553d94d5bdb88e3c9c09"
+  },
+  {
+   "entries": 6,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "ple_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 30868,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/ple_fixed.ptx",
+   "sm120_sha256": "b14c6424b34a4fbac68ae333adf977e1a3ff93e50ae997528bb9a233dfe70486",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 30867,
+   "sm86_sha256": "32bc7bc0cb889b30afc20288518b90a4137a05b05daf3d4feedecc02e566ce0a"
+  },
+  {
+   "entries": 7,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "ple_native_batch.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 19699,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/ple_native_batch.ptx",
+   "sm120_sha256": "5fa5c930f40cb49d9e79a35e1911c68581f92c097750eff28c245e2870964a40",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 19698,
+   "sm86_sha256": "f9a39701e2ccf0f6f72d5ece566b780933eadde689e7ff502acf87db63f5d85f"
+  },
+  {
+   "entries": 6,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "ple_prompt_device.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 19418,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/ple_prompt_device.ptx",
+   "sm120_sha256": "412ed1dccd1fc62c5cf6c750ad8d2f45205f6d19fafc0023d64a33d312950934",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 19417,
+   "sm86_sha256": "db5373248a3034ea29c1d365ae26785e4c466f3ddc9b264843ca58af47c9c203"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "ple_value_full_fixed.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5199,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/ple_value_full_fixed.ptx",
+   "sm120_sha256": "6180f3debc74349d62e29c17e07517ac6c151e71eae6729785664958842325d0",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 5198,
+   "sm86_sha256": "bfcd7c884462c1e1e28e3f73c7250fbba51bc0c95f037dba184f3224758faa33"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q2_0_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 18542,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q2_0_q8_1.ptx",
+   "sm120_sha256": "8e81dbbaa76d8516476339c168f1d9c172341a78ccecda08714a13a5687e3b6e",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 18541,
+   "sm86_sha256": "8a251c650231ac07a0cea8dda212bb84d1cf5ca372f630ce032381e018ce59f5"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q4_k_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 28282,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q4_k_q8_1.ptx",
+   "sm120_sha256": "294f3ad5fdddf796941346c9144fc49d4cff5478a88daad6b8941fbd4bb240cb",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 28281,
+   "sm86_sha256": "7cb5fa63735981417d574576cfd87e8643cfead81b847544f9f14c09702b3b60"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q5_k_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 33608,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q5_k_q8_1.ptx",
+   "sm120_sha256": "65cd98138e2ad9d1c2711ff7fc27280f07f1a224fcdd2abeea9bedf9d9d3fffc",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 33607,
+   "sm86_sha256": "2464ea040ffa4da203e7dee9145a1ea988db902dffe7a16d4f2cf177cd7d32d6"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q6_batch_preview.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 28112,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q6_batch_preview.ptx",
+   "sm120_sha256": "6a4d43e41a45d99fbbaae3917038e281f11d04370e0259ea702681144296de79",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 28111,
+   "sm86_sha256": "f54eeaa6eb53a4d502344f908f9765aadf445377d43a70532359fee233a00673"
+  },
+  {
+   "entries": 2,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q6_k_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 26986,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q6_k_q8_1.ptx",
+   "sm120_sha256": "4540f67f72e3b35bf21cfbde0bfdf7851ebe90e415405c0c16166d0933d54797",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 26985,
+   "sm86_sha256": "56b606f40b9addb914ed01835e77874422ca26c5ff3209943d1de122fc796958"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q8_0_q8_1.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 21418,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q8_0_q8_1.ptx",
+   "sm120_sha256": "341abbd0113919d573241b1dc47886514ea7aa1d4d3f1a867024e7664b501a0a",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 21417,
+   "sm86_sha256": "5b7e7d2cd317fd3b1a5bea400132f0386b069ca7db60974593e9022766b395b2"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "q8_1_quantize.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 7200,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/q8_1_quantize.ptx",
+   "sm120_sha256": "06403c31e0944b39c68f3af637e33daa5f3d4c07268f6bce150c891b9cf233b0",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 7199,
+   "sm86_sha256": "bb46b053af1394c46217393b4f7effc1c95fc48aa554682afba5eaeb0cd9c06a"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_decode_postops.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 12390,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_decode_postops.ptx",
+   "sm120_sha256": "fd76e6f84557d7f2a62ac56e16d5e4f78862e756ef9852b04d591999213a5119",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 12389,
+   "sm86_sha256": "5ff2931901099c2cfdb6039456522a1e1c26ae32b61fdf69fbeed9c2ca02dd1e"
+  },
+  {
+   "entries": 3,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_native_batch.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 4566,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_native_batch.ptx",
+   "sm120_sha256": "9ba68523b67a0e3b80fc167b97301963cf159812cd157f03c5a02b69fda22fc7",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 4565,
+   "sm86_sha256": "cbf13c317b78845428c986e9a9bfc04753302955513a4afd11f139f26222b6ff"
+  },
+  {
+   "entries": 4,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_native_decode.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 55720,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_native_decode.ptx",
+   "sm120_sha256": "7c98e8f008921423e3059f81f9f4e317eb407d15d6b9815ae6dad7920883b0da",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 55719,
+   "sm86_sha256": "de1e3c7ae03c7e7f57472ebde7581ff05162b545b10027f96b2b36c410d1a365"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_native_gate.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 1356,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_native_gate.ptx",
+   "sm120_sha256": "f9f7781544a4a0b0b2f0733fe00f36b8194954333b9bca9995914045d86baf1e",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 1355,
+   "sm86_sha256": "200036456434009b961c371da8a1440db15a7be95319a8c815e1bfe80095f21c"
+  },
+  {
+   "entries": 3,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_prompt_attention.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 96184,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_attention.ptx",
+   "sm120_sha256": "1c89e6cbc8bb52b46496a1cae3143a8ad6cb8e8db70f4e6d5a874d59fddd4a07",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 96183,
+   "sm86_sha256": "f32c26e3df42a4a2da00f2a9791e1ab8984161e89e203edf880adcc830e2435c"
+  },
+  {
+   "entries": 5,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_prompt_attention_variants.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 216290,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
+   "sm120_sha256": "9041e250f6ffca2f849c20605a3f758c54f7856e7cd015c8a1da6625048d6aac",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 216289,
+   "sm86_sha256": "a3e4d6975788d12672e3855e5e9f16560d3d8263b75216aaf0895c579870bb7d"
+  },
+  {
+   "entries": 1,
+   "isa": "9.0",
+   "method": "retarget",
+   "name": "qsa_prompt_device_gate.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 2382,
+   "sm120_nvcc": "13.0.88",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_device_gate.ptx",
+   "sm120_sha256": "69f03be17db17aba2f828cf437910a4db66323973daa8b1a459c2418f91145d4",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 2381,
+   "sm86_sha256": "3bca8a594f37dd80ff12bd9b2c454b7668f226571a2f2c5d3389d7a5a981baa7"
+  },
+  {
+   "entries": 7,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_prompt_indexer.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 30560,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_indexer.ptx",
+   "sm120_sha256": "8915700dd81c99083de3cff4ed5d1a8b9a0c5db18c4d6def9d49b3bbc8f28230",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 30559,
+   "sm86_sha256": "51622e4f08a7e1fb520fac0d0d8d2c3b61dca1227051aa14f6f77dfc0adf57ad"
+  },
+  {
+   "entries": 3,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_prompt_kv.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 12143,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_kv.ptx",
+   "sm120_sha256": "87fd9669ca2805e3af3f9726b9d69266daeac41725316a382363c956fd510465",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 12142,
+   "sm86_sha256": "adce0fc9b85a2f6052ccd11355f9118b88634e523146e9fa8e1f86f0e8db5b6c"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_prompt_postops.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 21830,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
+   "sm120_sha256": "486a73b06b3a34f298f57e92c20cc8394dc59d7bd84b5cccf8da53aa5081ac9f",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 21829,
+   "sm86_sha256": "3400504042b69f988b9a133c2aeaf86769c7f399faaf94c6387ebc6b46d35da9"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_prompt_resolver.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 23782,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
+   "sm120_sha256": "748a2e0d5fcd12a9d49a20fa1556190b22b0630680c7a4ef398d901f47f471b3",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 23781,
+   "sm86_sha256": "2447167293973383cb42afd73fc280b14f679bae30ad84764ed74bd07d2a6ca8"
+  },
+  {
+   "entries": 5,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_prompt_select.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 97179,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_prompt_select.ptx",
+   "sm120_sha256": "1e35514744216229b0cffb4f45d2f13f25cb95f377a30c1c012543dbf53a1c2d",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 97178,
+   "sm86_sha256": "38ef040eff7b93e2af2c153fb1d93524bdf165428aa2f8cfbda5083ec4071df3"
+  },
+  {
+   "entries": 2,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "qsa_selected_kv.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 3842,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/qsa_selected_kv.ptx",
+   "sm120_sha256": "4f2ad204109bdd974a7c965d08d9064af52756b1f6fc15027f477de2fd883f92",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 3841,
+   "sm86_sha256": "7402255fdbe121e036af74203db60f61d9e2e4e108bfbedf17c4c39fc04ebf62"
+  },
+  {
+   "entries": 1,
+   "isa": "8.7",
+   "method": "retarget",
+   "name": "quantize-d4-selected.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    },
+    {
+     "rule": "griddep",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 102237,
+   "sm120_nvcc": "12.8.93",
+   "sm120_path": "crates/cuda-driver/src/quantize-d4-selected.ptx",
+   "sm120_sha256": "be3b9f55ff6069de5052c83ef22da8fe88cd65e3e4fb1b13a7f93dd14f699c1b",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 102214,
+   "sm86_sha256": "15e3b0b19503413b7f7d9721af0511bb5ab9f5e59a7cf91677a313c279c6a69a"
+  },
+  {
+   "entries": 17,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "s_gemv_legacy.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 303521,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/s_gemv_legacy.ptx",
+   "sm120_sha256": "3ab4d12a5e97c4e2f4602c6c872372c5c0685d8cf1a20260af6e0f5205ac76d5",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 303520,
+   "sm86_sha256": "9747c1be0db52066f1efe8efa9addf1423c5fd12e3174799df853b0f71557655"
+  }
+ ],
+ "not_built": [],
+ "portable_no_companion_needed": [
+  {
+   "path": "crates/cuda-driver/src/gr_read_guard.ptx",
+   "target": "sm_80"
+  },
+  {
+   "path": "crates/cuda-driver/src/matvec.ptx",
+   "target": "sm_75"
+  },
+  {
+   "path": "crates/cuda-driver/src/vector_add.ptx",
+   "target": "sm_75"
+  }
+ ],
+ "unsealed_sm120_placeholders": [
+  "crates/cuda-driver/kernels/mapped_expert_copy.ptx",
+  "crates/cuda-driver/src/mmq_original_group_fixup.ptx",
+  "crates/cuda-driver/src/mmq_original_group_mul.ptx",
+  "crates/cuda-driver/src/mmq_original_group_swiglu.ptx",
+  "crates/cuda-driver/src/mtp_original_scalar_gr.ptx",
+  "crates/cuda-driver/src/mtp_original_scalar_norm.ptx",
+  "crates/cuda-driver/src/native_parity.ptx"
+ ]
+}
