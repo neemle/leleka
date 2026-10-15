@@ -207,3 +207,148 @@ fn preflight_20_prefill_arena() {
     }
     eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
 }
+
+/// bytes per 10 blocks of the embedding kinds `OriginalMtpEmbedding::native` admits (`row_bytes == 10 * per`).
+fn embed_row_bytes(kind: i32) -> usize {
+    10 * match kind {
+        16 => 66,
+        17 => 74,
+        18 => 98,
+        20 => 144,
+        21 => 110,
+        22 => 82,
+        23 => 136,
+        29 => 56,
+        11 => 110,
+        12 => 144,
+        13 => 176,
+        7 => 192,
+        8 => 272,
+        42 => 72,
+        30 => 512,
+        _ => 110,
+    }
+}
+
+/// `OriginalMtpFullOwner::assemble` over SYNTHETIC (uninitialised, correctly sized) weights: the retained
+/// bank, `original_mtp_shared_layout_with_ring` (every `mtp_original_*` module load and pin), the drafter, the
+/// load plan/meter and `OriginalMtpActor::adopt`. Nothing is launched; the bytes are not model weights.
+#[test]
+#[ignore = "GPU bring-up probe; no model"]
+fn preflight_30_synthetic_mtp_full_owner() {
+    use std::rc::Rc;
+    let _gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device 0");
+    let context = device.create_context(budget()).expect("context");
+    let max_t = env_usize("PROBE_MAX_T", 8);
+    let capacity = env_usize("PROBE_CAPACITY", 1024);
+    let vocab = env_usize("PROBE_VOCAB", 248_320);
+    let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
+    let embed_kind = env_usize("PROBE_EMBED_KIND", 21) as i32;
+    let coupled = env_usize("PROBE_COUPLED", 1) != 0;
+    let alloc = |bytes: usize| context.allocate(bytes);
+    let rc = |bytes: usize| alloc(bytes).map(Rc::new);
+
+    // ---- scalar prefix bank (11 roles + the whole embedding table)
+    let extents = [10240, 2560 * 80 * 34, 40960, 2560 * 80 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 512 * 80 * 34, 512 * 80 * 34, 1024, 4 * 10240 * 2];
+    let roles: Vec<_> = extents.iter().map(|&n| rc(n)).collect();
+    if let Some(e) = roles.iter().find_map(|r| r.as_ref().err()) {
+        eprintln!("PREFLIGHT synthetic scalar roles alloc ERR: {e:?}");
+        return;
+    }
+    let roles: Vec<_> = roles.into_iter().map(Result::unwrap).collect();
+    let row_bytes = embed_row_bytes(embed_kind);
+    let table = match rc(row_bytes * vocab) {
+        Ok(t) => t,
+        Err(e) => return eprintln!("PREFLIGHT synthetic embedding alloc ERR: {e:?}"),
+    };
+    let descriptor = step!("OriginalMtpEmbedding::native", OriginalMtpEmbedding::native(&table, embed_kind, row_bytes, vocab));
+    let Some(descriptor) = descriptor else { return };
+    let scalar_roles: [Rc<DeviceBuffer>; 11] = roles.try_into().ok().expect("11 roles");
+    let scalar = step!(
+        "OriginalMtpRetainedScalarWeights::retain",
+        OriginalMtpRetainedScalarWeights::retain(&context, scalar_roles, Rc::clone(&table), &descriptor)
+    );
+    let Some(scalar) = scalar else { return };
+    let prefix = step!("OriginalMtpRetainedPrefix::from_scalar", OriginalMtpRetainedPrefix::from_scalar(Rc::new(scalar)).map(Rc::new));
+    let Some(prefix) = prefix else { return };
+
+    // ---- full-forward bank
+    let full_extents: [usize; 15] = [
+        12288 * 80 * 34, 1024, 2560 * 192 * 34, 40960, 320 * 10240 * 2, 10240 * 320 * 2, 4 * 10240 * 2, 512 * 2560 * 2,
+        640 * 80 * 34, 640 * 80 * 34, 2560 * 20 * 34, 5120, 40960, 320 * 10240 * 2, 10240 * 320 * 2,
+    ];
+    let full_roles: Vec<_> = full_extents.iter().map(|&n| rc(n)).collect();
+    if let Some(e) = full_roles.iter().find_map(|r| r.as_ref().err()) {
+        return eprintln!("PREFLIGHT synthetic full roles alloc ERR: {e:?}");
+    }
+    let full_roles: Vec<_> = full_roles.into_iter().map(Result::unwrap).collect();
+    let full_roles: [Rc<DeviceBuffer>; 15] = full_roles.try_into().ok().expect("15 roles");
+    let experts = match rc(512 * 1_382_400) {
+        Ok(b) => b,
+        Err(e) => return eprintln!("PREFLIGHT synthetic experts alloc ERR: {e:?}"),
+    };
+    let head_row = match native_head_row_bytes(head_kind, 2560) {
+        Ok(n) => n,
+        Err(e) => return eprintln!("PREFLIGHT native_head_row_bytes({head_kind}) ERR: {e:?}"),
+    };
+    let head = match rc(head_row * vocab) {
+        Ok(b) => b,
+        Err(e) => return eprintln!("PREFLIGHT synthetic head alloc ERR: {e:?}"),
+    };
+    eprintln!("PREFLIGHT synthetic banks allocated={}MiB", context.allocated_bytes() >> 20);
+    let weights = step!(
+        "OriginalMtpRetainedFullWeights::retain",
+        OriginalMtpRetainedFullWeights::retain(
+            &context, prefix, full_roles, experts, head, head_kind, vocab, vocab, None, NativeHeadDispatch::default()
+        )
+        .map(Rc::new)
+    );
+    let Some(weights) = weights else { return };
+
+    // ---- plan + meter exactly as OriginalMtpFullOwner::assemble does
+    let capture = OriginalMtpCapture {
+        device: context.device_ordinal(),
+        n_expert: 512,
+        top_k: 10,
+        max_cells: env_usize("PROBE_CELLS", 262_144) as u64,
+        max_t: max_t as u64,
+        window: MTP_ORIGINAL_WINDOW as i64,
+        vocabulary: vocab as u64,
+        kv: OriginalMtpKvStartup::ring_int8(20_480),
+        coupled_requested: coupled,
+    };
+    let plan = step!("OriginalMtpLoadPlan::new", OriginalMtpLoadPlan::new(capture, 116_099_072).map_err(|e| e.message()));
+    let Some(plan) = plan else { return };
+    let layout_coupled = step!("plan.coupled_layout(None)", plan.coupled_layout(None).map_err(|e| e.message()));
+    let Some(layout_coupled) = layout_coupled else { return };
+    let meter = OriginalMtpLoadMeter::start(&context);
+    let layout = step!(
+        "original_mtp_shared_layout_with_ring",
+        context.original_mtp_shared_layout_with_ring(Rc::clone(&weights), max_t, capacity, layout_coupled)
+    );
+    let Some((ring, scalar_prefill, full)) = layout else { return };
+    eprintln!("PREFLIGHT shared layout allocated={}MiB", context.allocated_bytes() >> 20);
+    let drafter = step!("OriginalMtpDrafter::new(full, scalar)", OriginalMtpDrafter::new(full, scalar_prefill));
+    let Some(drafter) = drafter else {
+        let _ = ring.close();
+        return;
+    };
+    let evidence = step!("meter.finish", meter.finish(&context, None, 0).map_err(|e| e.message().to_owned()));
+    let Some(evidence) = evidence else {
+        let _ = drafter.close();
+        let _ = ring.close();
+        return;
+    };
+    let actor = step!(
+        "OriginalMtpActor::adopt",
+        OriginalMtpActor::adopt(&context, plan, drafter, &ring, Rc::clone(&weights), evidence).map_err(|e| e.message().to_owned())
+    );
+    if let Some(actor) = actor {
+        eprintln!("PREFLIGHT actor vram={}MiB device={}", actor.vram_bytes() >> 20, actor.device());
+        let _ = step!("actor.close", actor.close());
+    }
+    let _ = step!("ring.close", ring.close());
+    eprintln!("PREFLIGHT context allocated={}MiB", context.allocated_bytes() >> 20);
+}
