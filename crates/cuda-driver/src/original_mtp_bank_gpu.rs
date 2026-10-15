@@ -33,14 +33,18 @@ fn rt_bank_places_every_tensor_and_the_expert_chunks_exactly() {
     let bank = context.original_mtp_rt_bank(&dir.0, 3).expect("bank");
     assert_eq!(bank.device(), 0);
     assert_eq!(bank.vram_bytes(), (blob.len() + experts.len()) as u64);
+    // `vram_bytes()` mirrors the Original's `vram_` (whole dense.bin + experts); the device allocations are one per
+    // indexed tensor, so the inter-tensor alignment padding of dense.bin is never allocated.
+    let index = rt::DenseIndex::parse(&text).unwrap();
+    let tensor_bytes: usize = index.tensors().iter().map(|t| t.bytes as usize).sum();
+    assert!(tensor_bytes < blob.len(), "the fixture must contain alignment padding");
     assert_eq!(
         context.allocated_bytes() - baseline,
-        blob.len() + experts.len()
+        tensor_bytes + experts.len()
     );
     assert_eq!(bank.expert_count(), 3);
     bank.validate_context(&context).unwrap();
     assert_eq!(read(&bank.experts()), experts);
-    let index = rt::DenseIndex::parse(&text).unwrap();
     for entry in index.tensors() {
         let tensor = bank.tensor(&entry.name, entry.kind).expect(&entry.name);
         assert_eq!(

@@ -6,9 +6,9 @@
 //! table. The retained Rust consumers (`OriginalMtpRetainedScalarWeights`,
 //! `OriginalMtpRetainedFullWeights`) accept only one exactly-sized, mutually
 //! non-overlapping `DeviceBuffer` per role, so each indexed tensor is uploaded
-//! as its own allocation from the same whole-file read. Total device bytes are
-//! the same `dense.bin` length (`WeightBankPlan::dense_file_bytes`), which is
-//! what `vram_bytes()` reports. The expert bank is the single `n_expert * BLOB`
+//! as its own allocation from the same whole-file read. The allocations cover only the indexed tensors, so the
+//! device total is `dense.bin` minus its inter-tensor alignment padding; `vram_bytes()` still reports the
+//! Original's `vram_` (the whole `dense.bin` length, `WeightBankPlan::dense_file_bytes`, plus the experts). The expert bank is the single `n_expert * BLOB`
 //! allocation, filled by the 64 MiB synchronous chunk loop.
 //!
 //! Nothing here claims numerical or role correctness beyond container facts:

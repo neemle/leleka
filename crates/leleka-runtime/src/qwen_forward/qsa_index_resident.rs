@@ -334,6 +334,11 @@ mod tests {
 
 #[cfg(test)]
 fn synthetic_late_prior(position: u64) -> QsaPrior {
+    synthetic_late_prior_for(BindingIdentity::test_identity(), position)
+}
+#[cfg(test)]
+/// `BindingIdentity` is pointer-identity: a prior only matches a cache built from the same binding.
+fn synthetic_late_prior_for(binding: BindingIdentity, position: u64) -> QsaPrior {
     use crate::qwen_forward::contract::Dimension;
     let owner = QsaOwner::new();
     let page = Rc::new(KvPage {
@@ -343,7 +348,7 @@ fn synthetic_late_prior(position: u64) -> QsaPrior {
     let row = Rc::new([0.5; 128]);
     QsaPrior(Rc::new(State {
         parent: std::rc::Weak::new(),
-        binding: BindingIdentity::test_identity(),
+        binding,
         owner,
         layer: LayerId::new(3, Dimension::new(48).unwrap()).unwrap(),
         next_position: position,
@@ -406,7 +411,7 @@ mod gpu {
         let mut cache = QsaIndexKeyCache::new(binding.clone(), &context, failed.clone()).unwrap();
         assert_eq!(context.allocated_bytes(), 402659328);
         let iq = [0.1; 512];
-        let mut prior = synthetic_late_prior(190000);
+        let mut prior = synthetic_late_prior_for(binding.clone(), 190000);
         let mut total = 0;
         for p in 190000..190005 {
             let mut index = [0.; 640];
@@ -436,7 +441,7 @@ mod gpu {
             prior = next;
         }
         assert_eq!(cache.uploads, (47500 + 1) * ROW_BYTES + 1024);
-        let replacement = synthetic_late_prior(190004);
+        let replacement = synthetic_late_prior_for(binding.clone(), 190004);
         let expected = select(
             &context,
             &replacement.score_keys().unwrap(),
