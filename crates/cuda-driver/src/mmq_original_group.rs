@@ -24,7 +24,11 @@ const FORMATS: [MmqFormat; 7] = [
     MmqFormat::Q2Down,
 ];
 // ROOT seals actual compiled bytes; None is an intentional fail-closed source donor.
-const SEALED: [Option<(usize, [u8; 32])>; 3] = [None, None, None];
+const SEALED: [Option<(usize, [u8; 32])>; 3] = [
+    Some((6091, [169, 19, 153, 54, 0, 135, 140, 237, 209, 40, 190, 224, 247, 118, 137, 81, 25, 229, 86, 227, 63, 42, 215, 13, 173, 240, 142, 158, 26, 126, 185, 189])),
+    Some((13083404, [234, 13, 183, 133, 5, 40, 158, 142, 116, 58, 85, 46, 242, 61, 237, 152, 214, 104, 164, 137, 198, 121, 160, 228, 72, 147, 176, 0, 68, 91, 72, 199])),
+    Some((1455509, [168, 199, 81, 145, 186, 142, 247, 164, 87, 32, 130, 72, 80, 214, 76, 244, 67, 69, 155, 48, 188, 83, 121, 171, 128, 126, 184, 62, 38, 20, 136, 63])),
+];
 pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
     let bytes: &[u8] = match kind {
         0 => include_bytes!("mmq_original_group_swiglu.ptx"),
@@ -95,6 +99,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         for k in 0..3 {
             asset(k)?;
         }
+        eprintln!("PROBE group bank new: sms={sms} capacity={capacity}");
         let sizes = sizes(capacity, sms)?;
         let charge = if arena_only {
             sizes[TMP]
@@ -161,6 +166,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                             continue;
                         }
                         let kind = kind(format);
+                        eprintln!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
                         let f = context.driver.api.mmq_original_group_function(
                             bank.modules[1].ok_or(Error::ContextPoisoned)?,
                             kind,
@@ -182,6 +188,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                 }
                 Ok(())
             })();
+            if let Err(e) = &operation { eprintln!("PROBE group operation err: {e:?}"); }
             let pop = guard.finish();
             if operation.is_err() || pop.is_err() {
                 context.poisoned.set(true);
