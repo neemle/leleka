@@ -348,19 +348,19 @@ impl<'ctx> DenseWeightCache<'ctx> {
         // Actual weights and scalar/decode state remain model-lifetime owners.
         // Prompt payloads live in the Original aliased arena, so this factory
         // never allocates the legacy capacity-sized PLE/GDN/QSA row banks.
-        let mut cache=Self::new_with_selected(binding,context,false)?;
+        let mut cache=startup_step("new_with_selected",Self::new_with_selected(binding,context,false))?;
         cache.native_prompt_capacity=capacity;
         let loaded=(||->Result<()>{
-            cache.native_batch_workspace=Some(RefCell::new(context.native_batch_workspace().map_err(driver_error)?));
-            cache.ple_queue=Some(RefCell::new(context.ple_closed_queue().map_err(driver_error)?));
-            cache.native_gdn_fused=Some(Rc::new(RefCell::new(context.gdn_fused_t1().map_err(driver_error)?)));
-            cache.gdn_verification=Some(Rc::new(RefCell::new(super::gdn::verification::Workspace::new(
-                cache.binding.clone(),context,cache.mirror_failed.clone())?)));
-            cache.gdn_qk_workspace=Some(Rc::new(QkScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone())?));
-            cache.router_scratch=Some(RefCell::new(RouterScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone())?));
-            cache.gr_batch_workspace=Some(RefCell::new(context.gr_batch_inject_workspace().map_err(driver_error)?));
+            cache.native_batch_workspace=Some(RefCell::new(startup_step("native_batch_workspace",context.native_batch_workspace()).map_err(driver_error)?));
+            cache.ple_queue=Some(RefCell::new(startup_step("ple_closed_queue",context.ple_closed_queue()).map_err(driver_error)?));
+            cache.native_gdn_fused=Some(Rc::new(RefCell::new(startup_step("gdn_fused_t1",context.gdn_fused_t1()).map_err(driver_error)?)));
+            cache.gdn_verification=Some(Rc::new(RefCell::new(startup_step("gdn verification workspace",super::gdn::verification::Workspace::new(
+                cache.binding.clone(),context,cache.mirror_failed.clone()))?)));
+            cache.gdn_qk_workspace=Some(Rc::new(startup_step("gdn qk scratch",QkScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone()))?));
+            cache.router_scratch=Some(RefCell::new(startup_step("router scratch",RouterScratch::new(cache.binding.clone(),context,cache.mirror_failed.clone()))?));
+            cache.gr_batch_workspace=Some(RefCell::new(startup_step("gr_batch_inject_workspace",context.gr_batch_inject_workspace()).map_err(driver_error)?));
             cache.gdn_four_borrow=true;
-            cache.validate(binding)
+            startup_step("validate",cache.validate(binding))
         })();
         match loaded{Ok(())=>Ok(cache),Err(primary)=>{let _=cache.close();Err(primary)}}
     }
@@ -1501,4 +1501,12 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         error.map_or(Ok(()), Err)
     }
+}
+/// Startup refusals collapse into one error class; name the step that refused on stderr.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn startup_step<T, E: std::fmt::Debug>(step: &str, result: std::result::Result<T, E>) -> std::result::Result<T, E> {
+    if let Err(error) = &result {
+        eprintln!("DenseWeightCache::new_original_prompt_capacity: {step} refused: {error:?}");
+    }
+    result
 }

@@ -447,7 +447,7 @@ pub(in crate::qwen_forward) fn run_original_prompt(plan:crate::backend::original
         DriveError::Runner(e)=>e,
     })
 }
-fn driver_error(error:leleka_cuda_driver::Error)->Error{
+fn driver_error(error:leleka_cuda_driver::Error)->Error{if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     match error{
         leleka_cuda_driver::Error::NonFiniteMmqOutput(_)=>Error::NonFinite,
         leleka_cuda_driver::Error::BudgetExceeded|leleka_cuda_driver::Error::HostAllocation=>Error::InputAllocation,

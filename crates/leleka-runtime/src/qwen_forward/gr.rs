@@ -1075,7 +1075,7 @@ fn download_f32(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
     validate_values(&values, count)?;
     Ok(values.into_boxed_slice())
 }
-fn driver_error(error: DriverError) -> Error {
+fn driver_error(error: DriverError) -> Error {if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     #[cfg(test)]
     eprintln!("PUBLIC CUDA raw adapter=gr error={error:?}");
     match error {

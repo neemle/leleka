@@ -174,7 +174,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
     }
 }
 
-fn driver_error(error:leleka_cuda_driver::Error)->Error{
+fn driver_error(error:leleka_cuda_driver::Error)->Error{if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     match error{
         leleka_cuda_driver::Error::ContextMismatch=>Error::IdentityMismatch,
         leleka_cuda_driver::Error::InvalidQwenShape|leleka_cuda_driver::Error::InvalidSize

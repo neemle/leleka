@@ -905,7 +905,7 @@ fn binding_error(error: InputBindingError) -> Error {
         _ => Error::InvalidDimension,
     }
 }
-pub(super) fn driver_error(error: DriverError) -> Error {
+pub(super) fn driver_error(error: DriverError) -> Error {if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     match error {
         DriverError::UnsupportedQwenOperation
         | DriverError::UnsupportedProjection
