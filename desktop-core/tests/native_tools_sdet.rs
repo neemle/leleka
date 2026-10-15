@@ -85,13 +85,20 @@ fn declarations_are_bounded_unique_and_closed_before_render() {
     for (field, value) in [
         ("previous_response_id", json!("resp_old")),
         ("store", json!(true)),
-        ("temperature", json!(0.4)),
+        // Sampling controls are forwarded since cce4333, but only inside the Original's ranges.
+        ("temperature", json!(2.5)),
         ("unexpected_field", json!(true)),
     ] {
         let mut invalid = request(vec![function("read")]);
         invalid[field] = value;
         assert!(prepare(&invalid).is_err(), "field {field}");
     }
+    let mut sampled = request(vec![function("read")]);
+    sampled["temperature"] = json!(0.4);
+    assert!(
+        prepare(&sampled).is_ok(),
+        "an in-range temperature is accepted"
+    );
 }
 
 #[test]
