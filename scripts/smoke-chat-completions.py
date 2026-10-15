@@ -196,7 +196,7 @@ done
                     assert not any(e.get('choices', [{}])[0].get('delta', {}).get('tool_calls') for e in events)
                 before = wire()
                 for extra in [{'n': 2}, {'store': True}, {'reasoning_effort': 'high'}, {'stop': ['END']},
-                              {'frequency_penalty': .1}, {'logprobs': True}, {'stream_options': {}},
+                              {'frequency_penalty': 3}, {'logprobs': True}, {'stream_options': {}},
                               {'max_tokens': 1}, {'messages': [{'role': 'user', 'content': [{'type': 'image_url', 'image_url': {'url': 'x'}}]}]},
                               {'tools': [{'type': 'custom', 'name': 'x'}]}, {'messages': [{'role': 'tool', 'content': 'orphan', 'tool_call_id': 'missing'}]}]:
                     assert request('POST', chat_path, {**base, **extra})[0] == 400, extra
