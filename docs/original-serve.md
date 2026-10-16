@@ -301,3 +301,26 @@ the TTFT mean over the 12 requests from 807 / 812 to 763 / 755 ms, outputs 12/12
 laptop saw the same on its third request) and was reverted (c45bcaa); the root cause was not isolated: the failure
 appears only when the update is accepted (with the module cache off the functions differ, the update is refused,
 the graph is instantiated and the runs pass).
+
+### Expert residency (job 805, rt-b9 = round-overhead 973e0d2 on port-gpu-bringup 0850cfe)
+
+`~/work/gpu-runs/baseline/profile.bin` is a placeholder: `make_profile.py --no-base` without a trace, i.e. every
+(layer, expert) pair in index order interleaved across the layers. With it, static residency serves 7-9 % of the
+routed entries from VRAM (random placement: 2048 of 24,576 experts is 8.3 %). Same 6 prompts x 2 passes x 128 tokens:
+
+| residency | profile | decode tok/s (12 req, 2 runs) | VRAM hits per request |
+| --- | --- | --- | --- |
+| static | placeholder | 49.9 / 49.9 | 7-9 % |
+| static | shipped `data/expert-profile.bin` (sha256 8f59b4aa, the laptop's) | 51.0 / 51.0 | 4-19 % |
+| static | trace of 12 unrelated prompts x 256 tokens (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING` + `make_profile.py`) | 54.9 / 54.9 | 12-22 % |
+| adaptive (default) | placeholder | 66.8 / 67.0 | pass 0: 15-43 %, pass 1: 31-64 % |
+| adaptive | shipped | 67.2 / 67.2 | pass 0: 11-50 %, pass 1: 31-59 % |
+| adaptive | trace | 67.1 | pass 0: 15-48 %, pass 1: 35-62 % |
+| adaptive, swaps polled (`LELEKA_SERVE_SWAP_WAIT=off`) | placeholder | 64.8 | |
+| adaptive, old host path (serial publish, no overlap, DMA, polled) | placeholder | 69.2 (one run) | |
+
+The adaptive tier's gain is residency matched to the conversation being served (it swaps in what these very
+requests route): no static ranking from another workload gets there, and under adaptation the starting profile
+hardly matters. The prompt's own routing (computed by the prefill) would be the earliest signal for a first
+request; that needs a hook in the prompt path and is not done. The single old-path run was faster than the new
+default with adaptation (window 32.9 vs 35.4 ms at an equal CPU share): job 807 separates the PCIe staging mode.
