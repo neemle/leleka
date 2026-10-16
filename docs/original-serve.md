@@ -50,8 +50,36 @@ The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
   context) feeds both the verifier's QSA append and the draft K/V policy.
 * MTP: the digest-pinned pack of the binding, or the Original `--mtp DIR` bank (`--mtp-rt-dir`); coupled draft
   sampling only with `STRATA_SPEC_COUPLED` as in the Original.
-* Every request starts at position 0 (no conversation cache is merged): the session, the draft ring and the
-  twelve resident QSA layers are rolled back to the empty-prompt checkpoints taken at load.
+* Without the conversation cache every request starts at position 0: the session, the draft ring and the twelve
+  resident QSA layers are rolled back to the empty-prompt checkpoints taken at load.
+
+## Conversation cache
+
+`--prompt-cache N` (`StackConfig::conversation`; **off by default** until the real-model smoke below has passed
+on a GPU, the Original's default is 6), `--prompt-cache-every N` (16384), `--prompt-cache-root N` (2048),
+`--turn-token ID` (248045, negative = none), `STRATA_CKPT_REREAD=1` (re-read instead of restore, the Original's
+check of a checkpoint). Code: `qwen_forward/original_serve_conversation.rs` over the golden-tested policy in
+`conversation/manager.rs`.
+
+* Where a request starts: the live session when the prompt extends exactly what it holds, else the deepest kept
+  checkpoint that is a prefix of the prompt, else the empty prompt; only `prompt[resume..n-1]` is prefilled.
+  `Usage::reused_input_tokens` and the `leleka-serve request outcome=... reused=` line report `resume`.
+* Checkpoints (generate.cpp `checkpoint_at`): at the last `<|im_start|>` of the prompt, at the first one of a
+  prompt read from 0 when at least `--prompt-cache-root` in (the pinned root), and every `--prompt-cache-every`
+  fresh tokens; `--prompt-cache` of them, root pinned, the rest LRU.
+* A checkpoint is the session's Original checkpoint (immutable GDN/PLE host priors and the twelve resident QSA
+  witnesses: index checkpoint + mapped K/V prefix) plus the MTP ring's immutable snapshot, taken together at a
+  published chunk boundary (~118 MB of host RAM per checkpoint, as in the Original; the K/V stays positional).
+  A restore re-stamps it onto the session's current branch generation
+  (`OriginalSessionCheckpoint::rebased_onto_current`), rolls the session and the resident layers back
+  (index/K-V epoch and coverage are re-checked by the driver), re-anchors the ring at its snapshot
+  (`OriginalDraftSession::resume_at`) and runs the drafter's `kv_restore(resume)`.
+* Live continuation is used only when the draft ring stands at the session's position after the decode phase
+  (then `settle_state` reads the GDN/PLE state back). generate.cpp skips the draft of the last window on
+  EOS/length and continues with that gap in the ring; this port's draft lineage does not admit the gap, so such
+  a request resumes from its last turn checkpoint instead (it re-reads the reply).
+* Not bound: parking whole conversations in host RAM (`--conversation-cache-mib`, opt-in in the Original too).
+* Any failure of the cache drops it and the request reads its whole prompt; a failed or broken request drops it.
 
 ## Verified-window publication
 
@@ -100,14 +128,16 @@ first missing producer's name; that is the expected result until they are bound.
 * Commit/draft overlap of the Original is traded for exactness (see above).
 * `draft_first` (CLI only), scaled RoPE tables (`STRATA_ROPE_TABLE`), multi-stage and vision requests are not
   supported.
-* Conversation cache (resume / checkpoints / parked snapshots) is merged (`conversation/`) but **not bound** to
-  this stack, deliberately: its device side (`OriginalDevice<T: OriginalSessionBytes + OriginalSessionControl>`)
-  addresses the driver's `OriginalSessionState` arena (GDN image, PLE history, per-layer idx/K-V regions, host K/V
-  owner), whereas the serve stack drives a `QwenSession` whose recurrent state, PLE history and QSA index/K-V
-  live in the verifier journals and the twelve resident QSA witnesses. No `OriginalSessionState` is constructed
-  outside the driver and `OriginalConversationAccess` is crate-private. Binding needs a `QwenSession`-backed
-  `SessionDevice` (byte regions over those owners, `restore_draft(resume)` as a partial ring rollback instead of
-  `reset_to_empty`) plus `settle_state` on, so every request would end with session and verifier in step. Until
-  then every request resets to the empty prompt (`begin_request`/`finish_request` are not called).
+* Conversation cache: bound (see above) but off by default and not yet run on a GPU; parking and live
+  continuation after an undrafted last window are not bound. The one-token prompt (no prompt append, so no
+  streamed-KV resolver) is fixed by `OriginalQsaMappedJournal::ensure_resolver` at assemble (GPU test passes).
 * Host-side rolling costs not measured: 12 small device checkpoints per committed round, one GDN readback per
   request when `settle_state` is on.
+
+## Running the conversation smoke
+
+Same inputs as the serve smoke; `--exact backend::original_serve_smoke::original_serve_conversation_smoke_resume_matches_a_full_read`.
+It serves a one-token prompt first, then chat A, then chat B = A + reply + a new user turn (must resume,
+`reused > 0`), then B again read from 0 (`forget_conversation`), asserting equal greedy tokens and printing TTFT
+on the `CONV` lines, then a new chat sharing the system prompt (root checkpoint). Optional
+`LELEKA_CONVERSATION_SYSTEM_REPEAT` (120), `LELEKA_CONVERSATION_MAX_NEW` (48), `STRATA_CKPT_REREAD=1`.

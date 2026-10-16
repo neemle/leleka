@@ -163,7 +163,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     context: &'ctx Context<'ctx>,
     output: &OriginalNativeOutput<'ctx>,
     base: &OriginalVerifiedBase<'ctx>,
-    owners: QsaOwners<'ctx>,
+    mut owners: QsaOwners<'ctx>,
     ple_history: &'a DeviceBuffer<'ctx>,
     rope: &RopeConstants,
     blobs: &ExpertBlobSizes,
@@ -171,6 +171,12 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     max_cells: usize,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
     let dense = weights.dense;
+    // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
+    // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
+    // (never through `reset`, which would change the epoch and orphan every prefix the session holds).
+    if let Err(failure) = ensure_resolvers(binding, dense, context, &mut owners) {
+        return Err(AssembleFailure { failure, owners: Some(owners) });
+    }
     // Everything that can be refused WITHOUT consuming the owners is checked first.
     let prepare = (|| -> std::result::Result<_, ServeFailure> {
         let geometry = verify_geometry(max_t, max_cells, blobs)?;
@@ -261,6 +267,24 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             Err(AssembleFailure { failure, owners })
         }
     }
+}
+
+/// `OriginalQsaMappedJournal::ensure_resolver` on every handed-over layer (a no-op for a layer the prompt
+/// already appended to).
+fn ensure_resolvers<'ctx>(
+    binding: &ModelBinding,
+    dense: &DenseWeightCache<'ctx>,
+    context: &'ctx Context<'ctx>,
+    owners: &mut QsaOwners<'ctx>,
+) -> std::result::Result<(), ServeFailure> {
+    if owners.iter().flatten().all(|(_, kv)| kv.resolver_ready()) {
+        return Ok(());
+    }
+    let mut workspace = dense.native_batch_workspace(binding, context)?.ok_or(Error::IdentityMismatch)?;
+    for (_, kv) in owners.iter_mut().flatten() {
+        kv.ensure_resolver(&mut workspace)?;
+    }
+    Ok(())
 }
 
 /// Close the verifier (drains both streams, drops every graph and aggregate) and take the physical QSA

@@ -4,8 +4,9 @@
 //! up to its last token, decode) and its failure classes are exercised with fakes.
 //!
 //! Original reference (`generate.cpp` serve): a request with `n + max_new + 8 > max_context` is refused
-//! before any work; the prompt is read through token n-2 and token n-1 is the first verify input; there is
-//! no conversation cache here, so every request starts from the empty prompt.
+//! before any work; the prompt is read through token n-2 and token n-1 is the first verify input. With the
+//! conversation cache (`RequestOwners::resume`) a request starts reading where an earlier one left a reusable
+//! prefix; without it every request starts from the empty prompt.
 use super::{
     contract::Error,
     original_serve_engine::ServeOutcome,
@@ -101,9 +102,16 @@ pub(in crate::qwen_forward) trait RequestOwners {
     fn is_fresh(&self) -> bool;
     /// Bring everything back to the empty prompt. A failure is `Broken`.
     fn reset(&mut self) -> Result<(), Error>;
-    /// Condition `prompt[..n-1]` into the session and the draft ring. `Err(Cancelled)` only when the
-    /// caller's flag fired.
-    fn prefill(&mut self, request: &ServeRequest, cancel: &mut dyn FnMut() -> bool) -> Result<(), SpecError>;
+    /// Conversation cache (generate.cpp `--serve`): put the owners at the longest reusable prefix of the
+    /// prompt (the live session, a checkpoint, or the empty prompt) and return how many prompt tokens are not
+    /// read again. `None` when the cache is off or could not place the owners; the request then starts from
+    /// the empty prompt through `is_fresh`/`reset`.
+    fn resume(&mut self, _request: &ServeRequest) -> Option<usize> {
+        None
+    }
+    /// Condition `prompt[resume..n-1]` into the session and the draft ring (they stand at `resume`).
+    /// `Err(Cancelled)` only when the caller's flag fired.
+    fn prefill(&mut self, request: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> Result<(), SpecError>;
     /// Run the verified-window decode of the request; `emit` receives each committed round.
     fn decode(
         &mut self,
@@ -111,6 +119,9 @@ pub(in crate::qwen_forward) trait RequestOwners {
         emit: &mut dyn FnMut(&[i32]) -> Result<(), Error>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> Result<ServeOutcome, SpecError>;
+    /// The request that `resume` placed is over (`Ok`, or how it ended); the conversation bookkeeping for the
+    /// next one.
+    fn finish(&mut self, _ended: Result<(), ServeError>) {}
 }
 
 fn classify(error: SpecError) -> ServeError {
@@ -132,14 +143,31 @@ pub(in crate::qwen_forward) fn run_request<O: RequestOwners>(
     if cancel() {
         return Err(ServeError::Cancelled);
     }
-    if !owners.is_fresh() {
-        owners.reset().map_err(ServeError::Broken)?;
-        if !owners.is_fresh() {
-            return Err(ServeError::Broken(Error::IdentityMismatch));
+    let resume = match owners.resume(request) {
+        Some(resume) => {
+            if resume >= request.prompt.len() {
+                // the last prompt token always starts the first verify window
+                owners.finish(Err(ServeError::Broken(Error::InvalidPosition)));
+                return Err(ServeError::Broken(Error::InvalidPosition));
+            }
+            resume
         }
-    }
-    owners.prefill(request, cancel).map_err(classify)?;
-    owners.decode(request, emit, cancel).map_err(classify)
+        None => {
+            if !owners.is_fresh() {
+                owners.reset().map_err(ServeError::Broken)?;
+                if !owners.is_fresh() {
+                    return Err(ServeError::Broken(Error::IdentityMismatch));
+                }
+            }
+            0
+        }
+    };
+    let served = owners
+        .prefill(request, resume, cancel)
+        .and_then(|()| owners.decode(request, emit, cancel))
+        .map_err(classify);
+    owners.finish(served.as_ref().map(|_| ()).map_err(|e| *e));
+    served
 }
 
 #[cfg(test)]
@@ -168,6 +196,9 @@ mod tests {
         prefill: Option<SpecError>,
         decode: Option<SpecError>,
         emitted: Vec<i32>,
+        resume_at: Option<usize>,
+        prefilled_from: Option<usize>,
+        ended: Option<Result<(), ServeError>>,
     }
     impl RequestOwners for Fake {
         fn is_fresh(&self) -> bool {
@@ -181,8 +212,15 @@ mod tests {
             self.fresh = !self.reset_leaves_state;
             Ok(())
         }
-        fn prefill(&mut self, _: &ServeRequest, cancel: &mut dyn FnMut() -> bool) -> Result<(), SpecError> {
+        fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
+            let resume = self.resume_at.map(|r| r.min(request.prompt.len()))?;
+            self.log.push("resume");
+            self.fresh = false;
+            Some(resume)
+        }
+        fn prefill(&mut self, _: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> Result<(), SpecError> {
             self.log.push("prefill");
+            self.prefilled_from = Some(resume);
             self.fresh = false;
             if let Some(error) = self.prefill {
                 return Err(error);
@@ -206,6 +244,32 @@ mod tests {
             self.emitted.extend([3, 4]);
             Ok(ServeOutcome { stop: ServeStop::Length, produced: 2.min(request.max_new), rounds: 1 })
         }
+        fn finish(&mut self, ended: Result<(), ServeError>) {
+            self.log.push("finish");
+            self.ended = Some(ended);
+        }
+    }
+
+    #[test]
+    fn a_resumed_request_skips_the_reset_reads_from_the_resume_point_and_always_finishes() {
+        let mut owners = Fake { resume_at: Some(5), ..Default::default() };
+        run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap();
+        assert_eq!(owners.log, ["resume", "prefill", "decode", "finish"]);
+        assert_eq!((owners.prefilled_from, owners.ended), (Some(5), Some(Ok(()))));
+        // a resume that would swallow the last prompt token is refused as broken, and still finished
+        let mut owners = Fake { resume_at: Some(8), ..Default::default() };
+        let error = run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap_err();
+        assert_eq!(error, ServeError::Broken(Error::InvalidPosition));
+        assert_eq!(owners.log, ["resume", "finish"]);
+        // the outcome of a failed request reaches finish
+        let mut owners = Fake { resume_at: Some(0), decode: Some(SpecError::Forward(Error::NonFinite)), ..Default::default() };
+        run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap_err();
+        assert_eq!(owners.ended, Some(Err(ServeError::Failed(Error::NonFinite))));
+        // without a cache the reset path runs and the prompt is read from 0
+        let mut owners = Fake::default();
+        run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap();
+        assert_eq!(owners.log, ["reset", "prefill", "decode", "finish"]);
+        assert_eq!(owners.prefilled_from, Some(0));
     }
 
     #[test]
@@ -232,11 +296,11 @@ mod tests {
     fn a_fresh_stack_skips_the_reset_and_a_used_one_resets_first() {
         let mut fresh = Fake { fresh: true, ..Default::default() };
         let out = run_request(&mut fresh, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap();
-        assert_eq!(fresh.log, ["prefill", "decode"]);
+        assert_eq!(fresh.log, ["prefill", "decode", "finish"]);
         assert_eq!(out.produced, 2);
         let mut used = Fake::default();
         run_request(&mut used, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap();
-        assert_eq!(used.log, ["reset", "prefill", "decode"]);
+        assert_eq!(used.log, ["reset", "prefill", "decode", "finish"]);
     }
 
     #[test]
@@ -269,7 +333,7 @@ mod tests {
         let mut owners = Fake { fresh: true, prefill: Some(SpecError::Cancelled), ..Default::default() };
         let error = run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap_err();
         assert_eq!(error, ServeError::Cancelled);
-        assert_eq!(owners.log, ["prefill"], "no decode after a failed prefill");
+        assert_eq!(owners.log, ["prefill", "finish"], "no decode after a failed prefill");
         let mut owners = Fake { fresh: true, prefill: Some(SpecError::Forward(Error::NonFinite)), ..Default::default() };
         let error = run_request(&mut owners, &request(8, 4), 100, &mut |_| Ok(()), &mut || false).unwrap_err();
         assert_eq!(error, ServeError::Failed(Error::NonFinite));
@@ -285,7 +349,7 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error, ServeError::Cancelled);
-        assert_eq!(owners.log, ["prefill"]);
+        assert_eq!(owners.log, ["prefill", "finish"]);
     }
 
     #[test]

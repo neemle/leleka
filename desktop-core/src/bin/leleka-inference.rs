@@ -31,6 +31,10 @@ const MTP_RT_DIR_FLAG: &str = "--mtp-rt-dir";
 const SPEC_MIN_P_FLAG: &str = "--spec-min-p";
 const KV_FLAG: &str = "--kv";
 const KV_RESIDENT_FLAG: &str = "--kv-resident";
+const PROMPT_CACHE_FLAG: &str = "--prompt-cache";
+const PROMPT_CACHE_EVERY_FLAG: &str = "--prompt-cache-every";
+const PROMPT_CACHE_ROOT_FLAG: &str = "--prompt-cache-root";
+const TURN_TOKEN_FLAG: &str = "--turn-token";
 const EXECUTION_FLAGS: [&str; 7] = [
     ADAPTIVE_SLOTS_FLAG,
     RESIDENT_OWNERS_FLAG,
@@ -46,7 +50,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, 0 = off, default 0; the Original uses 6)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)]"
         );
         return Ok(());
     }
@@ -946,6 +950,7 @@ fn operator_original_serve(
     let mut options = OriginalServeOptions::default();
     let (mut capacity, mut directory, mut floor) = (false, false, false);
     let (mut kv, mut kv_resident) = (false, false);
+    let (mut cache, mut every, mut root, mut turn) = (false, false, false, false);
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0usize;
     while offset < args.len() {
@@ -997,6 +1002,39 @@ fn operator_original_serve(
             }
             options.kv_resident = Some(value()?.parse().map_err(|_| "invalid_kv_resident")?);
             offset += 2;
+        } else if flag == PROMPT_CACHE_FLAG {
+            if std::mem::replace(&mut cache, true) {
+                return Err("duplicate_prompt_cache");
+            }
+            options.prompt_cache = value()?.parse().map_err(|_| "invalid_prompt_cache")?;
+            offset += 2;
+        } else if flag == PROMPT_CACHE_EVERY_FLAG {
+            if std::mem::replace(&mut every, true) {
+                return Err("duplicate_prompt_cache_every");
+            }
+            options.prompt_cache_every = value()?
+                .parse()
+                .map_err(|_| "invalid_prompt_cache_every")?;
+            offset += 2;
+        } else if flag == PROMPT_CACHE_ROOT_FLAG {
+            if std::mem::replace(&mut root, true) {
+                return Err("duplicate_prompt_cache_root");
+            }
+            options.prompt_cache_root = value()?
+                .parse()
+                .map_err(|_| "invalid_prompt_cache_root")?;
+            offset += 2;
+        } else if flag == TURN_TOKEN_FLAG {
+            if std::mem::replace(&mut turn, true) {
+                return Err("duplicate_turn_token");
+            }
+            let id: i64 = value()?.parse().map_err(|_| "invalid_turn_token")?;
+            options.turn_token = if id < 0 {
+                None
+            } else {
+                Some(u32::try_from(id).map_err(|_| "invalid_turn_token")?)
+            };
+            offset += 2;
         } else if flag == PUBLIC_EVALUATION_OUTPUT_FLAG {
             let end = offset
                 .checked_add(2)
@@ -1043,6 +1081,14 @@ mod original_serve_operator_tests {
             "/sanitized/mtp",
             "--spec-min-p",
             "0.25",
+            "--prompt-cache",
+            "6",
+            "--prompt-cache-every",
+            "4096",
+            "--prompt-cache-root",
+            "1024",
+            "--turn-token",
+            "-1",
             OPTIMIZED_FLAG,
             "--kar-archive",
             "/sanitized/a",
@@ -1060,6 +1106,15 @@ mod original_serve_operator_tests {
             Some(PathBuf::from("/sanitized/mtp"))
         );
         assert_eq!(options.spec_min_p, 0.25);
+        assert_eq!(
+            (
+                options.prompt_cache,
+                options.prompt_cache_every,
+                options.prompt_cache_root,
+                options.turn_token
+            ),
+            (6, 4096, 1024, None)
+        );
         assert_eq!(
             rest,
             args(&[
@@ -1123,6 +1178,9 @@ mod original_serve_operator_tests {
                 "2",
             ]),
             args(&["--spec-min-p", "x"]),
+            args(&["--prompt-cache", "-1"]),
+            args(&["--prompt-cache", "6", "--prompt-cache", "6"]),
+            args(&["--turn-token", "x"]),
             args(&["--mtp-rt-dir"]),
             args(&["--kv", "int4"]),
             args(&["--kv", "int8", "--kv", "int8"]),

@@ -46,6 +46,15 @@ impl<'ctx> ResidentQsaPrior<'ctx>{
    ||!self.0.origin.same_session(&origin){return Err(Error::IdentityMismatch)}
   Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index:self.0.index.clone(),kv:self.0.kv.clone()})))
  }
+ /// The same lineage (index checkpoint and mapped prefix unchanged) stamped with the session's CURRENT branch
+ /// generation, for a conversation checkpoint resumed after a restore bumped the generation. Only the logical
+ /// fence moves: whether the physical index image and mapped K/V still hold this prefix is decided by their own
+ /// epoch/coverage when the layer is restored to it (`ResidentQsaLayer::restore`), and the conversation policy
+ /// keeps only checkpoints whose tokens are a prefix of what the session holds.
+ pub(in crate::qwen_forward) fn restamped(&self,origin:TargetStepOrigin)->Result<Self>{
+  if origin.next_position()!=self.next_position()||!self.0.origin.same_session(&origin){return Err(Error::IdentityMismatch)}
+  Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index:self.0.index.clone(),kv:self.0.kv.clone()})))
+ }
  pub(in crate::qwen_forward) fn advanced(&self,origin:TargetStepOrigin,index:OriginalQsaIndexCheckpoint<'ctx>,kv:OriginalQsaMappedPrefix)->Result<Self>{
   if index.next_position()!=kv.next_position()||(index.next_position() as u64)<self.next_position(){return Err(Error::IdentityMismatch)}
   Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index,kv})))

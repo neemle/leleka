@@ -166,6 +166,20 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
   let r=self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?;let resolver=r.window_addresses(table)?;
   Ok((self.owner.pools.addresses()?,table,self.owner.host_addresses()?,resolver,r.n_slots()))
  }
+ /// Initialise the streamed-KV resolver if no owner call has done so yet, exactly as the first prompt append
+ /// does lazily (`append_resident_arena`). A ONE-token prompt runs no append before the first verifier window,
+ /// so the serve path calls this for every layer before the window capture. Unlike `reset` it changes neither
+ /// the epoch, the coverage nor the reachable end: every prefix minted before stays valid. Idempotent.
+ pub fn ensure_resolver(&mut self,w:&mut NativeBatchWorkspace<'ctx>)->Result<()>{
+  self.validate_context(self.owner.context)?;w.validate_context(self.owner.context)?;
+  if self.resolver_ready{return Ok(())}
+  let table=self.owner.pools.table()?;
+  let result=self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w,table);
+  if result.is_err()&&self.owner.context.is_poisoned(){self.failed=true;}
+  result?;self.resolver_ready=true;Ok(())
+ }
+ /// Whether the streamed-KV resolver has been initialised (the window capture requires it).
+ pub fn resolver_ready(&self)->bool{self.resolver_ready}
  pub(crate) fn resolved_addresses(&mut self,w:&mut NativeBatchWorkspace<'ctx>,prefix:&OriginalQsaMappedPrefix,ids:&DeviceBuffer<'_>,steps:&DeviceBuffer<'_>,t:usize)->Result<([u64;4],u64,usize)>{
   self.validate_prefix(prefix)?;w.validate_context(self.owner.context)?;if !(1..=3).contains(&t){return Err(Error::InvalidQwenShape)}
   let ids=checked(self.owner.context,ids,t*2051*4)?;let steps=checked(self.owner.context,steps,t*16)?;
@@ -268,5 +282,47 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
         }
         self.end=end;self.coverage.end.set(end);self.stage_table=Some(table);self.stage_addresses=None;
         Ok(OriginalQsaMappedAppend{first:prior.end,rows:t,final_prefix:self.prefix()})
+    }
+}
+
+/// Model-free GPU proof of the one-token-prompt fix: a journal no prompt append has touched refuses the window
+/// capture until `ensure_resolver`, which initialises the resolver WITHOUT changing the epoch (prefixes minted
+/// before stay valid, unlike `reset`) and is idempotent.
+#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+mod resolver_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "GPU: one bounded context, no model"]
+    fn a_fresh_journal_needs_the_resolver_before_the_window_and_ensure_keeps_the_epoch() {
+        let driver = crate::Driver::load().unwrap();
+        let device = driver.device(0).unwrap();
+        let context = device.create_context(4 << 30).unwrap();
+        {
+            let mut ws = context.native_batch_workspace().unwrap();
+            let mut journal = context.qsa_prompt_kv().unwrap().into_original_mapped_journal().unwrap();
+            let empty = journal.empty_prefix().unwrap();
+            assert!(!journal.resolver_ready());
+            assert!(
+                matches!(journal.window_kv_addresses(), Err(Error::InvalidDriverValue(_))),
+                "a one-token prompt reaches the window capture with no resolver"
+            );
+            journal.ensure_resolver(&mut ws).unwrap();
+            assert!(journal.resolver_ready());
+            let (_, table, _, resolver, _) = journal.window_kv_addresses().unwrap();
+            assert_ne!(table, 0);
+            assert!(resolver.iter().all(|&a| a != 0));
+            // the epoch did not move: the prefix minted before is still this journal's own
+            journal.validate_prefix(&empty).unwrap();
+            assert_eq!(journal.next_position(), 0);
+            // idempotent, and `reset` (the epoch-changing path) would invalidate the old prefix
+            journal.ensure_resolver(&mut ws).unwrap();
+            journal.validate_prefix(&empty).unwrap();
+            journal.reset(&mut ws).unwrap();
+            assert!(journal.validate_prefix(&empty).is_err(), "reset changes the epoch");
+            journal.close().unwrap();
+            drop(ws);
+        }
+        context.close().unwrap();
     }
 }
