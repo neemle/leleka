@@ -6,6 +6,9 @@ the host and without a GPU: **nothing here has been executed on the card**, and 
 measurement. Everything the scripts can verify on a Mac (pin logic, patching, the runner's stop/skip rules) is
 covered by `python3 scripts/gpu-bringup/tests/test_gpu_bringup.py` (75 tests; also run in a Linux container).
 
+RTX 30-series (cc 8.6, e.g. the laptop RTX 3080): the sealed PTX here are sm_120 only; `docs/sm86-assets.md` describes the sm_86 companion set,
+the `sm86` cargo feature and the smoke results on that card.
+
 Owner decision on record: there is no Root/Codex handoff; this work owns the sealing, the smokes and the parity run.
 Rules from `AGENTS.md` apply throughout: no weights, captures, credentials or generated artifacts in Git; no lossy
 mode on by default; no "performance improvement" label without paired A/B plus a quality result; keep the Strata
