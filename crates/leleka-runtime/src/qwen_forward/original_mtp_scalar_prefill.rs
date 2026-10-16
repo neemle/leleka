@@ -1,7 +1,7 @@
 //! Private child of genuine original_mtp_prefill runtime adapter. Same Final
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
 use super::*;
-use leleka_cuda_driver::{OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
+use leleka_cuda_driver::{OriginalMtpActor,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
 impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
     /// Original Prefill uses only known-next conditioning with no head/D2H.
     /// The genuine all-row R and immutable input owners survive through drain.
@@ -9,7 +9,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
     pub(in crate::qwen_forward) fn record_original_scalar_draft_kv(
         &mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,mtp:&MoeWeightCache<'ctx>,
         txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal,last_next:TokenId,
-        producer:&mut OriginalMtpScalarPrefill<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
+        producer:&mut OriginalMtpActor<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
         ring:&mut MtpOriginalInt8<'ctx>,prior:&MtpInt8Snapshot,
         retained:Rc<OriginalMtpRetainedScalarWeights<'ctx>>,first_needed:usize,policy:&OriginalMtpScalarPolicy,
         cancelled:impl FnMut()->bool,
@@ -36,7 +36,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
         // Exact Original acquisition order, authentic pack descriptor checks.
         let matrix=|role,expected|->Result<&leleka_cuda_driver::DeviceBuffer<'ctx>>{
             let(kind,rows,columns,buffer)=mtp.mtp_matrix(binding,context,role)?;
-            if (kind,rows,columns)!=expected{return Err(Error::InvalidDimension)}Ok(buffer)
+            if (kind,rows,columns)!=expected{eprintln!("DBG scalar draft-kv matrix {role:?}: pack has {:?} {rows}x{columns}, expected {:?}",kind,expected);return Err(Error::InvalidDimension)}Ok(buffer)
         };
         retained.with_whole_loans(context,|weights,_|{
             for(buffer,role,shape)in [
@@ -51,12 +51,12 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
                 (weights.input.value,MtpRole::ValueProjection,(MtpKind::Q8_0,512,2560)),
                 (weights.input.key_norm,MtpRole::KeyNorm,(MtpKind::F32,1,256)),
                 (weights.gr_inject,MtpRole::AttentionInject,(MtpKind::Bf16,4,10240)),
-            ]{if !std::ptr::eq(buffer,matrix(role,shape).map_err(|_|leleka_cuda_driver::Error::InvalidProjectionShape)?){return Err(leleka_cuda_driver::Error::InvalidProjectionShape)}}
+            ]{match matrix(role,shape){Ok(b) if std::ptr::eq(buffer,b)=>{},Ok(_)=>{eprintln!("DBG scalar draft-kv matrix {role:?}: buffer is not the retained one");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)},Err(e)=>{eprintln!("DBG scalar draft-kv matrix {role:?} err {e:?}");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)}}}
             Ok(())
         }).map_err(micro_driver_error)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result=producer.record(&mut self.device,workspace,ring,prior,&next,
+        let result=producer.record_scalar_prefill(&mut self.device,workspace,ring,prior,&next,
             usize::try_from(txn.start_position()).map_err(|_|Error::Overflow)?,first_needed,
             retained,policy,cancelled).map_err(micro_driver_error)?;
         self.sources.validate(binding,dense)?;txn.validate_final(preview)?;

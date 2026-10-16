@@ -388,6 +388,55 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             accepted_row: a,
         })
     }
+    /// End of a verifier's life (the serve stack assembles a NEW verifier bank per request). The cached round programs of the
+    /// direct mode captured the OLD bank's final-R span and keep its completed window alive, and the tail owner keeps the last
+    /// staged window: that blocks `OriginalVerifyBank::close` (the bank is still shared) and makes the next request's first
+    /// draft refuse (`stage_round`: the new bank's R is another address). Drain the draft stream, drop the cached programs and
+    /// the staged window and forget the direct mode, so the next request captures against its own bank. The ring, the scalar
+    /// prefix and the weights are untouched.
+    pub fn release_verifier_bindings(&mut self) -> Result<()> {
+        self.validate_context(self.context)?;
+        self.stream.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        let cleared = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.clear();
+        self.graph_metadata = 0;
+        self.direct_window_mode = None;
+        let source = self.full.as_ref().ok_or(Error::ContextPoisoned)?.release_staged_source();
+        if cleared.is_err() || source.is_err() {
+            self.failed = true;
+        }
+        combine(cleared, source)
+    }
+    /// The scalar (non-MMQ) draft K/V prefill of a short prompt, run on THIS drafter's own scalar owner. The ring of the shared
+    /// layout is paired with that owner's main arena (`validate_original_main`): a standalone `original_mtp_scalar_prefill`
+    /// owns another scratch bank and is refused with InvalidQwenShape. `Drafter::new` moved the owner's stream into the drafter,
+    /// so it is lent back for the call (the Original's `mtp.prefill` runs on the drafter's `cs_`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_scalar_prefill<'arena, 'loan>(
+        &mut self,
+        residual: &mut crate::OriginalDeviceResidual<'arena, 'loan, 'ctx>,
+        workspace: &mut crate::NativeBatchWorkspace<'ctx>,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        tokens: &[i32],
+        cell0: usize,
+        first_needed: usize,
+        retained: Rc<OriginalMtpRetainedScalarWeights<'ctx>>,
+        policy: &OriginalMtpScalarPolicy,
+        cancelled: impl FnMut() -> bool,
+    ) -> Result<DraftKvOutcome> {
+        self.validate_context(self.context)?;
+        let stream = self.stream.take().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_mut().ok_or(Error::ContextPoisoned)?;
+        scalar.stream = Some(stream);
+        let result = scalar.record(
+            residual, workspace, ring, prior, tokens, cell0, first_needed, retained, policy, cancelled,
+        );
+        self.stream = scalar.stream.take();
+        if self.stream.is_none() || result.is_err() && self.context.is_poisoned() {
+            self.failed = true;
+        }
+        result
+    }
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
     }

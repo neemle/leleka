@@ -141,6 +141,7 @@ pub(super) fn save_micro_values(values: &[f32], count: usize) -> Result<Box<[f32
     Ok(saved.into_boxed_slice())
 }
 pub(super) fn micro_driver_error(error: DriverError) -> Error {
+    eprintln!("DBG micro_driver_error(gr_batch_chunk): {error:?}");
     match error {
         DriverError::NonFiniteMmqOutput(_) => Error::NonFinite,
         DriverError::InvalidDriverValue("GR micro input finite" | "GR micro block finite") => {

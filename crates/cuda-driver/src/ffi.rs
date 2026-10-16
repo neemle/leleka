@@ -789,6 +789,14 @@ mod enabled {
                     | 49312
                     | 50368
                     | 52480
+                    | 51520
+                    | 53632
+                    | 55616
+                    | 55744
+                    | 57728
+                    | 57856
+                    | 59840
+                    | 61952
             ) {
                 return Err(Error::InvalidProjectionShape);
             }

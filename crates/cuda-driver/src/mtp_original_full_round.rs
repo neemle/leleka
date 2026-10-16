@@ -190,6 +190,12 @@ impl<'ctx> OriginalMtpFullForward<'ctx>{
 impl OriginalMtpDraftProgram<'_>{
  pub(crate) fn uses_direct_verifier_window(&self)->bool{self.direct_window.is_some()}
 }
+impl<'ctx> OriginalMtpFullForward<'ctx>{
+ /// Drop the verifier window the last round staged (the tail owner keeps it until the next stage). The caller drained the stream.
+ pub(crate) fn release_staged_source(&self)->Result<()>{
+  self.inner.source.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.take();Ok(())
+ }
+}
 
 impl<'ctx> OriginalMtpFullForward<'ctx>{
  /// Literal mtp.cpp834: actual synchronous D2D into Verifier's OWN R bank,

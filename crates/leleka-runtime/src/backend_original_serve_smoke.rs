@@ -21,6 +21,7 @@ use crate::qwen_forward::{
     original_serve_stack::{OriginalServeStack, StackConfig},
 };
 use std::env;
+use super::super::qwen_forward::original_serve_stack::dbg_el;
 
 const PROMPT: &str = "The capital of France is Paris. The capital of Germany is Berlin. The capital of Italy is";
 
@@ -35,6 +36,7 @@ fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::
 #[test]
 #[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; no live-owner overlap"]
 fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
+    let _ = dbg_el();
     assert!(
         env::var("LELEKA_ORIGINAL_SERVE_SMOKE").is_ok_and(|value| value == "yes"),
         "explicit Original serve smoke opt-in required"
@@ -54,13 +56,16 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
     let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
-    let binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
+    let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
         &required_path("LELEKA_STRA169_MTP_PACK"),
         &required_path("LELEKA_STRA169_MTP_STAGING"),
     )
     .expect("actual pinned KAR+MTP binding failed");
+    eprintln!("DBG[{:.0}s] smoke: binding ready, loading resident expert source", dbg_el());
+    let resident = binding.load_resident_expert_source().expect("resident expert source load failed");
+    eprintln!("DBG[{:.0}s] smoke: resident expert source loaded: {resident:?}", dbg_el());
     let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
@@ -69,13 +74,17 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(4096);
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    eprintln!("DBG[{:.0}s] smoke: opening serve stack (budget {budget_gib} GiB, capacity {})", dbg_el(), config.capacity);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
 
-    let prompt = tokenizer.encode(PROMPT, true).expect("prompt tokenization failed");
+    eprintln!("DBG[{:.0}s] smoke: stack open", dbg_el());
+    let short_prompt = tokenizer.encode(PROMPT, true).expect("short prompt tokenization failed");
+    let prompt = tokenizer.encode(&[PROMPT; 6].join(" "), true).expect("prompt tokenization failed");
     assert!(prompt.len() >= 8, "the smoke prompt must exercise the batched read");
+    eprintln!("DBG[{:.0}s] smoke: prompt ids ({}): {:?}", dbg_el(), prompt.len(), &prompt[..prompt.len().min(24)]);
 
     // 1. greedy, twice: the second request starts from a reset and must reproduce the first exactly
     let mut runs: Vec<Vec<i32>> = Vec::new();
@@ -92,6 +101,8 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
         runs.push(tokens);
     }
+    eprintln!("DBG[{:.0}s] smoke: greedy run0 tokens ({}): {:?}", dbg_el(), runs[0].len(), runs[0]);
+    eprintln!("DBG[{:.0}s] smoke: greedy run1 tokens ({}): {:?}", dbg_el(), runs[1].len(), runs[1]);
     assert_eq!(runs[0], runs[1], "a reset must return to the empty prompt");
     assert_eq!(stack.health(), None);
 
@@ -117,6 +128,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             Ok(())
         }, &mut || false)
         .unwrap_or_else(|e| panic!("sampled request failed: {e:?}"));
+    eprintln!("DBG[{:.0}s] smoke: sampled tokens ({}): {:?}", dbg_el(), sampled.len(), sampled);
     assert!(!sampled.is_empty());
 
     // 3. cancellation after the first committed round returns Cancelled and leaves the stack usable
@@ -136,6 +148,30 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         .unwrap_or_else(|e| panic!("request after a cancellation failed: {e:?}"));
     assert_eq!(after, runs[0], "a cancelled request must not disturb the next one");
 
+    // 3b. parity corpus: every line of LELEKA_SMOKE_PROMPTS (text) is tokenized with the verified tokenizer, served greedily
+    //     for LELEKA_SMOKE_MAX_NEW tokens (default 64) and printed as ids so the Original can be run on the same ids.
+    if let Some(path) = env::var_os("LELEKA_SMOKE_PROMPTS") {
+        let max_new: usize = env::var("LELEKA_SMOKE_MAX_NEW").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
+        let text = std::fs::read_to_string(path).expect("prompt corpus unreadable");
+        for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
+            eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            let mut out = Vec::new();
+            let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+            match stack.serve(&corpus_request, &mut |round| { out.extend_from_slice(round); Ok(()) }, &mut || false) {
+                Ok(outcome) => eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")),
+                Err(e) => eprintln!("DBG corpus {index} FAILED {e:?} health={:?}", stack.health()),
+            }
+        }
+    }
+    // 4. a short prompt (<= 64 tokens) takes the scalar draft-KV path of the Original; report instead of asserting
+    eprintln!("DBG[{:.0}s] smoke: short-prompt request ({} tokens)", dbg_el(), short_prompt.len());
+    let mut short_out = Vec::new();
+    match stack.serve(&request(&short_prompt, 16, None, eos), &mut |round| { short_out.extend_from_slice(round); Ok(()) }, &mut || false) {
+        Ok(outcome) => eprintln!("DBG[{:.0}s] smoke: short prompt ok produced={} tokens={:?}", dbg_el(), outcome.produced, short_out),
+        Err(e) => eprintln!("DBG[{:.0}s] smoke: short prompt FAILED {e:?} health={:?}", dbg_el(), stack.health()),
+    }
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }

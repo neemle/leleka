@@ -158,6 +158,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         shared: Rc<Context<'ctx>>,
         config: StackConfig,
     ) -> std::result::Result<Self, ServeFailure> {
+        eprintln!("DBG[{:.0}s] OriginalServeStack::open begin", dbg_el());
         config.validate().map_err(at("config.validate"))?;
         if !std::ptr::eq(context, &*shared) {
             return Err(failure(Error::IdentityMismatch));
@@ -188,7 +189,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?;
         let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?;
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
-        let request = OriginalMtpRequest::ring_int8(settings.mtp_max_t, config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
+        let request = OriginalMtpRequest::ring_int8(settings.mtp_load_t(), config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
         let (executor, draft) = match &config.rt_directory {
             Some(directory) => OriginalPromptExecutor::select_rt_mtp(
                 binding, &dense, &mut session, context, &embedding, &output, directory, config.capacity, true, &request,
@@ -196,7 +197,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
             None => {
                 let mut executor = OriginalPromptExecutor::new(
-                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_max_t, true,
+                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_load_t(), true,
                 ).map_err(at("OriginalPromptExecutor::new"))?;
                 let assembly = OriginalMtpFullOwner::assemble(binding, &session, context, &moe, &embedding, &output, &request)
                     .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
@@ -324,21 +325,25 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             // a failed restore/finish poisoned the controller; its adaptive cadence is the only thing lost
             *controller = settings.controller()?;
         }
+        eprintln!("DBG[{:.0}s] decode_phase start", dbg_el());
         let sampling = RequestSampling::new(request.params, request.path)?;
         let n = request.prompt.len();
         let base = session.original_verified_base()?;
+        eprintln!("DBG[{:.0}s] decode: base position {} (n-1 = {})", dbg_el(), base.position, n as u64 - 1);
         if base.position != (n as u64 - 1) {
             return Err(Error::IdentityMismatch.into());
         }
         seed_ple_history(&base, ple_history).map_err(|f| SpecError::Forward(f.error))?;
         // the window reads the shared experts of all 48 layers in place: load/refresh them together first
         let shared = moe.ensure_original_verify_shared(binding)?;
+        eprintln!("DBG[{:.0}s] decode: shared experts loaded", dbg_el());
         let owners = executor.take_qsa_owners()?;
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
         let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
         );
+        eprintln!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
         let resources = match assembled {
             Ok(resources) => resources,
             Err(lost) => {
@@ -374,7 +379,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (served, verifier, outcome) = match host {
             Err(error) => (Err(SpecError::Forward(error)), verifier, None),
             Ok(host) => {
-                let port = NativeServePort::new(verifier, host);
+                let port = super::original_serve_engine::TracePort(NativeServePort::new(verifier, host));
                 let engine = OriginalServeEngine::new(port, VOCABULARY, settings.max_t, settings.max_drafts());
                 match engine {
                     Err(error) => {
@@ -384,6 +389,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         return Err(SpecError::Forward(Error::IdentityMismatch));
                     }
                     Ok(mut engine) => {
+                        eprintln!("DBG[{:.0}s] decode: engine ready, serving", dbg_el());
                         let started = Instant::now();
                         let result = engine.set_min_p(request.spec_min_p).map_err(SpecError::Forward).and_then(|()| {
                             serve_request(
@@ -398,7 +404,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                                 || started.elapsed().as_secs_f64() * 1e3,
                             )
                         });
-                        let (mut verifier, mut host) = engine.into_port().into_parts();
+                        if let Err(e) = &result { eprintln!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
+                        let (mut verifier, mut host) = engine.into_port().0.into_parts();
                         if result.is_ok() && config.settle_state {
                             if let Err(error) = host.settle_state(&mut verifier) {
                                 broken.get_or_insert(error);
@@ -410,6 +417,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 }
             }
         };
+        // The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
+        // bank closes (it is shared while they live) and so the next request captures against its own bank.
+        if let Err(error) = executor.mtp_release_verifier(binding) {
+            operator_line("release MTP verifier bindings", &failure(error));
+            broken.get_or_insert(error);
+        }
         // Close the verifier (drains both streams, drops the graphs) and take the physical owners back at
         // the session's lineage; an abandoned window is rolled back there.
         match disassemble(DecodeResources { verifier, qsa, slots }) {
@@ -438,6 +451,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let Self { binding, config, settings, moe, arena, executor, draft, session, kar, dense, embedding, scalar_policy, .. } = self;
         let binding: &ModelBinding = *binding;
         let n = request.prompt.len();
+        eprintln!("DBG[{:.0}s] prefill_phase start n={n}", dbg_el());
         // generate.cpp: mtp.set_prompt_len(n) before the prompt is read; the draft cap and the request's
         // sampling parameters configure the actor for the whole request.
         executor.set_mtp_prompt_len(binding, n as i64)?;
@@ -460,8 +474,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             verify_width: 4,
             auto_max: 8192,
         };
-        let plan = PromptPlan::new(&tokens, 0, None, None, options, config.capacity).map_err(plan_error)?;
+        let plan = PromptPlan::new(&tokens, 0, None, None, options, config.capacity).map_err(|e| { eprintln!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={})", dbg_el(), config.capacity); plan_error(e) })?;
+        eprintln!("DBG[{:.0}s] prompt plan ok", dbg_el());
         for action in plan {
+            eprintln!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
             if action.path == PromptPath::FinalSeed {
                 // the last prompt token is the first verify input of the decode phase
                 break;
@@ -489,6 +505,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 &*scalar_policy,
                 || cancel(),
             );
+            if let Err(e) = &pending { eprintln!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el()); }
             let pending = match pending {
                 Ok(pending) => pending,
                 Err(error) if cancel() => {
@@ -497,13 +514,22 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 }
                 Err(error) => return Err(SpecError::Forward(error)),
             };
+            eprintln!("DBG[{:.0}s] forward ok, publishing", dbg_el());
             pending.publish()?;
+            eprintln!("DBG[{:.0}s] published", dbg_el());
         }
         if session.target_origin()?.next_position() != (n as u64 - 1) {
             return Err(Error::IdentityMismatch.into());
         }
         Ok(())
     }
+}
+
+
+static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
+pub(crate) fn dbg_el() -> f32 {
+    DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }
 
 fn operator_line(what: &str, failure: &ServeFailure) {

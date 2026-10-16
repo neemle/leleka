@@ -350,6 +350,11 @@ impl OriginalServeSettings {
     }
     /// Draft cap the engine shares with the controller's `DraftPreparation`.
     pub(crate) fn max_drafts(&self)->usize {self.mtp_max_t.min(self.max_t).saturating_sub(1)}
+    /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`, line 1537)
+    /// before `mtp.load(..., o.spec, ...)` (line 2610), so the drafter accepts every window the verifier runs (suffix drafts go up to
+    /// `max_t`) while its own chain stays capped by `max_drafts()` (`set_max_drafts(S_mtp - 1)`). Loading it at `mtp_max_t` made every
+    /// window wider than that fail `draft` (`T > max_t_`) with InvalidQwenShape.
+    pub(crate) fn mtp_load_t(&self)->usize {self.max_t}
     /// The one production call of `OriginalSpecController::new`.
     pub(crate) fn controller(&self)->Result<OriginalSpecController> {
         OriginalSpecController::new(SpecConfig::new(self.max_t,self.mtp_max_t,self.max_context,self.vocabulary,
@@ -391,6 +396,50 @@ pub(crate) fn serve_request<E:OriginalSpecEngine>(controller:&mut OriginalSpecCo
     controller.finish_request(engine)?;
     let stop=stop.unwrap_or(if produced>=max_new {ServeStop::Length} else {ServeStop::Context});
     Ok(ServeOutcome{stop,produced,rounds})
+}
+
+
+/// Bring-up diagnostic: logs every port call and its outcome. Remove together with the DBG lines.
+pub(crate) struct TracePort<P>(pub P);
+fn tr_port<T>(name: &str, r: Result<T>) -> Result<T> {
+    let state = match &r { Ok(_) => "ok".to_string(), Err(e) => format!("ERR {e:?}") };
+    eprintln!("DBG[{:.0}s] port.{name} -> {state}", crate::qwen_forward::original_serve_stack::dbg_el());
+    r
+}
+impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
+    type Window = P::Window;
+    type Seed = P::Seed;
+    type TargetCheckpoint = P::TargetCheckpoint;
+    type DraftCheckpoint = P::DraftCheckpoint;
+    type Adaptive = P::Adaptive;
+    fn validate_current(&self, consumed: &[i32], input: i32, position: i64) -> Result<()> { tr_port("validate_current", self.0.validate_current(consumed, input, position)) }
+    fn checkpoint_target(&self) -> Result<Self::TargetCheckpoint> { tr_port("checkpoint_target", self.0.checkpoint_target()) }
+    fn checkpoint_draft(&self) -> Result<Self::DraftCheckpoint> { tr_port("checkpoint_draft", self.0.checkpoint_draft()) }
+    fn restore_target(&mut self, c: &Self::TargetCheckpoint) -> Result<()> { tr_port("restore_target", self.0.restore_target(c)) }
+    fn restore_draft(&mut self, c: &Self::DraftCheckpoint) -> Result<()> { tr_port("restore_draft", self.0.restore_draft(c)) }
+    fn apply_pending(&mut self) -> Result<()> { tr_port("apply_pending", self.0.apply_pending()) }
+    fn run_window(&mut self, position: i64, inputs: &[i32], consumed: &[i32]) -> Result<Self::Window> {
+        eprintln!("DBG port.run_window position={position} inputs={inputs:?} consumed_len={}", consumed.len());
+        tr_port("run_window", self.0.run_window(position, inputs, consumed))
+    }
+    fn validate_window(&self, window: &Self::Window, position: i64, inputs: &[i32]) -> Result<()> { tr_port("validate_window", self.0.validate_window(window, position, inputs)) }
+    fn window_outputs<'a>(&self, window: &'a Self::Window) -> &'a [i32] { self.0.window_outputs(window) }
+    fn commit_window(&mut self, window: &mut Self::Window, keep: usize) -> Result<()> { tr_port("commit_window", self.0.commit_window(window, keep)) }
+    fn wait_commit(&mut self) -> Result<()> { tr_port("wait_commit", self.0.wait_commit()) }
+    fn drain_window(&mut self, window: Self::Window) -> Result<()> { tr_port("drain_window", self.0.drain_window(window)) }
+    fn begin_adaptation(&mut self, next_round: u64) -> Result<Self::Adaptive> { tr_port("begin_adaptation", self.0.begin_adaptation(next_round)) }
+    fn join_adaptation(&mut self, work: Self::Adaptive) -> Result<()> { tr_port("join_adaptation", self.0.join_adaptation(work)) }
+    fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()> { tr_port("stage_draft_history", self.0.stage_draft_history(consumed, next)) }
+    #[allow(clippy::too_many_arguments)]
+    fn draft_committed(&mut self, window: &Self::Window, position: i64, accepted_row: usize, outputs: &[i32], max_drafts: usize, min_p: f32, coupled: bool) -> Result<DraftCompletion> {
+        tr_port("draft_committed", self.0.draft_committed(window, position, accepted_row, outputs, max_drafts, min_p, coupled))
+    }
+    fn drain_draft(&mut self) -> Result<()> { tr_port("drain_draft", self.0.drain_draft()) }
+    #[allow(clippy::too_many_arguments)]
+    fn draft_first(&mut self, seed: &Self::Seed, t: usize, cell: i64, token: i32, max_drafts: usize, min_p: f32, coupled: bool) -> Result<DraftCompletion> {
+        tr_port("draft_first", self.0.draft_first(seed, t, cell, token, max_drafts, min_p, coupled))
+    }
+    fn drain_first(&mut self) -> Result<()> { tr_port("drain_first", self.0.drain_first()) }
 }
 
 #[cfg(test)]
@@ -901,6 +950,9 @@ mod tests {
         let s=OriginalServeSettings::mode17(4096,VOCAB,false);
         assert_eq!((s.max_t,s.mtp_max_t,s.suffix_min_match),(6,4,3));
         assert_eq!(s.max_drafts(),3);
+        // the drafter is loaded at the verify width (6), not at its own window width (4): suffix windows are 6 rows wide
+        assert_eq!(s.mtp_load_t(),6);
+        assert!(s.mtp_load_t()>=s.max_t&&s.max_drafts()<s.mtp_load_t());
         let c=s.controller().unwrap();
         assert!(c.finished()&&!c.is_failed());
         assert!(OriginalServeSettings{max_context:0,..s}.controller().is_err());

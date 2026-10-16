@@ -47,6 +47,15 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  pub fn reset(&mut self,w:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaMappedPrefix>{self.validate_context(self.owner.context)?;let epoch=self.epoch.checked_add(1).ok_or(Error::InvalidQwenShape)?;w.validate_context(self.owner.context)?;
   self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w,self.owner.pools.table()?)?;self.coverage.end.set(0);self.coverage=Rc::new(Coverage{end:Cell::new(0)});self.epoch=epoch;self.end=0;self.stage_table=None;self.stage_addresses=None;self.resolver_ready=true;Ok(self.prefix())
  }
+ /// Host publication of the K/V rows a verifier window appended on the GPU (`mtp_original_append` writes the resident pool and
+ /// the host copy per row): the reachable end moves from `position` to `position + keep`. Rows past `keep` stay initialised but
+ /// unreachable, as after `rollback`. Only the accepted-prefix commit calls this, after its commit graph drained.
+ pub(crate) fn publish_window_rows(&mut self,position:usize,keep:usize)->Result<()>{
+  self.validate_context(self.owner.context)?;
+  let end=position.checked_add(keep).ok_or(Error::InvalidSize)?;
+  if keep==0||self.end!=position||end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}
+  self.end=end;self.coverage.end.set(end);Ok(())
+ }
  pub(crate) fn reject_span(&self,h:crate::ffi::BufferHandle,n:usize)->Result<()>{self.owner.reject_original_span(h,n)}
  pub(crate) fn completed_addresses(&self,stage:&OriginalQsaResidentTransport<'ctx>,p:&OriginalQsaMappedPrefix,inputs:&crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>)->Result<([u64;4],u64,usize)>{self.validate_prefix(p)?;stage.validate(self.owner.context)?;let table=stage.table()?;if self.stage_table!=Some(table)||self.stage_addresses!=Some(inputs.kv_stage_spans(self.owner.context)?.map(|h|h.qwen_address())){return Err(Error::InvalidQwenShape)}Ok((inputs.kv_stage_spans(self.owner.context)?.map(|h|h.qwen_address()),table,p.end))}
  pub fn close(self)->Result<()>{self.owner.close()}

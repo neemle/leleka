@@ -378,7 +378,7 @@ impl<'driver> Device<'driver> {
             ordinal: self.ordinal,
             budget: byte_budget,
             allocated: Cell::new(0),
-            poisoned: Cell::new(false),
+            poisoned: PoisonCell::new(false),
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),
@@ -403,6 +403,21 @@ impl<'driver> Device<'driver> {
 }
 
 /// A private context with a budget for actual live allocations.
+
+/// Bring-up diagnostic: a `Cell<bool>` that prints the stack of the first `set(true)` when LELEKA_TRACE_POISON is set.
+pub(crate) struct PoisonCell(Cell<bool>);
+impl PoisonCell {
+    pub(crate) fn new(v: bool) -> Self { Self(Cell::new(v)) }
+    pub(crate) fn get(&self) -> bool { self.0.get() }
+    pub(crate) fn set(&self, v: bool) {
+        if v && !self.0.get() && std::env::var_os("LELEKA_TRACE_POISON").is_some() {
+            eprintln!("DBG context poisoned here:
+{}", std::backtrace::Backtrace::force_capture());
+        }
+        self.0.set(v);
+    }
+}
+
 pub struct Context<'driver> {
     driver: &'driver Driver,
     handle: Option<ffi::ContextHandle>,
@@ -411,7 +426,7 @@ pub struct Context<'driver> {
     ordinal: i32,
     budget: usize,
     allocated: Cell<usize>,
-    poisoned: Cell<bool>,
+    poisoned: PoisonCell,
     vector_add_kernel: Cell<Option<FixedKernel>>,
     matvec_kernel: Cell<Option<FixedKernel>>,
     q5_k_kernel: Cell<Option<FixedPairKernels>>,
@@ -2533,7 +2548,7 @@ mod tests {
             ordinal: 0,
             budget: 64,
             allocated: Cell::new(12),
-            poisoned: Cell::new(false),
+            poisoned: PoisonCell::new(false),
             vector_add_kernel: Cell::new(None),
             matvec_kernel: Cell::new(None),
             q5_k_kernel: Cell::new(None),

@@ -971,6 +971,10 @@ impl<'ctx, R: OriginalGraphResources> OriginalGraphRegistry<'ctx, R> {
     pub fn close(mut self) -> Result<()> {
         self.close_inner()
     }
+    /// Close every cached graph but keep the registry (and its capture counter) for new captures.
+    pub fn clear(&mut self) -> Result<()> {
+        self.close_inner()
+    }
     fn close_inner(&mut self) -> Result<()> {
         let mut result = Ok(());
         while let Some((_, g)) = self.entries.pop() {
