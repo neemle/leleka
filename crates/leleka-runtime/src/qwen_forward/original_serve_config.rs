@@ -20,6 +20,8 @@ const VOCABULARY: usize = 248_320;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::qwen_forward) struct ExpertBlobSizes {
     blob: [usize; 48],
+    /// Gate, up and down bytes of one expert per layer.
+    roles: [[usize; 3]; 48],
     gate_up_max: usize,
     down_max: usize,
     max_blob: usize,
@@ -27,6 +29,7 @@ pub(in crate::qwen_forward) struct ExpertBlobSizes {
 impl ExpertBlobSizes {
     pub(in crate::qwen_forward) fn from_layer_bytes(gate: [usize; 48], up: [usize; 48], down: [usize; 48]) -> Result<Self> {
         let mut blob = [0usize; 48];
+        let roles = std::array::from_fn(|layer| [gate[layer], up[layer], down[layer]]);
         let (mut gate_up_max, mut down_max) = (0usize, 0usize);
         for layer in 0..48 {
             let gate_up = gate[layer].checked_add(up[layer]).ok_or(Error::Overflow)?;
@@ -40,7 +43,7 @@ impl ExpertBlobSizes {
             down_max = down_max.max(down[layer]);
         }
         let max_blob = *blob.iter().max().ok_or(Error::InvalidDimension)?;
-        Ok(Self { blob, gate_up_max, down_max, max_blob })
+        Ok(Self { blob, roles, gate_up_max, down_max, max_blob })
     }
     /// From the binding's own expert descriptors (expert 0 of each layer; every expert of a layer has the
     /// same shape and type).
@@ -72,8 +75,19 @@ impl ExpertBlobSizes {
     pub(in crate::qwen_forward) fn down_max(&self) -> usize {
         self.down_max
     }
+    /// The window's expert layout. The per-role spans are attached when they tile the blob exactly (16-byte spans):
+    /// the PCIe copy kernel needs them; otherwise only the DMA path can stage.
     pub(in crate::qwen_forward) fn layout(&self) -> Result<OriginalVerifyExpertLayout> {
-        OriginalVerifyExpertLayout::new(self.blob, self.max_blob).map_err(|_| Error::InvalidDimension)
+        let layout = OriginalVerifyExpertLayout::new(self.blob, self.max_blob).map_err(|_| Error::InvalidDimension)?;
+        if self.spans_tile_blobs() {
+            layout.with_role_bytes(self.roles).map_err(|_| Error::InvalidDimension)
+        } else {
+            Ok(layout)
+        }
+    }
+    /// Every layer's gate/up/down lengths are whole 16-byte words summing to its blob (the copy kernel's precondition).
+    pub(in crate::qwen_forward) fn spans_tile_blobs(&self) -> bool {
+        (0..48).all(|l| self.roles[l].iter().all(|b| b % 16 == 0) && self.roles[l].iter().sum::<usize>() == self.blob[l])
     }
 }
 

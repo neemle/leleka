@@ -43,6 +43,28 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
 const LOAN_FLOOR: usize = 128;
 
+/// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
+/// PCIe share. `Auto` is the copy kernel wherever the expert source has device aliases (a registered resident
+/// bank), DMA for the pageable low-RAM bank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PcieMode {
+    Auto,
+    Dma,
+    Kernel,
+}
+impl PcieMode {
+    /// The `Verifier::set_pcie_mode` value the window graphs are recorded with (0 DMA, 2 copy kernel). `None` when
+    /// the copy kernel was asked for and the source cannot feed it.
+    pub(crate) fn graph_mode(self, pageable_source: bool, spans_tile: bool) -> Option<u8> {
+        let kernel_ok = !pageable_source && spans_tile;
+        match self {
+            PcieMode::Dma => Some(0),
+            PcieMode::Kernel => kernel_ok.then_some(2),
+            PcieMode::Auto => Some(if kernel_ok { 2 } else { 0 }),
+        }
+    }
+}
+
 /// The operator's choices for the VRAM expert tier. `off()` is the default and keeps the all-CPU pool.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExpertTierConfig {
@@ -61,6 +83,8 @@ pub(crate) struct ExpertTierConfig {
     /// the window graph records). 0 by default: the Original's 0.55 applies to a pinned complement read by
     /// its copy kernel, which this port's per-tensor bank cannot feed.
     pub(crate) pcie_frac: f64,
+    /// `--pcie-mode` (auto).
+    pub(crate) pcie_mode: PcieMode,
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
     pub(crate) adapt_every: u32,
     pub(crate) adapt_swaps: u32,
@@ -78,6 +102,7 @@ impl ExpertTierConfig {
             reserve_mib: 700,
             decode_reserve_mib: 1024,
             pcie_frac: 0.0,
+            pcie_mode: PcieMode::Auto,
             adapt_every: 4,
             adapt_swaps: 96,
             prefill_borrow: true,
@@ -131,6 +156,14 @@ impl ExpertTierConfig {
         number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
         if let Some(v) = var("PCIE_FRAC") {
             config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("PCIE_MODE") {
+            config.pcie_mode = match v.as_str() {
+                "auto" => PcieMode::Auto,
+                "dma" => PcieMode::Dma,
+                "kernel" => PcieMode::Kernel,
+                _ => return Err(Error::InvalidDimension),
+            };
         }
         if let Some(v) = var("ADAPT_EVERY") {
             config.adapt_every = v.parse().map_err(|_| Error::InvalidDimension)?;
@@ -627,6 +660,18 @@ mod tests {
         assert_eq!(choose_swaps(&usage, resident, 1).len(), 1);
         // no resident in a layer: no swap there (a native pack's cache only changes through its profile)
         assert!(choose_swaps(&usage, |_, _| false, 96).is_empty());
+    }
+
+    #[test]
+    fn the_pcie_mode_is_the_copy_kernel_wherever_the_source_has_device_aliases() {
+        // auto: generate.cpp's default copy kernel, DMA for the pageable low-RAM bank or spans that do not tile
+        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(2));
+        assert_eq!(PcieMode::Auto.graph_mode(true, true), Some(0));
+        assert_eq!(PcieMode::Auto.graph_mode(false, false), Some(0));
+        assert_eq!(PcieMode::Kernel.graph_mode(false, true), Some(2));
+        assert_eq!(PcieMode::Kernel.graph_mode(true, true), None);
+        assert_eq!(PcieMode::Dma.graph_mode(false, true), Some(0));
+        assert_eq!(ExpertTierConfig::off().pcie_mode, PcieMode::Auto);
     }
 
     #[test]

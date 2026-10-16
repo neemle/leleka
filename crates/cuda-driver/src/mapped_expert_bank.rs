@@ -338,6 +338,11 @@ impl<'ctx> MappedExpertBank<'ctx> {
     pub fn resident_bytes(&self) -> u64 {
         self.resident.borrow().iter().map(|&(_, n)| n as u64).sum()
     }
+    /// The device alias of a registered span for the verify window's PCIe copy kernel (`publish_gpu_plan`, pcie
+    /// mode 2): refused for pageable banks. The caller keeps the bank retained until the window's fence.
+    pub(crate) fn pcie_alias(&self, span: &ResidentExpertBankSpan) -> Result<u64> {
+        self.alias(span)
+    }
     /// The device alias of a registered span: refused for pageable banks.
     fn alias(&self, span: &ResidentExpertBankSpan) -> Result<u64> {
         let n = self.check(span)?;

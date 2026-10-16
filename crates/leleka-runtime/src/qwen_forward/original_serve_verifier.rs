@@ -169,6 +169,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     blobs: &ExpertBlobSizes,
     max_t: usize,
     max_cells: usize,
+    pcie_mode: u8,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
     let dense = weights.dense;
     // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
@@ -254,8 +255,11 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             }
         };
         let _p = super::original_serve_profile::span("assemble.record_all");
+        // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
+        let mut policy = OriginalVerifyWindowPolicy::mode17();
+        policy.pcie_mode = pcie_mode;
         let recorded = verifier.record_all(
-            OriginalVerifyWindowPolicy::mode17(),
+            policy,
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
             commit,
         );

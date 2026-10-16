@@ -34,6 +34,9 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  pub fn bank(&self)->Result<&OriginalVerifyBank<'ctx>>{self.bank.as_ref().ok_or(Error::ContextPoisoned)}
  pub fn allocated_bytes(&self)->usize{self.bank.as_ref().map_or(0,OriginalVerifyBank::allocated_bytes)}
  fn record_keys(&mut self,r:&R)->Result<()>{r.verifier_journal().validate_bank(self.bank()?)?;r.verifier_qsa().validate_context(self.bank()?.physical.context)?;let keys=(r.verifier_journal().canonical_identity(),r.verifier_qsa().identity());if self.resource_keys.is_some_and(|old|old!=keys){return Err(Error::InvalidQwenShape)}self.resource_keys=Some(keys);Ok(())}
+ /// `Verifier::set_pcie_mode` of the graphs about to be recorded (0 DMA, 2 copy kernel; 1, the mapped arena, is not
+ /// ported): fixed by the first recorded window, so `publish_gpu_plan` stages the way every graph reads.
+ pub(crate) fn set_pcie_mode(&mut self,mode:u8,roles:Option<[[usize;3];48]>)->Result<()>{if self.active||!matches!(mode,0|2)||(mode==2&&roles.is_none()){return Err(Error::InvalidQwenShape)}let recorded=self.window.iter().any(Option::is_some)||self.commit.is_some();let bank=self.bank.as_mut().ok_or(Error::ContextPoisoned)?;if recorded&&(bank.pcie_mode!=mode||bank.pcie_roles!=roles){return Err(Error::InvalidQwenShape)}bank.pcie_mode=mode;bank.pcie_roles=roles;Ok(())}
  pub fn set_split(&mut self,on:bool)->Result<()>{if self.window.iter().any(Option::is_some)||self.active{return Err(Error::InvalidQwenShape)}self.split=on;Ok(())}
  pub fn record_window(&mut self,t:usize,resources:R,record:impl FnOnce(&mut OriginalCapture<'_, 'ctx>,&mut R,usize)->Result<()>)->Result<()>{
   if self.failed||self.active||!(1..=self.bank()?.geometry().max_t).contains(&t)||self.window[t-1].is_some(){return Err(Error::InvalidQwenShape)}self.record_keys(&resources)?;

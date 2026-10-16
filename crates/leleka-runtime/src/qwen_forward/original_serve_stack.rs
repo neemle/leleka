@@ -483,6 +483,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if base.position != (n as u64 - 1) {
             return Err(Error::IdentityMismatch.into());
         }
+        // generate.cpp `ver.set_pcie_mode`: only a window that can stage anything over PCIe records the copy kernel.
+        let pcie_mode = match (expert_cache.as_ref(), moe.original_expert_bank()) {
+            (Some(_), Some(bank)) if config.expert_tier.pcie_num() > 0 => {
+                config.expert_tier.pcie_mode.graph_mode(bank.pageable(), blobs.spans_tile_blobs()).ok_or(Error::Unsupported(
+                    super::contract::Stage::Session,
+                ))?
+            }
+            _ => 0,
+        };
         let p = profile::span("decode.seed_ple");
         seed_ple_history(&base, ple_history).map_err(|f| SpecError::Forward(f.error))?;
         drop(p);
@@ -497,6 +506,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let p = profile::span("decode.assemble");
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
+            pcie_mode,
         );
         drop(p);
         crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
