@@ -82,6 +82,9 @@ pub(crate) struct ExpertTierConfig {
     /// `--pcie-frac` (0.55, generate.cpp's default): the share of a group's missed experts staged over PCIe (by the
     /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
+    /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
+    /// its misses would be DMA'd from pageable pages (job report: 6.7 vs 10-12 tok/s on the 3080 laptop).
+    pub(crate) pcie_frac_set: bool,
     /// `--pcie-mode` (auto).
     pub(crate) pcie_mode: PcieMode,
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
@@ -101,6 +104,7 @@ impl ExpertTierConfig {
             reserve_mib: 700,
             decode_reserve_mib: 1024,
             pcie_frac: 0.55,
+            pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
             adapt_every: 4,
             adapt_swaps: 96,
@@ -127,6 +131,11 @@ impl ExpertTierConfig {
     /// `pcie_num = clamp(round(pcie_frac * 256), 0, 256)`.
     pub(crate) fn pcie_num(&self) -> u32 {
         (self.pcie_frac * 256.0 + 0.5).clamp(0.0, 256.0) as u32
+    }
+    /// `pcie_num` for the bank the tier reads: the default 0.55 needs a registered (pinned, aliased) source; a
+    /// pageable mapped bank takes 0 unless the operator set a share.
+    pub(crate) fn pcie_num_for(&self, pageable_source: bool) -> u32 {
+        if pageable_source && !self.pcie_frac_set { 0 } else { self.pcie_num() }
     }
     pub(crate) fn adaptive(&self) -> bool {
         self.adapt_every > 0 && self.adapt_swaps > 0
@@ -155,6 +164,7 @@ impl ExpertTierConfig {
         number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
         if let Some(v) = var("PCIE_FRAC") {
             config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+            config.pcie_frac_set = true;
         }
         if let Some(v) = var("PCIE_MODE") {
             config.pcie_mode = match v.as_str() {
@@ -759,6 +769,10 @@ mod tests {
         assert_eq!(with_profile.effective_slots(), -1);
         assert_eq!(ExpertTierConfig { slots: 2048, ..off.clone() }.effective_slots(), 2048);
         assert_eq!(ExpertTierConfig { pcie_frac: 0.55, ..off.clone() }.pcie_num(), 141);
+        // the default share needs a pinned source; an operator's share applies to a pageable bank too
+        assert_eq!(off.pcie_num_for(false), 141);
+        assert_eq!(off.pcie_num_for(true), 0);
+        assert_eq!(ExpertTierConfig { pcie_frac: 0.3, pcie_frac_set: true, ..off.clone() }.pcie_num_for(true), 77);
         assert_eq!(ExpertTierConfig { pcie_frac: 1.0, ..off.clone() }.pcie_num(), 256);
         assert!(ExpertTierConfig { slots: -2, ..off.clone() }.validate().is_err());
         assert!(ExpertTierConfig { pcie_frac: 1.5, ..off.clone() }.validate().is_err());
