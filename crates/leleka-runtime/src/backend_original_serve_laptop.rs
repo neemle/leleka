@@ -86,6 +86,13 @@ fn original_serve_laptop_bench() {
     };
     eprintln!("LAPTOP load: experts {experts} ({} bytes, file_mapped={}) at {:.1} s; {}", report.source_bytes, report.file_mapped, elapsed(start), memory_line());
 
+    // Experimental: a process geometry of N cells instead of the trained 262144 (the Original sizes its KV by
+    // --max-context). Unscaled RoPE; must precede the first CUDA context user.
+    if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
+        let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
+        leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
+        eprintln!("LAPTOP config: process geometry {cells} cells (experimental)");
+    }
     let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 15);
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
