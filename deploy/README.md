@@ -4,6 +4,8 @@ Linux CI builds a statically linked musl CLI/control-plane preview and publishes
 
 For a local static CLI image smoke test, build `deploy/Dockerfile.static-cli` with a Linux/musl target. The final image is `scratch` plus the CLI binary. It is a packaging test, not the deployment image for inference.
 
+The Rust engine pair (`leleka-inference` behind `leleka-daemon`) is a separate runtime from `strata-next` plus the C++ engine described below: its run recipe, example configuration and systemd templates are in [`docs/rust-runtime-run.md`](../docs/rust-runtime-run.md) and [`deploy/rust-runtime/`](rust-runtime/), and the open delivery items are in [`docs/delivery-gap-audit.md`](../docs/delivery-gap-audit.md). It needs CUDA 12 `libcublas.so.12` (not the `.so.13` named below) and a driver of 595 or newer.
+
 ## Worker recovery
 
 Configure top-level JSON `max_in_flight_requests` or environment
