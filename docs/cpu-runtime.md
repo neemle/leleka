@@ -82,9 +82,10 @@ The reference laptop has one 32 GB DDR5-5600 module (single channel, 44.8 GB/s p
 reads about 2.56 GB (experts 1.27, attention Q8_0 0.68, output layer 0.62), so decode is capped near 14-15 tokens/s at
 the measured 36-40 GB/s, for this runtime and for llama.cpp alike. The CPU and the integrated GPU share that channel:
 streaming from both at once gave about 37 GB/s in total (GPU 28 GB/s alone, about 21 GB/s while the CPU decoded), so
-splitting decode across them does not add bandwidth. Verifying several tokens in one CPU pass is compute-bound at about
-70 ms per token on a noisy machine, which limits CPU-side speculative decoding. Prompt-lookup drafting accepted only
-1.03-1.2 tokens per step on the four set2 texts. A second memory module (dual channel) is the lossless way past the cap.
+splitting decode across them does not add bandwidth. Verifying several tokens in one CPU pass is compute-bound (about
+0.65 single steps per token), which caps CPU-side speculative decoding near 1.5x; see the `--speculate` section below.
+Prompt-lookup drafting accepted only 1.03-1.2 tokens per step on the four set2 texts. A second memory module (dual
+channel) is the lossless way past the cap.
 
 ### Experimental lossy mode: fewer experts per token
 
@@ -135,3 +136,53 @@ pays: on the CPU a chunk of 4-8 tokens costs 65-78 ms per token on the noisy mac
 110 ms for a decode step, so with 3.5-5.7 tokens per step the CPU gain is at most about 1.3x; the integrated GPU
 (compute about 3-4x the CPU, but expert reads grow with the number of distinct experts in the batch) could reach about
 20 tokens/s on copy-heavy output by the estimate in STRA-220, and about nothing on free-form text.
+
+### Exact speculative decoding in the worker (`--speculate`, experimental, off by default; 2026-10-16)
+
+`leleka-cpu-worker`, `leleka-igpu-worker` and `leleka-npu-worker` accept `--speculate`. Decoding then drafts from
+prompt lookup (`leleka_gptoss::speculate`), feeds the sampled token plus the draft as one batch
+(`Model::logits_after_each`, bit-identical to feeding the tokens one at a time; `tests/synthetic_model.rs`), samples
+every emitted token from the real logits in order, and cuts rejected positions out of the cache. The output is
+therefore exactly that of plain decoding for any sampling settings (`tests/serve_loop.rs`; greedy outputs identical in
+all 96 real-model runs below). Drafts never run past the output budget, so a batch stays inside the context margin.
+`LELEKA_SPECULATION_LOG=1` prints drafted and accepted counts per request.
+
+On the CPU a verifying batch is compute-bound, so it is not free (`examples/batch_cost.rs`, position 900, medians):
+
+| tokens in the pass | 1 | 2 | 3 | 4 | 6 | 9 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ms | 93 | 145 | 201 | 264 | 373 | 556 |
+| cost in single steps | 1.00 | 1.56 | 2.16 | 2.84 | 4.01 | 5.98 |
+
+A pass over n >= 4 tokens costs about 0.65 n single steps, so even perfect drafts gain at most about 1.5x, and a draft
+accepted 60% of the time gains nothing. The drafter therefore estimates the acceptance of a drafted position
+separately by matched-context length (3, 4-7, 8-15, 16+ tokens; decaying counts), drafts the length whose expected
+tokens per pass (1 + p + ... + p^k) divided by its cost is largest, and only if that ratio is at least 1.03; the costs
+start from the line fitted to the table and then follow the pass times the loop observes. After 16 tokens without a
+draft worth making it probes with one token. The defaults were picked by replaying a policy grid over the recorded
+outputs (`ab_speculation` with `LELEKA_AB_REPLAY`).
+
+Paired A/B in one worker process (`crates/cpu-worker/examples/ab_speculation.rs`, raw lines and machine state in
+`benchmarks/results/speculation-ab-2026-10-16.txt`): four agent-style Harmony prompts (856-878 tokens) over a Rust
+source file, greedy, 320 output tokens at most, 3 alternating pairs per prompt, warm model, decode time only. Paired
+speed-up of decode (mean of the three pair ratios):
+
+| task (output tokens) | inherited fixed-length drafter | cost-aware, noisy machine | same, quieter machine | default policy, noisy |
+| --- | --- | --- | --- | --- |
+| rewrite the file with two names changed (320) | 1.36 | 1.26 | 1.34 | 1.25 |
+| unified diff adding an attribute (303) | 0.94 | 1.00 | 1.15 | 1.10 |
+| functions as JSON (195) | 0.97 | 0.98 | 1.04 | 0.97 |
+| explain the file (162) | 0.96 | 0.96 | 1.01 | 0.98 |
+
+Plain decode ran at 8-9 tok/s on the noisy machine and 11-12 on the quieter one; pair-to-pair spread is about 5%, so
+the last two rows are within noise of 1.0. Copying output (rewrites, patches) gains 1.1-1.35x; new text neither gains
+nor clearly loses. Three pairs per prompt are not enough for percent-level claims, and these are four prompts, not an
+agent trace: the switch stays experimental and off by default.
+
+Verifying drafts on the integrated GPU or the NPU does not pay: both run a pass layer by layer with weights uploaded
+(GPU) or expanded and prefetched (NPU) every time, a fixed cost of seconds. One 9-token pass from position 0 took 7.3 s
+on the GPU (upload 1.2, attention 2.0, experts 3.0, readback 0.7) and 6.3 s through the NPU service, against 0.75-0.93 s
+on the CPU; neither is bit-identical to the CPU decoder (KL 1e-4 and 3e-4), so exactness would be lost as well. Keeping
+the weights resident on the GPU would need a second ~12 GB copy, which does not fit beside the CPU's mapping on this
+32 GB machine (13-15 GB available during these runs). With this, CPU speculation can lift copy-heavy decode from about
+10-12 to 13-16 tok/s; the 20+ tok/s goal of STRA-220 is not reachable this way on the single-channel laptop.

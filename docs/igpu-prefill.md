@@ -132,5 +132,8 @@ headroom: about 2 GiB for a 40-token prompt, 1.6 GiB + headroom for 1024 tokens 
 private bytes) and sends the request down the CPU path, with a line on standard error, when it does not fit; the
 GPU stays in use for later requests (`PrefillAccelerator::admit`, `examples/admission_check.rs`).
 
+`--speculate` switches on exact prompt-lookup speculation, verified on the CPU (`docs/cpu-runtime.md`). The GPU is not
+used for verification: one 9-token pass takes 7.3 s against 0.75 s on the CPU, because every pass uploads the weights.
+
 Not done yet: an A/B run of a full agent workload through the control plane at the charter's required
 measurement detail.

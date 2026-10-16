@@ -1,0 +1,107 @@
+# exact prompt-lookup speculation: paired A/B in one worker process (crates/cpu-worker/examples/ab_speculation.rs)
+model: gpt-oss-20b-MXFP4.gguf (12109565632 bytes, sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB)
+cpu: Core Ultra 7 265U, 14 threads, kernels avx-vnni, single-channel DDR5-5600; base commit bbef8da plus this change
+prompts: 4 agent-style Harmony prompts over the first 2400 chars of crates/gptoss/src/sampling.rs (878, 874, 868, 856 tokens);
+greedy (temperature=0), max_new 320, 3 pairs per prompt, order alternating; warm model; shared prefix cache (decode timed only)
+machine state not controlled (browser, OneDrive, EDR running); state before/after run 4 below
+date: 2026-10-16
+
+## run 1: inherited drafter (fixed draft length doubling/halving, pause after misses)
+﻿rewrite pair 0 speculate=false: 320 tokens, prompt 474 ms, decode 31688 ms (10.10 tok/s), identical=true
+rewrite: plain median 8.41 tok/s, speculate median 11.70 tok/s, paired ratio mean 1.36 (runs [1.36, 1.39, 1.32]), outputs identical: true
+diff: plain median 8.76 tok/s, speculate median 8.24 tok/s, paired ratio mean 0.94 (runs [0.95, 0.94, 0.93]), outputs identical: true
+json: plain median 8.89 tok/s, speculate median 8.32 tok/s, paired ratio mean 0.97 (runs [0.93, 0.93, 1.05]), outputs identical: true
+explain: plain median 9.51 tok/s, speculate median 9.04 tok/s, paired ratio mean 0.96 (runs [0.98, 0.95, 0.94]), outputs identical: true
+ab_speculation: 4 prompts of [878, 874, 868, 856] tokens, 3 pairs, max_new 320, 14 threads
+leleka-cpu-worker: speculation: 162 tokens, 3 verified batches, 4 of 16 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 25 verified batches, 51 of 108 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 44 verified batches, 147 of 239 drafted tokens accepted
+leleka-cpu-worker: speculation: 320 tokens, 32 verified batches, 231 of 241 drafted tokens accepted
+
+## run 2: cost-aware drafter, prior (2,1), probe after 24
+rewrite: plain median 8.29 tok/s, speculate median 10.47 tok/s, paired ratio mean 1.26 (runs [1.27, 1.26, 1.26]), outputs identical: true
+diff: plain median 8.46 tok/s, speculate median 8.59 tok/s, paired ratio mean 1.00 (runs [1.02, 0.99, 1.0]), outputs identical: true
+json: plain median 8.65 tok/s, speculate median 8.47 tok/s, paired ratio mean 0.98 (runs [0.95, 0.99, 1.0]), outputs identical: true
+explain: plain median 8.80 tok/s, speculate median 8.62 tok/s, paired ratio mean 0.96 (runs [0.99, 0.98, 0.91]), outputs identical: true
+ab_speculation: 4 prompts of [878, 874, 868, 856] tokens, 3 pairs, max_new 320, 14 threads
+leleka-cpu-worker: speculation: 320 tokens, 36 verified batches, 181 of 183 drafted tokens accepted
+leleka-cpu-worker: speculation: 320 tokens, 36 verified batches, 182 of 184 drafted tokens accepted
+leleka-cpu-worker: speculation: 320 tokens, 41 verified batches, 187 of 188 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 29 verified batches, 51 of 61 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 19 verified batches, 28 of 36 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 36 verified batches, 63 of 77 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 13 verified batches, 7 of 16 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 10 verified batches, 8 of 15 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 10 verified batches, 8 of 13 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 6 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 6 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 6 drafted tokens accepted
+
+## run 3: same binary as run 2, quieter machine (stdout only, acceptance not captured)
+rewrite: plain median 11.68 tok/s, speculate median 15.83 tok/s, paired ratio mean 1.34 (runs [1.32, 1.35, 1.36]), outputs identical: true
+diff: plain median 12.10 tok/s, speculate median 13.93 tok/s, paired ratio mean 1.15 (runs [1.13, 1.17, 1.15]), outputs identical: true
+json: plain median 11.93 tok/s, speculate median 12.32 tok/s, paired ratio mean 1.04 (runs [1.06, 1.03, 1.03]), outputs identical: true
+explain: plain median 11.25 tok/s, speculate median 11.33 tok/s, paired ratio mean 1.01 (runs [1.03, 1.02, 0.99]), outputs identical: true
+
+## run 4: committed default policy, prior (4,1), probe after 16
+rewrite pair 0 speculate=false: 320 tokens, prompt 393 ms, decode 27808 ms (11.51 tok/s), identical=true
+rewrite pair 0 speculate=true: 320 tokens, prompt 85 ms, decode 22330 ms (14.33 tok/s), identical=true
+rewrite pair 1 speculate=true: 320 tokens, prompt 95 ms, decode 24955 ms (12.82 tok/s), identical=true
+rewrite pair 1 speculate=false: 320 tokens, prompt 89 ms, decode 30760 ms (10.40 tok/s), identical=true
+rewrite pair 2 speculate=false: 320 tokens, prompt 88 ms, decode 30054 ms (10.65 tok/s), identical=true
+rewrite pair 2 speculate=true: 320 tokens, prompt 91 ms, decode 23508 ms (13.61 tok/s), identical=true
+diff pair 0 speculate=true: 303 tokens, prompt 1661 ms, decode 30327 ms (9.99 tok/s), identical=true
+diff pair 0 speculate=false: 303 tokens, prompt 112 ms, decode 34786 ms (8.71 tok/s), identical=true
+diff pair 1 speculate=false: 303 tokens, prompt 104 ms, decode 39730 ms (7.63 tok/s), identical=true
+diff pair 1 speculate=true: 303 tokens, prompt 111 ms, decode 34023 ms (8.91 tok/s), identical=true
+diff pair 2 speculate=true: 303 tokens, prompt 119 ms, decode 38767 ms (7.82 tok/s), identical=true
+diff pair 2 speculate=false: 303 tokens, prompt 133 ms, decode 37905 ms (7.99 tok/s), identical=true
+json pair 0 speculate=false: 195 tokens, prompt 1663 ms, decode 21874 ms (8.91 tok/s), identical=true
+json pair 0 speculate=true: 195 tokens, prompt 115 ms, decode 23464 ms (8.31 tok/s), identical=true
+json pair 1 speculate=true: 195 tokens, prompt 108 ms, decode 23065 ms (8.45 tok/s), identical=true
+json pair 1 speculate=false: 195 tokens, prompt 116 ms, decode 22149 ms (8.80 tok/s), identical=true
+json pair 2 speculate=false: 195 tokens, prompt 116 ms, decode 22365 ms (8.72 tok/s), identical=true
+json pair 2 speculate=true: 195 tokens, prompt 114 ms, decode 22176 ms (8.79 tok/s), identical=true
+explain pair 0 speculate=true: 162 tokens, prompt 901 ms, decode 18830 ms (8.60 tok/s), identical=true
+explain pair 0 speculate=false: 162 tokens, prompt 138 ms, decode 18570 ms (8.72 tok/s), identical=true
+explain pair 1 speculate=false: 162 tokens, prompt 111 ms, decode 18839 ms (8.60 tok/s), identical=true
+explain pair 1 speculate=true: 162 tokens, prompt 106 ms, decode 19642 ms (8.25 tok/s), identical=true
+explain pair 2 speculate=true: 162 tokens, prompt 109 ms, decode 18394 ms (8.81 tok/s), identical=true
+explain pair 2 speculate=false: 162 tokens, prompt 112 ms, decode 18436 ms (8.79 tok/s), identical=true
+rewrite: plain median 10.65 tok/s, speculate median 13.61 tok/s, paired ratio mean 1.25 (runs [1.25, 1.23, 1.28]), outputs identical: true
+diff: plain median 7.99 tok/s, speculate median 8.91 tok/s, paired ratio mean 1.10 (runs [1.15, 1.17, 0.98]), outputs identical: true
+json: plain median 8.80 tok/s, speculate median 8.45 tok/s, paired ratio mean 0.97 (runs [0.93, 0.96, 1.01]), outputs identical: true
+explain: plain median 8.72 tok/s, speculate median 8.60 tok/s, paired ratio mean 0.98 (runs [0.99, 0.96, 1.0]), outputs identical: true
+ab_speculation: 4 prompts of [878, 874, 868, 856] tokens, 3 pairs, max_new 320, 14 threads
+leleka-cpu-worker: speculation: 320 tokens, 56 verified batches, 207 of 209 drafted tokens accepted
+leleka-cpu-worker: speculation: 320 tokens, 43 verified batches, 150 of 153 drafted tokens accepted
+leleka-cpu-worker: speculation: 320 tokens, 52 verified batches, 208 of 213 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 49 verified batches, 84 of 104 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 42 verified batches, 88 of 113 drafted tokens accepted
+leleka-cpu-worker: speculation: 303 tokens, 24 verified batches, 47 of 59 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 24 verified batches, 26 of 39 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 17 verified batches, 21 of 30 drafted tokens accepted
+leleka-cpu-worker: speculation: 195 tokens, 17 verified batches, 22 of 32 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 6 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 5 drafted tokens accepted
+leleka-cpu-worker: speculation: 162 tokens, 5 verified batches, 2 of 6 drafted tokens accepted
+
+## machine state before / after run 4 (Capture-MachineState.ps1)
+{"captured_utc":"2026-10-16T09:56:11Z","os_build":"26100","os_ubr":9711,"npu_driver_version":"32.0.100.4778","npu_status":"OK","igpu_driver_version":"32.0.101.8860","bios_version":"1.17.0","power_plan_guid":"381b4222-f694-41f0-9685-ff5bb260df2e","ac_online":true,"discharging":false,"available_mbytes":13031,"committed_bytes":22081159168,"commit_limit_bytes":43978014720,"cpu_samples":[{"utc":"2026-10-16T09:56:22Z","perf":76,"pct_max_freq":77,"mhz":1471,"utility":4},{"utc":"2026-10-16T09:56:23Z","perf":80,"pct_max_freq":73,"mhz":1530,"utility":2},{"utc":"2026-10-16T09:56:25Z","perf":128,"pct_max_freq":100,"mhz":1530,"utility":15}],"processes":329,"vmmemwsl_working_set_bytes":0,"docker_desktop_processes":0,"browser_processes":50,"browser_working_set_bytes":9684082688,"security_agent_running":true,"top_cpu_processes":[{"name":"claude","cpu_seconds":227},{"name":"claude","cpu_seconds":185},{"name":"claude","cpu_seconds":174},{"name":"chrome","cpu_seconds":146},{"name":"OneDrive","cpu_seconds":132}],"reference_record":{"record_id":"RHW-WIN-265U-NPU","revision":1},"drift_result":{"os_build":"match","os_ubr":"mismatch","npu_driver_version":"match","igpu_driver_version":"match","bios_version":"match","power_plan_guid":"match","power_mode":"not-comparable","overall":"stale"}}
+{"captured_utc":"2026-10-16T10:07:39Z","os_build":"26100","os_ubr":9711,"npu_driver_version":"32.0.100.4778","npu_status":"OK","igpu_driver_version":"32.0.101.8860","bios_version":"1.17.0","power_plan_guid":"381b4222-f694-41f0-9685-ff5bb260df2e","ac_online":true,"discharging":false,"available_mbytes":14750,"committed_bytes":21475377152,"commit_limit_bytes":43978014720,"cpu_samples":[{"utc":"2026-10-16T10:07:46Z","perf":96,"pct_max_freq":86,"mhz":1501,"utility":11},{"utc":"2026-10-16T10:07:47Z","perf":96,"pct_max_freq":87,"mhz":1576,"utility":13},{"utc":"2026-10-16T10:07:48Z","perf":85,"pct_max_freq":81,"mhz":1546,"utility":10}],"processes":327,"vmmemwsl_working_set_bytes":0,"docker_desktop_processes":0,"browser_processes":47,"browser_working_set_bytes":8714485760,"security_agent_running":true,"top_cpu_processes":[{"name":"claude","cpu_seconds":291},{"name":"claude","cpu_seconds":247},{"name":"claude","cpu_seconds":190},{"name":"chrome","cpu_seconds":156},{"name":"OneDrive","cpu_seconds":135}],"reference_record":{"record_id":"RHW-WIN-265U-NPU","revision":1},"drift_result":{"os_build":"match","os_ubr":"mismatch","npu_driver_version":"match","igpu_driver_version":"match","bios_version":"match","power_plan_guid":"match","power_mode":"not-comparable","overall":"stale"}}
+
+## pass cost on the CPU (crates/gptoss/examples/batch_cost.rs, position 900, 7 rounds, median ms)
+n  median ms  ms per token  cost vs n single steps
+1  93   93  1.00
+2  145  72  0.78
+3  201  67  0.72
+4  264  66  0.71
+5  313  63  0.67
+6  373  62  0.67
+7  443  63  0.68
+8  485  61  0.65
+9  556  62  0.66
+
+## one 9-token pass on the accelerators (synthetic ids, from position 0, warm model)
+gpu_prefill synth:9 batch 9: cpu 0.75 s; gpu 7.29 s (upload 1.24 | attention 2.04 | experts 3.02 | readback 0.68); KL(cpu||gpu) 1.06e-4
+npu_prefill synth:9 batch 9: cpu 0.93 s; npu 6.32 s (device incl. weight prefetch 5.16 s, weight expansion 0.45 s, compile 0.12 s); KL(cpu||npu) 2.61e-4
