@@ -121,3 +121,18 @@ profile of an 80-token prompt (Esync): GDN 1.29 s per prompt, of which the per-l
 GPU) and state staging 0.26 s. With the conversation cache on by default (`--prompt-cache 6`), a chat prompt is
 read as two batched chunks (to the last turn token, then the short tail): the tail chunk costs ~2.8 s of fixed
 per-chunk work on the laptop, where the Original reads tails of <= 64 tokens with verify windows.
+
+### Laptop, paired with the Original (same session, `~/LAPTOP_GPU.lock`, Original first)
+
+docs/laptop-profile.md row-2 arguments for the Original (`--expert-cache auto --prefill auto --spec 4
+--spec-min-p 0.5 --mtp --kv int8 --prompt-cache 0 --resident-experts` (falls back to mmap) + KAR PLE L2, 16 new
+tokens, 2 passes); the port `e9b8a5e` with the VRAM tier auto + profile and the conversation cache off.
+**Greedy outputs identical between the two engines on all three prompts (16 tokens).**
+
+| engine | prefill tok/s pass 0 | pass 1 | TTFT s pass 0 | pass 1 |
+| --- | --- | --- | --- | --- |
+| Original | 2.9, 4.3, 7.7 | 7.0, 12.6, 16.4 | 32.2, 19.6, 10.2 | 13.8, 6.7, 4.9 |
+| port `e9b8a5e` | 4.5, 8.6, 11.9 | 13.4, 15.2, 15.3 | 20.4, 10.4, 7.0 | 7.4, 5.9, 5.6 |
+
+(The page cache dominates both: the earlier docs/laptop-profile.md run had the Original at 12.4 and the port at
+3.1 tok/s; n = 6, indicative only.)
