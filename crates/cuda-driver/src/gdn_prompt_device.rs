@@ -507,15 +507,26 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 return Err(e);
             }
         };
+        let timed = crate::command_profile::enabled();
+        let started = std::time::Instant::now();
         let mut operation = context
             .driver
             .api
             .copy_from(hin, &history_bytes)
             .and_then(|()| context.driver.api.synchronize());
-        for cmd in &mut commands {
+        // the batch below runs without a drain until its end: next-MoE expert copies can run under it
+        if operation.is_ok() {
+            crate::prefetch_point();
+        }
+        if timed {
+            crate::command_profile::add("gdn", 0, "history upload", started.elapsed());
+        }
+        for (index, cmd) in commands.iter_mut().enumerate() {
             if operation.is_err() {
                 break;
             }
+            let started = std::time::Instant::now();
+            let label = match cmd { DeviceCommand::Kernel { .. } => "kernel", DeviceCommand::Gemm { .. } => "gemm" };
             operation = match cmd {
                 DeviceCommand::Kernel {
                     function,
@@ -540,8 +551,13 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                     offset,
                     beta,
                 } => blas.gemm_gdn(*bf16, *x, *w, *y, t as i32, *n, *k, *ldy, *offset, beta),
+            };
+            if timed && operation.is_ok() {
+                operation = blas.synchronize();
+                crate::command_profile::add("gdn", index + 1, label, started.elapsed());
             }
         }
+        let started = std::time::Instant::now();
         let sync = blas.synchronize();
         if operation.is_ok() && sync.is_ok() {
             operation = context
@@ -551,6 +567,10 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 .and_then(|()| context.driver.api.copy_to(hout, &mut final_history))
         }
         let all = context.driver.api.synchronize();
+        crate::prefetch_window_end();
+        if timed {
+            crate::command_profile::add("gdn", 999, "drain+readback", started.elapsed());
+        }
         let pop = guard.finish();
         let result = combine(combine(combine(operation, sync), all), pop);
         if result.is_err() {

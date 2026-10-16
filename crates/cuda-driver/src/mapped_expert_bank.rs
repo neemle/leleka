@@ -208,6 +208,26 @@ impl<'ctx> MappedExpertBank<'ctx> {
             + 2 * size_of::<usize>()
             + self.banks.capacity() * size_of::<RegisteredBank>()
     }
+    /// The gate/up/down host ranges (address, length) of `expert` of `layer`: the members hold 512 equal
+    /// per-expert extents in id order (the same extents `cache_source` returns for that expert's spans).
+    pub(crate) fn expert_pieces(&self, layer: u8, expert: u32) -> Result<[(usize, usize); 3]> {
+        if self.closed || self.context.is_poisoned() {
+            return Err(Error::ContextPoisoned);
+        }
+        if layer >= 48 || expert >= 512 {
+            return Err(Error::InvalidSize);
+        }
+        let mut pieces = [(0usize, 0usize); 3];
+        for (role, piece) in pieces.iter_mut().enumerate() {
+            let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
+            if !bytes.len().is_multiple_of(512) {
+                return Err(Error::InvalidSize);
+            }
+            let each = bytes.len() / 512;
+            *piece = (bytes.as_ptr() as usize + expert as usize * each, each);
+        }
+        Ok(pieces)
+    }
     /// True for the low-RAM source: pageable file-mapped banks, no device aliases (see the field).
     pub fn pageable(&self) -> bool {
         self.pageable

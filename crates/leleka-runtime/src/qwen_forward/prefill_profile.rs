@@ -13,8 +13,16 @@ use std::time::{Duration, Instant};
 pub(crate) enum Stage {
     /// Host input staging of every row (token embedding, KAR/PLE inputs).
     Input,
+    /// Token embedding rows of the input staging (KAR path).
+    InputEmbedding,
+    /// PLE rows of the input staging (KAR gather, KAR path).
+    InputPle,
     /// Row source keys and the initial R/PLE upload.
     Initialize,
+    /// Row source keys and their finite checks.
+    InitSources,
+    /// Initial R/PLE staging and upload.
+    InitUpload,
     /// Layer-one PLE application and its history.
     Ple,
     /// Chronological per-row session validation of every phase.
@@ -23,6 +31,12 @@ pub(crate) enum Stage {
     AttnRead,
     /// GDN mixer (projections, conv, recurrence, out) incl. the following GR injection.
     Gdn,
+    /// GDN layer state staging: the chunk owner's prior upload, scratch and finite guard.
+    GdnStateIn,
+    /// GDN projections, conv, recurrence and output of the chunk.
+    GdnCompute,
+    /// GDN end state download, mirror adoption and journal staging.
+    GdnStateOut,
     /// QSA mixer (index, selection, attention, KV) incl. the following GR injection.
     Qsa,
     /// GR read before the FFN.
@@ -50,8 +64,9 @@ pub(crate) enum Stage {
     /// Expert-cache slot loan for the chunk's arena (expert tier only).
     Lend,
 }
-const STAGES: [Stage; 19] = [
-    Stage::Input, Stage::Initialize, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::Qsa,
+const STAGES: [Stage; 26] = [
+    Stage::Input, Stage::InputEmbedding, Stage::InputPle, Stage::Initialize, Stage::InitSources, Stage::InitUpload, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::GdnStateIn,
+    Stage::GdnCompute, Stage::GdnStateOut, Stage::Qsa,
     Stage::FfnRead, Stage::Moe, Stage::MoePrepare, Stage::MoeSpans, Stage::MoeRing, Stage::MoeFinish, Stage::Inject,
     Stage::Final, Stage::DraftKv, Stage::FinishPreview, Stage::Publish, Stage::Lend,
 ];
@@ -59,11 +74,18 @@ impl Stage {
     fn name(self) -> &'static str {
         match self {
             Self::Input => "input",
+            Self::InputEmbedding => "input.embedding",
+            Self::InputPle => "input.ple",
             Self::Initialize => "init",
+            Self::InitSources => "init.sources",
+            Self::InitUpload => "init.upload",
             Self::Ple => "ple",
             Self::Validate => "validate",
             Self::AttnRead => "attn_read",
             Self::Gdn => "gdn",
+            Self::GdnStateIn => "gdn.state_in",
+            Self::GdnCompute => "gdn.compute",
+            Self::GdnStateOut => "gdn.state_out",
             Self::Qsa => "qsa",
             Self::FfnRead => "ffn_read",
             Self::Moe => "moe",
@@ -170,6 +192,10 @@ pub(crate) fn end_chunk(first: u64, tokens: usize) {
     let covered: Duration = top.iter().map(|s| acc[s.index()]).sum();
     line.push_str(&format!(" other={:.1}", ms(total.saturating_sub(covered))));
     eprintln!("{line}");
+    let commands = leleka_cuda_driver::command_profile::take_report();
+    if !commands.is_empty() {
+        eprintln!("PREFILL-COMMANDS first={first} {commands}");
+    }
 }
 
 #[cfg(test)]

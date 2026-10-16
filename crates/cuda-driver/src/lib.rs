@@ -64,6 +64,7 @@ mod mmq_native;
 pub use mmq::resident::original_group::{
     OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
 };
+pub(crate) use mmq::resident::original_group::{prefetch_point, prefetch_window_end};
 pub use mmq::resident::{
     FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace,
 };
@@ -132,6 +133,8 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 mod qwen_ffi;
 
 pub mod experimental;
+/// Per-command timing of the batched prompt producers (bring-up profiling only).
+pub mod command_profile;
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",

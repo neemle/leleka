@@ -193,11 +193,11 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
         let sources=Sources{binding:binding.identity(),context,rows,role:GrRole::Attention(0),validated:0};sources.validate(binding,cache)?;
         // Only initial real source staging: Original also uploads initial R
         // and PLE embeddings. Later layer phases retain this same device R.
-        let mut streams=Vec::new();streams.try_reserve_exact(sources.rows.len()*10240).map_err(|_|Error::InputAllocation)?;
-        let mut embedding=Vec::new();embedding.try_reserve_exact(sources.rows.len()*2560).map_err(|_|Error::InputAllocation)?;
-        for s in &sources.rows{streams.extend_from_slice(s.input.streams().values());embedding.extend_from_slice(s.input.ple_embedding());}
+        // The driver stages every row's streams and PLE embedding in place (one pass, same bytes and refusals).
+        let mut slices=Vec::new();slices.try_reserve_exact(sources.rows.len()).map_err(|_|Error::InputAllocation)?;
+        for s in &sources.rows{slices.push((s.input.streams().values(),s.input.ple_embedding()));}
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
-            producer.initialize(lease,&mut workspace,&streams,&embedding).map_err(micro_driver_error)})();
+            producer.initialize_rows(lease,&mut workspace,&slices).map_err(micro_driver_error)})();
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;sources.validate(binding,cache)?;
         if let Some(phase)=sources.original_phase()?{phase.initialize(sources.rows.len())?;}
@@ -367,13 +367,20 @@ fn produce_original_gdn<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
     txn:&OriginalPromptTxn<'_, '_>,context:&'ctx Context<'ctx>,layer:LayerId,
     read:OriginalDeviceGrRead<'arena,'loan,'ctx>,gdn:&mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
 )->Result<OriginalDeviceBlock<'arena,'loan,'ctx>>{
+    use super::prefill_profile::{span,Stage as P,Drain};
+    let drain=Some(context as &dyn Drain);
+    let state_in=span(P::GdnStateIn,drain);
     let prior=txn.gdn_prior(layer)?;
     let(start,rows)=super::session::chunk::GdnChunkStart::from_original_prompt(txn,layer,&prior)?;
     let mut owner=super::gdn::chunk_device::GdnChunkDevice::new(binding,context,dense,start.clone())?;
+    drop(state_in);
+    let compute=span(P::GdnCompute,drain);
     let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
     let(block,edges)=super::gdn::GdnStage::produce_prompt_device(binding,layer,dense,context,
         &mut owner,rows,read,gdn,&mut workspace)?;
     drop(workspace);
+    drop(compute);
+    let _state_out=span(P::GdnStateOut,drain);
     let seal=super::session::chunk::GdnChunkSeal::from_original_prompt(txn,&start,edges)?;
     let next=owner.finish(seal,binding,dense)?;txn.stage_gdn(&prior,next)?;Ok(block)
 }

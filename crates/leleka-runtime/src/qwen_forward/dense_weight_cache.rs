@@ -77,6 +77,9 @@ pub(crate) struct DenseWeightCache<'ctx> {
     gdn_qk_workspace: Option<Rc<QkScratch<'ctx>>>,
     qsa_attention_workspace: Option<RefCell<QsaAttentionScratch<'ctx>>>,
     gdn_verification: Option<Rc<RefCell<super::gdn::verification::Workspace<'ctx>>>>,
+    /// Idle GDN next-state finite guards (each owns a loaded module and a status word): a prompt chunk's GDN
+    /// layer borrows one and gives it back, instead of loading the module once per layer and chunk.
+    gdn_guards: RefCell<Vec<leleka_cuda_driver::GdnStateFiniteGuard<'ctx>>>,
     gr_scratch: Option<RefCell<GrScratch<'ctx>>>,
     qsa_input: Option<RefCell<QsaInputScratch<'ctx>>>,
     qsa_keys: Option<RefCell<QsaIndexKeyCache<'ctx>>>,
@@ -377,6 +380,39 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let qsa=leleka_cuda_driver::QsaPromptIndexWorkspace::prompt_output_bytes(capacity).map_err(driver_error)?;
         gr.checked_add(qsa).ok_or(Error::Overflow)
     }
+    /// An idle GDN next-state finite guard of this cache's Context, or a new one.
+    pub(in crate::qwen_forward) fn take_gdn_guard(
+        &self,
+        binding: &ModelBinding,
+        context: &Context<'_>,
+    ) -> Result<leleka_cuda_driver::GdnStateFiniteGuard<'ctx>> {
+        let context = self.retained_context(binding, context)?;
+        let idle = self.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
+        match idle {
+            Some(guard) if !guard.is_failed() => Ok(guard),
+            Some(guard) => {
+                let _ = guard.close();
+                context.gdn_state_finite_guard().map_err(driver_error)
+            }
+            None => context.gdn_state_finite_guard().map_err(driver_error),
+        }
+    }
+    /// Give a guard back after a clean use; a failed one is closed instead.
+    pub(in crate::qwen_forward) fn return_gdn_guard(
+        &self,
+        guard: leleka_cuda_driver::GdnStateFiniteGuard<'ctx>,
+    ) -> Result<()> {
+        if guard.is_failed() {
+            return guard.close().map_err(driver_error);
+        }
+        let mut idle = self.gdn_guards.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+        if idle.len() >= 4 {
+            drop(idle);
+            return guard.close().map_err(driver_error);
+        }
+        idle.push(guard);
+        Ok(())
+    }
     pub(in crate::qwen_forward) fn has_gdn_verification_workspace(&self) -> bool {
         self.gdn_verification.is_some()
     }
@@ -414,6 +450,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             gdn_qk_workspace: None,
             qsa_attention_workspace: None,
             gdn_verification: None,
+            gdn_guards: RefCell::new(Vec::new()),
             gr_scratch: None,
             qsa_input: None,
             qsa_keys: None,
@@ -1385,6 +1422,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     pub(crate) fn close(self) -> Result<()> {
         let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
+        for guard in self.gdn_guards.take() {
+            if let Err(e) = guard.close() {
+                error.get_or_insert(driver_error(e));
+            }
+        }
         if let Some(modules) = self.modules
             && let Err(e) = modules.close()
         {

@@ -31,6 +31,7 @@ pub(crate) struct Api {
     event_create: EventCreate,
     event_destroy: HandleCall,
     event_sync: HandleCall,
+    event_query: HandleCall,
     event_record: EventRecord,
     stream_wait: StreamWait,
     copy: Copy,
@@ -111,6 +112,7 @@ impl Api {
             event_create: sym!(c"cuEventCreate", EventCreate),
             event_destroy: sym!(c"cuEventDestroy_v2", HandleCall),
             event_sync: sym!(c"cuEventSynchronize", HandleCall),
+            event_query: sym!(c"cuEventQuery", HandleCall),
             event_record: sym!(c"cuEventRecord", EventRecord),
             stream_wait: sym!(c"cuStreamWaitEvent", StreamWait),
             copy: sym!(c"cuMemcpyHtoDAsync_v2", Copy),
@@ -181,6 +183,31 @@ impl Api {
     pub(crate) fn event_sync(&self, event: usize) -> Result<()> {
         check("cuEventSynchronize", unsafe {
             (self.event_sync)(event as Handle)
+        })
+    }
+    /// `cuEventQuery`: `Ok(true)` once complete, `Ok(false)` while pending (CUDA_ERROR_NOT_READY = 600).
+    pub(crate) fn event_query(&self, event: usize) -> Result<bool> {
+        match unsafe { (self.event_query)(event as Handle) } {
+            0 => Ok(true),
+            600 => Ok(false),
+            code => Err(Error::Driver { operation: "cuEventQuery", code }),
+        }
+    }
+    /// One H2D copy of `bytes` from a host address the caller retains (a page-locked bank range) into
+    /// `destination` on `stream`.
+    pub(crate) fn copy_raw(
+        &self,
+        destination: BufferHandle,
+        source: usize,
+        bytes: usize,
+        stream: usize,
+    ) -> Result<()> {
+        destination.validate_extent(bytes)?;
+        if bytes == 0 || source == 0 {
+            return Err(Error::InvalidSize);
+        }
+        check("cuMemcpyHtoDAsync_v2", unsafe {
+            (self.copy)(destination.0, source as *const c_void, bytes, stream as Handle)
         })
     }
     pub(crate) fn context_token(handle: ContextHandle) -> usize {

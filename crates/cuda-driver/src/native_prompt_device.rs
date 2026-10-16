@@ -658,7 +658,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     /// Initial authentic prompt staging only. Later phases never download R.
     pub fn initialize<'arena, 'loan>(
         &mut self,
-        mut lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
         streams: &[f32],
         embedding: &[f32],
@@ -673,6 +673,49 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         }
         let s = encode(streams)?;
         let e = encode(embedding)?;
+        self.upload_initial(lease, workspace, s, e)
+    }
+    /// `initialize` over the rows in place: each row's 10240 residual-stream values and 2560 PLE embedding
+    /// values, in row order. The same finite refusal and the same device bytes, staged in one pass per buffer
+    /// instead of a caller concatenation, a finite scan and a byte conversion.
+    pub fn initialize_rows<'arena, 'loan>(
+        &mut self,
+        lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        rows: &[(&[f32], &[f32])],
+    ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        self.validate(&lease, workspace)?;
+        let t = lease.rows();
+        if rows.len() != t || rows.iter().any(|(s, e)| s.len() != 10240 || e.len() != 2560) {
+            return Err(Error::InvalidQwenShape);
+        }
+        let mut s = Vec::new();
+        s.try_reserve_exact(t * 10240 * 4).map_err(|_| Error::HostAllocation)?;
+        let mut e = Vec::new();
+        e.try_reserve_exact(t * 2560 * 4).map_err(|_| Error::HostAllocation)?;
+        let mut finite = true;
+        for (streams, embedding) in rows {
+            for x in streams.iter() {
+                finite &= x.is_finite();
+                s.extend_from_slice(&x.to_le_bytes());
+            }
+            for x in embedding.iter() {
+                finite &= x.is_finite();
+                e.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        if !finite {
+            return Err(Error::NonFiniteMmqOutput("Original prompt input"));
+        }
+        self.upload_initial(lease, workspace, s, e)
+    }
+    fn upload_initial<'arena, 'loan>(
+        &mut self,
+        mut lease: OriginalPromptRows<'arena, 'loan, 'ctx>,
+        workspace: &mut NativeBatchWorkspace<'ctx>,
+        s: Vec<u8>,
+        e: Vec<u8>,
+    ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
         let rh = Self::span(&lease, S::R, 40960)?;
         let eh = Self::span(&lease, S::PleEmbedding, 10240)?;
         let guard = match self.context.enter() {
