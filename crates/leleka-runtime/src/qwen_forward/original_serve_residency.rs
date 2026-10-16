@@ -335,6 +335,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         if layer >= LAYERS || rows.ids.is_empty() || rows.ids.len() % TOP_K != 0 {
             return Err(Error::InvalidDimension);
         }
+        let mut clock = super::original_serve_pool::window_trace::now();
         if !self.state.usage.is_empty() {
             for &e in rows.ids {
                 if (0..EXPERTS as i32).contains(&e) {
@@ -368,6 +369,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 _ => stats.cpu_entries += 1,
             }
         }
+        super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         self.cpu.run_entries(rows, sink, Some(&include))
     }
     fn apply_pending(&mut self) -> Result<()> {

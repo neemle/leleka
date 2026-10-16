@@ -28,6 +28,50 @@ const EXPERTS: i32 = 512;
 const JOBS_PER_BATCH: usize = 12;
 const BATCH_ALLOWANCE: usize = 48 << 20;
 
+/// Bring-up timing of the window's host work (`LELEKA_BRINGUP_TRACE` only): per-window sums in ms, printed
+/// and reset by the host after each window. Remove together with the other DBG lines.
+pub(in crate::qwen_forward) mod window_trace {
+    use std::cell::Cell;
+    use std::time::Instant;
+    pub(in crate::qwen_forward) const NAMES: [&str; 10] =
+        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries"];
+    pub(in crate::qwen_forward) const POOL: usize = 0;
+    pub(in crate::qwen_forward) const GPU_SPLIT: usize = 1;
+    pub(in crate::qwen_forward) const PLAN: usize = 2;
+    pub(in crate::qwen_forward) const PREPARE: usize = 3;
+    pub(in crate::qwen_forward) const START: usize = 4;
+    pub(in crate::qwen_forward) const JOIN: usize = 5;
+    pub(in crate::qwen_forward) const VALIDATE: usize = 6;
+    pub(in crate::qwen_forward) const SCATTER: usize = 7;
+    pub(in crate::qwen_forward) const EXPERTS: usize = 8;
+    pub(in crate::qwen_forward) const ENTRIES: usize = 9;
+    thread_local! { static SUMS: Cell<[f64; 10]> = const { Cell::new([0.0; 10]) }; }
+    /// A clock only when tracing.
+    pub(in crate::qwen_forward) fn now() -> Option<Instant> {
+        crate::bringup_trace_enabled().then(Instant::now)
+    }
+    /// Add the time since `from` to `slot` and restart the clock.
+    pub(in crate::qwen_forward) fn lap(slot: usize, from: &mut Option<Instant>) {
+        if let Some(at) = from {
+            let next = Instant::now();
+            add(slot, (next - *at).as_secs_f64() * 1e3);
+            *at = next;
+        }
+    }
+    pub(in crate::qwen_forward) fn add(slot: usize, value: f64) {
+        if crate::bringup_trace_enabled() {
+            SUMS.with(|s| {
+                let mut v = s.get();
+                v[slot] += value;
+                s.set(v);
+            });
+        }
+    }
+    pub(in crate::qwen_forward) fn take() -> [f64; 10] {
+        SUMS.with(|s| s.replace([0.0; 10]))
+    }
+}
+
 /// The expert tier of a window group.
 pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
     /// Complete every routed `(row, slot)` of this group into `sink` before returning; an error leaves
@@ -160,7 +204,11 @@ impl CpuExpertPool<'_> {
         }
         let binding = self.binding;
         let layer = rows.layer as u32;
+        let mut clock = window_trace::now();
         let plan = plan_experts_where(rows.ids, count, include)?;
+        window_trace::lap(window_trace::PLAN, &mut clock);
+        window_trace::add(window_trace::EXPERTS, plan.len() as f64);
+        window_trace::add(window_trace::ENTRIES, plan.iter().map(|j| j.pairs.len()).sum::<usize>() as f64);
         // Every batch is prepared, run and joined before the next; results are held until the whole
         // group is complete so the mapped destination is written in one bounded pass.
         let mut results: Vec<(usize, Box<[f32]>)> = Vec::new();
@@ -185,8 +233,11 @@ impl CpuExpertPool<'_> {
                 })?;
                 jobs.push(prepared);
             }
+            window_trace::lap(window_trace::PREPARE, &mut clock);
             let pending = self.cpu.start(jobs, BATCH_ALLOWANCE).map_err(runtime_error)?;
+            window_trace::lap(window_trace::START, &mut clock);
             let completed = pending.join().map_err(runtime_error)?;
+            window_trace::lap(window_trace::JOIN, &mut clock);
             if completed.len() != batch.len() {
                 return Err(Error::IdentityMismatch);
             }
@@ -210,6 +261,7 @@ impl CpuExpertPool<'_> {
                 })?;
                 results.push((batch_index * JOBS_PER_BATCH + k, done.into_values()));
             }
+            window_trace::lap(window_trace::VALIDATE, &mut clock);
         }
         let mut failure = None;
         let written = sink.with_output(|out| {
@@ -230,6 +282,7 @@ impl CpuExpertPool<'_> {
             }
             Ok(())
         });
+        window_trace::lap(window_trace::SCATTER, &mut clock);
         match (written, failure) {
             (Ok(()), None) => Ok(()),
             (_, Some(error)) => Err(error),
