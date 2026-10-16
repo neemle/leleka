@@ -76,6 +76,7 @@ qsa 0.33 s, everything else < 0.2 s. The Original's paired row in docs/laptop-pr
 - moe.ring 1.1 s: the expert DMA (~34 GB per chunk) runs layer by layer and drains before the next mixer; the
   Original's `stream_all` (prefill.cpp 1159-1286, driver `run_stream_all_forward` exists, unused by the runtime)
   keeps the copy stream busy across layers.
-- gdn 0.58 s, qsa 0.25 s, GR reads/injects 0.35 s per 8192 tokens; GDN also round-trips each layer's recurrent state
-  through the host per chunk (dominant for short prompts: 1.3 s of an 80-token laptop prompt).
+- gdn 0.58 s, qsa 0.25 s, GR reads/injects 0.35 s per 8192 tokens. GDN costs 1.3 s even on an 80-token laptop
+  prompt, so most of it does not scale with the chunk; the chunk owner checks and stages each layer's recurrent state
+  from host values (`GdnChunkDevice::new`), the likely cause (not yet measured separately).
 - input 0.18 s (per-token KAR gather with device round trips) and init 0.21 s (host row staging) per 8192 tokens.
