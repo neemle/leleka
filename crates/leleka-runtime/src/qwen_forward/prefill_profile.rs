@@ -13,8 +13,16 @@ use std::time::{Duration, Instant};
 pub(crate) enum Stage {
     /// Host input staging of every row (token embedding, KAR/PLE inputs).
     Input,
+    /// Token embedding rows of the input staging (KAR path).
+    InputEmbedding,
+    /// PLE rows of the input staging (KAR gather, KAR path).
+    InputPle,
     /// Row source keys and the initial R/PLE upload.
     Initialize,
+    /// Row source keys and their finite checks.
+    InitSources,
+    /// Initial R/PLE staging and upload.
+    InitUpload,
     /// Layer-one PLE application and its history.
     Ple,
     /// Chronological per-row session validation of every phase.
@@ -56,8 +64,8 @@ pub(crate) enum Stage {
     /// Expert-cache slot loan for the chunk's arena (expert tier only).
     Lend,
 }
-const STAGES: [Stage; 22] = [
-    Stage::Input, Stage::Initialize, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::GdnStateIn,
+const STAGES: [Stage; 26] = [
+    Stage::Input, Stage::InputEmbedding, Stage::InputPle, Stage::Initialize, Stage::InitSources, Stage::InitUpload, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::GdnStateIn,
     Stage::GdnCompute, Stage::GdnStateOut, Stage::Qsa,
     Stage::FfnRead, Stage::Moe, Stage::MoePrepare, Stage::MoeSpans, Stage::MoeRing, Stage::MoeFinish, Stage::Inject,
     Stage::Final, Stage::DraftKv, Stage::FinishPreview, Stage::Publish, Stage::Lend,
@@ -66,7 +74,11 @@ impl Stage {
     fn name(self) -> &'static str {
         match self {
             Self::Input => "input",
+            Self::InputEmbedding => "input.embedding",
+            Self::InputPle => "input.ple",
             Self::Initialize => "init",
+            Self::InitSources => "init.sources",
+            Self::InitUpload => "init.upload",
             Self::Ple => "ple",
             Self::Validate => "validate",
             Self::AttnRead => "attn_read",

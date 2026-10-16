@@ -274,10 +274,13 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             drop(input_span);
             let init_span=prof::span(PStage::Initialize,drain);
             let mut sources=Vec::new();sources.try_reserve_exact(tokens.len()).map_err(|_|Error::InputAllocation)?;
+            let sources_span=prof::span(PStage::InitSources,None);
             for local in 0..tokens.len(){sources.push(PromptDeviceSource::from_original(binding,self.context,&txn,local)?);}
+            drop(sources_span);
+            let upload_span=prof::span(PStage::InitUpload,drain);
             let prompt=self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
             let rows=PromptDeviceRows::initialize(binding,dense,self.context,prompt,arena.begin_rows(tokens.len()).map_err(driver_error)?,sources)?;
-            drop(init_span);
+            drop(upload_span);drop(init_span);
             let mut carrier=Carrier::Plain(rows);
             for layer in binding.ordered_layers(){
                 let index=layer.index();let role=super::super::gr::GrRole::Attention(index);
