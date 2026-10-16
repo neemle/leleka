@@ -130,7 +130,9 @@ impl Physical<'_>{
 impl Drop for Physical<'_>{fn drop(&mut self){let _=self.close();}}
 /// One genuine fixed max-T bank. Root keeps this in every captured graph's
 /// resource aggregate; commands retain the stable ABI through final graph drain.
-pub struct OriginalVerifyBank<'ctx>{physical:Rc<Physical<'ctx>>,last_t:usize,last_position:usize,last_tokens:[i32;8],generation:u64,last_keep:usize,released:bool}
+pub struct OriginalVerifyBank<'ctx>{physical:Rc<Physical<'ctx>>,last_t:usize,last_position:usize,last_tokens:[i32;8],generation:u64,last_keep:usize,released:bool,
+ /// Registered expert banks a window's PCIe DMA reads (`publish_gpu_plan`), held until the copy-stream fence.
+ pcie_sources:Vec<Rc<crate::MappedExpertBank<'ctx>>>}
 impl<'ctx> OriginalVerifyBank<'ctx>{
  fn new(context:&'ctx Context<'ctx>,geometry:OriginalVerifyGeometry)->Result<Self>{
   let layout=OriginalVerifyLayout::new(geometry)?;let asset=sealed_asset(ASSET,ASSET_SHA)?;let qsa_asset=sealed_asset(QSA_ASSET,QSA_ASSET_SHA)?;admission(context,layout.bytes)?;
@@ -147,7 +149,7 @@ impl<'ctx> OriginalVerifyBank<'ctx>{
     if std::env::var_os("STRATA_VERIFY_PROFILE").is_some(){let bytes=profile::profile_stamp_words(48)*8;if let Ok(b)=context.allocate(bytes){let zeroed=handle(&b).and_then(|h|context.driver.api.zero(h.qwen_address(),bytes));if zeroed.is_ok(){owner.prof=Some(b)}else{let _=b.release();}}}
     Ok(())
    })();let sync=context.driver.api.synchronize();let pop=guard.finish();if loaded.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){poison(context)}combine(combine(loaded,sync),pop)
-  })();if let Err(primary)=operation{return combine(Err(primary),owner.close())}Ok(Self{physical:Rc::new(owner),last_t:0,last_position:0,last_tokens:[0;8],generation:0,last_keep:0,released:false})
+  })();if let Err(primary)=operation{return combine(Err(primary),owner.close())}Ok(Self{physical:Rc::new(owner),last_t:0,last_position:0,last_tokens:[0;8],generation:0,last_keep:0,released:false,pcie_sources:Vec::new()})
  }
  pub(crate) fn staged_window(&self)->Result<(u64,usize,usize)>{self.validate_context(self.physical.context)?;if self.last_t==0||self.released{return Err(Error::InvalidQwenShape)}Ok((self.generation,self.last_position,self.last_t))}
  pub(crate) fn staged_keep(&self)->Result<usize>{self.staged_window()?;if !(1..=self.last_t).contains(&self.last_keep){return Err(Error::InvalidQwenShape)}Ok(self.last_keep)}
@@ -187,7 +189,10 @@ impl<'ctx> OriginalVerifyBank<'ctx>{
  }
  pub fn doorbell_sequence(&self)->Result<u32>{self.physical.mapped[9].try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)}
  pub(crate) fn publish_empty_plan(&mut self,group:usize,ring:u32)->Result<()>{if group>1||ring==0||ring>96{return Err(Error::InvalidQwenShape)}let m=&self.physical.mapped;let mut slot=m[14].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;let p=slot.as_mut().ok_or(Error::ContextPoisoned)?;let base=group*self.physical.layout.plan_i32*4;for o in [0,4,8,16,(self.physical.layout.plan_i32-self.geometry().max_t*self.geometry().k-2)*4]{p.write(base+o,&0i32.to_le_bytes())?}m[11].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,ring)?;m[12].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.raise_u32(0,ring)}
- pub fn close(self)->Result<()>{match Rc::try_unwrap(self.physical){Ok(mut owner)=>owner.close(),Err(_)=>Err(Error::InvalidQwenShape)}}
+ pub(crate) fn retain_pcie_source(&mut self,bank:Rc<crate::MappedExpertBank<'ctx>>)->Result<()>{if !self.pcie_sources.iter().any(|b|Rc::ptr_eq(b,&bank)){self.pcie_sources.try_reserve(1).map_err(|_|Error::HostAllocation)?;self.pcie_sources.push(bank)}Ok(())}
+ /// Only after the copy stream drained (the window's own fence).
+ pub(crate) fn release_pcie_sources(&mut self){self.pcie_sources.clear()}
+ pub fn close(self)->Result<()>{let Self{physical,pcie_sources,..}=self;let closed=match Rc::try_unwrap(physical){Ok(mut owner)=>owner.close(),Err(_)=>Err(Error::InvalidQwenShape)};drop(pcie_sources);closed}
  /// Fixed real layer operands and borrowed source weights remain alive inside
  /// the graph aggregate. No host-made readiness or arbitrary handles enter.
  pub fn gdn_journal<'a>(&self,canonical:&mut OriginalVerifyCanonicalGdn<'ctx>,weights:[OriginalVerifyGdnWeights<'a,'ctx>;36],ple:Option<&'a DeviceBuffer<'ctx>>)->Result<OriginalVerifyGdnJournal<'a,'ctx>>{
@@ -377,6 +382,10 @@ impl OriginalVerifyGdnJournal<'_, '_>{
  pub fn validate_bank(&self,bank:&OriginalVerifyBank<'_>)->Result<()>{if !Rc::ptr_eq(&self.physical,&bank.physical){return Err(Error::InvalidQwenShape)}self.validate_context(self.physical.context)}
 }
 #[path="original_verify_schedule.rs"] mod schedule;
+#[path="original_verify_gpu_plan.rs"] mod gpu_plan;
+pub use gpu_plan::{MAX_PCIE_FETCHES,OriginalVerifyGpuPlan,OriginalVerifyPcieSource};
+#[cfg(any(test,feature="expert-tier-probe"))] #[path="original_verify_expert_probe.rs"] mod expert_probe;
+#[cfg(any(test,feature="expert-tier-probe"))] pub use expert_probe::{OriginalExpertTierProbe,expert_probe_geometry};
 pub use schedule::{OriginalVerifier,OriginalVerifyWindowResult,OriginalVerifyCpuRows,OriginalVerifyCpuSink};
 #[path="original_verify_window_ops.rs"] mod window_ops;
 pub use window_ops::{OriginalVerifyExpertLayout,OriginalVerifyWindowResources,UNBOUND_PRODUCERS,unsealed_window_assets};

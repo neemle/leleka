@@ -156,6 +156,26 @@ impl OriginalExpertSlots {
         self.residency[at] = slot as i32;
         slot as i32
     }
+    /// generate.cpp's adaptive tier: `in` takes the slot `out` held, in the same layer (`host_res[out] =
+    /// kNotResident`, `host_res[in] = slot` once the copy landed). Only the residency moves; admission
+    /// cursors are unchanged, so the slot stays inside its layer's range.
+    pub(crate) fn reassign(&mut self, slot: usize, from: (usize, usize), to: (usize, usize)) -> Result<()> {
+        if from.0 != to.0
+            || from.0 >= self.n_layers
+            || from.1 >= self.n_expert
+            || to.1 >= self.n_expert
+            || slot >= self.slots
+        {
+            return Err(Error::InvalidSize);
+        }
+        let (old, new) = (from.0 * self.n_expert + from.1, to.0 * self.n_expert + to.1);
+        if self.residency[old] != slot as i32 || self.residency[new] != -1 {
+            return Err(Error::InvalidSize);
+        }
+        self.residency[old] = -1;
+        self.residency[new] = slot as i32;
+        Ok(())
+    }
     pub(crate) fn slot_span(&self, slot: usize) -> Result<(usize, usize)> {
         if slot >= self.slots {
             return Err(Error::InvalidSize);

@@ -243,6 +243,24 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         }
         self.inner.run(|a, h| a.stream_sync(h))
     }
+    /// `fetch_dma`'s `cudaMemcpyAsync` of one registered source span into device staging. The caller retains
+    /// the registered source and the destination allocation until this stream's next fence.
+    pub(crate) fn enqueue_copy_h2d(&mut self, destination: u64, source: &[u8]) -> Result<()> {
+        if self.inner.capture.get() || source.is_empty() || destination == 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.inner.bump()?;
+        self.inner.run(|a, h| a.copy_h2d(destination, source, h))
+    }
+    /// `fetch_dma`'s `cudaLaunchHostFunc(raise_flag)`: the mapped host word rises to `value` after every
+    /// earlier operation of this stream. The word's owner must outlive this stream's next fence.
+    pub(crate) fn enqueue_raise_u32(&mut self, word: usize, value: u32) -> Result<()> {
+        if self.inner.capture.get() {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.inner.bump()?;
+        self.inner.run(|a, h| a.raise_u32_after(h, word, value))
+    }
     /// Only closed typed driver producers may enqueue via this private validated handle.
     /// Their stable ABI/device/mapped owners MUST live in capture resources R.
     pub(crate) fn with_enqueue<T>(&mut self, f: impl FnOnce(usize) -> Result<T>) -> Result<T> {

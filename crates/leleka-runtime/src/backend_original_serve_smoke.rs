@@ -10,7 +10,16 @@
 //! * `LELEKA_STRA169_MTP_PACK`, `LELEKA_STRA169_MTP_STAGING`     the pinned MTP pack and its staging dir;
 //! * optional `LELEKA_ORIGINAL_SERVE_RT_DIR`      an Original `--mtp DIR` bank instead of the pinned pack;
 //! * optional `LELEKA_ORIGINAL_SERVE_CAPACITY`    prompt chunk capacity (default 1024);
-//! * optional `LELEKA_ORIGINAL_SERVE_BUDGET_GIB`  context budget (default 28).
+//! * optional `LELEKA_ORIGINAL_SERVE_BUDGET_GIB`  context budget (default 28);
+//! * optional VRAM expert tier (`ExpertTierConfig::from_environment`): `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS`
+//!   (`auto` | N), `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE` (STRP profile), `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER`
+//!   (`yes`), `LELEKA_ORIGINAL_SERVE_PCIE_FRAC`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS`,
+//!   `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB`, `LELEKA_ORIGINAL_SERVE_PREFILL_BORROW` (`no`).
+//!   With the tier on, greedy outputs may differ from a tier-off run (GPU experts round differently); the
+//!   reset determinism checks still hold within one configuration.
+//!
+//! Every request prints `DBG timing ...`: prompt ms, decode ms, produced tokens and decode tok/s (wall clock,
+//! including the per-request verifier assembly), plus the tier's hit/miss counters when it is on.
 //!
 //! Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke`.
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
@@ -31,6 +40,15 @@ fn required_path(name: &str) -> PathBuf {
 
 fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
     ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, vec![eos as i32])
+}
+
+fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
+    let (prompt_ms, decode_ms) = stack.last_timing();
+    let rate = if decode_ms > 0.0 { produced as f64 * 1e3 / decode_ms } else { 0.0 };
+    eprintln!("DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, decode {rate:.2} tok/s");
+    if let Some(stats) = stack.expert_tier_stats() {
+        eprintln!("DBG timing {label}: {}", stats.describe());
+    }
 }
 
 #[test]
@@ -74,6 +92,24 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(4096);
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
+    eprintln!("DBG smoke: expert tier {:?}", config.expert_tier);
+    // With the tier on, adaptive swaps move experts between the GPU and the CPU between requests and the two
+    // round differently, so a repeated greedy request may legitimately differ: reported, not asserted.
+    let tier_on = config.expert_tier.enabled();
+    let same = |label: &str, a: &[i32], b: &[i32]| {
+        if tier_on {
+            let first = a.iter().zip(b).position(|(x, y)| x != y);
+            eprintln!("DBG smoke: {label}: {} (expert tier on: residency changes between requests)", match first {
+                None if a.len() == b.len() => "identical".to_owned(),
+                None => format!("lengths {} vs {}", a.len(), b.len()),
+                Some(i) => format!("first difference at token {i}"),
+            });
+        } else {
+            assert_eq!(a, b, "{label}");
+        }
+    };
     eprintln!("DBG[{:.0}s] smoke: opening serve stack (budget {budget_gib} GiB, capacity {})", dbg_el(), config.capacity);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
@@ -99,11 +135,12 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert_eq!(outcome.produced, tokens.len());
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
+        report_timing(&stack, "greedy", tokens.len());
         runs.push(tokens);
     }
     eprintln!("DBG[{:.0}s] smoke: greedy run0 tokens ({}): {:?}", dbg_el(), runs[0].len(), runs[0]);
     eprintln!("DBG[{:.0}s] smoke: greedy run1 tokens ({}): {:?}", dbg_el(), runs[1].len(), runs[1]);
-    assert_eq!(runs[0], runs[1], "a reset must return to the empty prompt");
+    same("a reset must return to the empty prompt", &runs[0], &runs[1]);
     assert_eq!(stack.health(), None);
 
     // 2. a sampled request with penalties completes
@@ -146,7 +183,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             Ok(())
         }, &mut || false)
         .unwrap_or_else(|e| panic!("request after a cancellation failed: {e:?}"));
-    assert_eq!(after, runs[0], "a cancelled request must not disturb the next one");
+    same("a cancelled request must not disturb the next one", &after, &runs[0]);
 
     // 3b. parity corpus: every line of LELEKA_SMOKE_PROMPTS (text) is tokenized with the verified tokenizer, served greedily
     //     for LELEKA_SMOKE_MAX_NEW tokens (default 64) and printed as ids so the Original can be run on the same ids.
@@ -180,6 +217,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                         let decode_tps = if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
                         eprintln!("DBG corpus {index} timing pass={pass} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
                             ids.len(), out.len(), outcome.rounds, ttft.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, decode_tps);
+                        report_timing(&stack, &format!("corpus {index} pass {pass}"), out.len());
                     }
                     Err(e) => eprintln!("DBG corpus {index} pass={pass} FAILED {e:?} health={:?}", stack.health()),
                 }

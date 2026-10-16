@@ -59,6 +59,15 @@ pub struct OriginalExpertCache<'ctx> {
     fills: u64,
     attempted: bool,
     failed: bool,
+    /// The adaptive tier's own non-blocking stream (generate.cpp `adapt_stream`) and the completion event of
+    /// its last batch (`adapt_ev`); created on the first swap.
+    swap_stream: Option<api::Stream>,
+    swap_event: Option<api::Event>,
+    /// Slots whose swap copy is queued on `swap_stream`, with the retained sources they read.
+    swapping: Vec<usize>,
+    swap_sources: Vec<RetainedFill<'ctx>>,
+    swap_armed: bool,
+    swaps: u64,
 }
 
 impl<'ctx> Context<'ctx> {
@@ -151,6 +160,12 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             fills: 0,
             attempted: false,
             failed: false,
+            swap_stream: None,
+            swap_event: None,
+            swapping: Vec::new(),
+            swap_sources: Vec::new(),
+            swap_armed: false,
+            swaps: 0,
         };
         let guard = context.enter()?;
         let operation = (|| {
@@ -226,6 +241,202 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     }
     pub fn slot_of(&self, layer: usize, expert: usize) -> i32 {
         self.table.slot_of(layer, expert)
+    }
+    /// The verify window's residency test (`host_res[l * n_expert + e] >= 0`): the slot holding the expert,
+    /// only once its bytes were genuinely copied and fenced. A lent, queued or swapped-out slot is a miss.
+    pub fn resident_slot(&self, layer: usize, expert: usize) -> Option<usize> {
+        let slot = usize::try_from(self.table.slot_of(layer, expert)).ok()?;
+        (self.states.get(slot) == Some(&State::Filled)
+            && self.owners.get(slot).copied().flatten() == Some((layer, expert)))
+        .then_some(slot)
+    }
+    /// The (layer, expert) a slot was admitted for (or swapped to).
+    pub fn slot_owner(&self, slot: usize) -> Option<(usize, usize)> {
+        self.owners.get(slot).copied().flatten()
+    }
+    /// Per-layer slot range `[lo, hi)` of `--expert-cache-per-layer` (R4.2g).
+    pub fn layer_slot_range(&self, layer: usize) -> (usize, usize) {
+        self.table.layer_slot_range(layer)
+    }
+    /// Adaptive swaps issued since open.
+    pub fn swaps(&self) -> u64 {
+        self.swaps
+    }
+    /// generate.cpp `adapt` (one swap): the slot of `out` (resident, same layer) is given to the expert of
+    /// `spans` and its bytes are copied on the adaptive tier's own stream. `out` is a miss from now on and
+    /// the new expert becomes resident only when `poll_swaps` sees the batch's event complete.
+    pub fn swap_slot_queued(
+        &mut self,
+        slot: usize,
+        bank: Rc<MappedExpertBank<'ctx>>,
+        spans: [ResidentExpertBankSpan; 3],
+    ) -> Result<()> {
+        self.ensure_live()?;
+        if self.file_source_digest.is_some() || !bank.cache_context_matches(self.context) || !bank.eligible(&spans) {
+            return Err(Error::InvalidSize);
+        }
+        let layer = match spans[0].role() {
+            TensorRole::Layer { layer, .. } => usize::from(layer),
+            _ => return Err(Error::InvalidSize),
+        };
+        let to = (layer, spans[0].expert() as usize);
+        let from = self.owners.get(slot).copied().flatten().ok_or(Error::InvalidSize)?;
+        if !matches!(self.states.get(slot), Some(State::Filled) | Some(State::NeedsRefill)) || self.swap_armed {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        let mut total = 0usize;
+        for span in &spans {
+            bank.cache_source(span)?;
+            total = total.checked_add(span.bytes().len()).ok_or(Error::InvalidSize)?;
+        }
+        if total > capacity {
+            return Err(Error::ShapeMismatch { expected: capacity, actual: total });
+        }
+        self.swapping.try_reserve(1).map_err(|_| Error::HostAllocation)?;
+        self.swap_sources.try_reserve(1).map_err(|_| Error::HostAllocation)?;
+        self.table.reassign(slot, from, to)?;
+        self.owners[slot] = Some(to);
+        // From here the slot holds neither expert until the copy is fenced.
+        self.states[slot] = State::NeedsRefill;
+        self.swap_sources.push(RetainedFill::Mapped { bank, spans });
+        let guard = self.context.enter()?;
+        let operation = (|| {
+            let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+            if self.swap_stream.is_none() {
+                self.swap_stream = Some(api.create_stream()?);
+            }
+            let stream = self.swap_stream.ok_or(Error::ContextPoisoned)?;
+            let RetainedFill::Mapped { bank, spans } = self.swap_sources.last().ok_or(Error::ContextPoisoned)? else {
+                return Err(Error::InvalidSize);
+            };
+            let mut offset = 0usize;
+            for span in spans {
+                let source = bank.cache_source(span)?;
+                let destination = handle.checked_subspan(capacity, offset, source.len())?;
+                api.copy(destination.qwen_address(), source, stream)?;
+                offset += source.len();
+            }
+            Ok(())
+        })();
+        let result = combine(operation, guard.finish());
+        if result.is_err() {
+            self.poison();
+            return result;
+        }
+        self.states[slot] = State::Queued;
+        self.swapping.push(slot);
+        self.swaps = self.swaps.checked_add(1).ok_or(Error::InvalidSize)?;
+        self.fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
+        Ok(())
+    }
+    /// `cudaEventRecord(adapt_ev, adapt_stream)` after a batch of swaps; nothing to do without swaps.
+    pub fn arm_swaps(&mut self) -> Result<()> {
+        self.ensure_live()?;
+        if self.swapping.is_empty() || self.swap_armed {
+            return Ok(());
+        }
+        let guard = self.context.enter()?;
+        let operation = (|| {
+            let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+            if self.swap_event.is_none() {
+                self.swap_event = Some(api.create_event()?);
+            }
+            api.record(self.swap_event.ok_or(Error::ContextPoisoned)?, self.swap_stream.ok_or(Error::ContextPoisoned)?)
+        })();
+        let result = combine(operation, guard.finish());
+        if result.is_err() {
+            self.poison();
+            return result;
+        }
+        self.swap_armed = true;
+        Ok(())
+    }
+    /// True while swaps are queued and not yet published (`!pending.empty()`).
+    pub fn swaps_pending(&self) -> bool {
+        !self.swapping.is_empty()
+    }
+    /// generate.cpp `apply_pending(false)`: when the batch's event has completed, every swapped slot becomes
+    /// resident (`host_res[in] = slot`) and its sources are released. NOT_READY publishes nothing.
+    pub fn poll_swaps(&mut self) -> Result<bool> {
+        self.ensure_live()?;
+        if self.swapping.is_empty() {
+            return Ok(true);
+        }
+        if !self.swap_armed {
+            return Ok(false);
+        }
+        let guard = self.context.enter()?;
+        let query = self
+            .api
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)
+            .and_then(|api| api.query(self.swap_event.ok_or(Error::ContextPoisoned)?));
+        match combine(query, guard.finish()) {
+            Err(error) => {
+                self.poison();
+                Err(error)
+            }
+            Ok(false) => Ok(false),
+            Ok(true) => {
+                self.complete_swaps();
+                Ok(true)
+            }
+        }
+    }
+    fn complete_swaps(&mut self) {
+        for &slot in &self.swapping {
+            if self.states[slot] == State::Queued {
+                self.states[slot] = State::Filled;
+            }
+        }
+        self.swapping.clear();
+        self.swap_sources.clear();
+        self.swap_armed = false;
+    }
+    /// generate.cpp `apply_pending(true)`: wait for the swaps in flight, then publish them.
+    pub fn wait_swaps(&mut self) -> Result<()> {
+        self.ensure_live()?;
+        if self.swapping.is_empty() {
+            return Ok(());
+        }
+        let guard = self.context.enter()?;
+        let wait = self
+            .api
+            .as_ref()
+            .ok_or(Error::ContextPoisoned)
+            .and_then(|api| api.synchronize_stream(self.swap_stream.ok_or(Error::ContextPoisoned)?));
+        let result = combine(wait, guard.finish());
+        if result.is_err() {
+            self.poison();
+            return result;
+        }
+        self.complete_swaps();
+        Ok(())
+    }
+    /// Model-free probes only (feature `expert-tier-probe`): fill an admitted slot from caller bytes with a
+    /// blocking copy. Production fills come from the registered model bank or the pinned file source only.
+    #[cfg(any(test, feature = "expert-tier-probe"))]
+    pub fn probe_fill_slot(&mut self, slot: usize, bytes: &[u8]) -> Result<()> {
+        self.ensure_live()?;
+        if self.owners.get(slot).copied().flatten().is_none() || !self.pending.is_empty() || !self.swapping.is_empty() {
+            return Err(Error::InvalidSize);
+        }
+        let (handle, capacity) = self.slot_handle(slot)?;
+        if bytes.is_empty() || bytes.len() > capacity {
+            return Err(Error::InvalidSize);
+        }
+        let handle = handle.checked_subspan(capacity, 0, bytes.len())?;
+        let guard = self.context.enter()?;
+        let copy = self.context.driver.api.copy_from(handle, bytes);
+        let result = combine(copy, guard.finish());
+        if result.is_err() {
+            self.poison();
+            return result;
+        }
+        self.states[slot] = State::Filled;
+        self.fills = self.fills.checked_add(1).ok_or(Error::InvalidSize)?;
+        Ok(())
     }
     pub fn admit(&mut self, layer: usize, expert: usize) -> Result<i32> {
         self.ensure_live()?;
@@ -504,6 +715,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
     /// Exactly one default-stream fence for all preceding startup/refill copies.
     /// NOT_READY/transport errors never publish the table as usable GPU weights.
     pub fn sync_queued(&mut self) -> Result<()> {
+        self.wait_swaps()?;
         self.ensure_live()?;
         if !self.attempted {
             return Ok(());
@@ -610,6 +822,11 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.table
             .choose_loan(requested, auto, auto_max, context, lend_percent, needed)
     }
+    /// generate.cpp `part_slots`: the slots from the end of the cache that hold `bytes_needed`.
+    pub fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {
+        self.ensure_live()?;
+        self.table.lend_slots(bytes_needed)
+    }
     /// Holding this owner excludes every cache refill/use through &mut self.
     /// Overwritten residents remain NeedsRefill after the loan ends until their
     /// real original bytes have been copied and fenced again.
@@ -666,6 +883,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         if drain.is_err() || self.context.is_poisoned() {
             self.poison();
             std::mem::forget(std::mem::take(&mut self.pending));
+            std::mem::forget(std::mem::take(&mut self.swap_sources));
             if let Some(buffer) = self.buffer.take() {
                 std::mem::forget(buffer);
             }
@@ -676,7 +894,20 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         }
         self.failed = true;
         self.pending.clear();
-        let released = self.buffer.take().ok_or(Error::ContextPoisoned)?.release();
+        let mut released = Ok(());
+        if self.swap_event.is_some() || self.swap_stream.is_some() {
+            let guard = self.context.enter()?;
+            if let Some(api) = self.api.as_ref() {
+                if let Some(event) = self.swap_event.take() {
+                    released = combine(released, api.destroy_event(event));
+                }
+                if let Some(stream) = self.swap_stream.take() {
+                    released = combine(released, api.destroy_stream(stream));
+                }
+            }
+            released = combine(released, guard.finish());
+        }
+        let released = combine(released, self.buffer.take().ok_or(Error::ContextPoisoned)?.release());
         self.api.take();
         released
     }

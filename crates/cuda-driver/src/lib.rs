@@ -3270,6 +3270,7 @@ pub(crate) mod original_verify;
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
+    MAX_PCIE_FETCHES as ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalVerifyGpuPlan, OriginalVerifyPcieSource,
     OriginalVerifier, OriginalVerifyBank, OriginalVerifyCanonicalGdn, OriginalVerifyCpuRows,
     OriginalVerifyCpuSink, OriginalVerifyGdnJournal, OriginalVerifyGdnStage,
     OriginalVerifyGdnWeights, OriginalVerifyGeometry, OriginalVerifyGraphResources,
@@ -3311,6 +3312,13 @@ pub use original_verify::{
     target_pointer_width = "64"
 ))]
 pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};
+#[cfg(all(
+    feature = "cuda-driver",
+    feature = "expert-tier-probe",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+pub use original_verify::{OriginalExpertTierProbe, expert_probe_geometry};
 
 // Which compiled assets the Original serve stack needs, and which of them are sealed in this build.
 #[cfg(all(

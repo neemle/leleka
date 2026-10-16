@@ -36,3 +36,5 @@ workspace = true
 
 [dev-dependencies]
 serde_json = "1"
+# Model-free device probe of the VRAM expert tier (test builds only).
+leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver", "expert-tier-probe"] }

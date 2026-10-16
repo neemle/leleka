@@ -16,6 +16,7 @@ accepted-prefix commit. The preview path (the Rust-native decoder chain) is unch
 | verifier assembly per decode phase | `qwen_forward/original_serve_verifier.rs` |
 | the owners behind the serve port | `qwen_forward/original_serve_host.rs`, `original_serve_native.rs` |
 | expert tier, lineage ledger, mode17 constants | `original_serve_pool.rs`, `original_serve_ledger.rs`, `original_serve_config.rs` |
+| VRAM expert tier (R4 residency, PCIe share, adaptive swaps, prompt loan) | `qwen_forward/original_serve_residency.rs`; driver `original_verify_gpu_plan.rs`, `original_expert_cache.rs` |
 | verified-window publication into `QwenSession` | `qwen_forward/session_original_verified.rs` |
 
 ## Selecting it
@@ -38,6 +39,53 @@ in VRAM, the rest streamed from pinned host memory); see `docs/kv-streaming.md`.
 * `preview`: never starts the Original path.
 
 The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
+
+## VRAM expert tier (off by default)
+
+`StackConfig::expert_tier` (`ExpertTierConfig`), selected for `leleka-inference` and the smoke by environment:
+
+| variable | Original flag | default |
+| --- | --- | --- |
+| `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS` = `auto` \| N | `--expert-cache` | off (a profile alone means auto) |
+| `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes` | `--expert-cache-per-layer` | global |
+| `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=P` | `--expert-profile` | none |
+| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0 (see below) |
+| `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS` | `--adapt-every` / `--adapt-swaps` | 4 / 96 |
+| `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB` | `--vram-reserve-mib` / port only | 700 / 1024 (auto sizing) |
+| `LELEKA_ORIGINAL_SERVE_PREFILL_BORROW=no` | `--no-prefill-borrow` | borrow (with a profile) |
+
+What runs, literally after generate.cpp / expert_source.cpp:
+
+* The cache is opened after every other owner (`original_cache_startup::open`: auto/explicit, profile-sized slots,
+  3/4 retry), filled from the profile in rank order through the registered model bank (per-layer skips a full
+  layer, global stops at the first refusal) and slot 0 is read back.
+* Each verify-window layer group is split on its own routed ids (`split_group`): resident experts are VRAM groups,
+  the last `nmiss * pcie_num >> 8` misses (at most the staging blobs, at most 64) are staged by DMA on the copy
+  stream (flag B raised by a host function after the copies), the rest go to the CPU pool, which computes only its
+  entries and zeroes the GPU's. The plan is published (flag A) before the CPU starts. Every VRAM pointer is a
+  fenced slot whose owner is checked against the doorbell's ids.
+* Adaptive tier: per (layer, expert) routed counts; every `adapt_every` rounds the most-routed misses (count >= 2)
+  replace the least-routed residents of their layer while the gain is >= 1.5, best `adapt_swaps`, then counts
+  decay by 0.7. Swaps copy on the tier's own stream; an evicted expert is a miss at once, the new one resident
+  when the copies' event completed (polled at each round start; waited at a request start).
+* Prompt loan: with a profile the prompt path borrows the cache's last slots (the configured chunk must leave 128
+  slots); the unlent prefix serves its hits; every lent slot is refilled from the bank before the decode phase,
+  also after a failure or cancellation.
+
+GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity); a reply with the tier on may
+differ slightly from one without it, and a repeated greedy request may differ after adaptive swaps.
+
+Deviations: the loan is sized for the configured chunk, not per request (`Prefill::relayout`): the prompt executor
+is built for exactly one capacity; without a loan the prompt path has no cache hits (the driver only serves them
+from a lent prefix); `pcie_frac` defaults to 0 because the Original's 0.55 is for its copy kernel over a pinned
+contiguous complement, while this port stages the three per-tensor spans by DMA (`pcie_mode` 0, the mode the
+window graph records); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
+ported (`cpu_order` only concerns the S2 hit kernel, not native packs).
+
+Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-runtime --lib -- --ignored
+original_serve_residency_gpu` (synthetic IQ4_XS/IQ4_NL experts: placement, bit-identical CPU entries, GPU entries
+within 3e-2 relative L1 of the CPU path; RTX 5090 2026-10-16: worst 1.155e-2). Not yet run on a device: the PCIe
+DMA share and adaptive swaps (they need the registered model bank), and every real-model run.
 
 ## Request plumbing
 
@@ -121,8 +169,8 @@ first missing producer's name; that is the expected result until they are bound.
   (`dense_original_verify.rs`, `cache_original_verify.rs`) to every window graph.
 * A new `OriginalVerifier` is assembled and its graphs captured for every request (the QSA owners move one
   way into its journal); keeping one alive across requests needs a re-seed path.
-* Routed experts run on the all-CPU pool; there is no GPU expert residency or PCIe plan (the driver publishes
-  the empty plan). The prefill chunk is an operator choice (default 2048) instead of the Original's
+* Routed experts run on the all-CPU pool unless the VRAM expert tier is selected (above); it is not yet measured
+  on the real model. The prefill chunk is an operator choice (default 2048) instead of the Original's
   slot-derived ladder.
 * Short prompts also take the batched prefill (the Original reads <= 64 tokens through verify windows).
 * Commit/draft overlap of the Original is traded for exactness (see above).

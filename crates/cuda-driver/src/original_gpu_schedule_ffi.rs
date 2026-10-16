@@ -43,6 +43,23 @@ mod platform {
     type Instantiate = unsafe extern "C" fn(*mut Handle, Handle, u64) -> i32;
     type GraphCall = unsafe extern "C" fn(Handle) -> i32;
     type GraphStream = unsafe extern "C" fn(Handle, Handle) -> i32;
+    type CopyH2d = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
+    type HostFn = unsafe extern "C" fn(*mut c_void);
+    type LaunchHostFn = unsafe extern "C" fn(Handle, HostFn, *mut c_void) -> i32;
+    /// One `fetch_dma` flag raise: the mapped host word and the ring value it must reach.
+    struct Raise {
+        word: usize,
+        value: u32,
+    }
+    /// `cudaLaunchHostFunc` body of `Verifier::fetch_dma`: `raise_flag(flag, value)` (only rises).
+    unsafe extern "C" fn raise_after_copies(data: *mut c_void) {
+        // SAFETY: `data` is the Box leaked by `raise_u32_after` for exactly this one call.
+        let raise = unsafe { Box::from_raw(data.cast::<Raise>()) };
+        // SAFETY: the word is a 4-byte-aligned mapped host allocation the verifier bank keeps alive until the
+        // context is synchronized at its close, after every host function of its streams has run.
+        let word = unsafe { &*(raise.word as *const std::sync::atomic::AtomicU32) };
+        word.fetch_max(raise.value, std::sync::atomic::Ordering::SeqCst);
+    }
     pub(crate) struct Api {
         _library: Library,
         create: StreamCreate,
@@ -65,6 +82,8 @@ mod platform {
         exec_destroy: GraphCall,
         upload: GraphStream,
         launch: GraphStream,
+        copy_h2d: CopyH2d,
+        host_fn: LaunchHostFn,
     }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
@@ -110,6 +129,8 @@ mod platform {
                 exec_destroy: sym!(c"cuGraphExecDestroy", GraphCall),
                 upload: sym!(c"cuGraphUpload", GraphStream),
                 launch: sym!(c"cuGraphLaunch", GraphStream),
+                copy_h2d: sym!(c"cuMemcpyHtoDAsync_v2", CopyH2d),
+                host_fn: sym!(c"cuLaunchHostFunc", LaunchHostFn),
                 _library: l,
             })
         }
@@ -244,6 +265,29 @@ mod platform {
                 (self.launch)(e as Handle, s as Handle)
             })
         }
+        /// `cudaMemcpyAsync(H2D)` of `fetch_dma`. The caller keeps `src` (a registered bank) and `dst` alive
+        /// until the stream's fence.
+        pub(crate) fn copy_h2d(&self, dst: u64, src: &[u8], s: usize) -> Result<()> {
+            check("cuMemcpyHtoDAsync_v2", unsafe {
+                (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle)
+            })
+        }
+        /// `cudaLaunchHostFunc(raise_flag)` of `fetch_dma`: `word` rises to at least `value` once every earlier
+        /// operation of the stream completed. `word` must be a live 4-byte-aligned mapped host word.
+        pub(crate) fn raise_u32_after(&self, s: usize, word: usize, value: u32) -> Result<()> {
+            if word == 0 || word % 4 != 0 {
+                return Err(Error::InvalidSize);
+            }
+            let data = Box::into_raw(Box::new(Raise { word, value }));
+            let launched = check("cuLaunchHostFunc", unsafe {
+                (self.host_fn)(s as Handle, raise_after_copies, data.cast())
+            });
+            if launched.is_err() {
+                // SAFETY: the driver refused the launch, so the callback will never take this Box.
+                drop(unsafe { Box::from_raw(data) });
+            }
+            launched
+        }
     }
 }
 #[cfg(all(
@@ -325,6 +369,12 @@ impl Api {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn launch(&self, _: usize, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn copy_h2d(&self, _: u64, _: &[u8], _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn raise_u32_after(&self, _: usize, _: usize, _: u32) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
 }

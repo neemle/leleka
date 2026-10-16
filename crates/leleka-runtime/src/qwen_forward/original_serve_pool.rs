@@ -10,7 +10,8 @@
 //! (the exact `PreparedJob`s the CPU-miss tier of the Rust-native decoder uses). With no GPU expert
 //! residency this is the literal result of an EMPTY pool plan: the driver publishes the empty plan itself,
 //! so no expert is a GPU hit or a PCIe copy and the copy-from-mapped kernel takes every slot from here.
-//! A GPU slot cache with a non-empty plan is a different pool implementation behind the same trait.
+//! A GPU slot cache with a non-empty plan is a different pool implementation behind the same trait
+//! (`original_serve_residency::GpuExpertPool`), which hands this pool only the entries it must compute.
 use super::{
     contract::{Error, Result},
     cpu_expert_miss::{runtime_error, CpuMissWorkspace},
@@ -37,6 +38,16 @@ pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
         sink: &mut OriginalVerifyCpuSink<'_, 'ctx>,
         copy: &mut OriginalGpuStream<'ctx>,
     ) -> Result<()>;
+    /// generate.cpp `apply_pending(false)` at a round start: publish completed adaptive swaps. Nothing to
+    /// do without a GPU tier.
+    fn apply_pending(&mut self) -> Result<()> {
+        Ok(())
+    }
+    /// generate.cpp `adapt()` beside the commit when `(rounds + 1) % adapt_every == 0`. Nothing to do
+    /// without a GPU tier.
+    fn begin_adaptation(&mut self, _next_round: u64) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// One expert's work in a group: every `(row, slot)` that selected it, rows ascending.
@@ -48,8 +59,15 @@ pub(in crate::qwen_forward) struct ExpertJob {
 
 /// Group the router's ids by expert. Experts are visited in first-use order (row-major), pairs keep
 /// ascending `(row, slot)`; a pair is never listed twice and every pair is listed once.
+#[cfg(test)]
 pub(in crate::qwen_forward) fn plan_experts(ids: &[i32], rows: usize) -> Result<Vec<ExpertJob>> {
-    if rows == 0 || rows > 8 || ids.len() != rows * TOP_K {
+    plan_experts_where(ids, rows, None)
+}
+
+/// `plan_experts` over the entries `include[row * 10 + slot]` selects (all when `None`); every id is still
+/// validated. The GPU tier's entries are left out: the CPU only writes their rows as zeros.
+pub(in crate::qwen_forward) fn plan_experts_where(ids: &[i32], rows: usize, include: Option<&[bool]>) -> Result<Vec<ExpertJob>> {
+    if rows == 0 || rows > 8 || ids.len() != rows * TOP_K || include.is_some_and(|m| m.len() != ids.len()) {
         return Err(Error::InvalidDimension);
     }
     let mut jobs: Vec<ExpertJob> = Vec::new();
@@ -65,6 +83,9 @@ pub(in crate::qwen_forward) fn plan_experts(ids: &[i32], rows: usize) -> Result<
             // top-k ids of one row are distinct; a repeat is a corrupt plan, never silently merged
             if std::mem::replace(&mut seen[expert as usize], true) {
                 return Err(Error::InvalidExpert);
+            }
+            if include.is_some_and(|m| !m[row * TOP_K + slot]) {
+                continue;
             }
             let at = &mut index[expert as usize];
             if *at == usize::MAX {
@@ -116,6 +137,19 @@ impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {
         sink: &mut OriginalVerifyCpuSink<'_, 'ctx>,
         _copy: &mut OriginalGpuStream<'ctx>,
     ) -> Result<()> {
+        self.run_entries(rows, sink, None)
+    }
+}
+impl CpuExpertPool<'_> {
+    /// Compute the entries `include` selects (all when `None`) and write the group's output: every computed
+    /// `(row, slot)` gets its expert's row, every other one zeros (the GPU tier owns it; expert_source.cpp
+    /// memsets the reused pinned row rather than skipping it).
+    pub(in crate::qwen_forward) fn run_entries(
+        &mut self,
+        rows: OriginalVerifyCpuRows<'_>,
+        sink: &mut OriginalVerifyCpuSink<'_, '_>,
+        include: Option<&[bool]>,
+    ) -> Result<()> {
         let count = rows.ids.len() / TOP_K;
         if rows.layer >= 48
             || rows.activation.len() != count * HIDDEN
@@ -126,7 +160,7 @@ impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {
         }
         let binding = self.binding;
         let layer = rows.layer as u32;
-        let plan = plan_experts(rows.ids, count)?;
+        let plan = plan_experts_where(rows.ids, count, include)?;
         // Every batch is prepared, run and joined before the next; results are held until the whole
         // group is complete so the mapped destination is written in one bounded pass.
         let mut results: Vec<(usize, Box<[f32]>)> = Vec::new();
@@ -183,6 +217,11 @@ impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {
                 failure = Some(Error::InvalidDimension);
                 return Err(leleka_cuda_driver::Error::InvalidQwenShape);
             }
+            if let Some(mask) = include {
+                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
+                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
+                }
+            }
             for (job_index, values) in &results {
                 if let Err(error) = scatter(out, &plan[*job_index], values) {
                     failure = Some(error);
@@ -232,6 +271,26 @@ mod tests {
         assert_eq!(all.len(), 20);
         // distinct experts: 10 + 8 new in row 1 (9 and 5 shared)
         assert_eq!(plan.len(), 18);
+    }
+
+    #[test]
+    fn a_mask_leaves_the_gpu_entries_out_but_still_validates_them() {
+        let a = [5, 1, 9, 2, 3, 4, 6, 7, 8, 0];
+        let b = [9, 5, 11, 12, 13, 14, 15, 16, 17, 18];
+        let mut include = vec![true; 20];
+        // expert 5 on the GPU in both rows, expert 9 only in row 0
+        include[0] = false;
+        include[11] = false;
+        include[2] = false;
+        let plan = plan_experts_where(&ids(&[a, b]), 2, Some(&include)).unwrap();
+        assert!(plan.iter().all(|j| j.expert != 5));
+        assert_eq!(plan.iter().find(|j| j.expert == 9).unwrap().pairs, vec![(1, 0)]);
+        assert_eq!(plan.iter().map(|j| j.pairs.len()).sum::<usize>(), 17);
+        // a repeat is refused even inside a masked entry
+        let mut bad = a;
+        bad[1] = 5;
+        assert_eq!(plan_experts_where(&ids(&[bad]), 1, Some(&[false; 10])), Err(Error::InvalidExpert));
+        assert_eq!(plan_experts_where(&ids(&[a]), 1, Some(&[true; 9])), Err(Error::InvalidDimension));
     }
 
     #[test]

@@ -259,8 +259,9 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         self.draft.restore_current(self.binding, self.dense, self.session, checkpoint)
     }
     fn apply_pending(&mut self) -> Result<()> {
-        // The adaptive expert refill has no work with the all-CPU tier (no GPU residency to adapt).
-        Ok(())
+        // generate.cpp `apply_pending(false)`: completed adaptive swaps become resident (no work for the
+        // all-CPU tier).
+        self.pool.apply_pending()
     }
 
     fn run_window<R>(
@@ -355,8 +356,10 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         self.ledger.published(position, committed)
     }
 
-    fn begin_adaptation(&mut self, _next_round: u64) -> Result<()> {
-        Ok(())
+    fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
+        // generate.cpp `adapt()` when `(rounds + 1) % adapt_every == 0`, issued before the commit; its copies
+        // run on the tier's own stream beside the commit and the draft (no work for the all-CPU tier).
+        self.pool.begin_adaptation(next_round)
     }
     fn join_adaptation(&mut self, _work: ()) -> Result<()> {
         Ok(())
