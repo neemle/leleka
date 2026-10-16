@@ -7,6 +7,9 @@ use crate::original_gpu_schedule::{
 };
 use leleka_model_format::qwen4exp::{ResidentExpertBankSpan, TensorRole};
 use std::rc::Rc;
+#[path = "mmq_original_host_stage.rs"]
+mod host_stage;
+use host_stage::{HostStage, Job};
 const COMMAND_CAP: usize = 2048;
 trait RingArena: GroupArena {
     fn stage_slots(&self) -> Result<usize>;
@@ -51,6 +54,10 @@ pub struct OriginalMmqCopySchedule<'ctx> {
     failed: bool,
     closed: bool,
     host_metadata_outside: usize,
+    /// prefill.cpp's `Stager` for experts that are not page-locked (a pageable, file-mapped bank): created on
+    /// first use, with one completion event per page-locked buffer.
+    host: Option<HostStage>,
+    host_events: Vec<OriginalGpuEvent<'ctx>>,
 }
 impl Context<'_> {
     pub fn original_mmq_copy_schedule(&self, slots: usize) -> Result<OriginalMmqCopySchedule<'_>> {
@@ -69,6 +76,8 @@ impl Context<'_> {
             failed: false,
             closed: false,
             host_metadata_outside: 0,
+            host: None,
+            host_events: Vec::new(),
         };
         let result = (|| {
             owner
@@ -173,6 +182,17 @@ impl OriginalMmqCopySchedule<'_> {
             .as_ref()
             .map_or(Ok(()), OriginalGpuStream::synchronize);
         let mut result = combine(copy, compute);
+        if let Some(mut host) = self.host.take() {
+            if result.is_ok() {
+                result = combine(result, host.close());
+            } else {
+                // a DMA may still read a buffer: keep the allocation and the helpers' state
+                std::mem::forget(host);
+            }
+        }
+        for event in self.host_events.drain(..) {
+            result = combine(result, event.close());
+        }
         for events in &mut self.events {
             if let Some(e) = events.copied.take() {
                 result = combine(result, e.close());
@@ -205,6 +225,8 @@ struct Source<'read> {
     spans: &'read [ResidentExpertBankSpan; 3],
     resident: Option<[ffi::BufferHandle; 3]>,
     slot: Option<usize>,
+    /// the host staging job of an expert copied through `HostStage`
+    job: Option<usize>,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
 /// The actual source Rc prevents unregister/free during H2D or gathered use.
@@ -219,6 +241,9 @@ pub(super) struct Ring<'read, 'ctx> {
     status: Option<DeviceBuffer<'ctx>>,
     flags: Vec<u8>,
     stage_next: usize,
+    /// host staging started for this layer; DMAs of staged jobs known complete (in order)
+    staging: bool,
+    stage_done: usize,
     submitted: bool,
     drained: bool,
     closed: bool,
@@ -269,6 +294,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             status: None,
             flags: Vec::new(),
             stage_next: 0,
+            staging: false,
+            stage_done: 0,
             submitted: false,
             drained: false,
             closed: false,
@@ -358,7 +385,22 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     spans,
                     resident,
                     slot: None,
+                    job: None,
                 });
+            }
+            // Experts not page-locked (a pageable bank) are copied by the host stager's helpers into page-locked
+            // buffers, in launch order, ahead of their DMAs.
+            let mut jobs = Vec::new();
+            for source in &mut owner.sources {
+                if source.resident.is_none() && bank.host_staged(source.spans) {
+                    let mut pieces = [(0usize, 0usize, 0u32); 3];
+                    for (role, span) in source.spans.iter().enumerate() {
+                        let bytes = bank.cache_source(span)?;
+                        pieces[role] = (bytes.as_ptr() as usize, bytes.len(), span.raw_kind());
+                    }
+                    source.job = Some(jobs.len());
+                    jobs.push(Job { pieces });
+                }
             }
             let charge = groups * 16;
             let required = charge
@@ -376,6 +418,33 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             // The old input quantization/metadata upload used default stream.
             // Admit that dependency once before starting nonblocking producers.
             context.synchronize()?;
+            if !jobs.is_empty() {
+                let pageable = owner.bank.as_ref().ok_or(Error::ContextPoisoned)?.pageable();
+                let schedule = &mut *owner.schedule;
+                if schedule.host.as_ref().is_some_and(|h| h.buffer_bytes() < blob) {
+                    // a larger blob than the buffers: every earlier DMA from them was drained with its layer
+                    let mut old = schedule.host.take().ok_or(Error::ContextPoisoned)?;
+                    old.close()?;
+                    for event in schedule.host_events.drain(..) {
+                        event.close()?;
+                    }
+                }
+                if schedule.host.is_none() {
+                    let guard = context.enter()?;
+                    let created = HostStage::new(blob, pageable);
+                    let pop = guard.finish();
+                    let host = match (created, pop) {
+                        (Ok(host), Ok(())) => host,
+                        (Err(e), _) | (Ok(_), Err(e)) => return Err(e),
+                    };
+                    for _ in 0..host.ring() {
+                        schedule.host_events.push(context.original_gpu_event(OriginalEventKind::Completion)?);
+                    }
+                    schedule.host = Some(host);
+                }
+                schedule.host.as_mut().ok_or(Error::ContextPoisoned)?.start(jobs)?;
+                owner.staging = true;
+            }
             Ok(())
         })();
         if let Err(primary) = result {
@@ -458,6 +527,27 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let api = self.schedule.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
+        if let Some(j) = source.job {
+            // prefill.cpp stage_one, unpinned: the stager's page-locked copy (waits only if it is behind), then DMA
+            let blob = gu * 2 + down;
+            let host = self.schedule.host.as_mut().ok_or(Error::ContextPoisoned)?;
+            let host_events = &mut self.schedule.host_events;
+            let ring = host.ring();
+            let issued = host.issued_count();
+            let done = &mut self.stage_done;
+            let staged = host.wait(j, blob, || {
+                while *done < issued && host_events[*done % ring].query()? {
+                    *done += 1;
+                }
+                Ok(*done)
+            })?;
+            let destination = slot.span.checked_subspan(slot.bytes, 0, blob)?;
+            self.submitted = true;
+            self.drained = false;
+            copy.with_enqueue(|stream| api.copy_registered(destination, staged, stream))?;
+            host_events[j % ring].record(copy)?;
+            host.issued(j);
+        } else {
         let sources = [
             bank.cache_source(&source.spans[0])?,
             bank.cache_source(&source.spans[1])?,
@@ -485,6 +575,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             }
             Ok(())
         })?;
+        }
         events
             .copied
             .as_mut()
@@ -616,6 +707,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             return Ok(());
         }
         self.closed = true;
+        // no stager helper reads the bank after this
+        if self.staging {
+            if let Some(host) = self.schedule.host.as_mut() {
+                host.finish();
+            }
+            self.staging = false;
+        }
         let mut result = if self.submitted { self.drain() } else { Ok(()) };
         if self.context.is_poisoned() || result.is_err() {
             self.context.poison();

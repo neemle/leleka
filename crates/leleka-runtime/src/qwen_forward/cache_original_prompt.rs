@@ -179,7 +179,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 let members = [(&bound, 0)];
                 let bit = layer.get() as usize * 512 + expert as usize;
                 let admitted = bit < 48 * 512 && finite[bit / 64] >> (bit % 64) & 1 == 1;
-                let (span, format) = binding.with_moe_routed_source(&members, binding_error, |source| {
+                let ((span, scanned), format) = binding.with_moe_routed_source(&members, binding_error, |source| {
                     let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
                     let operation = (|| {
                         source.validate_binding(binding).map_err(binding_error)?;
@@ -193,13 +193,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
                             original_dual_layout(keys[1])?.ok_or(Error::InvalidDimension)?.0,
                             original_dual_layout(keys[2])?.ok_or(Error::InvalidDimension)?.0];
                         // The whole finite admission of an expert's immutable bank bytes runs once per bank;
-                        // later chunks take the same descriptor/geometry-checked span without the rescan.
-                        let span = |role| if admitted { source.bank_span(0, role) } else { source.mapped_span(0, role) };
-                        let spans = [span(roles[0]).map_err(binding_error)?,
-                            span(roles[1]).map_err(binding_error)?,
-                            span(roles[2]).map_err(binding_error)?];
+                        // later chunks take the same descriptor/geometry-checked span without the rescan. An expert
+                        // the copy ring stages through page-locked host buffers (a pageable bank) is checked by the
+                        // stager's helpers on the bytes they copy, so the source is not read twice.
+                        let located = [source.bank_span(0, roles[0]).map_err(binding_error)?,
+                            source.bank_span(0, roles[1]).map_err(binding_error)?,
+                            source.bank_span(0, roles[2]).map_err(binding_error)?];
+                        let (spans, scanned) = if admitted || bank.host_staged(&located) { (located, false) } else {
+                            ([source.mapped_span(0, roles[0]).map_err(binding_error)?,
+                                source.mapped_span(0, roles[1]).map_err(binding_error)?,
+                                source.mapped_span(0, roles[2]).map_err(binding_error)?], true)
+                        };
                         if !bank.eligible(&spans) { return Err(Error::IdentityMismatch); }
-                        Ok((spans, formats))
+                        Ok(((spans, scanned), formats))
                     })();
                     // Actual retained immutable spans survive this source fence;
                     // every later DMA holds the real bank owner, not this scope.
@@ -207,7 +213,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     match operation { Err(e) => Err(e), Ok(v) => { finish?; Ok(v) } }
                 })?;
                 if bit >= 48 * 512 { return Err(Error::InvalidExpert); }
-                finite[bit / 64] |= 1 << (bit % 64);
+                if scanned { finite[bit / 64] |= 1 << (bit % 64); }
                 if routed_formats.is_some_and(|previous| previous != format) { return Err(Error::IdentityMismatch); }
                 routed_formats = Some(format);
                 sources.push(span);
