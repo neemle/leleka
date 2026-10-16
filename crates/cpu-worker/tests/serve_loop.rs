@@ -145,7 +145,7 @@ struct Session {
 }
 
 impl Session {
-    fn start(mut decoder: Mock) -> Self {
+    fn start<D: Decoder + Send + 'static>(mut decoder: D) -> Self {
         let (tx, rx) = mpsc::channel();
         let out = SharedOut::default();
         let (writer, stops) = (out.clone(), [9u32]);
@@ -355,4 +355,123 @@ fn a_broken_output_pipe_ends_serving_with_an_error() {
         1,
     );
     assert!(result.is_err());
+}
+
+/// A decoder whose next token is a hash of the last four fed tokens (so repeated three-token contexts can still
+/// continue differently), with batch decoding and truncation for speculative decoding.
+struct Hashing {
+    cache: Vec<u32>,
+    logits: Vec<f32>,
+    speculate: bool,
+    batches: Arc<Mutex<(usize, usize)>>, // (advance_many calls, truncate calls)
+}
+
+impl Hashing {
+    fn new(speculate: bool, batches: Arc<Mutex<(usize, usize)>>) -> Self {
+        Self {
+            cache: Vec::new(),
+            logits: vec![0.0; VOCAB],
+            speculate,
+            batches,
+        }
+    }
+
+    fn logits_of(cache: &[u32]) -> Vec<f32> {
+        let at = |back: usize| cache.len().checked_sub(back).map_or(0, |i| cache[i]);
+        let next = (at(1) + 2 * at(2) + 3 * at(3) + 5 * at(4)) % 9; // never the stop token 9
+        // temperature 0.8 samples below; the shape keeps the choice deterministic per context
+        let mut logits = vec![-50.0; VOCAB];
+        logits[next as usize] = 3.0;
+        logits[((next + 4) % 9) as usize] = 2.0;
+        logits
+    }
+}
+
+impl Decoder for Hashing {
+    fn max_context(&self) -> usize {
+        4096
+    }
+
+    fn prefill(
+        &mut self,
+        prompt: &[u32],
+        progress: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Option<usize>, String> {
+        self.cache = prompt.to_vec();
+        self.logits = Self::logits_of(&self.cache);
+        progress(prompt.len(), prompt.len());
+        Ok(Some(0))
+    }
+
+    fn logits(&self) -> &[f32] {
+        &self.logits
+    }
+
+    fn advance(&mut self, token: u32) -> Result<(), String> {
+        self.cache.push(token);
+        self.logits = Self::logits_of(&self.cache);
+        Ok(())
+    }
+
+    fn speculating(&self) -> bool {
+        self.speculate
+    }
+
+    fn cached_len(&self) -> usize {
+        self.cache.len()
+    }
+
+    fn advance_many(&mut self, tokens: &[u32]) -> Result<Vec<Vec<f32>>, String> {
+        self.batches.lock().unwrap().0 += 1;
+        let mut all = Vec::new();
+        for token in tokens {
+            self.cache.push(*token);
+            all.push(Self::logits_of(&self.cache));
+        }
+        self.logits = all.last().unwrap().clone();
+        Ok(all)
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.batches.lock().unwrap().1 += 1;
+        self.cache.truncate(len);
+    }
+}
+
+fn run_hashing(speculate: bool, request: &str) -> (Vec<u32>, (usize, usize)) {
+    let counters = Arc::new(Mutex::new((0, 0)));
+    let s = Session::start(Hashing::new(speculate, counters.clone()));
+    s.send(request);
+    s.out
+        .wait_for("DONE", |l| l.iter().any(|x| x.starts_with("DONE")));
+    let lines = s.finish();
+    let counts = *counters.lock().unwrap();
+    (tokens(&lines), counts)
+}
+
+#[test]
+fn speculative_decoding_emits_exactly_the_tokens_plain_decoding_does() {
+    for request in [
+        "GEN 300 1,2,3,4,5,6,7,8",
+        "GEN 300 temperature=0.8 seed=7 1,2,3,4,5,6,7,8",
+        "GEN 300 temperature=1.5 top_p=0.9 seed=99 4,4,4,1,2,3",
+    ] {
+        let (plain, plain_counts) = run_hashing(false, request);
+        let (speculative, counts) = run_hashing(true, request);
+        assert_eq!(plain.len(), 300, "{request}");
+        assert_eq!(speculative, plain, "{request}");
+        assert_eq!(plain_counts, (0, 0));
+        assert!(counts.0 > 0, "no draft was ever verified for {request}");
+    }
+}
+
+#[test]
+fn wrong_drafts_are_rolled_back_out_of_the_cache() {
+    // low-temperature sampling follows the hash, so repeated contexts mostly match, but the second choice is taken
+    // now and then; the rollback must leave the cache consistent for the run to equal the plain one
+    let request = "GEN 400 temperature=1.0 seed=3 0,1,2,3,0,1,2,3,0,1,2,3";
+    let (plain, _) = run_hashing(false, request);
+    let (speculative, counts) = run_hashing(true, request);
+    assert_eq!(speculative, plain);
+    assert!(counts.1 > 0, "no draft was ever rejected: {counts:?}");
 }

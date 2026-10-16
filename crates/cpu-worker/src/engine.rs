@@ -20,9 +20,16 @@ pub struct GptOssEngine {
     /// computing. The CPU worker itself has none; the GPU worker installs one.
     accelerator: Option<Box<dyn PrefillAccelerator + Send>>,
     accelerate_from: usize,
+    /// EXPERIMENTAL: exact speculative decoding from prompt lookup (see `leleka_gptoss::speculate`).
+    speculate: bool,
 }
 
 impl GptOssEngine {
+    /// Switch exact prompt-lookup speculative decoding on or off (off by default).
+    pub fn set_speculation(&mut self, on: bool) {
+        self.speculate = on;
+    }
+
     /// Run long prefills (at least `min_tokens` tokens to compute) on `accelerator`. If it fails, the
     /// request is redone on the CPU and the accelerator is dropped for the rest of the session.
     pub fn set_accelerator(
@@ -99,6 +106,7 @@ pub fn load(options: &LoadOptions) -> Result<Loaded, String> {
             context,
             accelerator: None,
             accelerate_from: usize::MAX,
+            speculate: false,
         },
         stop_tokens,
     })
@@ -147,5 +155,24 @@ impl Decoder for GptOssEngine {
             .forward(&mut self.state, token, position)
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    fn speculating(&self) -> bool {
+        self.speculate
+    }
+
+    fn cached_len(&self) -> usize {
+        self.state.cached_tokens().len()
+    }
+
+    fn advance_many(&mut self, tokens: &[u32]) -> Result<Vec<Vec<f32>>, String> {
+        let position = self.state.cached_tokens().len();
+        self.model
+            .logits_after_each(&mut self.state, tokens, position)
+            .map_err(|e| e.to_string())
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.state.truncate(len);
     }
 }

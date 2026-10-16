@@ -1,4 +1,4 @@
-//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N]`
+//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]`
 //!
 //! Started by the control plane, which writes requests to its standard input and reads protocol lines
 //! from its standard output (see `protocol`). Logs go to standard error.
@@ -17,10 +17,11 @@ struct Args {
     context: usize,
     warm: bool,
     seed: u64,
+    speculate: bool,
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N]"
+    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]"
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -32,6 +33,7 @@ fn parse_args() -> Result<Args, String> {
     let mut seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0x5EED, |d| d.as_nanos() as u64);
+    let mut speculate = false;
     let mut serving = false;
     let number = |name: &str, value: Option<String>| -> Result<u64, String> {
         value
@@ -45,6 +47,7 @@ fn parse_args() -> Result<Args, String> {
             "--threads" => threads = number("--threads", args.next())?.max(1) as usize,
             "--ctx" => context = number("--ctx", args.next())?.max(16) as usize,
             "--no-warm" => warm = false,
+            "--speculate" => speculate = true,
             "--seed" => seed = number("--seed", args.next())?,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -58,6 +61,7 @@ fn parse_args() -> Result<Args, String> {
         context,
         warm,
         seed,
+        speculate,
     })
 }
 
@@ -82,6 +86,7 @@ fn main() -> ExitCode {
         }
     };
     let mut engine = loaded.engine;
+    engine.set_speculation(args.speculate);
     let stdin = BufReader::new(io::stdin());
     match serve(
         &mut engine,

@@ -15,6 +15,7 @@
 pub mod ops;
 pub mod pool;
 pub mod sampling;
+pub mod speculate;
 
 use leleka_cpu_kernels::Dispatch;
 use leleka_gguf::{Gguf, TensorInfo, TensorType};
@@ -106,7 +107,9 @@ fn experimental_experts_used(model_value: usize) -> usize {
     else {
         return model_value;
     };
-    eprintln!("leleka-gptoss: EXPERIMENTAL lossy mode: {n} experts per token instead of {model_value}");
+    eprintln!(
+        "leleka-gptoss: EXPERIMENTAL lossy mode: {n} experts per token instead of {model_value}"
+    );
     n
 }
 
@@ -343,7 +346,6 @@ fn f32_tensor(
         .map(|c| f32::from_le_bytes(*c))
         .collect())
 }
-
 
 /// EXPERIMENTAL, quality probe only: `LELEKA_EXPERIMENTAL_FAKE_BITS=N` re-rounds the attention and output Q8_0
 /// weights to an N-bit symmetric grid per block of 32 (absmax scale in half precision) while keeping them in Q8_0
@@ -1055,20 +1057,19 @@ impl Model {
         self.prefill_chunk = tokens.max(1);
     }
 
-    /// Run `tokens` (positions `pos0..`) through all layers as one batch. With `want_logits` the logits
-    /// of the last token are computed into `state.logits` and its greedy successor is returned.
+    /// Run `tokens` (positions `pos0..`) through all layers as one batch and return the final hidden state of
+    /// every token (empty for no tokens). The tokens are appended to the cached ones.
     #[allow(unused_assignments)] // the last `lap!` resets a timer nobody reads
-    fn forward_chunk(
+    fn forward_hidden(
         &self,
         state: &mut State,
         tokens: &[u32],
         pos0: usize,
-        want_logits: bool,
-    ) -> Result<Option<u32>, ModelError> {
+    ) -> Result<Vec<Vec<f32>>, ModelError> {
         let c = &self.config;
         let n = tokens.len();
         if n == 0 {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         if let Some(bad) = tokens.iter().find(|t| **t as usize >= c.vocab) {
             return Err(ModelError::TokenOutOfRange(*bad));
@@ -1360,15 +1361,69 @@ impl Model {
             lap!(down_region);
         }
 
-        let mut next = None;
-        if want_logits {
-            next = Some(self.next_from_hidden(state, &xs[n - 1])?);
-        }
-        lap!(lm_head);
         state.profile.tokens += n as u32;
         state.tokens.truncate(pos0);
         state.tokens.extend_from_slice(tokens);
-        Ok(next)
+        Ok(xs)
+    }
+
+    /// Run `tokens` (positions `pos0..`) through all layers as one batch. With `want_logits` the logits
+    /// of the last token are computed into `state.logits` and its greedy successor is returned.
+    fn forward_chunk(
+        &self,
+        state: &mut State,
+        tokens: &[u32],
+        pos0: usize,
+        want_logits: bool,
+    ) -> Result<Option<u32>, ModelError> {
+        let xs = self.forward_hidden(state, tokens, pos0)?;
+        let Some(last) = xs.last().filter(|_| want_logits) else {
+            return Ok(None);
+        };
+        let started = std::time::Instant::now();
+        let next = self.next_from_hidden(state, last)?;
+        state.profile.lm_head += started.elapsed();
+        Ok(Some(next))
+    }
+
+    /// Feed `tokens` at positions `pos0..` as one batch (their keys and values join the cache) and return the
+    /// logits after each of them, in order; `state.logits` holds the last set. The values are bit for bit what
+    /// feeding the tokens one at a time gives, which is what lets speculative decoding stay exact. The output
+    /// projection reads its weights once for all the tokens.
+    pub fn logits_after_each(
+        &self,
+        state: &mut State,
+        tokens: &[u32],
+        pos0: usize,
+    ) -> Result<Vec<Vec<f32>>, ModelError> {
+        let xs = self.forward_hidden(state, tokens, pos0)?;
+        if xs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let started = std::time::Instant::now();
+        let n = xs.len();
+        let mut acts = Vec::with_capacity(n);
+        let mut h = vec![0.0f32; self.config.n_embd];
+        for x in &xs {
+            ops::rms_norm(x, &self.output_norm, self.config.rms_eps, &mut h);
+            acts.push(self.quantize(&h)?);
+        }
+        let flat = self
+            .run_region(vec![MatvecJob {
+                matrix: self.output.clone(),
+                first_row: 0,
+                rows: self.config.vocab,
+                acts,
+                bias: None,
+            }])?
+            .remove(0);
+        let vocab = self.config.vocab;
+        let all: Vec<Vec<f32>> = (0..n)
+            .map(|t| (0..vocab).map(|r| flat[r * n + t]).collect())
+            .collect();
+        state.logits.clone_from(&all[n - 1]);
+        state.profile.lm_head += started.elapsed();
+        Ok(all)
     }
 
     /// Feed `prompt` and then generate up to `max_new` tokens greedily, stopping early on `stop`.

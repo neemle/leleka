@@ -2,6 +2,8 @@
 
 use crate::protocol::{self, Command, Finish, Generate};
 use leleka_gptoss::sampling::{Rng, sample};
+use leleka_gptoss::speculate::Drafter;
+use std::collections::VecDeque;
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -10,6 +12,7 @@ use std::time::Instant;
 
 /// Headroom the control plane keeps between the prompt plus output budget and the context.
 const CONTEXT_MARGIN: usize = 8;
+const _: () = assert!(leleka_gptoss::speculate::MAX_DRAFT <= CONTEXT_MARGIN);
 
 /// What the loop needs from an inference engine.
 pub trait Decoder {
@@ -26,6 +29,21 @@ pub trait Decoder {
     fn logits(&self) -> &[f32];
     /// Feed one generated token.
     fn advance(&mut self, token: u32) -> Result<(), String>;
+    /// Whether [`Decoder::advance_many`] and [`Decoder::truncate`] are available and speculation is switched on.
+    fn speculating(&self) -> bool {
+        false
+    }
+    /// Number of tokens the engine currently holds (prompt, generated and any unverified draft).
+    fn cached_len(&self) -> usize {
+        0
+    }
+    /// Feed `tokens` as one batch and return the logits after each of them; [`Decoder::logits`] is then the
+    /// last set. Only called when [`Decoder::speculating`] is true.
+    fn advance_many(&mut self, _tokens: &[u32]) -> Result<Vec<Vec<f32>>, String> {
+        Err("batch decoding is not supported".into())
+    }
+    /// Forget every held token after the first `len`.
+    fn truncate(&mut self, _len: usize) {}
 }
 
 /// Control state shared between the stdin reader thread and the generation loop.
@@ -184,16 +202,29 @@ fn generate<D: Decoder, W: Write>(
     let decode_started = Instant::now();
     let mut rng = Rng::new(seed);
     let mut generated = 0u64;
+    // Exact speculative decoding (see `leleka_gptoss::speculate`): drafts are verified as one batch and each
+    // emitted token is still sampled from the real logits, in order, so the output equals plain decoding.
+    let mut drafter = decoder.speculating().then(Drafter::default);
+    let mut history: Vec<u32> = if drafter.is_some() {
+        request.prompt.clone()
+    } else {
+        Vec::new()
+    };
+    let mut pending: VecDeque<(u32, Vec<f32>)> = VecDeque::new();
+    let mut round_drafted = 0usize;
+    let mut round_accepted = 0usize;
+    let mut speculative_logits: Option<Vec<f32>> = None;
+    let (mut drafted_total, mut accepted_total, mut batches) = (0u64, 0u64, 0u64);
     let finish = loop {
         if control.stop.load(Ordering::SeqCst) {
             break Finish::Cancel;
         }
-        let token = sample(
-            decoder.logits(),
-            request.temperature,
-            request.top_p,
-            &mut rng,
-        );
+        let token = {
+            let logits = speculative_logits
+                .as_deref()
+                .unwrap_or_else(|| decoder.logits());
+            sample(logits, request.temperature, request.top_p, &mut rng)
+        };
         write_line(output, &protocol::token_line(token))?;
         generated += 1;
         if stop_tokens.contains(&token) {
@@ -202,8 +233,60 @@ fn generate<D: Decoder, W: Write>(
         if generated >= u64::from(request.max_new) {
             break Finish::Length;
         }
-        decoder.advance(token).map_err(GenerationError::Engine)?;
+        let Some(drafter) = drafter.as_mut() else {
+            decoder.advance(token).map_err(GenerationError::Engine)?;
+            continue;
+        };
+        history.push(token);
+        if pending.front().is_some_and(|(draft, _)| *draft == token) {
+            // the draft was right: its logits are already known and its keys are cached
+            let (_, logits) = pending.pop_front().expect("checked above");
+            speculative_logits = Some(logits);
+            round_accepted += 1;
+            accepted_total += 1;
+            if pending.is_empty() {
+                drafter.record(round_drafted, round_accepted);
+            }
+            continue;
+        }
+        if !pending.is_empty() {
+            // a wrong draft: drop the cache entries past the last confirmed token
+            let keep = decoder.cached_len() - pending.len();
+            decoder.truncate(keep);
+            pending.clear();
+            drafter.record(round_drafted, round_accepted);
+        }
+        speculative_logits = None;
+        let mut drafts = drafter.draft(&history);
+        // a draft past the output budget would never be emitted; this also keeps the batch inside the context,
+        // which the budget check leaves only CONTEXT_MARGIN tokens beyond
+        drafts.truncate((u64::from(request.max_new) - generated - 1) as usize);
+        let pass = Instant::now();
+        if drafts.is_empty() {
+            decoder.advance(token).map_err(GenerationError::Engine)?;
+            drafter.observe(1, pass.elapsed().as_secs_f64());
+            continue;
+        }
+        let mut batch = Vec::with_capacity(drafts.len() + 1);
+        batch.push(token);
+        batch.extend_from_slice(&drafts);
+        let mut logits = decoder
+            .advance_many(&batch)
+            .map_err(GenerationError::Engine)?
+            .into_iter();
+        drafter.observe(batch.len(), pass.elapsed().as_secs_f64());
+        speculative_logits = logits.next();
+        round_drafted = drafts.len();
+        round_accepted = 0;
+        drafted_total += drafts.len() as u64;
+        batches += 1;
+        pending = drafts.into_iter().zip(logits).collect();
     };
+    if batches > 0 && std::env::var_os("LELEKA_SPECULATION_LOG").is_some() {
+        eprintln!(
+            "leleka-cpu-worker: speculation: {generated} tokens, {batches} verified batches, {accepted_total} of {drafted_total} drafted tokens accepted"
+        );
+    }
     write_line(
         output,
         &protocol::done_line(

@@ -800,3 +800,43 @@ fn greedy_generation_is_deterministic_and_respects_stop_tokens() {
         .unwrap();
     assert_eq!(stopped, out1[..2].to_vec());
 }
+
+#[test]
+fn logits_after_each_are_bit_identical_to_feeding_tokens_one_at_a_time() {
+    let w = build_world(8);
+    let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
+    let prefix = [5u32, 17, 3, 42];
+    let batch = [9u32, 60, 11, 30, 2];
+    for threads in [1usize, 3] {
+        let model = Model::load(
+            std::sync::Arc::new(w.file.clone()),
+            &gguf,
+            Dispatch::best(),
+            threads,
+        )
+        .unwrap();
+        let mut seq = State::new(&model.config, 16);
+        let mut expected = Vec::new();
+        for (pos, t) in prefix.iter().chain(&batch).enumerate() {
+            model.forward(&mut seq, *t, pos).unwrap();
+            if pos >= prefix.len() {
+                expected.push(seq.logits.clone());
+            }
+        }
+        let mut st = State::new(&model.config, 16);
+        model.prefill(&mut st, &prefix, 0).unwrap();
+        let all = model
+            .logits_after_each(&mut st, &batch, prefix.len())
+            .unwrap();
+        assert_eq!(all.len(), batch.len());
+        let bits = |v: &Vec<f32>| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for (i, (a, e)) in all.iter().zip(&expected).enumerate() {
+            assert_eq!(bits(a), bits(e), "position {i}, threads {threads}");
+        }
+        assert_eq!(bits(&st.logits), bits(expected.last().unwrap()));
+        // dropping the last two and continuing equals the sequential run through them
+        st.truncate(prefix.len() + 3);
+        model.forward(&mut st, batch[3], prefix.len() + 3).unwrap();
+        assert_eq!(bits(&st.logits), bits(&expected[3]));
+    }
+}
