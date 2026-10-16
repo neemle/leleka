@@ -500,9 +500,9 @@ fn synthetic_verifier<'ctx>(
             indices.push(need!("original_qsa_resident_index", context.original_qsa_resident_index()));
             let mut journal = need!("qsa_prompt_kv.into_original_mapped_journal", context.qsa_prompt_kv().and_then(|k| k.into_original_mapped_journal()));
             // the prompt path initialises the streamed-KV resolver lazily (append_resident_arena); a prompt of ONE token
-            // never runs it, so the verifier window would refuse. Reset it here as a prefill would.
+            // never runs it, so the serve assembly calls `ensure_resolver` (epoch-preserving) before the capture.
             if std::env::var_os("PROBE_SKIP_RESOLVER_RESET").is_none() {
-                let _ = need!("mapped_journal.reset(workspace)", journal.reset(&mut batch_ws));
+                let _ = need!("mapped_journal.ensure_resolver(workspace)", journal.ensure_resolver(&mut batch_ws));
             }
             mapped.push(journal);
         }
