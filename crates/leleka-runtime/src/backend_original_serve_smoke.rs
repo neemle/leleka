@@ -247,7 +247,10 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
 /// * `LELEKA_ORIGINAL_SERVE_KV_RESIDENT`             resident cells per QSA layer (default 20480; 0 = all);
 /// * `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT`             request ceiling (default 65536);
 /// * `LELEKA_ORIGINAL_SERVE_LONG_MAX_NEW`            generated tokens (default 32);
-/// * `LELEKA_ORIGINAL_SERVE_CAPACITY` / `_BUDGET_GIB` / `_RT_DIR` as above (capacity default 2048).
+/// * `LELEKA_ORIGINAL_SERVE_CAPACITY` / `_BUDGET_GIB` / `_RT_DIR` as above (capacity default 2048);
+/// * the VRAM expert tier from `ExpertTierConfig::from_environment` (`_EXPERT_SLOTS` ...; off when unset);
+/// * `LELEKA_ORIGINAL_SERVE_LONG_REPEAT`             serve the same request N times (default 1); every pass
+///   prints its prompt-phase time (`long-smoke prefill`) and its output ids.
 ///
 /// Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored --nocapture original_serve_long_context`.
 #[test]
@@ -332,32 +335,44 @@ fn original_serve_long_context_streamed_kv_smoke() {
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = resident;
+    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
+    eprintln!("long-smoke capacity={} expert tier {:?}", config.capacity, config.expert_tier);
+    let repeat = number("LELEKA_ORIGINAL_SERVE_LONG_REPEAT", 1).max(1);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
-    let started = std::time::Instant::now();
-    let mut tokens = Vec::new();
-    let outcome = stack
-        .serve(&request(&prompt, max_new, None, eos), &mut |round| {
-            tokens.extend_from_slice(round);
-            Ok(())
-        }, &mut || false)
-        .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
-    assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
-    assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
-    assert_eq!(stack.health(), None);
-    let ids: Vec<u32> = tokens.iter().map(|&t| t as u32).collect();
-    let text = tokenizer.decode(&ids).unwrap_or_default();
-    eprintln!("long-smoke output ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
-    eprintln!(
-        "long-smoke result prompt={} resident={resident} produced={} rounds={} wall_s={:.1} needle_found={} text={text:?}",
-        prompt.len(),
-        outcome.produced,
-        outcome.rounds,
-        started.elapsed().as_secs_f64(),
-        text.contains("4817")
-    );
+    for pass in 0..repeat {
+        let started = std::time::Instant::now();
+        let mut tokens = Vec::new();
+        let outcome = stack
+            .serve(&request(&prompt, max_new, None, eos), &mut |round| {
+                tokens.extend_from_slice(round);
+                Ok(())
+            }, &mut || false)
+            .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+        assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
+        assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
+        assert_eq!(stack.health(), None);
+        let (prompt_ms, decode_ms) = stack.last_timing();
+        eprintln!(
+            "long-smoke prefill pass={pass} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} decode_ms={decode_ms:.1}",
+            prompt.len(),
+            (prompt.len() - 1) as f64 / (prompt_ms / 1e3).max(1e-9)
+        );
+        let ids: Vec<u32> = tokens.iter().map(|&t| t as u32).collect();
+        let text = tokenizer.decode(&ids).unwrap_or_default();
+        eprintln!("long-smoke output ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+        eprintln!(
+            "long-smoke result pass={pass} prompt={} resident={resident} produced={} rounds={} wall_s={:.1} needle_found={} text={text:?}",
+            prompt.len(),
+            outcome.produced,
+            outcome.rounds,
+            started.elapsed().as_secs_f64(),
+            text.contains("4817")
+        );
+    }
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }

@@ -7,6 +7,7 @@ use crate::qwen_forward::{contract::LayerId, dense_weight_cache::DenseWeightCach
 use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
     OriginalDeviceBlock, OriginalDeviceGrRead};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
+use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
 fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     match key.raw_kind {
@@ -157,10 +158,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mmq = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         let schedule = self.original_copy_schedule.as_mut().ok_or(Error::IdentityMismatch)?;
         schedule.validate_context(self.context).map_err(driver_error)?;
+        let context = self.context;
+        let drain = Some(context as &dyn prof::Drain);
         let result = (|| {
             // High-only is the selected literal Original mixed BF16 policy.
+            let prepare_span = prof::span(PStage::MoePrepare, drain);
             let mut layer_program = program.prepare(read, shared, weights, formats, false)
                 .map_err(driver_error)?;
+            drop(prepare_span);
+            let spans_span = prof::span(PStage::MoeSpans, None);
             let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
             sources.try_reserve_exact(layer_program.experts().len()).map_err(|_| Error::InputAllocation)?;
             let mut routed_formats = None;
@@ -202,8 +208,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 .and_then(|n|n.checked_add(sources.capacity().checked_mul(std::mem::size_of::<[ResidentExpertBankSpan;3]>())?))
                 .and_then(|n|n.checked_add(layer_program.metadata_bytes().ok()?)).ok_or(Error::Overflow)?;
             schedule.retain_host_metadata_charge(outside).map_err(driver_error)?;
+            drop(spans_span);
+            let ring_span = prof::span(PStage::MoeRing, drain);
             layer_program.execute_original_copy_ring(mmq, schedule, layer.get() as usize, Rc::clone(&bank),
                 routed_formats.ok_or(Error::IdentityMismatch)?, &sources).map_err(driver_error)?;
+            drop(ring_span);
+            let _span = prof::span(PStage::MoeFinish, drain);
             layer_program.finish(shared).map_err(driver_error)
         })();
         if self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) { self.failed.set(true); }

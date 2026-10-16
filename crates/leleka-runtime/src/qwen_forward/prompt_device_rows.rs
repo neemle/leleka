@@ -344,7 +344,9 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
         if !identity.same_lease(&block.lease_identity()){return Err(Error::IdentityMismatch)}
         self.sources.validate(binding,cache)?;
         let context=self.sources.context;
+        let inject_span=super::prefill_profile::span(super::prefill_profile::Stage::Inject,Some(context as &dyn super::prefill_profile::Drain));
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;producer.inject_gr(block,&mut workspace).map_err(micro_driver_error)})();
+        drop(inject_span);
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;self.sources.validate(binding,cache)?;
         if let Some(phase)=self.sources.original_phase()?{phase.inject(self.sources.role,next_role)?;}
@@ -423,8 +425,10 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
         let block=produce(self.device)?;
         if !identity.same_lease(&block.lease_identity()){return Err(Error::IdentityMismatch)}
         self.sources.validate(binding,cache)?;let context=self.sources.context;
+        let inject_span=super::prefill_profile::span(super::prefill_profile::Stage::Inject,Some(context as &dyn super::prefill_profile::Drain));
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
             producer.inject_gr_fused(block,&mut workspace,gamma,resident.weights.epsilon()).map_err(micro_driver_error)})();
+        drop(inject_span);
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;self.sources.validate(binding,cache)?;
         if let Some(phase)=self.sources.original_phase()?{phase.inject(self.sources.role,next_role)?;}
