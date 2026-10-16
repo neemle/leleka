@@ -14,7 +14,7 @@
 // Raw page-locked buffers shared with the helper threads (see the SAFETY notes).
 #![allow(unsafe_code)]
 use crate::{Error, Result, api};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 
