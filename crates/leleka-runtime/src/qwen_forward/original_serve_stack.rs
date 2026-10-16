@@ -1010,6 +1010,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         profile::add("mtp.instantiate", instantiate_ms);
         profile::add("prefill.phase", self.timing.0);
         profile::report("request");
+        self.residency.flush_routing();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
