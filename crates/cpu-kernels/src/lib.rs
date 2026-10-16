@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-pub use leleka_cpu_sys::{KernelError, MAX_DOT_LEN};
+pub use leleka_cpu_sys::{KernelError, MAX_DOT_LEN, MULTI_MAX, Q8rRef};
 
 /// Name of the environment variable that forces a kernel level.
 pub const ISA_ENV: &str = "LELEKA_CPU_ISA";
@@ -104,6 +104,7 @@ type DotMx = fn(&[u8], &[u8]) -> Result<f32, KernelError>;
 type IsumsMx = fn(&[u8], &[u8], &mut [i32]) -> Result<(), KernelError>;
 type QuantQ8 = fn(&[f32], &mut [u8]) -> Result<(), KernelError>;
 type DotMxR = fn(&[u8], &[f32], &[i8]) -> Result<f32, KernelError>;
+type DotMulti = fn(&[u8], &[Q8rRef], &mut [f32]) -> Result<(), KernelError>;
 type AttnScores =
     fn(&[f32], usize, &[u16], usize, usize, f32, &mut [f32]) -> Result<(), KernelError>;
 type AttnSum = fn(&[f32], usize, usize, &[u16], usize, &mut [f32]) -> Result<(), KernelError>;
@@ -125,6 +126,8 @@ pub struct Dispatch {
     dot_mxfp4_q8r: DotMxR,
     dot_q8_0_q8_0: DotMx,
     isums_q8_0_q8_0: IsumsMx,
+    dot_mxfp4_q8r_multi: DotMulti,
+    dot_q8_0_q8r_multi: DotMulti,
     attn_scores: AttnScores,
     attn_weighted_sum: AttnSum,
     exp_shift_sum: ExpSum,
@@ -162,6 +165,8 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r_scalar,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_scalar,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_scalar,
+                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r_multi_scalar,
+                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_scalar,
                 attn_scores: leleka_cpu_sys::attn_scores_f16_scalar,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_scalar,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_scalar,
@@ -183,6 +188,8 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avx2,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avx2,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avx2,
+                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avx2,
+                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avx2,
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
                 f32_to_f16: leleka_cpu_sys::f32_to_f16_slice_avx2,
@@ -205,6 +212,8 @@ impl Dispatch {
                 dot_mxfp4_q8r: leleka_cpu_sys::dot_mxfp4_q8r4_avxvnni,
                 dot_q8_0_q8_0: leleka_cpu_sys::dot_q8_0_q8_0_avxvnni,
                 isums_q8_0_q8_0: leleka_cpu_sys::q8_0_q8_0_isums_avxvnni,
+                dot_mxfp4_q8r_multi: leleka_cpu_sys::dot_mxfp4_q8r4_multi_avxvnni,
+                dot_q8_0_q8r_multi: leleka_cpu_sys::dot_q8_0_q8r_multi_avxvnni,
                 // attention and softmax are float work: the VNNI level shares the AVX2 + FMA kernels
                 attn_scores: leleka_cpu_sys::attn_scores_f16_avx2,
                 attn_weighted_sum: leleka_cpu_sys::attn_weighted_sum_f16_avx2,
@@ -281,6 +290,28 @@ impl Dispatch {
     /// exact at every level, float combination differs only in summation order.
     pub fn dot_q8_0_q8_0(&self, x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
         (self.dot_q8_0_q8_0)(x, y)
+    }
+
+    /// One MXFP4 row against 1 to [`MULTI_MAX`] activations in the "q8r" layout, the row decoded once:
+    /// `out[a]` is bit for bit [`Dispatch::dot_mxfp4_q8r`] of `acts[a]` at this level.
+    pub fn dot_mxfp4_q8r_multi(
+        &self,
+        x: &[u8],
+        acts: &[Q8rRef],
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.dot_mxfp4_q8r_multi)(x, acts, out)
+    }
+
+    /// One Q8_0 row against 1 to [`MULTI_MAX`] activations in the "q8r" layout: `out[a]` is bit for bit
+    /// [`Dispatch::dot_q8_0_q8_0`] of the Q8_0 blocks of `acts[a]` (the same quants, scales as halves).
+    pub fn dot_q8_0_q8r_multi(
+        &self,
+        x: &[u8],
+        acts: &[Q8rRef],
+        out: &mut [f32],
+    ) -> Result<(), KernelError> {
+        (self.dot_q8_0_q8r_multi)(x, acts, out)
     }
 
     /// Attention scores for a group of `heads` query heads sharing the keys (stored as half floats):

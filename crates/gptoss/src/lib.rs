@@ -17,7 +17,7 @@ pub mod pool;
 pub mod sampling;
 pub mod speculate;
 
-use leleka_cpu_kernels::Dispatch;
+use leleka_cpu_kernels::{Dispatch, MULTI_MAX, Q8rRef};
 use leleka_gguf::{Gguf, TensorInfo, TensorType};
 use pool::{ChunkCounter, Pool};
 use std::fmt;
@@ -301,6 +301,7 @@ pub struct Model {
     dispatch: Dispatch,
     pool: Pool,
     prefill_chunk: usize,
+    multi_activation: bool,
 }
 
 fn bytes_of(
@@ -539,6 +540,7 @@ impl Model {
             dispatch,
             pool: Pool::new(threads),
             prefill_chunk: DEFAULT_PREFILL_CHUNK,
+            multi_activation: true,
         })
     }
 
@@ -628,6 +630,8 @@ pub struct Profile {
     pub activation: std::time::Duration,
     pub down_region: std::time::Duration,
     pub lm_head: std::time::Duration,
+    /// Expert weight sets (gate, up and down of one expert) read, summed over layers and passes.
+    pub experts_read: u64,
 }
 
 impl Profile {
@@ -864,7 +868,7 @@ impl Model {
         let jobs = Arc::new(jobs);
         let chunks = Arc::new(chunks);
         let counter = ChunkCounter::new(chunks.len());
-        let dispatch = self.dispatch;
+        let (dispatch, multi) = (self.dispatch, self.multi_activation);
         let (jobs_in, chunks_in) = (jobs.clone(), chunks.clone());
         let parts: Vec<ChunkResults> = self.pool.broadcast(move |_| {
             let mut done = Vec::new();
@@ -873,21 +877,52 @@ impl Model {
                 let job = &jobs_in[chunk.job];
                 let data = job.matrix.data();
                 let row_bytes = job.matrix.row_bytes();
-                let mut out = Vec::with_capacity(chunk.rows * job.acts.len());
-                for r in 0..chunk.rows {
+                let width = job.acts.len();
+                // with several activations the row is decoded once for up to MULTI_MAX of them; every
+                // value is bit for bit the one-activation kernel's
+                let refs: Vec<Q8rRef> = if multi && width > 1 {
+                    job.acts
+                        .iter()
+                        .map(|a| Q8rRef {
+                            scales: &a.scales,
+                            quants: &a.quants,
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let kernel_error = |e| ModelError::Invalid(format!("kernel: {e}"));
+                let mut out = vec![0.0f32; chunk.rows * width];
+                for (r, values) in out.chunks_exact_mut(width).enumerate() {
                     let row_index = job.first_row + chunk.start + r;
                     let row = &data[row_index * row_bytes..(row_index + 1) * row_bytes];
                     let bias = job
                         .bias
                         .as_ref()
                         .map_or(0.0, |b| b.data[b.offset + chunk.start + r]);
-                    for act in &job.acts {
-                        let dot = match job.matrix.kind {
-                            Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &act.blocks),
-                            Kind::Mxfp4 => dispatch.dot_mxfp4_q8r(row, &act.scales, &act.quants),
+                    if width == 1 || !multi {
+                        for (act, slot) in job.acts.iter().zip(values.iter_mut()) {
+                            *slot = match job.matrix.kind {
+                                Kind::Q8_0 => dispatch.dot_q8_0_q8_0(row, &act.blocks),
+                                Kind::Mxfp4 => {
+                                    dispatch.dot_mxfp4_q8r(row, &act.scales, &act.quants)
+                                }
+                            }
+                            .map_err(kernel_error)?;
                         }
-                        .map_err(|e| ModelError::Invalid(format!("kernel: {e}")))?;
-                        out.push(dot + bias);
+                    } else {
+                        for (group, slots) in
+                            refs.chunks(MULTI_MAX).zip(values.chunks_mut(MULTI_MAX))
+                        {
+                            match job.matrix.kind {
+                                Kind::Q8_0 => dispatch.dot_q8_0_q8r_multi(row, group, slots),
+                                Kind::Mxfp4 => dispatch.dot_mxfp4_q8r_multi(row, group, slots),
+                            }
+                            .map_err(kernel_error)?;
+                        }
+                    }
+                    for v in values.iter_mut() {
+                        *v += bias;
                     }
                 }
                 done.push((ci, out));
@@ -1055,6 +1090,13 @@ impl Model {
 
     pub fn set_prefill_chunk(&mut self, tokens: usize) {
         self.prefill_chunk = tokens.max(1);
+    }
+
+    /// Whether weight products over several tokens decode each weight row once for up to [`MULTI_MAX`] tokens
+    /// (the default) or run the one-token kernel per token. Both give the same values bit for bit; the switch
+    /// exists for paired speed measurements (`examples/batch_cost.rs`).
+    pub fn set_multi_activation(&mut self, on: bool) {
+        self.multi_activation = on;
     }
 
     /// Run `tokens` (positions `pos0..`) through all layers as one batch and return the final hidden state of
@@ -1281,6 +1323,7 @@ impl Model {
             let active: Vec<usize> = (0..c.n_expert)
                 .filter(|ex| !per_expert[*ex].is_empty())
                 .collect();
+            state.profile.experts_read += active.len() as u64;
             // region 3: gate and up of every active expert, for the tokens routed to it
             let mut jobs = Vec::new();
             for ex in &active {

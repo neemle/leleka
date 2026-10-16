@@ -24,6 +24,8 @@ pub mod mapping;
 pub mod simd;
 pub mod topology;
 
+pub use simd::{MULTI_MAX, Q8rRef};
+
 /// Longest vector the int32 accumulators can hold exactly (`131072 * 128 * 127 < 2^31`).
 pub const MAX_DOT_LEN: usize = 131_072;
 /// Elements per MXFP4 or Q8_0 block.
@@ -44,6 +46,8 @@ pub enum KernelError {
     Unsupported,
     /// A tile with no rows or activations, or more than [`TILE_MAX`] of either.
     TileShape,
+    /// A multi-activation call with no activations or more than [`MULTI_MAX`].
+    ActivationCount,
 }
 
 impl fmt::Display for KernelError {
@@ -53,6 +57,7 @@ impl fmt::Display for KernelError {
             Self::TooLong => "vector longer than the exact int32 accumulation limit",
             Self::Unsupported => "instruction set not available on this CPU or build",
             Self::TileShape => "a tile needs 1 to 4 rows and 1 to 4 activations",
+            Self::ActivationCount => "a multi-activation call needs 1 to 16 activations",
         })
     }
 }
@@ -128,6 +133,30 @@ fn check_q8(x: &[u8], y: &[u8]) -> Result<usize, KernelError> {
     Ok(x.len() / Q8_0_BLOCK_BYTES)
 }
 
+/// Checks a multi-activation call: one row of `block_bytes`-byte blocks, 1 to [`MULTI_MAX`] activations of
+/// as many blocks, and one output per activation.
+fn check_multi(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &[f32],
+    block_bytes: usize,
+) -> Result<(), KernelError> {
+    if acts.is_empty() || acts.len() > MULTI_MAX {
+        return Err(KernelError::ActivationCount);
+    }
+    let blocks = x.len() / block_bytes;
+    let ok = x.len() == blocks * block_bytes
+        && acts
+            .iter()
+            .all(|a| a.scales.len() == blocks && a.quants.len() == blocks * BLOCK_ELEMS)
+        && out.len() == acts.len();
+    if ok {
+        Ok(())
+    } else {
+        Err(KernelError::LengthMismatch)
+    }
+}
+
 fn check_quantize(x: &[f32], out: &[u8]) -> Result<usize, KernelError> {
     if !x.len().is_multiple_of(BLOCK_ELEMS) || out.len() != x.len() / BLOCK_ELEMS * Q8_0_BLOCK_BYTES
     {
@@ -185,6 +214,30 @@ pub fn quantize_q8_0_scalar(x: &[f32], out: &mut [u8]) -> Result<(), KernelError
 pub fn dot_q8_0_q8_0_scalar(x: &[u8], y: &[u8]) -> Result<f32, KernelError> {
     check_q8(x, y)?;
     Ok(simd::dot_q8_0_q8_0_scalar(x, y))
+}
+
+/// One MXFP4 row against 1 to [`MULTI_MAX`] "q8r" activations, portable: `out[a]` equals
+/// [`dot_mxfp4_q8r_scalar`] for `acts[a]` bit for bit.
+pub fn dot_mxfp4_q8r_multi_scalar(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    simd::dot_mxfp4_q8r_multi_scalar(x, acts, out);
+    Ok(())
+}
+
+/// One Q8_0 row against 1 to [`MULTI_MAX`] "q8r" activations, portable: `out[a]` equals
+/// [`dot_q8_0_q8_0_scalar`] for the Q8_0 blocks of `acts[a]` (scales as halves) bit for bit.
+pub fn dot_q8_0_q8r_multi_scalar(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    simd::dot_q8_0_q8r_multi_scalar(x, acts, out);
+    Ok(())
 }
 
 /// Exact per-block integer sums of a Q8_0 x Q8_0 dot, portable reference.
@@ -292,6 +345,30 @@ pub fn q8_0_q8_0_isums_avx2(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<(), K
     with_avx2!(simd::x86::q8_0_q8_0_isums_avx2(x, y, out))
 }
 
+/// One MXFP4 row against 1 to [`MULTI_MAX`] activations, decoding the row once: `out[a]` equals
+/// [`dot_mxfp4_q8r4_avx2`] for `acts[a]` bit for bit.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_multi_avx2(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    with_avx2!(simd::x86::dot_mxfp4_q8r4_multi_avx2(x, acts, out))
+}
+
+/// One Q8_0 row against 1 to [`MULTI_MAX`] "q8r" activations: `out[a]` equals [`dot_q8_0_q8_0_avx2`]
+/// for the Q8_0 blocks of `acts[a]` (scales as halves) bit for bit.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_q8_0_q8r_multi_avx2(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    with_avx2!(simd::x86::dot_q8_0_q8r_multi_avx2(x, acts, out))
+}
+
 /// Float to IEEE half bits with the F16C instruction; `None` if the CPU lacks it.
 #[cfg(target_arch = "x86_64")]
 pub fn f32_to_f16_bits_f16c(value: f32) -> Option<u16> {
@@ -353,6 +430,29 @@ pub fn q8_0_q8_0_isums_avxvnni(x: &[u8], y: &[u8], out: &mut [i32]) -> Result<()
     let blocks = check_q8(x, y)?;
     check_mx_out(blocks, out)?;
     with_avxvnni!(simd::x86::q8_0_q8_0_isums_avxvnni(x, y, out))
+}
+
+/// AVX-VNNI level of [`dot_mxfp4_q8r4_multi_avx2`]: `out[a]` equals [`dot_mxfp4_q8r4_avxvnni`] for `acts[a]`.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_mxfp4_q8r4_multi_avxvnni(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, MXFP4_BLOCK_BYTES)?;
+    with_avxvnni!(simd::x86::dot_mxfp4_q8r4_multi_avxvnni(x, acts, out))
+}
+
+/// AVX-VNNI level of [`dot_q8_0_q8r_multi_avx2`]: `out[a]` equals [`dot_q8_0_q8_0_avxvnni`] for the Q8_0
+/// blocks of `acts[a]`.
+#[cfg(target_arch = "x86_64")]
+pub fn dot_q8_0_q8r_multi_avxvnni(
+    x: &[u8],
+    acts: &[Q8rRef],
+    out: &mut [f32],
+) -> Result<(), KernelError> {
+    check_multi(x, acts, out, Q8_0_BLOCK_BYTES)?;
+    with_avxvnni!(simd::x86::dot_q8_0_q8r_multi_avxvnni(x, acts, out))
 }
 
 // -------------------------------------------------------------------------- attention -----------

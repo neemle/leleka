@@ -345,6 +345,32 @@ pub fn q8_q8r_tile_scalar(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
     }
 }
 
+/// One activation in the "q8r" layout for the multi-activation kernels: one f32 scale per block and the
+/// int8 quants, `scales.len() * 32` of them.
+#[derive(Clone, Copy, Debug)]
+pub struct Q8rRef<'a> {
+    pub scales: &'a [f32],
+    pub quants: &'a [i8],
+}
+
+/// Most activations one multi-activation kernel call takes.
+pub const MULTI_MAX: usize = 16;
+
+/// One MXFP4 row against several activations, portable: `out[a]` is [`dot_mxfp4_q8r_scalar`] of `acts[a]`.
+pub fn dot_mxfp4_q8r_multi_scalar(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
+    for (act, o) in acts.iter().zip(out) {
+        *o = dot_mxfp4_q8r_scalar(x, act.scales, act.quants);
+    }
+}
+
+/// One Q8_0 row against several activations, portable: `out[a]` is [`dot_q8_q8r_scalar`] of `acts[a]`,
+/// which equals [`dot_q8_0_q8_0_scalar`] of the activation's Q8_0 blocks bit for bit.
+pub fn dot_q8_0_q8r_multi_scalar(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
+    for (act, o) in acts.iter().zip(out) {
+        *o = dot_q8_q8r_scalar(x, act.scales, act.quants);
+    }
+}
+
 /// Quantize floats (a multiple of 32) to Q8_0 blocks: scale = amax / 127 stored as a half, quants
 /// rounded to nearest even and clamped to `[-127, 127]`.
 pub fn quantize_q8_0_scalar(x: &[f32], out: &mut [u8]) {
@@ -1196,6 +1222,172 @@ pub mod x86 {
     pub unsafe fn q8_q8r_tile_avxvnni(x: &[&[u8]], acts: &[ActRef], out: &mut [f32]) {
         tile_shapes!(q8_tile_avxvnni, x, acts, out)
     }
+
+    // ---- multi-activation kernels: one weight row against up to MULTI_MAX activations ----
+    //
+    // The row is decoded once per segment of blocks (int8 values, their absolute values and the block
+    // scales), then each activation runs over the decoded segment with exactly the arithmetic of the
+    // one-activation kernel at the same level: the same integer products per lane, the same scale
+    // product, the same accumulator for every block (four for MXFP4, two for Q8_0) and the same final
+    // reduction. So `out[a]` is bit-identical to the one-activation kernel for `acts[a]`, whatever the
+    // number of activations.
+
+    use super::{MULTI_MAX, Q8rRef};
+
+    /// Blocks decoded at a time (a multiple of four, so segments never split a four-block group).
+    const SEGMENT: usize = 64;
+
+    /// `|w| * sign(q, w)` summed in groups of four products per lane, as `block_p32_avx2` does.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    unsafe fn decoded_p32_avx2(wabs: __m256i, w: __m256i, q: *const u8) -> __m256i {
+        let q = _mm256_loadu_si256(q as *const __m256i);
+        let p16 = _mm256_maddubs_epi16(wabs, _mm256_sign_epi8(q, w));
+        _mm256_madd_epi16(p16, _mm256_set1_epi16(1))
+    }
+
+    /// As [`decoded_p32_avx2`] with one `vpdpbusd`, as `block_p32_vnni` does.
+    #[inline]
+    #[target_feature(enable = "avx2,avxvnni")]
+    unsafe fn decoded_p32_vnni(wabs: __m256i, w: __m256i, q: *const u8) -> __m256i {
+        let q = _mm256_loadu_si256(q as *const __m256i);
+        _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), wabs, _mm256_sign_epi8(q, w))
+    }
+
+    /// Generates a multi-activation kernel. `$decode` fills `w[i]` and `d[i]` (the weight scale) for
+    /// block `ib`; `$groups` is the number of accumulators of the one-activation kernel (4 or 2).
+    macro_rules! multi_kernel {
+        ($name:ident, $features:literal, $block_bytes:expr, $p32:ident, $groups:literal, |$xb:ident, $ib:ident| $decode:expr) => {
+            #[target_feature(enable = $features)]
+            pub unsafe fn $name(x: &[u8], acts: &[Q8rRef], out: &mut [f32]) {
+                let nb = x.len() / $block_bytes;
+                let main = nb - nb % $groups;
+                let mut acc = [[_mm256_setzero_ps(); $groups]; MULTI_MAX];
+                let mut w = [_mm256_setzero_si256(); SEGMENT];
+                let mut wabs = [_mm256_setzero_si256(); SEGMENT];
+                let mut d = [0.0f32; SEGMENT];
+                let mut s = [0.0f32; SEGMENT];
+                let mut seg0 = 0;
+                while seg0 < nb {
+                    let seg = SEGMENT.min(nb - seg0);
+                    for i in 0..seg {
+                        let $ib = seg0 + i;
+                        let $xb = x.as_ptr().add($ib * $block_bytes);
+                        let (wi, di): (__m256i, f32) = $decode;
+                        w[i] = wi;
+                        wabs[i] = _mm256_sign_epi8(wi, wi);
+                        d[i] = di;
+                    }
+                    for (a, act) in acts.iter().enumerate() {
+                        // the scale products, lane by lane the same multiplication as the scalar one
+                        let mut i = 0;
+                        while i + 8 <= seg {
+                            let v = _mm256_mul_ps(
+                                _mm256_loadu_ps(act.scales.as_ptr().add(seg0 + i)),
+                                _mm256_loadu_ps(d.as_ptr().add(i)),
+                            );
+                            _mm256_storeu_ps(s.as_mut_ptr().add(i), v);
+                            i += 8;
+                        }
+                        while i < seg {
+                            s[i] = *act.scales.get_unchecked(seg0 + i) * d[i];
+                            i += 1;
+                        }
+                        let q = act.quants.as_ptr() as *const u8;
+                        let mut g = acc[a];
+                        // block `ib < main` goes to accumulator `ib % groups` (segments start at a
+                        // multiple of four), the remaining blocks to the first one
+                        let mut i = 0;
+                        while i + $groups <= seg && seg0 + i + $groups <= main {
+                            for (k, gk) in g.iter_mut().enumerate() {
+                                let p = $p32(wabs[i + k], w[i + k], q.add((seg0 + i + k) * 32));
+                                *gk = _mm256_fmadd_ps(
+                                    _mm256_cvtepi32_ps(p),
+                                    _mm256_broadcast_ss(&s[i + k]),
+                                    *gk,
+                                );
+                            }
+                            i += $groups;
+                        }
+                        while i < seg {
+                            let p = $p32(wabs[i], w[i], q.add((seg0 + i) * 32));
+                            g[0] = _mm256_fmadd_ps(
+                                _mm256_cvtepi32_ps(p),
+                                _mm256_broadcast_ss(&s[i]),
+                                g[0],
+                            );
+                            i += 1;
+                        }
+                        acc[a] = g;
+                    }
+                    seg0 += seg;
+                }
+                for (a, o) in out.iter_mut().enumerate().take(acts.len()) {
+                    *o = multi_reduce(&acc[a]);
+                }
+            }
+        };
+    }
+
+    /// The final reduction of the one-activation kernels: `(a0 + a1) + (a2 + a3)` for four
+    /// accumulators, `a0 + a1` for two, then the horizontal sum.
+    #[inline]
+    #[target_feature(enable = "avx")]
+    unsafe fn multi_reduce<const G: usize>(g: &[__m256; G]) -> f32 {
+        if G == 4 {
+            hsum_ps(_mm256_add_ps(
+                _mm256_add_ps(g[0], g[1]),
+                _mm256_add_ps(g[2], g[3]),
+            ))
+        } else {
+            hsum_ps(_mm256_add_ps(g[0], g[1]))
+        }
+    }
+
+    multi_kernel!(
+        dot_mxfp4_q8r4_multi_avx2,
+        "avx2,fma",
+        MXFP4_BYTES,
+        decoded_p32_avx2,
+        4,
+        |xb, ib| (
+            mx_values(xb, mx_table(), _mm_set1_epi8(0x0F)),
+            e8m0_half(*xb)
+        )
+    );
+    multi_kernel!(
+        dot_mxfp4_q8r4_multi_avxvnni,
+        "avx2,fma,avxvnni",
+        MXFP4_BYTES,
+        decoded_p32_vnni,
+        4,
+        |xb, ib| (
+            mx_values(xb, mx_table(), _mm_set1_epi8(0x0F)),
+            e8m0_half(*xb)
+        )
+    );
+    multi_kernel!(
+        dot_q8_0_q8r_multi_avx2,
+        "avx2,fma,f16c",
+        Q8_0_BYTES,
+        decoded_p32_avx2,
+        2,
+        |xb, ib| (
+            _mm256_loadu_si256(xb.add(2) as *const __m256i),
+            half_to_f32(xb)
+        )
+    );
+    multi_kernel!(
+        dot_q8_0_q8r_multi_avxvnni,
+        "avx2,fma,f16c,avxvnni",
+        Q8_0_BYTES,
+        decoded_p32_vnni,
+        2,
+        |xb, ib| (
+            _mm256_loadu_si256(xb.add(2) as *const __m256i),
+            half_to_f32(xb)
+        )
+    );
 
     // ---- attention ----
 

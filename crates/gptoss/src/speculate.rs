@@ -5,20 +5,22 @@
 //! and sampling from the real logits after every position, so the output is exactly what plain decoding gives; a
 //! wrong guess only costs the extra compute of the batch.
 //!
-//! On the CPU that cost is high: a pass over n tokens takes about 0.65 n single steps once n is 4 or more (1.56 for
-//! n = 2; `examples/batch_cost.rs` on the reference laptop), so even a perfect draft gains at most about 1.5x and a
-//! draft that is right 60% of the time gains nothing. The drafter therefore estimates how often a drafted position
-//! is accepted, separately by how long the matched context is, and drafts only the length whose expected tokens per
-//! pass beat its cost; the costs start from the measured ratios and follow the observed pass times.
+//! On the CPU that cost is high: a pass over n tokens takes about 0.74 + 0.42 n single steps (`examples/batch_cost.rs`
+//! on the reference laptop), so even a perfect 8-token draft gains at most about 2x and a draft that is right 60% of
+//! the time gains almost nothing. The drafter therefore estimates how often a drafted position is accepted, separately
+//! by how long the matched context is, and drafts only the length whose expected tokens per pass beat its cost; the
+//! costs start from the measured ratios and follow the observed pass times.
 
 /// Longest draft ever proposed.
 pub const MAX_DRAFT: usize = 8;
 
-/// Time of a pass over n tokens divided by one single-token step, n = 1..=9: the line 0.30 + 0.631 n fitted to the
-/// medians for n >= 2 (1.56, 2.16, 2.84, 3.37, 4.01, 4.76, 5.22, 5.98; reference laptop, 14 threads, position 900,
-/// `examples/batch_cost.rs`, 2026-10-16). Used until the pass times have been observed.
+/// Time of a pass over n tokens divided by one single-token step, n = 1..=9: the line 0.737 + 0.421 n fitted for n >= 2
+/// to the medians measured without the multi-activation kernels (1.56, 2.16, 2.84, 3.37, 4.01, 4.76, 5.22, 5.98)
+/// times the paired ratios of their pass times with and without them (0.976, 0.924, 0.903, 0.833, 0.805, 0.771, 0.785,
+/// 0.759); reference laptop, 14 threads, position 900, `examples/batch_cost.rs`, 2026-10-16. Used until the pass times
+/// have been observed.
 pub const MEASURED_COST: [f64; MAX_DRAFT + 1] =
-    [1.0, 1.56, 2.19, 2.82, 3.46, 4.09, 4.72, 5.35, 5.98];
+    [1.0, 1.58, 2.00, 2.42, 2.84, 3.27, 3.69, 4.11, 4.53];
 /// Upper bounds of the matched-context lengths that share one acceptance estimate.
 const BUCKETS: [usize; 3] = [4, 8, 16];
 /// Observed passes of one size before their time replaces the measured ratio.
@@ -314,11 +316,11 @@ mod tests {
         // near-certain acceptance: the longest draft
         let mut d = confident(3, 8);
         assert_eq!(d.draft(&history).len(), 8);
-        // at 0.95 a longer pass costs more than it adds after 3 or 4 tokens
+        // at 0.9 a longer pass costs more than it adds after about 4 tokens
         let mut d = Drafter::new(3, 8);
-        d.acceptance = [(95.0, 5.0); BUCKETS.len() + 1];
+        d.acceptance = [(90.0, 10.0); BUCKETS.len() + 1];
         let n = d.draft(&history).len();
-        assert!((3..=4).contains(&n), "{n}");
+        assert!((3..=5).contains(&n), "{n}");
         // acceptance around 0.6 pays for no draft at the measured costs
         let mut d = Drafter::new(3, 8);
         d.acceptance = [(6.0, 4.0); BUCKETS.len() + 1];

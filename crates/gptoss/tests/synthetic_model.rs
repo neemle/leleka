@@ -840,3 +840,35 @@ fn logits_after_each_are_bit_identical_to_feeding_tokens_one_at_a_time() {
         assert_eq!(bits(&st.logits), bits(&expected[3]));
     }
 }
+
+#[test]
+fn batches_wider_than_one_kernel_call_are_bit_identical_at_every_level() {
+    // 20 tokens: the weight products run as one multi-activation call for 16 activations and one for 4
+    let w = build_world(8);
+    let gguf = Gguf::read(&w.file[..], w.file.len() as u64).unwrap();
+    let prefix = [5u32, 17];
+    let batch: Vec<u32> = (0..20).map(|i| (i * 37 + 11) % VOCAB as u32).collect();
+    for isa in leleka_cpu_kernels::Isa::ALL {
+        let Ok(dispatch) = Dispatch::with_isa(isa) else {
+            continue;
+        };
+        let model = Model::load(std::sync::Arc::new(w.file.clone()), &gguf, dispatch, 3).unwrap();
+        let mut seq = State::new(&model.config, 32);
+        let mut expected = Vec::new();
+        for (pos, t) in prefix.iter().chain(&batch).enumerate() {
+            model.forward(&mut seq, *t, pos).unwrap();
+            if pos >= prefix.len() {
+                expected.push(seq.logits.clone());
+            }
+        }
+        let mut st = State::new(&model.config, 32);
+        model.prefill(&mut st, &prefix, 0).unwrap();
+        let all = model
+            .logits_after_each(&mut st, &batch, prefix.len())
+            .unwrap();
+        let bits = |v: &Vec<f32>| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        for (i, (a, e)) in all.iter().zip(&expected).enumerate() {
+            assert_eq!(bits(a), bits(e), "level {isa}, position {i}");
+        }
+    }
+}

@@ -1,4 +1,4 @@
-//! EXPERIMENT: paired comparison of the register-tiled MXFP4 kernels with the one-row kernel.
+//! EXPERIMENT: paired comparison of the register-tiled and multi-activation MXFP4 kernels with the one-row kernel.
 //!
 //! Two regimes: ACTS=1 (decode: memory-bound, every weight byte used once) and ACTS=8 (prefill: each
 //! weight row is used against 8 activations, so compute matters). Variants are interleaved inside every
@@ -34,6 +34,35 @@ fn one_row_loop(vnni: bool) -> Variant<'static> {
                     sys::dot_mxfp4_q8r4_avx2(row, &acts.ys[a], &acts.yq[a]).unwrap()
                 };
             }
+        }
+        sum
+    })
+}
+
+fn multi(vnni: bool) -> Variant<'static> {
+    Box::new(move |w, lo, hi, acts| {
+        let mut sum = 0f32;
+        let rb = BLOCKS_PER_ROW * MXFP4;
+        let refs: Vec<sys::Q8rRef> = acts
+            .ys
+            .iter()
+            .zip(&acts.yq)
+            .map(|(scales, quants)| sys::Q8rRef { scales, quants })
+            .collect();
+        let mut out = vec![0f32; refs.len()];
+        for r in lo..hi {
+            let row = &w[r * rb..(r + 1) * rb];
+            for (group, o) in refs
+                .chunks(sys::MULTI_MAX)
+                .zip(out.chunks_mut(sys::MULTI_MAX))
+            {
+                if vnni {
+                    sys::dot_mxfp4_q8r4_multi_avxvnni(row, group, o).unwrap();
+                } else {
+                    sys::dot_mxfp4_q8r4_multi_avx2(row, group, o).unwrap();
+                }
+            }
+            sum += out.iter().sum::<f32>();
         }
         sum
     })
@@ -118,6 +147,10 @@ fn main() {
         ),
         one_row_loop(vnni),
     )];
+    variants.push((
+        "multi-activation q8r4 (bit-identical)".to_owned(),
+        multi(vnni),
+    ));
     for (tr, ta) in [
         (1, 1),
         (2, 1),

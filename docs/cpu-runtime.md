@@ -83,7 +83,8 @@ reads about 2.56 GB (experts 1.27, attention Q8_0 0.68, output layer 0.62), so d
 the measured 36-40 GB/s, for this runtime and for llama.cpp alike. The CPU and the integrated GPU share that channel:
 streaming from both at once gave about 37 GB/s in total (GPU 28 GB/s alone, about 21 GB/s while the CPU decoded), so
 splitting decode across them does not add bandwidth. Verifying several tokens in one CPU pass is compute-bound (about
-0.65 single steps per token), which caps CPU-side speculative decoding near 1.5x; see the `--speculate` section below.
+0.42 single steps per token since the multi-activation kernels, 0.65 before), which caps CPU-side speculative decoding
+near 2x; see the `--speculate` section below.
 Prompt-lookup drafting accepted only 1.03-1.2 tokens per step on the four set2 texts. A second memory module (dual
 channel) is the lossless way past the cap.
 
@@ -147,15 +148,27 @@ therefore exactly that of plain decoding for any sampling settings (`tests/serve
 all 96 real-model runs below). Drafts never run past the output budget, so a batch stays inside the context margin.
 `LELEKA_SPECULATION_LOG=1` prints drafted and accepted counts per request.
 
-On the CPU a verifying batch is compute-bound, so it is not free (`examples/batch_cost.rs`, position 900, medians):
+On the CPU a verifying batch is compute-bound, so it is not free (`examples/batch_cost.rs`, position 900, medians).
+The batch pass first ran the one-token kernel once per (weight row, token), redoing the MXFP4 decode and scale work for
+every token: profiled, the extra cost was compute, not expert bytes (distinct experts per layer rise only from 4 to
+9.5 at 9 tokens, while the Q8_0 projections, whose weights every token shares, cost 3.6-4x a single step). The
+multi-activation kernels (`leleka-cpu-sys`, portable, AVX2 and AVX-VNNI) decode a weight row once per 64-block segment
+and run up to 16 activations over it with exactly the one-token kernel's accumulators, so every value is bit for bit
+the one-token kernel's (`tests/multi.rs`; on the real model all 90 paired passes below gave identical logits). Pass
+times with them divided by without them, paired back to back in one process (`batch_cost ... 14 ab`, 9 rounds, median
+ratio; the machine was busier than for the first row, single step 108 ms):
 
-| tokens in the pass | 1 | 2 | 3 | 4 | 6 | 9 |
-| --- | --- | --- | --- | --- | --- | --- |
-| ms | 93 | 145 | 201 | 264 | 373 | 556 |
-| cost in single steps | 1.00 | 1.56 | 2.16 | 2.84 | 4.01 | 5.98 |
+| tokens in the pass | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ms before (quiet run, 93 ms single step) | 93 | 145 | 201 | 264 | 313 | 373 | 443 | 485 | 556 |
+| cost in single steps before | 1.00 | 1.56 | 2.16 | 2.84 | 3.37 | 4.01 | 4.76 | 5.22 | 5.98 |
+| paired time ratio, after / before | 1.01 | 0.98 | 0.92 | 0.90 | 0.83 | 0.81 | 0.77 | 0.79 | 0.76 |
+| cost in single steps after (line used by the drafter) | 1.00 | 1.58 | 2.00 | 2.42 | 2.84 | 3.27 | 3.69 | 4.11 | 4.53 |
 
-A pass over n >= 4 tokens costs about 0.65 n single steps, so even perfect drafts gain at most about 1.5x, and a draft
-accepted 60% of the time gains nothing. The drafter therefore estimates the acceptance of a drafted position
+The gain grows with the batch because a token shares a weight row with more others: the Q8_0 projections see every
+token, an expert only the tokens routed to it (about 2 at 4 tokens, 4 at 9). Plain decode (one token) is unchanged.
+A pass over n tokens now costs about 0.74 + 0.42 n single steps, so even a perfect 8-token draft gains at most about 2x,
+and a draft accepted 60% of the time still gains almost nothing. The drafter therefore estimates the acceptance of a drafted position
 separately by matched-context length (3, 4-7, 8-15, 16+ tokens; decaying counts), drafts the length whose expected
 tokens per pass (1 + p + ... + p^k) divided by its cost is largest, and only if that ratio is at least 1.03; the costs
 start from the line fitted to the table and then follow the pass times the loop observes. After 16 tokens without a
@@ -167,17 +180,24 @@ Paired A/B in one worker process (`crates/cpu-worker/examples/ab_speculation.rs`
 source file, greedy, 320 output tokens at most, 3 alternating pairs per prompt, warm model, decode time only. Paired
 speed-up of decode (mean of the three pair ratios):
 
-| task (output tokens) | inherited fixed-length drafter | cost-aware, noisy machine | same, quieter machine | default policy, noisy |
-| --- | --- | --- | --- | --- |
-| rewrite the file with two names changed (320) | 1.36 | 1.26 | 1.34 | 1.25 |
-| unified diff adding an attribute (303) | 0.94 | 1.00 | 1.15 | 1.10 |
-| functions as JSON (195) | 0.97 | 0.98 | 1.04 | 0.97 |
-| explain the file (162) | 0.96 | 0.96 | 1.01 | 0.98 |
+| task (output tokens) | inherited fixed-length drafter | cost-aware, noisy machine | same, quieter machine | default policy, noisy | with multi-activation kernels |
+| --- | --- | --- | --- | --- | --- |
+| rewrite the file with two names changed (320) | 1.36 | 1.26 | 1.34 | 1.25 | 1.34 (1.41, 1.21, 1.39) |
+| unified diff adding an attribute (303) | 0.94 | 1.00 | 1.15 | 1.10 | 1.04 (1.08, 1.07, 0.98) |
+| functions as JSON (195) | 0.97 | 0.98 | 1.04 | 0.97 | 0.97 (1.02, 1.00, 0.88) |
+| explain the file (162) | 0.96 | 0.96 | 1.01 | 0.98 | 0.94 (0.91, 0.93, 0.99) |
 
 Plain decode ran at 8-9 tok/s on the noisy machine and 11-12 on the quieter one; pair-to-pair spread is about 5%, so
 the last two rows are within noise of 1.0. Copying output (rewrites, patches) gains 1.1-1.35x; new text neither gains
 nor clearly loses. Three pairs per prompt are not enough for percent-level claims, and these are four prompts, not an
 agent trace: the switch stays experimental and off by default.
+
+The last column was run after the multi-activation kernels (`benchmarks/results/batch-pass-multi-2026-10-16.txt`;
+plain decode 9.6-10.3 tok/s, outputs identical in all 24 runs). End to end it is within the pair-to-pair spread of the
+column before it, so the cheaper verification pass is not yet visible in decode speed: replaying the recorded outputs
+through the drafter with the new costs predicts 1.59, 1.15, 1.00 and 0.99 for the four prompts, so the serving loop
+loses time that the pass-cost model does not see (to be profiled). The explanation prompt was slower with speculation
+in all three pairs (0.91-0.99).
 
 Verifying drafts on the integrated GPU or the NPU does not pay: both run a pass layer by layer with weights uploaded
 (GPU) or expanded and prefetched (NPU) every time, a fixed cost of seconds. One 9-token pass from position 0 took 7.3 s
