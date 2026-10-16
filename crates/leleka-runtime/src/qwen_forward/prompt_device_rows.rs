@@ -193,11 +193,11 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
         let sources=Sources{binding:binding.identity(),context,rows,role:GrRole::Attention(0),validated:0};sources.validate(binding,cache)?;
         // Only initial real source staging: Original also uploads initial R
         // and PLE embeddings. Later layer phases retain this same device R.
-        let mut streams=Vec::new();streams.try_reserve_exact(sources.rows.len()*10240).map_err(|_|Error::InputAllocation)?;
-        let mut embedding=Vec::new();embedding.try_reserve_exact(sources.rows.len()*2560).map_err(|_|Error::InputAllocation)?;
-        for s in &sources.rows{streams.extend_from_slice(s.input.streams().values());embedding.extend_from_slice(s.input.ple_embedding());}
+        // The driver stages every row's streams and PLE embedding in place (one pass, same bytes and refusals).
+        let mut slices=Vec::new();slices.try_reserve_exact(sources.rows.len()).map_err(|_|Error::InputAllocation)?;
+        for s in &sources.rows{slices.push((s.input.streams().values(),s.input.ple_embedding()));}
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
-            producer.initialize(lease,&mut workspace,&streams,&embedding).map_err(micro_driver_error)})();
+            producer.initialize_rows(lease,&mut workspace,&slices).map_err(micro_driver_error)})();
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;sources.validate(binding,cache)?;
         if let Some(phase)=sources.original_phase()?{phase.initialize(sources.rows.len())?;}
