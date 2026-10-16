@@ -314,6 +314,26 @@ impl<'ctx> MappedExpertBank<'ctx> {
             a >= lo && b < hi
         })
     }
+    /// `bytes` (a `cache_source` slice) cut at every boundary of a `pin_resident` range, as (offset, length)
+    /// pieces: one H2D copy must not start in registered pages and run into unregistered ones (the driver
+    /// refuses it with CUDA_ERROR_INVALID_VALUE), so copy sites issue one copy per piece. One piece when nothing
+    /// is page-locked.
+    pub(crate) fn copy_pieces(&self, bytes: &[u8]) -> Vec<(usize, usize)> {
+        let resident = self.resident.borrow();
+        let start = bytes.as_ptr() as usize;
+        let end = start + bytes.len();
+        let mut cuts = vec![start, end];
+        for &(a, n) in resident.iter() {
+            for c in [a, a + n] {
+                if c > start && c < end {
+                    cuts.push(c);
+                }
+            }
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.windows(2).map(|w| (w[0] - start, w[1] - w[0])).collect()
+    }
     /// Bytes page-locked by `pin_resident`.
     pub fn resident_bytes(&self) -> u64 {
         self.resident.borrow().iter().map(|&(_, n)| n as u64).sum()
