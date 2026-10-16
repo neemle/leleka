@@ -25,6 +25,27 @@ impl ModelBinding {
                 ResidentExpertSourceError::Read(_) => InputBindingError::Read,
             })
     }
+    /// The low-RAM form of `load_resident_expert_source`: the same banks as read-only shared mappings of shard 0
+    /// (the Original's `--mmap-experts`, GGUF in place). Same preconditions; no RAM is committed for the experts.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn load_mapped_expert_source(
+        &mut self,
+    ) -> InputResult<ResidentExpertSourceReport> {
+        if self.kar_ple.is_none() || self.mtp.is_none() {
+            return Err(InputBindingError::Metadata);
+        }
+        self.mtp_weights()?;
+        self.artifact
+            .get_mut()
+            .load_mapped_expert_source()
+            .map_err(|error| match error {
+                ResidentExpertSourceError::Geometry => InputBindingError::Geometry,
+                ResidentExpertSourceError::AlreadyEnabled => InputBindingError::Metadata,
+                ResidentExpertSourceError::Allocation
+                | ResidentExpertSourceError::MemoryAdmission => InputBindingError::Allocation,
+                ResidentExpertSourceError::Read(_) => InputBindingError::Read,
+            })
+    }
     pub(crate) fn resident_expert_source_report(
         &self,
     ) -> InputResult<Option<ResidentExpertSourceReport>> {

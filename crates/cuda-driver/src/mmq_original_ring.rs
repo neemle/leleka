@@ -474,7 +474,14 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             // Physical role-major bank layout requires three H2Ds. Same source
             // bytes and literal blob G/U/D layout; no decode/conversion/copy tmp.
             for (destination, source) in destinations.into_iter().zip(sources) {
-                api.copy_registered(destination, source, stream)?;
+                // one copy per registered/unregistered piece (`MappedExpertBank::copy_pieces`)
+                for (offset, bytes) in bank.copy_pieces(source) {
+                    api.copy_registered(
+                        destination.checked_subspan(source.len(), offset, bytes)?,
+                        &source[offset..offset + bytes],
+                        stream,
+                    )?;
+                }
             }
             Ok(())
         })?;

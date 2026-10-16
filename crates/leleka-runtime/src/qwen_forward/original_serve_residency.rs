@@ -66,6 +66,8 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) adapt_swaps: u32,
     /// `!--no-prefill-borrow` (the loan is taken only with a profile, as in the Original).
     pub(crate) prefill_borrow: bool,
+    /// `--resident-budget-gib` over the low-RAM file-mapped bank (0: off): see `pin_resident_complement`.
+    pub(crate) resident_budget_gib: f64,
 }
 impl ExpertTierConfig {
     pub(crate) fn off() -> Self {
@@ -79,6 +81,7 @@ impl ExpertTierConfig {
             adapt_every: 4,
             adapt_swaps: 96,
             prefill_borrow: true,
+            resident_budget_gib: 0.0,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -91,6 +94,7 @@ impl ExpertTierConfig {
     }
     pub(crate) fn validate(&self) -> Result<()> {
         if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
+            || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
         {
             return Err(Error::InvalidDimension);
         }
@@ -136,6 +140,9 @@ impl ExpertTierConfig {
         }
         if let Some(v) = var("PREFILL_BORROW") {
             config.prefill_borrow = !matches!(v.as_str(), "no" | "0" | "off");
+        }
+        if let Some(v) = var("RESIDENT_BUDGET_GIB") {
+            config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
         config.validate()?;
         Ok(config)
@@ -472,8 +479,53 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
             let spans = moe.original_expert_spans(binding, u32::from(layer), u32::from(expert))?;
             cache.verify_slot(slot, &bank, &spans).map_err(|e| driver_error(&e))?;
         }
+        if config.resident_budget_gib > 0.0 && bank.pageable() {
+            pin_resident_complement(&bank, &cache, profile, config.resident_budget_gib)?;
+        }
     }
     Ok(Some((cache, filled)))
+}
+
+/// generate.cpp `--resident-budget-gib N` over the low-RAM (file-mapped) bank: the experts the VRAM cache does
+/// not hold, in profile order, page-locked in RAM while they fit N GiB, clamped like
+/// `FileExpertSource::pin_cache_complement` to `MemAvailable` less the 4 GiB headroom and a 0.25 GiB margin.
+fn pin_resident_complement(
+    bank: &leleka_cuda_driver::MappedExpertBank<'_>,
+    cache: &OriginalExpertCache<'_>,
+    profile: &OriginalRankedExperts,
+    budget_gib: f64,
+) -> Result<()> {
+    const GIB: f64 = 1_073_741_824.0;
+    let available = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find(|l| l.starts_with("MemAvailable:"))
+                .and_then(|l| l.split_ascii_whitespace().nth(1)?.parse::<u64>().ok())
+        })
+        .map_or(0, |kib| kib * 1024);
+    let room = available.saturating_sub(4 << 30).saturating_sub(256 << 20);
+    let budget = ((budget_gib * GIB) as u64).min(room);
+    let ranked: Vec<(u8, u32)> = profile
+        .pairs()
+        .iter()
+        .filter(|&&(layer, expert)| cache.slot_of(usize::from(layer), usize::from(expert)) < 0)
+        .map(|&(layer, expert)| (layer as u8, u32::from(expert)))
+        .collect();
+    let started = std::time::Instant::now();
+    match bank.pin_resident(&ranked, budget) {
+        Ok((held, bytes)) => eprintln!(
+            "leleka-serve: resident RAM budget {:.2} GiB (asked {budget_gib:.2}, {:.2} GiB available): {held} experts the \
+             VRAM cache does not hold page-locked by profile rank ({:.2} GiB) in {:.1} s; the rest read from the file",
+            budget as f64 / GIB,
+            available as f64 / GIB,
+            bytes as f64 / GIB,
+            started.elapsed().as_secs_f64()
+        ),
+        // #403: a budget that cannot be kept is a warning; every miss is read from the file pages instead
+        Err(e) => eprintln!("leleka-serve: WARNING: the resident RAM budget cannot be kept ({e:?}); experts are read from the file"),
+    }
+    Ok(())
 }
 
 /// The serve stack's loan test (generate.cpp `fits_one`, fixed chunk): the prompt path's buffers for the

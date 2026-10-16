@@ -1036,6 +1036,7 @@ dependencies = [
 name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "sha2",
 ]
 

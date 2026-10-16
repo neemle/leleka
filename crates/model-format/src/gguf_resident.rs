@@ -28,7 +28,7 @@ fn next_source_id() -> Result<u64> {
 pub(crate) struct ResidentTensor {
     source: u64,
     tensor_number: usize,
-    bytes: Box<[u8]>,
+    bytes: ResidentStorage,
     charged_bytes: usize,
 }
 impl ResidentTensor {
@@ -37,6 +37,64 @@ impl ResidentTensor {
     }
     pub(crate) fn len(&self) -> usize {
         self.bytes.len()
+    }
+    /// True when the bytes are the verified file's own pages (the Original's `--mmap-experts` GGUF-in-place
+    /// source), false for an owned RAM copy.
+    pub(crate) fn file_mapped(&self) -> bool {
+        matches!(self.bytes, ResidentStorage::Mapped(_))
+    }
+}
+
+/// Where a retained tensor's bytes live: an owned copy in RAM (the resident source), or a read-only shared
+/// mapping of the verified GGUF file itself (the low-RAM source: the OS file cache holds what is used and
+/// can give it back; the bytes are the file's, so the answers are the same).
+enum ResidentStorage {
+    Owned(Box<[u8]>),
+    Mapped(FileSpan),
+}
+impl ResidentStorage {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Mapped(span) => span.as_slice(),
+        }
+    }
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+}
+impl std::ops::Deref for ResidentStorage {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+/// A `PROT_READ`/`MAP_SHARED` mapping of one tensor's exact byte range of a verified file (rounded out to
+/// pages for the kernel, never exposed beyond the tensor). Unmapped on drop.
+pub(crate) struct FileSpan {
+    base: *mut std::ffi::c_void,
+    map_len: usize,
+    start: usize,
+    len: usize,
+}
+impl FileSpan {
+    #[allow(unsafe_code)]
+    fn as_slice(&self) -> &[u8] {
+        // SAFETY: `base..base+map_len` is a live read-only mapping owned by `self`; `start + len <= map_len`
+        // was checked at construction. The source file's stability is the `VerifiedGgufFile` contract (its
+        // contents must not change while the handle and anything retained from it are alive).
+        unsafe { std::slice::from_raw_parts(self.base.cast::<u8>().add(self.start), self.len) }
+    }
+}
+impl Drop for FileSpan {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        // SAFETY: exact base/length returned by mmap; no borrow of the slice outlives `self`.
+        unsafe {
+            let _ = rustix::mm::munmap(self.base, self.map_len);
+        }
     }
 }
 impl VerifiedGgufFile {
@@ -84,8 +142,81 @@ impl VerifiedGgufFile {
         Ok(ResidentTensor {
             source,
             tensor_number,
-            bytes,
+            bytes: ResidentStorage::Owned(bytes),
             charged_bytes,
+        })
+    }
+    /// The Original's `--mmap-experts` with the GGUF in place (`FileExpertSource::set_gguf`): the tensor's
+    /// bytes are a read-only shared mapping of this verified file instead of a copy, so no RAM is committed
+    /// for them; the OS file cache keeps what is read. Same descriptor, same indexed bounds and size checks
+    /// as `load_resident_tensor`. `charged_bytes` is the mapped length (address space, not RAM).
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    pub(crate) fn map_resident_tensor(
+        &mut self,
+        tensor_number: usize,
+    ) -> std::result::Result<ResidentTensor, ResidentLoadError> {
+        let (tensor_offset, tensor_bytes) = {
+            let tensor = self.index.tensors.get(tensor_number).ok_or_else(|| {
+                ResidentLoadError::Source("GGUF tensor index is out of bounds".into())
+            })?;
+            (tensor.offset, tensor.bytes)
+        };
+        let length =
+            usize::try_from(tensor_bytes).map_err(|e| ResidentLoadError::Source(e.into()))?;
+        if length == 0 {
+            return Err(ResidentLoadError::Source("resident tensor is empty".into()));
+        }
+        self.stream_tensor(tensor_number, 0, 0, |_| Ok(()))
+            .map_err(ResidentLoadError::Source)?;
+        let absolute = self
+            .index
+            .summary
+            .data_start
+            .checked_add(tensor_offset)
+            .ok_or_else(|| ResidentLoadError::Source("GGUF tensor offset overflow".into()))?;
+        if absolute
+            .checked_add(tensor_bytes)
+            .is_none_or(|end| end > self.index.summary.file_size)
+        {
+            return Err(ResidentLoadError::Source("GGUF tensor exceeds indexed file".into()));
+        }
+        let page = rustix::param::page_size() as u64;
+        let map_offset = absolute & !(page - 1);
+        let start = usize::try_from(absolute - map_offset)
+            .map_err(|e| ResidentLoadError::Source(e.into()))?;
+        let map_len = start
+            .checked_add(length)
+            .ok_or_else(|| ResidentLoadError::Source("mapping length overflow".into()))?;
+        self.check_size().map_err(ResidentLoadError::Source)?;
+        // SAFETY: a fresh read-only shared mapping of the retained verified descriptor at a page-aligned
+        // offset inside the indexed file; the kernel picks the address. No existing memory is replaced.
+        let base = unsafe {
+            rustix::mm::mmap(
+                std::ptr::null_mut(),
+                map_len,
+                rustix::mm::ProtFlags::READ,
+                rustix::mm::MapFlags::SHARED,
+                &self.file,
+                map_offset,
+            )
+        }
+        .map_err(|e| ResidentLoadError::Source(Box::new(std::io::Error::from(e))))?;
+        let span = FileSpan { base, map_len, start, len: length };
+        self.check_size().map_err(ResidentLoadError::Source)?;
+        let source = match self.resident_source_id {
+            Some(source) => source,
+            None => {
+                let source = next_source_id().map_err(ResidentLoadError::Source)?;
+                self.resident_source_id = Some(source);
+                source
+            }
+        };
+        Ok(ResidentTensor {
+            source,
+            tensor_number,
+            bytes: ResidentStorage::Mapped(span),
+            charged_bytes: length,
         })
     }
     /// Copies a real source-owned bank span, with unchanged indexed bounds and
@@ -132,6 +263,7 @@ impl VerifiedGgufFile {
             .ok_or("resident tensor offset overflow")?;
         let selected = resident
             .bytes
+            .as_slice()
             .get(first..end)
             .ok_or("resident tensor extent")?;
         self.check_size()?;
@@ -186,7 +318,7 @@ impl VerifiedGgufFile {
         Ok(ResidentTensor {
             source,
             tensor_number,
-            bytes,
+            bytes: ResidentStorage::Owned(bytes),
             charged_bytes,
         })
     }
@@ -207,7 +339,7 @@ impl ResidentTensor {
         std::rc::Rc::new(self)
     }
     pub(crate) fn retained_bytes(&self) -> &[u8] {
-        &self.bytes
+        self.bytes.as_slice()
     }
     pub(crate) const fn retention_metadata_bytes() -> usize {
         std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()
@@ -321,6 +453,66 @@ mod retained_lease_test {
         assert_eq!(lease.retained_bytes().as_ptr(), address);
         assert_eq!(lease.retained_bytes(), original);
         drop(lease);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// The low-RAM source maps the verified file instead of copying it: the same bytes, the same retained-owner
+    /// checks, and the mapping outlives the source handle like the owned copy does.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mapped_tensor_is_the_files_bytes_and_a_retained_owner() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "strata-bank-map-{}-{nonce}.gguf",
+            std::process::id()
+        ));
+        let mut bytes = b"GGUF".to_vec();
+        bytes.extend(3u32.to_le_bytes());
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        let name = b"public.mapped.owner";
+        bytes.extend((name.len() as u64).to_le_bytes());
+        bytes.extend(name);
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(16u64.to_le_bytes());
+        bytes.extend(0u32.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
+        for word in [0x80000000u32, 0x3f800000, 0xbf800000, 0x40490fdb]
+            .into_iter()
+            .cycle()
+            .take(16)
+        {
+            bytes.extend(word.to_le_bytes());
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        let hex = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        let digest = format!("sha256:{hex}");
+        let mut source = VerifiedGgufFile::open(&path, &digest).unwrap();
+        let copy = source.load_resident_tensor(0, 64).unwrap();
+        let mapped = source.map_resident_tensor(0).unwrap();
+        assert!(mapped.file_mapped() && !copy.file_mapped());
+        assert_eq!(mapped.len(), 64);
+        assert_eq!(mapped.charged_bytes(), 64);
+        let mapped = mapped.into_retained();
+        assert_eq!(mapped.retained_bytes(), copy.into_retained().retained_bytes());
+        assert_eq!(mapped.retained_bytes().as_ptr() as usize % 16, 0);
+        source.validate_retained_tensor(&mapped).unwrap();
+        let out = source
+            .copy_resident_tensor(&mapped, 16, vec![0u8; 16].into_boxed_slice())
+            .unwrap();
+        assert_eq!(&*out, &mapped.retained_bytes()[16..32]);
+        let expected = mapped.retained_bytes().to_vec();
+        drop(source);
+        // the mapping is its own owner, like the owned copy
+        assert_eq!(mapped.retained_bytes(), expected);
+        drop(mapped);
         std::fs::remove_file(path).unwrap();
     }
 }
