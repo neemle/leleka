@@ -153,15 +153,36 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     if let Some(path) = env::var_os("LELEKA_SMOKE_PROMPTS") {
         let max_new: usize = env::var("LELEKA_SMOKE_MAX_NEW").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
         let text = std::fs::read_to_string(path).expect("prompt corpus unreadable");
+        // LELEKA_SMOKE_REPEAT serves every prompt N times (default 1) so warm timings are visible next to the first request.
+        let repeat: usize = env::var("LELEKA_SMOKE_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
         for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
             let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
-            let mut out = Vec::new();
-            let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
-            match stack.serve(&corpus_request, &mut |round| { out.extend_from_slice(round); Ok(()) }, &mut || false) {
-                Ok(outcome) => eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")),
-                Err(e) => eprintln!("DBG corpus {index} FAILED {e:?} health={:?}", stack.health()),
+            for pass in 0..repeat {
+                let mut out = Vec::new();
+                let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                let started = std::time::Instant::now();
+                let mut first: Option<std::time::Duration> = None;
+                let served = stack.serve(&corpus_request, &mut |round| {
+                    if first.is_none() { first = Some(started.elapsed()); }
+                    out.extend_from_slice(round);
+                    Ok(())
+                }, &mut || false);
+                let total = started.elapsed();
+                match served {
+                    Ok(outcome) => {
+                        if pass == 0 {
+                            eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                        }
+                        let ttft = first.unwrap_or(total);
+                        let decode_s = (total - ttft).as_secs_f64();
+                        let decode_tps = if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
+                        eprintln!("DBG corpus {index} timing pass={pass} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
+                            ids.len(), out.len(), outcome.rounds, ttft.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, decode_tps);
+                    }
+                    Err(e) => eprintln!("DBG corpus {index} pass={pass} FAILED {e:?} health={:?}", stack.health()),
+                }
             }
         }
     }
