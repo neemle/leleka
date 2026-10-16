@@ -346,6 +346,11 @@ fn original_serve_long_context_streamed_kv_smoke() {
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = resident;
+    // A prefill measurement: every request is read from the empty prompt unless
+    // LELEKA_ORIGINAL_SERVE_LONG_CONVERSATION=yes keeps the stack's conversation cache.
+    if !env::var("LELEKA_ORIGINAL_SERVE_LONG_CONVERSATION").is_ok_and(|v| v == "yes") {
+        config.conversation = None;
+    }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     eprintln!("long-smoke capacity={} expert tier {:?}", config.capacity, config.expert_tier);

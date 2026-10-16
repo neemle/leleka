@@ -132,6 +132,8 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 mod qwen_ffi;
 
 pub mod experimental;
+/// Per-command timing of the batched prompt producers (bring-up profiling only).
+pub mod command_profile;
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",

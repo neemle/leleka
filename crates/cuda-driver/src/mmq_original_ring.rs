@@ -9,6 +9,12 @@ use leleka_model_format::qwen4exp::{ResidentExpertBankSpan, TensorRole};
 use std::rc::Rc;
 #[path = "mmq_original_host_stage.rs"]
 mod host_stage;
+/// `LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA=1` (EXPERIMENTAL, diagnostic, wrong outputs): the copy ring issues no
+/// expert copies, so a profile shows the ring's compute alone. Never set in serving.
+fn skip_expert_dma() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
+}
 use host_stage::{HostStage, Job};
 const COMMAND_CAP: usize = 2048;
 trait RingArena: GroupArena {
@@ -527,7 +533,10 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let api = self.schedule.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
-        if let Some(j) = source.job {
+        if skip_expert_dma() {
+            // EXPERIMENTAL diagnostic only (wrong outputs): no expert bytes move; the slot keeps whatever blob it
+            // held, so the ring's compute runs alone. Measures the grouped MMQ cost without the PCIe stream.
+        } else if let Some(j) = source.job {
             // prefill.cpp stage_one, unpinned: the stager's page-locked copy (waits only if it is behind), then DMA
             let blob = gu * 2 + down;
             let host = self.schedule.host.as_mut().ok_or(Error::ContextPoisoned)?;

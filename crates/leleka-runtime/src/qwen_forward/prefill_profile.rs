@@ -192,6 +192,10 @@ pub(crate) fn end_chunk(first: u64, tokens: usize) {
     let covered: Duration = top.iter().map(|s| acc[s.index()]).sum();
     line.push_str(&format!(" other={:.1}", ms(total.saturating_sub(covered))));
     eprintln!("{line}");
+    let commands = leleka_cuda_driver::command_profile::take_report();
+    if !commands.is_empty() {
+        eprintln!("PREFILL-COMMANDS first={first} {commands}");
+    }
 }
 
 #[cfg(test)]
