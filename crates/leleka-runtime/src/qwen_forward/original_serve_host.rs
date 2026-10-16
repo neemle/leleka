@@ -22,7 +22,7 @@ use super::{
     gdn::GdnPrior,
     input::{InputStage, PlePrior},
     kar_ple_cache::KarPleCache,
-    original_mtp_verified_adapter::OriginalCommittedMtpReceipt,
+    original_mtp_verified_adapter::{OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft},
     original_serve_engine::DraftCompletion,
     original_serve_ledger::{LedgerCheckpoint, ServeLedger},
     original_serve_native::NativeServeHost,
@@ -37,7 +37,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadSelection, OriginalNativeHeadGraphResources, OriginalMtpFullPolicy,
+    Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalMtpFullPolicy,
     OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindow,
     OriginalVerifyWindowResult, SamplerParams, SamplerPath,
 };
@@ -95,6 +95,8 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     ledger: ServeLedger,
     /// The session origin the last window started from (the draft receipt names it).
     window_origin: Option<TargetStepOrigin>,
+    /// A draft launched behind the enqueued commit, completed after the publication (`launch_draft`).
+    launched: Option<OriginalLaunchedMtpDraft>,
 }
 
 /// Everything a host borrows, in one place so the stack can build it in one expression.
@@ -163,6 +165,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             sampling,
             ledger,
             window_origin: None,
+            launched: None,
         })
     }
 
@@ -439,6 +442,55 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         drop(p);
         let _p = profile::span("draft.drafter");
         let drafted = self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
+        let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
+            + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
+        Ok(DraftCompletion {
+            ids: drafted.ids().to_vec(),
+            probabilities: drafted.probabilities().to_vec(),
+            first_cell,
+            accepted_row: drafted.accepted_row(),
+        })
+    }
+    fn launch_draft(
+        &mut self,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        position: i64,
+        accepted_row: usize,
+        max_drafts: usize,
+        min_p: f32,
+        after: Option<&mut OriginalGpuEvent<'ctx>>,
+    ) -> Result<()> {
+        if self.launched.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let before = self.window_origin.take().ok_or(Error::IdentityMismatch)?;
+        let first = u64::try_from(position).map_err(|_| Error::InvalidPosition)?;
+        if before.next_position() != first {
+            return Err(Error::IdentityMismatch);
+        }
+        // The actor was configured for this request's draft cap; a different cap would draft another chain.
+        if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
+            return Err(Error::IdentityMismatch);
+        }
+        let launched = self.executor.launch_committing_mtp(
+            self.binding,
+            self.session,
+            self.draft,
+            window,
+            selection,
+            before,
+            accepted_row,
+            min_p,
+            self.policy,
+            after,
+        )?;
+        self.launched = Some(launched);
+        Ok(())
+    }
+    fn finish_draft(&mut self) -> Result<DraftCompletion> {
+        let launched = self.launched.take().ok_or(Error::IdentityMismatch)?;
+        let drafted = self.executor.finish_committing_mtp(self.binding, self.session, self.draft, launched, self.policy)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {
