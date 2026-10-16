@@ -244,7 +244,9 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
                     let mut offset = staging + (q * stride) as u64;
                     for part in s {
                         let bytes = source.bank.cache_source(part)?;
-                        copy.enqueue_copy_h2d(offset, bytes)?;
+                        for (at, n) in source.bank.copy_pieces(bytes) {
+                            copy.enqueue_copy_h2d(offset + at as u64, &bytes[at..at + n])?;
+                        }
                         offset += bytes.len() as u64;
                     }
                 }

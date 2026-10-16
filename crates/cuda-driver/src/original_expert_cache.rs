@@ -313,8 +313,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             let mut offset = 0usize;
             for span in spans {
                 let source = bank.cache_source(span)?;
-                let destination = handle.checked_subspan(capacity, offset, source.len())?;
-                api.copy(destination.qwen_address(), source, stream)?;
+                for (at, bytes) in bank.copy_pieces(source) {
+                    let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
+                    api.copy(destination.qwen_address(), &source[at..at + bytes], stream)?;
+                }
                 offset += source.len();
             }
             Ok(())
@@ -523,13 +525,15 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             let mut offset = 0usize;
             for span in spans {
                 let source = bank.cache_source(span)?;
-                let destination = handle.checked_subspan(capacity, offset, source.len())?;
-                self.attempted = true;
-                self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(
-                    destination.qwen_address(),
-                    source,
-                    api::Stream(0),
-                )?;
+                for (at, bytes) in bank.copy_pieces(source) {
+                    let destination = handle.checked_subspan(capacity, offset + at, bytes)?;
+                    self.attempted = true;
+                    self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(
+                        destination.qwen_address(),
+                        &source[at..at + bytes],
+                        api::Stream(0),
+                    )?;
+                }
                 offset += source.len();
             }
             Ok(())

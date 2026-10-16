@@ -295,6 +295,19 @@ mod enabled {
                 (self.inner.unregister)(bytes.as_ptr().cast_mut().cast())
             })
         }
+        /// Page-lock `len` bytes at page-aligned `start`, inside a read-only file mapping a bank retains
+        /// (CU_MEMHOSTREGISTER_READ_ONLY = 8; no device mapping): the pages are read in and stay resident, and
+        /// copies from them are DMA instead of staged.
+        pub(crate) fn register_read_only(&self, start: usize, len: usize) -> Result<()> {
+            // SAFETY: the caller passes a page range inside a live mapping it retains until `unregister_at`.
+            check("cuMemHostRegister_v2", unsafe {
+                (self.inner.register)(start as *mut c_void, len, 8)
+            })
+        }
+        pub(crate) fn unregister_at(&self, start: usize) -> Result<()> {
+            // SAFETY: identical live registered base from `register_read_only`; all consumers drained.
+            check("cuMemHostUnregister", unsafe { (self.inner.unregister)(start as *mut c_void) })
+        }
         pub(crate) fn copy_kernel(
             &self,
             actual: &mut MappedCopyArguments,
@@ -459,6 +472,12 @@ impl MappedApi {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn unregister_bank(&self, _: &[u8]) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn register_read_only(&self, _: usize, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn unregister_at(&self, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy_kernel(&self, _: &mut MappedCopyArguments, _: Stream) -> Result<()> {
