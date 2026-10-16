@@ -28,6 +28,9 @@ pub struct MappedExpertBank<'ctx> {
     /// are refused. This is the Original's `--mmap-experts` without `--resident-cpu-experts`: unpinned
     /// experts are copied, the OS file cache keeps the hot ones.
     pageable: bool,
+    /// The low-RAM RAM budget (`pin_resident`, the Original's `--resident-budget-gib`): page-aligned ranges of
+    /// the file mappings that are page-locked read-only, hottest experts first. Unregistered at close.
+    resident: std::cell::RefCell<Vec<(usize, usize)>>,
 }
 impl Context<'_> {
     pub fn mapped_expert_bank<'ctx>(
@@ -122,6 +125,7 @@ impl Context<'_> {
             page_charge: extra,
             closed: false,
             pageable,
+            resident: std::cell::RefCell::new(Vec::new()),
         };
         let guard = self.enter()?;
         let operation = (|| {
@@ -207,6 +211,112 @@ impl<'ctx> MappedExpertBank<'ctx> {
     /// True for the low-RAM source: pageable file-mapped banks, no device aliases (see the field).
     pub fn pageable(&self) -> bool {
         self.pageable
+    }
+
+    /// The low-RAM resident budget (generate.cpp `--resident-budget-gib` / `--resident-experts`,
+    /// `FileExpertSource::pin_cache_complement`): keep the experts `ranked` (hottest first, the caller leaves out
+    /// the ones the VRAM cache holds) resident in RAM, page-locked, while their gate/up/down bytes fit
+    /// `budget_bytes`. The Original copies them into a page-locked arena; here the bank's own file pages are
+    /// page-locked in place (read-only registration), which reads them in once and keeps them out of the OS's
+    /// reclaim, and makes their copies DMA. Answers are unchanged: the bytes are the same file pages. Only for
+    /// a pageable bank, once. Returns (experts held, bytes registered including page rounding).
+    pub fn pin_resident(&self, ranked: &[(u8, u32)], budget_bytes: u64) -> Result<(usize, u64)> {
+        if !self.pageable || self.closed || self.context.is_poisoned() {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        if !self.resident.borrow().is_empty() {
+            return Err(Error::InvalidSize);
+        }
+        let page = api::page_size()?;
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        let mut used = 0u64;
+        let mut held = 0usize;
+        for &(layer, expert) in ranked {
+            if layer >= 48 || expert >= 512 {
+                return Err(Error::InvalidSize);
+            }
+            let spans: Vec<(usize, usize)> = (0..3)
+                .map(|role| {
+                    let bytes = self.banks[usize::from(layer) * 3 + role].member.bytes();
+                    let each = bytes.len() / 512;
+                    (bytes.as_ptr() as usize + expert as usize * each, each)
+                })
+                .collect();
+            let need: u64 = spans.iter().map(|&(_, n)| n as u64).sum();
+            if used + need > budget_bytes {
+                continue;
+            }
+            used += need;
+            held += 1;
+            ranges.extend(spans);
+        }
+        // page-round each span inside its own mapping, then merge overlapping/adjacent ranges per mapping
+        let mut rounded: Vec<(usize, usize)> = Vec::new();
+        for &(start, len) in &ranges {
+            let bank = self
+                .banks
+                .iter()
+                .map(|b| b.member.bytes())
+                .find(|b| {
+                    let s = b.as_ptr() as usize;
+                    start >= s && start + len <= s + b.len()
+                })
+                .ok_or(Error::InvalidSize)?;
+            let lo = (bank.as_ptr() as usize) & !(page - 1);
+            let hi = (bank.as_ptr() as usize + bank.len()).next_multiple_of(page);
+            let a = (start & !(page - 1)).max(lo);
+            let b = (start + len).next_multiple_of(page).min(hi);
+            rounded.push((a, b));
+        }
+        rounded.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::new();
+        for (a, b) in rounded {
+            match merged.last_mut() {
+                // only merge inside one mapping: distinct mappings are distinct VMAs (never contiguous by
+                // assumption), so an overlap or touch can only be the same tensor's pages
+                Some(last) if a <= last.1 && self.same_mapping(last.0, b - 1) => last.1 = last.1.max(b),
+                _ => merged.push((a, b)),
+            }
+        }
+        let api = self.api.as_ref().ok_or(Error::ContextPoisoned)?;
+        let guard = self.context.enter()?;
+        let mut registered = 0u64;
+        let mut result = Ok(());
+        for &(a, b) in &merged {
+            match api.register_read_only(a, b - a) {
+                Ok(()) => {
+                    self.resident.borrow_mut().push((a, b - a));
+                    registered += (b - a) as u64;
+                }
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+        let result = combine(result, guard.finish());
+        if let Err(primary) = result {
+            // leave nothing half-built: the copies still work from pageable memory
+            let guard = self.context.enter()?;
+            let mut cleanup = Ok(());
+            for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
+                cleanup = combine(cleanup, api.unregister_at(start));
+            }
+            return combine(Err(primary), combine(cleanup, guard.finish()));
+        }
+        Ok((held, registered))
+    }
+    fn same_mapping(&self, a: usize, b: usize) -> bool {
+        let page = api::page_size().unwrap_or(4096);
+        self.banks.iter().map(|x| x.member.bytes()).any(|x| {
+            let lo = (x.as_ptr() as usize) & !(page - 1);
+            let hi = (x.as_ptr() as usize + x.len()).next_multiple_of(page);
+            a >= lo && b < hi
+        })
+    }
+    /// Bytes page-locked by `pin_resident`.
+    pub fn resident_bytes(&self) -> u64 {
+        self.resident.borrow().iter().map(|&(_, n)| n as u64).sum()
     }
     /// The device alias of a registered span: refused for pageable banks.
     fn alias(&self, span: &ResidentExpertBankSpan) -> Result<u64> {
@@ -392,6 +502,9 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let guard = self.context.enter()?;
         let mut result = Ok(());
         if let Some(api) = &self.api {
+            for (start, _) in std::mem::take(&mut *self.resident.borrow_mut()) {
+                result = combine(result, api.unregister_at(start));
+            }
             for bank in &mut self.banks {
                 if bank.registered {
                     let unregister = api.unregister_bank(bank.member.bytes());
