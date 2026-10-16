@@ -114,3 +114,5 @@ pub(crate) mod original_serve_host;
 pub(crate) mod original_serve_request;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_stack;
+// Operator profile of the serve path's host phases (LELEKA_SERVE_PROFILE).
+pub(crate) mod original_serve_profile;

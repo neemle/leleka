@@ -10,8 +10,9 @@
 //! callbacks, target/draft lineage checkpoints, the MTP ring and drafter, and the
 //! verified-window session publication; see `original_serve_host.rs`). Nothing here fabricates one of them.
 use super::contract::{Error,Result};
+use super::original_serve_profile as profile;
 use super::original_serve_engine::{DraftCompletion,OriginalServePort};
-use leleka_cuda_driver::{NativeHeadSelection,OriginalNativeHeadGraphResources,OriginalVerifier,
+use leleka_cuda_driver::{NativeHeadSelection,OriginalGpuEvent,OriginalNativeHeadGraphResources,OriginalVerifier,
     OriginalVerifyGraphResources,OriginalVerifyWindow,OriginalVerifyWindowResult};
 use std::cell::RefCell;
 
@@ -48,6 +49,13 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
     #[allow(clippy::too_many_arguments)]
     fn draft_committed(&mut self,window:OriginalVerifyWindow<'ctx>,selection:NativeHeadSelection,position:i64,
         accepted_row:usize,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion>;
+    /// `draft_committed` in generate.cpp's order: launched while the commit is enqueued and NOT yet published (the
+    /// draft stream waits `after`, the commit event, on the device), BEFORE `publish_committed`...
+    #[allow(clippy::too_many_arguments)]
+    fn launch_draft(&mut self,window:OriginalVerifyWindow<'ctx>,selection:NativeHeadSelection,position:i64,
+        accepted_row:usize,max_drafts:usize,min_p:f32,after:Option<&mut OriginalGpuEvent<'ctx>>)->Result<()>;
+    /// ...and completed AFTER it, over the published branch.
+    fn finish_draft(&mut self)->Result<DraftCompletion>;
     fn drain_draft(&mut self)->Result<()>;
     #[allow(clippy::too_many_arguments)]
     fn draft_first(&mut self,seed:&Self::Seed,t:usize,cell:i64,token:i32,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion>;
@@ -85,13 +93,22 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         let Some((position,expected))=self.pending_publish.take() else {
             return match self.verifier.wait_commit() {Ok(())=>Ok(()),Err(_)=>{self.failed=true;Err(Error::CudaExecution)}};
         };
-        if self.verifier.wait_commit().is_err() {self.failed=true;return Err(Error::CudaExecution);}
+        let waited={let _p=profile::span("commit.wait");self.verifier.wait_commit()};
+        if waited.is_err() {self.failed=true;return Err(Error::CudaExecution);}
         // The driver staged the commit tokens itself; they must be exactly the accepted prefix.
         let staged=match self.verifier.accepted_tokens() {Ok(t)=>t.to_vec(),Err(_)=>{self.failed=true;return Err(Error::CudaExecution);}};
         if staged!=expected {self.failed=true;return Err(Error::IdentityMismatch);}
+        let _p=profile::span("commit.publish");
         let published=self.host.publish_committed(&mut self.verifier,position,&expected);
         if published.is_err() {self.failed=true;}published
     }
+}
+
+/// `LELEKA_SERVE_OVERLAP=off`: settle the commit (wait + publish) before the draft launches (the earlier, serialized
+/// order; A/B control). Default: generate.cpp's order, the draft enqueued behind the commit event.
+fn overlap()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||!std::env::var("LELEKA_SERVE_OVERLAP").is_ok_and(|v|v=="off"||v=="0"))
 }
 
 impl<'ctx,R,H> OriginalServePort for NativeServePort<'ctx,R,H>
@@ -117,11 +134,11 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         let restored=self.host.restore_draft(checkpoint);
         if restored.is_err() {self.failed=true;}restored
     }
-    fn apply_pending(&mut self)->Result<()> {self.live()?;self.host.apply_pending()}
+    fn apply_pending(&mut self)->Result<()> {self.live()?;let _p=profile::span("round.apply_pending");self.host.apply_pending()}
     fn run_window(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<NativeWindow> {
         self.live()?;
         let first=usize::try_from(position).map_err(|_|Error::InvalidPosition)?;
-        let result=self.host.run_window(&mut self.verifier,position,inputs,consumed)?;
+        let result={let _p=profile::span("round.run_window");self.host.run_window(&mut self.verifier,position,inputs,consumed)?};
         // The driver's own receipt is authoritative: it must describe exactly this window.
         let t=inputs.len();
         let ok=result.rows==t&&result.first_position==first&&result.selection.ids().len()==t
@@ -179,6 +196,7 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
     fn commit_window(&mut self,window:&mut NativeWindow,keep:usize)->Result<()> {
         self.live()?;
         if keep==0||keep>window.rows||window.keep.is_some()||self.pending_publish.is_some() {return Err(Error::IdentityMismatch);}
+        let _p=profile::span("round.commit");
         if let Err(e)=self.host.commit_enqueued(keep) {self.failed=true;return Err(e);}
         if let Err(_e)=self.verifier.commit(keep,true) {self.failed=true;return Err(Error::CudaExecution);}
         window.keep=Some(keep);
@@ -190,23 +208,39 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         // window (the bank, not this receipt, owns them), so draining releases only the receipt.
         Ok(())
     }
-    fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive> {self.live()?;self.host.begin_adaptation(next_round)}
+    fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive> {self.live()?;let _p=profile::span("round.adapt");self.host.begin_adaptation(next_round)}
     fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()> {self.host.join_adaptation(work)}
     fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()> {self.live()?;self.host.stage_draft_history(consumed,next)}
     fn draft_committed(&mut self,window:&NativeWindow,position:i64,accepted_row:usize,outputs:&[i32],
         max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion> {
         self.live()?;
+        let _p=profile::span("round.draft_committed");
         // Literal order: commit enqueued first, draft depends on its event on the same stream.
         if window.keep!=Some(accepted_row+1)||window.position!=position||outputs!=window.ids.as_slice() {
             return Err(Error::IdentityMismatch);
         }
-        // The MTP receipt names the PUBLISHED branch: the commit event completes and the session is
-        // published before the draft launches (the overlap of the Original is traded for exactness).
+        if overlap() && self.pending_publish.is_some() {
+            // generate.cpp: commit -> draft on one stream, the host waits only for the draft's tokens. The draft is
+            // enqueued behind the commit event; the session is published (commit wait, witnesses) while it runs, and
+            // the draft completes only over that published branch.
+            let completed=self.verifier.completed_window().map_err(|_|Error::IdentityMismatch);
+            let selection=window.selection.borrow_mut().take().ok_or(Error::IdentityMismatch);
+            let (completed,selection)=match (completed,selection) {(Ok(c),Ok(s))=>(c,s),(Err(e),_)|(_,Err(e))=>return Err(e)};
+            let launched={let _p=profile::span("draft.launch");
+                self.host.launch_draft(completed,selection,position,accepted_row,max_drafts,min_p,self.verifier.pending_commit_event())};
+            if let Err(e)=launched {self.failed=true;return Err(e);}
+            self.settle_commit()?;
+            let finished={let _p=profile::span("draft.finish");self.host.finish_draft()};
+            if finished.is_err() {self.failed=true;}
+            return finished;
+        }
+        // Serialized: the MTP receipt names the PUBLISHED branch, the commit event completes and the session is
+        // published before the draft launches.
         self.settle_commit()?;
         let completed=self.verifier.completed_window().map_err(|_|Error::IdentityMismatch);
         let selection=window.selection.borrow_mut().take().ok_or(Error::IdentityMismatch);
         let (completed,selection)=match (completed,selection) {(Ok(c),Ok(s))=>(c,s),(Err(e),_)|(_,Err(e))=>return Err(e)};
-        let draft=self.host.draft_committed(completed,selection,position,accepted_row,max_drafts,min_p,coupled);
+        let draft={let _p=profile::span("draft.mtp");self.host.draft_committed(completed,selection,position,accepted_row,max_drafts,min_p,coupled)};
         if draft.is_err() {self.failed=true;}draft
     }
     fn drain_draft(&mut self)->Result<()> {

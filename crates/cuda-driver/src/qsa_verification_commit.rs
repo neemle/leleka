@@ -39,6 +39,16 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  /// The aggregate retains this actual owner after the short borrow ends.
  pub(crate) fn with_image<R>(&self,layer:usize,consume:impl FnOnce([&DeviceBuffer<'ctx>;4],&DeviceBuffer<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12{return Err(Error::InvalidQwenShape)}let i=self.indices[layer].try_borrow().map_err(|_|Error::InvalidQwenShape)?;consume([i.image[0].as_ref().ok_or(Error::ContextPoisoned)?,i.image[1].as_ref().ok_or(Error::ContextPoisoned)?,i.image[2].as_ref().ok_or(Error::ContextPoisoned)?,i.image[3].as_ref().ok_or(Error::ContextPoisoned)?],self.gamma[layer])}
  pub(crate) fn with_committed_index<R>(&self,layer:usize,consume:impl FnOnce(&mut OriginalQsaResidentIndex<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12||self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}let mut i=self.indices[layer].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;if i.in_flight||i.unpublished{return Err(Error::InvalidQwenShape)}consume(&mut i)}
+ /// `with_committed_index(.., checkpoint)` of all twelve layers in one fenced batch (`checkpoint_fenced_all`): the
+ /// caller (the verifier) has waited its commit event, the only writer of these images.
+ pub(crate) fn checkpoint_committed_all(&self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<[OriginalQsaIndexCheckpoint<'ctx>;12]>{
+  self.validate_context(self.context)?;if self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}
+  let mut held=Vec::new();held.try_reserve_exact(12).map_err(|_|Error::HostAllocation)?;
+  for i in &self.indices{held.push(i.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?)}
+  let mut refs:Vec<&mut OriginalQsaResidentIndex<'ctx>>=held.iter_mut().map(|i|&mut **i).collect();
+  let saved=OriginalQsaResidentIndex::checkpoint_fenced_all(&mut refs,ws)?;
+  saved.try_into().map_err(|_|Error::InvalidQwenShape)
+ }
  /// Access to the genuine mapped K/V owner is restricted to the driver graph
  /// bridge.  A caller cannot mint a prefix from an index snapshot.
  pub(crate) fn with_committed_mapped<R>(&self,layer:usize,consume:impl FnOnce(&mut OriginalQsaMappedJournal<'ctx>)->Result<R>)->Result<R>{self.validate_context(self.context)?;if layer>=12||self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?.armed{return Err(Error::InvalidQwenShape)}let mut m=self.mapped[layer].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;consume(&mut m)}

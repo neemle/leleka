@@ -169,6 +169,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     blobs: &ExpertBlobSizes,
     max_t: usize,
     max_cells: usize,
+    pcie_mode: u8,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
     let dense = weights.dense;
     // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
@@ -178,6 +179,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         return Err(AssembleFailure { failure, owners: Some(owners) });
     }
     // Everything that can be refused WITHOUT consuming the owners is checked first.
+    let p = super::original_serve_profile::span("assemble.prepare");
     let prepare = (|| -> std::result::Result<_, ServeFailure> {
         let geometry = verify_geometry(max_t, max_cells, blobs)?;
         blobs.layout()?;
@@ -192,6 +194,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         let gamma = dense.original_verify_qsa_gamma(binding)?;
         Ok((geometry, canonical, gamma))
     })();
+    drop(p);
     let (geometry, mut canonical, gamma) = match prepare {
         Ok(parts) => parts,
         Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
@@ -212,10 +215,15 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
     let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
         mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let p = super::original_serve_profile::span("assemble.qsa_journal");
     let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
         .map_err(AssembleFailure::lost)?;
+    drop(p);
     let recorded = (|| -> std::result::Result<_, ServeFailure> {
+        let p = super::original_serve_profile::span("assemble.verifier_new");
         let mut verifier = OriginalVerifier::<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>::new(context, geometry)?;
+        drop(p);
+        let p = super::original_serve_profile::span("assemble.aggregates");
         let built = (|| -> std::result::Result<(Vec<Option<OriginalVerifyWindowResources<'a, 'ctx>>>, OriginalVerifyWindowResources<'a, 'ctx>), ServeFailure> {
             let mut windows = Vec::new();
             windows.try_reserve_exact(max_t).map_err(|_| Error::InputAllocation)?;
@@ -238,6 +246,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             let commit = aggregate(max_t)?;
             Ok((windows, commit))
         })();
+        drop(p);
         let (mut windows, commit) = match built {
             Ok(parts) => parts,
             Err(failure) => {
@@ -245,11 +254,20 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
                 return Err(failure);
             }
         };
+        let _ = leleka_cuda_driver::original_capture_timing::take();
+        let _p = super::original_serve_profile::span("assemble.record_all");
+        // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
+        let mut policy = OriginalVerifyWindowPolicy::mode17();
+        policy.pcie_mode = pcie_mode;
         let recorded = verifier.record_all(
-            OriginalVerifyWindowPolicy::mode17(),
+            policy,
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
             commit,
         );
+        let (capture_ms, instantiate_ms, modules_ms) = leleka_cuda_driver::original_capture_timing::take();
+        super::original_serve_profile::add("record.capture", capture_ms);
+        super::original_serve_profile::add("record.instantiate", instantiate_ms);
+        super::original_serve_profile::add("record.modules", modules_ms);
         if let Err(error) = recorded {
             // dropping the unused aggregates and closing the verifier releases every journal reference
             drop(windows);

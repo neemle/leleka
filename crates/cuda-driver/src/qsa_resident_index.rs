@@ -1,19 +1,30 @@
 //! Live Original index image. Only actual checkpoint copies and accepted-key
 //! replay create prefix authority; a final image cannot be relabelled earlier.
 use super::*;
-use std::{cell::Cell,rc::Rc};
+use std::{cell::{Cell,RefCell},rc::{Rc,Weak}};
 use super::resident_transfer::Transfer;
 fn image_bytes()->usize{sizes()[0]+1536+512+4}
 const CHECKPOINT_BYTES:usize=1536+512+512+4;
 struct Origin;
 struct Coverage{end:Cell<usize>}
-struct Saved<'ctx>{origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,end:usize,bytes:DeviceBuffer<'ctx>}
+struct Saved<'ctx>{origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,end:usize,bytes:DeviceBuffer<'ctx>,pool:Weak<RefCell<Vec<DeviceBuffer<'ctx>>>>}
+/// Checkpoint buffers a live index keeps for reuse: a superseded checkpoint returns its 2564 bytes here instead of
+/// `cuMemFree` (which waits for the device), and the next one takes them instead of `cuMemGetInfo` + `cuMemAlloc`.
+const POOLED:usize=64;
+impl Drop for Saved<'_>{fn drop(&mut self){
+ let Some(pool)=self.pool.upgrade() else{return};if self.bytes.context.is_poisoned()||self.bytes.len()!=CHECKPOINT_BYTES{return}
+ let Ok(mut pool)=pool.try_borrow_mut() else{return};if pool.len()>=POOLED||pool.try_reserve(1).is_err(){return}
+ let Some(handle)=self.bytes.handle.take() else{return};
+ // The allocation moves to the pool unchanged (still charged to the context); this owner no longer frees it.
+ pool.push(DeviceBuffer{context:self.bytes.context,handle:Some(handle),bytes:self.bytes.bytes,_thread:std::marker::PhantomData});
+}}
 #[derive(Clone)]
 pub struct OriginalQsaIndexCheckpoint<'ctx>(Rc<Saved<'ctx>>);
 impl OriginalQsaIndexCheckpoint<'_>{pub fn next_position(&self)->usize{self.0.end}pub fn device_bytes(&self)->usize{CHECKPOINT_BYTES}pub fn validate_retained(&self,context:&Context<'_>)->Result<()>{if !std::ptr::eq(context,self.0.bytes.context){return Err(Error::ContextMismatch)}if self.0.bytes.context.is_poisoned(){return Err(Error::ContextPoisoned)}if self.0.end>crate::serving_context::geometry().cells()||self.0.end>self.0.coverage.end.get()||self.0.bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidQwenShape)}self.0.bytes.handle.ok_or(Error::ContextPoisoned)?.validate_projection_extent(CHECKPOINT_BYTES,4)}}
 pub struct OriginalQsaResidentIndex<'ctx>{
  pub(super) context:&'ctx Context<'ctx>,origin:Rc<Origin>,epoch:u64,coverage:Rc<Coverage>,pub(super) end:usize,
  image:[Option<DeviceBuffer<'ctx>>;4],copy:Option<Transfer>,failed:bool,pub(super) in_flight:bool,pub(super) unpublished:bool,
+ pool:Rc<RefCell<Vec<DeviceBuffer<'ctx>>>>,
 }
 impl<'ctx> Context<'ctx>{pub fn original_qsa_resident_index(&'ctx self)->Result<OriginalQsaResidentIndex<'ctx>>{OriginalQsaResidentIndex::new(self)}}
 impl<'ctx> OriginalQsaResidentIndex<'ctx>{
@@ -22,7 +33,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
   let n=image_bytes().checked_add(RESERVE).ok_or(Error::BudgetExceeded)?;
   if context.is_poisoned(){return Err(Error::ContextPoisoned)}
   if context.allocated_bytes().checked_add(n).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<n{return Err(Error::BudgetExceeded)}
-  let mut s=Self{context,origin:Rc::new(Origin),epoch:0,coverage:Rc::new(Coverage{end:Cell::new(0)}),end:0,image:std::array::from_fn(|_|None),copy:None,failed:false,in_flight:false,unpublished:false};
+  let mut s=Self{context,origin:Rc::new(Origin),epoch:0,coverage:Rc::new(Coverage{end:Cell::new(0)}),end:0,image:std::array::from_fn(|_|None),copy:None,failed:false,in_flight:false,unpublished:false,pool:Rc::new(RefCell::new(Vec::new()))};
   let op=(||->Result<()>{s.copy=Some(Transfer::new()?);
    // One-time bounded initialization, never a whole host index image. Each
    // upload owns its actual staging until completion; no 33MiB host allocation.
@@ -49,12 +60,39 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
   if result.is_err(){self.failed=true}result
  }
  pub fn checkpoint(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{self.validate()?;if self.in_flight||self.unpublished{return Err(Error::InvalidQwenShape)}self.save(ws)}
- pub(super) fn save(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
+ /// A checkpoint buffer: a pooled one, else a new allocation under the usual admission.
+ fn checkpoint_buffer(&self)->Result<DeviceBuffer<'ctx>>{
+  if let Some(b)=self.pool.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.pop(){if std::ptr::eq(b.context,self.context)&&b.len()==CHECKPOINT_BYTES&&b.handle.is_some(){return Ok(b)}let _=b.release();}
   let n=CHECKPOINT_BYTES+RESERVE;if self.context.allocated_bytes().checked_add(n).is_none_or(|x|x>self.context.budget_bytes())||self.context.memory_info()?.0<n{return Err(Error::BudgetExceeded)}
-  let b=self.context.allocate(CHECKPOINT_BYTES)?;let h=b.handle.ok_or(Error::ContextPoisoned)?;
-  let op=self.copy_ranges(ws,&[(self.h(1,0,1536)?,h.checked_subspan(CHECKPOINT_BYTES,0,1536)?,1536),(self.h(2,0,512)?,h.checked_subspan(CHECKPOINT_BYTES,1536,512)?,512),(self.h(0,self.end/4*512,512)?,h.checked_subspan(CHECKPOINT_BYTES,2048,512)?,512),(self.h(3,0,4)?,h.checked_subspan(CHECKPOINT_BYTES,2560,4)?,4)]);
+  self.context.allocate(CHECKPOINT_BYTES)
+ }
+ /// The four checkpoint copies of the current image into `h` (index image -> checkpoint bytes).
+ fn save_ranges(&self,h:ffi::BufferHandle)->Result<[(ffi::BufferHandle,ffi::BufferHandle,usize);4]>{
+  Ok([(self.h(1,0,1536)?,h.checked_subspan(CHECKPOINT_BYTES,0,1536)?,1536),(self.h(2,0,512)?,h.checked_subspan(CHECKPOINT_BYTES,1536,512)?,512),(self.h(0,self.end/4*512,512)?,h.checked_subspan(CHECKPOINT_BYTES,2048,512)?,512),(self.h(3,0,4)?,h.checked_subspan(CHECKPOINT_BYTES,2560,4)?,4)])
+ }
+ fn saved(&self,b:DeviceBuffer<'ctx>)->OriginalQsaIndexCheckpoint<'ctx>{
+  OriginalQsaIndexCheckpoint(Rc::new(Saved{origin:self.origin.clone(),epoch:self.epoch,coverage:self.coverage.clone(),end:self.end,bytes:b,pool:Rc::downgrade(&self.pool)}))
+ }
+ pub(super) fn save(&mut self,ws:&mut NativeBatchWorkspace<'ctx>)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
+  let b=self.checkpoint_buffer()?;let h=b.handle.ok_or(Error::ContextPoisoned)?;
+  let op=self.save_ranges(h).and_then(|ranges|self.copy_ranges(ws,&ranges));
   if let Err(e)=op{if self.context.is_poisoned(){std::mem::forget(b)}else{let _=b.release();}return Err(e)}
-  Ok(OriginalQsaIndexCheckpoint(Rc::new(Saved{origin:self.origin.clone(),epoch:self.epoch,coverage:self.coverage.clone(),end:self.end,bytes:b})))
+  Ok(self.saved(b))
+ }
+ /// `checkpoint` of several committed images at once, AFTER the caller fenced every writer of them (the verifier's
+ /// commit event): one stream-ordered batch of copies and one stream drain, without the context-wide synchronize a
+ /// lone checkpoint makes (that waited for the adaptive expert swaps and the draft too). Same bytes as `checkpoint`.
+ pub(crate) fn checkpoint_fenced_all(indices:&mut [&mut OriginalQsaResidentIndex<'ctx>],ws:&mut NativeBatchWorkspace<'ctx>)->Result<Vec<OriginalQsaIndexCheckpoint<'ctx>>>{
+  let first=indices.first().ok_or(Error::InvalidQwenShape)?.context;
+  for i in indices.iter(){i.validate()?;if !std::ptr::eq(i.context,first){return Err(Error::ContextMismatch)}if i.in_flight||i.unpublished{return Err(Error::InvalidQwenShape)}}
+  ws.validate_context(first)?;
+  let mut buffers:Vec<DeviceBuffer<'ctx>>=Vec::new();buffers.try_reserve_exact(indices.len()).map_err(|_|Error::HostAllocation)?;
+  let mut copies=Vec::new();copies.try_reserve_exact(4*indices.len()).map_err(|_|Error::HostAllocation)?;
+  let staged=(||->Result<()>{for i in indices.iter(){let b=i.checkpoint_buffer()?;let h=b.handle.ok_or(Error::ContextPoisoned)?;buffers.push(b);
+   for(src,dst,n)in i.save_ranges(h)?{if n==0||src.overlaps(n,dst,n){return Err(Error::OutputAliasesInput)}src.validate_projection_extent(n,1)?;dst.validate_projection_extent(n,1)?;copies.push((src.qwen_address(),dst.qwen_address(),n));}}Ok(())})();
+  let copied=staged.and_then(|()|indices[0].copy.as_ref().ok_or(Error::ContextPoisoned)?.copy_fenced(first,ws,&copies));
+  if let Err(e)=copied{for i in indices.iter_mut(){i.failed=true}for b in buffers{if first.is_poisoned(){std::mem::forget(b)}else{let _=b.release();}}return Err(e)}
+  Ok(indices.iter().zip(buffers).map(|(i,b)|i.saved(b)).collect())
  }
  pub fn restore(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{if self.in_flight{return Err(Error::InvalidQwenShape)}self.restore_private(ws,s)}
  pub(super) fn restore_private(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<()>{self.validate_checkpoint(s)?;
@@ -78,6 +116,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
  pub(super) fn provisional_end(&mut self,end:usize){self.end=end;self.coverage.end.set(end);}
  pub fn close(mut self)->Result<()>{self.close_inner()}
  fn close_inner(&mut self)->Result<()>{self.failed=true;let mut result=Ok(());
+  if let Ok(mut pool)=self.pool.try_borrow_mut(){for b in pool.drain(..){if self.context.is_poisoned(){std::mem::forget(b)}else{result=combine(result,b.release())}}}
   if let Some(m)=self.copy.take(){if self.context.is_poisoned()||self.in_flight{std::mem::forget(m);result=Err(Error::ContextPoisoned)}else{drop(m)}}
   for b in &mut self.image{if let Some(b)=b.take(){if self.context.is_poisoned()||self.in_flight{std::mem::forget(b);result=combine(result,Err(Error::ContextPoisoned))}else{result=combine(result,b.release())}}}result
  }

@@ -30,6 +30,7 @@ use super::{
     original_serve_host::{HostOwners, OriginalServeHost, RequestSampling},
     original_serve_native::NativeServePort,
     original_serve_pool::{CpuExpertPool, OriginalServePool},
+    original_serve_profile as profile,
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
     original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, VerifyWeights, PLE_HISTORY_BYTES},
@@ -492,16 +493,32 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if base.position != (n as u64 - 1) {
             return Err(Error::IdentityMismatch.into());
         }
+        // generate.cpp `ver.set_pcie_mode`: only a window that can stage anything over PCIe records the copy kernel.
+        let pcie_mode = match (expert_cache.as_ref(), moe.original_expert_bank()) {
+            (Some(_), Some(bank)) if config.expert_tier.pcie_num() > 0 => {
+                config.expert_tier.pcie_mode.graph_mode(bank.pageable(), blobs.spans_tile_blobs()).ok_or(Error::Unsupported(
+                    super::contract::Stage::Session,
+                ))?
+            }
+            _ => 0,
+        };
+        let p = profile::span("decode.seed_ple");
         seed_ple_history(&base, ple_history).map_err(|f| SpecError::Forward(f.error))?;
+        drop(p);
         // the window reads the shared experts of all 48 layers in place: load/refresh them together first
+        let p = profile::span("decode.shared");
         let shared = moe.ensure_original_verify_shared(binding)?;
+        drop(p);
         crate::bringup_trace!("DBG[{:.0}s] decode: shared experts loaded", dbg_el());
         let owners = executor.take_qsa_owners()?;
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
         let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
+        let p = profile::span("decode.assemble");
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
+            pcie_mode,
         );
+        drop(p);
         crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
         let resources = match assembled {
             Ok(resources) => resources,
@@ -570,6 +587,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     Ok(mut engine) => {
                         crate::bringup_trace!("DBG[{:.0}s] decode: engine ready, serving", dbg_el());
                         let started = Instant::now();
+                        let serve_span = profile::span("decode.serve");
                         let result = engine.set_min_p(request.spec_min_p).map_err(SpecError::Forward).and_then(|()| {
                             serve_request(
                                 controller,
@@ -583,6 +601,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                                 || started.elapsed().as_secs_f64() * 1e3,
                             )
                         });
+                        drop(serve_span);
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
                         // conversation cache: the session can be continued as is only when the draft ring
@@ -611,14 +630,21 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         // The MTP drafter's cached round programs and staged window are bound to THIS verifier's bank: release them before the
         // bank closes (it is shared while they live) and so the next request captures against its own bank.
-        if let Err(error) = executor.mtp_release_verifier(binding) {
+        let p = profile::span("decode.release_mtp");
+        let released = executor.mtp_release_verifier(binding);
+        drop(p);
+        if let Err(error) = released {
             operator_line("release MTP verifier bindings", &failure(error));
             broken.get_or_insert(error);
         }
         // Close the verifier (drains both streams, drops the graphs) and take the physical owners back at
         // the session's lineage; an abandoned window is rolled back there.
-        match disassemble(DecodeResources { verifier, qsa, slots }) {
+        let p = profile::span("decode.disassemble");
+        let disassembled = disassemble(DecodeResources { verifier, qsa, slots });
+        drop(p);
+        match disassembled {
             Ok(owners) => {
+                let _p = profile::span("decode.adopt");
                 if let Err(error) = executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners) {
                     broken.get_or_insert(error);
                 }
@@ -649,9 +675,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         if let Some(cache) = self.expert_cache.as_mut() {
+            let _p = profile::span("prefill.wait_swaps");
             cache.wait_swaps().map_err(|e| SpecError::Forward(super::original_serve_verifier::driver_error(&e)))?;
         }
+        let p = profile::span("prefill.read");
         let read = self.prefill_actions(request, resume, cancel);
+        drop(p);
+        let _p = profile::span("prefill.refill");
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
             (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache).map(|_| ()),
             _ => Ok(()),
@@ -921,6 +951,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         if let Some(error) = self.broken {
             return Err(error);
         }
+        let _p = profile::span("request.reset");
         let result = (|| {
             let empty = self.empty_session.rebased_empty(&self.session)?;
             self.executor.restore_session(self.binding, &self.dense, &mut self.session, &empty)?;
@@ -972,6 +1003,13 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         let started = Instant::now();
         let result = self.decode_phase(request, emit, cancel);
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
+        profile::add("decode.phase", self.timing.1);
+        // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
+        let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
+        profile::add("mtp.capture", capture_ms);
+        profile::add("mtp.instantiate", instantiate_ms);
+        profile::add("prefill.phase", self.timing.0);
+        profile::report("request");
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {

@@ -177,6 +177,17 @@ pub(crate) static EXPERTS: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: original_verify_window_moe_experts.ptx (grouped native expert gate/up and down)",
 };
 
+/// The verify window's PCIe staging copy over the three-span expert source (`original_verify_window_pcie.cu`:
+/// `fetch_blobs_kernel` reading the gate/up/down aliases of each PCIe expert; PTX compiled with nvcc 13.2.86 for
+/// sm_120, sm_86 companion in `sm86_table`), launched only by windows recorded with `pcie_mode` 2.
+pub(crate) static PCIE: AssetSpec = AssetSpec {
+    name: "original_verify_window_pcie.ptx",
+    ptx: include_bytes!("original_verify_window_pcie.ptx"),
+    sha: [203, 235, 50, 63, 118, 71, 104, 47, 238, 158, 211, 241, 47, 183, 183, 165, 179, 235, 25, 47, 33, 102, 198, 236, 150, 184, 29, 85, 195, 186, 185, 209],
+    entries: &["verify_fetch_spans_kernel"],
+    unsealed: "Original verifier asset unsealed: original_verify_window_pcie.ptx (PCIe span staging copy)",
+};
+
 /// Every module the MoE producers may launch from (the lead loads them all before capture).
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     vec![
@@ -191,6 +202,7 @@ pub(crate) fn assets() -> Vec<&'static AssetSpec> {
         &S2_HITS,
         &COMBINE,
         &EXPERTS,
+        &PCIE,
     ]
 }
 

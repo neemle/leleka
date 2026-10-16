@@ -109,6 +109,24 @@ impl<'ctx> OriginalDraftSession<'ctx>{
         if ring.is_failed()||self.context.is_poisoned(){self.failed=true;}
         result
     }
+    /// `with_mtp_transition_ring` for a draft LAUNCHED while the verifier's commit of `prospective` is enqueued and
+    /// not yet published (generate.cpp enqueues the draft behind the commit): the session still stands exactly at
+    /// `before`; `prospective` must be the same branch, further on. The completion is published only through
+    /// `with_mtp_transition_ring` + `publish_mtp_completion` once the session holds `prospective`.
+    pub(in crate::qwen_forward) fn with_mtp_launch_ring<R>(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,before:&TargetStepOrigin,prospective:&TargetStepOrigin,
+        execute:impl FnOnce(&mut MtpOriginalInt8<'ctx>,&MtpInt8Snapshot)->Result<R>)->Result<R>{
+        if self.failed||!self.binding.matches(&binding.identity())||!self.origin.same_prefix(before)
+            ||!before.same_branch(prospective)||!std::ptr::eq(self.context,session.mtp_context()?){return Err(Error::IdentityMismatch);}
+        before.validate(session)?;
+        if prospective.next_position()<=before.next_position(){return Err(Error::IdentityMismatch);}
+        let ring=self.ring.as_mut().ok_or(Error::IdentityMismatch)?;
+        ring.validate_context(self.context).map_err(draft_driver_error)?;
+        ring.validate_snapshot(&self.snapshot).map_err(draft_driver_error)?;
+        let result=execute(ring,&self.snapshot);
+        if ring.is_failed()||self.context.is_poisoned(){self.failed=true;}
+        result
+    }
     /// Rebinds only the independent MTP ring after its fully drained source
     /// draft.  The target state was committed by the verifier beforehand; this
     /// is deliberately incapable of minting or modifying a target origin.

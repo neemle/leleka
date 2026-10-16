@@ -49,7 +49,8 @@ The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
 | `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS` = `auto` \| N | `--expert-cache` | off (a profile alone means auto) |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes` | `--expert-cache-per-layer` | global |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=P` | `--expert-profile` | none |
-| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0 (see below) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0.55 (job 802) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_MODE` = `auto` \| `dma` \| `kernel` | `--pcie-mode` | auto (the copy kernel when the bank has device aliases) |
 | `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS` | `--adapt-every` / `--adapt-swaps` | 4 / 96 |
 | `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB` | `--vram-reserve-mib` / port only | 700 / 1024 (auto sizing) |
 | `LELEKA_ORIGINAL_SERVE_PREFILL_BORROW=no` | `--no-prefill-borrow` | borrow (with a profile) |
@@ -60,9 +61,14 @@ What runs, literally after generate.cpp / expert_source.cpp:
   3/4 retry), filled from the profile in rank order through the registered model bank (per-layer skips a full
   layer, global stops at the first refusal) and slot 0 is read back.
 * Each verify-window layer group is split on its own routed ids (`split_group`): resident experts are VRAM groups,
-  the last `nmiss * pcie_num >> 8` misses (at most the staging blobs, at most 64) are staged by DMA on the copy
-  stream (flag B raised by a host function after the copies), the rest go to the CPU pool, which computes only its
-  entries and zeroes the GPU's. The plan is published (flag A) before the CPU starts. Every VRAM pointer is a
+  the last `nmiss * pcie_num >> 8` misses (at most the staging blobs, at most 64) are staged over PCIe, the rest go
+  to the CPU pool, which computes only its entries and zeroes the GPU's. Staging (`--pcie-mode`): the copy kernel
+  (mode 2, generate.cpp's default) - the plan carries the device aliases of each PCIe expert's three registered spans
+  (`ptr2[3q+r]`), flag B rises at once, and the window graph copies them into staging slot `q` after wait B
+  (`verify_fetch_spans_kernel`, `original_verify_window_pcie.cu`: fetch_blobs over three spans, gate|up|down exactly as
+  the DMA wrote them) and rebases `ptr2[q]`; no host CUDA call sits inside the window. `dma` (mode 0) keeps the
+  per-span `cuMemcpyHtoDAsync` on the copy stream and the host-function flag B. The pageable low-RAM bank has no
+  aliases: `auto` takes DMA there. The plan is published (flag A) before the CPU starts. Every VRAM pointer is a
   fenced slot whose owner is checked against the doorbell's ids.
 * Adaptive tier: per (layer, expert) routed counts; every `adapt_every` rounds the most-routed misses (count >= 2)
   replace the least-routed residents of their layer while the gain is >= 1.5, best `adapt_swaps`, then counts
@@ -77,9 +83,7 @@ differ slightly from one without it, and a repeated greedy request may differ af
 
 Deviations: the loan is sized for the configured chunk, not per request (`Prefill::relayout`): the prompt executor
 is built for exactly one capacity; without a loan the prompt path has no cache hits (the driver only serves them
-from a lent prefix); `pcie_frac` defaults to 0 because the Original's 0.55 is for its copy kernel over a pinned
-contiguous complement, while this port stages the three per-tensor spans by DMA (`pcie_mode` 0, the mode the
-window graph records); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
+from a lent prefix); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
 ported (`cpu_order` only concerns the S2 hit kernel, not native packs).
 
 Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-runtime --lib -- --ignored
@@ -140,8 +144,18 @@ The verifier owns the canonical GDN image, the PLE history and the twelve QSA in
 phase. After each commit event the host publishes the accepted rows (position, predecessors and the twelve
 resident QSA witnesses, read from the verifier's own journal) to the session. The recurrent GDN/PLE state
 lags and is read back once at the end of the phase when a consumer needs it (`StackConfig::settle_state`);
-while it lags the session refuses prompt transactions and checkpoints. Commit and draft are serialized: the
-commit event completes and the session is published before the draft launches.
+while it lags the session refuses prompt transactions and checkpoints.
+
+Per round, in generate.cpp's order: the commit graph is enqueued, the MTP draft is launched behind it (the draft
+stream waits the commit event on the device: `OriginalMtpDrafter::launch_from_verifier`, against the branch the
+commit will publish, validated while the session still stands at the window's origin), then the host waits the
+commit event and publishes the session while the draft runs, and the draft is read back and its ring published
+only once the session holds exactly that origin (`finish_from_verifier`). The twelve witness checkpoints are one
+fenced batch after the commit event (`OriginalVerifier::checkpoint_committed_qsa_all`: stream-ordered copies, one
+drain, pooled checkpoint buffers) and the rows are published without a context synchronize
+(`publish_original_verified_rows_fenced`); a context synchronize would also wait for the adaptive swaps the
+Original runs beside the commit. A/B controls: `LELEKA_SERVE_OVERLAP=off` (settle, then draft) and
+`LELEKA_SERVE_PUBLISH=serial` (per-layer checkpoints with a context synchronize each).
 
 ## Running the GPU smoke
 
@@ -172,21 +186,28 @@ first missing producer's name; that is the expected result until they are bound.
   (`mmq_original_group_*`, `mtp_original_scalar_{gr,norm}`, `native_parity`) are still reported as unsealed. All 21 former window producers are bound by the
   planner; the runtime attaches projections, hyper-connection/PLE, QSA and router/shared-expert operands
   (`dense_original_verify.rs`, `cache_original_verify.rs`) to every window graph.
-* A new `OriginalVerifier` is assembled and its graphs captured for every request (the QSA owners move one
-  way into its journal); keeping one alive across requests needs a re-seed path.
+* A new `OriginalVerifier` is assembled and its graphs captured for every request: ~110 ms of each TTFT on the 5090
+  (job 800: canonical GDN upload 17 ms, seven graph captures 91 ms) plus ~13 ms of teardown. Keeping one alive is not
+  a local change: every window binding (`OriginalVerifyWindowResources<'a>`: projections, hc/PLE, QSA, MoE weights,
+  the GDN journal) borrows the stack's own dense and MoE caches, which the stack owns (self-reference; the crate
+  forbids `unsafe`) and which the prompt path mutates between decode phases (`&mut MoeWeightCache`, shared experts
+  reloaded by `ensure_original_verify_shared`), and the twelve QSA owners move one way into the verifier's journal
+  while the prompt path needs them back. A re-seed path needs the bindings to own (or `Rc`) their buffers, shared
+  experts pinned at fixed addresses, and a journal that lends and re-admits the same physical owners. The prompt's
+  lent-slot refill (~49 ms per request) is host time spent in `original_expert_spans`' per-call scan, not copy time:
+  queueing it beside the capture saved nothing (job 801, reverted); cached span admission would.
 * Routed experts run on the all-CPU pool unless the VRAM expert tier is selected (above); it is not yet measured
   on the real model. The prefill chunk is an operator choice (default 2048) instead of the Original's
   slot-derived ladder.
 * Short prompts also take the batched prefill (the Original reads <= 64 tokens through verify windows).
-* Commit/draft overlap of the Original is traded for exactness (see above).
 * `draft_first` (CLI only), scaled RoPE tables (`STRATA_ROPE_TABLE`), multi-stage and vision requests are not
   supported.
 * Conversation cache: parking and live continuation after an undrafted last window are not bound; no long
   multi-turn agent session (many requests, eviction under the 6-checkpoint chain) has run on the GPU yet. The
   one-token prompt (no prompt append, so no streamed-KV resolver) is fixed by
   `OriginalQsaMappedJournal::ensure_resolver` at assemble (model-free GPU test and the real-model smokes pass).
-* Host-side rolling costs not measured: 12 small device checkpoints per committed round, one GDN readback per
-  request when `settle_state` is on.
+* `LELEKA_SERVE_PROFILE=1` prints one `DBG profile request:` line per request (named host phase spans, see
+  `original_serve_profile.rs`); jobs 800-803 below are the first measurements.
 
 ## Running the conversation smoke
 

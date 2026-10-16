@@ -22,11 +22,12 @@ use super::{
     gdn::GdnPrior,
     input::{InputStage, PlePrior},
     kar_ple_cache::KarPleCache,
-    original_mtp_verified_adapter::OriginalCommittedMtpReceipt,
+    original_mtp_verified_adapter::{OriginalCommittedMtpReceipt, OriginalLaunchedMtpDraft},
     original_serve_engine::DraftCompletion,
     original_serve_ledger::{LedgerCheckpoint, ServeLedger},
     original_serve_native::NativeServeHost,
     original_serve_pool::OriginalServePool,
+    original_serve_profile as profile,
     original_serve_verifier::{driver_error, read_ple_history, ServeFailure},
     output_native::OriginalNativePenaltyHistory,
     session::{
@@ -36,7 +37,7 @@ use super::{
 };
 use crate::model_binding::qwen4exp_input::{BoundLayerKind, ModelBinding};
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadSelection, OriginalNativeHeadGraphResources, OriginalMtpFullPolicy,
+    Context, DeviceBuffer, NativeHeadSelection, OriginalGpuEvent, OriginalNativeHeadGraphResources, OriginalMtpFullPolicy,
     OriginalVerifier, OriginalVerifyGraphResources, OriginalVerifyQsaJournal, OriginalVerifyWindow,
     OriginalVerifyWindowResult, SamplerParams, SamplerPath,
 };
@@ -94,6 +95,8 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     ledger: ServeLedger,
     /// The session origin the last window started from (the draft receipt names it).
     window_origin: Option<TargetStepOrigin>,
+    /// A draft launched behind the enqueued commit, completed after the publication (`launch_draft`).
+    launched: Option<OriginalLaunchedMtpDraft>,
 }
 
 /// Everything a host borrows, in one place so the stack can build it in one expression.
@@ -111,6 +114,12 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
     pub(in crate::qwen_forward) slots: [usize; 12],
     pub(in crate::qwen_forward) ple_history: &'a DeviceBuffer<'ctx>,
     pub(in crate::qwen_forward) policy: &'a OriginalMtpFullPolicy,
+}
+
+/// `LELEKA_SERVE_PUBLISH=serial`: the per-layer checkpoint publication (A/B control of the batched one).
+fn serial_publish() -> bool {
+    static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SERIAL.get_or_init(|| std::env::var("LELEKA_SERVE_PUBLISH").is_ok_and(|v| v == "serial"))
 }
 
 fn operator_line(what: &str, failure: &ServeFailure) {
@@ -156,6 +165,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             sampling,
             ledger,
             window_origin: None,
+            launched: None,
         })
     }
 
@@ -280,6 +290,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         self.ledger.begin_window(position, inputs, consumed, session_position)?;
         let first = usize::try_from(position).map_err(|_| Error::InvalidPosition)?;
         let origin = self.session.target_origin()?;
+        let ple_span = profile::span("window.ple");
         let ple = if self.session.original_ple_required() {
             let predecessors = self.session.original_predecessors()?;
             Some(InputStage::original_window_ple(self.binding, self.kar.as_deref_mut(), self.context, predecessors, inputs)?)
@@ -288,6 +299,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         };
         let ple_ms = window_clock.map(|c| c.elapsed().as_secs_f64() * 1e3);
         let mut verifier_ms = 0.0f64;
+        drop(ple_span);
+        let mut history_span = profile::span("window.history");
         let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
         let mut pool_error: Option<Error> = None;
         let mut driver_failure: Option<ServeFailure> = None;
@@ -304,6 +317,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             enabled,
             || if committed == consumed { Ok(()) } else { Err(Error::IdentityMismatch) },
             |sampling| {
+                history_span.stop();
+                let _p = profile::span("window.verifier");
                 let verifier_clock = super::original_serve_pool::window_trace::now();
                 let ran = verifier
                     .run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
@@ -368,21 +383,48 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     where
         R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
     {
+        let p = profile::span("publish.witnesses");
         let origin_after = self.session.original_origin_after(committed.len())?;
         let witnesses = self.session.original_qsa_witnesses()?;
+        drop(p);
         let mut next: [Option<_>; 48] = std::array::from_fn(|_| None);
         {
+            let p = profile::span("publish.workspace");
             let mut workspace = self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
+            drop(p);
+            // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
+            // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
+            let p = profile::span("publish.index_checkpoint");
+            let mut batched = if serial_publish() {
+                None
+            } else {
+                Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
+            };
+            drop(p);
             for (journal_layer, &slot) in self.slots.iter().enumerate() {
                 let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
-                let index = verifier
-                    .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
-                    .map_err(|e| driver_error(&e))?;
+                let p = profile::span("publish.index_checkpoint");
+                let index = match batched.as_mut() {
+                    Some(all) => all[journal_layer].take().ok_or(Error::IdentityMismatch)?,
+                    None => verifier
+                        .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
+                        .map_err(|e| driver_error(&e))?,
+                };
+                drop(p);
+                let p = profile::span("publish.kv_prefix");
                 let kv = self.qsa.committed_mapped_prefix(journal_layer).map_err(|e| driver_error(&e))?;
+                drop(p);
                 next[slot] = Some(prior.advanced(origin_after.clone(), index, kv)?);
             }
         }
-        self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        let p = profile::span("publish.session");
+        if serial_publish() {
+            self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        } else {
+            // fenced: the commit event was waited and the batched witness checkpoints drained above
+            self.session.publish_original_verified_rows_fenced(committed, self.ledger.limit(), next)?;
+        }
+        drop(p);
         self.ledger.published(position, committed)
     }
 
@@ -417,6 +459,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
             return Err(Error::IdentityMismatch);
         }
+        let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
             self.session,
@@ -426,7 +469,58 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             before,
             accepted_row,
         )?;
+        drop(p);
+        let _p = profile::span("draft.drafter");
         let drafted = self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
+        let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
+            + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
+        Ok(DraftCompletion {
+            ids: drafted.ids().to_vec(),
+            probabilities: drafted.probabilities().to_vec(),
+            first_cell,
+            accepted_row: drafted.accepted_row(),
+        })
+    }
+    fn launch_draft(
+        &mut self,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        position: i64,
+        accepted_row: usize,
+        max_drafts: usize,
+        min_p: f32,
+        after: Option<&mut OriginalGpuEvent<'ctx>>,
+    ) -> Result<()> {
+        if self.launched.is_some() {
+            return Err(Error::IdentityMismatch);
+        }
+        let before = self.window_origin.take().ok_or(Error::IdentityMismatch)?;
+        let first = u64::try_from(position).map_err(|_| Error::InvalidPosition)?;
+        if before.next_position() != first {
+            return Err(Error::IdentityMismatch);
+        }
+        // The actor was configured for this request's draft cap; a different cap would draft another chain.
+        if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
+            return Err(Error::IdentityMismatch);
+        }
+        let launched = self.executor.launch_committing_mtp(
+            self.binding,
+            self.session,
+            self.draft,
+            window,
+            selection,
+            before,
+            accepted_row,
+            min_p,
+            self.policy,
+            after,
+        )?;
+        self.launched = Some(launched);
+        Ok(())
+    }
+    fn finish_draft(&mut self) -> Result<DraftCompletion> {
+        let launched = self.launched.take().ok_or(Error::IdentityMismatch)?;
+        let drafted = self.executor.finish_committing_mtp(self.binding, self.session, self.draft, launched, self.policy)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;
         Ok(DraftCompletion {

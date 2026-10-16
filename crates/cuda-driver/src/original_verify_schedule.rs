@@ -34,6 +34,9 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  pub fn bank(&self)->Result<&OriginalVerifyBank<'ctx>>{self.bank.as_ref().ok_or(Error::ContextPoisoned)}
  pub fn allocated_bytes(&self)->usize{self.bank.as_ref().map_or(0,OriginalVerifyBank::allocated_bytes)}
  fn record_keys(&mut self,r:&R)->Result<()>{r.verifier_journal().validate_bank(self.bank()?)?;r.verifier_qsa().validate_context(self.bank()?.physical.context)?;let keys=(r.verifier_journal().canonical_identity(),r.verifier_qsa().identity());if self.resource_keys.is_some_and(|old|old!=keys){return Err(Error::InvalidQwenShape)}self.resource_keys=Some(keys);Ok(())}
+ /// `Verifier::set_pcie_mode` of the graphs about to be recorded (0 DMA, 2 copy kernel; 1, the mapped arena, is not
+ /// ported): fixed by the first recorded window, so `publish_gpu_plan` stages the way every graph reads.
+ pub(crate) fn set_pcie_mode(&mut self,mode:u8,roles:Option<[[usize;3];48]>)->Result<()>{if self.active||!matches!(mode,0|2)||(mode==2&&roles.is_none()){return Err(Error::InvalidQwenShape)}let recorded=self.window.iter().any(Option::is_some)||self.commit.is_some();let bank=self.bank.as_mut().ok_or(Error::ContextPoisoned)?;if recorded&&(bank.pcie_mode!=mode||bank.pcie_roles!=roles){return Err(Error::InvalidQwenShape)}bank.pcie_mode=mode;bank.pcie_roles=roles;Ok(())}
  pub fn set_split(&mut self,on:bool)->Result<()>{if self.window.iter().any(Option::is_some)||self.active{return Err(Error::InvalidQwenShape)}self.split=on;Ok(())}
  pub fn record_window(&mut self,t:usize,resources:R,record:impl FnOnce(&mut OriginalCapture<'_, 'ctx>,&mut R,usize)->Result<()>)->Result<()>{
   if self.failed||self.active||!(1..=self.bank()?.geometry().max_t).contains(&t)||self.window[t-1].is_some(){return Err(Error::InvalidQwenShape)}self.record_keys(&resources)?;
@@ -111,6 +114,9 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
    else{let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_stream_drain(&receipt)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())}
   })();if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())
  }
+ /// The pending asynchronous commit's completion event (generate.cpp: what the next work on the commit's stream
+ /// follows), for another stream to wait on the device. `None` when no commit is outstanding.
+ pub fn pending_commit_event(&mut self)->Option<&mut OriginalGpuEvent<'ctx>>{if !self.commit_pending||self.failed{return None}self.event.as_mut()}
  pub fn wait_commit(&mut self)->Result<()>{if !self.commit_pending{return Ok(())}let operation=(||{self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())})();self.commit_pending=false;if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())}
  /// Original final_R row, minted only after a genuine completed window.
  pub fn final_row(&self,row:usize)->Result<OriginalVerifyRow<'ctx>>{self.require_completed_window()?;self.bank()?.completed_row(row)}
@@ -125,6 +131,9 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   let resources=commit.resources_after_wait()?;resources.verifier_journal().canonical.with_layer(layer,consume)
  }
  pub fn with_committed_qsa<R0>(&mut self,layer:usize,consume:impl FnOnce(&mut crate::OriginalQsaResidentIndex<'ctx>)->Result<R0>)->Result<R0>{if self.active||self.failed||self.window_ready{return Err(Error::InvalidQwenShape)}self.wait_commit()?;if self.commits==0{return Err(Error::InvalidQwenShape)}let commit=self.commit.as_mut().ok_or(Error::InvalidQwenShape)?;let resources=commit.resources_after_wait()?;resources.verifier_qsa().with_committed_index(layer,consume)}
+ /// The twelve committed QSA index checkpoints of `with_committed_qsa(l, |i| i.checkpoint(ws))`, taken in one batch
+ /// after the commit event (no context-wide synchronize per layer).
+ pub fn checkpoint_committed_qsa_all(&mut self,ws:&mut crate::NativeBatchWorkspace<'ctx>)->Result<[crate::OriginalQsaIndexCheckpoint<'ctx>;12]>{if self.active||self.failed||self.window_ready{return Err(Error::InvalidQwenShape)}self.wait_commit()?;if self.commits==0{return Err(Error::InvalidQwenShape)}let commit=self.commit.as_mut().ok_or(Error::InvalidQwenShape)?;let resources=commit.resources_after_wait()?;resources.verifier_qsa().checkpoint_committed_all(ws)}
  /// The watchdog's view of this verifier's window (issue #31 `Verifier::diag`). `None` once closed.
  pub fn diag(&self)->Option<OriginalVerifyDiag>{self.registration.as_ref().map(diag::Registration::snapshot)}
  pub fn write_diag(&self,f:&mut dyn Write)->std::io::Result<()>{match self.diag(){Some(d)=>d.write_to(f),None=>Ok(())}}

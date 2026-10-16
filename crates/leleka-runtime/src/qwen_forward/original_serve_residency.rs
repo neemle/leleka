@@ -43,6 +43,28 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
 const LOAN_FLOOR: usize = 128;
 
+/// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
+/// PCIe share. `Auto` is the copy kernel wherever the expert source has device aliases (a registered resident
+/// bank), DMA for the pageable low-RAM bank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PcieMode {
+    Auto,
+    Dma,
+    Kernel,
+}
+impl PcieMode {
+    /// The `Verifier::set_pcie_mode` value the window graphs are recorded with (0 DMA, 2 copy kernel). `None` when
+    /// the copy kernel was asked for and the source cannot feed it.
+    pub(crate) fn graph_mode(self, pageable_source: bool, spans_tile: bool) -> Option<u8> {
+        let kernel_ok = !pageable_source && spans_tile;
+        match self {
+            PcieMode::Dma => Some(0),
+            PcieMode::Kernel => kernel_ok.then_some(2),
+            PcieMode::Auto => Some(if kernel_ok { 2 } else { 0 }),
+        }
+    }
+}
+
 /// The operator's choices for the VRAM expert tier. `off()` is the default and keeps the all-CPU pool.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExpertTierConfig {
@@ -57,10 +79,11 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac`: the share of a group's missed experts staged over PCIe (DMA, `pcie_mode` 0, the mode
-    /// the window graph records). 0 by default: the Original's 0.55 applies to a pinned complement read by
-    /// its copy kernel, which this port's per-tensor bank cannot feed.
+    /// `--pcie-frac` (0.55, generate.cpp's default): the share of a group's missed experts staged over PCIe (by the
+    /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
+    /// `--pcie-mode` (auto).
+    pub(crate) pcie_mode: PcieMode,
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
     pub(crate) adapt_every: u32,
     pub(crate) adapt_swaps: u32,
@@ -77,7 +100,8 @@ impl ExpertTierConfig {
             profile: None,
             reserve_mib: 700,
             decode_reserve_mib: 1024,
-            pcie_frac: 0.0,
+            pcie_frac: 0.55,
+            pcie_mode: PcieMode::Auto,
             adapt_every: 4,
             adapt_swaps: 96,
             prefill_borrow: true,
@@ -131,6 +155,14 @@ impl ExpertTierConfig {
         number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
         if let Some(v) = var("PCIE_FRAC") {
             config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("PCIE_MODE") {
+            config.pcie_mode = match v.as_str() {
+                "auto" => PcieMode::Auto,
+                "dma" => PcieMode::Dma,
+                "kernel" => PcieMode::Kernel,
+                _ => return Err(Error::InvalidDimension),
+            };
         }
         if let Some(v) = var("ADAPT_EVERY") {
             config.adapt_every = v.parse().map_err(|_| Error::InvalidDimension)?;
@@ -350,6 +382,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 }
             }
         }
+        let profile_split = super::original_serve_profile::span("pool.split");
         let cache = &*self.cache;
         let split = split_group(
             rows.ids,
@@ -360,6 +393,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             sink.staging_capacity(),
         )?;
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
+        drop(profile_split);
+        let profile_spans = super::original_serve_profile::span("pool.spans");
         let mut spans = Vec::new();
         spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
         // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
@@ -381,8 +416,11 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
         super::original_serve_pool::window_trace::add(super::original_serve_pool::window_trace::PCIE_EXPERTS, split.pcie_experts.len() as f64);
+        drop(profile_spans);
+        let profile_publish = super::original_serve_profile::span("pool.publish_plan");
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
         sink.publish_gpu_plan(&split.plan, cache, pcie, copy).map_err(|e| driver_error(&e))?;
+        drop(profile_publish);
         let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();
         let stats = &mut self.state.stats;
         stats.groups += 1;
@@ -398,9 +436,17 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.cpu.set_next_resident(|e| cache.resident_slot(next, e).is_some());
         }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
+        let _p = super::original_serve_profile::span("pool.cpu");
         self.cpu.run_entries(rows, sink, Some(&include))
     }
     fn apply_pending(&mut self) -> Result<()> {
+        // The swaps issued beside the previous commit land before this window (`apply_pending(true)`): their copies
+        // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
+        // share more than the wait), and the resident set no longer depends on when the copies finished.
+        // LELEKA_SERVE_SWAP_WAIT=off polls instead (generate.cpp `apply_pending(false)`).
+        if swap_wait() {
+            return self.cache.wait_swaps().map_err(|e| driver_error(&e));
+        }
         self.cache.poll_swaps().map(|_| ()).map_err(|e| driver_error(&e))
     }
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
@@ -435,6 +481,12 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.state.stats.swaps += swaps.len() as u64;
         Ok(())
     }
+}
+
+/// `LELEKA_SERVE_SWAP_WAIT=off`: poll the adaptive swaps at a round start instead of waiting for them.
+fn swap_wait() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_SERVE_SWAP_WAIT").is_ok_and(|v| v == "off" || v == "0"))
 }
 
 /// generate.cpp startup of the tier for the serve stack: size and open the cache after every other owner,
@@ -655,9 +707,21 @@ mod tests {
     }
 
     #[test]
+    fn the_pcie_mode_is_the_copy_kernel_wherever_the_source_has_device_aliases() {
+        // auto: generate.cpp's default copy kernel, DMA for the pageable low-RAM bank or spans that do not tile
+        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(2));
+        assert_eq!(PcieMode::Auto.graph_mode(true, true), Some(0));
+        assert_eq!(PcieMode::Auto.graph_mode(false, false), Some(0));
+        assert_eq!(PcieMode::Kernel.graph_mode(false, true), Some(2));
+        assert_eq!(PcieMode::Kernel.graph_mode(true, true), None);
+        assert_eq!(PcieMode::Dma.graph_mode(false, true), Some(0));
+        assert_eq!(ExpertTierConfig::off().pcie_mode, PcieMode::Auto);
+    }
+
+    #[test]
     fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
         let off = ExpertTierConfig::off();
-        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 0);
+        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
         let with_profile = ExpertTierConfig { profile: Some("p.bin".into()), ..off.clone() };
         assert!(with_profile.enabled());
         assert_eq!(with_profile.effective_slots(), -1);
