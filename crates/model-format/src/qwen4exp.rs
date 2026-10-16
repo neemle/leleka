@@ -1846,9 +1846,20 @@ pub struct RoutedMoeSourceScope<'source> {
     roles: &'source BTreeMap<TensorRole, ResolvedTensor>,
     layer: u8,
     expert: u32,
+    expert_count: u32,
     resident_experts: Option<&'source expert_source_bank::ResidentExpertBank>,
 }
 impl RoutedMoeSourceScope<'_> {
+    /// Point the same loan at another expert of its layer: a group fence (one source observation at
+    /// begin and one at finish) covering every expert of a layer group. Every request after this still
+    /// rechecks its exact indexed tensor, as before.
+    pub fn retarget(&mut self, expert: u32) -> Result<(), BindingError> {
+        if expert >= self.expert_count {
+            return Err(BindingError::Range("routed_moe_source"));
+        }
+        self.expert = expert;
+        Ok(())
+    }
     fn role(&self, role: LayerRole) -> Result<TensorRole, BindingError> {
         if !matches!(
             role,
@@ -1990,6 +2001,7 @@ impl Qwen4ExpArtifact {
             roles: &self.roles,
             layer,
             expert,
+            expert_count: self.topology.expert_count,
             resident_experts: self.resident_experts.as_ref(),
         })
     }

@@ -23,7 +23,7 @@
 //! lists them). A partially bound window can therefore never be recorded or replayed.
 use super::*;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
-use super::kernels::{AssetSpec, Launch};
+use super::kernels::{A, AssetSpec, Launch};
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
@@ -75,16 +75,37 @@ fn unsealed_keys(specs: impl IntoIterator<Item = &'static AssetSpec>) -> Vec<&'s
 #[derive(Clone, Debug)]
 pub struct OriginalVerifyExpertLayout {
     blob_bytes: [usize; WINDOW_LAYERS],
+    /// Gate, up and down bytes of one expert per layer (the three registered spans the PCIe copy kernel reads).
+    role_bytes: Option<[[usize; 3]; WINDOW_LAYERS]>,
 }
 impl OriginalVerifyExpertLayout {
     pub fn new(blob_bytes: [usize; WINDOW_LAYERS], max_blob: usize) -> Result<Self> {
         if blob_bytes.iter().any(|&b| b == 0 || b % 16 != 0 || b > max_blob) {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(Self { blob_bytes })
+        Ok(Self { blob_bytes, role_bytes: None })
+    }
+    /// The per-layer gate/up/down span lengths of the port's three-span source: each a whole number of 16-byte
+    /// words, together exactly the layer's blob (the staging slot the PCIe copy fills).
+    pub fn with_role_bytes(mut self, role_bytes: [[usize; 3]; WINDOW_LAYERS]) -> Result<Self> {
+        for (layer, roles) in role_bytes.iter().enumerate() {
+            if roles.iter().any(|&b| b == 0 || b % 16 != 0) || roles.iter().sum::<usize>() != self.blob_bytes[layer] {
+                return Err(Error::InvalidQwenShape);
+            }
+        }
+        self.role_bytes = Some(role_bytes);
+        Ok(self)
     }
     pub fn blob_bytes(&self, layer: usize) -> Result<usize> {
         self.blob_bytes.get(layer).copied().ok_or(Error::InvalidQwenShape)
+    }
+    pub fn role_bytes(&self, layer: usize) -> Result<[usize; 3]> {
+        self.role_bytes
+            .as_ref()
+            .ok_or(Error::InvalidDriverValue("Original verifier producer unbound: pcie_stage: expert span sizes not attached"))?
+            .get(layer)
+            .copied()
+            .ok_or(Error::InvalidQwenShape)
     }
 }
 
@@ -470,28 +491,36 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.wait_flag(12, ring)
     }
     fn pcie_stage(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        // verify.cpp `fetch_blobs` + `rebase_ptrs` over the port's three-span source: `ptr2[3 q + r]` holds the device
+        // alias of span r (gate, up, down) of PCIe group q (`publish_gpu_plan`, pcie mode 2); the copy fills staging
+        // slot q with gate|up|down exactly as the DMA path does, then `ptr2[q]` is pointed at the slot.
         let g = self.geometry();
         let layout = self.plan();
-        let blob = self.resources.experts.blob_bytes(layer)?;
+        let [gate, up, down] = self.resources.experts.role_bytes(layer)?;
+        let stride = gate + up + down;
         let per = staging_blobs_per_group(self.groups);
+        if stride > g.max_expert_blob || 3 * per > g.max_t * g.k {
+            return Err(Error::InvalidQwenShape);
+        }
         let stage_offset = rows.group * per * g.max_expert_blob;
         let stage = self.journal().address("staging", stage_offset, per * g.max_expert_blob)?;
         let source = self.plan_word(rows.group, layout.ptr2)?;
         let count = self.plan_word(rows.group, layout.counts + 2)?;
-        self.submit(vec![
-            command(
-                "verify_fetch_blobs_kernel",
-                [48 * 8, 1, 1],
-                [256, 1, 1],
-                vec![Arg::Address(source), Arg::Address(count), Arg::Address(stage), Arg::I64((blob / 16) as i64)],
-            )?,
-            command(
-                "verify_rebase_ptrs_kernel",
-                [1, 1, 1],
-                [128, 1, 1],
-                vec![Arg::Address(source), Arg::Address(count), Arg::U64(stage), Arg::I64(blob as i64)],
-            )?,
-        ])
+        let words = |bytes: usize| A::I64((bytes / 16) as i64);
+        self.launch(vec![Launch::new(
+            &moe::PCIE,
+            "verify_fetch_spans_kernel",
+            [48 * 8, 1, 1],
+            [256, 1, 1],
+            0,
+            vec![A::P(source), A::P(count), A::P(stage), words(gate), words(up), words(down)],
+        )?])?;
+        self.submit(vec![command(
+            "verify_rebase_ptrs_kernel",
+            [1, 1, 1],
+            [128, 1, 1],
+            vec![Arg::Address(source), Arg::Address(count), Arg::U64(stage), Arg::I64(stride as i64)],
+        )?])
     }
     fn wait_cpu(&mut self, ring: u32) -> Result<()> {
         self.wait_flag(10, ring)
@@ -560,6 +589,16 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             return Err(Error::InvalidQwenShape);
         }
         let ple = resources.verifier_journal().has_ple();
+        let roles = if policy.pcie_mode == 2 {
+            let mut roles = [[0usize; 3]; WINDOW_LAYERS];
+            for (layer, r) in roles.iter_mut().enumerate() {
+                *r = resources.experts.role_bytes(layer)?;
+            }
+            Some(roles)
+        } else {
+            None
+        };
+        self.set_pcie_mode(policy.pcie_mode, roles)?;
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         let mut resources = resources;
         resources.prepare(&policy)?;

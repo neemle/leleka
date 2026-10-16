@@ -217,9 +217,42 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
         } else {
             self.bank.physical.span("staging", self.group * per * g.max_expert_blob, per * g.max_expert_blob)?
         };
-        let pcie_ptrs: Vec<(u64, &[u16])> =
-            plan.pcie.iter().enumerate().map(|(q, e)| (staging + (q * stride) as u64, e.as_slice())).collect();
-        let block = encode_plan_block(&layout, cap, g.k, self.rows * g.k, &vram, &pcie_ptrs)?;
+        let kernel = self.bank.pcie_mode == 2;
+        // The copy kernel (pcie mode 2) reads every PCIe expert's three spans through their device aliases: each must
+        // have exactly the length the graphs copy for this layer.
+        let mut aliases: Vec<[u64; 3]> = Vec::new();
+        if kernel && !plan.pcie.is_empty() {
+            let roles = self.bank.pcie_roles.as_ref().and_then(|r| r.get(self.layer)).copied().ok_or(Error::InvalidQwenShape)?;
+            let source = pcie.as_ref().ok_or(Error::InvalidQwenShape)?;
+            if 3 * plan.pcie.len() > cap {
+                return Err(Error::InvalidQwenShape);
+            }
+            aliases.try_reserve_exact(spans.len()).map_err(|_| Error::HostAllocation)?;
+            for s in spans {
+                let mut a = [0u64; 3];
+                for (r, part) in s.iter().enumerate() {
+                    if part.bytes().len() != roles[r] {
+                        return Err(Error::InvalidQwenShape);
+                    }
+                    a[r] = source.bank.pcie_alias(part)?;
+                }
+                aliases.push(a);
+            }
+        }
+        let pcie_ptrs: Vec<(u64, &[u16])> = plan
+            .pcie
+            .iter()
+            .enumerate()
+            .map(|(q, e)| (if kernel { aliases[q][0] } else { staging + (q * stride) as u64 }, e.as_slice()))
+            .collect();
+        let mut block = encode_plan_block(&layout, cap, g.k, self.rows * g.k, &vram, &pcie_ptrs)?;
+        // pcie mode 2: `ptr2[3 q + r]` = span r of PCIe group q; the graph's copy kernel stages them and rebases ptr2[q].
+        for (q, a) in aliases.iter().enumerate() {
+            for (r, &alias) in a.iter().enumerate() {
+                let at = (layout.ptr2 + 2 * (3 * q + r)) * 4;
+                block[at..at + 8].copy_from_slice(&alias.to_le_bytes());
+            }
+        }
         {
             let m = &self.bank.physical.mapped;
             let mut slot = m[14].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
@@ -227,6 +260,19 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
             m[11].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0, self.ring)?;
         }
         let flag_b = self.bank.physical.mapped[12].try_borrow().map_err(|_| Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.host_address(0, 4)?;
+        if kernel {
+            // No host CUDA call inside the window (generate.cpp's reason for `--pcie-mode kernel`): the copy kernel
+            // reads the registered bytes after flag B, so the bank stays retained until the window's fence.
+            if !plan.pcie.is_empty() {
+                self.bank.retain_pcie_source(Rc::clone(pcie.as_ref().ok_or(Error::InvalidQwenShape)?.bank))?;
+            }
+            return self.bank.physical.mapped[12]
+                .try_borrow_mut()
+                .map_err(|_| Error::InvalidQwenShape)?
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .raise_u32(0, self.ring);
+        }
         match pcie {
             None => self.bank.physical.mapped[12]
                 .try_borrow_mut()

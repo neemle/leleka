@@ -183,6 +183,9 @@ fn borrowed_group_is_bit_identical_to_the_owned_batches() {
                 borrowed_path(&mut direct, gu, down, &bank, &tokens, &jobs, &mut b);
                 let differing = a.iter().zip(&b).filter(|(x, y)| x.to_bits() != y.to_bits()).count();
                 assert_eq!(differing, 0, "{gu:?} x {down:?} rows={rows} share={share}: {differing} floats differ");
+                // A digest of every output bit: compared across builds to prove a kernel change bit-exact.
+                let digest = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3));
+                eprintln!("DIGEST {gu:?} {down:?} rows={rows} share={share} {digest:016x}");
                 let computed: usize = jobs.iter().map(|(_, p)| p.len()).sum();
                 assert!(b.iter().filter(|v| v.is_finite()).count() == computed * H, "{gu:?} x {down:?}: only planned rows written, all finite");
                 groups += 1;

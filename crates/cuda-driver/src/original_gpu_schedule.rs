@@ -288,6 +288,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         resources: R,
         body: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R) -> Result<()>,
     ) -> Result<OriginalGpuGraph<'ctx, R>> {
+        let started = std::time::Instant::now();
         resources.validate_context(self.inner.context)?;
         let h = self.inner.validate()?;
         if h == 0 {
@@ -308,6 +309,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             nodes: None,
             policy,
             last_sequence: 0,
+            shape_nodes: 0,
         };
         let begin = call(self.inner.context, &self.inner.api, |a| a.begin(h));
         if let Err(primary) = begin {
@@ -351,6 +353,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             return combine(Err(primary), g.close_inner());
         }
         let graph = g.graph.ok_or(Error::ContextPoisoned)?;
+        let captured = std::time::Instant::now();
+        capture_timing::add(0, (captured - started).as_secs_f64() * 1e3);
         if policy == OriginalCapturePolicy::Registry {
             let n = call(g.context, &g.api, |a| a.nodes(graph))?;
             g.nodes = Some(n);
@@ -361,8 +365,30 @@ impl<'ctx> OriginalGpuStream<'ctx> {
                 );
             }
         }
+        // A verifier graph of an earlier (closed) verifier of this context with the same policy and node count is
+        // updated in place instead of instantiated again (cuGraphExecUpdate: the topology must match, else the driver
+        // refuses and the graph is instantiated as before).
+        let reusable = matches!(policy, OriginalCapturePolicy::VerifierWindow | OriginalCapturePolicy::VerifierCommit)
+            && reuse_execs();
+        let parked = if reusable {
+            let n = call(g.context, &g.api, |a| a.nodes(graph))?;
+            g.shape_nodes = n;
+            g.context.take_parked_exec(policy as u8, n)
+        } else {
+            None
+        };
         let instantiate = call(g.context, &g.api, |a| {
-            g.exec = Some(a.instantiate(graph)?);
+            g.exec = Some(match parked {
+                Some(e) => {
+                    if a.exec_update(e, graph)? {
+                        e
+                    } else {
+                        a.exec_destroy(e)?;
+                        a.instantiate(graph)?
+                    }
+                }
+                None => a.instantiate(graph)?,
+            });
             if policy == OriginalCapturePolicy::Registry {
                 g.done = Some(a.event_create(false)?);
             } else {
@@ -379,6 +405,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             }
             Ok(())
         });
+        capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
         if let Err(primary) = instantiate {
             return combine(Err(primary), g.close_inner());
         }
@@ -585,6 +612,8 @@ pub struct OriginalGpuGraph<'ctx, R: OriginalGraphResources> {
     nodes: Option<usize>,
     policy: OriginalCapturePolicy,
     last_sequence: u64,
+    /// Node count of the captured graph of a reusable (verifier) policy: its executable's parking key.
+    shape_nodes: usize,
 }
 impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
     fn validate(&self) -> Result<usize> {
@@ -758,10 +787,20 @@ impl<'ctx, R: OriginalGraphResources> OriginalGpuGraph<'ctx, R> {
             if drained.is_err() {
                 return drained;
             }
-            // Original reset order is executable -> graph -> completion event.
+            // Original reset order is executable -> graph -> completion event. A drained verifier executable is
+            // parked with the context for the next verifier's graph of the same shape (`capture_owned`).
             let mut result = Ok(());
             if let Some(e) = self.exec.take() {
-                result = combine(result, a.exec_destroy(e));
+                let park = matches!(self.policy, OriginalCapturePolicy::VerifierWindow | OriginalCapturePolicy::VerifierCommit)
+                    && reuse_execs()
+                    && self.graph.is_none();
+                let parked = park
+                    && self.shape_nodes > 0
+                    && !self.context.is_poisoned()
+                    && self.context.park_exec(self.policy as u8, self.shape_nodes, e, Rc::clone(&self.api));
+                if !parked {
+                    result = combine(result, a.exec_destroy(e));
+                }
             }
             if let Some(g) = self.graph.take() {
                 result = combine(result, a.graph_destroy(g));
@@ -1022,3 +1061,51 @@ mod native_head_bridge;
 ))]
 #[path = "original_gpu_verify_bridge.rs"]
 mod verifier_bridge;
+
+/// Operator timing of `capture_owned` (host ms spent capturing, then instantiating + uploading), summed per thread
+/// since the last `take`; read by the serve profile.
+pub mod capture_timing {
+    use std::cell::Cell;
+    thread_local! { static SUMS: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) }; }
+    pub(crate) fn add(slot: usize, ms: f64) {
+        SUMS.with(|s| {
+            let mut v = s.get();
+            v[slot] += ms;
+            s.set(v);
+        });
+    }
+    /// (capture ms, instantiate + upload ms, verifier window module loading ms) since the last call.
+    pub fn take() -> (f64, f64, f64) {
+        let v = SUMS.with(|s| s.replace([0.0; 3]));
+        (v[0], v[1], v[2])
+    }
+}
+
+/// `LELEKA_GRAPH_EXEC_REUSE=off`: every verifier graph is instantiated anew (A/B control).
+fn reuse_execs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_GRAPH_EXEC_REUSE").is_ok_and(|v| v == "off" || v == "0"))
+}
+/// A drained verifier executable kept by its context for the next verifier's graph of the same shape.
+pub(crate) struct ParkedExec {
+    pub(crate) policy: u8,
+    pub(crate) nodes: usize,
+    pub(crate) exec: usize,
+    pub(crate) api: Rc<abi::Api>,
+}
+impl<'d> Context<'d> {
+    /// Park `exec` (at most 16 per context); false when the caller must destroy it.
+    pub(crate) fn park_exec(&self, policy: u8, nodes: usize, exec: usize, api: Rc<abi::Api>) -> bool {
+        let Ok(mut parked) = self.parked_execs.try_borrow_mut() else { return false };
+        if parked.len() >= 16 || parked.try_reserve(1).is_err() {
+            return false;
+        }
+        parked.push(ParkedExec { policy, nodes, exec, api });
+        true
+    }
+    pub(crate) fn take_parked_exec(&self, policy: u8, nodes: usize) -> Option<usize> {
+        let mut parked = self.parked_execs.try_borrow_mut().ok()?;
+        let at = parked.iter().position(|p| p.policy == policy && p.nodes == nodes)?;
+        Some(parked.swap_remove(at).exec)
+    }
+}

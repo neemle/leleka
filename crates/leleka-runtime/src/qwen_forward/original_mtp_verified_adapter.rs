@@ -6,7 +6,7 @@
 use super::{contract::{Error,Result},executor::{TargetStepProduct,original_prompt::OriginalPromptExecutor},
     session::{QwenSession,TargetStepOrigin,original_prompt::draft::OriginalDraftSession}};
 use crate::model_binding::qwen4exp_input::{BindingIdentity,ModelBinding};
-use leleka_cuda_driver::{Context,CompletedOriginalMtpDraft,NativeHeadSelection,OriginalMtpFullPolicy,
+use leleka_cuda_driver::{Context,CompletedOriginalMtpDraft,NativeHeadSelection,OriginalGpuEvent,OriginalMtpFullPolicy,
     OriginalVerifyWindow,SamplerParams};
 
 /// One completed `Verifier::run` receipt, before the target commit. It owns
@@ -120,7 +120,59 @@ impl<'ctx> OriginalCommittedMtpReceipt<'ctx>{
     }
 }
 
+/// A draft launched behind an enqueued, not yet published commit (`launch_committing_mtp`). It names the branch the
+/// session stood on and the one the commit publishes; `finish_committing_mtp` completes it only once the session
+/// holds exactly that second origin.
+pub(in crate::qwen_forward) struct OriginalLaunchedMtpDraft{
+    binding:BindingIdentity,before:TargetStepOrigin,prospective:TargetStepOrigin,
+}
+
 impl<'ctx> OriginalPromptExecutor<'ctx>{
+    /// generate.cpp's order without the host wait between them: the verifier commit of `accepted_row + 1` rows is
+    /// enqueued (`after` is its completion event, which the draft stream waits on the device) and the full MTP draft
+    /// of the same completed window is enqueued behind it, while the session still stands at `before`. The same
+    /// acceptance rules as `OriginalCommittedMtpReceipt::for_published_window`, with the published origin replaced by
+    /// the one the commit will publish.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::qwen_forward) fn launch_committing_mtp(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,window:OriginalVerifyWindow<'ctx>,
+        selection:NativeHeadSelection,before:TargetStepOrigin,accepted_row:usize,min_p:f32,
+        policy:&OriginalMtpFullPolicy,after:Option<&mut OriginalGpuEvent<'ctx>>)->Result<OriginalLaunchedMtpDraft>{
+        window.validate_context(self.context).map_err(driver_error)?;
+        window.validate_selection(&selection).map_err(driver_error)?;
+        if !min_p.is_finite(){return Err(Error::InvalidDimension);}
+        let first=u64::try_from(window.first_position()).map_err(|_|Error::Overflow)?;
+        let prospective=session.original_origin_after(accepted_row.checked_add(1).ok_or(Error::Overflow)?)?;
+        let expected=first.checked_add(accepted_row as u64).and_then(|n|n.checked_add(1)).ok_or(Error::Overflow)?;
+        if !std::ptr::eq(self.context,session.mtp_context()?)||accepted_row>=window.rows()
+            ||before.next_position()!=first||prospective.next_position()!=expected{
+            return Err(Error::IdentityMismatch);
+        }
+        before.validate(session)?;
+        let actor=self.mtp_actor(binding)?;
+        if actor.settings().max_drafts()<0{return Err(Error::InvalidDimension);}
+        draft.with_mtp_launch_ring(binding,session,&before,&prospective,|ring,prior|{
+            actor.launch_draft_from_verifier(ring,prior,window,selection,accepted_row,min_p,policy,after)
+                .map_err(driver_error)
+        })?;
+        Ok(OriginalLaunchedMtpDraft{binding:binding.identity(),before,prospective})
+    }
+    /// The second half of `launch_committing_mtp`, after the commit was published: the session must hold exactly the
+    /// launched draft's prospective origin. Then the completion is published to the ring as `draft_committed_mtp` does.
+    pub(in crate::qwen_forward) fn finish_committing_mtp(&mut self,binding:&ModelBinding,
+        session:&QwenSession<'ctx>,draft:&mut OriginalDraftSession<'ctx>,launched:OriginalLaunchedMtpDraft,
+        policy:&OriginalMtpFullPolicy)->Result<OriginalMtpDraftReceipt<'ctx>>{
+        let committed=session.target_origin()?;
+        if !launched.binding.matches(&binding.identity())||!launched.prospective.same_prefix(&committed){
+            return Err(Error::IdentityMismatch);
+        }
+        let actor=self.mtp_actor(binding)?;
+        let completed=draft.with_mtp_transition_ring(binding,session,&launched.before,&committed,|ring,prior|{
+            actor.finish_draft_from_verifier(ring,prior,policy).map_err(driver_error)
+        })?;
+        draft.publish_mtp_completion(binding,session,&launched.before,&committed,&completed)?;
+        Ok(OriginalMtpDraftReceipt{binding:binding.identity(),context:self.context,origin:committed,completed})
+    }
     /// Literal source order: verifier completion -> target commit -> full MTP
     /// draft. This neither commits target state nor accepts tokens; both are
     /// already evidenced by `OriginalCommittedMtpReceipt`.  `max_drafts` and

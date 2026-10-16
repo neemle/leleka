@@ -95,6 +95,8 @@ mod original_serve_native;
 // The routed-expert tier of the Original verifier window (all-CPU pool over the pinned mapped weights).
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_pool;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod original_serve_lookahead;
 // The VRAM expert tier of that window (R4 residency, PCIe share, adaptive swaps, prompt-path slot loan).
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_residency;
@@ -112,3 +114,5 @@ pub(crate) mod original_serve_host;
 pub(crate) mod original_serve_request;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_stack;
+// Operator profile of the serve path's host phases (LELEKA_SERVE_PROFILE).
+pub(crate) mod original_serve_profile;

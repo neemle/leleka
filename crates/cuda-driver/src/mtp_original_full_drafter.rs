@@ -2,7 +2,22 @@
 //! predicted step; min_p stops future graph launches, never fabricates drafts.
 use super::full_round::OriginalMtpDraftProgram;
 use super::*;
-use crate::{NativeHeadSelection, OriginalGraphKey, OriginalGraphRegistry, OriginalVerifyWindow};
+use crate::{NativeHeadSelection, OriginalGpuEvent, OriginalGraphKey, OriginalGraphRegistry, OriginalVerifyWindow};
+
+/// The first graph of a verifier-window draft, enqueued and not yet read back (`launch_from_verifier`): what
+/// `finish_from_verifier` needs to complete exactly the draft `draft_from_verifier` would have run.
+struct InFlightDraft<'ctx> {
+    window: Rc<OriginalVerifyWindow<'ctx>>,
+    key: OriginalGraphKey,
+    generation: u64,
+    a: usize,
+    rows: usize,
+    first: usize,
+    max_drafts: i32,
+    min_p: f32,
+    coupled: bool,
+    policy_key: [u32; 23],
+}
 
 #[path = "original_mtp_round_lifecycle.rs"]
 mod round_lifecycle;
@@ -67,6 +82,7 @@ pub struct OriginalMtpDrafter<'ctx> {
     direct_window_mode: Option<bool>,
     ring_owner: Option<MtpInt8OwnerId>,
     policy_key: Option<[u32; 23]>,
+    in_flight: Option<InFlightDraft<'ctx>>,
 }
 impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub fn new(
@@ -93,6 +109,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             direct_window_mode: None,
             ring_owner: None,
             policy_key: None,
+            in_flight: None,
         };
         let op = (|| {
             result.graphs = Some(OriginalGraphRegistry::new(
@@ -182,7 +199,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         )
     }
     #[allow(clippy::too_many_arguments)]
-    fn draft_inner(
+    fn launch_inner(
         &mut self,
         ring: &mut MtpOriginalInt8<'ctx>,
         prior: &MtpInt8Snapshot,
@@ -195,7 +212,11 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         coupled: Option<(SamplerParams, &[i32; 4096])>,
         first_rows: Option<usize>,
         direct_window: bool,
-    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        after: Option<&mut OriginalGpuEvent<'ctx>>,
+    ) -> Result<()> {
+        if self.in_flight.is_some() {
+            return Err(Error::InvalidQwenShape);
+        }
         self.validate_context(self.context)?;
         policy.validate_selected()?;
         ring.validate_snapshot(prior)?;
@@ -299,6 +320,11 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                 .checked_add(graph.mtp_resource_metadata()?)
                 .ok_or(Error::BudgetExceeded)?;
         }
+        // generate.cpp enqueues the draft on the commit's stream: here the draft stream waits the verifier's
+        // commit event before its first command, so the GPU orders them without a host wait.
+        if let Some(event) = after {
+            event.wait_on(stream)?;
+        }
         // Literal capture happens before h_tok/h_step/h_pos/h_row writes. Its real
         // mapped residual staging retains the completed verifier window before DMA.
         if first_rows.is_some() {
@@ -315,12 +341,54 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             graph.mtp_stage_sampling(params, history)?;
         }
         let generation = ring.begin_original_graph_mutation(prior)?;
+        if let Err(error) = graph.enqueue(stream) {
+            if self.context.is_poisoned() {
+                self.failed = true;
+            }
+            return Err(error);
+        }
+        self.in_flight = Some(InFlightDraft {
+            window,
+            key,
+            generation,
+            a,
+            rows,
+            first,
+            max_drafts,
+            min_p,
+            coupled: cp,
+            policy_key,
+        });
+        Ok(())
+    }
+
+    /// Read back the first graph of the draft `launch_inner` enqueued, run the chain and close the ring mutation:
+    /// the second half of `draft_from_verifier`, over the same ring and prior.
+    fn finish_inner(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        let InFlightDraft { window, key, generation, a, rows, first, max_drafts, min_p, coupled: cp, policy_key } =
+            self.in_flight.take().ok_or(Error::InvalidQwenShape)?;
+        self.validate_context(self.context)?;
+        policy.validate_selected()?;
+        ring.validate_snapshot(prior)?;
+        if policy.capture_key() != policy_key
+            || self.ring_owner.as_ref().is_none_or(|old| !old.same_owner(&prior.owner_id()))
+        {
+            return Err(Error::InvalidQwenShape);
+        }
+        let full = self.full.as_ref().ok_or(Error::ContextPoisoned)?;
+        let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
+        let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
+        let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let graph = graphs.find_mut(key)?.ok_or(Error::InvalidQwenShape)?;
         let mut ids = [0i32; 8];
         let mut probabilities = [0f32; 8];
         let mut count;
-        let first_result = graph
-            .enqueue(stream)
-            .and_then(|_| graph.mtp_finish_step(stream));
+        let first_result = graph.mtp_finish_step(stream);
         let output = match first_result {
             Ok(o) => o,
             Err(error) => {
@@ -397,6 +465,8 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
     pub fn release_verifier_bindings(&mut self) -> Result<()> {
         self.validate_context(self.context)?;
         self.stream.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+        // a launched draft that was never finished is drained with the stream; its ring mutation stays open
+        self.in_flight = None;
         let cleared = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?.clear();
         self.graph_metadata = 0;
         self.direct_window_mode = None;
@@ -567,6 +637,60 @@ impl OriginalMtpFullPolicy {
 }
 
 impl<'ctx> OriginalMtpDrafter<'ctx> {
+    #[allow(clippy::too_many_arguments)]
+    fn draft_inner(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        a: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        first_rows: Option<usize>,
+        direct_window: bool,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.launch_inner(
+            ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, first_rows, direct_window, None,
+        )?;
+        self.finish_inner(ring, prior, policy)
+    }
+    /// `draft_from_verifier` in two halves, so the host can work while the first draft graph runs (generate.cpp:
+    /// the draft follows the commit on one stream and the host waits only for its tokens). `after` is the
+    /// verifier's pending commit event: the draft stream waits it on the device. Nothing else may use the drafter,
+    /// the ring or the prior until `finish_from_verifier`; a launched draft is always finished or released
+    /// (`release_verifier_bindings`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn launch_from_verifier(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        window: OriginalVerifyWindow<'ctx>,
+        selection: NativeHeadSelection,
+        a: usize,
+        max_drafts: i32,
+        min_p: f32,
+        policy: &OriginalMtpFullPolicy,
+        coupled: Option<(SamplerParams, &[i32; 4096])>,
+        after: Option<&mut OriginalGpuEvent<'ctx>>,
+    ) -> Result<()> {
+        self.launch_inner(ring, prior, window, selection, a, max_drafts, min_p, policy, coupled, None, true, after)
+    }
+    /// The read-back half of `launch_from_verifier`: the same completed draft `draft_from_verifier` returns.
+    pub fn finish_from_verifier(
+        &mut self,
+        ring: &mut MtpOriginalInt8<'ctx>,
+        prior: &MtpInt8Snapshot,
+        policy: &OriginalMtpFullPolicy,
+    ) -> Result<CompletedOriginalMtpDraft<'ctx>> {
+        self.finish_inner(ring, prior, policy)
+    }
+    /// A draft is enqueued and not yet finished.
+    pub fn draft_in_flight(&self) -> bool {
+        self.in_flight.is_some()
+    }
     /// Explicit actual SessionState/Verifier coupling. Root must supply the real
     /// completed window and matching genuine head selection from the same txn.
     /// Initial draft_first remains the separate Original repeat-row path.

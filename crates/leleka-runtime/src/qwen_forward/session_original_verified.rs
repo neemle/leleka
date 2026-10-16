@@ -209,9 +209,24 @@ impl<'driver> QwenSession<'driver> {
         limit: u64,
         qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
     ) -> Result<TargetStepOrigin> {
+        self.complete_cuda()?;
+        self.publish_original_verified_rows_fenced(accepted, limit, qsa)
+    }
+
+    /// `publish_original_verified_rows` for a caller that has already fenced every producer of what it publishes
+    /// (the verifier's commit event, then the drained batch of witness checkpoints): no context-wide synchronize,
+    /// which would also wait for the work the Original runs beside the commit (adaptive expert swaps, the draft).
+    pub(in crate::qwen_forward) fn publish_original_verified_rows_fenced(
+        &mut self,
+        accepted: &[i32],
+        limit: u64,
+        qsa: [Option<ResidentQsaPrior<'driver>>; STATE_CAPACITY],
+    ) -> Result<TargetStepOrigin> {
+        if self.cuda_failed {
+            return Err(Error::CudaExecution);
+        }
         let (end, _) = self.check_accepted(accepted, limit, MAX_WINDOW_ROWS)?;
         self.check_qsa(&qsa, end)?;
-        self.complete_cuda()?;
         // No fallible operation after the first canonical assignment.
         let predecessors = predecessors_after(self.predecessors, accepted);
         let lag = self.state_lag.unwrap_or(self.next_position);
