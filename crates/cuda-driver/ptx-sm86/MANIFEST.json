@@ -90,6 +90,26 @@
   },
   {
    "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mapped_expert_copy.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 5620,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/kernels/mapped_expert_copy.ptx",
+   "sm120_sha256": "10519885ee9dabb60010154e2f809b39736186ba1c0dac11a240965d05776257",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 5619,
+   "sm86_sha256": "11da70f01618a2a6f9d659a6da03bb90480d4cbd141d3c366cfe90c2659d11b0"
+  },
+  {
+   "entries": 1,
    "isa": "9.0",
    "method": "retarget",
    "name": "bf16_f32_mmvf.ptx",
@@ -679,6 +699,66 @@
    "sm120_stored_nul": true,
    "sm86_bytes": 5198,
    "sm86_sha256": "954e265c1d6a60536c936d3e01240213c50df2aec88c5f4288a5d5f6e3b7c114"
+  },
+  {
+   "entries": 66,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mmq_original_group_fixup.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 1455508,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mmq_original_group_fixup.ptx",
+   "sm120_sha256": "a8c75191ba8ef7a45720824850d64cf443459b30bc5379ab807eb83e2614883f",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 1455507,
+   "sm86_sha256": "18c91c0f774836d9cdc6ee498f3f3d662b400777399529a438f7ae276710f204"
+  },
+  {
+   "entries": 66,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mmq_original_group_mul.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 13083403,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mmq_original_group_mul.ptx",
+   "sm120_sha256": "ea0db78505289e8e743a552ef23ded98d668a489c679a0e44893b000445b48c7",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 13083402,
+   "sm86_sha256": "8a8090b400f4088f3d450a70ca0f83608ffe4473f449d79c69f88c7c122a264a"
+  },
+  {
+   "entries": 3,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mmq_original_group_swiglu.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 6090,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mmq_original_group_swiglu.ptx",
+   "sm120_sha256": "a913993600878cedd128bee0f776895119e556e33f2ad70dadf08e9e1a7eb9bd",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 6089,
+   "sm86_sha256": "7a342ba9781d0fdb6366c1b5bfd065aa4005fd3f3d195daf0f2f0f647d71e9ec"
   },
   {
    "entries": 3,
@@ -1553,6 +1633,46 @@
    "sm120_stored_nul": true,
    "sm86_bytes": 217572,
    "sm86_sha256": "cba720bb6bfb9841fac5716f84886c947f36f4f0210de910d3995c1d8e620dd7"
+  },
+  {
+   "entries": 12,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_scalar_gr.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 387485,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_scalar_gr.ptx",
+   "sm120_sha256": "2401606b7eb44af82a8b5748486c72aec9c47a4c7db06e5abfd37db37564886d",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 387484,
+   "sm86_sha256": "89f9e91dc7e328a67ad87e02deae1c7a2556e74d059840d8e0942d8e85e2e5cb"
+  },
+  {
+   "entries": 4,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "mtp_original_scalar_norm.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 16691,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/mtp_original_scalar_norm.ptx",
+   "sm120_sha256": "bb784fd8a574eb38cc3fdb9264b69b72cdf340788591885c9b7f96a05a6a8107",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 16690,
+   "sm86_sha256": "56ab106920712b927ce894b7227d7cb47c7ada9f0790c36508f5c98f740d7cdc"
   },
   {
    "entries": 1,
@@ -2483,12 +2603,6 @@
   }
  ],
  "unsealed_sm120_placeholders": [
-  "crates/cuda-driver/kernels/mapped_expert_copy.ptx",
-  "crates/cuda-driver/src/mmq_original_group_fixup.ptx",
-  "crates/cuda-driver/src/mmq_original_group_mul.ptx",
-  "crates/cuda-driver/src/mmq_original_group_swiglu.ptx",
-  "crates/cuda-driver/src/mtp_original_scalar_gr.ptx",
-  "crates/cuda-driver/src/mtp_original_scalar_norm.ptx",
   "crates/cuda-driver/src/native_parity.ptx"
  ]
 }
