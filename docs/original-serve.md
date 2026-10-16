@@ -20,7 +20,10 @@ accepted-prefix commit. The preview path (the Rust-native decoder chain) is unch
 
 ## Selecting it
 
-`leleka-inference ... [--backend-mode auto|original|preview] [--original-prefill-capacity N] [--mtp-rt-dir PATH] [--spec-min-p F]`
+`leleka-inference ... [--backend-mode auto|original|preview] [--original-prefill-capacity N] [--mtp-rt-dir PATH] [--spec-min-p F] [--kv int8] [--kv-resident CELLS]`
+
+`--kv` / `--kv-resident` select the QSA KV storage and the resident window (default INT8, 32768 cells per layer
+in VRAM, the rest streamed from pinned host memory); see `docs/kv-streaming.md`.
 
 * `auto` (default): the Original path when every compiled asset and every verifier window asset/producer it
   needs is present in the build (`leleka_cuda_driver::unsealed_original_serve_assets()`: native head,
@@ -69,6 +72,10 @@ LELEKA_STRA169_MTP_PACK=… LELEKA_STRA169_MTP_STAGING=… \
 [LELEKA_ORIGINAL_SERVE_RT_DIR=…] [LELEKA_ORIGINAL_SERVE_CAPACITY=1024] [LELEKA_ORIGINAL_SERVE_BUDGET_GIB=28] \
 cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke
 ```
+
+The long-context variant (`original_serve_long_context_streamed_kv_smoke`, `LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes`,
+`LELEKA_ORIGINAL_SERVE_LONG_TOKENS`, `LELEKA_ORIGINAL_SERVE_KV_RESIDENT`, `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT`) is
+described in `docs/kv-streaming.md`.
 
 It opens the stack, serves a greedy request twice (the second must reproduce the first across a reset),
 a sampled request with penalties, a request cancelled after its first committed round, and a final request
