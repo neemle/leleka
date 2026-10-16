@@ -78,6 +78,10 @@ pub struct WorkerStatus {
     /// When a request last started or finished, or the engine became ready.
     pub last_activity: Option<tokio::time::Instant>,
     pub metrics: crate::metrics::GenerationMetrics,
+    /// The most output tokens this engine accepts for one request, when it has its own limit (the
+    /// runtime gRPC facade does). A default output budget never exceeds it; an explicit request above
+    /// it is refused by the worker, not truncated.
+    pub output_cap: Option<u32>,
 }
 
 impl Default for WorkerStatus {
@@ -88,6 +92,7 @@ impl Default for WorkerStatus {
             known_max_context: None,
             last_activity: None,
             metrics: Default::default(),
+            output_cap: None,
         }
     }
 }

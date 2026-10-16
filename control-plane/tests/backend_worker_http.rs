@@ -119,6 +119,7 @@ impl Stack {
             model: ScriptedEngine::fixture_descriptor(),
             runtime: runtime_config(),
             max_context: 262_144,
+            max_output_tokens: 4096,
             health_interval: Duration::from_millis(20),
             generation_timeout: None,
             stall_timeout: None,
@@ -319,8 +320,13 @@ async fn non_streaming_text_carries_the_rendered_prompt_and_engine_usage() {
     assert_eq!(sent.max_output_tokens, 64);
     assert_eq!(sent.temperature_milli, 500);
     assert_eq!(sent.sampling.seed, Some(7));
-    // The engine never sees the HTTP layer's token ids or the response ID.
-    assert!(sent.request_id.starts_with("strata-"));
+    // The engine never sees the HTTP layer's response ID; its own request identity is a UUID.
+    assert_eq!(sent.request_id.len(), 36);
+    assert!(
+        sent.request_id
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_hexdigit())
+    );
     stack.finish().await;
 }
 
@@ -954,6 +960,7 @@ async fn a_prompt_that_is_not_the_canonical_encoding_is_refused() {
         model: ScriptedEngine::fixture_descriptor(),
         runtime: runtime_config(),
         max_context: 262_144,
+        max_output_tokens: 4096,
         health_interval: Duration::from_millis(20),
         generation_timeout: None,
         stall_timeout: None,

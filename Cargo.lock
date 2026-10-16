@@ -2145,6 +2145,7 @@ dependencies = [
  "leleka-model-format",
  "leleka-offline-tools",
  "leleka-quant-core",
+ "leleka-runtime-client",
  "leleka-sampler-ref",
  "leleka-serving-policy",
  "leleka-tokenizer",
@@ -2159,6 +2160,7 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
+ "uuid",
  "webpki-root-certs",
 ]
 

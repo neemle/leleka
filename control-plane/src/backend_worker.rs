@@ -26,10 +26,7 @@
 //! gRPC backend never issues a load RPC), so an HTTP request can never start a multi-gigabyte load.
 
 use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -59,6 +56,9 @@ pub struct BackendWorkerConfig {
     pub runtime: api::RuntimeConfig,
     /// The engine's context in tokens (`n + max_new + 8 <= max_context` is checked before a request).
     pub max_context: usize,
+    /// The most output tokens one request may ask for (the runtime facade caps it). A request above
+    /// it is refused with a message; a default budget is clamped to it by the HTTP layer.
+    pub max_output_tokens: u32,
     /// Wall-clock limit of one generation; the engine is cancelled when it expires.
     pub generation_timeout: Option<Duration>,
     /// No engine event for this long during a generation cancels it. Off by default: the text
@@ -92,16 +92,9 @@ enum Cancel {
     Failure(String),
 }
 
-static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
-
+/// The runtime gRPC contract names a request by UUID and refuses a repeated one.
 fn request_id() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!(
-        "strata-{nanos:x}-{:x}",
-        NEXT_REQUEST.fetch_add(1, Ordering::Relaxed)
-    )
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// Run a blocking backend call off the async threads. The backend is `Send` but not `Sync`, so
@@ -180,6 +173,12 @@ async fn prepare(
     }
     if request.token_ids.is_empty() || request.max_new == 0 {
         return Err("a generation needs prompt tokens and a positive max_new".to_owned());
+    }
+    if request.max_new > config.max_output_tokens {
+        return Err(format!(
+            "max_output_tokens {} exceeds the runtime's limit of {}",
+            request.max_new, config.max_output_tokens
+        ));
     }
     let fixed = leleka_serving_policy::fixed::to_fixed_point(&request.sampling)
         .map_err(|error| format!("sampling: {error}"))?;
@@ -285,6 +284,7 @@ pub async fn run_backend_worker(
         };
         attached_before = true;
         update(&status, WorkerState::Ready, Some(config.max_context)).await;
+        status.write().await.output_cap = Some(config.max_output_tokens);
         status.write().await.last_activity = Some(Instant::now());
         for reply in waiting.drain(..) {
             let _ = reply.send(Ok(()));

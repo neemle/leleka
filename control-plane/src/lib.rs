@@ -57,6 +57,7 @@ pub mod prepare_preview;
 pub mod prompt;
 mod response_tools;
 pub mod responses;
+pub mod runtime_config;
 pub mod service_install;
 pub mod service_unit;
 pub mod stream_parts;

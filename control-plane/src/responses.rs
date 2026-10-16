@@ -1122,22 +1122,23 @@ pub async fn create(
         Ok(prepared) => prepared,
         Err(error) => return *error,
     };
-    let remaining = state
-        .worker
-        .read()
-        .await
-        .max_context
-        .map(|context| {
-            context
-                .saturating_sub(token_ids.len())
-                .min(u32::MAX as usize) as u32
-        })
-        .unwrap_or(32768);
+    let (remaining, output_cap) = {
+        let worker = state.worker.read().await;
+        let remaining = worker
+            .max_context
+            .map(|context| {
+                context
+                    .saturating_sub(token_ids.len())
+                    .min(u32::MAX as usize) as u32
+            })
+            .unwrap_or(32768);
+        (remaining, worker.output_cap.unwrap_or(u32::MAX))
+    };
     let generate = Generate {
         token_ids,
         max_new: request
             .max_output_tokens
-            .unwrap_or(32768.min(remaining).max(1)),
+            .unwrap_or(32768.min(remaining).min(output_cap).max(1)),
         sampling: request.sampling(),
         tune: request.strata_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
