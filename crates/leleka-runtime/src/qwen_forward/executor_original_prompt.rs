@@ -14,6 +14,7 @@ use super::super::prompt_device_rows::{OriginalDraftKvPending,OriginalPromptDraf
 #[path="original_prompt_embedding.rs"]
 pub(in crate::qwen_forward) mod embedding;
 use embedding::OriginalPromptEmbedding;
+use super::super::prefill_profile::{self as prof,Stage as PStage};
 use leleka_cuda_driver::{Context,OriginalPromptDevice,OriginalGdnPromptDevice,OriginalQsaResidentPromptDevice,
     OriginalQsaResidentTransport,OriginalQsaResidentAttention,OriginalPrefillArena,
     GrNativeProfile,PleBf16Mode,QsaNativePacking,OriginalMtpPrefill,
@@ -254,10 +255,13 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         let checkpoint=session.original_checkpoint(binding)?;
         let draft_checkpoint=draft.checkpoint(binding,session)?;
         let mut txn=OriginalPromptTxn::begin(session,binding,source,count)?;
+        let profile_context=self.context;
+        let drain=Some(profile_context as &dyn prof::Drain);
         let operation=(||{
             // The last prompt seed belongs to Original Verifier. Every row
             // admitted here must have its authentic next token in the source.
             txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
+            let input_span=prof::span(PStage::Input,None);
             for &token in tokens{
                 txn.stage_input(|step|{let pos=step.position();
                     match (binding.kar_ple_binding(),kar.as_deref_mut()){
@@ -267,17 +271,21 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                     }
                 })?;
             }
+            drop(input_span);
+            let init_span=prof::span(PStage::Initialize,drain);
             let mut sources=Vec::new();sources.try_reserve_exact(tokens.len()).map_err(|_|Error::InputAllocation)?;
             for local in 0..tokens.len(){sources.push(PromptDeviceSource::from_original(binding,self.context,&txn,local)?);}
             let prompt=self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
             let rows=PromptDeviceRows::initialize(binding,dense,self.context,prompt,arena.begin_rows(tokens.len()).map_err(driver_error)?,sources)?;
+            drop(init_span);
             let mut carrier=Carrier::Plain(rows);
             for layer in binding.ordered_layers(){
                 let index=layer.index();let role=super::super::gr::GrRole::Attention(index);
                 crate::bringup_trace!("DBG[{:.0}s] forward layer {index} {:?} begin",crate::qwen_forward::original_serve_stack::dbg_el(),layer.kind());
                 if index==1{
                     let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
-                    rows.validate_original_rows(binding,dense)?;
+                    {let _span=prof::span(PStage::Validate,None);rows.validate_original_rows(binding,dense)?;}
+                    let _span=prof::span(PStage::Ple,drain);
                     let prior=txn.ple_prior()?;
                     let mut history=InputStage::prepare_original_prompt_history(binding,dense,self.context,&txn)?;
                     rows=rows.apply_ple(binding,dense,prompt,&mut history)?;
@@ -288,13 +296,19 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 }
                 let mut read=match carrier{
                     Carrier::Plain(mut rows)=>{
-                        rows.validate_original_rows(binding,dense)?;
+                        {let _span=prof::span(PStage::Validate,None);rows.validate_original_rows(binding,dense)?;}
+                        let _span=prof::span(PStage::AttnRead,drain);
                         rows.read(binding,dense,prompt,role)?
                     },
-                    Carrier::Normed(mut rows)=>{rows.validate_original_rows(binding,dense)?;rows.read(binding,dense,prompt)?},
+                    Carrier::Normed(mut rows)=>{
+                        {let _span=prof::span(PStage::Validate,None);rows.validate_original_rows(binding,dense)?;}
+                        let _span=prof::span(PStage::AttnRead,drain);
+                        rows.read(binding,dense,prompt)?
+                    },
                 };
                 crate::bringup_trace!("DBG[{:.0}s] L{index} attn-read ok",crate::qwen_forward::original_serve_stack::dbg_el());
-                read.validate_original_rows(binding,dense)?;
+                {let _span=prof::span(PStage::Validate,None);read.validate_original_rows(binding,dense)?;}
+                let mixer_span=prof::span(match layer.kind(){BoundLayerKind::Gdn=>PStage::Gdn,BoundLayerKind::Qsa=>PStage::Qsa},drain);
                 let mut ffn=if self.fused {
                     let rows=match layer.kind(){
                         BoundLayerKind::Gdn=>read.complete_original_gdn_normed(binding,dense,&txn,prompt,self.gdn.as_mut().ok_or(Error::IdentityMismatch)?)?,
@@ -308,29 +322,37 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                             self.qsa.as_mut().ok_or(Error::IdentityMismatch)?,self.transport.as_mut().ok_or(Error::IdentityMismatch)?,self.attention.as_mut().ok_or(Error::IdentityMismatch)?)?,
                     };Carrier::Plain(rows)
                 };
+                drop(mixer_span);
                 crate::bringup_trace!("DBG[{:.0}s] L{index} mixer ok",crate::qwen_forward::original_serve_stack::dbg_el());
-                match &mut ffn{
+                {let _span=prof::span(PStage::Validate,None);match &mut ffn{
                     Carrier::Plain(rows)=>{rows.validate_original_rows(binding,dense)?;},
                     Carrier::Normed(rows)=>{rows.validate_original_rows(binding,dense)?;},
-                };
+                };}
                 crate::bringup_trace!("DBG[{:.0}s] L{index} ffn-validate ok",crate::qwen_forward::original_serve_stack::dbg_el());
+                let ffn_span=prof::span(PStage::FfnRead,drain);
                 let mut read=match ffn{
                     Carrier::Plain(rows)=>rows.read(binding,dense,prompt,super::super::gr::GrRole::Ffn(index))?,
                     Carrier::Normed(rows)=>rows.read(binding,dense,prompt)?,
                 };
-                read.validate_original_rows(binding,dense)?;
+                drop(ffn_span);
+                {let _span=prof::span(PStage::Validate,None);read.validate_original_rows(binding,dense)?;}
+                let moe_span=prof::span(PStage::Moe,drain);
                 // Literal fused GR norm is prohibited across PLE and final head.
                 carrier=if self.fused&&index!=0&&index!=47{
                     Carrier::Normed(read.complete_original_moe_normed(binding,dense,moe,prompt)?)
                 }else{Carrier::Plain(read.complete_original_moe(binding,dense,moe,prompt)?)};
+                drop(moe_span);
                 crate::bringup_trace!("DBG[{:.0}s] L{index} moe ok",crate::qwen_forward::original_serve_stack::dbg_el());
             }
             let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
+            let final_span=prof::span(PStage::Final,drain);
             crate::bringup_trace!("DBG[{:.0}s] forward: all layers ok, final row",crate::qwen_forward::original_serve_stack::dbg_el());
             let final_row=rows.preview_conditioning(binding,dense,&txn).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] preview_conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             crate::bringup_trace!("DBG[{:.0}s] final_row ok",crate::qwen_forward::original_serve_stack::dbg_el());
             let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] sample conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             crate::bringup_trace!("DBG[{:.0}s] sample ok",crate::qwen_forward::original_serve_stack::dbg_el());
+            drop(final_span);
+            let draft_span=prof::span(PStage::DraftKv,drain);
             let producer=self.mtp_prefill.as_mut().ok_or(Error::IdentityMismatch)?;
             // The scalar (short prompt) fallback must run on the drafter's OWN scalar owner: the ring of the shared layout is paired
             // with that owner's main arena, a standalone owner is refused with InvalidQwenShape.
@@ -359,7 +381,9 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 }
             }).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] with_pending_ring err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             crate::bringup_trace!("DBG[{:.0}s] forward: draft kv ok",crate::qwen_forward::original_serve_stack::dbg_el());
+            drop(draft_span);
             if cancelled(){return Err(Error::Unsupported(Stage::Session));}
+            let _span=prof::span(PStage::FinishPreview,drain);
             rows.finish_after_preview(binding,dense,&txn,&final_row).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] finish_after_preview err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             Ok((final_row,sample,draft_kv))
         })();

@@ -577,6 +577,11 @@ pub(crate) struct MoeWeightCache<'ctx> {
     original_copy_schedule: Option<leleka_cuda_driver::OriginalMmqCopySchedule<'ctx>>,
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     original_prompt_metadata_bytes: usize,
+    /// One bit per (layer, routed expert) of `original_expert_bank` whose three encoded matrices passed the
+    /// whole finite admission (`mapped_span`). The bank bytes are immutable for its lifetime, so a later
+    /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    original_finite_experts: [u64; 48 * 512 / 64],
     routed_finite: Option<Rc<RoutedFiniteOwner<'ctx>>>,
     routed_workspace: Option<Rc<RoutedWorkspaceOwner<'ctx>>>,
     routed_resident: Option<Rc<RoutedResidentOwner<'ctx>>>,
@@ -652,6 +657,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             original_copy_schedule: None,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             original_prompt_metadata_bytes: 0,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            original_finite_experts: [0; 48 * 512 / 64],
             routed_finite: None,
             routed_workspace: None,
             routed_resident: None,
@@ -2497,6 +2504,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         if let Some(owner) = self.original_prompt_device.take() {
             failed |= owner.close().is_err();
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            self.original_finite_experts = [0; 48 * 512 / 64];
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         if let Some(bank) = self.original_expert_bank.take() {

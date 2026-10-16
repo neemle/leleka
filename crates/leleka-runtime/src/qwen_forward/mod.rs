@@ -63,6 +63,8 @@ pub(crate) mod original_sampler;
 pub(crate) mod original_sampled_serve;
 
 pub(crate) mod prompt_device_rows;
+// LELEKA_BRINGUP_TRACE-gated per-stage timing of the batched Original prefill.
+pub(crate) mod prefill_profile;
 
 // Literal Original serve draft/verification scheduling; actual device adapters own execution.
 pub(crate) mod original_spec_controller;

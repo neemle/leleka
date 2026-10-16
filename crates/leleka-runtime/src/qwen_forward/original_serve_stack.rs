@@ -752,14 +752,23 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             embedding: &*embedding,
             scalar_policy: &*scalar_policy,
         };
-        match (*loan, expert_cache.as_mut(), arena.as_mut()) {
-            (Some(slots), Some(cache), _) => match cache.lend_prefill_tail(slots, *layout) {
+        let first = chunk.session.target_origin().map(|o| o.next_position()).unwrap_or(0);
+        super::prefill_profile::begin_chunk();
+        let ran = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
+            (Some(slots), Some(cache), _) => match {
+                let _span = super::prefill_profile::span(super::prefill_profile::Stage::Lend, None);
+                cache.lend_prefill_tail(slots, *layout)
+            } {
                 Ok(mut lent) => chunk.run(count, &mut lent, cancel),
                 Err(e) => Err(SpecError::Forward(super::original_serve_verifier::driver_error(&e))),
             },
             (_, _, Some(own)) => chunk.run(count, own, cancel),
             _ => Err(Error::IdentityMismatch.into()),
+        };
+        if ran.is_ok() {
+            super::prefill_profile::end_chunk(first, count);
         }
+        ran
     }
 
     /// The conversation cache's bookkeeping after a published chunk. A checkpoint that cannot be saved costs
@@ -818,6 +827,7 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
             Err(error) => return Err(SpecError::Forward(error)),
         };
         crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
+        let _span = super::prefill_profile::span(super::prefill_profile::Stage::Publish, None);
         pending.publish()?;
         crate::bringup_trace!("DBG[{:.0}s] published", dbg_el());
         Ok(())

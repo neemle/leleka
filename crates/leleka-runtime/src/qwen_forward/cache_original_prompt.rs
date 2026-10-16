@@ -7,6 +7,7 @@ use crate::qwen_forward::{contract::LayerId, dense_weight_cache::DenseWeightCach
 use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
     OriginalDeviceBlock, OriginalDeviceGrRead};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
+use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
 fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     match key.raw_kind {
@@ -156,11 +157,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let program = self.original_prompt_device.as_mut().ok_or(Error::IdentityMismatch)?;
         let mmq = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         let schedule = self.original_copy_schedule.as_mut().ok_or(Error::IdentityMismatch)?;
+        let finite = &mut self.original_finite_experts;
         schedule.validate_context(self.context).map_err(driver_error)?;
+        let context = self.context;
+        let drain = Some(context as &dyn prof::Drain);
         let result = (|| {
             // High-only is the selected literal Original mixed BF16 policy.
+            let prepare_span = prof::span(PStage::MoePrepare, drain);
             let mut layer_program = program.prepare(read, shared, weights, formats, false)
                 .map_err(driver_error)?;
+            drop(prepare_span);
+            let spans_span = prof::span(PStage::MoeSpans, None);
             let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
             sources.try_reserve_exact(layer_program.experts().len()).map_err(|_| Error::InputAllocation)?;
             let mut routed_formats = None;
@@ -170,7 +177,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
                 let bound = binding.moe_expert_weights(layer.get(), selected).map_err(binding_error)?;
                 let members = [(&bound, 0)];
-                let (span, format) = binding.with_moe_routed_source(&members, binding_error, |source| {
+                let bit = layer.get() as usize * 512 + expert as usize;
+                let admitted = bit < 48 * 512 && finite[bit / 64] >> (bit % 64) & 1 == 1;
+                let ((span, scanned), format) = binding.with_moe_routed_source(&members, binding_error, |source| {
                     let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
                     let operation = (|| {
                         source.validate_binding(binding).map_err(binding_error)?;
@@ -183,17 +192,28 @@ impl<'ctx> MoeWeightCache<'ctx> {
                         let formats = [original_dual_layout(keys[0])?.ok_or(Error::InvalidDimension)?.0,
                             original_dual_layout(keys[1])?.ok_or(Error::InvalidDimension)?.0,
                             original_dual_layout(keys[2])?.ok_or(Error::InvalidDimension)?.0];
-                        let spans = [source.mapped_span(0, roles[0]).map_err(binding_error)?,
-                            source.mapped_span(0, roles[1]).map_err(binding_error)?,
-                            source.mapped_span(0, roles[2]).map_err(binding_error)?];
+                        // The whole finite admission of an expert's immutable bank bytes runs once per bank;
+                        // later chunks take the same descriptor/geometry-checked span without the rescan. An expert
+                        // the copy ring stages through page-locked host buffers (a pageable bank) is checked by the
+                        // stager's helpers on the bytes they copy, so the source is not read twice.
+                        let located = [source.bank_span(0, roles[0]).map_err(binding_error)?,
+                            source.bank_span(0, roles[1]).map_err(binding_error)?,
+                            source.bank_span(0, roles[2]).map_err(binding_error)?];
+                        let (spans, scanned) = if admitted || bank.host_staged(&located) { (located, false) } else {
+                            ([source.mapped_span(0, roles[0]).map_err(binding_error)?,
+                                source.mapped_span(0, roles[1]).map_err(binding_error)?,
+                                source.mapped_span(0, roles[2]).map_err(binding_error)?], true)
+                        };
                         if !bank.eligible(&spans) { return Err(Error::IdentityMismatch); }
-                        Ok((spans, formats))
+                        Ok(((spans, scanned), formats))
                     })();
                     // Actual retained immutable spans survive this source fence;
                     // every later DMA holds the real bank owner, not this scope.
                     let finish = source.finish().map_err(binding_error);
                     match operation { Err(e) => Err(e), Ok(v) => { finish?; Ok(v) } }
                 })?;
+                if bit >= 48 * 512 { return Err(Error::InvalidExpert); }
+                if scanned { finite[bit / 64] |= 1 << (bit % 64); }
                 if routed_formats.is_some_and(|previous| previous != format) { return Err(Error::IdentityMismatch); }
                 routed_formats = Some(format);
                 sources.push(span);
@@ -202,8 +222,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 .and_then(|n|n.checked_add(sources.capacity().checked_mul(std::mem::size_of::<[ResidentExpertBankSpan;3]>())?))
                 .and_then(|n|n.checked_add(layer_program.metadata_bytes().ok()?)).ok_or(Error::Overflow)?;
             schedule.retain_host_metadata_charge(outside).map_err(driver_error)?;
+            drop(spans_span);
+            let ring_span = prof::span(PStage::MoeRing, drain);
             layer_program.execute_original_copy_ring(mmq, schedule, layer.get() as usize, Rc::clone(&bank),
                 routed_formats.ok_or(Error::IdentityMismatch)?, &sources).map_err(driver_error)?;
+            drop(ring_span);
+            let _span = prof::span(PStage::MoeFinish, drain);
             layer_program.finish(shared).map_err(driver_error)
         })();
         if self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) { self.failed.set(true); }
