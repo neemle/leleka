@@ -148,6 +148,23 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         .unwrap_or_else(|e| panic!("request after a cancellation failed: {e:?}"));
     assert_eq!(after, runs[0], "a cancelled request must not disturb the next one");
 
+    // 3b. parity corpus: every line of LELEKA_SMOKE_PROMPTS (text) is tokenized with the verified tokenizer, served greedily
+    //     for LELEKA_SMOKE_MAX_NEW tokens (default 64) and printed as ids so the Original can be run on the same ids.
+    if let Some(path) = env::var_os("LELEKA_SMOKE_PROMPTS") {
+        let max_new: usize = env::var("LELEKA_SMOKE_MAX_NEW").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
+        let text = std::fs::read_to_string(path).expect("prompt corpus unreadable");
+        for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
+            eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            let mut out = Vec::new();
+            let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+            match stack.serve(&corpus_request, &mut |round| { out.extend_from_slice(round); Ok(()) }, &mut || false) {
+                Ok(outcome) => eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")),
+                Err(e) => eprintln!("DBG corpus {index} FAILED {e:?} health={:?}", stack.health()),
+            }
+        }
+    }
     // 4. a short prompt (<= 64 tokens) takes the scalar draft-KV path of the Original; report instead of asserting
     eprintln!("DBG[{:.0}s] smoke: short-prompt request ({} tokens)", dbg_el(), short_prompt.len());
     let mut short_out = Vec::new();
