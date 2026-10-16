@@ -88,6 +88,46 @@ pub(crate) fn geometry() -> QsaGeometry {
     serving_context().geometry
 }
 
+/// The resident KV window (cells per QSA layer kept in VRAM, `--kv-resident`) of the default configuration.
+pub const KV_RESIDENT_DEFAULT_CELLS: usize = leleka_context::geometry::KV_RESIDENT_DEFAULT_CELLS;
+/// `qsa_kv_resident_min()`.
+pub const KV_RESIDENT_MIN_CELLS: usize = leleka_context::geometry::KV_RESIDENT_MIN_CELLS;
+
+static KV_RESIDENT: OnceLock<usize> = OnceLock::new();
+
+/// Fix the resident KV window of the streamed QSA layers for this process (`--kv-resident N`, the Original's
+/// `qsa_set_kv_resident` before any state exists). `0` keeps the whole context resident; a positive count is
+/// raised to `qsa_kv_resident_min()` (20480) and rounded up to whole pages. The first call wins; a later call
+/// must request the same count. Every owner sizes its pool from the value when it is created and launches
+/// with its own slot count, so an owner created before this call keeps the default window consistently.
+pub fn configure_kv_resident(cells: usize) -> Result<()> {
+    geometry()
+        .resident_pages_for(cells)
+        .map_err(|_| Error::InvalidDriverValue("resident KV window"))?;
+    if *KV_RESIDENT.get_or_init(|| cells) == cells {
+        Ok(())
+    } else {
+        Err(Error::InvalidDriverValue(
+            "resident KV window already configured differently",
+        ))
+    }
+}
+
+/// The configured resident KV window in cells (the default 32768 when none was configured).
+pub fn kv_resident_cells() -> usize {
+    KV_RESIDENT
+        .get()
+        .copied()
+        .unwrap_or(KV_RESIDENT_DEFAULT_CELLS)
+}
+
+/// Resident pages (VRAM slots) a new streamed QSA owner allocates.
+pub(crate) fn kv_resident_pages() -> Result<usize> {
+    geometry()
+        .resident_pages_for(kv_resident_cells())
+        .map_err(|_| Error::InvalidDriverValue("resident KV window"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +138,13 @@ mod tests {
         let c = ServingContext::trained();
         assert_eq!(c.geometry.cells(), 262_144);
         assert!(!c.rope_is_scaled());
+    }
+
+    #[test]
+    fn the_default_resident_window_is_the_frozen_8192_page_pool() {
+        assert_eq!(KV_RESIDENT_DEFAULT_CELLS, 32_768);
+        assert!(geometry().resident_pages_for(KV_RESIDENT_DEFAULT_CELLS) == Ok(8192));
+        assert!(configure_kv_resident(MAX_CONTEXT_CELLS + 4).is_err());
     }
 
     #[test]

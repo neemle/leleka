@@ -30,6 +30,9 @@ pub const MAPPED_ALIGNMENT_BYTES: usize = 1024;
 pub enum GeometryError {
     /// `cells` must be a positive multiple of [`PAGE_CELLS`] no larger than [`MAX_CELLS`].
     Cells(usize),
+    /// A `--kv-resident` cell count that gives fewer resident pages than the resolve block
+    /// ([`RESOLVE_BLOCK`]) or more cells than [`MAX_CELLS`].
+    Resident(usize),
     Overflow,
 }
 
@@ -39,6 +42,10 @@ impl fmt::Display for GeometryError {
             Self::Cells(n) => write!(
                 f,
                 "context of {n} cells must be a positive multiple of {PAGE_CELLS} and at most {MAX_CELLS}"
+            ),
+            Self::Resident(n) => write!(
+                f,
+                "a resident KV window of {n} cells is not servable: it must give at least {RESOLVE_BLOCK} pages and at                  most {MAX_CELLS} cells (0 keeps the whole context resident)"
             ),
             Self::Overflow => f.write_str("geometry arithmetic overflowed"),
         }
@@ -135,6 +142,34 @@ impl QsaGeometry {
             map_bytes,
         )
     }
+    /// Resident pages (VRAM slots) of one streamed QSA layer for `--kv-resident resident_cells`
+    /// (`layer.cpp::kv_plan`, `mode == 1`): `ceil(max(resident_cells, 20480) / 4)`. `0` keeps every page of
+    /// the context resident (the Original's `mode == 0`; here the streaming machinery stays on and simply
+    /// never evicts). Unlike the Original a window at least as large as the context is not clamped to it:
+    /// the slots past the context stay unused (the default 32768 cells at a small context).
+    pub fn resident_pages_for(self, resident_cells: usize) -> R<usize> {
+        if resident_cells > MAX_CELLS {
+            return Err(GeometryError::Resident(resident_cells));
+        }
+        let pages = if resident_cells == 0 {
+            self.pages()
+        } else {
+            resident_cells.max(KV_RESIDENT_MIN_CELLS).div_ceil(PAGE_CELLS)
+        };
+        if pages < RESOLVE_BLOCK {
+            return Err(GeometryError::Resident(resident_cells));
+        }
+        Ok(pages)
+    }
+    /// Device bytes of one layer's resident pool with `slots` resident pages: the four resident runs, the
+    /// context page table and `map_bytes` of resolver state.
+    pub fn resident_bytes_with(self, slots: usize, map_bytes: usize) -> R<usize> {
+        let runs = resident_runs(slots)?;
+        add(
+            add(add(add(runs[0], runs[1])?, add(runs[2], runs[3])?)?, self.page_table_bytes())?,
+            map_bytes,
+        )
+    }
     /// Canonical host metadata bound of one layer (`NativeQsaResources::CANONICAL_METADATA`).
     pub fn canonical_metadata_bytes(self) -> R<usize> {
         add(mul(self.pages(), 160)?, 4096)
@@ -153,9 +188,30 @@ impl QsaGeometry {
     }
 }
 
-/// The resident device runs hold `RESIDENT_PAGES` pages regardless of the context (the "actual 32K resident
-/// pool"): `[16777216, 16777216, 524288, 524288]` bytes.
+/// The default resident device runs hold `RESIDENT_PAGES` pages regardless of the context (the "actual 32K
+/// resident pool", `--kv-resident 32768`): `[16777216, 16777216, 524288, 524288]` bytes.
 pub const RESIDENT_PAGES: usize = 8192;
+/// `qsa_kv_resident_min()`: the smallest resident window the Original streams with (one verify window's
+/// selections must fit at once).
+pub const KV_RESIDENT_MIN_CELLS: usize = 20_480;
+/// The resident window of the default configuration (and of the production profile `--kv-resident 32768`).
+pub const KV_RESIDENT_DEFAULT_CELLS: usize = RESIDENT_PAGES * PAGE_CELLS;
+/// Threads of `kv_stream.cu`'s resolve block: with fewer slots one clock-sweep step could take a slot twice.
+pub const RESOLVE_BLOCK: usize = 1024;
+/// `kKvCtlInts` of `kv_stream.hpp`.
+pub const KV_CTL_INTS: usize = 16;
+
+/// The four resident runs (K codes, V codes, K scales, V scales) of `slots` resident pages.
+pub fn resident_runs(slots: usize) -> R<[usize; 4]> {
+    let page = |run: usize| mul(slots, mul(RUN_CELL_BYTES[run], PAGE_CELLS)?);
+    Ok([page(0)?, page(1)?, page(2)?, page(3)?])
+}
+
+/// `kv_stream_map_bytes(n_slots)`: five per-slot `i32` arrays (slot block, stamp, reference bit, miss block,
+/// miss slot) and the control block (`163_904` at 8192 slots).
+pub fn stream_map_bytes(slots: usize) -> R<usize> {
+    add(mul(mul(slots, 4)?, 5)?, KV_CTL_INTS * 4)
+}
 pub const RESIDENT_RUNS: [usize; 4] = [16_777_216, 16_777_216, 524_288, 524_288];
 pub const RESIDENT_RUNS_BYTES: usize = 34_603_008;
 
@@ -189,6 +245,42 @@ mod tests {
         assert_eq!(RESIDENT_RUNS[0], RESIDENT_PAGES * 2048);
         assert_eq!(RESIDENT_RUNS[2], RESIDENT_PAGES * 64);
         assert_eq!(g.rope_table_bytes(64), Ok(67_108_864));
+    }
+
+    #[test]
+    fn resident_window_follows_kv_plan_and_reproduces_the_frozen_pool_at_the_default() {
+        let g = QsaGeometry::TRAINED;
+        assert_eq!(g.resident_pages_for(KV_RESIDENT_DEFAULT_CELLS), Ok(RESIDENT_PAGES));
+        assert_eq!(resident_runs(RESIDENT_PAGES), Ok(RESIDENT_RUNS));
+        assert_eq!(stream_map_bytes(RESIDENT_PAGES), Ok(163_904));
+        assert_eq!(
+            g.resident_bytes_with(RESIDENT_PAGES, 163_904),
+            g.resident_bytes(163_904)
+        );
+        // max(resident, qsa_kv_resident_min()) rounded up to whole pages
+        assert_eq!(g.resident_pages_for(1), Ok(5120));
+        assert_eq!(g.resident_pages_for(20_480), Ok(5120));
+        assert_eq!(g.resident_pages_for(20_481), Ok(5121));
+        // 0: the whole context resident
+        assert_eq!(g.resident_pages_for(0), Ok(65_536));
+        assert_eq!(
+            QsaGeometry::new(MAX_CELLS).unwrap().resident_pages_for(0),
+            Ok(131_072)
+        );
+        // a tiny context cannot be fully resident with fewer slots than the resolve block
+        assert_eq!(
+            QsaGeometry::new(1024).unwrap().resident_pages_for(0),
+            Err(GeometryError::Resident(0))
+        );
+        assert_eq!(
+            g.resident_pages_for(MAX_CELLS + 4),
+            Err(GeometryError::Resident(MAX_CELLS + 4))
+        );
+        // production profile: 12 layers x (32768 cells x 1056 B) of VRAM KV
+        assert_eq!(
+            resident_runs(RESIDENT_PAGES).unwrap().iter().sum::<usize>(),
+            32_768 * KV_CELL_BYTES
+        );
     }
 
     #[test]

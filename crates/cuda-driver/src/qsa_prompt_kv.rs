@@ -2,7 +2,7 @@
 //! Immutable snapshots are completed byte ownership, never a runtime causal certificate.
 use crate::qsa_prompt_attention_ffi::{Arg, Arguments, Module};
 use crate::qsa_prompt_host_ffi::MappedAllocation;
-use crate::qsa_prompt_resolver::{MAP_BYTES, Resolver};
+use crate::qsa_prompt_resolver::Resolver;
 use crate::{Context, DeviceBuffer, Error, NativeBatchWorkspace, Result, combine};
 use crate::serving_context::geometry;
 use std::rc::Rc;
@@ -10,7 +10,9 @@ use std::rc::Rc;
 // public API; every internal use derives the size of the configured serving context from
 // `serving_context::geometry()`, which equals these at the default (asserted in `leleka-context`).
 pub const QSA_PROMPT_MAX_CELLS: usize = 262144;
-pub const QSA_PROMPT_RESIDENT_BYTES: usize = 34_865_152 + MAP_BYTES;
+/// Device bytes of one layer at the DEFAULT resident window (32768 cells); a configured `--kv-resident`
+/// window changes it (`QsaPromptKv::allocated_bytes` reports the actual owner).
+pub const QSA_PROMPT_RESIDENT_BYTES: usize = 34_865_152 + 163_904;
 pub const QSA_PROMPT_STAGE_BYTES: usize = 277_086_212; // four pools, identity table,4B status
 pub const QSA_PROMPT_HOST_PAGE_BYTES: usize = 4224;
 pub const QSA_PROMPT_MAX_SNAPSHOT_PAYLOAD_BYTES: usize = 276_824_064;
@@ -36,7 +38,10 @@ fn offsets() -> Result<[usize; 4]> {
 fn stage_runs() -> Result<[usize; 4]> {
     geometry().stage_runs().map_err(|_| Error::InvalidSize)
 }
-const RESIDENT: [usize; 4] = [16777216, 16777216, 524288, 524288];
+/// The four resident runs of `slots` resident pages (`[16777216, 16777216, 524288, 524288]` at 8192).
+fn resident_runs(slots: usize) -> Result<[usize; 4]> {
+    leleka_context::geometry::resident_runs(slots).map_err(|_| Error::InvalidSize)
+}
 /// A real borrowed normalized/RoPE K and raw V pair. Shape is not readiness.
 pub struct QsaKvInputs<'loan, 'buffers> {
     keys: &'loan DeviceBuffer<'buffers>,
@@ -266,6 +271,8 @@ pub struct QsaPromptKv<'ctx> {
     mapped_current: Option<Rc<Snapshot>>,
     mapped: Option<MappedAllocation>,
     resolver: Option<Resolver<'ctx>>,
+    /// Resident pages (VRAM slots) of this owner, fixed at construction (`--kv-resident` / 4).
+    slots: usize,
     failed: bool,
 }
 /// ONE model-owned full-context staging pool; shared serially among QSA layers.
@@ -287,10 +294,11 @@ impl Context<'_> {
 }
 impl<'ctx> QsaPromptKv<'ctx> {
     fn new(c: &'ctx Context<'ctx>) -> Result<Self> {
+        let slots = crate::serving_context::kv_resident_pages()?;
         admit(
             c,
             geometry()
-                .resident_bytes(MAP_BYTES)
+                .resident_bytes_with(slots, Resolver::map_bytes(slots)?)
                 .map_err(|_| Error::BudgetExceeded)?,
         )?;
         let mut o = Self {
@@ -301,12 +309,13 @@ impl<'ctx> QsaPromptKv<'ctx> {
             mapped_current: None,
             mapped: None,
             resolver: None,
+            slots,
             failed: false,
         };
         let r = (|| {
             // Asset fails closed before host allocation. Root charges mapped AND immutable
             // snapshot payload as separate actual host owners, never transient-cap credit.
-            o.resolver = Some(Resolver::new(c)?);
+            o.resolver = Some(Resolver::new(c, slots)?);
             let text =
                 std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
             let available = text
@@ -344,7 +353,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
                     return combine(Err(e), pop);
                 }
             }
-            o.pools.allocate(c, RESIDENT)?;
+            o.pools.allocate(c, resident_runs(slots)?)?;
             if c.memory_info()?.0 < RESERVE {
                 return Err(Error::BudgetExceeded);
             }
@@ -375,6 +384,10 @@ impl<'ctx> QsaPromptKv<'ctx> {
     pub fn allocated_bytes(&self) -> usize {
         self.pools.bytes() + self.resolver.as_ref().map_or(0, Resolver::bytes)
     }
+    /// Resident pages (VRAM slots) of this owner.
+    pub fn resident_pages(&self) -> usize {
+        self.slots
+    }
     pub fn pinned_host_bytes(&self) -> usize {
         self.mapped.as_ref().map_or(0, MappedAllocation::bytes)
     }
@@ -385,7 +398,7 @@ impl<'ctx> QsaPromptKv<'ctx> {
         if self.is_failed() {
             return Err(Error::ContextPoisoned);
         }
-        self.pools.validate(self.context, RESIDENT)?;
+        self.pools.validate(self.context, resident_runs(self.slots)?)?;
         self.resolver
             .as_ref()
             .ok_or(Error::ContextPoisoned)?

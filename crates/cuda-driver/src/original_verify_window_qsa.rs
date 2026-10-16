@@ -33,8 +33,6 @@ use crate::{Context, DeviceBuffer, Error, Result};
 const EPS: f32 = 1e-6;
 /// `QsaShapes::page_size` of the real artifact: one page = one indexer block.
 const PAGE_SIZE: i32 = 4;
-/// The streamed pool of the Rust target holds this many pages (baked in the sealed resolver).
-const RESIDENT_PAGES: usize = 8192;
 /// Original `MQ`: queries at most for the multi-query block score kernel.
 const SCORE_MAX_QUERIES: usize = 8;
 const ATTN_CHUNK: usize = 64;
@@ -98,8 +96,8 @@ pub(crate) static RESOLVER: AssetSpec = AssetSpec {
     name: "qsa_prompt_resolver.ptx",
     ptx: include_bytes!("qsa_prompt_resolver.ptx"),
     sha: [
-        116, 138, 46, 13, 95, 205, 18, 169, 212, 154, 32, 250, 21, 86, 25, 11, 34, 176, 99, 6, 128,
-        199, 164, 239, 57, 141, 144, 31, 71, 244, 113, 179,
+        141, 62, 203, 174, 203, 242, 132, 69, 186, 100, 72, 91, 223, 243, 217, 26, 33, 216, 123, 133, 213, 147, 154,
+        1, 82, 239, 47, 36, 20, 72, 14, 34,
     ],
     entries: RESOLVER_ENTRIES,
     unsealed: "Original verifier asset unsealed: qsa_prompt_resolver.ptx (KV streaming resolve)",
@@ -259,6 +257,8 @@ pub struct OriginalVerifyQsaKvBinding {
     pub host: [u64; 4],
     /// `st.map`: `[table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot]`.
     pub resolver: [u64; 7],
+    /// `st.map.n_slots`: the resident pages of the streamed pool (`--kv-resident` / 4).
+    pub slots: usize,
     /// `st.idx_pooled` and its byte length.
     pub pooled: u64,
     pub pooled_bytes: usize,
@@ -275,6 +275,7 @@ impl OriginalVerifyQsaKvBinding {
             table: a.table,
             host: a.host,
             resolver: a.resolver,
+            slots: a.slots,
             pooled: a.pooled,
             pooled_bytes: a.pooled_bytes,
             dead: a.dead,
@@ -287,7 +288,7 @@ impl OriginalVerifyQsaKvBinding {
         if all.clone().any(|&a| a == 0 || a % 16 != 0) {
             return Err(Error::InvalidQwenShape);
         }
-        if self.table != self.resolver[0] {
+        if self.table != self.resolver[0] || self.slots < leleka_context::geometry::RESOLVE_BLOCK || self.slots > i32::MAX as usize / 4 {
             return Err(Error::InvalidQwenShape);
         }
         // pairwise distinct owners (the page table is the resolver's first word)
@@ -672,14 +673,14 @@ impl<'a> QsaWindow<'a> {
         let g = &self.g;
         w.kv.validate(g)?;
         // each query selects whole 4-cell blocks plus a partial one; all of them must fit the miss arrays
-        if s.n * (g.selection.div_ceil(PAGE_SIZE as usize) + 1) > RESIDENT_PAGES {
+        if s.n * (g.selection.div_ceil(PAGE_SIZE as usize) + 1) > w.kv.slots {
             return Err(refuse!("the window's selections can miss more blocks than the resolver has slots"));
         }
         let ids = self.span("sel", s.tb * g.selection * 4, s.n * g.selection * 4)?;
         let steps = self.span("step", s.tb * 16, s.n * 16)?;
         let r = &w.kv.resolver;
         let mut resolve: Vec<A> = r.iter().map(|&a| A::P(a)).collect();
-        resolve.extend([A::P(ids), A::P(steps), A::I32(s.n as i32)]);
+        resolve.extend([A::P(ids), A::P(steps), A::I32(s.n as i32), A::I64(w.kv.slots as i64)]);
         let mut copy = vec![A::P(r[4]), A::P(r[5]), A::P(r[6])];
         copy.extend(w.kv.host.iter().chain(&w.kv.resident).map(|&a| A::P(a)));
         Ok(vec![
@@ -780,6 +781,7 @@ mod tests {
         table: 0x1_3000_0000,
         host: [0x2_0000_0000, 0x2_1000_0000, 0x2_2000_0000, 0x2_2100_0000],
         resolver: [0x1_3000_0000, 0x1_3100_0000, 0x1_3200_0000, 0x1_3300_0000, 0x1_3400_0000, 0x1_3500_0000, 0x1_3600_0000],
+        slots: 8192,
         pooled: 0x1_4000_0000,
         pooled_bytes: 1026 * 512,
         dead: 0x1_4100_0000,
@@ -1215,7 +1217,7 @@ mod tests {
             assert_eq!(l.len(), 2);
             assert_eq!((l[0].entry, l[0].grid, l[0].block), ("leleka_qsa_resolve", [1, 1, 1], [1024, 1, 1]));
             let mut want: Vec<A> = KV.resolver.iter().map(|&a| A::P(a)).collect();
-            want.extend([A::P(at(&m, "sel", 0)), A::P(at(&m, "step", 0)), A::I32(n as i32)]);
+            want.extend([A::P(at(&m, "sel", 0)), A::P(at(&m, "step", 0)), A::I32(n as i32), A::I64(8192)]);
             assert_eq!(l[0].args, want);
             assert_eq!((l[1].entry, l[1].grid, l[1].block), ("leleka_qsa_miss_copy", [96, 1, 1], [128, 1, 1]));
             let mut copy = vec![A::P(KV.resolver[4]), A::P(KV.resolver[5]), A::P(KV.resolver[6])];
@@ -1227,6 +1229,25 @@ mod tests {
         assert_eq!(l[0].args[7], A::P(at(&m, "sel", 3 * 2051 * 4)));
         assert_eq!(l[0].args[8], A::P(at(&m, "step", 3 * 16)));
         assert_eq!(l[0].args[9], A::I32(3));
+        assert_eq!(l[0].args[10], A::I64(8192));
+    }
+
+    #[test]
+    fn resolve_launches_with_the_owners_resident_window_and_refuses_one_too_small() {
+        let (m, g) = setup();
+        let w = window(&m, g);
+        // --kv-resident 20480: 5120 slots hold the selections of a whole 8-row window
+        let mut l = layer();
+        l.kv.slots = 5120;
+        let launches = w.kv_resolve(0, &l, rows(0, 8)).unwrap();
+        assert_eq!(launches[0].args[10], A::I64(5120));
+        launches.iter().for_each(assert_abi);
+        // fewer slots than the resolve block, or than one call can miss, is refused before any launch
+        l.kv.slots = 1023;
+        assert!(w.kv_resolve(0, &l, rows(0, 1)).is_err());
+        l.kv.slots = 1024;
+        assert!(w.kv_resolve(0, &l, rows(0, 1)).is_ok());
+        assert!(w.kv_resolve(0, &l, rows(0, 2)).is_err());
     }
 
     #[test]

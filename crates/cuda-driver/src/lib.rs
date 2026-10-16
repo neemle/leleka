@@ -117,7 +117,8 @@ pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
 mod serving_context;
 pub use serving_context::{
-    MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS, configure_serving_context,
+    KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
+    configure_kv_resident, configure_serving_context, kv_resident_cells,
     serving_context,
 };
 pub use mtp_dense_kv::MtpDenseKvRing;

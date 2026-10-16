@@ -49,11 +49,11 @@ Grep of all non-vendored `.cu`/`.ptx` for 262144 / 65536 / 65537 / 65538: the on
 | `qsa_prompt_indexer.cu` | `qsa_append_first`, `qsa_append_blocks`, `qsa_decode_append` | 5 trailing floats `freq_scale, corr_low, corr_high, ext_factor, mscale` replace the baked identity |
 | `qsa_prompt_postops.cu` | `qsa_rope_rows` | same 5 floats |
 | `qsa_decode_postops.cu` | `qsa_decode_rope` | same 5 floats |
-| `qsa_prompt_resolver.cu` | `leleka_qsa_stream_reset` | trailing `int64_t n_blocks` replaces the baked 65536 (`leleka_qsa_resolve` / `leleka_qsa_miss_copy` do not use `n_blocks`) |
+| `qsa_prompt_resolver.cu` | `leleka_qsa_stream_reset`, `leleka_qsa_resolve` | trailing `int64_t n_blocks` replaces the baked 65536 in the reset; a trailing `int64_t n_slots` (the `--kv-resident` page count, see `docs/kv-streaming.md`) replaces the baked 8192 in both (`leleka_qsa_miss_copy` reads neither) |
 
-Frozen parameter counts of the committed PTX (asserted by `ptx_abi::tests::committed_ptx_has_the_frozen_argument_lists`): first 6, blocks 13, decode_append 11, rope_rows 6, decode_rope 6 (each +5 after regeneration), stream_reset 7 (+1).
+Frozen parameter counts of the committed PTX (asserted by `ptx_abi::tests::committed_ptx_has_the_frozen_argument_lists`): first 6, blocks 13, decode_append 11, rope_rows 6, decode_rope 6 (each +5 after regeneration), stream_reset 7 (+2), resolve 10 (+1).
 
-The Rust launch side is ABI-gated so a mismatch cannot be silent: `qsa_index_ffi.rs` (`rope_abi()`, `Arguments::for_launch`) appends the 5 floats only when the PTX is extended; scaled RoPE against frozen PTX is refused. `qsa_prompt_resolver.rs` (`reset_abi()`) appends `n_blocks` for the extended PTX and refuses more than 65536 pages against the frozen one. The default configuration therefore runs on the committed PTX unchanged, and the `Tc` reach limit is `max_blocks()`.
+The Rust launch side is ABI-gated so a mismatch cannot be silent: `qsa_index_ffi.rs` (`rope_abi()`, `Arguments::for_launch`) appends the 5 floats only when the PTX is extended; scaled RoPE against frozen PTX is refused. `qsa_prompt_resolver.rs` requires the regenerated resolver (reset 9 and resolve 11 parameters) and refuses any other PTX. The default configuration therefore runs on the committed PTX unchanged, and the `Tc` reach limit is `max_blocks()`.
 
 ### Regeneration (Linux host, pinned toolkit 13.0.88)
 
