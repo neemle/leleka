@@ -27,6 +27,8 @@ pub struct Config {
     pub bind: SocketAddr,
     pub model: Option<String>,
     pub worker: Option<WorkerConfig>,
+    /// Further workers with the same timeouts, served together with `worker` through [`crate::pool`] (experimental).
+    pub extra_workers: Vec<WorkerConfig>,
     pub tokenizer_dir: Option<PathBuf>,
     /// A gpt-oss GGUF file: serve the gpt-oss family, taking the tokenizer from its vocabulary.
     pub gptoss_gguf: Option<PathBuf>,
@@ -64,6 +66,17 @@ struct FileEngine {
     max_restarts: Option<u32>,
     tokenizer_dir: Option<PathBuf>,
     gptoss_gguf: Option<PathBuf>,
+    /// Further workers (executable and arguments) served together with this one, one request each at a time.
+    #[serde(default)]
+    extra_workers: Vec<FileExtraWorker>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileExtraWorker {
+    executable: String,
+    #[serde(default)]
+    args: Vec<String>,
 }
 
 impl Config {
@@ -173,6 +186,31 @@ impl Config {
             None if !args.is_empty() => return Err("engine args require an executable".into()),
             None => None,
         };
+        let extra = file
+            .engine
+            .as_ref()
+            .map(|engine| engine.extra_workers.as_slice())
+            .unwrap_or_default();
+        if extra.len() > 7 {
+            return Err("at most 7 extra_workers".into());
+        }
+        let mut extra_workers = Vec::with_capacity(extra.len());
+        for entry in extra {
+            let Some(main) = worker.as_ref() else {
+                return Err("extra_workers require an engine executable".into());
+            };
+            if entry.executable.is_empty() {
+                return Err("an extra worker executable cannot be empty".into());
+            }
+            extra_workers.push(WorkerConfig {
+                executable: OsString::from(&entry.executable),
+                cuda_memory: None,
+                args: entry.args.clone(),
+                startup_timeout: main.startup_timeout,
+                generation_timeout: main.generation_timeout,
+                max_restarts: main.max_restarts,
+            });
+        }
         let mut tokenizer_dir = env::var_os("STRATA_TOKENIZER_DIR")
             .map(PathBuf::from)
             .or_else(|| {
@@ -288,6 +326,7 @@ impl Config {
             bind,
             model,
             worker,
+            extra_workers,
             tokenizer_dir,
             gptoss_gguf,
         })

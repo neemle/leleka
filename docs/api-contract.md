@@ -385,6 +385,17 @@ readiness until a new positive `READY` handshake. Shutdown interrupts backoff.
 After the lifetime budget is exhausted, the runtime must be restarted by its
 operator. A real-model reload has passed; sustained soak remains open.
 
+## Worker pool (experimental)
+
+`engine.extra_workers` (a list of `{ "executable": ..., "args": [...] }`, at most 7) starts further workers with the
+engine's timeouts and restart budget, served together with `engine` through one dispatcher
+(`control-plane/src/pool.rs`). Each worker runs one generation at a time. A request goes to an idle, ready worker,
+preferring the one whose last prompt shares the longest prefix with it (each worker reuses only its own cache), with
+ties to the worker listed first; while every worker is busy, requests wait in arrival order. `/ready` and `/status`
+report ready only when every member is ready; status and metrics otherwise describe the first worker. A worker that
+fails is restarted by its own supervisor as above; while no member can come back, waiting requests fail. Measured use:
+`docs/worker-pool.md`.
+
 ## Live structured text
 
 Requests may select `text.format.type` as

@@ -36,6 +36,7 @@ pub mod models_api;
 pub mod mtp_pack;
 pub mod native_model;
 pub mod native_pack;
+pub mod pool;
 pub mod preflight;
 pub mod prepare_preview;
 pub mod prompt;

@@ -841,16 +841,49 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         ));
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let worker_task = config.worker.map(|config| {
-        let (sender, receiver) = mpsc::channel(16);
-        state.generation = Some(sender);
-        tokio::spawn(worker::run_with_requests(
-            config,
-            state.worker.clone(),
-            shutdown_rx,
-            receiver,
-        ))
-    });
+    let extra_workers = std::mem::take(&mut config.extra_workers);
+    let mut dispatcher = None;
+    let worker_tasks: Vec<_> = match config.worker {
+        None => Vec::new(),
+        Some(main) if extra_workers.is_empty() => {
+            let (sender, receiver) = mpsc::channel(16);
+            state.generation = Some(sender);
+            vec![tokio::spawn(worker::run_with_requests(
+                main,
+                state.worker.clone(),
+                shutdown_rx,
+                receiver,
+            ))]
+        }
+        Some(main) => {
+            // several workers behind one channel (experimental): the first reports the service status and metrics
+            let (sender, receiver) = mpsc::channel(16);
+            state.generation = Some(sender);
+            let mut members = Vec::new();
+            let mut tasks = Vec::new();
+            for (index, config) in std::iter::once(main).chain(extra_workers).enumerate() {
+                let status = if index == 0 {
+                    state.worker.clone()
+                } else {
+                    Arc::new(tokio::sync::RwLock::new(worker::WorkerStatus::default()))
+                };
+                state.pool.push(status.clone());
+                let (requests, received) = mpsc::channel(1);
+                tasks.push(tokio::spawn(worker::run_with_requests(
+                    config,
+                    status.clone(),
+                    shutdown_rx.clone(),
+                    received,
+                )));
+                members.push(strata_control::pool::Member { requests, status });
+            }
+            eprintln!("strata-control: {} workers in a pool", members.len());
+            dispatcher = Some(tokio::spawn(strata_control::pool::dispatch(
+                receiver, members,
+            )));
+            tasks
+        }
+    };
     eprintln!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let lifecycle = state.lifecycle.clone();
@@ -866,8 +899,12 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         })
         .await;
     let _ = shutdown_tx.send(true);
-    if let Some(task) = worker_task {
+    for task in worker_tasks {
         task.await?;
+    }
+    if let Some(dispatcher) = dispatcher {
+        // its workers have stopped; requests still held by API handlers must not keep it waiting
+        dispatcher.abort();
     }
     result?;
     Ok(())

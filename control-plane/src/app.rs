@@ -24,6 +24,8 @@ pub struct AppState {
     pub api_key: Option<Arc<crate::auth::ApiKey>>,
     pub model: Option<String>,
     pub worker: Arc<RwLock<WorkerStatus>>,
+    /// With a worker pool, the status of every member (the first is `worker`); empty otherwise.
+    pub pool: Vec<Arc<RwLock<WorkerStatus>>>,
     pub tokenizer: Option<Arc<dyn TextCodec>>,
     pub generation: Option<mpsc::Sender<GenerationCommand>>,
     pub response_history: Arc<RwLock<responses::ResponseHistory>>,
@@ -37,6 +39,7 @@ impl Default for AppState {
             api_key: None,
             model: None,
             worker: Arc::new(RwLock::new(WorkerStatus::default())),
+            pool: Vec::new(),
             tokenizer: None,
             generation: None,
             response_history: Arc::new(RwLock::new(responses::ResponseHistory::default())),
@@ -208,6 +211,7 @@ async fn metrics(State(state): State<AppState>) -> Json<serde_json::Value> {
 async fn ready(State(state): State<AppState>) -> (StatusCode, Json<StatusResponse>) {
     let worker = *state.worker.read().await;
     let inference_ready = worker.state == WorkerState::Ready
+        && pool_ready(&state).await
         && state.tokenizer.is_some()
         && state.generation.is_some()
         && !state.lifecycle.snapshot().draining;
@@ -225,10 +229,21 @@ async fn ready(State(state): State<AppState>) -> (StatusCode, Json<StatusRespons
 async fn status(State(state): State<AppState>) -> Json<StatusResponse> {
     let worker = *state.worker.read().await;
     let inference_ready = worker.state == WorkerState::Ready
+        && pool_ready(&state).await
         && state.tokenizer.is_some()
         && state.generation.is_some()
         && !state.lifecycle.snapshot().draining;
     Json(status_body(worker, inference_ready, state.model))
+}
+
+/// Every member of a worker pool is ready (true without a pool).
+async fn pool_ready(state: &AppState) -> bool {
+    for member in &state.pool {
+        if member.read().await.state != WorkerState::Ready {
+            return false;
+        }
+    }
+    true
 }
 
 fn status_body(
