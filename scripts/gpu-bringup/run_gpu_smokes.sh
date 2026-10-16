@@ -22,6 +22,8 @@
 #
 # Environment: SMOKE_TIMEOUT (seconds per test, default 900), CARGO_PROFILE_FLAG (default empty = debug; use
 # --release only if remote_sync.sh built with it), RUN_DIR via --run-dir.
+# SMOKE_SM86=1 adds the `sm86` cargo feature (sm_86 companions of the sealed PTX, docs/sm86-assets.md) to the
+# leleka-cuda-driver and leleka-runtime test builds: for an RTX 30-series card such as the laptop RTX 3080 (cc 8.6).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +40,16 @@ name_filter=""
 min_free_mib="${MIN_FREE_MIB:-8192}"
 profile_flag="${CARGO_PROFILE_FLAG:-}"
 test_timeout="${SMOKE_TIMEOUT:-900}"
+
+sm86="${SMOKE_SM86:-0}"
+# features for a package: the inventory's, plus `sm86` for the packages that have it when SMOKE_SM86=1
+features_for() { # pkg features -> features string, or "-" for none
+  local pkg="$1" f="$2"
+  if [[ "$sm86" == 1 && ( "$pkg" == leleka-cuda-driver || "$pkg" == leleka-runtime ) ]]; then
+    if [[ "$f" == "-" ]]; then f="sm86"; else f="$f,sm86"; fi
+  fi
+  printf '%s' "$f"
+}
 
 usage() { sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
@@ -80,6 +92,7 @@ group_kind() { printf '%s\n' "$group_info" | awk -F'\t' -v g="$1" '$1==g {print 
 
 command_for() { # pkg features target name env  -> prints the command line
   local pkg="$1" features="$2" target="$3" name="$4" env_kv="$5" cmd="" kv
+  features="$(features_for "$pkg" "$features")"
   [[ "$env_kv" != "-" ]] && for kv in $env_kv; do cmd+="$kv "; done
   cmd+="cargo test --locked ${profile_flag:+$profile_flag }-p $pkg"
   [[ "$features" != "-" ]] && cmd+=" --features $features"
@@ -136,7 +149,7 @@ smi_mark() { { echo "# $1"; nvidia-smi --query-gpu="$smi_csv" --format=csv,nohea
   echo "kernel=$(uname -sr)"; echo "git_head=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "rustc=$(rustc --version 2>/dev/null || true)"; echo "cargo=$(cargo --version 2>/dev/null || true)"
   echo "groups=$(echo "$order" | tr '\n' ' ')"; echo "profile_flag=$profile_flag"; echo "timeout=$test_timeout"
-  echo "allow_model_runs=$allow_assets"
+  echo "allow_model_runs=$allow_assets"; echo "sm86_feature=$sm86"
   env | grep -E '^(LELEKA_|CUDA_|STRATA_)' | sed -E 's/(TOKEN|KEY|SECRET)=.*/\1=<redacted>/' || true
 } > "$run_dir/run-info.txt"
 nvidia-smi -q > "$run_dir/nvidia-smi.before.txt" 2>&1 || true
@@ -193,6 +206,7 @@ for g in $order; do
     fi
     env_args=()
     [[ "$env_kv" != "-" ]] && for kv in $env_kv; do env_args+=("$kv"); done
+    features="$(features_for "$pkg" "$features")"
     cargo_args=(test --locked)
     [[ -n "$profile_flag" ]] && cargo_args+=("$profile_flag")
     cargo_args+=(-p "$pkg")

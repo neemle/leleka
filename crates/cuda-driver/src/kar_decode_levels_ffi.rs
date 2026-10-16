@@ -83,7 +83,7 @@ impl Api {
         // SAFETY: caller passes the compiled-in, pin-admitted, NUL-terminated
         // PTX with the owning context current; writable module out pointer.
         check("cuModuleLoadData", unsafe {
-            (self.load_module)(&mut module, ptx.as_ptr().cast())
+            (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
         })?;
         ModuleHandle::qwen_success(module as usize)
     }

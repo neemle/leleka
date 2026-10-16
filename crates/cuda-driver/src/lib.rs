@@ -3128,6 +3128,10 @@ mod original_sampler;
 mod original_sampler_params;
 mod sealed_ptx;
 #[allow(unsafe_code)]
+mod arch_ptx;
+#[cfg(feature = "sm86")]
+mod sm86_table;
+#[allow(unsafe_code)]
 mod original_sampler_ffi;
 #[allow(unsafe_code)]
 mod original_sampler_mapped;

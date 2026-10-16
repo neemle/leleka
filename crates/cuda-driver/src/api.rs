@@ -242,7 +242,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: fixed sealed terminated image; current actual Context.
             check("cuModuleLoadData", unsafe {
-                load(&mut module, image.as_ptr().cast())
+                load(&mut module, crate::arch_ptx::image(image).as_ptr().cast())
             })?;
             if module.is_null() {
                 return Err(Error::InvalidDriverValue("mapped module"));
