@@ -264,9 +264,10 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
             commit,
         );
-        let (capture_ms, instantiate_ms) = leleka_cuda_driver::original_capture_timing::take();
+        let (capture_ms, instantiate_ms, modules_ms) = leleka_cuda_driver::original_capture_timing::take();
         super::original_serve_profile::add("record.capture", capture_ms);
         super::original_serve_profile::add("record.instantiate", instantiate_ms);
+        super::original_serve_profile::add("record.modules", modules_ms);
         if let Err(error) = recorded {
             // dropping the unused aggregates and closing the verifier releases every journal reference
             drop(windows);

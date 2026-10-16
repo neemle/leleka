@@ -1005,7 +1005,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
-        let (capture_ms, instantiate_ms) = leleka_cuda_driver::original_capture_timing::take();
+        let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
         profile::add("mtp.capture", capture_ms);
         profile::add("mtp.instantiate", instantiate_ms);
         profile::add("prefill.phase", self.timing.0);

@@ -1031,7 +1031,7 @@ mod verifier_bridge;
 /// since the last `take`; read by the serve profile.
 pub mod capture_timing {
     use std::cell::Cell;
-    thread_local! { static SUMS: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) }; }
+    thread_local! { static SUMS: Cell<[f64; 3]> = const { Cell::new([0.0; 3]) }; }
     pub(crate) fn add(slot: usize, ms: f64) {
         SUMS.with(|s| {
             let mut v = s.get();
@@ -1039,9 +1039,9 @@ pub mod capture_timing {
             s.set(v);
         });
     }
-    /// (capture ms, instantiate + upload ms) since the last call.
-    pub fn take() -> (f64, f64) {
-        let v = SUMS.with(|s| s.replace([0.0; 2]));
-        (v[0], v[1])
+    /// (capture ms, instantiate + upload ms, verifier window module loading ms) since the last call.
+    pub fn take() -> (f64, f64, f64) {
+        let v = SUMS.with(|s| s.replace([0.0; 3]));
+        (v[0], v[1], v[2])
     }
 }

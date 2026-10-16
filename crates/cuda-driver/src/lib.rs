@@ -25,7 +25,7 @@ macro_rules! bringup_trace {
 }
 pub(crate) use bringup_trace;
 
-use std::{cell::Cell, fmt, marker::PhantomData, rc::Rc};
+use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
 mod ffi;
@@ -415,6 +415,7 @@ impl<'driver> Device<'driver> {
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
+            window_modules: RefCell::new(Vec::new()),
         })
     }
 }
@@ -463,6 +464,9 @@ pub struct Context<'driver> {
     qwen_kernels: qwen_dispatch::Cache,
     kar_levels: Cell<Option<kar_decode_levels::KarLevelsKernels>>,
     experimental: [Cell<Option<experimental::LoadedProgram>>; 6],
+    /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
+    /// (the serve path assembles one per request) and unloaded with the context.
+    window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -2080,6 +2084,26 @@ impl Context<'_> {
     pub fn close(mut self) -> Result<()> {
         self.destroy()
     }
+    /// The shared verify-window modules: unloaded (current context) once no bank holds them; a module a live
+    /// bank still shares is left to that bank's own unload.
+    fn unload_window_modules(&mut self) -> Result<()> {
+        let modules = std::mem::take(self.window_modules.get_mut());
+        if modules.is_empty() {
+            return Ok(());
+        }
+        if self.is_poisoned() {
+            std::mem::forget(modules);
+            return Err(Error::ContextPoisoned);
+        }
+        let guard = self.enter()?;
+        let mut result = Ok(());
+        for (_, module, _) in modules {
+            if let Ok(module) = Rc::try_unwrap(module) {
+                result = combine(result, module.close());
+            }
+        }
+        combine(result, guard.finish())
+    }
     fn destroy(&mut self) -> Result<()> {
         // Fixed teardown order; shared poison suppresses the second native unload.
         let grouped_down_unload = combine(
@@ -2125,6 +2149,7 @@ impl Context<'_> {
         );
         let unload = combine(unload, self.unload_kar_levels());
         let unload = combine(unload, self.unload_experimental());
+        let unload = combine(unload, self.unload_window_modules());
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -2585,6 +2610,7 @@ mod tests {
             qwen_kernels: qwen_dispatch::Cache::new(),
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
+            window_modules: RefCell::new(Vec::new()),
         };
         let make = |handle| DeviceBuffer {
             context: &context,
