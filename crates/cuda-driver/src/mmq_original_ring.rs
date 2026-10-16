@@ -21,6 +21,12 @@ use host_stage::{HostStage, Job};
 mod chunk_stream;
 #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
 use chunk_stream::{ChunkStream, Entry as StreamEntry};
+#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+pub(crate) use chunk_stream::{prefetch_point, prefetch_window_end};
+#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+pub(crate) fn prefetch_point() {}
+#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+pub(crate) fn prefetch_window_end() {}
 #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
 struct ChunkStream;
 #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
@@ -196,9 +202,9 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         bank: &Rc<crate::MappedExpertBank<'ctx>>,
         first: u8,
-        inflight: usize,
+        bytes_per_second: f64,
     ) -> Result<()> {
-        self.begin_stream_inner(read, bank, first, inflight)
+        self.begin_stream_inner(read, bank, first, bytes_per_second)
     }
     #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
     fn begin_stream_inner(
@@ -206,7 +212,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         _: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         _: &Rc<crate::MappedExpertBank<'ctx>>,
         _: u8,
-        _: usize,
+        _: f64,
     ) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
@@ -216,7 +222,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
         bank: &Rc<crate::MappedExpertBank<'ctx>>,
         first: u8,
-        inflight: usize,
+        bytes_per_second: f64,
     ) -> Result<()> {
         use crate::ffi::original_stager::Api as StagerApi;
         self.validate_context(self.context)?;
@@ -249,8 +255,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 entries.push(StreamEntry { layer, expert, pieces });
             }
         }
-        let api = std::sync::Arc::new(StagerApi::load()?);
-        let token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
+        let api = StagerApi::load()?;
         let guard = self.context.enter()?;
         let mut events = Vec::new();
         let created = (|| -> Result<()> {
@@ -273,7 +278,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
         self.context.synchronize()?;
-        match ChunkStream::start(api, token, copy, first, entries, targets, copied, used, inflight) {
+        match ChunkStream::start(api, copy, first, entries, targets, copied, used, bytes_per_second) {
             Ok(stream) => {
                 self.stream = Some(stream);
                 self.stream_bank = Some(Rc::clone(bank));

@@ -9,17 +9,19 @@ use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
-/// prefill.cpp `stream_all` (`begin_prompt_stream`): on for chunks of at least `STRATA_PREFILL_STREAM_MIN`
+/// prefill.cpp `stream_all` order (`begin_prompt_stream`): on for chunks of at least `STRATA_PREFILL_STREAM_MIN`
 /// rows (1024) over a registered bank; `LELEKA_PREFILL_STREAM=0` keeps the per-layer copy ring.
-/// `LELEKA_PREFILL_STREAM_INFLIGHT` bounds the queued copies (default 4).
-fn prompt_stream_settings() -> Option<(usize, usize)> {
-    static SETTINGS: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
+/// `LELEKA_PREFILL_PCIE_GBPS` (default 45) sizes the copies queued under a GDN layer's kernels.
+fn prompt_stream_settings() -> Option<(usize, f64)> {
+    static SETTINGS: std::sync::OnceLock<Option<(usize, f64)>> = std::sync::OnceLock::new();
     *SETTINGS.get_or_init(|| {
         if std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "0") {
             return None;
         }
         let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
-        Some((number("STRATA_PREFILL_STREAM_MIN", 1024), number("LELEKA_PREFILL_STREAM_INFLIGHT", 4).clamp(1, 64)))
+        let gbps = std::env::var("LELEKA_PREFILL_PCIE_GBPS").ok().and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|g| g.is_finite() && *g > 1.0).unwrap_or(45.0);
+        Some((number("STRATA_PREFILL_STREAM_MIN", 1024), gbps * 1e9))
     })
 }
 
@@ -186,12 +188,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let last_layer = layer.get() + 1 == binding.layer_count();
         let result = (|| {
             if layer.get() == 0 && !schedule.prompt_stream_active()
-                && let Some((minimum, inflight)) = prompt_stream_settings()
+                && let Some((minimum, bytes_per_second)) = prompt_stream_settings()
                 && read.rows() >= minimum && !bank.pageable()
             {
                 // the whole chunk's expert stream starts with the first MoE layer
-                schedule.begin_prompt_stream(&read, &bank, 0, inflight).map_err(driver_error)?;
-                crate::bringup_trace!("DBG prefill stream: begin rows={} inflight={inflight}", read.rows());
+                schedule.begin_prompt_stream(&read, &bank, 0, bytes_per_second).map_err(driver_error)?;
+                crate::bringup_trace!("DBG prefill stream: begin rows={}", read.rows());
             }
             // High-only is the selected literal Original mixed BF16 policy.
             let prepare_span = prof::span(PStage::MoePrepare, drain);

@@ -514,6 +514,10 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
             .api
             .copy_from(hin, &history_bytes)
             .and_then(|()| context.driver.api.synchronize());
+        // the batch below runs without a drain until its end: next-MoE expert copies can run under it
+        if operation.is_ok() {
+            crate::prefetch_point();
+        }
         if timed {
             crate::command_profile::add("gdn", 0, "history upload", started.elapsed());
         }
@@ -563,6 +567,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
                 .and_then(|()| context.driver.api.copy_to(hout, &mut final_history))
         }
         let all = context.driver.api.synchronize();
+        crate::prefetch_window_end();
         if timed {
             crate::command_profile::add("gdn", 999, "drain+readback", started.elapsed());
         }
