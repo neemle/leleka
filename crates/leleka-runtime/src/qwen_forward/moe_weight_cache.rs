@@ -35,6 +35,8 @@ mod cache_strata_adaptive;
 #[path = "cache_original_prompt.rs"]
 mod cache_original_prompt;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

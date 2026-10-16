@@ -29,6 +29,7 @@ use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
 mod ffi;
+mod compute_drain;
 #[allow(unsafe_code)]
 mod original_gpu_schedule;
 pub use original_gpu_schedule::{
@@ -64,7 +65,7 @@ mod mmq_native;
 pub use mmq::resident::original_group::{
     OriginalMmqCopySchedule, OriginalMmqLayer, OriginalMmqOutput, original_mmq_group_bank_bytes,
 };
-pub(crate) use mmq::resident::original_group::{prefetch_point, prefetch_window_end};
+pub(crate) use mmq::resident::original_group::prefetch_point;
 pub use mmq::resident::{
     FiniteMmqOutput, MmqChunkActivation, MmqGroupActivation, MmqHidden, MmqWorkspace,
 };

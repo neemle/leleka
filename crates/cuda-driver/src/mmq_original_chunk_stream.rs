@@ -2,18 +2,15 @@
 //! layer of the chunk that the arena cache does not hold is copied, layer by layer in id order, into the copy ring
 //! (entry k lands in slot k % ring), whether or not the routing uses it.
 //!
-//! The port's compute path drains with context-wide synchronizations (cuCtxSynchronize) after every stage, and
-//! such a drain also waits for every copy queued on the copy stream: copies queued ahead of a mixer would be waited
-//! for at its first drain. (A free-running issuer thread, the Original's D-5, made every mixer drain wait for the
-//! issuer to fill the ring: measured slower, job 707.) So the copies are enqueued on the calling thread, at two
-//! kinds of points:
-//!   * the layer's MoE: entries up to the ring's capacity, within the current layer only (as the per-layer ring);
-//!   * `prefetch_point` (called by a long mixer producer right after its last drain before a sync-free batch of
-//!     kernels, the GDN prompt producer): as many entries of the next MoE layer as its measured batch time covers,
-//!     so those copies run under the mixer's kernels and are complete by its closing drain.
-//! The consumer (the per-layer copy ring) waits for entry k's `copied` event on the compute stream before
-//! gathering it and records `used` after; entries a layer does not route are released in order. Same bytes into
-//! the same kind of slot, gathered by the same kernels: the layer's products do not change.
+//! The copies are enqueued on the calling thread (the copy stream waits device-side for a slot's `used` event, so
+//! queueing never blocks the host). While the stream is active the compute path's drains are stream-scoped
+//! (`compute_drain`: they wait for the legacy default stream and the compute streams, never for the copy stream),
+//! and every such drain first tops the copy queue up by `LELEKA_PREFILL_TOPUP` (48) entries (`prefetch_point`,
+//! called by `Api::synchronize`), so the next layers' experts arrive under the mixers' kernels. The consumer (the
+//! per-layer copy ring) waits for entry k's `copied` event on the compute stream before gathering it and records
+//! `used` after; entries a layer does not route are released in order. Same bytes into the same kind of slot,
+//! gathered by the same kernels: the layer's products do not change.
+//! `LELEKA_PREFILL_COPY_STATS=1` (with LELEKA_BRINGUP_TRACE): per-copy event timing, one PREFILL-COPY line per chunk.
 use crate::ffi::BufferHandle;
 use crate::ffi::original_stager::Api;
 use crate::{Error, Result};
@@ -28,6 +25,14 @@ pub(super) struct Entry {
     /// gate/up/down host ranges (page-locked bank), copied back to back into the slot
     pub(super) pieces: [(usize, usize); 3],
 }
+/// LELEKA_PREFILL_COPY_STATS: a timing event before every entry's copies (after its slot wait) and the entry's
+/// `copied` event (created with timestamps): their gap is the entry's pure DMA time.
+struct Stats {
+    starts: Vec<usize>,
+    sampled_ms: Cell<f64>,
+    sampled_bytes: Cell<u64>,
+    sampled: Cell<u64>,
+}
 struct Core {
     api: Api,
     entries: Vec<Entry>,
@@ -41,10 +46,15 @@ struct Core {
     consumed: Cell<usize>,
     next_layer: Cell<u8>,
     failed: Cell<bool>,
-    /// measured length of the last prefetch window (point to closing drain) and the bytes/s estimate
-    window: Cell<Duration>,
-    window_start: Cell<Option<Instant>>,
-    bytes_per_second: f64,
+    topup: usize,
+    /// LELEKA_PREFILL_AHEAD: most entries queued beyond the consumed ones (default: the whole ring)
+    ahead: usize,
+    calls: Cell<u64>,
+    bytes: Cell<u64>,
+    issue_time: Cell<Duration>,
+    stats: Option<Stats>,
+    /// LELEKA_PREFILL_STREAM_JITTER=seed (race hunt): pseudo-random host delays between the copies' enqueues
+    jitter: Cell<u64>,
 }
 impl Core {
     fn ring(&self) -> usize {
@@ -58,7 +68,7 @@ impl Core {
         if self.failed.get() {
             return Err(Error::ContextPoisoned);
         }
-        let limit = limit.min(self.entries.len()).min(self.consumed.get() + self.ring());
+        let limit = limit.min(self.entries.len()).min(self.consumed.get() + self.ring().min(self.ahead));
         while self.issued.get() < limit {
             let k = self.issued.get();
             let result = self.issue(k);
@@ -70,12 +80,46 @@ impl Core {
         }
         Ok(())
     }
+    fn entry_bytes(&self, k: usize) -> u64 {
+        self.entries[k].pieces.iter().map(|p| p.1 as u64).sum()
+    }
+    /// Fold entry `k`'s DMA time into the sample when its events completed.
+    fn harvest(&self, k: usize, wait: bool) {
+        let Some(stats) = &self.stats else { return };
+        let slot = k % self.ring();
+        let done = if wait {
+            self.api.event_sync(self.copied[slot]).is_ok()
+        } else {
+            self.api.event_query(self.copied[slot]).unwrap_or(false)
+        };
+        if done && let Ok(ms) = self.api.event_elapsed_ms(stats.starts[slot], self.copied[slot]) {
+            stats.sampled_ms.set(stats.sampled_ms.get() + f64::from(ms));
+            stats.sampled_bytes.set(stats.sampled_bytes.get() + self.entry_bytes(k));
+            stats.sampled.set(stats.sampled.get() + 1);
+        }
+    }
     fn issue(&self, k: usize) -> Result<()> {
+        let jitter = self.jitter.get();
+        if jitter != 0 {
+            let mut x = jitter;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.jitter.set(x);
+            if x % 5 == 0 {
+                std::thread::sleep(Duration::from_micros(x >> 8 & 0x3ff));
+            }
+        }
+        let started = Instant::now();
         let entry = self.entries[k];
         let slot = k % self.ring();
         if k >= self.ring() {
+            self.harvest(k - self.ring(), false);
             // the slot's previous entry was gathered (or released) on the compute stream
             self.api.wait(self.copy, self.used[slot])?;
+        }
+        if let Some(stats) = &self.stats {
+            self.api.record(stats.starts[slot], self.copy)?;
         }
         let (target, capacity) = self.targets[slot];
         let mut offset = 0usize;
@@ -85,9 +129,13 @@ impl Core {
                 return Err(Error::InvalidSize);
             }
             self.api.copy_raw(target.checked_subspan(capacity, offset, length)?, address, length, self.copy)?;
+            self.calls.set(self.calls.get() + 1);
             offset = end;
         }
-        self.api.record(self.copied[slot], self.copy)
+        self.bytes.set(self.bytes.get() + offset as u64);
+        let recorded = self.api.record(self.copied[slot], self.copy);
+        self.issue_time.set(self.issue_time.get() + started.elapsed());
+        recorded
     }
 }
 
@@ -96,42 +144,13 @@ thread_local! {
     static ACTIVE: RefCell<Option<Rc<Core>>> = const { RefCell::new(None) };
 }
 
-/// Called by a long mixer producer right after its last drain and before its sync-free kernel batch: enqueue as
-/// many next-MoE entries as the previous window covered. The caller must call `prefetch_window_end` after its
-/// closing drain. No-op without an active stream. The caller's Context must be current.
+/// Called by `Api::synchronize` while a chunk stream is active, right before a compute drain waits: queue the
+/// next `topup` entries (never past the ring: entry k - ring must be consumed first). The caller's Context is
+/// current. No-op without an active stream.
 pub(crate) fn prefetch_point() {
     ACTIVE.with(|active| {
         let Some(core) = active.borrow().clone() else { return };
-        core.window_start.set(Some(Instant::now()));
-        let window = core.window.get();
-        if window.is_zero() {
-            return;
-        }
-        let layer = core.next_layer.get();
-        if layer >= 48 {
-            return;
-        }
-        let blob: usize = core
-            .entries
-            .get(core.issued.get())
-            .map_or(0, |e| e.pieces.iter().map(|p| p.1).sum());
-        if blob == 0 {
-            return;
-        }
-        // 90% of the window: the copies must be done by the window's closing drain
-        let budget = (window.as_secs_f64() * 0.9 * core.bytes_per_second / blob as f64) as usize;
-        let limit = (core.issued.get() + budget).min(core.layer_end(layer));
-        let _ = core.issue_until(limit);
-    });
-}
-/// The producer's closing drain returned: record the window length for the next `prefetch_point`.
-pub(crate) fn prefetch_window_end() {
-    ACTIVE.with(|active| {
-        if let Some(core) = active.borrow().as_ref()
-            && let Some(start) = core.window_start.take()
-        {
-            core.window.set(start.elapsed());
-        }
+        let _ = core.issue_until(core.issued.get() + core.topup);
     });
 }
 
@@ -141,7 +160,8 @@ pub(super) struct ChunkStream {
 }
 impl ChunkStream {
     /// `entries` in stream order (layers ascending, experts ascending within a layer, from `first` to 48);
-    /// `targets` the ring slots; `copied`/`used` one raw event per slot (created by the caller on this Context).
+    /// `targets` the ring slots; `copied`/`used` one raw event per slot (created by the caller on this Context);
+    /// `starts` the per-slot timing events of LELEKA_PREFILL_COPY_STATS (empty without it).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start(
         api: Api,
@@ -151,9 +171,12 @@ impl ChunkStream {
         targets: Vec<(BufferHandle, usize)>,
         copied: Vec<usize>,
         used: Vec<usize>,
-        bytes_per_second: f64,
+        starts: Vec<usize>,
+        topup: usize,
     ) -> Result<Self> {
-        if targets.is_empty() || copied.len() != targets.len() || used.len() != targets.len() || first >= 48 {
+        if targets.is_empty() || copied.len() != targets.len() || used.len() != targets.len() || first >= 48
+            || !(starts.is_empty() || starts.len() == targets.len())
+        {
             return Err(Error::InvalidProjectionShape);
         }
         if entries.windows(2).any(|w| (w[0].layer, w[0].expert) >= (w[1].layer, w[1].expert))
@@ -181,9 +204,18 @@ impl ChunkStream {
             consumed: Cell::new(layer_start[usize::from(first)]),
             next_layer: Cell::new(first),
             failed: Cell::new(false),
-            window: Cell::new(Duration::ZERO),
-            window_start: Cell::new(None),
-            bytes_per_second: bytes_per_second.max(1e9),
+            topup: topup.max(1),
+            ahead: std::env::var("LELEKA_PREFILL_AHEAD").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(usize::MAX).max(1),
+            calls: Cell::new(0),
+            bytes: Cell::new(0),
+            issue_time: Cell::new(Duration::ZERO),
+            jitter: Cell::new(std::env::var("LELEKA_PREFILL_STREAM_JITTER").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0)),
+            stats: (!starts.is_empty()).then(|| Stats {
+                starts,
+                sampled_ms: Cell::new(0.0),
+                sampled_bytes: Cell::new(0),
+                sampled: Cell::new(0),
+            }),
         });
         ACTIVE.with(|active| *active.borrow_mut() = Some(Rc::clone(&core)));
         Ok(Self { core })
@@ -251,6 +283,8 @@ impl ChunkStream {
         let end = self.core.layer_end(layer);
         self.release_until(end, compute)?;
         self.core.next_layer.set(layer + 1);
+        // the next layer's first entries go into the freed slots now (device-side waits on `used`)
+        self.core.issue_until(self.core.issued.get() + self.core.topup)?;
         Ok(())
     }
     /// Deactivate: no producer prefetches into these slots after this. The caller drains the copy stream.
@@ -262,6 +296,27 @@ impl ChunkStream {
             }
         });
         if self.core.failed.get() { Err(Error::ContextPoisoned) } else { Ok(()) }
+    }
+    /// After the copy stream drained: one PREFILL-COPY line (entries, calls, bytes, DMA GB/s of the sampled entries).
+    pub(super) fn report(&self, stream_ms: f64) {
+        let core = &self.core;
+        let issued = core.issued.get();
+        for k in issued.saturating_sub(core.ring())..issued {
+            core.harvest(k, true);
+        }
+        let (gbps, n) = core.stats.as_ref().map_or((0.0, 0), |s| {
+            let rate = if s.sampled_ms.get() > 0.0 { s.sampled_bytes.get() as f64 / (s.sampled_ms.get() * 1e6) } else { 0.0 };
+            (rate, s.sampled.get())
+        });
+        let calls = core.calls.get();
+        let bytes = core.bytes.get();
+        crate::bringup_trace!(
+            "PREFILL-COPY entries={issued} calls={calls} bytes={bytes} avg_call={} dma_gbps={gbps:.1} sampled={n} issue_ms={:.1} stream_ms={stream_ms:.1} avg_gbps_over_stream={:.1} scoped_drains={}",
+            bytes.checked_div(calls).unwrap_or(0),
+            core.issue_time.get().as_secs_f64() * 1e3,
+            if stream_ms > 0.0 { bytes as f64 / (stream_ms * 1e6) } else { 0.0 },
+            crate::compute_drain::take_drains()
+        );
     }
     pub(super) fn api(&self) -> &Api {
         &self.core.api

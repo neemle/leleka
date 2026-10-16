@@ -1435,7 +1435,7 @@ impl OriginalMmqOutput<'_, '_, '_> {
 #[path = "mmq_original_ring.rs"]
 mod copy_ring;
 pub use copy_ring::OriginalMmqCopySchedule;
-pub(crate) use copy_ring::{prefetch_point, prefetch_window_end};
+pub(crate) use copy_ring::prefetch_point;
 impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
     /// Execute the actual ascending expert layer through Original's copy ring.
     /// The actual read/arena and registered bank remain retained until BOTH stream

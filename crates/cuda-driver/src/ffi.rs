@@ -602,6 +602,7 @@ mod enabled {
     type ContextPushCurrentV2 = unsafe extern "C" fn(CuContext) -> CuResult;
     type ContextPopCurrentV2 = unsafe extern "C" fn(*mut CuContext) -> CuResult;
     type ContextSynchronize = unsafe extern "C" fn() -> CuResult;
+    type StreamSynchronizeRaw = unsafe extern "C" fn(*mut c_void) -> CuResult;
     type MemAllocV2 = unsafe extern "C" fn(*mut CuDevicePtr, usize) -> CuResult;
     type MemFreeV2 = unsafe extern "C" fn(CuDevicePtr) -> CuResult;
     type MemGetInfoV2 = unsafe extern "C" fn(*mut usize, *mut usize) -> CuResult;
@@ -655,6 +656,7 @@ mod enabled {
         push: ContextPushCurrentV2,
         pop: ContextPopCurrentV2,
         synchronize: ContextSynchronize,
+        stream_synchronize: StreamSynchronizeRaw,
         allocate: MemAllocV2,
         free: MemFreeV2,
         copy_from: MemcpyHtoDV2,
@@ -1473,6 +1475,7 @@ mod enabled {
                 push: symbol!(library, c"cuCtxPushCurrent_v2", ContextPushCurrentV2),
                 pop: symbol!(library, c"cuCtxPopCurrent_v2", ContextPopCurrentV2),
                 synchronize: symbol!(library, c"cuCtxSynchronize", ContextSynchronize),
+                stream_synchronize: symbol!(library, c"cuStreamSynchronize", StreamSynchronizeRaw),
                 allocate: symbol!(library, c"cuMemAlloc_v2", MemAllocV2),
                 free: symbol!(library, c"cuMemFree_v2", MemFreeV2),
                 copy_from: symbol!(library, c"cuMemcpyHtoD_v2", MemcpyHtoDV2),
@@ -1954,10 +1957,20 @@ mod enabled {
             Ok(ContextHandle(context as usize))
         }
         pub(crate) fn synchronize(&self) -> Result<()> {
+            if crate::compute_drain::background() != 0 {
+                // a chunk expert stream is in flight: queue a few more of its copies behind the work being
+                // drained, then wait for the compute streams only (never for the copy stream)
+                crate::prefetch_point();
+                // SAFETY: caller guard makes its live owned context current; registered live streams.
+                return crate::compute_drain::drain(|s| {
+                    check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(s as *mut c_void) })
+                });
+            }
             // SAFETY: caller guard makes its live owned context current.
             check("cuCtxSynchronize", unsafe { (self.synchronize)() })
         }
         pub(crate) fn allocate(&self, bytes: usize) -> Result<BufferHandle> {
+            crate::compute_drain::note_alloc("cuMemAlloc", bytes);
             let mut ptr = 0;
             // SAFETY: current-context guard; nonzero, bounded size validated
             // before mutation; valid u64 CUdeviceptr output on Linux64.
@@ -1968,6 +1981,7 @@ mod enabled {
             Ok(BufferHandle(ptr))
         }
         pub(crate) fn free(&self, buffer: BufferHandle) -> Result<()> {
+            crate::compute_drain::note_alloc("cuMemFree", 0);
             // SAFETY: uniquely owned allocation, owner context is current.
             // Poisoned/uncertain contexts never enter this operation.
             check("cuMemFree_v2", unsafe { (self.free)(buffer.0) })

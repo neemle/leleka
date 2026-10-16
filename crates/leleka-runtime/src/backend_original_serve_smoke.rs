@@ -372,7 +372,15 @@ fn original_serve_long_context_streamed_kv_smoke() {
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
         eprintln!("long-smoke prompt ids -> {}", path.display());
     }
+    // LELEKA_PREFILL_STREAM_SEQ=1,0,1,0: the expert stream per pass (paired A/B inside one process)
+    let stream_seq: Vec<i8> = env::var("LELEKA_PREFILL_STREAM_SEQ")
+        .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect()).unwrap_or_default();
     for pass in 0..repeat {
+        if !stream_seq.is_empty() {
+            let v = stream_seq[pass % stream_seq.len()];
+            crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+            eprintln!("long-smoke pass={pass} stream_override={v}");
+        }
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();
         let outcome = stack

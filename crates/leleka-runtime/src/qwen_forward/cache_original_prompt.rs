@@ -16,17 +16,20 @@ use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 /// 1,410 ms), so the per-layer copy ring stays the default.
 /// `LELEKA_PREFILL_PCIE_GBPS` (default 45) sizes the copies queued under a GDN layer's kernels.
 fn prompt_stream_settings() -> Option<(usize, f64)> {
-    static SETTINGS: std::sync::OnceLock<Option<(usize, f64)>> = std::sync::OnceLock::new();
-    *SETTINGS.get_or_init(|| {
-        if !std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "1") {
-            return None;
-        }
-        let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
-        let gbps = std::env::var("LELEKA_PREFILL_PCIE_GBPS").ok().and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|g| g.is_finite() && *g > 1.0).unwrap_or(45.0);
-        Some((number("STRATA_PREFILL_STREAM_MIN", 1024), gbps * 1e9))
-    })
+    use std::sync::atomic::Ordering;
+    let on = match PREFILL_STREAM_OVERRIDE.load(Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "1"),
+    };
+    if !on {
+        return None;
+    }
+    let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
+    Some((number("STRATA_PREFILL_STREAM_MIN", 1024), 45e9))
 }
+/// Test harness switch for in-process paired A/B (`LELEKA_PREFILL_STREAM_SEQ`): -1 = the environment, 0 off, 1 on.
+pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 
 fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     match key.raw_kind {

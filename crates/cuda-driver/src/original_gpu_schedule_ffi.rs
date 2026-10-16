@@ -152,9 +152,11 @@ mod platform {
             if s.is_null() {
                 return Err(Error::InvalidDriverValue("cuStreamCreate"));
             }
+            crate::compute_drain::register(s as usize);
             Ok(s as usize)
         }
         pub(crate) fn stream_destroy(&self, s: usize) -> Result<()> {
+            crate::compute_drain::unregister(s);
             check("cuStreamDestroy_v2", unsafe { (self.destroy)(s as Handle) })
         }
         pub(crate) fn stream_sync(&self, s: usize) -> Result<()> {
