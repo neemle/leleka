@@ -587,20 +587,42 @@ fn synthetic_verifier<'ctx>(
         let recorded_ok = recorded.is_ok();
         let _ = step!(format!("record_all (T=1..{max_t} + commit) in {:?}", started.elapsed()), recorded);
         drop(windows);
+        let mut last_checkpoint = None;
+        let mut last_prefix = None;
         if recorded_ok && std::env::var("PROBE_REPLAY").map_or(true, |v| v != "0") {
             // Replay the recorded graphs over zero weights: the host plays the all-CPU expert pool (zeros) and the
             // empty GPU plan. This runs every captured kernel with its real launch parameters (shared-memory
             // attributes, grids, the doorbell/ring spin kernels). A stuck window ends after the 20 s doorbell timeout.
             let mut position = 0usize;
             let mut publish_ws = need!("native_batch_workspace (publish)", context.native_batch_workspace());
-            for t in [1usize, 2, max_t] {
+            // the penalty-history stage of the stack: 8 rows x 4096 ids, -1 where unavailable
+            let mut history = need!("alloc penalty history", context.allocate(4096 * 8 * 4));
+            let _ = step!("penalty history init", history.copy_from(&vec![0xffu8; 4096 * 8 * 4]));
+            // windows: greedy t=1,2,max_t, then SAMPLED (penalties, every sampler path) t=3
+            let plan: Vec<(usize, Option<SamplerPath>)> =
+                vec![(1, None), (2, None), (max_t, None), (3, Some(SamplerPath::Split)), (2, Some(SamplerPath::OneBlock)), (2, Some(SamplerPath::Old))];
+            for (t, sampled) in plan {
                 let tokens: Vec<i32> = (0..t).map(|i| 100 + i as i32).collect();
                 let ple = vec![0.0f32; t * 2560];
                 let mut params = SamplerParams::default();
-                params.greedy = true;
-                params.temperature = 0.0;
+                params.greedy = sampled.is_none();
+                params.temperature = if sampled.is_some() { 0.7 } else { 0.0 };
                 params.seed = 1;
-                let sampling = NativeHeadSampling { position: position as u64, params, history: None, history_len: 0, path: SamplerPath::Split, enabled: false };
+                if sampled.is_some() {
+                    params.top_k = 20;
+                    params.top_p = 0.95;
+                    params.min_keep = 1;
+                    params.penalty_last_n = 64;
+                    params.penalty_repeat = 1.1;
+                }
+                let sampling = NativeHeadSampling {
+                    position: position as u64,
+                    params,
+                    history: sampled.map(|_| &history),
+                    history_len: if sampled.is_some() { 64 } else { 0 },
+                    path: sampled.unwrap_or(SamplerPath::Split),
+                    enabled: sampled.is_some(),
+                };
                 let started = std::time::Instant::now();
                 let mut groups_seen = 0usize;
                 let result = verifier.run(&tokens, position, Some(&ple), sampling, |_rows, sink, _copy| {
@@ -612,7 +634,7 @@ fn synthetic_verifier<'ctx>(
                 });
                 let mut selection = None;
                 let mut completed = None;
-                match step!(format!("verifier.run(t={t}, position={position}) in {:?}, {groups_seen} pool groups", started.elapsed()), result) {
+                match step!(format!("verifier.run(t={t}, position={position}, sampler={sampled:?}) in {:?}, {groups_seen} pool groups", started.elapsed()), result) {
                     Some(window) => {
                         eprintln!("PREFLIGHT window t={t} sampled ids {:?}", window.selection.ids());
                         completed = step!("verifier.completed_window", verifier.completed_window());
@@ -627,8 +649,8 @@ fn synthetic_verifier<'ctx>(
                 }
                 // the reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit
                 let _ = step!("verifier.accepted_tokens", verifier.accepted_tokens().map(|a| a.len()));
-                let _ = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)).map(|_| ()));
-                let _ = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0).map(|p| p.next_position()));
+                last_checkpoint = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)));
+                last_prefix = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0));
                 let _ = step!("with_committed_gdn(0)", verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len()))));
                 if t == 1 {
                     if let (Some((ring, actor)), Some(selection), Some(done)) = (mtp.as_mut(), selection.take(), completed.take()) {
@@ -670,6 +692,17 @@ fn synthetic_verifier<'ctx>(
             }
         }
         let _ = step!(format!("verifier.close (request {request})"), verifier.close());
+        // `recover` + `adopt_qsa_owners`: the journal gives the twelve owners back and each is rolled back to the session's witness
+        if let Some((mut indices, mut mapped)) =
+            step!(format!("OriginalVerifyQsaJournal::into_owners (request {request})"), OriginalVerifyQsaJournal::into_owners(qsa_journal))
+        {
+            if let (Some(cp), Some(prefix)) = (last_checkpoint.take(), last_prefix.take()) {
+                let mut ws = need!("native_batch_workspace (adopt)", context.native_batch_workspace());
+                let _ = step!("owner index.restore(checkpoint)", indices[0].restore(&mut ws, &cp));
+                let _ = step!("owner kv.rollback(prefix)", mapped[0].rollback(&mut ws, &prefix));
+            }
+            drop((indices, mapped));
+        }
     }
     if let Some((ring, actor)) = mtp {
         let _ = step!("mtp actor.close", actor.close());
