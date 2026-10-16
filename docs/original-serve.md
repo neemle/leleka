@@ -103,8 +103,8 @@ DMA share and adaptive swaps (they need the registered model bank), and every re
 
 ## Conversation cache
 
-`--prompt-cache N` (`StackConfig::conversation`; **off by default**: the real-model smoke below passed once (job
-411); the Original's default is 6, to be adopted after the uncovered cases listed under Open items have a run), `--prompt-cache-every N` (16384), `--prompt-cache-root N` (2048),
+`--prompt-cache N` (`StackConfig::conversation`; **on by default** with the Original's 6 after jobs 411-413 below;
+`--prompt-cache 0` turns it off), `--prompt-cache-every N` (16384), `--prompt-cache-root N` (2048),
 `--turn-token ID` (248045, negative = none), `STRATA_CKPT_REREAD=1` (re-read instead of restore, the Original's
 check of a checkpoint). Code: `qwen_forward/original_serve_conversation.rs` over the golden-tested policy in
 `conversation/manager.rs`.
@@ -128,6 +128,11 @@ check of a checkpoint). Code: `qwen_forward/original_serve_conversation.rs` over
   a request resumes from its last turn checkpoint instead (it re-reads the reply).
 * Not bound: parking whole conversations in host RAM (`--conversation-cache-mib`, opt-in in the Original too).
 * Any failure of the cache drops it and the request reads its whole prompt; a failed or broken request drops it.
+* What "the same answer" means: the batched prefill's arithmetic depends on how the prompt is cut into chunks, and
+  a resumed request is cut differently from a full read (it starts at the resume point; a root boundary is only
+  cut when reading from 0). A near tie can then flip a token, exactly as in the Original. A resumed request is
+  token-identical to a read that cuts the same chunks (jobs 411-413); turning the cache on or off also changes
+  the cuts of a full read (turn/root boundaries), so cache-on and cache-off replies may differ the same way.
 
 ## Verified-window publication
 
@@ -176,11 +181,10 @@ first missing producer's name; that is the expected result until they are bound.
 * Commit/draft overlap of the Original is traded for exactness (see above).
 * `draft_first` (CLI only), scaled RoPE tables (`STRATA_ROPE_TABLE`), multi-stage and vision requests are not
   supported.
-* Conversation cache: bound (see above), off by default; one real-model run so far (job 411, below). Parking
-  and live continuation after an undrafted last window are not bound; cancellation, sampled requests, prompts
-  past one root/periodic checkpoint and `STRATA_CKPT_REREAD` have no GPU run yet. The one-token prompt (no
-  prompt append, so no streamed-KV resolver) is fixed by `OriginalQsaMappedJournal::ensure_resolver` at assemble
-  (model-free GPU test and the real-model smoke pass).
+* Conversation cache: parking and live continuation after an undrafted last window are not bound; no long
+  multi-turn agent session (many requests, eviction under the 6-checkpoint chain) has run on the GPU yet. The
+  one-token prompt (no prompt append, so no streamed-KV resolver) is fixed by
+  `OriginalQsaMappedJournal::ensure_resolver` at assemble (model-free GPU test and the real-model smokes pass).
 * Host-side rolling costs not measured: 12 small device checkpoints per committed round, one GDN readback per
   request when `settle_state` is on.
 
@@ -205,6 +209,28 @@ Job 411 (RTX 5090, 2026-10-16, branch `claude/conversation-cache` 562f35d = brin
 | new chat, same system prompt (root) | 2301 | 2286 | 983 | 9144 (reused 0) |
 
 Greedy tokens of B resumed == B read from 0 (38 tokens, identical) in the cache-on run; the off run also
-repeats B exactly. Chat A's last two of 48 tokens differ between the two runs (both read A cold, reused 0): a
-run-to-run difference unrelated to the cache, not investigated. This is one sample per cell, not a
-performance qualification.
+repeats B exactly. Chat A's last two of 48 tokens differ between the two runs: not run-to-run noise but the
+chunking above (with the cache on A is cut at its root and turn boundaries, with it off it is not). This is one
+sample per cell, not a performance qualification.
+
+Coverage: `original_serve_conversation_coverage_smoke` (`--prompt-cache-every 2048`, a ~4.8k-token chat) checks
+the periodic checkpoint, the root fallback of a follow-up that edits an earlier turn, an unrelated prompt (empty),
+a seeded sampled follow-up, cancellation in the decode and in the prefill (each followed by a request), and
+same-process determinism. Each resumed request is compared with the same request read from 0 only when both cut
+the same prefill chunks (`same_chunks` replays both prompt plans; otherwise a `CONV-INFO` line) and at least one
+strict resumed comparison must hold. Job 413 (a9e1d0a, cache on by default, capacity 1024, greedy max_new 48):
+
+| request | n | reused | TTFT ms | vs read from 0 |
+| --- | --- | --- | --- | --- |
+| chat A cold (x2 in one process, and in every process of jobs 412/413) | 4770 | 0 | 18066-20044 | identical |
+| P: diverges inside the system prompt at 4278 | 4778 | 4096 (periodic) | 3623 (full 18373) | other chunks; differs at 1 of 48 |
+| F: edits the earlier user turn | 4842 | 4764 (root) | 1653 (full 19085) | identical |
+| U: unrelated prompt | 26 | 0 | 1171 | - |
+| S: seeded sampled follow-up of U | 73 | 23 | - | other chunks; differs |
+| Q2: next turn after a decode cancel | 113 | 110 | 510 (full 1857) | identical |
+| A after a prefill cancel | 4770 | 0 | 18240 | identical to A cold |
+
+With `STRATA_CKPT_REREAD=1` (separate process) F, S and Q2 re-read are token-identical to the restored ones
+(S: same chunks, unlike the full read); P differs because the re-read from 0 also cuts the root boundary. The
+existing serve smoke passes with the cache on by default. Job 412 (same requests, cache off) shows the stack is
+deterministic within and across processes for identical inputs and identical chunks.
