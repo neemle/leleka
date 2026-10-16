@@ -131,10 +131,10 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         // Bring-up diagnostic (LELEKA_TRACE_LOGPROBS=<topk>): top-k head logprobs of every row of the completed window.
         if let Some(k)=std::env::var("LELEKA_TRACE_LOGPROBS").ok().and_then(|v|v.parse::<usize>().ok()).filter(|k|*k>0) {
             let mut line:Vec<u8>=Vec::new();
-            eprintln!("DBG logprobs window position={position} inputs={inputs:?} argmax_ids={ids:?}");
+            crate::bringup_trace!("DBG logprobs window position={position} inputs={inputs:?} argmax_ids={ids:?}");
             match self.verifier.window_logprobs_topk(&ids,-1,k,&mut line) {
                 Ok(())=>eprintln!("{}",String::from_utf8_lossy(&line).trim_end()),
-                Err(e)=>eprintln!("DBG logprobs err {e:?}"),
+                Err(e)=>crate::bringup_trace!("DBG logprobs err {e:?}"),
             }
         }
         Ok(NativeWindow{generation:result.generation,position,rows:t,ids,inputs:inputs.to_vec(),

@@ -47,7 +47,7 @@ impl<'ctx> OriginalDraftSession<'ctx>{
         if !self.binding.matches(&binding.identity())||!self.origin.same_prefix(origin)
             ||(self.snapshot.next_position() as u64)<origin.next_position()
             ||self.first_materialized>self.snapshot.next_position(){
-            eprintln!("DBG draft.validate mismatch: binding_ok={} same_prefix={} snapshot_next={} target_next={} draft_origin_next={} first_materialized={}",
+            crate::bringup_trace!("DBG draft.validate mismatch: binding_ok={} same_prefix={} snapshot_next={} target_next={} draft_origin_next={} first_materialized={}",
                 self.binding.matches(&binding.identity()), self.origin.same_prefix(origin), self.snapshot.next_position(),
                 origin.next_position(), self.origin.next_position(), self.first_materialized);
             return Err(Error::IdentityMismatch);}

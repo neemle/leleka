@@ -948,7 +948,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let Some(r) = Region::new(region, region_bytes, tokens.len(), r0)? else {
             return Ok(DraftKvOutcome::Fallback(DraftKvFallback::RegionTooSmall));
         };
-        eprintln!("DBG prefill.record: region ok b={} tokens={} r0={r0}", r.b, tokens.len());
+        crate::bringup_trace!("DBG prefill.record: region ok b={} tokens={} r0={r0}", r.b, tokens.len());
         if !WIDTHS.into_iter().any(|j| {
             128 * 76 * 4 + j * 4 + (j * 144).div_ceil(1024) * 1024 <= self.shared_limit as usize
         }) {
@@ -980,15 +980,15 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         ];
         let mut wh = [region; 10];
         for i in 0..10 {
-            wh[i] = self.weight(rows, workspace, weight_refs[i], extents[i]).map_err(|e| { eprintln!("DBG prefill.record: weight {i} err {e:?}"); e })?;
+            wh[i] = self.weight(rows, workspace, weight_refs[i], extents[i]).map_err(|e| { crate::bringup_trace!("DBG prefill.record: weight {i} err {e:?}"); e })?;
         }
-        eprintln!("DBG prefill.record: 10 weights staged");
-        let eh = self.weight(rows, workspace, embedding.table, embedding.table.bytes).map_err(|e| { eprintln!("DBG prefill.record: embedding table err {e:?}"); e })?;
-        eprintln!("DBG prefill.record: embedding table staged");
+        crate::bringup_trace!("DBG prefill.record: 10 weights staged");
+        let eh = self.weight(rows, workspace, embedding.table, embedding.table.bytes).map_err(|e| { crate::bringup_trace!("DBG prefill.record: embedding table err {e:?}"); e })?;
+        crate::bringup_trace!("DBG prefill.record: embedding table staged");
         for (i, a) in weight_refs.iter().enumerate() {
             for b in weight_refs.iter().take(i) {
-                let ah = a.handle.ok_or_else(|| { eprintln!("DBG prefill.record: weight_ref a.handle is None (i={i})"); Error::ContextPoisoned })?;
-                let bh = b.handle.ok_or_else(|| { eprintln!("DBG prefill.record: weight_ref b.handle is None (i={i})"); Error::ContextPoisoned })?;
+                let ah = a.handle.ok_or_else(|| { crate::bringup_trace!("DBG prefill.record: weight_ref a.handle is None (i={i})"); Error::ContextPoisoned })?;
+                let bh = b.handle.ok_or_else(|| { crate::bringup_trace!("DBG prefill.record: weight_ref b.handle is None (i={i})"); Error::ContextPoisoned })?;
                 if ah.overlaps(a.bytes, bh, b.bytes)
                     && !(ah.qwen_address() == bh.qwen_address() && a.bytes == b.bytes)
                 {
@@ -997,7 +997,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             }
         }
         for b in weight_refs {
-            let h = b.handle.ok_or_else(|| { eprintln!("DBG prefill.record: weight b.handle is None (embedding overlap)"); Error::ContextPoisoned })?;
+            let h = b.handle.ok_or_else(|| { crate::bringup_trace!("DBG prefill.record: weight b.handle is None (embedding overlap)"); Error::ContextPoisoned })?;
             if eh.overlaps(embedding.table.bytes, h, b.bytes)
                 && !(eh.qwen_address() == h.qwen_address() && embedding.table.bytes == b.bytes)
             {
@@ -1005,8 +1005,8 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             }
         }
         // Actual input residual lies outside the region being overwritten.
-        let (rh, rbytes) = rows.common_span(OriginalPromptSpan::R).map_err(|e| { eprintln!("DBG prefill.record: common_span(R) err {e:?}"); e })?;
-        eprintln!("DBG prefill.record: weights vs embedding overlap ok, R span ok");
+        let (rh, rbytes) = rows.common_span(OriginalPromptSpan::R).map_err(|e| { crate::bringup_trace!("DBG prefill.record: common_span(R) err {e:?}"); e })?;
+        crate::bringup_trace!("DBG prefill.record: weights vs embedding overlap ok, R span ok");
         if rh.overlaps(rbytes, region, region_bytes) {
             return Err(Error::OutputAliasesInput);
         }
@@ -1024,7 +1024,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
                 return Err(Error::OutputAliasesInput);
             }
         }
-        eprintln!("DBG prefill.record: overlap checks ok");
+        crate::bringup_trace!("DBG prefill.record: overlap checks ok");
         let generation = ring
             .generation
             .checked_add(1)
@@ -1064,15 +1064,15 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             return Ok(DraftKvOutcome::Cancelled);
         }
         // Genuine idle dependency before this stream can mutate the real drafter KV.
-        eprintln!("DBG prefill.record: pages ready, ring.execute(idle)");
-        ring.execute(workspace, Vec::new()).map_err(|e| { eprintln!("DBG prefill.record: ring.execute err {e:?}"); e })?; // genuine global + shared drafter stream idle, even identical snapshot
-        ring.restore(workspace, prior).map_err(|e| { eprintln!("DBG prefill.record: ring.restore err {e:?}"); e })?;
-        eprintln!("DBG prefill.record: ring restored");
+        crate::bringup_trace!("DBG prefill.record: pages ready, ring.execute(idle)");
+        ring.execute(workspace, Vec::new()).map_err(|e| { crate::bringup_trace!("DBG prefill.record: ring.execute err {e:?}"); e })?; // genuine global + shared drafter stream idle, even identical snapshot
+        ring.restore(workspace, prior).map_err(|e| { crate::bringup_trace!("DBG prefill.record: ring.restore err {e:?}"); e })?;
+        crate::bringup_trace!("DBG prefill.record: ring restored");
         ring.current = None;
         for b0 in (r0..tokens.len()).step_by(r.b) {
             let nb = r.b.min(tokens.len() - b0);
             let c0 = cell0 + b0;
-            eprintln!("DBG prefill.record: block b0={b0} nb={nb} c0={c0}");
+            crate::bringup_trace!("DBG prefill.record: block b0={b0} nb={nb} c0={c0}");
             if cancelled() {
                 return Ok(DraftKvOutcome::Cancelled);
             }

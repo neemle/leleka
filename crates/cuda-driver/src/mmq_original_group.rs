@@ -99,7 +99,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
         for k in 0..3 {
             asset(k)?;
         }
-        eprintln!("PROBE group bank new: sms={sms} capacity={capacity}");
+        crate::bringup_trace!("PROBE group bank new: sms={sms} capacity={capacity}");
         let sizes = sizes(capacity, sms)?;
         let charge = if arena_only {
             sizes[TMP]
@@ -166,7 +166,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                             continue;
                         }
                         let kind = kind(format);
-                        eprintln!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
+                        crate::bringup_trace!("PROBE group i={i} j={j} kind={kind} width={width} shared={shared} limit={limit}");
                         let f = context.driver.api.mmq_original_group_function(
                             bank.modules[1].ok_or(Error::ContextPoisoned)?,
                             kind,
@@ -188,7 +188,7 @@ impl<'ctx> OriginalGroupBank<'ctx> {
                 }
                 Ok(())
             })();
-            if let Err(e) = &operation { eprintln!("PROBE group operation err: {e:?}"); }
+            if let Err(e) = &operation { crate::bringup_trace!("PROBE group operation err: {e:?}"); }
             let pop = guard.finish();
             if operation.is_err() || pop.is_err() {
                 context.poisoned.set(true);

@@ -9,6 +9,22 @@
 #![deny(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+
+/// Bring-up tracing: `LELEKA_BRINGUP_TRACE` set (any value) enables the `DBG`/`PROBE` diagnostics on stderr.
+/// Off by default so production serving prints nothing extra.
+pub(crate) fn bringup_trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_BRINGUP_TRACE").is_some())
+}
+macro_rules! bringup_trace {
+    ($($arg:tt)*) => {
+        if $crate::bringup_trace_enabled() {
+            eprintln!($($arg)*);
+        }
+    };
+}
+pub(crate) use bringup_trace;
+
 use std::{cell::Cell, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
@@ -411,7 +427,7 @@ impl PoisonCell {
     pub(crate) fn get(&self) -> bool { self.0.get() }
     pub(crate) fn set(&self, v: bool) {
         if v && !self.0.get() && std::env::var_os("LELEKA_TRACE_POISON").is_some() {
-            eprintln!("DBG context poisoned here:
+            crate::bringup_trace!("DBG context poisoned here:
 {}", std::backtrace::Backtrace::force_capture());
         }
         self.0.set(v);

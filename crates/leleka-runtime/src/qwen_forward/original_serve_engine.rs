@@ -403,7 +403,7 @@ pub(crate) fn serve_request<E:OriginalSpecEngine>(controller:&mut OriginalSpecCo
 pub(crate) struct TracePort<P>(pub P);
 fn tr_port<T>(name: &str, r: Result<T>) -> Result<T> {
     let state = match &r { Ok(_) => "ok".to_string(), Err(e) => format!("ERR {e:?}") };
-    eprintln!("DBG[{:.0}s] port.{name} -> {state}", crate::qwen_forward::original_serve_stack::dbg_el());
+    crate::bringup_trace!("DBG[{:.0}s] port.{name} -> {state}", crate::qwen_forward::original_serve_stack::dbg_el());
     r
 }
 impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
@@ -419,7 +419,7 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
     fn restore_draft(&mut self, c: &Self::DraftCheckpoint) -> Result<()> { tr_port("restore_draft", self.0.restore_draft(c)) }
     fn apply_pending(&mut self) -> Result<()> { tr_port("apply_pending", self.0.apply_pending()) }
     fn run_window(&mut self, position: i64, inputs: &[i32], consumed: &[i32]) -> Result<Self::Window> {
-        eprintln!("DBG port.run_window position={position} inputs={inputs:?} consumed_len={}", consumed.len());
+        crate::bringup_trace!("DBG port.run_window position={position} inputs={inputs:?} consumed_len={}", consumed.len());
         tr_port("run_window", self.0.run_window(position, inputs, consumed))
     }
     fn validate_window(&self, window: &Self::Window, position: i64, inputs: &[i32]) -> Result<()> { tr_port("validate_window", self.0.validate_window(window, position, inputs)) }

@@ -450,7 +450,7 @@ impl<'ctx> PromptPleHistory<'ctx>{
 // Same closed GR transport classification; numeric flags remain NonFinite.
 fn micro_driver_error(error:leleka_cuda_driver::Error)->Error{
     use leleka_cuda_driver::Error as E;
-    eprintln!("DBG micro_driver_error(prompt_device_rows): {error:?}");
+    crate::bringup_trace!("DBG micro_driver_error(prompt_device_rows): {error:?}");
     match error{
         E::NonFiniteMmqOutput(_)=>Error::NonFinite,
         E::UnsupportedQwenOperation|E::Disabled|E::UnsupportedPlatform|E::LibraryUnavailable=>Error::Unsupported(super::contract::Stage::Gr),
