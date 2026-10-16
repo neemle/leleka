@@ -54,8 +54,8 @@ pub struct OriginalServeOptions {
     pub kv_format: Option<crate::memory_plan::KvFormat>,
     /// `--kv-resident N`: cells per QSA layer kept in VRAM (0 = the whole context); `None` takes 32768.
     pub kv_resident: Option<usize>,
-    /// `--prompt-cache N`: conversation checkpoints kept between requests (the Original's default is 6);
-    /// 0 reads every request from the empty prompt. Off by default until the real-model smoke has passed.
+    /// `--prompt-cache N`: conversation checkpoints kept between requests (default 6, as in the Original);
+    /// 0 reads every request from the empty prompt.
     pub prompt_cache: usize,
     /// `--prompt-cache-every N`: also a checkpoint every N freshly read prompt tokens (0 = turn boundaries only).
     pub prompt_cache_every: usize,
@@ -73,7 +73,7 @@ impl Default for OriginalServeOptions {
             spec_min_p: 0.0,
             kv_format: None,
             kv_resident: None,
-            prompt_cache: 0,
+            prompt_cache: 6,
             prompt_cache_every: 16_384,
             prompt_cache_root: 2048,
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
@@ -604,9 +604,10 @@ mod tests {
     }
 
     #[test]
-    fn the_conversation_cache_is_off_by_default_and_maps_the_original_flags() {
+    fn the_conversation_cache_is_on_by_default_and_maps_the_original_flags() {
         let defaults = OriginalServeOptions::default();
-        assert!(defaults.conversation().is_none());
+        assert_eq!(defaults.conversation().map(|c| c.prompt_cache), Some(6), "--prompt-cache 6 by default");
+        assert!(OriginalServeOptions { prompt_cache: 0, ..Default::default() }.conversation().is_none(), "--prompt-cache 0 turns it off");
         let on = OriginalServeOptions { prompt_cache: 6, prompt_cache_every: 0, turn_token: None, ..Default::default() };
         assert!(on.validate().is_ok());
         let config = on.conversation().expect("--prompt-cache 6 turns the cache on");

@@ -106,6 +106,47 @@ impl PreparedJob {
             .ok_or(Error::BudgetExceeded)
     }
 }
+/// One routed expert of a borrowed group: its three encoded matrices in place (no copy) and the
+/// `(token, slot)` pairs that selected it, in the order its rows are computed.
+#[derive(Clone, Copy)]
+pub struct BorrowedExpert<'a> { pub gate: &'a [u8], pub up: &'a [u8], pub down: &'a [u8], pub pairs: &'a [(usize, usize)] }
+/// A whole layer group: `tokens` are its activation rows (`rows * 2560` floats), each pair's result goes
+/// to output row `token * stride + slot`.
+#[derive(Clone, Copy)]
+pub struct BorrowedGroup<'a> { pub tokens: &'a [f32], pub experts: &'a [BorrowedExpert<'a>], pub stride: usize }
+/// Output rows a borrowed group may address (8 rows x top-10 is 80).
+pub const MAX_OUT_ROWS: usize = 128;
+
+/// Actor-owned synchronous pool for borrowed groups: the calling thread publishes the group and drains
+/// beside the workers (pool.cpp `host_works_`), so nothing crosses a thread boundary by value and every
+/// borrow ends when `compute_group` returns. The encoded bytes are the caller's admitted matrices: this
+/// crate checks extents, pair bounds, disjoint destinations and finite inputs/outputs, never the source.
+pub struct DirectCpuPool { native: ffi::NativePool, workers: usize, failed: bool, _actor: PhantomData<Rc<()>> }
+impl DirectCpuPool {
+    pub fn new(workers: i32) -> Result<Self> {
+        let native = ffi::NativePool::new(workers)?;
+        let workers = native.workers()?;
+        Ok(Self { native, workers, failed: false, _actor: PhantomData })
+    }
+    pub fn workers(&self) -> usize { self.workers }
+    /// Compute every expert of `group` into `out` in one two-phase dispatch (at most `MAX_JOBS` experts,
+    /// all of the same gate/up and down formats). Only the pairs' rows of `out` are written.
+    pub fn compute_group(&mut self, gu: GateUpFormat, down: DownFormat, group: &BorrowedGroup<'_>, out: &mut [f32]) -> Result<()> {
+        if self.failed { return Err(Error::Closed); }
+        let result = self.native.compute_borrowed(gu.kind(), down.kind(), group, out);
+        if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
+        result
+    }
+    /// Read every page of the experts' matrices on all workers after `MADV_WILLNEED` on all of them (for a
+    /// file-mapped source; the pairs are ignored). Nothing is computed or written.
+    pub fn prefetch(&mut self, gu: GateUpFormat, down: DownFormat, experts: &[BorrowedExpert<'_>]) -> Result<()> {
+        if self.failed { return Err(Error::Closed); }
+        let result = self.native.prefetch_borrowed(gu.kind(), down.kind(), experts);
+        if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
+        result
+    }
+}
+
 pub struct CompletedJob { values: Box<[f32]> }
 impl CompletedJob { pub fn into_values(self) -> Box<[f32]> { self.values } }
 

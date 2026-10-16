@@ -308,6 +308,12 @@ mod enabled {
             // SAFETY: identical live registered base from `register_read_only`; all consumers drained.
             check("cuMemHostUnregister", unsafe { (self.inner.unregister)(start as *mut c_void) })
         }
+        /// Page-lock `len` bytes at page-aligned `start` of a writable host allocation the caller owns (flags 0):
+        /// the prompt path's host staging buffers, so their H2D copies are DMA. Released by `unregister_at`.
+        pub(crate) fn register_staging(&self, start: usize, len: usize) -> Result<()> {
+            // SAFETY: the caller passes a live page-aligned allocation it retains until `unregister_at`.
+            check("cuMemHostRegister_v2", unsafe { (self.inner.register)(start as *mut c_void, len, 0) })
+        }
         pub(crate) fn copy_kernel(
             &self,
             actual: &mut MappedCopyArguments,
@@ -478,6 +484,9 @@ impl MappedApi {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn unregister_at(&self, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn register_staging(&self, _: usize, _: usize) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn copy_kernel(&self, _: &mut MappedCopyArguments, _: Stream) -> Result<()> {

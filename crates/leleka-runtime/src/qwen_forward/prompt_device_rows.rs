@@ -74,8 +74,18 @@ impl Sources<'_, '_>{
         for row in &self.rows{match(&first,&row.original){(Some(first),Some(row))if first.same(&row.phase())=>{},(None,None)=>{},_=>return Err(Error::IdentityMismatch)}}
         Ok(first)
     }
-    fn original_current(&self,binding:&ModelBinding,cache:&DenseWeightCache<'_>,index:usize,read:bool)->Result<TokenLayer>{
-        self.validate(binding,cache)?;let row=self.rows.get(index).ok_or(Error::IdentityMismatch)?;
+    /// Every row's chronological key against the current phase. The whole-set checks (binding, Context, dense
+    /// cache, consecutive positions) do not depend on the row, so they run once for the set, not once per row:
+    /// the per-row form was quadratic in the chunk and re-checked the dense sources for every row.
+    fn original_all(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>,read:bool)->Result<()>{
+        if self.validated!=0{return Err(Error::IdentityMismatch)}
+        if self.rows.is_empty(){return Ok(())}
+        self.validate(binding,cache)?;
+        for index in 0..self.rows.len(){self.original_row(index,read)?;self.validated+=1;}
+        Ok(())
+    }
+    fn original_row(&self,index:usize,read:bool)->Result<TokenLayer>{
+        let row=self.rows.get(index).ok_or(Error::IdentityMismatch)?;
         let key=row.original.as_ref().ok_or(Error::IdentityMismatch)?;
         if key.ordinal()!=index{return Err(Error::IdentityMismatch)}
         key.validate(&self.binding,&row.input,self.role,read)
@@ -194,8 +204,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
         Ok(Self{sources,device})
     }
     pub(in crate::qwen_forward) fn validate_original_rows(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>)->Result<()>{
-        if self.sources.validated!=0{return Err(Error::IdentityMismatch)}
-        for index in 0..self.sources.rows.len(){self.sources.original_current(binding,cache,index,false)?;self.sources.validated+=1;}Ok(())
+        self.sources.original_all(binding,cache,false)
     }
     pub(in crate::qwen_forward) fn validate_row(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>,txn:&QwenStepTxn<'_, '_>,index:usize,role:GrRole)->Result<TokenLayer>{if index!=self.sources.validated{return Err(Error::IdentityMismatch)}let id=self.sources.current(binding,cache,txn,index,role)?;self.sources.validated+=1;Ok(id)}
     pub(in crate::qwen_forward) fn apply_ple(mut self,binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,producer:&mut OriginalPromptDevice<'ctx>,history:&mut PromptPleHistory<'ctx>)->Result<Self>{
@@ -228,8 +237,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
 }
 impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
     pub(in crate::qwen_forward) fn validate_original_rows(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>)->Result<()>{
-        if self.sources.validated!=0{return Err(Error::IdentityMismatch)}
-        for index in 0..self.sources.rows.len(){self.sources.original_current(binding,cache,index,true)?;self.sources.validated+=1;}Ok(())
+        self.sources.original_all(binding,cache,true)
     }
     pub(in crate::qwen_forward) fn validate_row(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>,txn:&QwenStepTxn<'_, '_>,index:usize,role:GrRole)->Result<TokenLayer>{if index!=self.sources.validated{return Err(Error::IdentityMismatch)}let id=self.sources.current(binding,cache,txn,index,role)?;self.sources.validated+=1;Ok(id)}
     pub(in crate::qwen_forward) fn device(&self)->&OriginalDeviceGrRead<'arena,'loan,'ctx>{&self.device}
@@ -344,7 +352,9 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
         if !identity.same_lease(&block.lease_identity()){return Err(Error::IdentityMismatch)}
         self.sources.validate(binding,cache)?;
         let context=self.sources.context;
+        let inject_span=super::prefill_profile::span(super::prefill_profile::Stage::Inject,Some(context as &dyn super::prefill_profile::Drain));
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;producer.inject_gr(block,&mut workspace).map_err(micro_driver_error)})();
+        drop(inject_span);
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;self.sources.validate(binding,cache)?;
         if let Some(phase)=self.sources.original_phase()?{phase.inject(self.sources.role,next_role)?;}
@@ -385,8 +395,7 @@ fn produce_original_qsa<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
 }
 impl<'weight,'source,'arena,'loan,'ctx> PromptDeviceNormedRows<'weight,'source,'arena,'loan,'ctx>{
     pub(in crate::qwen_forward) fn validate_original_rows(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>)->Result<()>{
-        if self.sources.validated!=0{return Err(Error::IdentityMismatch)}
-        for index in 0..self.sources.rows.len(){self.sources.original_current(binding,cache,index,false)?;self.sources.validated+=1;}Ok(())
+        self.sources.original_all(binding,cache,false)
     }
     pub(in crate::qwen_forward) fn validate_row(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>,txn:&QwenStepTxn<'_, '_>,index:usize,role:GrRole)->Result<TokenLayer>{
         if index!=self.sources.validated{return Err(Error::IdentityMismatch)}
@@ -423,8 +432,10 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
         let block=produce(self.device)?;
         if !identity.same_lease(&block.lease_identity()){return Err(Error::IdentityMismatch)}
         self.sources.validate(binding,cache)?;let context=self.sources.context;
+        let inject_span=super::prefill_profile::span(super::prefill_profile::Stage::Inject,Some(context as &dyn super::prefill_profile::Drain));
         let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
             producer.inject_gr_fused(block,&mut workspace,gamma,resident.weights.epsilon()).map_err(micro_driver_error)})();
+        drop(inject_span);
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;self.sources.validate(binding,cache)?;
         if let Some(phase)=self.sources.original_phase()?{phase.inject(self.sources.role,next_role)?;}

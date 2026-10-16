@@ -334,6 +334,18 @@ impl<'ctx> MappedExpertBank<'ctx> {
         cuts.dedup();
         cuts.windows(2).map(|w| (w[0] - start, w[1] - w[0])).collect()
     }
+    /// Whether the prompt path copies this expert through its pinned host staging (`HostStage` of the copy
+    /// ring, prefill.cpp's `Stager`): a pageable bank whose gate/up/down bytes are not all inside page-locked
+    /// `pin_resident` ranges. Those bytes are copied by helper threads into page-locked buffers, which also check
+    /// every block scale finite there, then DMA'd; the rest are DMA'd from the bank in place.
+    pub fn host_staged(&self, spans: &[ResidentExpertBankSpan; 3]) -> bool {
+        self.pageable && !spans.iter().all(|span| self.page_locked(span.bytes()))
+    }
+    fn page_locked(&self, bytes: &[u8]) -> bool {
+        let start = bytes.as_ptr() as usize;
+        let end = start + bytes.len();
+        self.resident.borrow().iter().any(|&(a, n)| start >= a && end <= a + n)
+    }
     /// Bytes page-locked by `pin_resident`.
     pub fn resident_bytes(&self) -> u64 {
         self.resident.borrow().iter().map(|&(_, n)| n as u64).sum()
