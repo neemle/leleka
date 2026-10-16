@@ -166,7 +166,10 @@ ratio; the machine was busier than for the first row, single step 108 ms):
 | cost in single steps after (line used by the drafter) | 1.00 | 1.58 | 2.00 | 2.42 | 2.84 | 3.27 | 3.69 | 4.11 | 4.53 |
 
 The gain grows with the batch because a token shares a weight row with more others: the Q8_0 projections see every
-token, an expert only the tokens routed to it (about 2 at 4 tokens, 4 at 9). Plain decode (one token) is unchanged.
+token, an expert only the tokens routed to it (about 2 at 4 tokens, 4 at 9). Plain decode (one token) is unchanged. A
+rerun on a quiet machine (single step 87-92 ms, identical logits in all 90 passes) gave ratios 1.02, 1.05, 0.94, 0.87,
+0.83, 0.81, 0.80, 0.76, 0.76 for 1-9 tokens, and passes of 1.52, 1.99, 2.31, 2.65, 3.01, 3.47, 3.92, 4.33 single steps
+for 2-9 tokens, slightly below the drafter's line.
 A pass over n tokens now costs about 0.74 + 0.42 n single steps, so even a perfect 8-token draft gains at most about 2x,
 and a draft accepted 60% of the time still gains almost nothing. The drafter therefore estimates the acceptance of a drafted position
 separately by matched-context length (3, 4-7, 8-15, 16+ tokens; decaying counts), drafts the length whose expected
@@ -182,22 +185,23 @@ speed-up of decode (mean of the three pair ratios):
 
 | task (output tokens) | inherited fixed-length drafter | cost-aware, noisy machine | same, quieter machine | default policy, noisy | with multi-activation kernels |
 | --- | --- | --- | --- | --- | --- |
-| rewrite the file with two names changed (320) | 1.36 | 1.26 | 1.34 | 1.25 | 1.34 (1.41, 1.21, 1.39) |
-| unified diff adding an attribute (303) | 0.94 | 1.00 | 1.15 | 1.10 | 1.04 (1.08, 1.07, 0.98) |
-| functions as JSON (195) | 0.97 | 0.98 | 1.04 | 0.97 | 0.97 (1.02, 1.00, 0.88) |
-| explain the file (162) | 0.96 | 0.96 | 1.01 | 0.98 | 0.94 (0.91, 0.93, 0.99) |
+| rewrite the file with two names changed (320) | 1.36 | 1.26 | 1.34 | 1.25 | 1.54 (1.49, 1.61, 1.52) |
+| unified diff adding an attribute (303) | 0.94 | 1.00 | 1.15 | 1.10 | 1.06 (1.11, 1.06, 1.00) |
+| functions as JSON (195) | 0.97 | 0.98 | 1.04 | 0.97 | 0.97 (0.97, 1.02, 0.92) |
+| explain the file (162) | 0.96 | 0.96 | 1.01 | 0.98 | 0.97 (0.99, 0.97, 0.97) |
 
 Plain decode ran at 8-9 tok/s on the noisy machine and 11-12 on the quieter one; pair-to-pair spread is about 5%, so
 the last two rows are within noise of 1.0. Copying output (rewrites, patches) gains 1.1-1.35x; new text neither gains
 nor clearly loses. Three pairs per prompt are not enough for percent-level claims, and these are four prompts, not an
 agent trace: the switch stays experimental and off by default.
 
-The last column was run after the multi-activation kernels (`benchmarks/results/batch-pass-multi-2026-10-16.txt`;
-plain decode 9.6-10.3 tok/s, outputs identical in all 24 runs). End to end it is within the pair-to-pair spread of the
-column before it, so the cheaper verification pass is not yet visible in decode speed: replaying the recorded outputs
-through the drafter with the new costs predicts 1.59, 1.15, 1.00 and 0.99 for the four prompts, so the serving loop
-loses time that the pass-cost model does not see (to be profiled). The explanation prompt was slower with speculation
-in all three pairs (0.91-0.99).
+The last column was run after the multi-activation kernels on a quiet machine (no other model or compiler process;
+`benchmarks/results/batch-pass-multi-2026-10-16.txt`; plain decode 8.9-11.6 tok/s, outputs identical in all 24 runs). The
+rewrite now reaches 16-17 tok/s against 10.5-11.6 plain (1.54x, every pair above the 1.23-1.28 of the run before the
+change); it drafts longer runs, 222-224 of 227-230 drafted tokens accepted in 39-41 verified batches (43-56
+before). The other prompts are unchanged within the spread. Replaying the recorded outputs through the drafter
+predicts 1.59, 1.15, 1.00 and 0.99, close to what was measured. An earlier run of the same binary overlapped another
+session's GPU prefill probe and gave 1.34, 1.04, 0.97 and 0.94; it is kept in the results file as disturbed.
 
 Verifying drafts on the integrated GPU or the NPU does not pay: both run a pass layer by layer with weights uploaded
 (GPU) or expanded and prefetched (NPU) every time, a fixed cost of seconds. One 9-token pass from position 0 took 7.3 s
@@ -205,4 +209,4 @@ on the GPU (upload 1.2, attention 2.0, experts 3.0, readback 0.7) and 6.3 s thro
 on the CPU; neither is bit-identical to the CPU decoder (KL 1e-4 and 3e-4), so exactness would be lost as well. Keeping
 the weights resident on the GPU would need a second ~12 GB copy, which does not fit beside the CPU's mapping on this
 32 GB machine (13-15 GB available during these runs). With this, CPU speculation can lift copy-heavy decode from about
-10-12 to 13-16 tok/s; the 20+ tok/s goal of STRA-220 is not reachable this way on the single-channel laptop.
+10-12 to 13-17 tok/s; the 20+ tok/s goal of STRA-220 is not reachable this way on the single-channel laptop.
