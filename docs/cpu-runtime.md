@@ -146,7 +146,8 @@ prompt lookup (`leleka_gptoss::speculate`), feeds the sampled token plus the dra
 every emitted token from the real logits in order, and cuts rejected positions out of the cache. The output is
 therefore exactly that of plain decoding for any sampling settings (`tests/serve_loop.rs`; greedy outputs identical in
 all 96 real-model runs below). Drafts never run past the output budget, so a batch stays inside the context margin.
-`LELEKA_SPECULATION_LOG=1` prints drafted and accepted counts per request.
+`LELEKA_SPECULATION_LOG=1` prints drafted and accepted counts per request and where the decode time went (passes by size,
+sampling, output, drafting, cache cuts), with or without `--speculate`.
 
 On the CPU a verifying batch is compute-bound, so it is not free (`examples/batch_cost.rs`, position 900, medians).
 The batch pass first ran the one-token kernel once per (weight row, token), redoing the MXFP4 decode and scale work for
@@ -202,6 +203,15 @@ change); it drafts longer runs, 222-224 of 227-230 drafted tokens accepted in 39
 before). The other prompts are unchanged within the spread. Replaying the recorded outputs through the drafter
 predicts 1.59, 1.15, 1.00 and 0.99, close to what was measured. An earlier run of the same binary overlapped another
 session's GPU prefill probe and gave 1.34, 1.04, 0.97 and 0.94; it is kept in the results file as disturbed.
+
+Where the decode time goes (`LELEKA_SPECULATION_LOG=1`, 2 pairs on a quiet machine, outputs identical in all 16 runs;
+paired speed-ups 1.55, 1.12, 1.01 and 0.97): everything outside the model passes, that is sampling (40-64 ms per
+request), output lines, drafting and cache cuts, is under 0.5% of decode time, and single steps in the speculating arm
+cost the same as in the plain arm (81-93 ms). The serving loop has no hidden cost; the gain is set by acceptance and
+pass cost. Verifying passes in the worker cost 1.57, 2.04, 2.50, 2.99, 3.66, 4.04, 4.32 and 4.80 single steps for 2-9
+tokens: 3% above `batch_cost`'s random-id passes at 2-3 tokens and 8-22% above from 4 tokens on (real drafts,
+positions 900-1200; only 10-11 passes each of 6 and 7 tokens), which is why the rewrite measured 1.55 against the 1.59
+the replay predicts. The drafter follows these observed times after three passes of a size.
 
 Verifying drafts on the integrated GPU or the NPU does not pay: both run a pass layer by layer with weights uploaded
 (GPU) or expanded and prefetched (NPU) every time, a fixed cost of seconds. One 9-token pass from position 0 took 7.3 s

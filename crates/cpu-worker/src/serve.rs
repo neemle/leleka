@@ -8,11 +8,54 @@ use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Headroom the control plane keeps between the prompt plus output budget and the context.
 const CONTEXT_MARGIN: usize = 8;
 const _: () = assert!(leleka_gptoss::speculate::MAX_DRAFT <= CONTEXT_MARGIN);
+
+/// Where the decode time of one request went, printed with `LELEKA_SPECULATION_LOG` (diagnostics only).
+#[derive(Default)]
+struct DecodeTimes {
+    sample: Duration,
+    write: Duration,
+    draft: Duration,
+    truncate: Duration,
+    /// Passes by number of tokens fed (index 1 is a single step): count and total time.
+    passes: [(u32, Duration); leleka_gptoss::speculate::MAX_DRAFT + 2],
+}
+
+impl DecodeTimes {
+    fn report(&self, total: Duration) -> String {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let mut accounted = self.sample + self.write + self.draft + self.truncate;
+        let mut passes = String::new();
+        for (n, (count, time)) in self.passes.iter().enumerate() {
+            if *count > 0 {
+                accounted += *time;
+                passes.push_str(&format!(
+                    " {n}:{count}x{:.1}",
+                    ms(*time) / f64::from(*count)
+                ));
+            }
+        }
+        format!(
+            "decode {:.0} ms = passes{passes} (tokens:count x mean ms) | sample {:.0} | write {:.0} | draft {:.0} | truncate {:.0} | other {:.0}",
+            ms(total),
+            ms(self.sample),
+            ms(self.write),
+            ms(self.draft),
+            ms(self.truncate),
+            ms(total.saturating_sub(accounted)),
+        )
+    }
+
+    fn pass(&mut self, tokens: usize, started: Instant) {
+        let slot = &mut self.passes[tokens];
+        slot.0 += 1;
+        slot.1 += started.elapsed();
+    }
+}
 
 /// What the loop needs from an inference engine.
 pub trait Decoder {
@@ -215,17 +258,22 @@ fn generate<D: Decoder, W: Write>(
     let mut round_accepted = 0usize;
     let mut speculative_logits: Option<Vec<f32>> = None;
     let (mut drafted_total, mut accepted_total, mut batches) = (0u64, 0u64, 0u64);
+    let mut times = DecodeTimes::default();
     let finish = loop {
         if control.stop.load(Ordering::SeqCst) {
             break Finish::Cancel;
         }
+        let lap = Instant::now();
         let token = {
             let logits = speculative_logits
                 .as_deref()
                 .unwrap_or_else(|| decoder.logits());
             sample(logits, request.temperature, request.top_p, &mut rng)
         };
+        times.sample += lap.elapsed();
+        let lap = Instant::now();
         write_line(output, &protocol::token_line(token))?;
+        times.write += lap.elapsed();
         generated += 1;
         if stop_tokens.contains(&token) {
             break Finish::Stop;
@@ -234,7 +282,9 @@ fn generate<D: Decoder, W: Write>(
             break Finish::Length;
         }
         let Some(drafter) = drafter.as_mut() else {
+            let pass = Instant::now();
             decoder.advance(token).map_err(GenerationError::Engine)?;
+            times.pass(1, pass);
             continue;
         };
         history.push(token);
@@ -251,13 +301,17 @@ fn generate<D: Decoder, W: Write>(
         }
         if !pending.is_empty() {
             // a wrong draft: drop the cache entries past the last confirmed token
+            let lap = Instant::now();
             let keep = decoder.cached_len() - pending.len();
             decoder.truncate(keep);
+            times.truncate += lap.elapsed();
             pending.clear();
             drafter.record(round_drafted, round_accepted);
         }
         speculative_logits = None;
+        let lap = Instant::now();
         let mut drafts = drafter.draft(&history);
+        times.draft += lap.elapsed();
         // a draft past the output budget would never be emitted; this also keeps the batch inside the context,
         // which the budget check leaves only CONTEXT_MARGIN tokens beyond
         drafts.truncate((u64::from(request.max_new) - generated - 1) as usize);
@@ -265,6 +319,7 @@ fn generate<D: Decoder, W: Write>(
         if drafts.is_empty() {
             decoder.advance(token).map_err(GenerationError::Engine)?;
             drafter.observe(1, pass.elapsed().as_secs_f64());
+            times.pass(1, pass);
             continue;
         }
         let mut batch = Vec::with_capacity(drafts.len() + 1);
@@ -275,6 +330,7 @@ fn generate<D: Decoder, W: Write>(
             .map_err(GenerationError::Engine)?
             .into_iter();
         drafter.observe(batch.len(), pass.elapsed().as_secs_f64());
+        times.pass(batch.len(), pass);
         speculative_logits = logits.next();
         round_drafted = drafts.len();
         round_accepted = 0;
@@ -282,9 +338,20 @@ fn generate<D: Decoder, W: Write>(
         batches += 1;
         pending = drafts.into_iter().zip(logits).collect();
     };
-    if batches > 0 && std::env::var_os("LELEKA_SPECULATION_LOG").is_some() {
+    if std::env::var_os("LELEKA_SPECULATION_LOG").is_some() {
+        if batches > 0 {
+            eprintln!(
+                "leleka-cpu-worker: speculation: {generated} tokens, {batches} verified batches, {accepted_total} of {drafted_total} drafted tokens accepted"
+            );
+        }
         eprintln!(
-            "leleka-cpu-worker: speculation: {generated} tokens, {batches} verified batches, {accepted_total} of {drafted_total} drafted tokens accepted"
+            "leleka-cpu-worker: {} {}",
+            if drafter.is_some() {
+                "speculating"
+            } else {
+                "plain"
+            },
+            times.report(decode_started.elapsed())
         );
     }
     write_line(
