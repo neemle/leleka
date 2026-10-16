@@ -27,6 +27,7 @@ use super::{
     original_serve_ledger::{LedgerCheckpoint, ServeLedger},
     original_serve_native::NativeServeHost,
     original_serve_pool::OriginalServePool,
+    original_serve_profile as profile,
     original_serve_verifier::{driver_error, read_ple_history, ServeFailure},
     output_native::OriginalNativePenaltyHistory,
     session::{
@@ -278,12 +279,15 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         self.ledger.begin_window(position, inputs, consumed, session_position)?;
         let first = usize::try_from(position).map_err(|_| Error::InvalidPosition)?;
         let origin = self.session.target_origin()?;
+        let ple_span = profile::span("window.ple");
         let ple = if self.session.original_ple_required() {
             let predecessors = self.session.original_predecessors()?;
             Some(InputStage::original_window_ple(self.binding, self.kar.as_deref_mut(), self.context, predecessors, inputs)?)
         } else {
             None
         };
+        drop(ple_span);
+        let mut history_span = profile::span("window.history");
         let (params, path, enabled) = (self.sampling.params, self.sampling.path, self.sampling.enabled());
         let mut pool_error: Option<Error> = None;
         let mut driver_failure: Option<ServeFailure> = None;
@@ -300,6 +304,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             enabled,
             || if committed == consumed { Ok(()) } else { Err(Error::IdentityMismatch) },
             |sampling| {
+                history_span.stop();
+                let _p = profile::span("window.verifier");
                 verifier
                     .run(inputs, first, ple.as_deref(), sampling, |rows, sink, copy| {
                         pool.run_group(rows, sink, copy).map_err(|error| {
@@ -338,21 +344,31 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     where
         R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResources<'ctx>,
     {
+        let p = profile::span("publish.witnesses");
         let origin_after = self.session.original_origin_after(committed.len())?;
         let witnesses = self.session.original_qsa_witnesses()?;
+        drop(p);
         let mut next: [Option<_>; 48] = std::array::from_fn(|_| None);
         {
+            let p = profile::span("publish.workspace");
             let mut workspace = self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
+            drop(p);
             for (journal_layer, &slot) in self.slots.iter().enumerate() {
                 let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+                let p = profile::span("publish.index_checkpoint");
                 let index = verifier
                     .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
                     .map_err(|e| driver_error(&e))?;
+                drop(p);
+                let p = profile::span("publish.kv_prefix");
                 let kv = self.qsa.committed_mapped_prefix(journal_layer).map_err(|e| driver_error(&e))?;
+                drop(p);
                 next[slot] = Some(prior.advanced(origin_after.clone(), index, kv)?);
             }
         }
+        let p = profile::span("publish.session");
         self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        drop(p);
         self.ledger.published(position, committed)
     }
 
@@ -387,6 +403,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
             return Err(Error::IdentityMismatch);
         }
+        let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
             self.session,
@@ -396,6 +413,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             before,
             accepted_row,
         )?;
+        drop(p);
+        let _p = profile::span("draft.drafter");
         let drafted = self.executor.draft_committed_mtp(self.binding, self.session, self.draft, receipt, min_p, self.policy)?;
         let first_cell = i64::try_from(drafted.first_position()).map_err(|_| Error::Overflow)?
             + i64::try_from(drafted.accepted_row()).map_err(|_| Error::Overflow)?;

@@ -178,6 +178,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         return Err(AssembleFailure { failure, owners: Some(owners) });
     }
     // Everything that can be refused WITHOUT consuming the owners is checked first.
+    let p = super::original_serve_profile::span("assemble.prepare");
     let prepare = (|| -> std::result::Result<_, ServeFailure> {
         let geometry = verify_geometry(max_t, max_cells, blobs)?;
         blobs.layout()?;
@@ -192,6 +193,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         let gamma = dense.original_verify_qsa_gamma(binding)?;
         Ok((geometry, canonical, gamma))
     })();
+    drop(p);
     let (geometry, mut canonical, gamma) = match prepare {
         Ok(parts) => parts,
         Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
@@ -212,10 +214,15 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         indices.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
     let mapped: [OriginalQsaMappedJournal<'ctx>; 12] =
         mapped.try_into().map_err(|_| AssembleFailure::lost(Error::IdentityMismatch))?;
+    let p = super::original_serve_profile::span("assemble.qsa_journal");
     let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
         .map_err(AssembleFailure::lost)?;
+    drop(p);
     let recorded = (|| -> std::result::Result<_, ServeFailure> {
+        let p = super::original_serve_profile::span("assemble.verifier_new");
         let mut verifier = OriginalVerifier::<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>::new(context, geometry)?;
+        drop(p);
+        let p = super::original_serve_profile::span("assemble.aggregates");
         let built = (|| -> std::result::Result<(Vec<Option<OriginalVerifyWindowResources<'a, 'ctx>>>, OriginalVerifyWindowResources<'a, 'ctx>), ServeFailure> {
             let mut windows = Vec::new();
             windows.try_reserve_exact(max_t).map_err(|_| Error::InputAllocation)?;
@@ -238,6 +245,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             let commit = aggregate(max_t)?;
             Ok((windows, commit))
         })();
+        drop(p);
         let (mut windows, commit) = match built {
             Ok(parts) => parts,
             Err(failure) => {
@@ -245,6 +253,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
                 return Err(failure);
             }
         };
+        let _p = super::original_serve_profile::span("assemble.record_all");
         let recorded = verifier.record_all(
             OriginalVerifyWindowPolicy::mode17(),
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),

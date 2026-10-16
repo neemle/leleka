@@ -349,6 +349,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 }
             }
         }
+        let profile_split = super::original_serve_profile::span("pool.split");
         let cache = &*self.cache;
         let split = split_group(
             rows.ids,
@@ -358,13 +359,18 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.pcie_num,
             sink.staging_capacity(),
         )?;
+        drop(profile_split);
+        let profile_spans = super::original_serve_profile::span("pool.spans");
         let mut spans = Vec::new();
         spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
         for &e in &split.pcie_experts {
             spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?);
         }
+        drop(profile_spans);
+        let profile_publish = super::original_serve_profile::span("pool.publish_plan");
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
         sink.publish_gpu_plan(&split.plan, cache, pcie, copy).map_err(|e| driver_error(&e))?;
+        drop(profile_publish);
         let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();
         let stats = &mut self.state.stats;
         stats.groups += 1;
@@ -375,6 +381,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 _ => stats.cpu_entries += 1,
             }
         }
+        let _p = super::original_serve_profile::span("pool.cpu");
         self.cpu.run_entries(rows, sink, Some(&include))
     }
     fn apply_pending(&mut self) -> Result<()> {
