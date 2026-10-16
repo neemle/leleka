@@ -17,6 +17,8 @@ const PINNED_ARCHIVE_BYTES: u64 = 55_295_529_472;
 pub struct InheritedKarArchive {
     archive: File,
     provenance: File,
+    /// `open_read_only_file`: an ordinary read-only file instead of a sealed memfd (see there).
+    file_backed: bool,
 }
 impl InheritedKarArchive {
     #[cfg(target_os = "linux")]
@@ -30,7 +32,42 @@ impl InheritedKarArchive {
         Ok(Self {
             archive,
             provenance,
+            file_backed: false,
         })
+    }
+
+    /// The low-RAM form of the same pinned archive: the archive stays an ordinary file on the SSD and only the
+    /// rows a request reads pass through the OS file cache, like the Original's `PleTable::open_kar` (ngram.cpp:
+    /// `kar_open` with payload verification, then a read-only mapping of the file). A sealed memfd copy keeps
+    /// all 55,295,529,472 bytes in shmem for the life of the process, which a 32-48 GB PC cannot hold.
+    ///
+    /// Weaker than the seal and therefore explicit: the full SHA-256 and every payload CRC are still verified at
+    /// load (`load_pinned_inherited_archive`), but immutability afterwards rests on the operator: the file must
+    /// be a regular file owned by this user with no write permission bits (`chmod a-w`) and a single link, and
+    /// every later row read rechecks its length and inode.
+    #[cfg(target_os = "linux")]
+    pub fn open_read_only_file(archive: &Path, provenance: PathBuf) -> Result<Self, &'static str> {
+        let archive = open_read_only_archive(archive, PINNED_ARCHIVE_BYTES)
+            .map_err(|_| "KAR archive file is not the pinned read-only archive")?;
+        let provenance = private_copy::open_regular(&provenance, None)
+            .map_err(|_| "KAR provenance is not a regular file")?;
+        verify_open_provenance(&provenance, PROVENANCE_DIGEST)
+            .map_err(|_| "KAR provenance verification failed")?;
+        Ok(Self {
+            archive,
+            provenance,
+            file_backed: true,
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn open_read_only_file(_archive: &Path, _provenance: PathBuf) -> Result<Self, &'static str> {
+        Err("KAR archive file requires Linux")
+    }
+
+    /// True for `open_read_only_file`.
+    pub fn file_backed(&self) -> bool {
+        self.file_backed
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -66,6 +103,56 @@ fn open_sealed_archive_fd(fd: u32, expected_bytes: u64) -> InputResult<File> {
     {
         return Err(InputBindingError::Metadata);
     }
+    Ok(file)
+}
+
+/// An ordinary archive file for `InheritedKarArchive::open_read_only_file`: regular, the pinned length, one
+/// link, owned by this user, no write permission bits for anyone.
+#[cfg(target_os = "linux")]
+fn open_read_only_archive(path: &Path, expected_bytes: u64) -> InputResult<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x800 | 0x20000) // O_NONBLOCK (reject FIFOs), O_NOFOLLOW
+        .open(path)
+        .map_err(private_copy::provenance_error)?;
+    check_read_only_archive(&file, expected_bytes)?;
+    Ok(file)
+}
+
+#[cfg(target_os = "linux")]
+fn check_read_only_archive(file: &File, expected_bytes: u64) -> InputResult<()> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file.metadata().map_err(private_copy::provenance_error)?;
+    if !meta.is_file() || meta.len() != expected_bytes || meta.nlink() != 1 {
+        return Err(InputBindingError::Range);
+    }
+    // /proc/self is owned by this process's effective user
+    let me = std::fs::metadata("/proc/self").map_err(private_copy::provenance_error)?.uid();
+    if meta.mode() & 0o222 != 0 || meta.uid() != me {
+        return Err(InputBindingError::Metadata);
+    }
+    Ok(())
+}
+
+/// An independent reader of the admitted read-only archive (same inode, rechecked).
+#[cfg(target_os = "linux")]
+fn reopen_read_only_archive(source: &File, expected_bytes: u64) -> InputResult<File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0x800)
+        .open(format!("/proc/self/fd/{}", source.as_raw_fd()))
+        .map_err(private_copy::provenance_error)?;
+    let (a, b) = (
+        source.metadata().map_err(private_copy::provenance_error)?,
+        file.metadata().map_err(private_copy::provenance_error)?,
+    );
+    if a.dev() != b.dev() || a.ino() != b.ino() {
+        return Err(InputBindingError::Metadata);
+    }
+    check_read_only_archive(&file, expected_bytes)?;
     Ok(file)
 }
 
@@ -107,9 +194,14 @@ pub(crate) fn load_pinned_inherited_archive(
 ) -> InputResult<VerifiedKarPleArtifact> {
     use std::os::fd::AsRawFd;
     let profile = pinned_profile().map_err(|e| input_failure(LoadPhase::Profile, e))?;
-    let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
-    let reader = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
-        .map_err(|e| input_failure(LoadPhase::Source, e))?;
+    let reader = if source.file_backed {
+        reopen_read_only_archive(&source.archive, PINNED_ARCHIVE_BYTES)
+            .map_err(|e| input_failure(LoadPhase::Source, e))?
+    } else {
+        let fd = u32::try_from(source.archive.as_raw_fd()).map_err(|_| InputBindingError::Range)?;
+        open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
+            .map_err(|e| input_failure(LoadPhase::Source, e))?
+    };
     verify_open_provenance(&source.provenance, PROVENANCE_DIGEST)
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
     let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
