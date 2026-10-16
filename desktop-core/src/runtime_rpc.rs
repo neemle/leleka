@@ -19,6 +19,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 
+pub(crate) use leleka_runtime_client::convert::{literal_loopback, refusal, valid_token};
 pub use leleka_runtime_client::{
     FRAME_LIMIT, MESSAGE_LIMIT, PROTOCOL_VERSION,
     convert::{
@@ -27,7 +28,6 @@ pub use leleka_runtime_client::{
     },
     proto,
 };
-pub(crate) use leleka_runtime_client::convert::{literal_loopback, refusal, valid_token};
 const MAX_IDS: usize = 256;
 const EVENT_QUEUE: usize = 16;
 type WireStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
