@@ -48,7 +48,9 @@ pub(crate) fn image(ptx: &[u8]) -> &[u8] {
 /// The pinned sm_86 companion of a sealed sm_120 image, if there is one.
 #[cfg(feature = "sm86")]
 pub(crate) fn companion_for(ptx: &[u8]) -> Option<&'static [u8]> {
-    let body = ptx.strip_suffix(&[0]).unwrap_or(ptx);
+    // some assets are stored with their own NUL and then get another from `concat!(.., "\0")`: strip every terminal NUL
+    let end = ptx.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let body = &ptx[..end];
     let key = crate::qwen_ffi::sha256(body);
     let table = crate::sm86_table::COMPANIONS;
     let at = table.binary_search_by(|c| c.key.cmp(&key)).ok()?;
@@ -285,6 +287,10 @@ mod tests {
         let mut changed = stored.clone();
         changed[8] ^= 1;
         assert!(companion_for(&changed).is_none());
+        // an asset stored with a NUL and given a second one by concat!(.., "\0") (qsa_native_batch) maps to the same companion
+        let mut doubled = stored.clone();
+        doubled.push(0);
+        assert_eq!(companion_for(&doubled), Some(swapped));
         assert!(companion_for(b"").is_none());
     }
 
