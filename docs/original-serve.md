@@ -50,6 +50,7 @@ The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes` | `--expert-cache-per-layer` | global |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=P` | `--expert-profile` | none |
 | `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0 (see below) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_MODE` = `auto` \| `dma` \| `kernel` | `--pcie-mode` | auto (the copy kernel when the bank has device aliases) |
 | `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS` | `--adapt-every` / `--adapt-swaps` | 4 / 96 |
 | `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB` | `--vram-reserve-mib` / port only | 700 / 1024 (auto sizing) |
 | `LELEKA_ORIGINAL_SERVE_PREFILL_BORROW=no` | `--no-prefill-borrow` | borrow (with a profile) |
@@ -60,9 +61,14 @@ What runs, literally after generate.cpp / expert_source.cpp:
   3/4 retry), filled from the profile in rank order through the registered model bank (per-layer skips a full
   layer, global stops at the first refusal) and slot 0 is read back.
 * Each verify-window layer group is split on its own routed ids (`split_group`): resident experts are VRAM groups,
-  the last `nmiss * pcie_num >> 8` misses (at most the staging blobs, at most 64) are staged by DMA on the copy
-  stream (flag B raised by a host function after the copies), the rest go to the CPU pool, which computes only its
-  entries and zeroes the GPU's. The plan is published (flag A) before the CPU starts. Every VRAM pointer is a
+  the last `nmiss * pcie_num >> 8` misses (at most the staging blobs, at most 64) are staged over PCIe, the rest go
+  to the CPU pool, which computes only its entries and zeroes the GPU's. Staging (`--pcie-mode`): the copy kernel
+  (mode 2, generate.cpp's default) - the plan carries the device aliases of each PCIe expert's three registered spans
+  (`ptr2[3q+r]`), flag B rises at once, and the window graph copies them into staging slot `q` after wait B
+  (`verify_fetch_spans_kernel`, `original_verify_window_pcie.cu`: fetch_blobs over three spans, gate|up|down exactly as
+  the DMA wrote them) and rebases `ptr2[q]`; no host CUDA call sits inside the window. `dma` (mode 0) keeps the
+  per-span `cuMemcpyHtoDAsync` on the copy stream and the host-function flag B. The pageable low-RAM bank has no
+  aliases: `auto` takes DMA there. The plan is published (flag A) before the CPU starts. Every VRAM pointer is a
   fenced slot whose owner is checked against the doorbell's ids.
 * Adaptive tier: per (layer, expert) routed counts; every `adapt_every` rounds the most-routed misses (count >= 2)
   replace the least-routed residents of their layer while the gain is >= 1.5, best `adapt_swaps`, then counts
