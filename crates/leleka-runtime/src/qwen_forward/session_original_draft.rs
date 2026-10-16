@@ -205,6 +205,33 @@ impl<'ctx> OriginalDraftSession<'ctx>{
         if result.is_err(){self.failed=true;return result;}
         self.origin=actual;self.snapshot=empty.snapshot.clone();self.first_materialized=0;Ok(())
     }
+    /// Conversation resume (generate.cpp `mtp.kv_restore(resume)` after a checkpoint restore): roll the ring
+    /// back to the snapshot `point` saved together with the target checkpoint the session was just restored to,
+    /// and rebind it to the session. As in `reset_to_empty` the draft's current origin is not required to equal
+    /// the checkpoint's (a later turn and a generation bump lie between them); the checkpoint must name the
+    /// session's position and its snapshot must cover it. The snapshot is an immutable host image, so the
+    /// restored ring holds exactly the cells it held when the checkpoint was taken.
+    pub(in crate::qwen_forward) fn resume_at(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&QwenSession<'ctx>,point:&OriginalDraftCheckpoint)->Result<()> {
+        let actual=session.target_origin()?;
+        if self.failed||!self.binding.matches(&binding.identity())||!point.binding.matches(&self.binding)
+            ||!actual.same_session(&point.origin)||!self.origin.same_session(&actual)
+            ||point.origin.next_position()!=actual.next_position()
+            ||(point.snapshot.next_position() as u64)<actual.next_position()
+            ||point.first_materialized>point.snapshot.next_position(){
+            return Err(Error::IdentityMismatch);
+        }
+        let context=dense.retained_context(binding,self.context)?;
+        let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+        let result=self.ring.as_mut().ok_or(Error::IdentityMismatch)?.restore(&mut workspace,&point.snapshot)
+            .map_err(draft_driver_error);
+        if result.is_err(){self.failed=true;return result;}
+        self.origin=actual;self.snapshot=point.snapshot.clone();self.first_materialized=point.first_materialized;Ok(())
+    }
+    /// Whether the ring stands at the session's current origin (a request can continue from it as is).
+    pub(in crate::qwen_forward) fn in_step(&self,binding:&ModelBinding,session:&QwenSession<'ctx>)->bool{
+        session.target_origin().is_ok_and(|origin|self.validate(binding,&origin).is_ok())
+    }
     pub(super) fn rebind_restored(&mut self,prior:&OriginalDraftCheckpoint,actual:&TargetStepOrigin)->Result<()> {
         if self.failed||!self.origin.same_prefix(&prior.origin)||!actual.same_session(&prior.origin)
             ||actual.next_position()!=prior.origin.next_position()
