@@ -362,17 +362,21 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         let mut spans = Vec::new();
         spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
-        for &e in &split.pcie_experts {
-            // The direct CPU tier's admission (rows scanned once per expert) serves the PCIe sources too.
-            match self.cpu.admitted_spans(layer as u32, e) {
-                Some(admitted) => {
-                    let admitted = admitted?;
-                    if !self.bank.eligible(&admitted) {
+        // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
+        // PCIe sources too; the legacy path keeps the per-expert full scan.
+        match self.cpu.admitted_spans(layer as u32, &split.pcie_experts) {
+            Some(admitted) => {
+                for spans_of in admitted? {
+                    if !self.bank.eligible(&spans_of) {
                         return Err(Error::IdentityMismatch);
                     }
-                    spans.push(admitted);
+                    spans.push(spans_of);
                 }
-                None => spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?),
+            }
+            None => {
+                for &e in &split.pcie_experts {
+                    spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?);
+                }
             }
         }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
@@ -407,9 +411,9 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
-            let spans = match self.cpu.admitted_spans(swap.layer as u32, swap.incoming as u32) {
+            let spans = match self.cpu.admitted_spans(swap.layer as u32, &[swap.incoming as u32]) {
                 Some(admitted) => {
-                    let admitted = admitted?;
+                    let admitted = admitted?.pop().ok_or(Error::IdentityMismatch)?;
                     if !self.bank.eligible(&admitted) {
                         return Err(Error::IdentityMismatch);
                     }

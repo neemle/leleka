@@ -17,7 +17,7 @@ use super::{
     cpu_expert_miss::{runtime_error, validate_triplet, CpuMissWorkspace},
     input::binding_error,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole};
+use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
@@ -188,22 +188,153 @@ impl PoolPath {
     }
 }
 
-/// The direct path's state: the synchronous worker pool and the admitted experts. An expert's three
-/// encoded matrices are admitted (every block's FP16 scale finite: the guard `PreparedJob::new` applied to
-/// each copy) the first time it is routed to the CPU; the admitted spans are retained, so their bank memory
-/// stays alive and a later span of the same expert at the same address is the same immutable bytes.
+/// The direct path's state: the synchronous worker pool, the admitted experts and their bound routes. An
+/// expert's three encoded matrices are admitted (every block's FP16 scale finite: the guard
+/// `PreparedJob::new` applied to each copy) the first time it is routed to the CPU or PCIe; the admitted
+/// spans are retained, so their bank memory stays alive and a later span of the same expert at the same
+/// address is the same immutable bytes. The route (a top-10 selecting the expert in slot 0) is immutable
+/// bound metadata; every use still checks it against the binding inside a source scope.
 struct DirectTier {
     pool: DirectCpuPool,
-    admitted: Vec<Admission>,
+    held: Vec<Option<[ResidentExpertBankSpan; 3]>>,
+    routes: Vec<Option<MoeExpertWeights>>,
+    /// One source fence per layer group (default) or one per job (`LELEKA_CPU_POOL_FENCE=job`, A/B arm).
+    group_fence: bool,
 }
 
-/// One routed expert's retained state: its admitted spans and the route bound to it (a top-10 that selects
-/// it in slot 0). The route is immutable bound metadata; every use still opens a source scope that checks
-/// it against the binding and the actual descriptors.
-#[derive(Default)]
-pub(in crate::qwen_forward) struct Admission {
-    spans: Option<[ResidentExpertBankSpan; 3]>,
-    route: Option<MoeExpertWeights>,
+/// One opened expert of a group: its bank spans, formats and whether it was already admitted.
+type Opened = ([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool);
+
+/// The per-job checks inside a scope whose members are this job's route: binding, the actual gate/up/down
+/// descriptors of exactly this layer and expert, their formats and the bank spans; `held` says whether the
+/// same spans were admitted before.
+fn open_job(
+    source: &mut MoeRoutedSourceScope<'_, '_>,
+    binding: &ModelBinding,
+    layer: u32,
+    expert: u32,
+    held: &Option<[ResidentExpertBankSpan; 3]>,
+) -> Result<Opened> {
+    source.validate_binding(binding).map_err(binding_error)?;
+    let keys = [
+        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ];
+    if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
+        return Err(Error::IdentityMismatch);
+    }
+    let format = validate_triplet(keys).map_err(runtime_error)?;
+    let spans = [
+        source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ];
+    let ready = held.as_ref().is_some_and(|h| same_spans(h, &spans));
+    Ok((spans, format, ready))
+}
+
+/// First use (or a different span): admit every row of the job's actual matrices and retain them.
+fn admit_job(
+    source: &mut MoeRoutedSourceScope<'_, '_>,
+    held: &mut Option<[ResidentExpertBankSpan; 3]>,
+    spans: &[ResidentExpertBankSpan; 3],
+) -> Result<()> {
+    *held = None;
+    let checked = [
+        source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+        source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+        source.mapped_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+    ];
+    if !same_spans(&checked, spans) {
+        return Err(Error::IdentityMismatch);
+    }
+    *held = Some(checked);
+    Ok(())
+}
+
+fn same_spans(a: &[ResidentExpertBankSpan; 3], b: &[ResidentExpertBankSpan; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.bytes().as_ptr() == y.bytes().as_ptr() && x.bytes().len() == y.bytes().len())
+}
+
+impl DirectTier {
+    fn index(layer: u32, expert: u32) -> Result<usize> {
+        if layer >= 48 || expert >= EXPERTS as u32 {
+            return Err(Error::InvalidExpert);
+        }
+        Ok(layer as usize * EXPERTS as usize + expert as usize)
+    }
+
+    /// Open every expert of one layer group (under one source fence, or one per job), let `between`
+    /// see the opened spans (the mapped source's prefetch), then admit the first-use experts. The
+    /// result keeps the order of `experts`.
+    fn open_group(
+        &mut self,
+        binding: &ModelBinding,
+        layer: u32,
+        experts: &[u32],
+        between: impl FnOnce(&mut DirectCpuPool, &[Opened]) -> Result<()>,
+    ) -> Result<Vec<Opened>> {
+        for &expert in experts {
+            let at = Self::index(layer, expert)?;
+            if self.routes[at].is_none() {
+                // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
+                let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
+                self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+            }
+        }
+        let DirectTier { pool, held, routes, group_fence } = self;
+        let mut members: Vec<[(&MoeExpertWeights, usize); 1]> = Vec::new();
+        members.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        for &expert in experts {
+            members.push([(routes[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?, 0)]);
+        }
+        let mut opened: Vec<Opened> = Vec::new();
+        opened.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        if members.is_empty() {
+            return Ok(opened);
+        }
+        if *group_fence {
+            binding.with_moe_routed_group_source(&members, binding_error, |source| {
+                for (i, &expert) in experts.iter().enumerate() {
+                    if i > 0 {
+                        source.retarget(&members[i][..]).map_err(binding_error)?;
+                    }
+                    opened.push(open_job(source, binding, layer, expert, &held[Self::index(layer, expert)?])?);
+                }
+                between(pool, &opened)?;
+                for (i, &expert) in experts.iter().enumerate() {
+                    if !opened[i].2 {
+                        source.retarget(&members[i][..]).map_err(binding_error)?;
+                        admit_job(source, &mut held[Self::index(layer, expert)?], &opened[i].0)?;
+                    }
+                }
+                source.finish().map_err(binding_error)
+            })?;
+        } else {
+            for (i, &expert) in experts.iter().enumerate() {
+                let at = Self::index(layer, expert)?;
+                let job = binding.with_moe_routed_source(&members[i], binding_error, |source| {
+                    let job = open_job(source, binding, layer, expert, &held[at]);
+                    let finish = source.finish().map_err(binding_error);
+                    job.and_then(|job| finish.map(|()| job))
+                })?;
+                opened.push(job);
+            }
+            between(pool, &opened)?;
+            for (i, &expert) in experts.iter().enumerate() {
+                if !opened[i].2 {
+                    let at = Self::index(layer, expert)?;
+                    binding.with_moe_routed_source(&members[i], binding_error, |source| {
+                        let admitted = admit_job(source, &mut held[at], &opened[i].0);
+                        let finish = source.finish().map_err(binding_error);
+                        admitted.and_then(|()| finish)
+                    })?;
+                }
+            }
+        }
+        Ok(opened)
+    }
 }
 
 /// The all-CPU expert tier over the pinned model's mapped routed weights.
@@ -230,10 +361,18 @@ impl<'a> CpuExpertPool<'a> {
             PoolPath::Legacy => None,
             PoolPath::Direct | PoolPath::Crosscheck => {
                 let pool = DirectCpuPool::new(workers).map_err(|e| runtime_error(native_cpu_error(e)))?;
-                let mut admitted = Vec::new();
-                admitted.try_reserve_exact(48 * EXPERTS as usize).map_err(|_| Error::InputAllocation)?;
-                admitted.resize_with(48 * EXPERTS as usize, Admission::default);
-                Some(DirectTier { pool, admitted })
+                let table = 48 * EXPERTS as usize;
+                let mut held = Vec::new();
+                held.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                held.resize_with(table, || None);
+                let mut routes = Vec::new();
+                routes.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                routes.resize_with(table, || None);
+                let group_fence = std::env::var("LELEKA_CPU_POOL_FENCE").as_deref() != Ok("job");
+                if !group_fence {
+                    eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
+                }
+                Some(DirectTier { pool, held, routes, group_fence })
             }
         };
         let legacy = match path {
@@ -325,47 +464,45 @@ impl CpuExpertPool<'_> {
         let layer = rows.layer as u32;
         let count = rows.ids.len() / TOP_K;
         let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
-        let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
-        sources.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
-        let mut formats = None;
-        let mut ready: Vec<bool> = Vec::new();
-        ready.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
-        let mut mapped = false;
+        let mut ids: Vec<u32> = Vec::new();
+        ids.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         for job in plan {
-            let expert = u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?;
-            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
-            let (spans, format, admitted_now) = open_expert(binding, layer, expert, admitted, false)?;
-            if *formats.get_or_insert(format) != format {
+            ids.push(u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?);
+        }
+        let mut fetch_ms = 0.0f64;
+        let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
+            let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
+            let Some(&(_, (gu, down), _)) = opened.first() else { return Ok(()) };
+            if mapped {
+                // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
+                // advised and faulted in on all workers at once, before the admission scans and the compute.
+                let started = window_trace::now();
+                let mut refs: Vec<BorrowedExpert<'_>> = Vec::new();
+                refs.try_reserve_exact(opened.len()).map_err(|_| Error::InputAllocation)?;
+                for (spans, _, _) in opened {
+                    refs.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &[] });
+                }
+                for chunk in refs.chunks(leleka_native_cpu_expert::MAX_JOBS) {
+                    pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
+                }
+                fetch_ms = started.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
+            }
+            Ok(())
+        })?;
+        let mut formats = None;
+        for (_, format, _) in &opened {
+            if *formats.get_or_insert(*format) != *format {
                 return Err(Error::IdentityMismatch);
             }
-            ready.push(admitted_now);
-            mapped |= spans.iter().any(ResidentExpertBankSpan::file_mapped);
-            sources.push(spans);
         }
         let mut experts: Vec<BorrowedExpert<'_>> = Vec::new();
         experts.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
-        for (job, spans) in plan.iter().zip(&sources) {
+        for (job, (spans, _, _)) in plan.iter().zip(&opened) {
             experts.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &job.pairs });
         }
         window_trace::lap(window_trace::PREPARE, clock);
-        if let (true, Some((gu, down))) = (mapped, formats) {
-            // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
-            // advised and faulted in on all workers at once, before the admission scans and the compute.
-            for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
-                tier.pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
-            }
-        }
-        window_trace::lap(window_trace::FETCH, clock);
-        // First use: admit every row of the experts not yet admitted (their pages are now resident).
-        for ((job, spans), _) in plan.iter().zip(&sources).zip(&ready).filter(|(_, ready)| !**ready) {
-            let expert = job.expert as u32;
-            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
-            let (again, _, _) = open_expert(binding, layer, expert, admitted, true)?;
-            if again.iter().zip(spans).any(|(a, b)| a.bytes().as_ptr() != b.bytes().as_ptr() || a.bytes().len() != b.bytes().len()) {
-                return Err(Error::IdentityMismatch);
-            }
-        }
-        window_trace::lap(window_trace::PREPARE, clock);
+        window_trace::add(window_trace::PREPARE, -fetch_ms);
+        window_trace::add(window_trace::FETCH, fetch_ms);
         let mut failure = None;
         let written = sink.with_output(|out| {
             if out.len() != count * TOP_K * HIDDEN {
@@ -393,13 +530,13 @@ impl CpuExpertPool<'_> {
         sink_result(written, failure)
     }
 
-    /// The PCIe tier's source spans of `expert`, through the same per-call validation and one-time row
-    /// admission as the CPU's own experts; `None` on the legacy path (the caller keeps its full scan).
-    pub(in crate::qwen_forward) fn admitted_spans(&mut self, layer: u32, expert: u32) -> Option<Result<[ResidentExpertBankSpan; 3]>> {
+    /// The PCIe tier's (or an adaptive swap's) source spans of `experts` of `layer`, through the same
+    /// per-job validation and one-time row admission as the CPU's own experts, under one source fence;
+    /// `None` on the legacy path (the caller keeps its per-expert full scan).
+    pub(in crate::qwen_forward) fn admitted_spans(&mut self, layer: u32, experts: &[u32]) -> Option<Result<Vec<[ResidentExpertBankSpan; 3]>>> {
         let binding = self.binding;
         let tier = self.direct.as_mut()?;
-        let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize)?;
-        Some(admitted_expert(binding, layer, expert, admitted).map(|(spans, _)| spans))
+        Some(tier.open_group(binding, layer, experts, |_, _| Ok(())).map(|opened| opened.into_iter().map(|(spans, _, _)| spans).collect()))
     }
 
     /// The legacy path's results: owned copies, batches of `JOBS_PER_BATCH` joined in turn, every result
@@ -503,86 +640,6 @@ impl CpuExpertPool<'_> {
         }
         Ok(())
     }
-}
-
-/// One routed expert's resident source, opened and validated on every call (binding, the actual
-/// gate/up/down descriptors of exactly this layer and expert, their formats, the bank spans) while its
-/// encoded rows are admitted only on first use: `admitted` retains the checked spans, so the bank bytes
-/// they address stay alive and immutable, and a later span at the same address needs no new scan.
-pub(in crate::qwen_forward) fn admitted_expert(
-    binding: &ModelBinding,
-    layer: u32,
-    expert: u32,
-    admitted: &mut Admission,
-) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))> {
-    let (spans, format, _) = open_expert(binding, layer, expert, admitted, true)?;
-    Ok((spans, format))
-}
-
-/// `admitted_expert` that, with `admit` false, leaves a not yet admitted expert unscanned and says so
-/// (third value false): the caller prefetches it and admits it before any consumer reads it.
-fn open_expert(
-    binding: &ModelBinding,
-    layer: u32,
-    expert: u32,
-    admission: &mut Admission,
-    admit: bool,
-) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool)> {
-    if layer >= 48 || expert >= EXPERTS as u32 {
-        return Err(Error::InvalidExpert);
-    }
-    if admission.route.is_none() {
-        // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
-        let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
-        admission.route = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
-    }
-    let Admission { spans: admitted, route } = admission;
-    let bound = route.as_ref().ok_or(Error::IdentityMismatch)?;
-    let members = [(bound, 0)];
-    binding.with_moe_routed_source(&members, binding_error, |source| {
-        let operation = (|| {
-            source.validate_binding(binding).map_err(binding_error)?;
-            let keys = [
-                source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-            ];
-            if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
-                return Err(Error::IdentityMismatch);
-            }
-            let format = validate_triplet(keys).map_err(runtime_error)?;
-            let spans = [
-                source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
-            ];
-            let same = |held: &[ResidentExpertBankSpan; 3]| {
-                held.iter().zip(&spans).all(|(a, b)| a.bytes().as_ptr() == b.bytes().as_ptr() && a.bytes().len() == b.bytes().len())
-            };
-            if !admitted.as_ref().is_some_and(same) {
-                *admitted = None;
-                if !admit {
-                    return Ok((spans, format, false));
-                }
-                // First use (or a different span): admit every row of the actual matrices.
-                let checked = [
-                    source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                    source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                    source.mapped_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
-                ];
-                if !same(&checked) {
-                    return Err(Error::IdentityMismatch);
-                }
-                *admitted = Some(checked);
-            }
-            Ok((spans, format, true))
-        })();
-        let finish = source.finish().map_err(binding_error);
-        match operation {
-            Err(e) => Err(e),
-            Ok(v) => finish.map(|()| v),
-        }
-    })
 }
 
 fn sink_result(written: leleka_cuda_driver::Result<()>, failure: Option<Error>) -> Result<()> {
