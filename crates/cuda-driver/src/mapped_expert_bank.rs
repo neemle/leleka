@@ -21,6 +21,13 @@ pub struct MappedExpertBank<'ctx> {
     api: Option<api::MappedApi>,
     page_charge: usize,
     closed: bool,
+    /// The low-RAM source: the banks are read-only shared mappings of the GGUF file
+    /// (`ResidentExpertBankLease::file_mapped`). They are NOT page-locked (that would read and lock the whole
+    /// 50 GB file in RAM); every consumer copies from pageable memory (`cache_source` + `cuMemcpyHtoDAsync`,
+    /// which the driver stages), and the zero-copy device aliases (`retained_span_handle`, `copy_triplet`)
+    /// are refused. This is the Original's `--mmap-experts` without `--resident-cpu-experts`: unpinned
+    /// experts are copied, the OS file cache keeps the hot ones.
+    pageable: bool,
 }
 impl Context<'_> {
     pub fn mapped_expert_bank<'ctx>(
@@ -32,6 +39,10 @@ impl Context<'_> {
             return Err(Error::InvalidSize);
         }
         let page = api::page_size()?;
+        let pageable = lease.file_mapped();
+        if members.iter().any(|m| m.file_mapped() != pageable) {
+            return Err(Error::InvalidSize);
+        }
         let mut ranges = Vec::new();
         ranges
             .try_reserve_exact(BANKS)
@@ -110,10 +121,14 @@ impl Context<'_> {
             api: None,
             page_charge: extra,
             closed: false,
+            pageable,
         };
         let guard = self.enter()?;
         let operation = (|| {
             owner.api = Some(api::MappedApi::load()?);
+            if owner.pageable {
+                return Ok(());
+            }
             for bank in &mut owner.banks {
                 owner
                     .api
@@ -146,7 +161,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
     /// Validate the retained registered owner before the literal queued H2D
     /// cache fill. The device alias is deliberately not exported to runtime.
     pub(crate) fn cache_source(&self, span: &ResidentExpertBankSpan) -> Result<&[u8]> {
-        self.alias(span)?;
+        self.check(span)?;
         let layer = match span.role() {
             TensorRole::Layer { layer, .. } => layer,
             _ => return Err(Error::InvalidSize),
@@ -189,7 +204,23 @@ impl<'ctx> MappedExpertBank<'ctx> {
             + 2 * size_of::<usize>()
             + self.banks.capacity() * size_of::<RegisteredBank>()
     }
+    /// True for the low-RAM source: pageable file-mapped banks, no device aliases (see the field).
+    pub fn pageable(&self) -> bool {
+        self.pageable
+    }
+    /// The device alias of a registered span: refused for pageable banks.
     fn alias(&self, span: &ResidentExpertBankSpan) -> Result<u64> {
+        let n = self.check(span)?;
+        if self.pageable {
+            return Err(Error::UnsupportedQwenOperation);
+        }
+        self.banks[n]
+            .alias
+            .checked_add(span.offset() as u64)
+            .ok_or(Error::InvalidSize)
+    }
+    /// Every check of a span against its retained bank except the device alias; returns the bank index.
+    fn check(&self, span: &ResidentExpertBankSpan) -> Result<usize> {
         if self.closed || self.context.is_poisoned() {
             return Err(Error::ContextPoisoned);
         }
@@ -206,7 +237,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
             _ => return Err(Error::InvalidSize),
         };
         let bank = &self.banks[n];
-        if !bank.registered
+        if (!bank.registered && !self.pageable)
             || !span.belongs_to(&bank.member)
             || span.bytes().is_empty()
             || span
@@ -218,9 +249,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
         {
             return Err(Error::InvalidSize);
         }
-        bank.alias
-            .checked_add(span.offset() as u64)
-            .ok_or(Error::InvalidSize)
+        Ok(n)
     }
     pub fn eligible(&self, spans: &[ResidentExpertBankSpan; 3]) -> bool {
         let layer = match spans[0].role() {
@@ -235,7 +264,7 @@ impl<'ctx> MappedExpertBank<'ctx> {
             };
             span.role() == TensorRole::Layer { layer, role }
                 && span.expert() == spans[0].expert()
-                && self.alias(span).is_ok()
+                && self.check(span).is_ok()
         })
     }
     pub fn copy_triplet(

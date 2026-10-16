@@ -10,5 +10,14 @@ autotests = false
 [dependencies]
 sha2 = "0.11"
 
-[lints]
-workspace = true
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.5", features = ["mm", "param"] }
+
+# The workspace forbids unsafe code; this crate denies it instead so that exactly one owner, the read-only
+# shared mapping of a verified GGUF tensor (gguf_resident.rs `FileSpan`, the low-RAM expert source), can
+# `#[allow]` its mmap/munmap/slice. Everything else stays unsafe-free.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
