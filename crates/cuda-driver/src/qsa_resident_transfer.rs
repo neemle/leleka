@@ -30,9 +30,22 @@ mod enabled {
    if op.is_err()||sync.is_err()||pop.is_err(){w.mark_failed();c.poison();c.retain_driver()}
    combine(combine(op,sync),pop)
   }
+  /// `copy` for a caller that has already fenced every writer of the sources (a completed verifier commit event):
+  /// the same stream-ordered copies and drain, without the context-wide synchronize first.
+  pub(crate) fn copy_fenced<'ctx>(&self,c:&'ctx Context<'ctx>,w:&mut NativeBatchWorkspace<'ctx>,ranges:&[(u64,u64,usize)])->Result<()>{
+   w.validate_context(c)?;if c.is_poisoned(){return Err(Error::ContextPoisoned)}
+   for(src,dst,n)in ranges{if *n==0||*src==0||*dst==0{return Err(Error::InvalidSize)}let se=src.checked_add(*n as u64).ok_or(Error::InvalidSize)?;let de=dst.checked_add(*n as u64).ok_or(Error::InvalidSize)?;if *src<de&&*dst<se{return Err(Error::OutputAliasesInput)}}
+   let g=c.enter().map_err(|e|{w.mark_failed();c.poison();c.retain_driver();e})?;let b=w.blas()?;
+   let op=(||->Result<()>{for(src,dst,n)in ranges{
+    // SAFETY: as `copy`; the caller's fence replaces the context synchronize.
+    let code=unsafe{(self.copy)(*dst,*src,*n,b.stream() as *mut c_void)};if code!=0{return Err(Error::Driver{operation:"cuMemcpyAsync",code})}
+   }Ok(())})();let sync=b.synchronize();let pop=g.finish();
+   if op.is_err()||sync.is_err()||pop.is_err(){w.mark_failed();c.poison();c.retain_driver()}
+   combine(combine(op,sync),pop)
+  }
  }
  impl Drop for Transfer{fn drop(&mut self){if !self.library.is_null(){unsafe{libc::dlclose(self.library)};self.library=std::ptr::null_mut();}}}
 }
 #[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
-mod enabled{use super::*;pub(crate) struct Transfer;impl Transfer{pub(crate) fn new()->Result<Self>{Err(Error::LibraryUnavailable)}pub(crate) fn copy<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}}}
+mod enabled{use super::*;pub(crate) struct Transfer;impl Transfer{pub(crate) fn new()->Result<Self>{Err(Error::LibraryUnavailable)}pub(crate) fn copy<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}pub(crate) fn copy_fenced<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}}}
 pub(crate) use enabled::Transfer;

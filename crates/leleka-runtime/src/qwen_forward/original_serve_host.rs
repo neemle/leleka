@@ -114,6 +114,12 @@ pub(in crate::qwen_forward) struct HostOwners<'a, 'ctx> {
     pub(in crate::qwen_forward) policy: &'a OriginalMtpFullPolicy,
 }
 
+/// `LELEKA_SERVE_PUBLISH=serial`: the per-layer checkpoint publication (A/B control of the batched one).
+fn serial_publish() -> bool {
+    static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SERIAL.get_or_init(|| std::env::var("LELEKA_SERVE_PUBLISH").is_ok_and(|v| v == "serial"))
+}
+
 fn operator_line(what: &str, failure: &ServeFailure) {
     use std::io::Write;
     // Fixed driver strings and error classes only; never request data.
@@ -353,12 +359,24 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             let p = profile::span("publish.workspace");
             let mut workspace = self.dense.native_batch_workspace(self.binding, self.context)?.ok_or(Error::IdentityMismatch)?;
             drop(p);
+            // The twelve index checkpoints in one batch after the commit event (one stream drain, pooled buffers),
+            // or one by one with a context synchronize each (LELEKA_SERVE_PUBLISH=serial, the earlier path).
+            let p = profile::span("publish.index_checkpoint");
+            let mut batched = if serial_publish() {
+                None
+            } else {
+                Some(verifier.checkpoint_committed_qsa_all(&mut workspace).map_err(|e| driver_error(&e))?.map(Some))
+            };
+            drop(p);
             for (journal_layer, &slot) in self.slots.iter().enumerate() {
                 let prior = witnesses[slot].as_ref().ok_or(Error::IdentityMismatch)?;
                 let p = profile::span("publish.index_checkpoint");
-                let index = verifier
-                    .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
-                    .map_err(|e| driver_error(&e))?;
+                let index = match batched.as_mut() {
+                    Some(all) => all[journal_layer].take().ok_or(Error::IdentityMismatch)?,
+                    None => verifier
+                        .with_committed_qsa(journal_layer, |index| index.checkpoint(&mut workspace))
+                        .map_err(|e| driver_error(&e))?,
+                };
                 drop(p);
                 let p = profile::span("publish.kv_prefix");
                 let kv = self.qsa.committed_mapped_prefix(journal_layer).map_err(|e| driver_error(&e))?;
@@ -367,7 +385,12 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             }
         }
         let p = profile::span("publish.session");
-        self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        if serial_publish() {
+            self.session.publish_original_verified_rows(committed, self.ledger.limit(), next)?;
+        } else {
+            // fenced: the commit event was waited and the batched witness checkpoints drained above
+            self.session.publish_original_verified_rows_fenced(committed, self.ledger.limit(), next)?;
+        }
         drop(p);
         self.ledger.published(position, committed)
     }

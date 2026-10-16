@@ -128,6 +128,9 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   let resources=commit.resources_after_wait()?;resources.verifier_journal().canonical.with_layer(layer,consume)
  }
  pub fn with_committed_qsa<R0>(&mut self,layer:usize,consume:impl FnOnce(&mut crate::OriginalQsaResidentIndex<'ctx>)->Result<R0>)->Result<R0>{if self.active||self.failed||self.window_ready{return Err(Error::InvalidQwenShape)}self.wait_commit()?;if self.commits==0{return Err(Error::InvalidQwenShape)}let commit=self.commit.as_mut().ok_or(Error::InvalidQwenShape)?;let resources=commit.resources_after_wait()?;resources.verifier_qsa().with_committed_index(layer,consume)}
+ /// The twelve committed QSA index checkpoints of `with_committed_qsa(l, |i| i.checkpoint(ws))`, taken in one batch
+ /// after the commit event (no context-wide synchronize per layer).
+ pub fn checkpoint_committed_qsa_all(&mut self,ws:&mut crate::NativeBatchWorkspace<'ctx>)->Result<[crate::OriginalQsaIndexCheckpoint<'ctx>;12]>{if self.active||self.failed||self.window_ready{return Err(Error::InvalidQwenShape)}self.wait_commit()?;if self.commits==0{return Err(Error::InvalidQwenShape)}let commit=self.commit.as_mut().ok_or(Error::InvalidQwenShape)?;let resources=commit.resources_after_wait()?;resources.verifier_qsa().checkpoint_committed_all(ws)}
  /// The watchdog's view of this verifier's window (issue #31 `Verifier::diag`). `None` once closed.
  pub fn diag(&self)->Option<OriginalVerifyDiag>{self.registration.as_ref().map(diag::Registration::snapshot)}
  pub fn write_diag(&self,f:&mut dyn Write)->std::io::Result<()>{match self.diag(){Some(d)=>d.write_to(f),None=>Ok(())}}
