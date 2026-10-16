@@ -816,6 +816,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// the cache, never the request: the cache is dropped and the request goes on.
     fn after_prompt_action(&mut self, prompt: &[i32], action: &crate::backend::original_prompt::PromptAction) {
         let Some(mut conversation) = self.conversation.take() else { return };
+        let _span = profile::span("conv.after_action");
         if let Err(error) = conversation.after_action(self, prompt, action) {
             operator_text(&format!("conversation cache: {error}; dropping the cache"));
             conversation.invalidate();
