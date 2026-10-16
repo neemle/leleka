@@ -110,9 +110,10 @@
       "depends_on": [
         "transport"
       ],
-      "desc": "QSA selected-KV proof",
+      "desc": "QSA selected-KV proof; INT8 KV append bit-exactness and KV streaming (resolve, miss copy, staging) vs fully resident attention",
       "match": [
-        "qsa_selected_kv\\.rs::"
+        "qsa_selected_kv\\.rs::",
+        "kv_stream_gpu\\.rs::"
       ]
     },
     {

@@ -277,6 +277,16 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | gr | cuda-driver lib | `installed_gr_read_guard_matches_all_stage_bits_and_first_nonfinite` | device | LELEKA_STRA169_RUN_GR_DEVICE_GUARD=yes | - |
 | gr | cuda-driver lib | `original_first_t1_t2_t3_gr_batch_injection_overwrite_refusal_and_cleanup` | device | LELEKA_STRA172_RUN_GR_BATCH_INJECT_WORKSPACE=yes | - |
 | gr | cuda-driver lib | `original_first_microbank_read_inject_ffn_all_rows_bits_and_cleanup` | device | LELEKA_STRA169_RUN_GR_MICROBATCH=yes | - |
+| misc-device | cuda-driver lib | `short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one` | device | LELEKA_MTP_SCALAR_SHORT_GPU=yes | - |
+| misc-device | cuda-driver --test original_arena_probe | `arena_probe` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_executor_probe | `executor_probe` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_00_sealed_asset_report` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_01_device_limits` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_10_lazy_constructors` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_20_prefill_arena` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_30_synthetic_mtp_full_owner` | device | (ignore only) | - |
+| misc-device | cuda-driver --test original_serve_preflight_probe | `preflight_40_synthetic_verifier_record_all` | device | (ignore only) | - |
+| misc-device | native-cpu-expert --test cpu_pool_probe | `cpu_pool_runs_every_expert_format_pair` | device | (ignore only) | - |
 | mock-only | cuda-driver lib | `family_quantizer_transport_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test mock_driver | `isolated_cpu_elf_matrix` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
 | mock-only | cuda-driver --test mock_driver | `fixture_child` | mock | LELEKA_CUDA_MOCK_HARNESS=1 | - |
@@ -295,7 +305,8 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | model-assets | cuda-driver --test q5_gpu | `installed_driver_q5_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q5_EVIDENCE, LELEKA_Q5_REAL_INPUT, LELEKA_Q5_NATIVE_ORACLE, LELEKA_Q5_TRUSTED_PTX |
 | model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_native_parity` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q6_EVIDENCE, LELEKA_Q6_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX |
 | model-assets | cuda-driver --test q6_gpu | `installed_driver_q6_real_tensor_component` | assets | LELEKA_CUDA_REAL_GPU=1 | LELEKA_Q6_EVIDENCE, LELEKA_Q6_REAL_INPUT, LELEKA_Q6_NATIVE_ORACLE, LELEKA_Q6_TRUSTED_PTX |
-| model-assets | leleka-runtime lib | `original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample` | assets | LELEKA_ORIGINAL_SERVE_SMOKE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
+| model-assets | leleka-runtime lib | `original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample` | assets | LELEKA_ORIGINAL_SERVE_SMOKE=yes LELEKA_SMOKE_PROMPTS=yes LELEKA_SMOKE_MAX_NEW=yes LELEKA_SMOKE_MIN_P=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
+| model-assets | leleka-runtime lib | `original_serve_long_context_streamed_kv_smoke` | assets | LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
 | model-assets | leleka-runtime lib | `pinned_single_load_layer0_and_window_boundaries` | assets | LELEKA_STRA169_RUN_COMBINED_BOUNDARIES=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_LAYER0_DIR |
 | model-assets | leleka-runtime lib | `pinned_combined_kar_mtp_retained_three_plus_two_matches_full_reference_five` | assets | LELEKA_STRA169_RUN_COMBINED_REUSE=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING |
 | model-assets | leleka-runtime lib | `pinned_single_load_layer0_native_first_mmq_diagnostic` | assets | LELEKA_STRA169_RUN_LAYER0_MMQ_DIAGNOSTIC=yes | LELEKA_STRA169_KAR_FD, LELEKA_STRA169_IQ3S_SHARD0, LELEKA_STRA169_IQ3S_SHARD1, LELEKA_STRA169_KAR_PROVENANCE, LELEKA_STRA169_MTP_PACK, LELEKA_STRA169_MTP_STAGING, LELEKA_STRA169_LAYER0_DIR |
@@ -341,6 +352,8 @@ variables); **mock**: isolated CPU harness protocol tests, not GPU smokes.
 | ple | cuda-driver lib | `original_first_whole_ple_queue_causal_history_status_reset_and_cleanup` | device | LELEKA_STRA169_RUN_PLE_CLOSED_QUEUE=yes | - |
 | ple | cuda-driver lib | `whole_value_matches_original_40_tiles_and_refuses_closed_shapes` | device | (ignore only) | - |
 | qsa | cuda-driver lib | `original_first_selected_kv_bytes_attention_reorder_refusals_cleanup` | device | LELEKA_STRA172_RUN_QSA_SELECTED_KV=yes | - |
+| qsa | cuda-driver lib | `int8_kv_append_kernels_match_the_original_host_reference_bit_exactly` | device | (ignore only) | - |
+| qsa | cuda-driver lib | `streamed_attention_equals_fully_resident_attention_with_a_20480_cell_window` | device | (ignore only) | - |
 | runtime-gdn | leleka-runtime lib | `original_first_retained_whole_qk_repeat_tail_reset_guards_cleanup` | device | LELEKA_STRA169_RUN_GDN_QK_SLOT=yes | - |
 | runtime-gdn | leleka-runtime lib | `retained_gdn_chain_matches_legacy_intermediates_and_fences_products` | device | (ignore only) | - |
 | runtime-gdn | leleka-runtime lib | `sixty_five_actual_recurrences_finite_and_local_abort_match_same_ptx_reference` | device | LELEKA_STRA169_RUN_GDN_CHUNK_COMPONENT=yes | - |
