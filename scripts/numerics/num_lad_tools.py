@@ -1,6 +1,6 @@
 """usage:
   num_lad_tools.py extract JOBLOG CASEDIR        -> CASEDIR/c<i>.ids (prompt) and c<i>.port (port greedy output)
-  num_lad_tools.py serve  CASEDIR OUTDIR [nokar] -> teacher-forced Original serve (patched binary), residual + ladder dumps in OUTDIR
+  num_lad_tools.py serve  CASEDIR OUTDIR [nokar] [cpu|cpuorder] -> teacher-forced Original serve (patched binary), residual + ladder dumps in OUTDIR
   num_lad_tools.py cmp    JOBLOG CASEDIR PORTDIR ORIGDIR [case]
 """
 import os, re, sys, math, array, subprocess
@@ -21,7 +21,7 @@ def extract(joblog, casedir):
     print(sorted(os.listdir(casedir)))
 
 
-def serve(casedir, outdir, nokar=False):
+def serve(casedir, outdir, nokar=False, cpu_experts=False, cpu_order=False):
     A = H + "/leleka-gates/assets"
     exe = H + "/work/numerics-orig/build/strata"
     cases = sorted({f.split(".")[0] for f in os.listdir(casedir)})
@@ -37,8 +37,10 @@ def serve(casedir, outdir, nokar=False):
     if not nokar:
         args += ["--ple-kar", A + "/qwen-iq3-s-l2-v4.kar", "--ple-kar-level", "2"]
     args += ["--spec", "4", "--spec-min-p", "0.0", "--mtp", A + "/data/mtp-rt", "--expert-profile", H + "/work/gpu-runs/baseline/profile.bin",
-             "--expert-cache", "2048", "--expert-cache-per-layer", "--vram-reserve-mib", "700", "--max-context", "4096", "--kv", "int8",
+             *([] if cpu_experts else ["--expert-cache", "2048", "--expert-cache-per-layer"]), "--vram-reserve-mib", "700", "--max-context", "4096", "--kv", "int8",
              "--prefill", "256", "--short-read", "4096", "--prompt-cache", "0"]
+    if cpu_order:
+        args += ["--expert-cache-cpu-order"]
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(outdir + "/serve.err", "wb"), env=env, text=True, bufsize=1)
     while True:
         l = p.stdout.readline()
@@ -84,14 +86,17 @@ def windows_port(joblog, case):
 
 
 def windows_orig(errlog, case):
-    cur = None
+    # cases are served in sorted order, each from position 0: a window at pos0 0 starts the next case
+    index = -1
     out = []
+    want = int(case[1:])
     for l in open(errlog, errors="replace"):
-        if l.startswith("CASE "):
-            cur = l.split()[1]
-            continue
         m = re.match(r"NUMRESID seq=(\d+) pos0=(\d+) T=(\d+) tokens=([0-9,]+)", l)
-        if m and cur == case:
+        if not m:
+            continue
+        if int(m[2]) == 0:
+            index += 1
+        if index == want:
             out.append((int(m[2]), [int(x) for x in m[4].split(",")], int(m[1])))
     return out
 
@@ -156,6 +161,6 @@ if __name__ == "__main__":
     if cmd == "extract":
         extract(sys.argv[2], sys.argv[3])
     elif cmd == "serve":
-        serve(sys.argv[2], sys.argv[3], len(sys.argv) > 4 and sys.argv[4] == "nokar")
+        serve(sys.argv[2], sys.argv[3], "nokar" in sys.argv[4:], "cpu" in sys.argv[4:], "cpuorder" in sys.argv[4:])
     elif cmd == "cmp":
         cmp(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6] if len(sys.argv) > 6 else None)
