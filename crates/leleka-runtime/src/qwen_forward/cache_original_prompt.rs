@@ -157,6 +157,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let program = self.original_prompt_device.as_mut().ok_or(Error::IdentityMismatch)?;
         let mmq = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         let schedule = self.original_copy_schedule.as_mut().ok_or(Error::IdentityMismatch)?;
+        let finite = &mut self.original_finite_experts;
         schedule.validate_context(self.context).map_err(driver_error)?;
         let context = self.context;
         let drain = Some(context as &dyn prof::Drain);
@@ -176,6 +177,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
                 let bound = binding.moe_expert_weights(layer.get(), selected).map_err(binding_error)?;
                 let members = [(&bound, 0)];
+                let bit = layer.get() as usize * 512 + expert as usize;
+                let admitted = bit < 48 * 512 && finite[bit / 64] >> (bit % 64) & 1 == 1;
                 let (span, format) = binding.with_moe_routed_source(&members, binding_error, |source| {
                     let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
                     let operation = (|| {
@@ -189,9 +192,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
                         let formats = [original_dual_layout(keys[0])?.ok_or(Error::InvalidDimension)?.0,
                             original_dual_layout(keys[1])?.ok_or(Error::InvalidDimension)?.0,
                             original_dual_layout(keys[2])?.ok_or(Error::InvalidDimension)?.0];
-                        let spans = [source.mapped_span(0, roles[0]).map_err(binding_error)?,
-                            source.mapped_span(0, roles[1]).map_err(binding_error)?,
-                            source.mapped_span(0, roles[2]).map_err(binding_error)?];
+                        // The whole finite admission of an expert's immutable bank bytes runs once per bank;
+                        // later chunks take the same descriptor/geometry-checked span without the rescan.
+                        let span = |role| if admitted { source.bank_span(0, role) } else { source.mapped_span(0, role) };
+                        let spans = [span(roles[0]).map_err(binding_error)?,
+                            span(roles[1]).map_err(binding_error)?,
+                            span(roles[2]).map_err(binding_error)?];
                         if !bank.eligible(&spans) { return Err(Error::IdentityMismatch); }
                         Ok((spans, formats))
                     })();
@@ -200,6 +206,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
                     let finish = source.finish().map_err(binding_error);
                     match operation { Err(e) => Err(e), Ok(v) => { finish?; Ok(v) } }
                 })?;
+                if bit >= 48 * 512 { return Err(Error::InvalidExpert); }
+                finite[bit / 64] |= 1 << (bit % 64);
                 if routed_formats.is_some_and(|previous| previous != format) { return Err(Error::IdentityMismatch); }
                 routed_formats = Some(format);
                 sources.push(span);
