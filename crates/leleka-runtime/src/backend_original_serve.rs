@@ -50,20 +50,49 @@ pub struct OriginalServeOptions {
     pub mtp_rt_directory: Option<PathBuf>,
     /// `--spec-min-p`: the draft-probability floor of a window (0 keeps the full window).
     pub spec_min_p: f32,
+    /// `--prompt-cache N`: conversation checkpoints kept between requests (the Original's default is 6);
+    /// 0 reads every request from the empty prompt. Off by default until the real-model smoke has passed.
+    pub prompt_cache: usize,
+    /// `--prompt-cache-every N`: also a checkpoint every N freshly read prompt tokens (0 = turn boundaries only).
+    pub prompt_cache_every: usize,
+    /// `--prompt-cache-root N`: checkpoint the first turn boundary of a prompt read from 0 when at least N in.
+    pub prompt_cache_root: usize,
+    /// `--turn-token ID`: the token that opens a chat turn (`<|im_start|>`); `None` = no turn checkpoints.
+    pub turn_token: Option<u32>,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
-        Self { mode: OriginalServeMode::Auto, prefill_capacity: None, mtp_rt_directory: None, spec_min_p: 0.0 }
+        Self {
+            mode: OriginalServeMode::Auto,
+            prefill_capacity: None,
+            mtp_rt_directory: None,
+            spec_min_p: 0.0,
+            prompt_cache: 0,
+            prompt_cache_every: 16_384,
+            prompt_cache_root: 2048,
+            turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
+        }
     }
 }
 impl OriginalServeOptions {
     pub(super) fn validate(&self) -> Result<(), BackendError> {
         let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
         let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
-        if !capacity_ok || !directory_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
+        let cache_ok = self.prompt_cache <= 64 && self.turn_token.is_none_or(|t| t < 248_320);
+        if !capacity_ok || !directory_ok || !cache_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
             return Err(super::invalid("invalid Original serve options"));
         }
         Ok(())
+    }
+    /// The stack's conversation-cache configuration, `None` when `--prompt-cache 0`.
+    pub(super) fn conversation(&self) -> Option<crate::qwen_forward::original_serve_stack::ConversationConfig> {
+        (self.prompt_cache > 0).then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
+            prompt_cache: self.prompt_cache,
+            prompt_cache_every: self.prompt_cache_every,
+            prompt_cache_root: self.prompt_cache_root,
+            turn_token: self.turn_token,
+            ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+        })
     }
 }
 
@@ -335,15 +364,20 @@ mod runner {
         } else {
             utf8.finish()?;
         }
-        let usage = Usage { input_tokens: prompt.len() as u64, output_tokens: count, reused_input_tokens: 0 };
+        let usage = Usage {
+            input_tokens: prompt.len() as u64,
+            output_tokens: count,
+            reused_input_tokens: stack.reused_tokens() as u64,
+        };
         emit_event(sink, &cancelled, GenerationEvent::Usage(usage.clone()))?;
         {
             use std::io::Write;
             let _ = writeln!(
                 std::io::stderr().lock(),
-                "leleka-serve request outcome=completed produced={} rounds={}",
+                "leleka-serve request outcome=completed produced={} rounds={} reused={}",
                 outcome.produced,
-                outcome.rounds
+                outcome.rounds,
+                stack.reused_tokens()
             );
         }
         if cancelled() {
@@ -362,6 +396,7 @@ mod runner {
             config.capacity = capacity;
         }
         config.rt_directory = options.mtp_rt_directory.clone();
+        config.conversation = options.conversation();
         let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
             use std::io::Write;
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
@@ -548,6 +583,18 @@ mod tests {
             assert!(OriginalServeOptions { spec_min_p: floor, ..Default::default() }.validate().is_err());
         }
         assert!(OriginalServeOptions { mtp_rt_directory: Some(PathBuf::new()), ..Default::default() }.validate().is_err());
+    }
+
+    #[test]
+    fn the_conversation_cache_is_off_by_default_and_maps_the_original_flags() {
+        let defaults = OriginalServeOptions::default();
+        assert!(defaults.conversation().is_none());
+        let on = OriginalServeOptions { prompt_cache: 6, prompt_cache_every: 0, turn_token: None, ..Default::default() };
+        assert!(on.validate().is_ok());
+        let config = on.conversation().expect("--prompt-cache 6 turns the cache on");
+        assert_eq!((config.prompt_cache, config.prompt_cache_every, config.prompt_cache_root, config.turn_token), (6, 0, 2048, None));
+        assert!(OriginalServeOptions { prompt_cache: 65, ..Default::default() }.validate().is_err());
+        assert!(OriginalServeOptions { turn_token: Some(248_320), ..Default::default() }.validate().is_err());
     }
 
     #[test]

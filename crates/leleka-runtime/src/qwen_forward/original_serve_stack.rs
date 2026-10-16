@@ -45,7 +45,7 @@ use std::{path::PathBuf, rc::Rc, time::Instant};
 
 #[path = "original_serve_conversation.rs"]
 mod conversation;
-pub(crate) use conversation::ConversationConfig;
+pub(crate) use conversation::{ConversationConfig, TURN_TOKEN};
 use conversation::{ResumeDevice, ServeConversation};
 
 /// Prompt-chunk capacities the Original prefill admits (`PromptPlan::new`), ascending.
