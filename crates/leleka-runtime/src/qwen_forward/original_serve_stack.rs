@@ -171,6 +171,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     conversation: Option<ServeConversation<StackPoint<'ctx>>>,
     /// Prompt tokens the last request did not read again.
     reused: usize,
+    /// Where the conversation cache placed the last request (`reused`, or the re-read checkpoint's length).
+    resume_point: usize,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
@@ -322,6 +324,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             context,
             conversation,
             reused: 0,
+            resume_point: 0,
             full_policy: mtp_full_policy(&rope),
             scalar_policy: mtp_scalar_policy(&rope),
             config,
@@ -389,6 +392,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
     pub(crate) fn reused_tokens(&self) -> usize {
         self.reused
+    }
+
+    /// The position the conversation cache resumed the last request at (equals `reused_tokens` unless
+    /// `STRATA_CKPT_REREAD` re-read that prefix from 0).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn resume_point(&self) -> usize {
+        self.resume_point
     }
 
     /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.
@@ -913,6 +923,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     }
     fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
         self.reused = 0;
+        self.resume_point = 0;
         let mut conversation = self.conversation.take()?;
         let resume = if self.broken.is_some() {
             conversation.invalidate();
@@ -921,6 +932,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
             match conversation.begin(self, &request.prompt) {
                 Ok(start) => {
                     self.reused = start.read_from;
+                    self.resume_point = start.resume;
                     Some(start.resume)
                 }
                 Err(error) => {
