@@ -153,6 +153,7 @@ done
         tool = {'name': 'lookup', 'input_schema': {'type': 'object', 'properties': {'key': {'type': 'string'}}}}
         native_tool = {'type': 'function', 'name': 'lookup', 'parameters': tool['input_schema']}
         tool_text = '<tool_call>\n<function=lookup>\n<parameter=key>\nvalue\n</parameter>\n</function>\n</tool_call>'
+        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:

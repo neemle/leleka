@@ -1285,7 +1285,9 @@ pub async fn create(
     let usage = Usage {
         input_tokens: done.prompt_tokens,
         output_tokens: done.generated,
-        reasoning_tokens,
+        // Counted from the ids that were decoded; a text-level engine reports its own total, which
+        // this count must never exceed (equal on the stdio wire, where each id is one T line).
+        reasoning_tokens: reasoning_tokens.min(done.generated),
         cached_tokens: done.reused.unwrap_or(0),
     };
     match ResponseTrace::build_with_terminal(
@@ -2240,7 +2242,7 @@ fn stream_live_buffered(
                         Usage {
                             input_tokens: done.prompt_tokens,
                             output_tokens: done.generated,
-                            reasoning_tokens,
+                            reasoning_tokens: reasoning_tokens.min(done.generated),
                             cached_tokens: done.reused.unwrap_or(0),
                         },
                         &id,
