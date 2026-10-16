@@ -293,6 +293,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 
     /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn forget_conversation(&mut self) {
         if let Some(conversation) = self.conversation.as_mut() {
             conversation.invalidate();

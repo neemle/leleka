@@ -239,7 +239,8 @@ impl<P> ServeConversation<P> {
     pub(super) fn note_live(&mut self, consumed: Vec<i32>) {
         self.live = Some(consumed);
     }
-    /// Checkpoints the policy currently keeps, by length (diagnostics and tests).
+    /// Checkpoints the policy currently keeps, by length (tests).
+    #[cfg(test)]
     pub(super) fn checkpoint_lengths(&self) -> Vec<usize> {
         self.manager.checkpoints().iter().map(|c| c.ids.len()).collect()
     }
