@@ -8,7 +8,7 @@ match). **No numerical, quality or performance claim is made anywhere here.**
 
 ## Scheme (least invasive)
 
-* The 121 sealed sm_120 PTX files, every Rust pin (`(length, sha256)`, `AssetSpec`, `PINS`, ...) and every admission
+* The 127 sealed sm_120 PTX files, every Rust pin (`(length, sha256)`, `AssetSpec`, `PINS`, ...) and every admission
   check are untouched. The default build is the sm_120 build.
 * `crates/cuda-driver/ptx-sm86/<name>.ptx` holds one sm_86 companion per sealed sm_120 PTX (plain PTX, no NUL) and
   `MANIFEST.json` (method, rules applied, sm_120 and sm_86 digests, ptxas verdict, what is not built).
@@ -29,7 +29,7 @@ match). **No numerical, quality or performance claim is made anywhere here.**
 
 `scripts/gpu-bringup/sm86_assets.py` (needs the pinned toolkit; `survey`, `infer`, `build`, `compare`, `check`).
 
-1. **retarget (default, 120 of 121).** The sealed sm_120 text with `.target sm_120` -> `.target sm_86` and nothing else, plus
+1. **retarget (default, 126 of 127).** The sealed sm_120 text with `.target sm_120` -> `.target sm_86` and nothing else, plus
    three rules (recorded per file in `MANIFEST.json`). Two cover sm_90+ instructions:
    `griddepcontrol.*` lines are deleted (`quantize-d4-selected.ptx`, x1; the tree never launches with the programmatic
    stream-serialization attribute, so they are no-ops), and `min.relu.s32 d,a,b` becomes `min.s32 d,a,b; max.s32 d,d,0`
@@ -45,17 +45,18 @@ match). **No numerical, quality or performance claim is made anywhere here.**
    build path>_...`) are exactly the sealed ones, so host-side geometry written against the sm_120 compile still applies.
    nvcc's `_GLOBAL__N__` hash is the CRC-32 of the absolute source path, so a recompile in another directory renames those
    entries; a native recompile is therefore not drop-in for the window kernels.
-2. **recompile (fallback, 1 of 121).** `mtp_original_prefill_quant.ptx` contains genuinely Blackwell code (256-bit
+2. **recompile (fallback, 1 of 127).** `mtp_original_prefill_quant.ptx` contains genuinely Blackwell code (256-bit
    loads need sm_100+, `cvt.*e4m3x2` needs sm_89+). It is rebuilt from `mtp_original_prefill_quant.cu` with the round-trip
    verified recipe (`nvcc -ptx -O3 -arch=sm_86 -std=c++17 --fmad=true --ftz=false`) and exports the same entries and parameter
    counts, but it is a different code path (217 KB against 1.34 MB of PTX), so it is the item to look at first if a
    numerical comparison on the 3080 disagrees.
 3. **portable (3):** `gr_read_guard.ptx` (sm_80), `matvec.ptx`, `vector_add.ptx` (sm_75) load unchanged on both cards.
-4. **not covered (7, still unsealed placeholders in the tree):** `mmq_original_group_{swiglu,mul,fixup}`,
-   `mtp_original_scalar_{gr,norm}`, `native_parity`, `kernels/mapped_expert_copy`. They cannot load on any device until sealed;
-   after they are sealed for sm_120, rerun `sm86_assets.py build` (the retarget needs no recipe) and commit the regenerated
-   `ptx-sm86/`, `MANIFEST.json` and `sm86_table.rs`. `sm86_assets.py check` and the unit test
-   `every_sealed_sm120_file_has_a_companion_or_a_documented_reason` fail if a newly sealed file has no companion.
+4. **not covered (1, still an unsealed placeholder):** `native_parity.ptx` (documented exception, no recipe). The six placeholders of the
+   first pass (`mmq_original_group_{swiglu,mul,fixup}`, `mtp_original_scalar_{gr,norm}`, `kernels/mapped_expert_copy`) were sealed on the
+   5090 branch and have companions since the merge of `claude/port-gpu-bringup` (9c0605a). When more files are sealed for sm_120, rerun
+   `sm86_assets.py build` (the retarget needs no recipe) and commit the regenerated `ptx-sm86/`, `MANIFEST.json` and `sm86_table.rs`;
+   `sm86_assets.py check` and the unit test `every_sealed_sm120_file_has_a_companion_or_a_documented_reason` fail if a newly sealed file
+   has no companion.
 
 ### Recipe evidence (`scripts/gpu-bringup/sm86-recipes.json`, `sm86_assets.py infer`)
 
@@ -100,7 +101,7 @@ export LD_LIBRARY_PATH=$HOME/cublas-12.9.1.4/x/libcublas-linux-x86_64-12.9.1.4-a
 SMOKE_SM86=1 scripts/gpu-bringup/run_gpu_smokes.sh --run --release
 ```
 
-Result of the run on 2026-10-15/16 (WSL2 Ubuntu 24.04, kernel 5.15.167.4-microsoft-standard-WSL2, NVIDIA GeForce RTX 3080 Laptop GPU,
+First result (before the merge below), run on 2026-10-15/16 (WSL2 Ubuntu 24.04, kernel 5.15.167.4-microsoft-standard-WSL2, NVIDIA GeForce RTX 3080 Laptop GPU,
 cc 8.6, 16 GiB, Windows driver 617.42 with GPU passthrough, rustc 1.99.0, `--release`, `--features sm86`, companions made with nvcc/ptxas 13.2.86,
 libcublas 12.9.1.4). Commit of the tree: the one that contains this file. 73 tests in 17 groups, all PASS (a pass needs cargo exit 0 and the expected
 number of tests run):
@@ -147,7 +148,43 @@ Not done here. What it needs, from the repo's own documents:
   is too large), a small `--context-tokens`, and expect the admission code to refuse configurations that do not fit. Whether the
   mode-17 path fits in 16 GiB at all is unknown.
 * Backend: pin `--backend-mode` (`original` refuses naming the first missing asset; `auto` may fall back to `preview`) and record it. The
-  seven unsealed placeholders above make `original` refuse until they are sealed.
+  unsealed `native_parity.ptx` is the one asset left without a companion.
 * Reporting: any run is a correctness/bring-up record, not a benchmark (AGENTS.md); record hardware, driver 617.42 (WSL2 passthrough),
   nvcc 13.2.86, model digests, `--features sm86`, cache state, token counts. Compare against the sm_120 reference only with the same
   prompts and greedy sampling, and self-determinism first (`docs/gpu-bringup.md` section f).
+
+## Update: merge of claude/port-gpu-bringup 9c0605a, regression script, probes
+
+* `claude/port-gpu-bringup` (9c0605a) was merged into `claude/sm86-assets` without conflicts. `ffi.rs` keeps both the widened `mmq_shared`
+  list and the `arch_ptx::image` load-site edits; no new `cuModuleLoadData` site appeared; no sealed sm_120 PTX differs from
+  `claude/port-gpu-bringup`. 127 companions now (6 new), `native_parity.ptx` the only unsealed one.
+* `scripts/gpu-bringup/regress_3080.sh [--repo P] [--commit REF|WORKTREE] [--only a,b] [--skip a,b]` (inside WSL) exports the commit, builds the
+  `sm86` feature set with a shared target dir and prints one PASS/FAIL line per item and the total time: `companions`, `unit-driver`,
+  `unit-runtime`, `build-binaries`, `smoke:<group>` (the 18 model-free groups), `probe-arena`, `probe-executor`, `probe-00/01/10/20/30/40`
+  (40 = synthetic verifier, 6 requests with the MTP drafter), `probe-cpu-pool`. A probe fails on a ` ERR` step line as well as on a panic.
+  From Windows: `wsl -d Ubuntu -- bash /mnt/c/<repo>/scripts/gpu-bringup/regress_3080.sh --repo /mnt/c/<repo> --commit HEAD`.
+* A real bug found by the executor probe and fixed in `arch_ptx::companion_for`: `qsa_native_batch.ptx` is stored with its own NUL and
+  `concat!(include_str!(..), "\0")` adds a second, so the digest never matched, the sm_120 image went to the driver and
+  `original_qsa_resident_prompt_device` failed with `cuModuleLoadData` code 218 (INVALID_PTX). Every terminal NUL is now stripped before the lookup.
+  With `LELEKA_SM86_TRACE=1` an image with no companion is reported; in the full regression only the three portable sm_75/sm_80 images
+  (`matvec`, `vector_add`, `gr_read_guard`) are passed through, 172 distinct modules are swapped.
+* Result on the 3080 (commit `ab46f18`): 31 of 31 items PASS in 344 s including a cold-ish build: 18 smoke groups (73+ tests, `misc-device` now
+  10 tests incl. `short_prompts_record_on_the_drafters_own_scalar_owner_not_on_a_standalone_one`, run with its `LELEKA_MTP_SCALAR_SHORT_GPU=yes`),
+  arena, executor, preflight 00/01/10/20/30/40, cpu pool, unit tests.
+
+### Limits probed on the 16 GiB card (probes only, synthetic weights, nothing numerical)
+
+| probe | setting | result |
+| --- | --- | --- |
+| arena (MMQ expert-group arena) | capacity 2048 / 4096 / 8192 at 14-15 GiB budget | OK |
+| arena | capacity >= 10240 | `InvalidProjectionShape`: host-side `(1..=8192)` capacity check in `mmq_original_group.rs`, not a device limit |
+| executor (prompt devices, QSA resident, scalar prefill) | capacity 2048..8192 | OK |
+| executor | capacity >= 12288 | `InvalidQwenShape`: host-side `(1..=8192)` checks in `gdn_prompt_device.rs` / `qsa_prompt_device.rs` |
+| preflight 20 (prefill arena layout) | capacity 2048 / 4096 / 8192 / 16384 / 32768 | OK, 2.0 / 2.8 / 4.3 / 7.4 / 13.6 GiB allocated |
+| preflight 20 | capacity 65536 at 15 GiB | `BudgetExceeded` (expected) |
+| preflight 40 (verifier + MTP drafter, 6 requests) | T = 6, 8, 12, 16; cells 262144 and 524288; budget 3..14 GiB; 12 requests | OK |
+| preflight 40 | projection kinds 8,12,13,14 x expert formats (18,20) (22,20) (23,20) | OK |
+
+All the failing rows are host-side shape guards that do not depend on the device; no sm_86-only limit (shared memory opt-in is 99 KiB on both
+cards, the 16 GiB budget was never the binding constraint for the probes) was found in the probes. This is not evidence about the
+real model, whose resident set is far larger than anything the probes allocate.
