@@ -49,7 +49,7 @@ The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
 | `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS` = `auto` \| N | `--expert-cache` | off (a profile alone means auto) |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes` | `--expert-cache-per-layer` | global |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=P` | `--expert-profile` | none |
-| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0 (see below) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0.55 (job 802) |
 | `LELEKA_ORIGINAL_SERVE_PCIE_MODE` = `auto` \| `dma` \| `kernel` | `--pcie-mode` | auto (the copy kernel when the bank has device aliases) |
 | `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS` | `--adapt-every` / `--adapt-swaps` | 4 / 96 |
 | `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB` | `--vram-reserve-mib` / port only | 700 / 1024 (auto sizing) |
@@ -83,9 +83,7 @@ differ slightly from one without it, and a repeated greedy request may differ af
 
 Deviations: the loan is sized for the configured chunk, not per request (`Prefill::relayout`): the prompt executor
 is built for exactly one capacity; without a loan the prompt path has no cache hits (the driver only serves them
-from a lent prefix); `pcie_frac` defaults to 0 because the Original's 0.55 is for its copy kernel over a pinned
-contiguous complement, while this port stages the three per-tensor spans by DMA (`pcie_mode` 0, the mode the
-window graph records); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
+from a lent prefix); `expert_cache_cpu_order`, remote caches, layer splits and the resident RAM mode are not
 ported (`cpu_order` only concerns the S2 hit kernel, not native packs).
 
 Proof without a model: `LELEKA_EXPERT_TIER_GPU=yes cargo test -p leleka-runtime --lib -- --ignored

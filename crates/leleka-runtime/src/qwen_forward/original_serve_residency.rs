@@ -79,9 +79,8 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac`: the share of a group's missed experts staged over PCIe (DMA, `pcie_mode` 0, the mode
-    /// the window graph records). 0 by default: the Original's 0.55 applies to a pinned complement read by
-    /// its copy kernel, which this port's per-tensor bank cannot feed.
+    /// `--pcie-frac` (0.55, generate.cpp's default): the share of a group's missed experts staged over PCIe (by the
+    /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
     /// `--pcie-mode` (auto).
     pub(crate) pcie_mode: PcieMode,
@@ -101,7 +100,7 @@ impl ExpertTierConfig {
             profile: None,
             reserve_mib: 700,
             decode_reserve_mib: 1024,
-            pcie_frac: 0.0,
+            pcie_frac: 0.55,
             pcie_mode: PcieMode::Auto,
             adapt_every: 4,
             adapt_swaps: 96,
@@ -701,7 +700,7 @@ mod tests {
     #[test]
     fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
         let off = ExpertTierConfig::off();
-        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 0);
+        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
         let with_profile = ExpertTierConfig { profile: Some("p.bin".into()), ..off.clone() };
         assert!(with_profile.enabled());
         assert_eq!(with_profile.effective_slots(), -1);
