@@ -1,0 +1,26 @@
+[package]
+name = "leleka-gpu-npu-worker"
+version = "0.1.0"
+description = "Leleka inference worker that prefills one long prompt on the integrated GPU and the NPU at the same time: the CPU worker's decoder, the GPU prefill and the NPU service client (experimental)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "leleka-gpu-npu-worker"
+path = "src/main.rs"
+
+[dependencies]
+leleka-cpu-worker = { path = "../cpu-worker" }
+leleka-gptoss = { path = "../gptoss" }
+leleka-gptoss-igpu = { path = "../gptoss-igpu" }
+leleka-gptoss-npu = { path = "../gptoss-npu" }
+sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
+
+[dev-dependencies]
+leleka-cpu-kernels = { path = "../cpu-kernels" }
+leleka-cpu-sys = { path = "../cpu-sys" }
+leleka-gguf = { path = "../gguf" }
+
+[lints]
+workspace = true

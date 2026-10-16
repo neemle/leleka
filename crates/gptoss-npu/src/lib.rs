@@ -17,7 +17,8 @@ mod par;
 use client::{Client, Layout, Region, ServiceConfig, Spec};
 use leleka_cpu_kernels::Dispatch;
 use leleka_gptoss::{
-    LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT, State, ops,
+    LayerCache, LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT,
+    State, ops,
 };
 use std::time::{Duration, Instant};
 
@@ -127,6 +128,14 @@ impl NpuPrefill {
         self
     }
 
+    /// Run the CPU part of the NPU prefill (attention, activation, conversions) on at most `threads` threads (0: all
+    /// cores; the default). The limit is process-wide. Leaving cores free matters when the GPU prefill runs at the
+    /// same time, since its driver and weight-repacking threads need the CPU too.
+    pub fn with_cpu_threads(self, threads: usize) -> Self {
+        par::set_threads(threads);
+        self
+    }
+
     /// Admit an NPU prefill only while `probe` reports enough free memory for it (see
     /// [`NpuPrefill::estimate_bytes`]); otherwise the request is left to the CPU path.
     pub fn with_memory_probe(mut self, probe: MemoryProbe) -> Self {
@@ -166,7 +175,7 @@ impl NpuPrefill {
         pos0: usize,
     ) -> Result<Vec<f32>, ModelError> {
         Ok(self
-            .run(model, state, tokens, pos0, &mut |_| true, true)?
+            .prefill_part(model, state, tokens, pos0, &mut |_| true, true)?
             .expect("not cancelled"))
     }
 
@@ -256,10 +265,13 @@ impl NpuPrefill {
         Ok(())
     }
 
-    fn run(
+    /// Prefill `tokens` at positions `pos0..` reading the earlier rows from and storing this run's rows into `cache`
+    /// layer by layer; returns the hidden state of the last token (of every token with `all_hidden`), or `None`
+    /// when `progress` asked to stop. [`PrefillAccelerator::prefill`] is this with the decoder's own cache.
+    pub fn prefill_part(
         &mut self,
         model: &Model,
-        state: &mut State,
+        cache: &dyn LayerCache,
         tokens: &[u32],
         pos0: usize,
         progress: &mut dyn FnMut(f64) -> bool,
@@ -273,10 +285,10 @@ impl NpuPrefill {
         let c = &model.config;
         let (e, hd, qw, kw, ff) = (c.n_embd, c.head_dim, c.q_width(), c.kv_width(), c.n_ff);
         let n = tokens.len();
-        if n == 0 || pos0 + n > state.capacity() {
+        if n == 0 || pos0 + n > cache.capacity() {
             return Err(ModelError::ContextFull {
                 position: pos0 + n,
-                capacity: state.capacity(),
+                capacity: cache.capacity(),
             });
         }
         for (width, limit) in [(e, 3072), (ff, 3072), (qw, 4096)] {
@@ -315,7 +327,7 @@ impl NpuPrefill {
             let mut kc = vec![0u16; positions * kw];
             let mut vc = vec![0u16; positions * kw];
             if pos0 > 0 {
-                let (k, v) = state.kv_rows(l, 0, pos0);
+                let (k, v) = cache.prefix(l, pos0)?;
                 kc[..pos0 * kw].copy_from_slice(&k);
                 vc[..pos0 * kw].copy_from_slice(&v);
             }
@@ -513,7 +525,7 @@ impl NpuPrefill {
                 self.timings.part(4, t5.elapsed());
             }
 
-            state.store_kv(l, pos0, &kc[pos0 * kw..], &vc[pos0 * kw..]);
+            cache.store(l, pos0, &kc[pos0 * kw..], &vc[pos0 * kw..]);
             if !progress((l + 1) as f64 / c.blocks as f64) {
                 self.timings.total = started.elapsed();
                 return Ok(None);
@@ -717,7 +729,7 @@ impl PrefillAccelerator for NpuPrefill {
         pos0: usize,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        self.run(model, state, tokens, pos0, progress, false)
+        self.prefill_part(model, state, tokens, pos0, progress, false)
     }
 
     fn admit(&mut self, model: &Model, tokens: usize) -> bool {

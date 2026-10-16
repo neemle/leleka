@@ -1,0 +1,19 @@
+# split prefill (leleka-gpu-npu-worker) logs of run 2, agent episode, 2026-10-16
+# LELEKA_SPLIT_LOG lines per turn (npu tokens + gpu tokens); model/hardware as in agent-episode-gpu-npu-ab-2026-10-16.jsonl
+pair 1:
+leleka-gpu-npu: 1065 + 1065 tokens in 38.66 s: npu part 34.52 s | gpu part 38.66 s, of which waiting for the npu 2.51 s
+leleka-gpu-npu: 1029 + 1029 tokens in 41.14 s: npu part 39.47 s | gpu part 41.13 s, of which waiting for the npu 6.12 s
+leleka-gpu-npu: 1028 + 1028 tokens in 49.95 s: npu part 46.30 s | gpu part 49.95 s, of which waiting for the npu 4.05 s
+leleka-gpu-npu: 1025 + 1025 tokens in 60.43 s: npu part 57.48 s | gpu part 60.43 s, of which waiting for the npu 6.25 s
+pair 2:
+leleka-gpu-npu: 1065 + 1065 tokens in 39.41 s: npu part 38.08 s | gpu part 39.41 s, of which waiting for the npu 10.65 s
+leleka-gpu-npu: 1029 + 1029 tokens in 44.22 s: npu part 42.43 s | gpu part 44.22 s, of which waiting for the npu 7.55 s
+leleka-gpu-npu: 1028 + 1028 tokens in 52.47 s: npu part 50.62 s | gpu part 52.47 s, of which waiting for the npu 7.86 s
+leleka-gpu-npu: 1025 + 1025 tokens in 60.10 s: npu part 58.35 s | gpu part 60.10 s, of which waiting for the npu 6.34 s
+pair 3:
+leleka-gpu-npu: 1065 + 1065 tokens in 40.85 s: npu part 38.78 s | gpu part 40.85 s, of which waiting for the npu 12.33 s
+leleka-gpu-npu: 1029 + 1029 tokens in 43.01 s: npu part 40.22 s | gpu part 43.01 s, of which waiting for the npu 6.35 s
+leleka-gpu-npu: 1028 + 1028 tokens in 51.75 s: npu part 48.28 s | gpu part 51.75 s, of which waiting for the npu 2.62 s
+leleka-gpu-npu: 1025 + 1025 tokens in 61.07 s: npu part 58.89 s | gpu part 61.07 s, of which waiting for the npu 6.67 s
+
+# run 1 (no logs): pair 1 of the split arm took 35.2, 84.2, 109.6, 147.8 s per turn; cause not captured, not reproduced in run 2

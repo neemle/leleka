@@ -137,3 +137,6 @@ used for verification: one 9-token pass takes 7.3 s against 0.75 s on the CPU, b
 
 Not done yet: an A/B run of a full agent workload through the control plane at the charter's required
 measurement detail.
+
+Splitting one prompt between this GPU path and the NPU path at the same time (`leleka-gpu-npu-worker`) was built and
+measured: no reliable gain over this worker on the agent episode, see `docs/gpu-npu-prefill.md`.

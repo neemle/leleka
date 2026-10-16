@@ -877,12 +877,7 @@ impl State {
     /// Store keys and values (`[position][kv_width]` halves) of `layer` for positions `pos0..`. The cached
     /// token list is not changed: call [`State::set_cached_tokens`] once all layers are in.
     pub fn store_kv(&mut self, layer: usize, pos0: usize, keys: &[u16], values: &[u16]) {
-        let mut k = self.k[layer].write().expect("KV cache lock");
-        let width = k.len() / self.capacity;
-        debug_assert!(keys.len() == values.len() && keys.len().is_multiple_of(width));
-        k[pos0 * width..pos0 * width + keys.len()].copy_from_slice(keys);
-        self.v[layer].write().expect("KV cache lock")[pos0 * width..pos0 * width + values.len()]
-            .copy_from_slice(values);
+        LayerCache::store(self, layer, pos0, keys, values);
     }
 
     /// Record that the cache holds exactly `tokens` (their keys and values were stored by the caller).
@@ -895,6 +890,36 @@ impl State {
     /// positions are fed again).
     pub fn truncate(&mut self, len: usize) {
         self.tokens.truncate(len);
+    }
+}
+
+/// The key and value cache as a layer-by-layer prefill on other hardware sees it: it reads the rows before its
+/// tokens one layer at a time and stores its own rows when a layer is done. [`State`] is one; a prefill split
+/// between two devices gives the second a cache that waits until the first has stored the layer it needs.
+pub trait LayerCache: Sync {
+    fn capacity(&self) -> usize;
+    /// Keys and values of `layer` at positions `0..to` (`[position][kv_width]` halves).
+    fn prefix(&self, layer: usize, to: usize) -> Result<(Vec<u16>, Vec<u16>), ModelError>;
+    /// Store keys and values of `layer` for positions `pos0..` (as [`State::store_kv`]).
+    fn store(&self, layer: usize, pos0: usize, keys: &[u16], values: &[u16]);
+}
+
+impl LayerCache for State {
+    fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    fn prefix(&self, layer: usize, to: usize) -> Result<(Vec<u16>, Vec<u16>), ModelError> {
+        Ok(self.kv_rows(layer, 0, to))
+    }
+
+    fn store(&self, layer: usize, pos0: usize, keys: &[u16], values: &[u16]) {
+        let mut k = self.k[layer].write().expect("KV cache lock");
+        let width = k.len() / self.capacity;
+        debug_assert!(keys.len() == values.len() && keys.len().is_multiple_of(width));
+        k[pos0 * width..pos0 * width + keys.len()].copy_from_slice(keys);
+        self.v[layer].write().expect("KV cache lock")[pos0 * width..pos0 * width + values.len()]
+            .copy_from_slice(values);
     }
 }
 

@@ -1313,6 +1313,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-gpu-npu-worker"
+version = "0.1.0"
+dependencies = [
+ "leleka-cpu-kernels",
+ "leleka-cpu-sys",
+ "leleka-cpu-worker",
+ "leleka-gguf",
+ "leleka-gptoss",
+ "leleka-gptoss-igpu",
+ "leleka-gptoss-npu",
+ "sysinfo",
+]
+
+[[package]]
 name = "leleka-harmony"
 version = "0.1.0"
 dependencies = [

@@ -99,6 +99,8 @@ unpinned threads; Windows leaves the two low-power E-cores idle.
 ## Limits
 
 * Prefill only; below roughly 1024 tokens the CPU is as fast or faster (`--npu-min-tokens` default 1024).
+* Running at the same time as the GPU prefill on parts of one prompt (`leleka-gpu-npu-worker`, `docs/gpu-npu-prefill.md`)
+  gave no reliable gain over the GPU alone; the NPU part, whose attention runs on the CPU, was the slow side.
 * Not usable for verifying speculative drafts: one 9-token pass takes 6.3 s against 0.93 s on the CPU (`docs/cpu-runtime.md`,
   `--speculate` section); `--speculate` verifies on the CPU in this worker too.
 * The service and the worker both map the 12 GB model; they share pages, but total memory use is high on a 32 GB

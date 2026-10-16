@@ -13,8 +13,8 @@
 //! passes (`benchmarks/quality`).
 
 use leleka_gptoss::{
-    Kind, LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT, State,
-    WeightView,
+    Kind, LayerCache, LayerView, Model, ModelError, PrefillAccelerator, SWIGLU_ALPHA, SWIGLU_LIMIT,
+    State, WeightView,
 };
 use leleka_igpu::{
     AttentionShape, Buf, Gpu, GpuActivations, GpuError, GpuMatrix, SwigluParams, WeightKind,
@@ -264,7 +264,7 @@ impl PrefillAccelerator for GpuPrefill {
         pos0: usize,
         progress: &mut dyn FnMut(f64) -> bool,
     ) -> Result<Option<Vec<f32>>, ModelError> {
-        self.run(model, state, tokens, pos0, progress, false)
+        self.prefill_part(model, state, tokens, pos0, progress, false)
     }
     fn admit(&mut self, model: &Model, tokens: usize) -> bool {
         let Some(probe) = self.memory_probe.as_ref() else {
@@ -298,14 +298,17 @@ impl GpuPrefill {
         pos0: usize,
     ) -> Result<Vec<f32>, ModelError> {
         Ok(self
-            .run(model, state, tokens, pos0, &mut |_| true, true)?
+            .prefill_part(model, state, tokens, pos0, &mut |_| true, true)?
             .expect("not cancelled"))
     }
 
-    fn run(
+    /// Prefill `tokens` at positions `pos0..` reading the earlier rows from and storing this run's rows into `cache`
+    /// layer by layer; returns the hidden state of the last token (of every token with `all_hidden`), or `None`
+    /// when `progress` asked to stop. [`PrefillAccelerator::prefill`] is this with the decoder's own cache.
+    pub fn prefill_part(
         &mut self,
         model: &Model,
-        state: &mut State,
+        cache: &dyn LayerCache,
         tokens: &[u32],
         pos0: usize,
         progress: &mut dyn FnMut(f64) -> bool,
@@ -320,10 +323,10 @@ impl GpuPrefill {
         let c = &model.config;
         let (e, hd, qw, kw, ff) = (c.n_embd, c.head_dim, c.q_width(), c.kv_width(), c.n_ff);
         let n = tokens.len();
-        if n == 0 || pos0 + n > state.capacity() {
+        if n == 0 || pos0 + n > cache.capacity() {
             return Err(ModelError::ContextFull {
                 position: pos0 + n,
-                capacity: state.capacity(),
+                capacity: cache.capacity(),
             });
         }
         let gpu = &self.gpu;
@@ -380,7 +383,7 @@ impl GpuPrefill {
                     ModelError::Invalid("the weight upload thread ended early".into())
                 })??;
                 if pos0 > 0 {
-                    let (k, v) = state.kv_rows(l, 0, pos0);
+                    let (k, v) = cache.prefix(l, pos0)?;
                     gpu.write_u32(&kcache, 0, &pack_halves(&k))
                         .map_err(gpu_error)?;
                     gpu.write_u32(&vcache, 0, &pack_halves(&v))
@@ -464,7 +467,7 @@ impl GpuPrefill {
                 let words = n * kw / 2;
                 let keys = gpu.read_u32_at(&kcache, first, words).map_err(gpu_error)?;
                 let values = gpu.read_u32_at(&vcache, first, words).map_err(gpu_error)?;
-                state.store_kv(l, pos0, &unpack_halves(&keys), &unpack_halves(&values));
+                cache.store(l, pos0, &unpack_halves(&keys), &unpack_halves(&values));
                 self.timings.readback += t3.elapsed();
                 if !progress((l + 1) as f64 / c.blocks as f64) {
                     return Ok(false);

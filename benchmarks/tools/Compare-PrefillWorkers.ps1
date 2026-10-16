@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Paired, alternating comparison of the CPU worker and the GPU-prefill worker on an agent-shaped episode,
+  Paired, alternating comparison of two workers (default: the CPU worker and the GPU-prefill worker; -ArmA/-ArmB
+  choose others, such as leleka-gpu-npu-worker with -OpenvinoRoot) on an agent-shaped episode,
   through the control plane's /v1/responses.
 
 .DESCRIPTION
@@ -27,7 +28,15 @@ param(
   [int] $ToolTokens = 1500,
   [int] $MaxOutput = 32,
   [int] $Pairs = 3,
-  [int] $GpuMinTokens = 256
+  [int] $GpuMinTokens = 256,
+  [string] $ArmA = 'leleka-cpu-worker',
+  [string] $ArmB = 'leleka-igpu-worker',
+  [string] $OpenvinoRoot = $env:LELEKA_OPENVINO_ROOT,
+  [double] $NpuShare = 0.45,
+  [int] $SplitMinTokens = 1024,
+  # keep each arm's control-plane and worker standard error here (as <worker>-pair<p>.err.txt); also turns on
+  # the GPU+NPU worker's split timing log
+  [string] $LogDir
 )
 $ErrorActionPreference = 'Stop'
 if (-not $RepoRoot) { $RepoRoot = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\..')).Path }
@@ -55,7 +64,11 @@ function Start-Arm([string]$worker) {
   $work = Join-Path ([IO.Path]::GetTempPath()) ("leleka-ab-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory $work | Out-Null
   $workerArgs = @('--model', $Model, '--ctx', "$Context", '--threads', "$Threads")
-  if ($worker -eq 'leleka-igpu-worker') { $workerArgs += @('--gpu-min-tokens', "$GpuMinTokens") }
+  if ($worker -in 'leleka-igpu-worker', 'leleka-gpu-npu-worker') { $workerArgs += @('--gpu-min-tokens', "$GpuMinTokens") }
+  if ($worker -in 'leleka-npu-worker', 'leleka-gpu-npu-worker') { $workerArgs += @('--openvino-root', $OpenvinoRoot) }
+  if ($worker -eq 'leleka-gpu-npu-worker') {
+    $workerArgs += @('--npu-share', "$NpuShare", '--split-min-tokens', "$SplitMinTokens")
+  }
   $config = @{ bind = "127.0.0.1:$Port"; model = 'gpt-oss-20b'
     engine = @{ executable = (Join-Path $bin "$worker.exe"); args = $workerArgs; gptoss_gguf = $Model
       startup_timeout_s = 300; generation_timeout_s = 1200 } } | ConvertTo-Json -Depth 5
@@ -69,13 +82,16 @@ function Start-Arm([string]$worker) {
     try { if ((Invoke-WebRequest "http://127.0.0.1:$Port/ready" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200) { $ready = $true; break } } catch {}
   }
   if (-not $ready) { throw "not ready; see $work\err.txt" }
-  [pscustomobject]@{ Server = $server; Work = $work }
+  [pscustomobject]@{ Server = $server; Work = $work; Worker = $worker; Pair = $script:pair }
 }
 function Stop-Arm($arm) {
   Get-CimInstance Win32_Process -Filter "ParentProcessId=$($arm.Server.Id)" -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   if (-not $arm.Server.HasExited) { Stop-Process $arm.Server -Force }
   Start-Sleep 2
+  if ($LogDir) {
+    Copy-Item (Join-Path $arm.Work 'err.txt') (Join-Path $LogDir "$($arm.Worker)-pair$($arm.Pair).err.txt") -ErrorAction SilentlyContinue
+  }
   Remove-Item $arm.Work -Recurse -Force -ErrorAction SilentlyContinue
 }
 function Send([object]$body) {
@@ -104,10 +120,13 @@ function Run-Episode([string]$worker) {
 }
 
 $meta = @{ kind = 'meta'; date = (Get-Date -Format 'yyyy-MM-dd HH:mm'); model = $Model; turns = $Turns; tool_tokens = $ToolTokens
-  max_output = $MaxOutput; pairs = $Pairs; context = $Context; threads = $Threads; gpu_min_tokens = $GpuMinTokens }
+  max_output = $MaxOutput; pairs = $Pairs; context = $Context; threads = $Threads; gpu_min_tokens = $GpuMinTokens
+  arm_a = $ArmA; arm_b = $ArmB; npu_share = $NpuShare; split_min_tokens = $SplitMinTokens }
 ($meta | ConvertTo-Json -Compress) | Add-Content $Output
+if ($LogDir) { New-Item -ItemType Directory -Force $LogDir | Out-Null; $env:LELEKA_SPLIT_LOG = '1' }
 foreach ($p in 1..$Pairs) {
-  $order = if ($p % 2 -eq 1) { 'leleka-cpu-worker', 'leleka-igpu-worker' } else { 'leleka-igpu-worker', 'leleka-cpu-worker' }
+  $script:pair = $p
+  $order = if ($p % 2 -eq 1) { $ArmA, $ArmB } else { $ArmB, $ArmA }
   foreach ($w in $order) {
     "pair $p, $w"
     foreach ($row in (Run-Episode $w)) {

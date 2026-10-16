@@ -2,8 +2,20 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Threads the helpers use; 0 means all cores.
+static LIMIT: AtomicUsize = AtomicUsize::new(0);
+
+/// Use at most `n` threads in this process from now on (0: all cores).
+pub fn set_threads(n: usize) {
+    LIMIT.store(n, Ordering::Relaxed);
+}
+
 pub fn threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get())
+    let all = std::thread::available_parallelism().map_or(1, |n| n.get());
+    match LIMIT.load(Ordering::Relaxed) {
+        0 => all,
+        n => n.min(all),
+    }
 }
 
 /// Split `data` into chunks of `chunk` elements and run `f(chunk index, chunk)` over them on all cores.
