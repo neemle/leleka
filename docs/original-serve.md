@@ -141,8 +141,18 @@ The verifier owns the canonical GDN image, the PLE history and the twelve QSA in
 phase. After each commit event the host publishes the accepted rows (position, predecessors and the twelve
 resident QSA witnesses, read from the verifier's own journal) to the session. The recurrent GDN/PLE state
 lags and is read back once at the end of the phase when a consumer needs it (`StackConfig::settle_state`);
-while it lags the session refuses prompt transactions and checkpoints. Commit and draft are serialized: the
-commit event completes and the session is published before the draft launches.
+while it lags the session refuses prompt transactions and checkpoints.
+
+Per round, in generate.cpp's order: the commit graph is enqueued, the MTP draft is launched behind it (the draft
+stream waits the commit event on the device: `OriginalMtpDrafter::launch_from_verifier`, against the branch the
+commit will publish, validated while the session still stands at the window's origin), then the host waits the
+commit event and publishes the session while the draft runs, and the draft is read back and its ring published
+only once the session holds exactly that origin (`finish_from_verifier`). The twelve witness checkpoints are one
+fenced batch after the commit event (`OriginalVerifier::checkpoint_committed_qsa_all`: stream-ordered copies, one
+drain, pooled checkpoint buffers) and the rows are published without a context synchronize
+(`publish_original_verified_rows_fenced`); a context synchronize would also wait for the adaptive swaps the
+Original runs beside the commit. A/B controls: `LELEKA_SERVE_OVERLAP=off` (settle, then draft) and
+`LELEKA_SERVE_PUBLISH=serial` (per-layer checkpoints with a context synchronize each).
 
 ## Running the GPU smoke
 
@@ -173,13 +183,20 @@ first missing producer's name; that is the expected result until they are bound.
   (`mmq_original_group_*`, `mtp_original_scalar_{gr,norm}`, `native_parity`) are still reported as unsealed. All 21 former window producers are bound by the
   planner; the runtime attaches projections, hyper-connection/PLE, QSA and router/shared-expert operands
   (`dense_original_verify.rs`, `cache_original_verify.rs`) to every window graph.
-* A new `OriginalVerifier` is assembled and its graphs captured for every request (the QSA owners move one
-  way into its journal); keeping one alive across requests needs a re-seed path.
+* A new `OriginalVerifier` is assembled and its graphs captured for every request: ~110 ms of each TTFT on the 5090
+  (job 800: canonical GDN upload 17 ms, seven graph captures 91 ms) plus ~13 ms of teardown. Keeping one alive is not
+  a local change: every window binding (`OriginalVerifyWindowResources<'a>`: projections, hc/PLE, QSA, MoE weights,
+  the GDN journal) borrows the stack's own dense and MoE caches, which the stack owns (self-reference; the crate
+  forbids `unsafe`) and which the prompt path mutates between decode phases (`&mut MoeWeightCache`, shared experts
+  reloaded by `ensure_original_verify_shared`), and the twelve QSA owners move one way into the verifier's journal
+  while the prompt path needs them back. A re-seed path needs the bindings to own (or `Rc`) their buffers, shared
+  experts pinned at fixed addresses, and a journal that lends and re-admits the same physical owners. The prompt's
+  lent-slot refill (~49 ms per request) is host time spent in `original_expert_spans`' per-call scan, not copy time:
+  queueing it beside the capture saved nothing (job 801, reverted); cached span admission would.
 * Routed experts run on the all-CPU pool unless the VRAM expert tier is selected (above); it is not yet measured
   on the real model. The prefill chunk is an operator choice (default 2048) instead of the Original's
   slot-derived ladder.
 * Short prompts also take the batched prefill (the Original reads <= 64 tokens through verify windows).
-* Commit/draft overlap of the Original is traded for exactness (see above).
 * `draft_first` (CLI only), scaled RoPE tables (`STRATA_ROPE_TABLE`), multi-stage and vision requests are not
   supported.
 * Conversation cache: bound (see above), off by default; one real-model run so far (job 411, below). Parking
@@ -187,8 +204,8 @@ first missing producer's name; that is the expected result until they are bound.
   past one root/periodic checkpoint and `STRATA_CKPT_REREAD` have no GPU run yet. The one-token prompt (no
   prompt append, so no streamed-KV resolver) is fixed by `OriginalQsaMappedJournal::ensure_resolver` at assemble
   (model-free GPU test and the real-model smoke pass).
-* Host-side rolling costs not measured: 12 small device checkpoints per committed round, one GDN readback per
-  request when `settle_state` is on.
+* `LELEKA_SERVE_PROFILE=1` prints one `DBG profile request:` line per request (named host phase spans, see
+  `original_serve_profile.rs`); jobs 800-803 below are the first measurements.
 
 ## Running the conversation smoke
 

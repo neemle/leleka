@@ -3223,6 +3223,7 @@ pub use mtp_dense_kv::{
     target_pointer_width = "64"
 ))]
 pub use original_gpu_schedule::OriginalStreamDrained;
+pub use original_gpu_schedule::capture_timing as original_capture_timing;
 
 #[cfg(all(
     feature = "cuda-driver",

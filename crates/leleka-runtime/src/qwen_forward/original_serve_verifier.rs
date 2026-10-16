@@ -254,6 +254,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
                 return Err(failure);
             }
         };
+        let _ = leleka_cuda_driver::original_capture_timing::take();
         let _p = super::original_serve_profile::span("assemble.record_all");
         // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
         let mut policy = OriginalVerifyWindowPolicy::mode17();
@@ -263,6 +264,9 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),
             commit,
         );
+        let (capture_ms, instantiate_ms) = leleka_cuda_driver::original_capture_timing::take();
+        super::original_serve_profile::add("record.capture", capture_ms);
+        super::original_serve_profile::add("record.instantiate", instantiate_ms);
         if let Err(error) = recorded {
             // dropping the unused aggregates and closing the verifier releases every journal reference
             drop(windows);

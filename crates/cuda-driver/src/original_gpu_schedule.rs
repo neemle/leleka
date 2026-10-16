@@ -288,6 +288,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         resources: R,
         body: impl FnOnce(&mut OriginalCapture<'_, 'ctx>, &mut R) -> Result<()>,
     ) -> Result<OriginalGpuGraph<'ctx, R>> {
+        let started = std::time::Instant::now();
         resources.validate_context(self.inner.context)?;
         let h = self.inner.validate()?;
         if h == 0 {
@@ -351,6 +352,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             return combine(Err(primary), g.close_inner());
         }
         let graph = g.graph.ok_or(Error::ContextPoisoned)?;
+        let captured = std::time::Instant::now();
+        capture_timing::add(0, (captured - started).as_secs_f64() * 1e3);
         if policy == OriginalCapturePolicy::Registry {
             let n = call(g.context, &g.api, |a| a.nodes(graph))?;
             g.nodes = Some(n);
@@ -379,6 +382,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             }
             Ok(())
         });
+        capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
         if let Err(primary) = instantiate {
             return combine(Err(primary), g.close_inner());
         }
@@ -1022,3 +1026,22 @@ mod native_head_bridge;
 ))]
 #[path = "original_gpu_verify_bridge.rs"]
 mod verifier_bridge;
+
+/// Operator timing of `capture_owned` (host ms spent capturing, then instantiating + uploading), summed per thread
+/// since the last `take`; read by the serve profile.
+pub mod capture_timing {
+    use std::cell::Cell;
+    thread_local! { static SUMS: Cell<[f64; 2]> = const { Cell::new([0.0; 2]) }; }
+    pub(crate) fn add(slot: usize, ms: f64) {
+        SUMS.with(|s| {
+            let mut v = s.get();
+            v[slot] += ms;
+            s.set(v);
+        });
+    }
+    /// (capture ms, instantiate + upload ms) since the last call.
+    pub fn take() -> (f64, f64) {
+        let v = SUMS.with(|s| s.replace([0.0; 2]));
+        (v[0], v[1])
+    }
+}
