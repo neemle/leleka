@@ -17,7 +17,7 @@ use super::{
     cpu_expert_miss::{runtime_error, validate_triplet, CpuMissWorkspace},
     input::binding_error,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
+use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
@@ -194,7 +194,16 @@ impl PoolPath {
 /// stays alive and a later span of the same expert at the same address is the same immutable bytes.
 struct DirectTier {
     pool: DirectCpuPool,
-    admitted: Vec<Option<[ResidentExpertBankSpan; 3]>>,
+    admitted: Vec<Admission>,
+}
+
+/// One routed expert's retained state: its admitted spans and the route bound to it (a top-10 that selects
+/// it in slot 0). The route is immutable bound metadata; every use still opens a source scope that checks
+/// it against the binding and the actual descriptors.
+#[derive(Default)]
+pub(in crate::qwen_forward) struct Admission {
+    spans: Option<[ResidentExpertBankSpan; 3]>,
+    route: Option<MoeExpertWeights>,
 }
 
 /// The all-CPU expert tier over the pinned model's mapped routed weights.
@@ -223,7 +232,7 @@ impl<'a> CpuExpertPool<'a> {
                 let pool = DirectCpuPool::new(workers).map_err(|e| runtime_error(native_cpu_error(e)))?;
                 let mut admitted = Vec::new();
                 admitted.try_reserve_exact(48 * EXPERTS as usize).map_err(|_| Error::InputAllocation)?;
-                admitted.resize_with(48 * EXPERTS as usize, || None);
+                admitted.resize_with(48 * EXPERTS as usize, Admission::default);
                 Some(DirectTier { pool, admitted })
             }
         };
@@ -504,7 +513,7 @@ pub(in crate::qwen_forward) fn admitted_expert(
     binding: &ModelBinding,
     layer: u32,
     expert: u32,
-    admitted: &mut Option<[ResidentExpertBankSpan; 3]>,
+    admitted: &mut Admission,
 ) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))> {
     let (spans, format, _) = open_expert(binding, layer, expert, admitted, true)?;
     Ok((spans, format))
@@ -516,16 +525,20 @@ fn open_expert(
     binding: &ModelBinding,
     layer: u32,
     expert: u32,
-    admitted: &mut Option<[ResidentExpertBankSpan; 3]>,
+    admission: &mut Admission,
     admit: bool,
 ) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool)> {
     if layer >= 48 || expert >= EXPERTS as u32 {
         return Err(Error::InvalidExpert);
     }
-    // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
-    let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
-    let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
-    let members = [(&bound, 0)];
+    if admission.route.is_none() {
+        // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
+        let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
+        admission.route = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+    }
+    let Admission { spans: admitted, route } = admission;
+    let bound = route.as_ref().ok_or(Error::IdentityMismatch)?;
+    let members = [(bound, 0)];
     binding.with_moe_routed_source(&members, binding_error, |source| {
         let operation = (|| {
             source.validate_binding(binding).map_err(binding_error)?;
