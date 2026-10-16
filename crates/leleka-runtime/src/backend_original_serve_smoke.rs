@@ -485,3 +485,281 @@ fn original_serve_conversation_smoke_resume_matches_a_full_read() {
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
     assert_eq!(cached, full, "a resumed request must produce the tokens of a full read");
 }
+
+/// What one request of the coverage smoke returned.
+struct Served {
+    tokens: Vec<i32>,
+    ttft: f64,
+    reused: usize,
+    /// Where the conversation cache placed the request (with `STRATA_CKPT_REREAD` it then read from 0).
+    resume: usize,
+}
+
+/// One request with an optional sampler and cancellation (after `cancel_rounds` committed rounds, or after
+/// `cancel_probes` calls of the cancel flag, which the prefill polls before and during every chunk).
+fn serve_once(
+    stack: &mut OriginalServeStack<'_, '_>,
+    prompt: &[u32],
+    max_new: usize,
+    sampler: Option<&leleka_sampler_ref::SamplerParams>,
+    eos: u32,
+    cancel_rounds: Option<usize>,
+    cancel_probes: Option<usize>,
+) -> Result<Served, ServeError> {
+    let started = std::time::Instant::now();
+    let first = std::cell::Cell::new(None::<f64>);
+    let rounds = std::cell::Cell::new(0usize);
+    let probes = std::cell::Cell::new(0usize);
+    let mut tokens = Vec::new();
+    let result = stack.serve(
+        &request(prompt, max_new, sampler, eos),
+        &mut |round| {
+            if first.get().is_none() {
+                first.set(Some(started.elapsed().as_secs_f64() * 1e3));
+            }
+            rounds.set(rounds.get() + 1);
+            tokens.extend_from_slice(round);
+            Ok(())
+        },
+        &mut || {
+            probes.set(probes.get() + 1);
+            cancel_rounds.is_some_and(|n| rounds.get() >= n) || cancel_probes.is_some_and(|n| probes.get() >= n)
+        },
+    );
+    result.map(|outcome| {
+        assert_eq!(outcome.produced, tokens.len());
+        Served { tokens, ttft: first.get().unwrap_or(f64::NAN), reused: stack.reused_tokens(), resume: stack.resume_point() }
+    })
+}
+
+/// Opens the pinned binding and an Original serve stack with `conversation`, runs `body`, closes everything.
+fn with_stack(
+    conversation: Option<crate::qwen_forward::original_serve_stack::ConversationConfig>,
+    body: impl FnOnce(&mut OriginalServeStack<'_, '_>, &Tokenizer, u32),
+) {
+    assert!(
+        env::var("LELEKA_ORIGINAL_SERVE_SMOKE").is_ok_and(|value| value == "yes"),
+        "explicit Original serve smoke opt-in required"
+    );
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
+    let metadata = artifact.tokenizer();
+    let tokenizer = Tokenizer::from_vocabulary(
+        &metadata.model,
+        &metadata.pre,
+        metadata.tokens.clone(),
+        metadata.merges.clone(),
+        metadata.token_types.clone(),
+    )
+    .expect("verified tokenizer construction failed");
+    let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
+        artifact,
+        &inherited,
+        &required_path("LELEKA_STRA169_MTP_PACK"),
+        &required_path("LELEKA_STRA169_MTP_STAGING"),
+    )
+    .expect("actual pinned KAR+MTP binding failed");
+    binding.load_resident_expert_source().expect("resident expert source load failed");
+    let budget_gib: usize = env::var("LELEKA_ORIGINAL_SERVE_BUDGET_GIB").ok().and_then(|v| v.parse().ok()).unwrap_or(28);
+    let driver = Driver::load().expect("CUDA driver load failed");
+    let device = driver.device(0).expect("CUDA device 0 unavailable");
+    let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
+    let mut config = StackConfig::new(16_384);
+    config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
+    config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    config.conversation = conversation;
+    let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
+        Ok(stack) => stack,
+        Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
+    };
+    body(&mut stack, &tokenizer, eos);
+    stack.close().expect("stack cleanup failed");
+    Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
+}
+
+/// Whether a request read from `read_from` (a restore, or `STRATA_CKPT_REREAD`'s re-read from 0 up to
+/// `reread_to`) cuts its prompt into the same batched chunks as the same request read from 0 with the cache on,
+/// from `read_from` on. Only then must the two produce the same tokens: the batched prefill's arithmetic depends
+/// on how the prompt is split (a root boundary is only cut when reading from 0, a resume point is a boundary the
+/// full read does not have), so different chunks may flip a near tie, with or without the cache.
+fn same_chunks(prompt: &[u32], resume: usize, reread_to: Option<usize>, every: usize, cache: bool) -> bool {
+    use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+    let options = PromptOptions { short_read: 64, force_batched: true, ..PromptOptions::original_mode17(16_384) };
+    let options = if cache {
+        crate::qwen_forward::original_serve_stack::ConversationConfig { prompt_cache_every: every, ..crate::qwen_forward::original_serve_stack::ConversationConfig::original() }
+            .plan_options(options)
+    } else {
+        PromptOptions { prompt_cache: false, turn_token: None, root_min: 0, ..options }
+    };
+    let capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
+    let cuts = |resume: usize, reread_to: Option<usize>| -> Vec<(usize, usize)> {
+        PromptPlan::new(prompt, resume, reread_to, None, options, capacity)
+            .map(|plan| plan.filter(|a| a.path != PromptPath::FinalSeed).map(|a| (a.first, a.count)).collect())
+            .unwrap_or_default()
+    };
+    let full = cuts(0, None);
+    let read = cuts(resume, reread_to);
+    let from = read.first().map_or(prompt.len(), |a| a.0);
+    full.iter().filter(|a| a.0 >= from).copied().collect::<Vec<_>>() == read && full.iter().all(|a| a.0 >= from || a.0 + a.1 <= from)
+}
+
+fn ids(tokens: &[i32]) -> String {
+    tokens.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",")
+}
+
+/// Coverage of the conversation cache on the real model (`--prompt-cache-every` small so a ~4.8k-token prompt
+/// takes periodic checkpoints). Every resumed request is compared token for token with the same request read
+/// from the empty prompt (`forget_conversation`); every check prints a `CONV-CHECK name ok|FAIL` line and the
+/// test fails at the end if any failed:
+/// * determinism: chat A read cold twice in one process (`CONV-DET` lines also print A's tokens, so separate
+///   processes can be compared);
+/// * periodic: a prompt that diverges inside the system prompt past 4096 tokens resumes from the periodic
+///   checkpoint;
+/// * fallback: a follow-up that edits an earlier user turn (does NOT extend the previous prompt) falls back to
+///   the root checkpoint, and an unrelated prompt starts empty;
+/// * sampled: a seeded sampled follow-up resumed equals the same sampled request read from 0;
+/// * cancel in decode, then the next request; cancel during the prefill, then the same prompt again.
+/// `STRATA_CKPT_REREAD=1` turns every resume into a re-read (`reused` is then 0). `LELEKA_CONVERSATION_CACHE=off`
+/// runs the same requests with the cache off (only the determinism and equality checks apply).
+#[test]
+#[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; no live-owner overlap"]
+fn original_serve_conversation_coverage_smoke() {
+    let _ = dbg_el();
+    let cache = env::var("LELEKA_CONVERSATION_CACHE").map_or(true, |v| v != "off");
+    let reread = env::var_os("STRATA_CKPT_REREAD").is_some();
+    let every: usize = env::var("LELEKA_CONVERSATION_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(2048);
+    let conversation = cache.then(|| crate::qwen_forward::original_serve_stack::ConversationConfig {
+        prompt_cache_every: every,
+        ..crate::qwen_forward::original_serve_stack::ConversationConfig::original()
+    });
+    let max_new: usize = env::var("LELEKA_CONVERSATION_MAX_NEW").ok().and_then(|v| v.parse().ok()).unwrap_or(48);
+    let repeat: usize = env::var("LELEKA_CONVERSATION_SYSTEM_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(250);
+    let cancel_probes: usize = env::var("LELEKA_CONVERSATION_CANCEL_PROBES").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    eprintln!("CONV cache={} reread={reread} every={every} max_new={max_new} repeat={repeat}", if cache { "on" } else { "off" });
+    let mut failed: Vec<&'static str> = Vec::new();
+    with_stack(conversation, |stack, tokenizer, eos| {
+        let mut check = |name: &'static str, ok: bool| {
+            eprintln!("CONV-CHECK {name} {}", if ok { "ok" } else { "FAIL" });
+            if !ok {
+                failed.push(name);
+            }
+        };
+        let resumes = cache && !reread;
+        let mut strict = 0usize;
+        let encode = |text: &str| tokenizer.encode(text, true).expect("tokenization failed");
+        let chat = |system: &str, turns: &[(&str, &str)], user: &str| {
+            let mut text = format!("<|im_start|>system\n{system}<|im_end|>\n");
+            for (u, a) in turns {
+                text.push_str(&format!("<|im_start|>user\n{u}<|im_end|>\n<|im_start|>assistant\n{a}<|im_end|>\n"));
+            }
+            text.push_str(&format!("<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n"));
+            text
+        };
+        let greedy = |stack: &mut OriginalServeStack<'_, '_>, prompt: &[u32], what: &str| -> Served {
+            let served = serve_once(stack, prompt, max_new, None, eos, None, None)
+                .unwrap_or_else(|e| panic!("CONV {what} failed: {e:?} health={:?}", stack.health()));
+            eprintln!("CONV {what} n={} reused={} ttft={:.1}ms out={}", prompt.len(), served.reused, served.ttft, ids(&served.tokens));
+            served
+        };
+        let system = format!("{PROMPT} ").repeat(repeat);
+
+        // 1. determinism: chat A read cold twice in this process
+        let a = encode(&chat(&system, &[], "Name three more European capitals."));
+        let a1 = greedy(stack, &a, "A1(cold)");
+        stack.forget_conversation();
+        let a2 = greedy(stack, &a, "A2(cold)");
+        eprintln!("CONV-DET A1 tokens={}", ids(&a1.tokens));
+        eprintln!("CONV-DET A2 tokens={}", ids(&a2.tokens));
+        check("determinism_same_process", a1.tokens == a2.tokens);
+
+        // 2. periodic checkpoint: diverge inside the system prompt, past the 4096 periodic checkpoint
+        let cut = system.len() * 9 / 10;
+        let edited = format!("{} Note: this sentence was inserted. {}", &system[..cut], &system[cut..]);
+        let p = encode(&chat(&edited, &[], "Name three more European capitals."));
+        let shared = p.iter().zip(&a).take_while(|(x, y)| x == y).count();
+        let p_cached = greedy(stack, &p, "P(periodic)");
+        let expected = (shared.min(p.len() - 1) / every) * every;
+        eprintln!("CONV P shared_prefix={shared} expected_resume={expected}");
+        if resumes {
+            check("periodic_resume", every > 0 && p_cached.reused == expected && expected > 0);
+        }
+        stack.forget_conversation();
+        let p_full = greedy(stack, &p, "P(full)");
+        if same_chunks(&p, p_cached.resume, (reread && p_cached.resume > 0).then_some(p_cached.resume), every, cache) { strict += usize::from(p_cached.resume > 0); check("periodic_equal", p_cached.tokens == p_full.tokens); } else { eprintln!("CONV-INFO periodic_equal: different prefill chunks than the full read (equal={})", p_cached.tokens == p_full.tokens); }
+
+        // 3. fallback: the follow-up edits the earlier user turn (it does NOT extend the previous prompt)
+        let reply = tokenizer.decode(&p_full.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos).collect::<Vec<_>>()).unwrap_or_default();
+        let follow = encode(&chat(&edited, &[("Name three other European capitals.", reply.as_str())], "And the capital of Spain?"));
+        let f_cached = greedy(stack, &follow, "F(root fallback)");
+        if resumes {
+            // the edited user turn starts right after the root (the first turn boundary past the system prompt)
+            check("fallback_root", f_cached.reused > 4096 && f_cached.reused < p.len() - 8);
+        }
+        stack.forget_conversation();
+        let f_full = greedy(stack, &follow, "F(full)");
+        if same_chunks(&follow, f_cached.resume, (reread && f_cached.resume > 0).then_some(f_cached.resume), every, cache) { strict += usize::from(f_cached.resume > 0); check("fallback_equal", f_cached.tokens == f_full.tokens); } else { eprintln!("CONV-INFO fallback_equal: different prefill chunks than the full read (equal={})", f_cached.tokens == f_full.tokens); }
+        let unrelated = encode(&chat("You are a terse assistant.", &[], "What is the capital of Poland?"));
+        let u = greedy(stack, &unrelated, "U(unrelated)");
+        check("unrelated_empty", u.reused == 0);
+
+        // 4. sampled: a seeded sampled follow-up of U, resumed vs read from 0
+        let sampler = leleka_sampler_ref::SamplerParams {
+            top_k: 20,
+            top_p: 0.95,
+            min_p: 0.0,
+            temperature: 0.7,
+            min_keep: 1,
+            penalty_last_n: 64,
+            penalty_repeat: 1.1,
+            penalty_freq: 0.0,
+            penalty_present: 0.0,
+            seed: 1234,
+            counter: 0,
+            greedy: false,
+        };
+        let mut q = unrelated.clone();
+        q.extend(u.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos));
+        q.extend(encode("<|im_end|>\n<|im_start|>user\nAnd of Hungary?<|im_end|>\n<|im_start|>assistant\n"));
+        let s_cached = serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled resumed request failed");
+        eprintln!("CONV S(sampled cache) n={} reused={} out={}", q.len(), s_cached.reused, ids(&s_cached.tokens));
+        if resumes {
+            check("sampled_resume", s_cached.reused > 0);
+        }
+        stack.forget_conversation();
+        let s_full = serve_once(stack, &q, max_new, Some(&sampler), eos, None, None).expect("sampled full request failed");
+        eprintln!("CONV S(sampled full) n={} reused={} out={}", q.len(), s_full.reused, ids(&s_full.tokens));
+        if same_chunks(&q, s_cached.resume, (reread && s_cached.resume > 0).then_some(s_cached.resume), every, cache) { strict += usize::from(s_cached.resume > 0); check("sampled_equal", s_cached.tokens == s_full.tokens); } else { eprintln!("CONV-INFO sampled_equal: different prefill chunks than the full read (equal={})", s_cached.tokens == s_full.tokens); }
+
+        // 5. cancel in the decode phase after the first committed round, then the next request
+        let mut q2 = q.clone();
+        q2.extend(s_full.tokens.iter().map(|&t| t as u32).filter(|&t| t != eos));
+        q2.extend(encode("<|im_end|>\n<|im_start|>user\nAnd of Austria?<|im_end|>\n<|im_start|>assistant\n"));
+        let cancelled = serve_once(stack, &q2, max_new, None, eos, Some(1), None);
+        check("cancel_decode_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));
+        check("cancel_decode_healthy", stack.health().is_none());
+        let after = greedy(stack, &q2, "Q2(after decode cancel)");
+        stack.forget_conversation();
+        let q2_full = greedy(stack, &q2, "Q2(full)");
+        if same_chunks(&q2, after.resume, (reread && after.resume > 0).then_some(after.resume), every, cache) { strict += usize::from(after.resume > 0); check("cancel_decode_equal", after.tokens == q2_full.tokens); } else { eprintln!("CONV-INFO cancel_decode_equal: different prefill chunks than the full read (equal={})", after.tokens == q2_full.tokens); }
+
+        // 6. cancel during the prefill of the long prompt, then the same prompt again
+        stack.forget_conversation();
+        let cancelled = serve_once(stack, &a, max_new, None, eos, None, Some(cancel_probes));
+        check("cancel_prefill_reports_cancelled", matches!(cancelled, Err(ServeError::Cancelled)));
+        check("cancel_prefill_healthy", stack.health().is_none());
+        let a3 = greedy(stack, &a, "A3(after prefill cancel)");
+        check("cancel_prefill_equal_cold", a3.tokens == a1.tokens);
+        eprintln!("CONV-DET A3 tokens={}", ids(&a3.tokens));
+        check("final_health", stack.health().is_none());
+        eprintln!("CONV strict resumed comparisons: {strict}");
+        if resumes {
+            check("some_resumed_comparison_is_strict", strict >= 1);
+        }
+    });
+    eprintln!("CONV-SUMMARY failed={failed:?}");
+    assert!(failed.is_empty(), "conversation coverage checks failed: {failed:?}");
+}

@@ -84,8 +84,8 @@ pub(crate) struct StackConfig {
     /// `--kv-resident N`: cells of each QSA layer kept in VRAM, the rest streamed from pinned host memory
     /// (raised to 20480; 0 = the whole context). Default 32768, the window every earlier build used.
     pub(crate) kv_resident: usize,
-    /// generate.cpp's conversation cache (`--prompt-cache` and friends). `None` (the default until the
-    /// real-model smoke has passed on a GPU) reads every request from the empty prompt.
+    /// generate.cpp's conversation cache (`--prompt-cache` and friends); on by default with the Original's
+    /// settings (`--prompt-cache 6`). `None` reads every request from the empty prompt.
     pub(crate) conversation: Option<ConversationConfig>,
     /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
     /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
@@ -102,7 +102,7 @@ impl StackConfig {
             settle_state: false,
             kv_format: KvFormat::Int8,
             kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
-            conversation: None,
+            conversation: Some(ConversationConfig::original()),
             expert_tier: ExpertTierConfig::off(),
         }
     }
@@ -171,6 +171,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     conversation: Option<ServeConversation<StackPoint<'ctx>>>,
     /// Prompt tokens the last request did not read again.
     reused: usize,
+    /// Where the conversation cache placed the last request (`reused`, or the re-read checkpoint's length).
+    resume_point: usize,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
@@ -322,6 +324,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             context,
             conversation,
             reused: 0,
+            resume_point: 0,
             full_policy: mtp_full_policy(&rope),
             scalar_policy: mtp_scalar_policy(&rope),
             config,
@@ -389,6 +392,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
     pub(crate) fn reused_tokens(&self) -> usize {
         self.reused
+    }
+
+    /// The position the conversation cache resumed the last request at (equals `reused_tokens` unless
+    /// `STRATA_CKPT_REREAD` re-read that prefix from 0).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn resume_point(&self) -> usize {
+        self.resume_point
     }
 
     /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.
@@ -913,6 +923,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     }
     fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
         self.reused = 0;
+        self.resume_point = 0;
         let mut conversation = self.conversation.take()?;
         let resume = if self.broken.is_some() {
             conversation.invalidate();
@@ -921,6 +932,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
             match conversation.begin(self, &request.prompt) {
                 Ok(start) => {
                     self.reused = start.read_from;
+                    self.resume_point = start.resume;
                     Some(start.resume)
                 }
                 Err(error) => {
@@ -978,6 +990,16 @@ mod tests {
         assert!(StackConfig { cpu_workers: 0, ..config.clone() }.validate().is_err());
         assert!(StackConfig { cpu_workers: 65, ..config.clone() }.validate().is_err());
         assert!(StackConfig { max_context: i64::MAX, ..config }.validate().is_err());
+    }
+
+    #[test]
+    fn the_conversation_cache_is_on_by_default_with_the_original_settings() {
+        let config = StackConfig::new(4096);
+        let conversation = config.conversation.as_ref().expect("--prompt-cache 6 is the default, as in the Original");
+        assert_eq!((conversation.prompt_cache, conversation.prompt_cache_every, conversation.prompt_cache_root), (6, 16_384, 2048));
+        assert_eq!(conversation.turn_token, Some(TURN_TOKEN));
+        assert!(config.validate().is_ok());
+        assert!(StackConfig { conversation: None, ..config }.validate().is_ok(), "the cache can be turned off");
     }
 
     #[test]
