@@ -14,11 +14,13 @@
 //! (`original_serve_residency::GpuExpertPool`), which hands this pool only the entries it must compute.
 use super::{
     contract::{Error, Result},
-    cpu_expert_miss::{runtime_error, CpuMissWorkspace},
+    cpu_expert_miss::{runtime_error, validate_triplet, CpuMissWorkspace},
     input::binding_error,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
+use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
+use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
+use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
 
 const HIDDEN: usize = 2560;
 const TOP_K: usize = 10;
@@ -27,6 +29,53 @@ const EXPERTS: i32 = 512;
 /// at most 16 jobs / 48 MiB of owned bytes per batch, this keeps a margin below that).
 const JOBS_PER_BATCH: usize = 12;
 const BATCH_ALLOWANCE: usize = 48 << 20;
+
+/// Bring-up timing of the window's host work (`LELEKA_BRINGUP_TRACE` only): per-window sums in ms, printed
+/// and reset by the host after each window. Remove together with the other DBG lines.
+pub(in crate::qwen_forward) mod window_trace {
+    use std::cell::Cell;
+    use std::time::Instant;
+    pub(in crate::qwen_forward) const NAMES: [&str; 13] =
+        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries", "fetch", "pcie_spans", "pcie_experts"];
+    pub(in crate::qwen_forward) const POOL: usize = 0;
+    pub(in crate::qwen_forward) const GPU_SPLIT: usize = 1;
+    pub(in crate::qwen_forward) const PLAN: usize = 2;
+    pub(in crate::qwen_forward) const PREPARE: usize = 3;
+    pub(in crate::qwen_forward) const START: usize = 4;
+    pub(in crate::qwen_forward) const JOIN: usize = 5;
+    pub(in crate::qwen_forward) const VALIDATE: usize = 6;
+    pub(in crate::qwen_forward) const SCATTER: usize = 7;
+    pub(in crate::qwen_forward) const EXPERTS: usize = 8;
+    pub(in crate::qwen_forward) const ENTRIES: usize = 9;
+    pub(in crate::qwen_forward) const FETCH: usize = 10;
+    pub(in crate::qwen_forward) const PCIE_SPANS: usize = 11;
+    pub(in crate::qwen_forward) const PCIE_EXPERTS: usize = 12;
+    thread_local! { static SUMS: Cell<[f64; 13]> = const { Cell::new([0.0; 13]) }; }
+    /// A clock only when tracing.
+    pub(in crate::qwen_forward) fn now() -> Option<Instant> {
+        crate::bringup_trace_enabled().then(Instant::now)
+    }
+    /// Add the time since `from` to `slot` and restart the clock.
+    pub(in crate::qwen_forward) fn lap(slot: usize, from: &mut Option<Instant>) {
+        if let Some(at) = from {
+            let next = Instant::now();
+            add(slot, (next - *at).as_secs_f64() * 1e3);
+            *at = next;
+        }
+    }
+    pub(in crate::qwen_forward) fn add(slot: usize, value: f64) {
+        if crate::bringup_trace_enabled() {
+            SUMS.with(|s| {
+                let mut v = s.get();
+                v[slot] += value;
+                s.set(v);
+            });
+        }
+    }
+    pub(in crate::qwen_forward) fn take() -> [f64; 13] {
+        SUMS.with(|s| s.replace([0.0; 13]))
+    }
+}
 
 /// The expert tier of a window group.
 pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
@@ -117,17 +166,84 @@ pub(in crate::qwen_forward) fn scatter(out: &mut [f32], job: &ExpertJob, values:
     Ok(())
 }
 
+/// How the CPU tier runs a group (`LELEKA_CPU_POOL`, read once when the pool opens).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::qwen_forward) enum PoolPath {
+    /// Default: every routed expert of the group computed straight from the resident expert bank in one
+    /// dispatch over the worker pool, written in place into the mapped destination (no expert copy).
+    Direct,
+    /// `LELEKA_CPU_POOL=legacy` (A/B arm): owned copies of every expert, batches of 12, re-validation, scatter.
+    Legacy,
+    /// `LELEKA_CPU_POOL=crosscheck` (diagnostic): the direct path, then the legacy path on the same group,
+    /// every computed float compared bit for bit; a difference fails the group.
+    Crosscheck,
+}
+impl PoolPath {
+    pub(in crate::qwen_forward) fn from_env() -> Self {
+        match std::env::var("LELEKA_CPU_POOL").as_deref() {
+            Ok("legacy") => Self::Legacy,
+            Ok("crosscheck") => Self::Crosscheck,
+            _ => Self::Direct,
+        }
+    }
+}
+
+/// The direct path's state: the synchronous worker pool and the admitted experts. An expert's three
+/// encoded matrices are admitted (every block's FP16 scale finite: the guard `PreparedJob::new` applied to
+/// each copy) the first time it is routed to the CPU; the admitted spans are retained, so their bank memory
+/// stays alive and a later span of the same expert at the same address is the same immutable bytes.
+struct DirectTier {
+    pool: DirectCpuPool,
+    admitted: Vec<Admission>,
+}
+
+/// One routed expert's retained state: its admitted spans and the route bound to it (a top-10 that selects
+/// it in slot 0). The route is immutable bound metadata; every use still opens a source scope that checks
+/// it against the binding and the actual descriptors.
+#[derive(Default)]
+pub(in crate::qwen_forward) struct Admission {
+    spans: Option<[ResidentExpertBankSpan; 3]>,
+    route: Option<MoeExpertWeights>,
+}
+
 /// The all-CPU expert tier over the pinned model's mapped routed weights.
 pub(in crate::qwen_forward) struct CpuExpertPool<'a> {
     binding: &'a ModelBinding,
-    cpu: CpuMissWorkspace,
+    direct: Option<DirectTier>,
+    legacy: Option<CpuMissWorkspace>,
+    crosscheck: CrosscheckCounts,
+}
+#[derive(Default)]
+struct CrosscheckCounts {
+    groups: u64,
+    rows: u64,
 }
 impl<'a> CpuExpertPool<'a> {
     pub(in crate::qwen_forward) fn new(binding: &'a ModelBinding, workers: i32) -> Result<Self> {
+        Self::with_path(binding, workers, PoolPath::from_env())
+    }
+    pub(in crate::qwen_forward) fn with_path(binding: &'a ModelBinding, workers: i32, path: PoolPath) -> Result<Self> {
         if binding.expert_count() != EXPERTS as u32 || binding.expert_used_count() != TOP_K as u32 {
             return Err(Error::IdentityMismatch);
         }
-        Ok(Self { binding, cpu: CpuMissWorkspace::new(binding, workers).map_err(runtime_error)? })
+        let direct = match path {
+            PoolPath::Legacy => None,
+            PoolPath::Direct | PoolPath::Crosscheck => {
+                let pool = DirectCpuPool::new(workers).map_err(|e| runtime_error(native_cpu_error(e)))?;
+                let mut admitted = Vec::new();
+                admitted.try_reserve_exact(48 * EXPERTS as usize).map_err(|_| Error::InputAllocation)?;
+                admitted.resize_with(48 * EXPERTS as usize, Admission::default);
+                Some(DirectTier { pool, admitted })
+            }
+        };
+        let legacy = match path {
+            PoolPath::Direct => None,
+            PoolPath::Legacy | PoolPath::Crosscheck => Some(CpuMissWorkspace::new(binding, workers).map_err(runtime_error)?),
+        };
+        if path != PoolPath::Direct {
+            eprintln!("leleka-serve cpu expert pool: {path:?} path (LELEKA_CPU_POOL)");
+        }
+        Ok(Self { binding, direct, legacy, crosscheck: CrosscheckCounts::default() })
     }
 }
 impl<'ctx> OriginalServePool<'ctx> for CpuExpertPool<'_> {
@@ -158,9 +274,145 @@ impl CpuExpertPool<'_> {
         {
             return Err(Error::InvalidDimension);
         }
+        let mut clock = window_trace::now();
+        let plan = plan_experts_where(rows.ids, count, include)?;
+        window_trace::lap(window_trace::PLAN, &mut clock);
+        window_trace::add(window_trace::EXPERTS, plan.len() as f64);
+        window_trace::add(window_trace::ENTRIES, plan.iter().map(|j| j.pairs.len()).sum::<usize>() as f64);
+        if self.direct.is_some() {
+            self.run_direct(&rows, sink, include, &plan, &mut clock)?;
+            if self.legacy.is_some() {
+                let results = self.legacy_results(&rows, &plan, &mut clock)?;
+                return self.compare(sink, &plan, &results);
+            }
+            return Ok(());
+        }
+        let results = self.legacy_results(&rows, &plan, &mut clock)?;
+        let mut failure = None;
+        let written = sink.with_output(|out| {
+            if out.len() != count * TOP_K * HIDDEN {
+                failure = Some(Error::InvalidDimension);
+                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+            }
+            if let Some(mask) = include {
+                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
+                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
+                }
+            }
+            for (job_index, values) in &results {
+                if let Err(error) = scatter(out, &plan[*job_index], values) {
+                    failure = Some(error);
+                    return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+                }
+            }
+            Ok(())
+        });
+        window_trace::lap(window_trace::SCATTER, &mut clock);
+        sink_result(written, failure)
+    }
+
+    /// The direct path: per expert one source scope (`admitted_expert`), then the whole group in one
+    /// synchronous dispatch writing every computed row in place.
+    fn run_direct(
+        &mut self,
+        rows: &OriginalVerifyCpuRows<'_>,
+        sink: &mut OriginalVerifyCpuSink<'_, '_>,
+        include: Option<&[bool]>,
+        plan: &[ExpertJob],
+        clock: &mut Option<std::time::Instant>,
+    ) -> Result<()> {
         let binding = self.binding;
         let layer = rows.layer as u32;
-        let plan = plan_experts_where(rows.ids, count, include)?;
+        let count = rows.ids.len() / TOP_K;
+        let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
+        let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
+        sources.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
+        let mut formats = None;
+        let mut ready: Vec<bool> = Vec::new();
+        ready.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
+        let mut mapped = false;
+        for job in plan {
+            let expert = u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?;
+            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
+            let (spans, format, admitted_now) = open_expert(binding, layer, expert, admitted, false)?;
+            if *formats.get_or_insert(format) != format {
+                return Err(Error::IdentityMismatch);
+            }
+            ready.push(admitted_now);
+            mapped |= spans.iter().any(ResidentExpertBankSpan::file_mapped);
+            sources.push(spans);
+        }
+        let mut experts: Vec<BorrowedExpert<'_>> = Vec::new();
+        experts.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
+        for (job, spans) in plan.iter().zip(&sources) {
+            experts.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &job.pairs });
+        }
+        window_trace::lap(window_trace::PREPARE, clock);
+        if let (true, Some((gu, down))) = (mapped, formats) {
+            // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
+            // advised and faulted in on all workers at once, before the admission scans and the compute.
+            for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
+                tier.pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
+            }
+        }
+        window_trace::lap(window_trace::FETCH, clock);
+        // First use: admit every row of the experts not yet admitted (their pages are now resident).
+        for ((job, spans), _) in plan.iter().zip(&sources).zip(&ready).filter(|(_, ready)| !**ready) {
+            let expert = job.expert as u32;
+            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
+            let (again, _, _) = open_expert(binding, layer, expert, admitted, true)?;
+            if again.iter().zip(spans).any(|(a, b)| a.bytes().as_ptr() != b.bytes().as_ptr() || a.bytes().len() != b.bytes().len()) {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        window_trace::lap(window_trace::PREPARE, clock);
+        let mut failure = None;
+        let written = sink.with_output(|out| {
+            if out.len() != count * TOP_K * HIDDEN {
+                failure = Some(Error::InvalidDimension);
+                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+            }
+            if let Some(mask) = include {
+                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
+                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
+                }
+            }
+            if let Some((gu, down)) = formats {
+                // At most 80 distinct experts per group, so one dispatch (MAX_JOBS is 96).
+                for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
+                    let group = BorrowedGroup { tokens: rows.activation, experts: chunk, stride: TOP_K };
+                    if let Err(e) = tier.pool.compute_group(gu, down, &group, out) {
+                        failure = Some(runtime_error(native_cpu_error(e)));
+                        return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+                    }
+                }
+            }
+            Ok(())
+        });
+        window_trace::lap(window_trace::JOIN, clock);
+        sink_result(written, failure)
+    }
+
+    /// The PCIe tier's source spans of `expert`, through the same per-call validation and one-time row
+    /// admission as the CPU's own experts; `None` on the legacy path (the caller keeps its full scan).
+    pub(in crate::qwen_forward) fn admitted_spans(&mut self, layer: u32, expert: u32) -> Option<Result<[ResidentExpertBankSpan; 3]>> {
+        let binding = self.binding;
+        let tier = self.direct.as_mut()?;
+        let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize)?;
+        Some(admitted_expert(binding, layer, expert, admitted).map(|(spans, _)| spans))
+    }
+
+    /// The legacy path's results: owned copies, batches of `JOBS_PER_BATCH` joined in turn, every result
+    /// re-validated against a re-opened source. `(plan index, rows)` for the caller to scatter.
+    fn legacy_results(
+        &mut self,
+        rows: &OriginalVerifyCpuRows<'_>,
+        plan: &[ExpertJob],
+        clock: &mut Option<std::time::Instant>,
+    ) -> Result<Vec<(usize, Box<[f32]>)>> {
+        let binding = self.binding;
+        let layer = rows.layer as u32;
+        let cpu = self.legacy.as_mut().ok_or(Error::IdentityMismatch)?;
         // Every batch is prepared, run and joined before the next; results are held until the whole
         // group is complete so the mapped destination is written in one bounded pass.
         let mut results: Vec<(usize, Box<[f32]>)> = Vec::new();
@@ -179,14 +431,17 @@ impl CpuExpertPool<'_> {
                     inputs.push(&rows.activation[row * HIDDEN..(row + 1) * HIDDEN]);
                 }
                 let prepared = binding.with_moe_routed_source(&members, binding_error, |source| {
-                    let prepared = self.cpu.prepare_scoped(binding, source, 0, &inputs).map_err(runtime_error)?;
+                    let prepared = cpu.prepare_scoped(binding, source, 0, &inputs).map_err(runtime_error)?;
                     source.finish().map_err(binding_error)?;
                     Ok(prepared)
                 })?;
                 jobs.push(prepared);
             }
-            let pending = self.cpu.start(jobs, BATCH_ALLOWANCE).map_err(runtime_error)?;
+            window_trace::lap(window_trace::PREPARE, clock);
+            let pending = cpu.start(jobs, BATCH_ALLOWANCE).map_err(runtime_error)?;
+            window_trace::lap(window_trace::START, clock);
             let completed = pending.join().map_err(runtime_error)?;
+            window_trace::lap(window_trace::JOIN, clock);
             if completed.len() != batch.len() {
                 return Err(Error::IdentityMismatch);
             }
@@ -210,31 +465,143 @@ impl CpuExpertPool<'_> {
                 })?;
                 results.push((batch_index * JOBS_PER_BATCH + k, done.into_values()));
             }
+            window_trace::lap(window_trace::VALIDATE, clock);
         }
+        Ok(results)
+    }
+
+    /// Crosscheck: the direct rows already in the destination against the legacy rows, bit for bit.
+    fn compare(&mut self, sink: &mut OriginalVerifyCpuSink<'_, '_>, plan: &[ExpertJob], results: &[(usize, Box<[f32]>)]) -> Result<()> {
+        let mut differing = 0usize;
+        let mut compared = 0usize;
         let mut failure = None;
-        let written = sink.with_output(|out| {
-            if out.len() != count * TOP_K * HIDDEN {
-                failure = Some(Error::InvalidDimension);
-                return Err(leleka_cuda_driver::Error::InvalidQwenShape);
-            }
-            if let Some(mask) = include {
-                for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
-                    out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
-                }
-            }
-            for (job_index, values) in &results {
-                if let Err(error) = scatter(out, &plan[*job_index], values) {
-                    failure = Some(error);
+        let read = sink.with_output(|out| {
+            for (job_index, values) in results {
+                let job = &plan[*job_index];
+                if values.len() != job.pairs.len() * HIDDEN {
+                    failure = Some(Error::InvalidDimension);
                     return Err(leleka_cuda_driver::Error::InvalidQwenShape);
+                }
+                for (i, &(row, slot)) in job.pairs.iter().enumerate() {
+                    let at = output_offset(row, slot);
+                    let direct = out.get(at..at + HIDDEN).ok_or(leleka_cuda_driver::Error::InvalidQwenShape)?;
+                    differing += direct.iter().zip(&values[i * HIDDEN..(i + 1) * HIDDEN]).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+                    compared += 1;
                 }
             }
             Ok(())
         });
-        match (written, failure) {
-            (Ok(()), None) => Ok(()),
-            (_, Some(error)) => Err(error),
-            (Err(_), None) => Err(Error::CudaExecution),
+        sink_result(read, failure)?;
+        self.crosscheck.groups += 1;
+        self.crosscheck.rows += compared as u64;
+        if differing != 0 {
+            eprintln!("CROSSCHECK cpu pool: {differing} floats differ in a group of {} experts", plan.len());
+            return Err(Error::IdentityMismatch);
         }
+        if self.crosscheck.groups % 48 == 0 {
+            eprintln!("CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)", self.crosscheck.groups, self.crosscheck.rows);
+        }
+        Ok(())
+    }
+}
+
+/// One routed expert's resident source, opened and validated on every call (binding, the actual
+/// gate/up/down descriptors of exactly this layer and expert, their formats, the bank spans) while its
+/// encoded rows are admitted only on first use: `admitted` retains the checked spans, so the bank bytes
+/// they address stay alive and immutable, and a later span at the same address needs no new scan.
+pub(in crate::qwen_forward) fn admitted_expert(
+    binding: &ModelBinding,
+    layer: u32,
+    expert: u32,
+    admitted: &mut Admission,
+) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))> {
+    let (spans, format, _) = open_expert(binding, layer, expert, admitted, true)?;
+    Ok((spans, format))
+}
+
+/// `admitted_expert` that, with `admit` false, leaves a not yet admitted expert unscanned and says so
+/// (third value false): the caller prefetches it and admits it before any consumer reads it.
+fn open_expert(
+    binding: &ModelBinding,
+    layer: u32,
+    expert: u32,
+    admission: &mut Admission,
+    admit: bool,
+) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool)> {
+    if layer >= 48 || expert >= EXPERTS as u32 {
+        return Err(Error::InvalidExpert);
+    }
+    if admission.route.is_none() {
+        // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
+        let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
+        admission.route = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+    }
+    let Admission { spans: admitted, route } = admission;
+    let bound = route.as_ref().ok_or(Error::IdentityMismatch)?;
+    let members = [(bound, 0)];
+    binding.with_moe_routed_source(&members, binding_error, |source| {
+        let operation = (|| {
+            source.validate_binding(binding).map_err(binding_error)?;
+            let keys = [
+                source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+            ];
+            if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
+                return Err(Error::IdentityMismatch);
+            }
+            let format = validate_triplet(keys).map_err(runtime_error)?;
+            let spans = [
+                source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+            ];
+            let same = |held: &[ResidentExpertBankSpan; 3]| {
+                held.iter().zip(&spans).all(|(a, b)| a.bytes().as_ptr() == b.bytes().as_ptr() && a.bytes().len() == b.bytes().len())
+            };
+            if !admitted.as_ref().is_some_and(same) {
+                *admitted = None;
+                if !admit {
+                    return Ok((spans, format, false));
+                }
+                // First use (or a different span): admit every row of the actual matrices.
+                let checked = [
+                    source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                    source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                    source.mapped_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+                ];
+                if !same(&checked) {
+                    return Err(Error::IdentityMismatch);
+                }
+                *admitted = Some(checked);
+            }
+            Ok((spans, format, true))
+        })();
+        let finish = source.finish().map_err(binding_error);
+        match operation {
+            Err(e) => Err(e),
+            Ok(v) => finish.map(|()| v),
+        }
+    })
+}
+
+fn sink_result(written: leleka_cuda_driver::Result<()>, failure: Option<Error>) -> Result<()> {
+    match (written, failure) {
+        (Ok(()), None) => Ok(()),
+        (_, Some(error)) => Err(error),
+        (Err(_), None) => Err(Error::CudaExecution),
+    }
+}
+
+fn native_cpu_error(error: leleka_native_cpu_expert::Error) -> super::cpu_expert_miss::CpuMissError {
+    use super::cpu_expert_miss::CpuMissError as C;
+    use leleka_native_cpu_expert::Error as E;
+    match error {
+        E::Shape => C::Shape,
+        E::Unsupported => C::Unsupported,
+        E::Allocation | E::BudgetExceeded => C::Allocation,
+        E::NonFinite => C::NonFinite,
+        E::NativeFailure | E::Closed => C::NativeFailure,
     }
 }
 
