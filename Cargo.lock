@@ -1287,6 +1287,7 @@ dependencies = [
  "leleka-cpu-kernels",
  "leleka-cpu-sys",
  "leleka-gguf",
+ "leleka-kar-codec",
 ]
 
 [[package]]
@@ -1339,6 +1340,10 @@ dependencies = [
  "leleka-gptoss-igpu",
  "sysinfo",
 ]
+
+[[package]]
+name = "leleka-kar-codec"
+version = "0.1.0"
 
 [[package]]
 name = "leleka-npu-service"
@@ -2558,6 +2563,7 @@ dependencies = [
  "jsonschema",
  "leleka-gguf",
  "leleka-harmony",
+ "leleka-kar-codec",
  "leleka-tokenizer",
  "libc",
  "regex",

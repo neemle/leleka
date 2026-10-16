@@ -114,10 +114,61 @@ would cost. Teacher-forced against llama.cpp on `table-igpu` (set2; baseline 8-b
 | 5 | 76.4% | 0.112 |
 | 4 | 63.5% | 0.270 |
 
-Plain block rounding of the attention and output layers is not usable below 8 bits on this model; a 2.5-bit format of that
-kind (a KAR-style group-32 scale-plus-planes layout is the same rounding) is far outside what the model tolerates. Only
-calibrated quantization could do better, and that was not tried. The first run of this probe had a half-precision
+Plain block rounding of the attention and output layers is not usable below 8 bits on this model. (An earlier version of
+this note called a KAR layout "the same rounding"; it is not: KAR fits a non-uniform codebook per tensor. The real
+codec was measured afterwards, see the next section.) The first run of this probe had a half-precision
 conversion bug (small scales flushed to zero); the numbers above are from the fixed code.
+
+### Experimental quality probe: the real KAR codec on attention, output and expert weights (2026-10-16)
+
+The KAR codec of the control plane (koference KAR-2: f16 absmax scale per group of 32, then an N-level nested codebook
+fitted to each tensor by optimal top-down splits) moved unchanged into `crates/kar-codec`, which both the control plane
+and the CPU runtime use. `LELEKA_EXPERIMENTAL_KAR_LEVELS=N` encodes and decodes the attention and output Q8_0 weights
+with it (codebook fitted to 65,536 values sampled evenly per tensor) and stores the reconstruction in Q8_0
+(`LELEKA_EXPERIMENTAL_KAR_TENSORS` selects tensors by name); `LELEKA_EXPERIMENTAL_KAR_EXPERT_LEVELS=N` with
+`LELEKA_EXPERIMENTAL_KAR_EXPERT_LAYERS=a-b` does the same for the MXFP4 experts of those layers and stores them in Q8_0.
+Both are probes only: no speed-up, no serving use. Teacher-forced against llama.cpp on `table-igpu` (set2, 770
+positions; baseline 8-bit: 93.4% best-token agreement, mean KL 0.016):
+
+| KAR levels (bits per weight with scale) | attention + output: agreement / mean KL | uniform rounding at the same bits |
+| --- | --- | --- |
+| 6 (6.5) | 83.9% / 0.063 | 81.4% / 0.071 |
+| 5 (5.5) | 79.4% / 0.095 | 76.4% / 0.112 |
+| 4 (4.5) | 68.1% / 0.213 | 63.5% / 0.270 |
+| 3 (3.5) | 39.9% / 0.557 | |
+
+At 4 levels, one group at a time: output layer alone 79.9% / 0.062, `attn_q`+`attn_k` 75.6% / 0.120, `attn_v`+`attn_output`
+72.6% / 0.172. KAR's codebook is worth about half a bit over uniform rounding, but every group is sensitive on its own,
+so no mixed-precision split brings attention or the output layer below 8 bits within the gate. (A rebuild in a clean
+worktree reproduced the 4-level all-tensor run exactly.)
+
+Experts (already MXFP4, 4.25 bits), layers 0-5 only (a quarter of the model; all 24 in Q8_0 would need about 21 GB):
+
+| expert format in layers 0-5 | agreement / mean KL |
+| --- | --- |
+| Q8_0 copy of the MXFP4 values (control) | 92.5% / 0.018 |
+| KAR 3 levels (3.5 bits) | 85.8% / 0.081 |
+| KAR 2 levels (2.5 bits) | 72.9% / 0.166 |
+
+Four levels cannot be fitted (MXFP4 blocks hold too few distinct values for 16 cells), and they would not save bytes.
+Even a quarter of the experts at 3.5 bits costs five times the baseline KL, so KAR below MXFP4 is not usable either. With
+these results no KAR rate saves bytes on gpt-oss-20b within the quality gate; decode stays at 2.56 GB per token.
+
+### iGPU and NPU prefill at the same time (2026-10-16)
+
+The two accelerators are separate compute units, and prefill is compute-bound, so running them together adds
+throughput where decode cannot (`benchmarks/results/igpu-npu-concurrent-prefill-2026-10-16.txt`; `gpu_prefill` and
+`npu_prefill` examples in separate processes, 2048 synthetic tokens each, two rounds, otherwise idle machine):
+
+| | iGPU tok/s | NPU tok/s |
+| --- | --- | --- |
+| alone | 72.7, 76.5 | 69.8, 74.6 |
+| both at once | 59.4, 59.0 | 49.3, 46.7 |
+
+Together they prefilled 4096 tokens in 41.6 and 43.9 s (98 and 93 tok/s), 1.25-1.3x the faster device alone; each slows
+by a fifth to a third (shared memory and the 15 W power budget). Two requests prefilling at once (one per device) could
+use this directly; one prompt would need its batches or its expert products split between the devices, which is not
+built. The figures are an upper bound for such a split: no synchronization between the devices was needed here.
 
 ### Prompt-lookup speculation: measured acceptance on agent-style output (2026-10-15)
 

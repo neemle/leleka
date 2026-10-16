@@ -1,0 +1,16 @@
+# iGPU and NPU prefill alone and at the same time (separate processes), 2026-10-16
+model: gpt-oss-20b-MXFP4.gguf (sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB); synthetic ids, 2048 tokens
+gpu: examples/gpu_prefill (Vulkan, batch 512, LELEKA_SKIP_CPU=1); npu: examples/npu_prefill (leleka-npu-service, Intel AI Boost, batch 2048, graphs cached, LELEKA_SKIP_CPU=1)
+base commit c581730 (branch kar-quality-probe); machine otherwise idle (no other leleka/benchmark process; browser, OneDrive, EDR running); power and clocks not controlled
+per-device times are the prefill alone (model mapping, device setup and service start excluded); the two prefill windows overlap but do not start at the same instant
+
+r1-gpu wall 31.2 s | gpu: gpu prefill: 2048 tokens in 28.16 s (72.7 tok/s), next 27 | npu: 
+r1-npu wall 32.7 s | gpu:  | npu: npu prefill: 2048 tokens in 29.32 s (69.8 tok/s), next 27
+r1-both wall 43.9 s | gpu: gpu prefill: 2048 tokens in 34.49 s (59.4 tok/s), next 27 | npu: npu prefill: 2048 tokens in 41.56 s (49.3 tok/s), next 27
+r2-gpu wall 29.5 s | gpu: gpu prefill: 2048 tokens in 26.76 s (76.5 tok/s), next 27 | npu: 
+r2-npu wall 29.5 s | gpu:  | npu: npu prefill: 2048 tokens in 27.46 s (74.6 tok/s), next 27
+r2-both wall 46.2 s | gpu: gpu prefill: 2048 tokens in 34.69 s (59.0 tok/s), next 27 | npu: npu prefill: 2048 tokens in 43.86 s (46.7 tok/s), next 27
+
+aggregate when both run: 4096 tokens / longest prefill = 98.5 tok/s (r1), 93.4 tok/s (r2); best device alone 72.7-76.5 tok/s
+
+uncontrolled observation (not a result): gpu_prefill of 2048 tokens while a CPU worker benchmark decoded on 14 threads ran at 37.4-39.2 tok/s instead of 70.9

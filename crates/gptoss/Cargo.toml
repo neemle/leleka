@@ -10,6 +10,7 @@ rust-version.workspace = true
 leleka-cpu-kernels = { path = "../cpu-kernels" }
 leleka-cpu-sys = { path = "../cpu-sys" }
 leleka-gguf = { path = "../gguf" }
+leleka-kar-codec = { path = "../kar-codec" }
 
 [dev-dependencies]
 # Tests build tiny quantized models with ggml's own reference quantizers and map files.
