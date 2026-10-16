@@ -526,7 +526,15 @@ fn synthetic_verifier<'ctx>(
             "original_verify_canonical_gdn",
             context.original_verify_canonical_gdn(std::array::from_fn(|_| states.as_slice()), std::array::from_fn(|_| histories.as_slice()))
         );
+        let before_verifier = context.allocated_bytes();
         let mut verifier = need!("OriginalVerifier::new", OriginalVerifier::<OriginalVerifyWindowResources<'_, 'ctx>>::new(context, g));
+        eprintln!(
+            "PREFLIGHT verifier bank device={}MiB mapped_host={}MiB (context allocated {}MiB -> {}MiB)",
+            context.allocated_bytes().saturating_sub(before_verifier) >> 20,
+            verifier.bank().map(|b| b.mapped_bytes()).unwrap_or(0) >> 20,
+            before_verifier >> 20,
+            context.allocated_bytes() >> 20
+        );
 
         // ---- one aggregate per window width plus the commit graph
         let mut windows = Vec::new();
@@ -584,6 +592,7 @@ fn synthetic_verifier<'ctx>(
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(Error::InvalidQwenShape),
             commit,
         );
+        eprintln!("PREFLIGHT after record_all: context allocated {}MiB", context.allocated_bytes() >> 20);
         let recorded_ok = recorded.is_ok();
         let _ = step!(format!("record_all (T=1..{max_t} + commit) in {:?}", started.elapsed()), recorded);
         drop(windows);
