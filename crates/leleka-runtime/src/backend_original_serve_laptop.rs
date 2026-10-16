@@ -104,6 +104,10 @@ fn original_serve_laptop_bench() {
         config.kv_resident = v.parse().expect("LELEKA_ORIGINAL_SERVE_KV_RESIDENT must be a count");
     }
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    // LELEKA_LAPTOP_PROMPT_CACHE=0 reads every request from the empty prompt (the stack default is --prompt-cache 6)
+    if env::var("LELEKA_LAPTOP_PROMPT_CACHE").is_ok_and(|v| v == "0") {
+        config.conversation = None;
+    }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     eprintln!("LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",

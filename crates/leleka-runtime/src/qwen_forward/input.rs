@@ -115,8 +115,11 @@ impl InputStage {
             txn.input_predecessors()?,
             binding.input_constants(),
         )?;
+        let embedding_span = super::prefill_profile::span(super::prefill_profile::Stage::InputEmbedding, None);
         let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
         let streams = ResidualStreams::broadcast(&embedding)?;
+        drop(embedding_span);
+        let _ple_span = super::prefill_profile::span(super::prefill_profile::Stage::InputPle, None);
         let ple = cache.gather(kar, &rows)?;
         Ok(InputReady {
             binding: binding.identity(),

@@ -9,6 +9,22 @@ use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
+/// prefill.cpp `stream_all` order (`begin_prompt_stream`): on for chunks of at least `STRATA_PREFILL_STREAM_MIN`
+/// rows (1024) over a registered bank; `LELEKA_PREFILL_STREAM=0` keeps the per-layer copy ring.
+/// `LELEKA_PREFILL_PCIE_GBPS` (default 45) sizes the copies queued under a GDN layer's kernels.
+fn prompt_stream_settings() -> Option<(usize, f64)> {
+    static SETTINGS: std::sync::OnceLock<Option<(usize, f64)>> = std::sync::OnceLock::new();
+    *SETTINGS.get_or_init(|| {
+        if std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "0") {
+            return None;
+        }
+        let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
+        let gbps = std::env::var("LELEKA_PREFILL_PCIE_GBPS").ok().and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|g| g.is_finite() && *g > 1.0).unwrap_or(45.0);
+        Some((number("STRATA_PREFILL_STREAM_MIN", 1024), gbps * 1e9))
+    })
+}
+
 fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     match key.raw_kind {
         8 => Ok(GdnNativeFormat::Q8_0), 12 => Ok(GdnNativeFormat::Q4K),
@@ -64,6 +80,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         })();
         if let Err(primary) = result { let _ = cache.close(); return Err(primary); }
         Ok(cache)
+    }
+
+    /// End the prompt chunk's expert stream, if any (idempotent; every forward exit calls it).
+    pub(in crate::qwen_forward) fn end_prompt_stream(&mut self) -> Result<()> {
+        match self.original_copy_schedule.as_mut() {
+            Some(schedule) => schedule.end_prompt_stream().map_err(driver_error),
+            None => Ok(()),
+        }
     }
 
     /// The registered retained model bank the prompt path streams from: also the source of the VRAM expert
@@ -161,7 +185,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
         schedule.validate_context(self.context).map_err(driver_error)?;
         let context = self.context;
         let drain = Some(context as &dyn prof::Drain);
+        let last_layer = layer.get() + 1 == binding.layer_count();
         let result = (|| {
+            if layer.get() == 0 && !schedule.prompt_stream_active()
+                && let Some((minimum, bytes_per_second)) = prompt_stream_settings()
+                && read.rows() >= minimum && !bank.pageable()
+            {
+                // the whole chunk's expert stream starts with the first MoE layer
+                schedule.begin_prompt_stream(&read, &bank, 0, bytes_per_second).map_err(driver_error)?;
+                crate::bringup_trace!("DBG prefill stream: begin rows={}", read.rows());
+            }
             // High-only is the selected literal Original mixed BF16 policy.
             let prepare_span = prof::span(PStage::MoePrepare, drain);
             let mut layer_program = program.prepare(read, shared, weights, formats, false)
@@ -228,8 +261,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 routed_formats.ok_or(Error::IdentityMismatch)?, &sources).map_err(driver_error)?;
             drop(ring_span);
             let _span = prof::span(PStage::MoeFinish, drain);
-            layer_program.finish(shared).map_err(driver_error)
+            let block = layer_program.finish(shared).map_err(driver_error)?;
+            if last_layer && schedule.prompt_stream_active() {
+                schedule.end_prompt_stream().map_err(driver_error)?;
+            }
+            Ok(block)
         })();
+        if result.is_err() {
+            // the stream never outlives a failed layer
+            let _ = schedule.end_prompt_stream();
+        }
         if self.context.is_poisoned() || matches!(result, Err(Error::CudaExecution)) { self.failed.set(true); }
         result
     }

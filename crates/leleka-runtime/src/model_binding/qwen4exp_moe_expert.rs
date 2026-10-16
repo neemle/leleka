@@ -926,6 +926,100 @@ impl ModelBinding {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl<'group> MoeRoutedSourceScope<'_, 'group> {
+    /// Inside a group scope (`with_moe_routed_group_source`): make `members` (one job's route, all
+    /// selecting one expert of this layer) the scope's members, with exactly the member checks a new
+    /// `with_moe_routed_source` scope applies, without a new source observation. Every descriptor,
+    /// span and admission request afterwards is validated as in a per-expert scope.
+    pub(crate) fn retarget(&mut self, members: &'group [(&'group MoeExpertWeights, usize)]) -> InputResult<()> {
+        let (first, first_slot) = *members.first().ok_or(E::Range)?;
+        if members.len() > 64 || !first.matches(&self.binding.identity(), self.layer) {
+            return Err(E::Metadata);
+        }
+        let expert = *first.selected.get(first_slot).ok_or(E::Range)?;
+        if expert >= EXPERTS as u32 {
+            return Err(E::Range);
+        }
+        for (weights, slot) in members {
+            if !weights.matches(&self.binding.identity(), self.layer) {
+                return Err(E::Metadata);
+            }
+            if weights.selected.get(*slot) != Some(&expert) {
+                return Err(E::Metadata);
+            }
+        }
+        let source = self.source.as_mut().ok_or(E::Read)?;
+        // Preserve the first Gate geometry check of a fresh scope.
+        let tensor = source.tensor(routed_source_role(MoeMatrixRole::Gate)).map_err(|_| E::Geometry)?;
+        routed_source_descriptor(&self.binding.identity(), first, first_slot, MoeMatrixRole::Gate, tensor)?;
+        source.retarget(expert).map_err(|_| E::Range)?;
+        self.members = members;
+        self.expert = expert;
+        Ok(())
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl ModelBinding {
+    /// One source fence for a whole layer group (generate.cpp reads a group's experts under one
+    /// source): `jobs` holds one route per job, all of one layer. The callback starts on `jobs[0]`
+    /// and moves to every other job with `retarget`, which applies the same member checks; every
+    /// descriptor/span request is validated per job exactly as in `with_moe_routed_source`. Same
+    /// finish discipline: the callback must finish, and a callback error still observes the source.
+    pub(crate) fn with_moe_routed_group_source<'g, T, F>(
+        &'g self,
+        jobs: &'g [[(&'g MoeExpertWeights, usize); 1]],
+        map_source_error: impl Fn(E) -> F,
+        execute: impl FnOnce(&mut MoeRoutedSourceScope<'_, 'g>) -> std::result::Result<T, F>,
+    ) -> std::result::Result<T, F> {
+        let members: &'g [(&'g MoeExpertWeights, usize)] = jobs.first().ok_or(E::Range).map_err(&map_source_error)?;
+        let (first, first_slot) = members[0];
+        if !first.matches(&self.identity(), first.layer) {
+            return Err(map_source_error(E::Metadata));
+        }
+        if jobs.iter().any(|job| !job[0].0.matches(&self.identity(), first.layer)) {
+            return Err(map_source_error(E::Metadata));
+        }
+        let expert = *first.selected.get(first_slot).ok_or(E::Range).map_err(&map_source_error)?;
+        if expert >= EXPERTS as u32 {
+            return Err(map_source_error(E::Range));
+        }
+        let mut artifact = self.artifact.try_borrow_mut().map_err(|_| map_source_error(E::Busy))?;
+        let first_role = first
+            .matrix(MoeExpertSelection::Routed { slot: first_slot }, MoeMatrixRole::Gate)
+            .map_err(&map_source_error)?
+            .role;
+        routed_source_descriptor(
+            &self.identity(),
+            first,
+            first_slot,
+            MoeMatrixRole::Gate,
+            artifact.tensor(first_role).map_err(|_| map_source_error(E::Geometry))?,
+        )
+        .map_err(&map_source_error)?;
+        let source = artifact.begin_routed_moe_source(first.layer, expert).map_err(|_| map_source_error(E::Read))?;
+        let mut scope = MoeRoutedSourceScope { binding: self, members, expert, layer: first.layer, source: Some(source), finished: false };
+        let result = execute(&mut scope);
+        let explicitly_finished = scope.finished;
+        let cleanup = if scope.source.is_some() {
+            scope.finish()
+        } else if scope.finished {
+            Ok(())
+        } else {
+            Err(E::Read)
+        };
+        match result {
+            Err(primary) => Err(primary),
+            Ok(value) if explicitly_finished => cleanup.map(|()| value).map_err(&map_source_error),
+            Ok(_) => {
+                cleanup.map_err(&map_source_error)?;
+                Err(map_source_error(E::Read))
+            }
+        }
+    }
+}
+
 // Direct bound shared descriptors. No selected route is created for preload.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl ModelBinding {

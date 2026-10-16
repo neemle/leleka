@@ -46,6 +46,7 @@ pub mod rust_bench;
 mod rust_quant_grids;
 #[allow(unsafe_code)] mod rust_weight_iq;
 pub use rust_kq::{bf16_rows,bf16_rows_multi};
+pub use rust_platform::advise_will_need;
 
 const H: usize = 2560;
 const FF: usize = 640;
@@ -121,18 +122,34 @@ pub const MAX_OUT_ROWS: usize = 128;
 /// beside the workers (pool.cpp `host_works_`), so nothing crosses a thread boundary by value and every
 /// borrow ends when `compute_group` returns. The encoded bytes are the caller's admitted matrices: this
 /// crate checks extents, pair bounds, disjoint destinations and finite inputs/outputs, never the source.
-pub struct DirectCpuPool { native: ffi::NativePool, workers: usize, failed: bool, _actor: PhantomData<Rc<()>> }
+pub struct DirectCpuPool {
+    native: ffi::NativePool, workers: usize, failed: bool,
+    /// session.cpp `SessionLoopScratch`: the caller (the host loop, which drains beside the workers) is pinned
+    /// once to the first physical core, the one the workers leave free; its previous mask is restored on drop.
+    pin_host: bool, host_mask: Option<[usize; 16]>,
+    _actor: PhantomData<Rc<()>>,
+}
 impl DirectCpuPool {
     pub fn new(workers: i32) -> Result<Self> {
         let native = ffi::NativePool::new(workers)?;
         let workers = native.workers()?;
-        Ok(Self { native, workers, failed: false, _actor: PhantomData })
+        let pin_host = std::env::var("LELEKA_CPU_POOL_PIN_HOST").as_deref() != Ok("off");
+        Ok(Self { native, workers, failed: false, pin_host, host_mask: None, _actor: PhantomData })
+    }
+    fn pin_caller(&mut self) {
+        if self.pin_host && self.host_mask.is_none() {
+            if let (Some(mask), Some(&core)) = (rust_platform::current_affinity(), rust_platform::cores(false).first()) {
+                self.host_mask = Some(mask);
+                rust_platform::pin(core);
+            }
+        }
     }
     pub fn workers(&self) -> usize { self.workers }
     /// Compute every expert of `group` into `out` in one two-phase dispatch (at most `MAX_JOBS` experts,
     /// all of the same gate/up and down formats). Only the pairs' rows of `out` are written.
     pub fn compute_group(&mut self, gu: GateUpFormat, down: DownFormat, group: &BorrowedGroup<'_>, out: &mut [f32]) -> Result<()> {
         if self.failed { return Err(Error::Closed); }
+        self.pin_caller();
         let result = self.native.compute_borrowed(gu.kind(), down.kind(), group, out);
         if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
         result
@@ -144,6 +161,12 @@ impl DirectCpuPool {
         let result = self.native.prefetch_borrowed(gu.kind(), down.kind(), experts);
         if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
         result
+    }
+}
+
+impl Drop for DirectCpuPool {
+    fn drop(&mut self) {
+        if let Some(mask) = self.host_mask.take() { rust_platform::restore_affinity(&mask); }
     }
 }
 

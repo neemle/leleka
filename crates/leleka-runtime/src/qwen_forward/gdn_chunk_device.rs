@@ -147,7 +147,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             // No position-only key or intermediate host state is manufactured.
             owner.state = Some(upload(context, owner.start.prior().values())?);
             owner.next = Some(allocate(context, STATE_ELEMENTS)?);
-            owner.guard = Some(context.gdn_state_finite_guard().map_err(driver_error)?);
+            owner.guard = Some(cache.take_gdn_guard(binding, context)?);
             Ok(())
         })();
         if let Err(primary) = operation {
@@ -563,10 +563,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             })?;
         }
         if let Some(guard) = self.guard.take() {
-            guard.close().map_err(|e| {
-                self.failed.set(true);
-                driver_error(e)
-            })?;
+            cache.return_gdn_guard(guard).inspect_err(|_| self.failed.set(true))?;
         }
         let mut mirror = cache.gdn_mirror(binding, prior.layer().get(), self.context)?;
         let buffer = self.state.take().ok_or(Error::IdentityMismatch)?;

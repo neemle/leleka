@@ -348,6 +348,11 @@ fn original_serve_long_context_streamed_kv_smoke() {
     config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = resident;
+    // A prefill measurement: every request is read from the empty prompt unless
+    // LELEKA_ORIGINAL_SERVE_LONG_CONVERSATION=yes keeps the stack's conversation cache.
+    if !env::var("LELEKA_ORIGINAL_SERVE_LONG_CONVERSATION").is_ok_and(|v| v == "yes") {
+        config.conversation = None;
+    }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     eprintln!("long-smoke capacity={} expert tier {:?}", config.capacity, config.expert_tier);
@@ -359,6 +364,14 @@ fn original_serve_long_context_streamed_kv_smoke() {
     for prompt in &prompts {
     let prompt = prompt.as_slice();
     eprintln!("long-smoke prompt tokens={} kv-resident={resident} max-context={max_context}", prompt.len());
+    // LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR: write the prompt as `prompt<N>.ids` (comma-separated) for the Original's
+    // `--tokens-file`, so both engines read the identical token sequence
+    if let Some(dir) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR") {
+        let path = PathBuf::from(dir).join(format!("prompt{}.ids", prompt.len()));
+        let text = prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
+        std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+        eprintln!("long-smoke prompt ids -> {}", path.display());
+    }
     for pass in 0..repeat {
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();

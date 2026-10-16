@@ -68,6 +68,11 @@ impl<'ctx> GdnStateFiniteGuard<'ctx> {
         Ok(owner)
     }
 
+    /// Whether this guard refused or lost its owners (a failed guard is never reused).
+    pub fn is_failed(&self) -> bool {
+        self.failed || self.context.is_poisoned()
+    }
+
     /// Actual private status allocation; no state buffer is allocated here.
     pub fn allocated_bytes(&self) -> usize {
         self.status.as_ref().map_or(0, |status| status.bytes)

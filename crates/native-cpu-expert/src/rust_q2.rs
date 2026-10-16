@@ -15,13 +15,19 @@ pub(super) unsafe fn dot256(row:&[u8],a:&[&ActQ],r:&mut [f32]) {unsafe {
  acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*a.scale[2*b]),_mm256_cvtepi32_ps(s0),acc[t]);acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*a.scale[2*b+1]),_mm256_cvtepi32_ps(s1),acc[t]);corr[t]+=d*(a.hx[2*b]+a.hx[2*b+1]);}}
  for (t,r) in r.iter_mut().enumerate(){let h=_mm_add_ps(_mm256_castps256_ps128(acc[t]),_mm256_extractf128_ps::<1>(acc[t]));let s=_mm_add_ps(h,_mm_movehl_ps(h,h));*r=_mm_cvtss_f32(_mm_add_ss(s,_mm_movehdup_ps(s)))-corr[t];}
 }}
+/// The Q2_0 rows specialised on the token count; the same operations in the same order per token.
 #[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
 pub(super) unsafe fn dot512(row:&[u8],a:&[&ActQ],r:&mut [f32]) {unsafe {
+ match a.len(){1=>dot512_n::<1>(row,a,r),2=>dot512_n::<2>(row,a,r),3=>dot512_n::<3>(row,a,r),4=>dot512_n::<4>(row,a,r),5=>dot512_n::<5>(row,a,r),6=>dot512_n::<6>(row,a,r),7=>dot512_n::<7>(row,a,r),8=>dot512_n::<8>(row,a,r),_=>panic!("dot512: 1..=8 tokens")}
+}}
+#[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vnni,avx2,fma,f16c")]
+unsafe fn dot512_n<const N:usize>(row:&[u8],a:&[&ActQ],r:&mut [f32]) {unsafe {
+ assert!(N<=8&&a.len()==N&&r.len()==N);
  let mut acc=[_mm512_setzero_ps();8];let mut corr=[_mm512_setzero_ps();8];let base=_mm512_setr_epi32(0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1);let dup=_mm512_setr_epi32(0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7);let nb=row.len()/18;
  for b0 in (0..nb).step_by(8){let n=(nb-b0).min(8);let mask=if n==8{0xffff}else{((1u32<<(2*n))-1)as u16};let mut sc=[0u16;8];for i in 0..n{sc[i]=u16::from_le_bytes([row[(b0+i)*18],row[(b0+i)*18+1]]);}
  let d8=_mm512_castps256_ps512(_mm256_cvtph_ps(_mm_loadu_si128(sc.as_ptr().cast())));let dd=_mm512_maskz_mov_ps(mask,_mm512_permutexvar_ps(dup,d8));let mut p=[_mm512_setzero_ps();8];
- for (t,a) in a.iter().enumerate(){p[t]=_mm512_mul_ps(dd,_mm512_maskz_loadu_ps(mask,a.scale.as_ptr().add(2*b0)));corr[t]=_mm512_fmadd_ps(dd,_mm512_maskz_loadu_ps(mask,a.hx.as_ptr().add(2*b0)),corr[t]);}
- for i in 0..n{let b=b0+i;let packed=_mm_loadu_si128(row.as_ptr().add(b*18+2).cast());let lanes=_mm512_cvtepu16_epi64(packed);let ctrl=_mm512_set1_epi64(0x0e0c0a0806040200);let w=_mm512_and_si512(_mm512_multishift_epi64_epi8(ctrl,lanes),_mm512_set1_epi8(3));let idx=_mm512_add_epi32(base,_mm512_set1_epi32(2*i as i32));for (t,a) in a.iter().enumerate(){let dot=_mm512_dpbusd_epi32(_mm512_setzero_si512(),w,_mm512_loadu_si512(a.q.as_ptr().add(b*64).cast()));acc[t]=_mm512_fmadd_ps(_mm512_permutexvar_ps(idx,p[t]),_mm512_cvtepi32_ps(dot),acc[t]);}}
+ for t in 0..N {let a=a[t];p[t]=_mm512_mul_ps(dd,_mm512_maskz_loadu_ps(mask,a.scale.as_ptr().add(2*b0)));corr[t]=_mm512_fmadd_ps(dd,_mm512_maskz_loadu_ps(mask,a.hx.as_ptr().add(2*b0)),corr[t]);}
+ for i in 0..n{let b=b0+i;let packed=_mm_loadu_si128(row.as_ptr().add(b*18+2).cast());let lanes=_mm512_cvtepu16_epi64(packed);let ctrl=_mm512_set1_epi64(0x0e0c0a0806040200);let w=_mm512_and_si512(_mm512_multishift_epi64_epi8(ctrl,lanes),_mm512_set1_epi8(3));let idx=_mm512_add_epi32(base,_mm512_set1_epi32(2*i as i32));for t in 0..N {let a=a[t];let dot=_mm512_dpbusd_epi32(_mm512_setzero_si512(),w,_mm512_loadu_si512(a.q.as_ptr().add(b*64).cast()));acc[t]=_mm512_fmadd_ps(_mm512_permutexvar_ps(idx,p[t]),_mm512_cvtepi32_ps(dot),acc[t]);}}
  }
- for (t,r) in r.iter_mut().enumerate(){*r=_mm512_reduce_add_ps(acc[t])-_mm512_reduce_add_ps(corr[t]);}
+ for t in 0..N {r[t]=_mm512_reduce_add_ps(acc[t])-_mm512_reduce_add_ps(corr[t]);}
 }}
