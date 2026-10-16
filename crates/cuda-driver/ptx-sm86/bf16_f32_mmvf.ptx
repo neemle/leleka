@@ -1,0 +1,189 @@
+// Adapted from the pinned native operation:
+// engine/strata/src/kernels/cuda/native_bf16.cu
+// SHA-256 70b44795528fb73d636be5914d60f0adaa849a48cc38f309d327a2976c3ed3da
+// and exact BF16 bit expansion in bf16_bits.hpp
+// SHA-256 813b51f17c5c264d642f4d77b3d6e5f35e7ea7310ba87b18b3a2a5bc9185198f.
+// The native implementation is adapted from llama.cpp commit
+// 3cf03257f219afbe7334045ff7c6a06ac68c627d, ggml/src/ggml-cuda/mmvf.cu.
+//
+// MIT License
+// Copyright (c) 2023-2026 The ggml authors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+//
+// Fixed ABI: weights:u64, activation:u64, output:u64, rows:u32, columns:u32.
+// One CTA per row; the launcher selects blockDim.x from 32,64,...,256.
+
+.version 9.0
+.target sm_86
+.address_size 64
+
+.visible .entry leleka_bf16_f32_mmvf(
+    .param .u64 weights,
+    .param .u64 activation,
+    .param .u64 output,
+    .param .u32 rows,
+    .param .u32 columns
+)
+.maxntid 256
+{
+    .reg .pred %p<8>;
+    .reg .b32 %r<16>;
+    .reg .b64 %rd<8>;
+    .reg .f32 %f<8>;
+    .shared .align 4 .b8 partials[128];
+
+    ld.param.u64 %rd0, [weights];
+    ld.param.u64 %rd1, [activation];
+    ld.param.u64 %rd2, [output];
+    ld.param.u32 %r2, [rows];
+    ld.param.u32 %r3, [columns];
+
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %tid.x;
+    mov.u32 %r4, %ntid.x;
+    and.b32 %r5, %r1, 31;
+
+    // For blocks wider than one warp, initialize all 32 shared accumulators
+    // before any block-wide synchronization.
+    setp.le.u32 %p1, %r4, 32;
+    @%p1 bra INIT_DONE;
+    setp.ge.u32 %p2, %r1, 32;
+    @%p2 bra INIT_DONE;
+    mov.u64 %rd7, partials;
+    cvt.u64.u32 %rd6, %r1;
+    shl.b64 %rd6, %rd6, 2;
+    add.u64 %rd6, %rd7, %rd6;
+    st.shared.u32 [%rd6], 0;
+INIT_DONE:
+    setp.le.u32 %p3, %r4, 32;
+    @%p3 bra INIT_SYNC_DONE;
+    bar.sync 0;
+INIT_SYNC_DONE:
+
+    // The host validates positive row/column bounds, even N, exact extents,
+    // overflow, and grid dimensions before attempting this trusted launch.
+    setp.ge.u32 %p0, %r0, %r2;
+    @%p0 bra DONE;
+    mul.wide.u32 %rd3, %r0, %r3;
+    shl.b64 %rd3, %rd3, 1;
+    add.u64 %rd3, %rd0, %rd3;
+
+    shr.u32 %r7, %r3, 1;
+    mov.u32 %r6, %r1;
+    mov.f32 %f4, 0f00000000;
+PAIR_LOOP:
+    setp.ge.u32 %p4, %r6, %r7;
+    @%p4 bra WARP_REDUCE;
+
+    cvt.u64.u32 %rd4, %r6;
+    shl.b64 %rd5, %rd4, 2;
+    add.u64 %rd5, %rd3, %rd5;
+    ld.global.u32 %r8, [%rd5];
+    // BF16 low/high halves become F32 by exact top-half placement.
+    shl.b32 %r9, %r8, 16;
+    and.b32 %r10, %r8, 0xffff0000;
+    mov.b32 %f0, %r9;
+    mov.b32 %f1, %r10;
+
+    shl.b64 %rd5, %rd4, 3;
+    add.u64 %rd5, %rd1, %rd5;
+    ld.global.v2.f32 {%f2, %f3}, [%rd5];
+    // Preserve the native pair order and two distinct round-to-nearest FMAs.
+    fma.rn.ftz.f32 %f4, %f0, %f2, %f4;
+    fma.rn.ftz.f32 %f4, %f1, %f3, %f4;
+
+    add.u32 %r6, %r6, %r4;
+    bra PAIR_LOOP;
+
+WARP_REDUCE:
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 16, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 8, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 4, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 2, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 1, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+
+    setp.le.u32 %p5, %r4, 32;
+    @%p5 bra STORE_ROW;
+    setp.ne.u32 %p6, %r5, 0;
+    @%p6 bra WARP_STORE_DONE;
+    shr.u32 %r13, %r1, 5;
+    cvt.u64.u32 %rd6, %r13;
+    shl.b64 %rd6, %rd6, 2;
+    mov.u64 %rd7, partials;
+    add.u64 %rd6, %rd7, %rd6;
+    st.shared.f32 [%rd6], %f4;
+WARP_STORE_DONE:
+    bar.sync 0;
+
+    // Warp zero combines the per-warp sums using the same XOR tree.
+    setp.ge.u32 %p7, %r1, 32;
+    @%p7 bra STORE_ROW;
+    mov.u64 %rd7, partials;
+    cvt.u64.u32 %rd6, %r5;
+    shl.b64 %rd6, %rd6, 2;
+    add.u64 %rd6, %rd7, %rd6;
+    ld.shared.f32 %f4, [%rd6];
+
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 16, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 8, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 4, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 2, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+    mov.b32 %r11, %f4;
+    shfl.sync.bfly.b32 %r12, %r11, 1, 31, -1;
+    mov.b32 %f5, %r12;
+    add.ftz.f32 %f4, %f4, %f5;
+
+STORE_ROW:
+    setp.ne.u32 %p6, %r1, 0;
+    @%p6 bra DONE;
+    cvt.u64.u32 %rd6, %r0;
+    shl.b64 %rd6, %rd6, 2;
+    add.u64 %rd6, %rd2, %rd6;
+    st.global.f32 [%rd6], %f4;
+DONE:
+    ret;
+}

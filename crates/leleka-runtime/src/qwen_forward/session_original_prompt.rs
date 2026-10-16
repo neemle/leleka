@@ -86,6 +86,25 @@ impl<'driver> OriginalSessionCheckpoint<'driver>{
         for slot in 0..STATE_CAPACITY{if let Some(prior)=&self.qsa[slot]{qsa[slot]=Some(prior.rebased_empty(origin.clone())?);}}
         Ok(Self{origin,predecessors:[-1,-1],ple:None,gdn:std::array::from_fn(|_|None),qsa})
     }
+    /// The position this checkpoint restores to.
+    pub(in crate::qwen_forward) fn next_position(&self)->u64{self.origin.next_position()}
+    /// A conversation checkpoint (generate.cpp `checkpoint_at`) re-stamped onto the session's CURRENT branch
+    /// generation. Every restore bumps the generation, which fences all older checkpoints; the conversation
+    /// cache keeps a chain of checkpoints that are prefixes of the tokens the session holds, and a restore to
+    /// one of them leaves the positional cells below every other one untouched (generate.cpp: "a checkpoint is
+    /// only valid while the positional cells below it still hold ITS tokens"). That token-prefix invariant is
+    /// the conversation policy's to keep (`ConversationManager`); this only refuses another session and a
+    /// position the session has not reached. The GDN/PLE priors are immutable host images; the resident QSA
+    /// priors are re-stamped and their physical index/K-V coverage is checked again when restored.
+    pub(in crate::qwen_forward) fn rebased_onto_current(&self,session:&QwenSession<'driver>)->Result<Self>{
+        let current=session.target_origin()?;
+        let position=self.origin.next_position();
+        if !self.origin.same_session(&current)||position>current.next_position(){return Err(Error::IdentityMismatch);}
+        let origin=super::checkpoint::origin_at(session,position);
+        let mut qsa:[Option<ResidentQsaPrior<'driver>>;STATE_CAPACITY]=std::array::from_fn(|_|None);
+        for slot in 0..STATE_CAPACITY{if let Some(prior)=&self.qsa[slot]{qsa[slot]=Some(prior.restamped(origin.clone())?);}}
+        Ok(Self{origin,predecessors:self.predecessors,ple:self.ple.clone(),gdn:self.gdn.clone(),qsa})
+    }
 }
 impl<'driver> QwenSession<'driver> {
     pub(in crate::qwen_forward) fn original_checkpoint(&mut self,binding:&ModelBinding)->Result<OriginalSessionCheckpoint<'driver>>{

@@ -8,12 +8,13 @@
 //! stack. Each request resets them to the empty prompt (the checkpoints taken at load, re-stamped onto the
 //! current branch generation), conditions the prompt through the executor, and then hands the QSA owners to a
 //! freshly assembled native Verifier for the decode phase; the verifier is closed and the owners are taken
-//! back afterwards (see `original_serve_verifier`). There is no conversation cache: every request starts at
-//! position 0.
+//! back afterwards (see `original_serve_verifier`). With `StackConfig::conversation` set, generate.cpp's
+//! conversation cache decides where a request starts reading instead (`original_serve_conversation`);
+//! without it every request starts at position 0.
 //!
 //! With `StackConfig::expert_tier` on, the stack also owns the VRAM expert tier (`original_serve_residency`):
-//! the cache is opened last, filled from the profile, lent to the prompt path per request and refilled
-//! before the decode phase, whose windows compute the resident experts on the GPU.
+//! the cache is opened last, filled from the profile, lent to the prompt path for each chunk and refilled
+//! before the decode phase (on every exit path), whose windows compute the resident experts on the GPU.
 //!
 //! Nothing here computes a model number. Where an asset or a producer the Original needs is not available the
 //! error comes from its owner and is surfaced untouched (`ServeFailure`).
@@ -41,11 +42,17 @@ use super::{
 };
 use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, PromptPlan};
 use crate::model_binding::qwen4exp_input::ModelBinding;
+use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy, OriginalMtpScalarPolicy,
     OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES, PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
+
+#[path = "original_serve_conversation.rs"]
+mod conversation;
+pub(crate) use conversation::{ConversationConfig, TURN_TOKEN};
+use conversation::{ResumeDevice, ServeConversation};
 
 /// Prompt-chunk capacities the Original prefill admits (`PromptPlan::new`), ascending.
 pub(crate) const ADMITTED_CAPACITIES: [usize; 10] = [256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 16384, 32768];
@@ -71,6 +78,15 @@ pub(crate) struct StackConfig {
     /// Read the verifier's GDN/PLE state back into the session at the end of every request (needed only by
     /// a consumer that reuses the session; the default reset-per-request flow skips the 110 MB transfer).
     pub(crate) settle_state: bool,
+    /// `--kv`: QSA K/V storage. Only `int8` (the production `--kv int8`) has sealed owners; fp16, q4_0 and
+    /// k8v4 are refused (docs/kv-streaming.md).
+    pub(crate) kv_format: KvFormat,
+    /// `--kv-resident N`: cells of each QSA layer kept in VRAM, the rest streamed from pinned host memory
+    /// (raised to 20480; 0 = the whole context). Default 32768, the window every earlier build used.
+    pub(crate) kv_resident: usize,
+    /// generate.cpp's conversation cache (`--prompt-cache` and friends). `None` (the default until the
+    /// real-model smoke has passed on a GPU) reads every request from the empty prompt.
+    pub(crate) conversation: Option<ConversationConfig>,
     /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
     /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
     pub(crate) expert_tier: ExpertTierConfig,
@@ -84,17 +100,31 @@ impl StackConfig {
             coupled: OriginalServeSettings::coupled_from_environment(),
             cpu_workers: CPU_WORKERS,
             settle_state: false,
+            kv_format: KvFormat::Int8,
+            kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
+            conversation: None,
             expert_tier: ExpertTierConfig::off(),
         }
     }
+    /// The streamed KV of this configuration (`None` when the window is not servable).
+    pub(crate) fn kv_footprint(&self) -> Option<leleka_context::geometry::KvStreamFootprint> {
+        leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(self.kv_resident).ok()
+    }
     pub(crate) fn validate(&self) -> Result<()> {
+        if self.kv_format != KvFormat::Int8 {
+            return Err(Error::Unsupported(super::contract::Stage::Session));
+        }
         if !ADMITTED_CAPACITIES.contains(&self.capacity)
+            || self.kv_footprint().is_none()
             || self.capacity > 8192
             || self.max_context < 1
             || self.max_context as u64 > super::contract::serving_cells()
             || !(1..=64).contains(&self.cpu_workers)
         {
             return Err(Error::InvalidDimension);
+        }
+        if let Some(conversation) = &self.conversation {
+            conversation.validate()?;
         }
         self.expert_tier.validate()
     }
@@ -104,6 +134,13 @@ impl StackConfig {
 fn prefill_bytes(options: PrefillLayoutOptions) -> Result<usize> {
     let carve = options.carve().map_err(|e| super::original_serve_verifier::driver_error(&e))?;
     Ok(carve.borrowed_bytes.max(carve.source_bytes_needed))
+}
+
+/// One conversation checkpoint of the stack: the session's Original checkpoint and the draft ring's snapshot,
+/// taken together at a published prompt-chunk boundary.
+struct StackPoint<'ctx> {
+    session: OriginalSessionCheckpoint<'ctx>,
+    draft: OriginalDraftCheckpoint,
 }
 
 fn plan_error(error: PlanError) -> Error {
@@ -130,6 +167,10 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     // The empty-prompt lineage taken at load: the reset target of every request.
     empty_session: OriginalSessionCheckpoint<'ctx>,
     empty_draft: OriginalDraftCheckpoint,
+    /// The conversation cache (checkpoints hold priors and snapshots of the owners below: dropped first).
+    conversation: Option<ServeConversation<StackPoint<'ctx>>>,
+    /// Prompt tokens the last request did not read again.
+    reused: usize,
     // Owners, dependents first (fields drop in declaration order).
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
@@ -137,8 +178,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// The prompt path's own buffers; `None` while it borrows the expert cache's last slots instead.
     arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
     layout: PrefillLayoutOptions,
-    /// The VRAM expert tier (`None`: off), the slots the prompt path borrows per request, the adaptive
-    /// counts that survive requests.
+    /// The VRAM expert tier (`None`: off), the slots the prompt path borrows per chunk, the adaptive counts
+    /// that survive requests.
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
     residency: ResidencyState,
@@ -184,6 +225,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<Self, ServeFailure> {
         crate::bringup_trace!("DBG[{:.0}s] OriginalServeStack::open begin", dbg_el());
         config.validate().map_err(at("config.validate"))?;
+        // generate.cpp: qsa_set_kv_resident before any QSA state exists (every streamed owner sizes from it)
+        leleka_cuda_driver::configure_kv_resident(config.kv_resident).map_err(|_| ServeFailure {
+            error: Error::InvalidDimension,
+            detail: Some(format!("--kv-resident {}: the process already serves another resident KV window", config.kv_resident)),
+        })?;
+        if let Some(footprint) = config.kv_footprint() {
+            operator_note(&footprint.to_string());
+        }
         if !std::ptr::eq(context, &*shared) {
             return Err(failure(Error::IdentityMismatch));
         }
@@ -240,6 +289,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let pool = CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?;
         let empty_session = executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?;
         let empty_draft = draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?;
+        let conversation = config.conversation.clone().map(ServeConversation::new);
         let residency = ResidencyState::new(&config.expert_tier);
         let mut loan = None;
         let expert_cache = match original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity)
@@ -270,6 +320,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         Ok(Self {
             binding,
             context,
+            conversation,
+            reused: 0,
             full_policy: mtp_full_policy(&rope),
             scalar_policy: mtp_scalar_policy(&rope),
             config,
@@ -303,20 +355,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         })
     }
 
-    /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn last_timing(&self) -> (f64, f64) {
-        self.timing
-    }
-    /// The VRAM expert tier's counters (`None` when the tier is off).
-    pub(crate) fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
-        self.expert_cache.as_ref().map(|cache| {
-            let mut stats = self.residency.stats;
-            stats.swaps = cache.swaps();
-            stats
-        })
-    }
-
     /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
     pub(crate) fn health(&self) -> Option<Error> {
         self.broken
@@ -333,12 +371,41 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         run_request(self, request, max_context, emit, cancel)
     }
 
+    /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn last_timing(&self) -> (f64, f64) {
+        self.timing
+    }
+
+    /// The VRAM expert tier's counters (`None` when the tier is off).
+    pub(crate) fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
+        self.expert_cache.as_ref().map(|cache| {
+            let mut stats = self.residency.stats;
+            stats.swaps = cache.swaps();
+            stats
+        })
+    }
+
+    /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
+    pub(crate) fn reused_tokens(&self) -> usize {
+        self.reused
+    }
+
+    /// Drop every conversation checkpoint and the live state: the next request reads its whole prompt.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn forget_conversation(&mut self) {
+        if let Some(conversation) = self.conversation.as_mut() {
+            conversation.invalidate();
+        }
+    }
+
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
         let Self {
-            history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar, moe, dense, output,
-            embedding, ..
+            conversation, history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar, moe,
+            dense, output, embedding, ..
         } = self;
+        drop(conversation);
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
@@ -396,6 +463,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             dense,
             output,
             broken,
+            conversation,
             expert_cache,
             residency,
             ..
@@ -507,9 +575,22 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         });
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
-                        if result.is_ok() && config.settle_state {
-                            if let Err(error) = host.settle_state(&mut verifier) {
-                                broken.get_or_insert(error);
+                        // conversation cache: the session can be continued as is only when the draft ring
+                        // stands at its position (then its recurrent state is settled to match)
+                        let live = conversation.is_some()
+                            && matches!(result, Ok(_) | Err(SpecError::Cancelled))
+                            && host.draft_in_step();
+                        if (result.is_ok() && config.settle_state) || live {
+                            match host.settle_state(&mut verifier) {
+                                Ok(()) if live => {
+                                    if let Some(conversation) = conversation.as_mut() {
+                                        conversation.note_live(host.committed().to_vec());
+                                    }
+                                }
+                                Ok(()) => {}
+                                Err(error) => {
+                                    broken.get_or_insert(error);
+                                }
                             }
                         }
                         let outcome = host.finish();
@@ -543,37 +624,58 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         served
     }
 
-    /// Condition `prompt[..n-1]` through the batched Original prefill, one chunk transaction at a time.
-    /// With the expert tier the prompt path borrows the cache's last slots for the request (the unlent prefix
-    /// still serves its hits) and every lent slot is refilled before the decode phase, also on failure.
+    /// Condition `prompt[resume..n-1]` through the batched Original prefill, one chunk transaction at a time
+    /// (the session and the draft ring stand at `resume`; with the conversation cache's `STRATA_CKPT_REREAD`
+    /// they stand at 0 and the reread segment comes first). After each published chunk the conversation cache
+    /// takes its periodic and turn/root checkpoints.
+    ///
+    /// With the expert tier, the swaps in flight land first (generate.cpp `apply_pending(true)`), every chunk
+    /// borrows the cache's last slots (`prefill_chunk`) and every lent slot is refilled before the decode
+    /// phase, whatever the read's outcome (generate.cpp `refill`).
     fn prefill_phase(
         &mut self,
         request: &ServeRequest,
+        resume: usize,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let Self {
-            binding, config, settings, moe, arena, layout, expert_cache, loan, executor, draft, session, kar, dense,
-            embedding, scalar_policy, ..
-        } = self;
-        let binding: &ModelBinding = *binding;
-        let n = request.prompt.len();
-        crate::bringup_trace!("DBG[{:.0}s] prefill_phase start n={n}", dbg_el());
-        // generate.cpp `apply_pending(true)` at a request start: the swaps in flight land first.
-        if let Some(cache) = expert_cache.as_mut() {
+        if let Some(cache) = self.expert_cache.as_mut() {
             cache.wait_swaps().map_err(|e| SpecError::Forward(super::original_serve_verifier::driver_error(&e)))?;
         }
+        let read = self.prefill_actions(request, resume, cancel);
+        let refilled = match (self.loan, self.expert_cache.as_mut()) {
+            (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache).map(|_| ()),
+            _ => Ok(()),
+        };
+        match (read, refilled) {
+            (Ok(()), Err(error)) => {
+                self.mark_broken(error);
+                Err(SpecError::Forward(error))
+            }
+            (read, _) => read,
+        }
+    }
+
+    fn prefill_actions(
+        &mut self,
+        request: &ServeRequest,
+        resume: usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> std::result::Result<(), SpecError> {
+        let binding: &ModelBinding = self.binding;
+        let n = request.prompt.len();
+        crate::bringup_trace!("DBG[{:.0}s] prefill_phase start n={n} resume={resume}", dbg_el());
         // generate.cpp: mtp.set_prompt_len(n) before the prompt is read; the draft cap and the request's
         // sampling parameters configure the actor for the whole request.
-        executor.set_mtp_prompt_len(binding, n as i64)?;
-        executor.set_mtp_max_drafts(binding, i32::try_from(settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
-        executor.set_mtp_draft_sampling(binding, &request.params)?;
+        self.executor.set_mtp_prompt_len(binding, n as i64)?;
+        self.executor.set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
+        self.executor.set_mtp_draft_sampling(binding, &request.params)?;
         if n < 2 {
             return Ok(());
         }
         let tokens: Vec<u32> = request.prompt.iter().map(|&t| t as u32).collect();
         let source = OriginalPromptInput::from_tokenized(binding, &tokens)?;
         let options = PromptOptions {
-            context_tokens: usize::try_from(config.max_context).map_err(|_| Error::Overflow)?,
+            context_tokens: usize::try_from(self.config.max_context).map_err(|_| Error::Overflow)?,
             prompt_cache: false,
             turn_token: None,
             root_min: 0,
@@ -584,9 +686,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             verify_width: 4,
             auto_max: 8192,
         };
-        let plan = PromptPlan::new(&tokens, 0, None, None, options, config.capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={})", dbg_el(), config.capacity); plan_error(e) })?;
+        let (options, reread_to) = match &self.conversation {
+            Some(conversation) => (conversation.config().plan_options(options), conversation.reread_to()),
+            None => (options, None),
+        };
+        let capacity = self.config.capacity;
+        let plan = PromptPlan::new(&tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
-        let mut actions = Vec::new();
         for action in plan {
             crate::bringup_trace!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
             if action.path == PromptPath::FinalSeed {
@@ -596,47 +702,70 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             let PromptPath::Batched { .. } = action.path else {
                 return Err(Error::IdentityMismatch.into());
             };
-            actions.push((action.first, action.count));
+            if self.session.target_origin()?.next_position() != action.first as u64 {
+                return Err(Error::IdentityMismatch.into());
+            }
+            if cancel() {
+                return Err(SpecError::Cancelled);
+            }
+            self.prefill_chunk(&source, action.count, cancel)?;
+            self.after_prompt_action(&request.prompt, &action);
         }
-        let mut chunks = PromptChunks {
-            binding,
+        if self.session.target_origin()?.next_position() != (n as u64 - 1) {
+            return Err(Error::IdentityMismatch.into());
+        }
+        Ok(())
+    }
+
+    /// One batched chunk of `count` rows from the session's position: the forward transaction and its publication.
+    /// With a loan the chunk's buffers are the expert cache's last slots, lent for this chunk only (the lent
+    /// slots stay misses until `prefill_phase` refills them); otherwise the stack's own buffers.
+    fn prefill_chunk(
+        &mut self,
+        source: &Rc<OriginalPromptInput>,
+        count: usize,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> std::result::Result<(), SpecError> {
+        let Self {
+            binding, moe, arena, layout, expert_cache, loan, executor, draft, session, kar, dense, embedding,
+            scalar_policy, ..
+        } = self;
+        let mut chunk = PromptChunk {
+            binding: *binding,
             executor: &mut *executor,
             dense: &*dense,
             session: &mut *session,
-            source: &source,
+            source,
             kar: kar.as_mut(),
             moe: &mut *moe,
             draft: &mut *draft,
             embedding: &*embedding,
             scalar_policy: &*scalar_policy,
         };
-        let read = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
-            (Some(slots), Some(cache), _) if !actions.is_empty() => {
-                let read = match cache.lend_prefill_tail(slots, *layout) {
-                    Ok(mut lent) => chunks.run(&actions, &mut lent, cancel),
-                    Err(e) => Err(SpecError::Forward(super::original_serve_verifier::driver_error(&e))),
-                };
-                // generate.cpp `refill`: every lent slot is given back before a window reads, whatever happened
-                let refilled = original_serve_residency::refill_lent(binding, &*moe, cache);
-                match (read, refilled) {
-                    (Ok(()), Err(error)) => Err(SpecError::Forward(error)),
-                    (read, _) => read,
-                }
-            }
-            (_, _, Some(own)) => chunks.run(&actions, own, cancel),
-            (_, _, None) if actions.is_empty() => Ok(()),
+        match (*loan, expert_cache.as_mut(), arena.as_mut()) {
+            (Some(slots), Some(cache), _) => match cache.lend_prefill_tail(slots, *layout) {
+                Ok(mut lent) => chunk.run(count, &mut lent, cancel),
+                Err(e) => Err(SpecError::Forward(super::original_serve_verifier::driver_error(&e))),
+            },
+            (_, _, Some(own)) => chunk.run(count, own, cancel),
             _ => Err(Error::IdentityMismatch.into()),
-        };
-        read?;
-        if session.target_origin()?.next_position() != (n as u64 - 1) {
-            return Err(Error::IdentityMismatch.into());
         }
-        Ok(())
+    }
+
+    /// The conversation cache's bookkeeping after a published chunk. A checkpoint that cannot be saved costs
+    /// the cache, never the request: the cache is dropped and the request goes on.
+    fn after_prompt_action(&mut self, prompt: &[i32], action: &crate::backend::original_prompt::PromptAction) {
+        let Some(mut conversation) = self.conversation.take() else { return };
+        if let Err(error) = conversation.after_action(self, prompt, action) {
+            operator_text(&format!("conversation cache: {error}; dropping the cache"));
+            conversation.invalidate();
+        }
+        self.conversation = Some(conversation);
     }
 }
 
-/// The owners one batched prompt chunk needs, so the chunks run over the stack's own buffers or a loan.
-struct PromptChunks<'s, 'ctx> {
+/// The owners one batched prompt chunk needs, so the chunk runs over the stack's own buffers or a loan.
+struct PromptChunk<'s, 'ctx> {
     binding: &'s ModelBinding,
     executor: &'s mut OriginalPromptExecutor<'ctx>,
     dense: &'s DenseWeightCache<'ctx>,
@@ -648,51 +777,42 @@ struct PromptChunks<'s, 'ctx> {
     embedding: &'s OriginalPromptEmbedding<'ctx>,
     scalar_policy: &'s OriginalMtpScalarPolicy,
 }
-impl<'ctx> PromptChunks<'_, 'ctx> {
+impl<'ctx> PromptChunk<'_, 'ctx> {
     fn run(
         &mut self,
-        actions: &[(usize, usize)],
+        count: usize,
         arena: &mut OriginalPrefillArena<'_, 'ctx>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        for &(first, count) in actions {
-            if self.session.target_origin()?.next_position() != first as u64 {
-                return Err(Error::IdentityMismatch.into());
-            }
-            if cancel() {
+        let pending = self.executor.forward(
+            self.binding,
+            self.dense,
+            &mut *self.session,
+            self.source,
+            count,
+            self.kar.as_deref_mut(),
+            &mut *self.moe,
+            &mut *arena,
+            &mut *self.draft,
+            self.embedding,
+            self.scalar_policy,
+            || cancel(),
+        );
+        if let Err(e) = &pending { crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el()); }
+        let pending = match pending {
+            Ok(pending) => pending,
+            Err(error) if cancel() => {
+                let _ = error;
                 return Err(SpecError::Cancelled);
             }
-            let pending = self.executor.forward(
-                self.binding,
-                self.dense,
-                &mut *self.session,
-                self.source,
-                count,
-                self.kar.as_deref_mut(),
-                &mut *self.moe,
-                &mut *arena,
-                &mut *self.draft,
-                self.embedding,
-                self.scalar_policy,
-                || cancel(),
-            );
-            if let Err(e) = &pending { crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el()); }
-            let pending = match pending {
-                Ok(pending) => pending,
-                Err(error) if cancel() => {
-                    let _ = error;
-                    return Err(SpecError::Cancelled);
-                }
-                Err(error) => return Err(SpecError::Forward(error)),
-            };
-            crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
-            pending.publish()?;
-            crate::bringup_trace!("DBG[{:.0}s] published", dbg_el());
-        }
+            Err(error) => return Err(SpecError::Forward(error)),
+        };
+        crate::bringup_trace!("DBG[{:.0}s] forward ok, publishing", dbg_el());
+        pending.publish()?;
+        crate::bringup_trace!("DBG[{:.0}s] published", dbg_el());
         Ok(())
     }
 }
-
 
 static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
@@ -708,6 +828,67 @@ fn operator_note(text: &str) {
 fn operator_line(what: &str, failure: &ServeFailure) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve {what}: {}", failure.describe());
+}
+
+fn operator_text(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "leleka-serve {line}");
+}
+
+/// The conversation cache's device side over the stack's own owners.
+impl<'a, 'ctx> ResumeDevice for OriginalServeStack<'a, 'ctx> {
+    type Point = StackPoint<'ctx>;
+    fn zero(&mut self) -> Result<()> {
+        if RequestOwners::is_fresh(self) {
+            return Ok(());
+        }
+        RequestOwners::reset(self)
+    }
+    fn position(&self) -> Result<u64> {
+        Ok(self.session.target_origin()?.next_position())
+    }
+    fn save(&mut self) -> Result<StackPoint<'ctx>> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        let session = self.executor.checkpoint_session(self.binding, &mut self.session)?;
+        let draft = self.draft.checkpoint(self.binding, &self.session)?;
+        Ok(StackPoint { session, draft })
+    }
+    fn point_position(point: &StackPoint<'ctx>) -> u64 {
+        point.session.next_position()
+    }
+    fn restore(&mut self, point: &StackPoint<'ctx>) -> Result<()> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        // a refused re-stamp touches nothing; a failed physical restore poisons the executor
+        let rebased = point.session.rebased_onto_current(&self.session)?;
+        let restored = self.executor.restore_session(self.binding, &self.dense, &mut self.session, &rebased);
+        if let Err(error) = restored {
+            self.mark_broken(error);
+        }
+        restored
+    }
+    fn restore_draft(&mut self, point: &StackPoint<'ctx>, resume: usize) -> Result<()> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        let result = (|| {
+            self.draft.resume_at(self.binding, &self.dense, &self.session, &point.draft)?;
+            let upto = i64::try_from(resume).map_err(|_| Error::Overflow)?;
+            self.executor.mtp_kv_restore(self.binding, &self.session, &mut self.draft, upto)
+        })();
+        if let Err(error) = result {
+            self.mark_broken(error);
+        }
+        result
+    }
+    fn live_in_step(&self) -> bool {
+        self.broken.is_none()
+            && self.session.original_state_lag().is_none()
+            && self.draft.in_step(self.binding, &self.session)
+    }
 }
 
 impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
@@ -730,10 +911,33 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         }
         result
     }
-    fn prefill(&mut self, request: &ServeRequest, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
+    fn resume(&mut self, request: &ServeRequest) -> Option<usize> {
+        self.reused = 0;
+        let mut conversation = self.conversation.take()?;
+        let resume = if self.broken.is_some() {
+            conversation.invalidate();
+            None
+        } else {
+            match conversation.begin(self, &request.prompt) {
+                Ok(start) => {
+                    self.reused = start.read_from;
+                    Some(start.resume)
+                }
+                Err(error) => {
+                    // the cache is an optimisation: drop it and start from the empty prompt (`reset`)
+                    operator_text(&format!("conversation cache: {error}; reading the whole prompt"));
+                    conversation.invalidate();
+                    None
+                }
+            }
+        };
+        self.conversation = Some(conversation);
+        resume
+    }
+    fn prefill(&mut self, request: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
         let started = Instant::now();
         self.timing = (0.0, 0.0);
-        let result = self.prefill_phase(request, cancel);
+        let result = self.prefill_phase(request, resume, cancel);
         self.timing.0 = started.elapsed().as_secs_f64() * 1e3;
         result
     }
@@ -747,6 +951,12 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         let result = self.decode_phase(request, emit, cancel);
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
         result
+    }
+    fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
+        let completed = self.broken.is_none() && matches!(ended, Ok(()) | Err(ServeError::Cancelled));
+        if let Some(conversation) = self.conversation.as_mut() {
+            conversation.finish(completed);
+        }
     }
 }
 
@@ -768,6 +978,23 @@ mod tests {
         assert!(StackConfig { cpu_workers: 0, ..config.clone() }.validate().is_err());
         assert!(StackConfig { cpu_workers: 65, ..config.clone() }.validate().is_err());
         assert!(StackConfig { max_context: i64::MAX, ..config }.validate().is_err());
+    }
+
+    #[test]
+    fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
+        let config = StackConfig::new(4096);
+        assert_eq!((config.kv_format, config.kv_resident), (KvFormat::Int8, 32_768));
+        assert_eq!(config.kv_footprint().map(|f| f.resident_pages), Some(8192));
+        for kv_resident in [0usize, 1, 20_480, 40_000, 262_144] {
+            assert!(StackConfig { kv_resident, ..config.clone() }.validate().is_ok(), "{kv_resident}");
+        }
+        assert!(StackConfig { kv_resident: 524_292, ..config.clone() }.validate().is_err());
+        for kv_format in [KvFormat::Fp16, KvFormat::Q4_0, KvFormat::K8V4, KvFormat::Int8Keyless] {
+            assert_eq!(
+                StackConfig { kv_format, ..config.clone() }.validate(),
+                Err(Error::Unsupported(crate::qwen_forward::contract::Stage::Session))
+            );
+        }
     }
 
     #[test]

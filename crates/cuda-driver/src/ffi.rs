@@ -737,8 +737,7 @@ mod enabled {
                 // SAFETY: fixed capability selectors and live device returned above.
                 check("cuDeviceGetAttribute", unsafe { attr(slot, key, device) })?;
             }
-            if values[0] != 12
-                || values[1] != 0
+            if !crate::arch_ptx::mmq_cc_ok(values[0], values[1])
                 || values[2] < 52480
                 || !(1..=4096).contains(&values[3])
             {
@@ -751,7 +750,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: pinned immutable NUL-terminated artifact, live owning current context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -817,7 +816,7 @@ mod enabled {
             let mut m = std::ptr::null_mut();
             // SAFETY: ROOT-sealed fixed NUL PTX, actual owning current Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut m, ptx.as_ptr().cast())
+                (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(m as usize)
         }
@@ -876,7 +875,7 @@ mod enabled {
             let mut m = std::ptr::null_mut();
             // SAFETY: pinned immutable NUL PTX in current owned Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut m, ptx.as_ptr().cast())
+                (self.load_module)(&mut m, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(m as usize)
         }
@@ -900,7 +899,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: pinned hand-authored NUL PTX, actual current Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, asset.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(asset).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -970,7 +969,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: sealed immutable NUL asset, live current Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1211,7 +1210,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: exact pinned immutable NUL PTX, current live Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1338,7 +1337,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: fixed NUL-terminated immutable proof PTX, current owner context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1347,7 +1346,7 @@ mod enabled {
             let mut module = std::ptr::null_mut();
             // SAFETY: fixed privately pinned NUL-terminated PTX, current owning Context.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1404,7 +1403,7 @@ mod enabled {
             // SAFETY: validated immutable closed-map NUL-terminated PTX and
             // current owning context. No caller can supply this asset.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, asset.ptx.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(asset.ptx).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1494,7 +1493,7 @@ mod enabled {
             // SAFETY: fixed immutable pinned candidate bytes, NUL terminated,
             // current owned context and writable private opaque output.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, bytes.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(bytes).as_ptr().cast())
             })?;
             ModuleHandle::qwen_success(module as usize)
         }
@@ -1618,7 +1617,7 @@ mod enabled {
             // SAFETY: current owned context, writable module out pointer, and
             // static trusted NUL-terminated PTX remains live indefinitely.
             check("cuModuleLoadData", unsafe {
-                (self.load_module)(&mut module, bytes.as_ptr().cast())
+                (self.load_module)(&mut module, crate::arch_ptx::image(bytes).as_ptr().cast())
             })?;
             if module.is_null() {
                 return Err(Error::InvalidDriverValue("cuModuleLoadData"));

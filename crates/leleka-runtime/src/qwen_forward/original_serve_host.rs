@@ -206,6 +206,19 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
         self.session.publish_original_resident_state(gdn, ple)
     }
 
+    /// The tokens the session holds (the prompt without its last token, then every committed window input):
+    /// generate.cpp's `consumed`, what a continuing request must start with.
+    pub(in crate::qwen_forward) fn committed(&self) -> &[i32] {
+        self.ledger.committed()
+    }
+
+    /// Whether the MTP draft ring stands at the session's position, so the next request could continue from
+    /// the session as is. False after a request that stopped on EOS/length: generate.cpp skips the draft of
+    /// the last window, so the ring never received that window's cells.
+    pub(in crate::qwen_forward) fn draft_in_step(&self) -> bool {
+        !self.ledger.is_failed() && !self.ledger.is_dirty() && self.draft.in_step(self.binding, self.session)
+    }
+
     /// The end of the decode phase: nothing is borrowed from the owners any more except through the
     /// returned outcome. The caller drops the host (releasing its journal reference) before it closes the
     /// verifier and takes the QSA owners back.

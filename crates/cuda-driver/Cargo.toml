@@ -16,6 +16,9 @@ default = []
 cuda-driver = []
 # Model-free GPU probes of the Original expert tier (slot fill from caller bytes); never a production path.
 expert-tier-probe = []
+# Embed the sm_86 companions of the sealed sm_120 PTX (crates/cuda-driver/ptx-sm86, docs/sm86-assets.md) and swap them
+# in at module-load time on 8.6 <= cc < 12.0 devices. Off by default: the default build is the sm_120 one.
+sm86 = []
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 libc = "=0.2.190"

@@ -47,6 +47,10 @@ leleka-backend-api = { path = "../crates/backend-api", features = ["scripted"] }
 strata-control = { path = "../control-plane" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
+[features]
+# Forwards leleka-runtime/sm86 (RTX 30-series companions of the sealed sm_120 PTX; docs/sm86-assets.md).
+sm86 = ["leleka-runtime/sm86"]
+
 [build-dependencies]
 tonic-prost-build = "0.14.6"
 protoc-bin-vendored = "3"

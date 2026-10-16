@@ -151,7 +151,7 @@ mod enabled {
             let operation=(||{
                 for (i,asset) in [index,select,postops,decode_postops].into_iter().enumerate(){let mut m=std::ptr::null_mut();
                     // SAFETY: pinned NUL asset and valid current Context.
-                    check("cuModuleLoadData",unsafe{load(&mut m,asset.as_ptr().cast())})?;
+                    check("cuModuleLoadData",unsafe{load(&mut m,crate::arch_ptx::image(asset).as_ptr().cast())})?;
                     if m.is_null(){return Err(Error::InvalidDriverValue("cuModuleLoadData"));}owner.modules[i]=Some(m as usize);
                 }
                 for e in [Entry::First,Entry::Blocks,Entry::Tail,Entry::Rms,Entry::Rope,Entry::Split,Entry::Scan,Entry::ScoreScan,Entry::Round,Entry::Tc,Entry::ScoreTail,Entry::Topk,Entry::DecodeAppend,Entry::DecodeScores,Entry::DecodeRms,Entry::DecodeRope]{let mut f=std::ptr::null_mut();

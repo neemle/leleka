@@ -29,8 +29,11 @@ __device__ int block_scan(int v, int* warp_sums, int& total) {
     return excl;
 }
 
-extern "C" __global__ void __launch_bounds__(RT) leleka_qsa_resolve(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,const int32_t*ids,const int32_t*steps,int n_q) {
-    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,65536,8192}; const int cap=2051,page_size=4;
+// `n_slots` is the resident page count of the streamed layer (`--kv-resident` / 4; the old kernel baked 8192, i.e.
+// 32768 cells). The host side guarantees n_slots >= RT (kv_stream_resolve's guard) and that one call's distinct
+// blocks fit (n_q x (cap / page_size + 2) <= n_slots). `n_blocks` is not read by the resolve phases.
+extern "C" __global__ void __launch_bounds__(RT) leleka_qsa_resolve(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,const int32_t*ids,const int32_t*steps,int n_q,int64_t n_slots) {
+    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,0,n_slots}; const int cap=2051,page_size=4;
     __shared__ int s_nmiss, s_lookups, s_cut;
     __shared__ int warp_sums[32];
     const int epoch = m.ctl[0] + 1;
@@ -109,7 +112,7 @@ extern "C" __global__ void __launch_bounds__(RT) leleka_qsa_resolve(int32_t*tabl
 
 // One block per missed block (grid-stride): copy its runs from the host copy into its slot, 16 B per thread.
 extern "C" __global__ void leleka_qsa_miss_copy(int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,const uint8_t*sk,const uint8_t*sv,const uint8_t*sks,const uint8_t*svs,uint8_t*dk,uint8_t*dv,uint8_t*dks,uint8_t*dvs) {
-    const KvStreamMap m{nullptr,nullptr,nullptr,nullptr,ctl,miss_block,miss_slot,65536,8192}; const Runs r{{sk,sv,sks,svs},{dk,dv,dks,dvs},{2048,2048,64,64},4};
+    const KvStreamMap m{nullptr,nullptr,nullptr,nullptr,ctl,miss_block,miss_slot,0,0}; const Runs r{{sk,sv,sks,svs},{dk,dv,dks,dvs},{2048,2048,64,64},4};
     const int need = m.ctl[2];
     for (int k = blockIdx.x; k < need; k += gridDim.x) {
         const long long b = m.miss_block[k], sl = m.miss_slot[k];
@@ -122,9 +125,9 @@ extern "C" __global__ void leleka_qsa_miss_copy(int32_t*ctl,int32_t*miss_block,i
 }
 
 // `n_blocks` is the page count of the serving context (cells / 4; 65536 at the trained 262144): the old kernel baked
-// 65536, which would leave every page-table entry past it uninitialised at a larger context.
-extern "C" __global__ void leleka_qsa_stream_reset(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,int64_t n_blocks) {
-    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,n_blocks,8192};
+// 65536, which would leave every page-table entry past it uninitialised at a larger context. `n_slots` as above.
+extern "C" __global__ void leleka_qsa_stream_reset(int32_t*table,int32_t*block,int32_t*stamp,int32_t*ref,int32_t*ctl,int32_t*miss_block,int32_t*miss_slot,int64_t n_blocks,int64_t n_slots) {
+    const KvStreamMap m{table,block,stamp,ref,ctl,miss_block,miss_slot,n_blocks,n_slots};
     const long long i0 = (long long) blockIdx.x * blockDim.x + threadIdx.x, st = (long long) gridDim.x * blockDim.x;
     for (long long i = i0; i < m.n_blocks; i += st) m.page_table[i] = -1;
     for (long long i = i0; i < m.n_slots; i += st) {
