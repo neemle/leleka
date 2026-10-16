@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# An in-process scripted engine for tests. Never enabled by a production crate.
+scripted = []
+
 [dependencies]
 
 [lints]

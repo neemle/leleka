@@ -11,6 +11,8 @@ use std::sync::{
 };
 
 mod load_mode;
+#[cfg(feature = "scripted")]
+pub mod scripted;
 pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
 
 /// Version understood by this crate and advertised in [`BackendIdentity`].
