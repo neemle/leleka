@@ -675,6 +675,7 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
     known: &mut SpanCache,
+    defer_wait: bool,
 ) -> Result<usize> {
     let cached = span_cache_enabled();
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
@@ -697,9 +698,26 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
         cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
         refilled += 1;
     }
-    let _span_sync = super::original_serve_profile::span("refill.sync");
-    cache.sync_queued().map_err(|e| driver_error(&e))?;
+    if defer_wait {
+        // the copies run behind the host's assembly of the decode phase; `settle_refill` waits for them before any
+        // window reads the cache
+        return Ok(refilled);
+    }
+    settle_refill(cache)?;
     Ok(refilled)
+}
+
+/// Wait for the refill copies queued by `refill_lent(.., defer_wait = true)` (a no-op when none are queued).
+pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>) -> Result<()> {
+    let _span_sync = super::original_serve_profile::span("refill.sync");
+    cache.sync_queued().map_err(|e| driver_error(&e))
+}
+
+/// `LELEKA_REFILL_DEFER=off`: wait for the lent-slot refill at the end of the prompt phase (the earlier behaviour; A/B control)
+/// instead of behind the decode phase's assembly.
+pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_REFILL_DEFER").is_ok_and(|v| v == "off" || v == "0"))
 }
 
 #[cfg(test)]
