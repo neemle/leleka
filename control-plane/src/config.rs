@@ -834,6 +834,20 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// The documented example stays a valid block: it parses completely and stops only at the
+    /// credential, which comes from the environment.
+    #[test]
+    fn the_runtime_example_config_is_valid_up_to_the_credential() {
+        let dir = temp("runtime-example");
+        let example: serde_json::Value =
+            serde_json::from_str(include_str!("../config.runtime.example.json")).unwrap();
+        let mut value = example.clone();
+        value.as_object_mut().unwrap().remove("api_key_file");
+        let error = load(&dir, value).err().unwrap();
+        assert!(error.contains("LELEKA_RUNTIME_TOKEN is not set"), "{error}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_control_vector_becomes_engine_arguments_after_a_preflight() {
         let dir = temp("cvec");

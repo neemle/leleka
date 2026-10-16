@@ -213,6 +213,23 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
+    /// Open again after a handle was dropped. `flock` belongs to the open file description, and a child
+    /// process that another test forks while the handle is open keeps that description alive until it
+    /// calls exec, so the lock can outlive the `drop` by a few milliseconds under a parallel test run.
+    /// Waiting for it is the test's job; the production rule (a held lock refuses) stays strict.
+    fn reopen(path: &std::path::Path, profile: &Profile) -> Result<(Journal, Entries), String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match Journal::open(path, profile) {
+                Err(error)
+                    if error.contains("already owned") && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                other => return other,
+            }
+        }
+    }
     fn profile() -> Profile {
         Profile {
             schema_version: 1,
@@ -253,11 +270,11 @@ mod tests {
         j.append(&interrupted, &result(&interrupted, "accepted"))
             .unwrap();
         drop(j);
-        let (j, records) = Journal::open(&t.file(), &p).unwrap();
+        let (j, records) = reopen(&t.file(), &p).unwrap();
         assert_eq!(records[&completed.operation_id].1.status, "succeeded");
         assert_eq!(records[&interrupted.operation_id].1.status, "indeterminate");
         drop(j);
-        let (_, again) = Journal::open(&t.file(), &p).unwrap();
+        let (_, again) = reopen(&t.file(), &p).unwrap();
         assert_eq!(again[&interrupted.operation_id].1.reason, "node_restarted");
     }
     #[test]
@@ -318,7 +335,7 @@ mod tests {
         assert!(j.append(&c, &result(&c, "accepted")).is_err());
         drop(j);
         assert_eq!(std::fs::read(t.file()).unwrap(), before);
-        assert!(Journal::open(&t.file(), &p).unwrap().1.is_empty());
+        assert!(reopen(&t.file(), &p).unwrap().1.is_empty());
     }
     #[tokio::test]
     async fn recovered_uncertainty_blocks_new_mutation_and_preserves_lookup() {
@@ -328,6 +345,7 @@ mod tests {
         let c = command();
         j.append(&c, &result(&c, "accepted")).unwrap();
         drop(j);
+        drop(reopen(&t.file(), &p).unwrap());
         let g = p
             .gateway("synthetic-journal-token-32-bytes-value".into())
             .unwrap();

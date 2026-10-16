@@ -3143,6 +3143,23 @@ mod tests {
     use std::{fs, sync::Arc};
     use tokio::sync::mpsc;
 
+    /// Open the durable history again after a handle was dropped. `flock` belongs to the open file
+    /// description; a child another test forks while the handle is open keeps it until exec, so under a
+    /// parallel run the lock can outlive the `drop` by a few milliseconds. The production rule stays strict.
+    fn reopen_history(root: &std::path::Path) -> ResponseHistory {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match ResponseHistory::open(Some(root)) {
+                Err(error)
+                    if error.contains("already in use") && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                other => return other.unwrap(),
+            }
+        }
+    }
+
     fn make_request(extra: Value) -> CreateRequest {
         let mut value = json!({"model": "strata-local", "input": "test", "stream": true});
         value
@@ -3808,7 +3825,7 @@ mod tests {
         let before = history.entries["resp_64"].response.clone();
         assert!(history.delete_committed("resp_1").unwrap());
         drop(history);
-        let mut history = ResponseHistory::open(Some(&root)).unwrap();
+        let mut history = reopen_history(&root);
         assert_eq!(history.entries.len(), 63);
         assert!(history.get("resp_0", "model").is_none());
         assert!(history.get("resp_1", "model").is_none());
@@ -3845,7 +3862,7 @@ mod tests {
         std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(ResponseHistory::open(Some(&root)).is_err());
         std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let history = ResponseHistory::open(Some(&root)).unwrap();
+        let history = reopen_history(&root);
         assert_eq!(history.entries["resp_64"].response, before);
         drop(history);
         let link = root.with_extension("symlink");
