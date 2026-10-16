@@ -604,6 +604,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         drop(serve_span);
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
+                        // STRATA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
+                        let gpu_profile = verifier.profile_report();
+                        if !gpu_profile.is_empty() {
+                            eprintln!("DBG verify-profile:{gpu_profile}");
+                        }
                         // conversation cache: the session can be continued as is only when the draft ring
                         // stands at its position (then its recurrent state is settled to match)
                         let live = conversation.is_some()
@@ -683,7 +688,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         drop(p);
         let _p = profile::span("prefill.refill");
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
-            (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache).map(|_| ()),
+            (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans).map(|_| ()),
             _ => Ok(()),
         };
         match (read, refilled) {
@@ -706,12 +711,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         crate::bringup_trace!("DBG[{:.0}s] prefill_phase start n={n} resume={resume}", dbg_el());
         // generate.cpp: mtp.set_prompt_len(n) before the prompt is read; the draft cap and the request's
         // sampling parameters configure the actor for the whole request.
+        let mtp_setup_span = profile::span("prefill.mtp_setup");
         self.executor.set_mtp_prompt_len(binding, n as i64)?;
         self.executor.set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
         self.executor.set_mtp_draft_sampling(binding, &request.params)?;
+        drop(mtp_setup_span);
         if n < 2 {
             return Ok(());
         }
+        let setup_span = profile::span("prefill.setup");
         let tokens: Vec<u32> = request.prompt.iter().map(|&t| t as u32).collect();
         let source = OriginalPromptInput::from_tokenized(binding, &tokens)?;
         let options = PromptOptions {
@@ -733,6 +741,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let capacity = self.config.capacity;
         let plan = PromptPlan::new(&tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
+        drop(setup_span);
         for action in plan {
             crate::bringup_trace!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
             if action.path == PromptPath::FinalSeed {
@@ -966,6 +975,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         self.reused = 0;
         self.resume_point = 0;
         let mut conversation = self.conversation.take()?;
+        let _resume_span = profile::span("request.resume");
         let resume = if self.broken.is_some() {
             conversation.invalidate();
             None

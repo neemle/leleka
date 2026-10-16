@@ -89,7 +89,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
 
-    let mut config = StackConfig::new(4096);
+    let mut config = StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()

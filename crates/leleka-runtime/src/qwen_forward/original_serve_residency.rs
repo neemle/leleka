@@ -29,6 +29,7 @@ use super::{
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;
+use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
     OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGpuPlan, OriginalVerifyPcieSource,
@@ -338,15 +339,52 @@ impl ResidencyStats {
     }
 }
 
+/// The registered source spans (gate, up, down) of routed experts by (layer, expert), kept for the life of the stack:
+/// the mapped bank never moves, so a span set found once (the per-call scan through the binding costs 30-70 us) is
+/// the span set of every later PCIe stage, adaptive swap and lent-slot refill of that expert.
+/// `LELEKA_SPAN_CACHE=off` looks every set up again (A/B control).
+#[derive(Default)]
+pub(crate) struct SpanCache {
+    sets: std::collections::HashMap<u32, [ResidentExpertBankSpan; 3]>,
+}
+impl std::fmt::Debug for SpanCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SpanCache({} sets)", self.sets.len())
+    }
+}
+fn span_cache_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_SPAN_CACHE").is_ok_and(|v| v == "off" || v == "0"))
+}
+impl SpanCache {
+    fn key(layer: usize, expert: u32) -> u32 {
+        (layer * EXPERTS) as u32 + expert
+    }
+    fn get(&self, layer: usize, expert: u32) -> Option<[ResidentExpertBankSpan; 3]> {
+        self.sets.get(&Self::key(layer, expert)).cloned()
+    }
+    fn contains(&self, layer: usize, expert: u32) -> bool {
+        self.sets.contains_key(&Self::key(layer, expert))
+    }
+    fn insert(&mut self, layer: usize, expert: u32, spans: [ResidentExpertBankSpan; 3]) {
+        self.sets.insert(Self::key(layer, expert), spans);
+    }
+}
+
 /// What survives requests: the routed counts of the adaptive tier (`drive.d.usage`) and the counters.
 #[derive(Debug, Default)]
 pub(crate) struct ResidencyState {
     usage: Vec<f32>,
     pub(crate) stats: ResidencyStats,
+    pub(crate) spans: SpanCache,
 }
 impl ResidencyState {
     pub(crate) fn new(config: &ExpertTierConfig) -> Self {
-        Self { usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() }, stats: ResidencyStats::default() }
+        Self {
+            usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
+            stats: ResidencyStats::default(),
+            spans: SpanCache::default(),
+        }
     }
 }
 
@@ -362,6 +400,64 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) pcie_num: u32,
     pub(in crate::qwen_forward) adapt_every: u32,
     pub(in crate::qwen_forward) adapt_swaps: usize,
+}
+impl GpuExpertPool<'_, '_, '_> {
+    fn source_spans(&mut self, layer: usize, experts: &[u32]) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
+        source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, experts)
+    }
+}
+/// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
+/// tier's admission (or the binding's own scan on the legacy path) and remembered.
+fn source_spans(
+    cpu: &mut CpuExpertPool<'_>,
+    bank: &MappedExpertBank<'_>,
+    moe: &MoeWeightCache<'_>,
+    binding: &ModelBinding,
+    known: &mut SpanCache,
+    layer: usize,
+    experts: &[u32],
+) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
+    {
+        let cached = span_cache_enabled();
+        let fetch: Vec<u32> = if cached {
+            experts.iter().copied().filter(|&e| !known.contains(layer, e)).collect()
+        } else {
+            experts.to_vec()
+        };
+        let mut fetched: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
+        fetched.try_reserve_exact(fetch.len()).map_err(|_| Error::InputAllocation)?;
+        if !fetch.is_empty() {
+            // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
+            // PCIe sources too; the legacy path keeps the per-expert full scan.
+            match cpu.admitted_spans(layer as u32, &fetch) {
+                Some(admitted) => {
+                    for spans_of in admitted? {
+                        if !bank.eligible(&spans_of) {
+                            return Err(Error::IdentityMismatch);
+                        }
+                        fetched.push(spans_of);
+                    }
+                }
+                None => {
+                    for &e in &fetch {
+                        fetched.push(moe.original_expert_spans(binding, layer as u32, e)?);
+                    }
+                }
+            }
+        }
+        if !cached {
+            return Ok(fetched);
+        }
+        for (&e, spans_of) in fetch.iter().zip(fetched) {
+            known.insert(layer, e, spans_of);
+        }
+        let mut spans = Vec::new();
+        spans.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        for &e in experts {
+            spans.push(known.get(layer, e).ok_or(Error::IdentityMismatch)?);
+        }
+        Ok(spans)
+    }
 }
 impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
     fn run_group(
@@ -395,25 +491,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         drop(profile_split);
         let profile_spans = super::original_serve_profile::span("pool.spans");
-        let mut spans = Vec::new();
-        spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
-        // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
-        // PCIe sources too; the legacy path keeps the per-expert full scan.
-        match self.cpu.admitted_spans(layer as u32, &split.pcie_experts) {
-            Some(admitted) => {
-                for spans_of in admitted? {
-                    if !self.bank.eligible(&spans_of) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    spans.push(spans_of);
-                }
-            }
-            None => {
-                for &e in &split.pcie_experts {
-                    spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?);
-                }
-            }
-        }
+        let spans = source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, &split.pcie_experts)?;
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
         super::original_serve_pool::window_trace::add(super::original_serve_pool::window_trace::PCIE_EXPERTS, split.pcie_experts.len() as f64);
         drop(profile_spans);
@@ -461,16 +539,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
-            let spans = match self.cpu.admitted_spans(swap.layer as u32, &[swap.incoming as u32]) {
-                Some(admitted) => {
-                    let admitted = admitted?.pop().ok_or(Error::IdentityMismatch)?;
-                    if !self.bank.eligible(&admitted) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    admitted
-                }
-                None => self.moe.original_expert_spans(self.binding, swap.layer as u32, swap.incoming as u32)?,
-            };
+            let spans = self.source_spans(swap.layer, &[swap.incoming as u32])?.pop().ok_or(Error::IdentityMismatch)?;
             self.cache.swap_slot_queued(slot, Rc::clone(&self.bank), spans).map_err(|e| driver_error(&e))?;
         }
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
@@ -605,15 +674,30 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     binding: &ModelBinding,
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
+    known: &mut SpanCache,
 ) -> Result<usize> {
+    let cached = span_cache_enabled();
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let mut refilled = 0usize;
     for slot in 0..cache.slots() {
         let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
-        let spans = moe.original_expert_spans(binding, layer as u32, expert as u32)?;
+        let span_spans = super::original_serve_profile::span("refill.spans");
+        let spans = match if cached { known.get(layer, expert as u32) } else { None } {
+            Some(spans) => spans,
+            None => {
+                let spans = moe.original_expert_spans(binding, layer as u32, expert as u32)?;
+                if cached {
+                    known.insert(layer, expert as u32, spans.clone());
+                }
+                spans
+            }
+        };
+        drop(span_spans);
+        let _span_queue = super::original_serve_profile::span("refill.queue");
         cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
         refilled += 1;
     }
+    let _span_sync = super::original_serve_profile::span("refill.sync");
     cache.sync_queued().map_err(|e| driver_error(&e))?;
     Ok(refilled)
 }

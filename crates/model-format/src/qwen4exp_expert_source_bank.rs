@@ -460,6 +460,7 @@ impl ResidentExpertBankLease {
 }
 /// Exact named bank retained from an admitted catalog, not caller bytes/ranges.
 /// `bytes` is initialized immutable addressability, never a finite/pinned proof.
+#[derive(Clone)]
 pub struct ResidentExpertBankMember {
     descriptor: BankDescriptor,
     tensor: Rc<gguf::ResidentTensor>,
@@ -557,6 +558,7 @@ impl Qwen4ExpArtifact {
 
 /// Immutable initialized fixed-expert addressability, not source health,
 /// registration, finite data or a runtime row/Context certificate.
+#[derive(Clone)]
 pub struct ResidentExpertBankSpan {
     member: ResidentExpertBankMember,
     expert: u32,
