@@ -579,6 +579,11 @@ impl ResidentExpertBankSpan {
     pub fn raw_kind(&self) -> u32 {
         self.member.raw_kind()
     }
+    /// The bytes are a read-only shared mapping of the verified shard (the low-RAM source), so a read
+    /// may fault the page in from the file.
+    pub fn file_mapped(&self) -> bool {
+        self.member.file_mapped()
+    }
     pub fn belongs_to(&self, member: &ResidentExpertBankMember) -> bool {
         self.member.descriptor == member.descriptor
             && Rc::ptr_eq(&self.member.tensor, &member.tensor)

@@ -174,6 +174,12 @@ fn borrowed_group_is_bit_identical_to_the_owned_batches() {
                 let mut a = vec![f32::from_bits(0x7fc0_0001); rows * TOP_K * H];
                 let mut b = vec![f32::from_bits(0x7fc0_0001); rows * TOP_K * H];
                 owned_path(&mut owned, gu, down, &bank, &tokens, &jobs, &mut a);
+                if share != 100 {
+                    // the file-mapped source's prefetch phase reads only: the group computes the same bits
+                    let refs: Vec<BorrowedExpert<'_>> =
+                        jobs.iter().map(|(e, pairs)| BorrowedExpert { gate: &bank[*e].gate, up: &bank[*e].up, down: &bank[*e].down, pairs }).collect();
+                    direct.prefetch(gu, down, &refs).expect("prefetch");
+                }
                 borrowed_path(&mut direct, gu, down, &bank, &tokens, &jobs, &mut b);
                 let differing = a.iter().zip(&b).filter(|(x, y)| x.to_bits() != y.to_bits()).count();
                 assert_eq!(differing, 0, "{gu:?} x {down:?} rows={rows} share={share}: {differing} floats differ");

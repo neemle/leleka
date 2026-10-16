@@ -35,8 +35,8 @@ const BATCH_ALLOWANCE: usize = 48 << 20;
 pub(in crate::qwen_forward) mod window_trace {
     use std::cell::Cell;
     use std::time::Instant;
-    pub(in crate::qwen_forward) const NAMES: [&str; 10] =
-        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries"];
+    pub(in crate::qwen_forward) const NAMES: [&str; 11] =
+        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries", "fetch"];
     pub(in crate::qwen_forward) const POOL: usize = 0;
     pub(in crate::qwen_forward) const GPU_SPLIT: usize = 1;
     pub(in crate::qwen_forward) const PLAN: usize = 2;
@@ -47,7 +47,8 @@ pub(in crate::qwen_forward) mod window_trace {
     pub(in crate::qwen_forward) const SCATTER: usize = 7;
     pub(in crate::qwen_forward) const EXPERTS: usize = 8;
     pub(in crate::qwen_forward) const ENTRIES: usize = 9;
-    thread_local! { static SUMS: Cell<[f64; 10]> = const { Cell::new([0.0; 10]) }; }
+    pub(in crate::qwen_forward) const FETCH: usize = 10;
+    thread_local! { static SUMS: Cell<[f64; 11]> = const { Cell::new([0.0; 11]) }; }
     /// A clock only when tracing.
     pub(in crate::qwen_forward) fn now() -> Option<Instant> {
         crate::bringup_trace_enabled().then(Instant::now)
@@ -69,8 +70,8 @@ pub(in crate::qwen_forward) mod window_trace {
             });
         }
     }
-    pub(in crate::qwen_forward) fn take() -> [f64; 10] {
-        SUMS.with(|s| s.replace([0.0; 10]))
+    pub(in crate::qwen_forward) fn take() -> [f64; 11] {
+        SUMS.with(|s| s.replace([0.0; 11]))
     }
 }
 
@@ -316,19 +317,42 @@ impl CpuExpertPool<'_> {
         let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
         sources.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         let mut formats = None;
+        let mut ready: Vec<bool> = Vec::new();
+        ready.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
+        let mut mapped = false;
         for job in plan {
             let expert = u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?;
             let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
-            let (spans, format) = admitted_expert(binding, layer, expert, admitted)?;
+            let (spans, format, admitted_now) = open_expert(binding, layer, expert, admitted, false)?;
             if *formats.get_or_insert(format) != format {
                 return Err(Error::IdentityMismatch);
             }
+            ready.push(admitted_now);
+            mapped |= spans.iter().any(ResidentExpertBankSpan::file_mapped);
             sources.push(spans);
         }
         let mut experts: Vec<BorrowedExpert<'_>> = Vec::new();
         experts.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         for (job, spans) in plan.iter().zip(&sources) {
             experts.push(BorrowedExpert { gate: spans[0].bytes(), up: spans[1].bytes(), down: spans[2].bytes(), pairs: &job.pairs });
+        }
+        window_trace::lap(window_trace::PREPARE, clock);
+        if let (true, Some((gu, down))) = (mapped, formats) {
+            // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
+            // advised and faulted in on all workers at once, before the admission scans and the compute.
+            for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
+                tier.pool.prefetch(gu, down, chunk).map_err(|e| runtime_error(native_cpu_error(e)))?;
+            }
+        }
+        window_trace::lap(window_trace::FETCH, clock);
+        // First use: admit every row of the experts not yet admitted (their pages are now resident).
+        for ((job, spans), _) in plan.iter().zip(&sources).zip(&ready).filter(|(_, ready)| !**ready) {
+            let expert = job.expert as u32;
+            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
+            let (again, _, _) = open_expert(binding, layer, expert, admitted, true)?;
+            if again.iter().zip(spans).any(|(a, b)| a.bytes().as_ptr() != b.bytes().as_ptr() || a.bytes().len() != b.bytes().len()) {
+                return Err(Error::IdentityMismatch);
+            }
         }
         window_trace::lap(window_trace::PREPARE, clock);
         let mut failure = None;
@@ -480,6 +504,19 @@ pub(in crate::qwen_forward) fn admitted_expert(
     expert: u32,
     admitted: &mut Option<[ResidentExpertBankSpan; 3]>,
 ) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))> {
+    let (spans, format, _) = open_expert(binding, layer, expert, admitted, true)?;
+    Ok((spans, format))
+}
+
+/// `admitted_expert` that, with `admit` false, leaves a not yet admitted expert unscanned and says so
+/// (third value false): the caller prefetches it and admits it before any consumer reads it.
+fn open_expert(
+    binding: &ModelBinding,
+    layer: u32,
+    expert: u32,
+    admitted: &mut Option<[ResidentExpertBankSpan; 3]>,
+    admit: bool,
+) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat), bool)> {
     if layer >= 48 || expert >= EXPERTS as u32 {
         return Err(Error::InvalidExpert);
     }
@@ -508,8 +545,11 @@ pub(in crate::qwen_forward) fn admitted_expert(
                 held.iter().zip(&spans).all(|(a, b)| a.bytes().as_ptr() == b.bytes().as_ptr() && a.bytes().len() == b.bytes().len())
             };
             if !admitted.as_ref().is_some_and(same) {
-                // First use (or a different span): admit every row of the actual matrices.
                 *admitted = None;
+                if !admit {
+                    return Ok((spans, format, false));
+                }
+                // First use (or a different span): admit every row of the actual matrices.
                 let checked = [
                     source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
                     source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
@@ -520,7 +560,7 @@ pub(in crate::qwen_forward) fn admitted_expert(
                 }
                 *admitted = Some(checked);
             }
-            Ok((spans, format))
+            Ok((spans, format, true))
         })();
         let finish = source.finish().map_err(binding_error);
         match operation {

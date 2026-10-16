@@ -137,6 +137,14 @@ impl DirectCpuPool {
         if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
         result
     }
+    /// Read every page of the experts' matrices on all workers after `MADV_WILLNEED` on all of them (for a
+    /// file-mapped source; the pairs are ignored). Nothing is computed or written.
+    pub fn prefetch(&mut self, gu: GateUpFormat, down: DownFormat, experts: &[BorrowedExpert<'_>]) -> Result<()> {
+        if self.failed { return Err(Error::Closed); }
+        let result = self.native.prefetch_borrowed(gu.kind(), down.kind(), experts);
+        if matches!(result, Err(Error::NativeFailure | Error::Closed)) { self.failed = true; }
+        result
+    }
 }
 
 pub struct CompletedJob { values: Box<[f32]> }

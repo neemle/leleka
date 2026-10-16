@@ -14,6 +14,13 @@ impl NativePool {
    Err(_)=>{drop(self.pool.take());Err(Error::NativeFailure)}
   }
  }
+ pub(super) fn prefetch_borrowed(&mut self,gu:i32,down:i32,experts:&[super::BorrowedExpert<'_>])->Result<()> {
+  let pool=self.pool.as_mut().ok_or(Error::Closed)?;
+  match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||pool.prefetch_borrowed(gu,down,experts))) {
+   Ok(result)=>result,
+   Err(_)=>{drop(self.pool.take());Err(Error::NativeFailure)}
+  }
+ }
  pub(super) fn compute_batch(&mut self,jobs:&mut [PreparedJob])->Result<()> {
   let pool=self.pool.as_mut().ok_or(Error::Closed)?;
   match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||pool.compute_batch(jobs))) {

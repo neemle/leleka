@@ -44,10 +44,14 @@ impl Shared {
   unsafe {self.execute(i);}self.done.0.fetch_add(1,Ordering::Release);
  }}
  unsafe fn execute(&self,i:usize){unsafe {
-  let b=&*self.batch.get();let per=if b.mode==5{FF}else{H};let mut at=b.rows*i/b.tasks;let end=b.rows*(i+1)/b.tasks;
+  let b=&*self.batch.get();let per=match b.mode{5=>FF,6=>H,_=>2*FF+H};let mut at=b.rows*i/b.tasks;let end=b.rows*(i+1)/b.tasks;
   while at<end{let e=at/per;debug_assert!(e<b.count);let r0=at%per;let r1=per.min(r0+end-at);let j=b.jobs[e];let nr=j.rows as usize;let f=b.format;let gate=std::slice::from_raw_parts(j.gate,f.up_off);let up=std::slice::from_raw_parts(j.up,f.up_off);let down=std::slice::from_raw_parts(j.down,f.bytes-f.down_off);
    let slot=self.split[e].get();let mut g=[0.0f32;MAX_ROWS];let mut u=[0.0f32;MAX_ROWS];
-   if b.mode==5 {
+   if b.mode==7 {
+    // Prefault: read the first and the last byte of every encoded row (rows are contiguous, so every page).
+    for r in r0..r1 {let row=if r<FF{&gate[r*f.gu_row..(r+1)*f.gu_row]}else if r<2*FF{&up[(r-FF)*f.gu_row..(r-FF+1)*f.gu_row]}else{&down[(r-2*FF)*f.down_row..(r-2*FF+1)*f.down_row]};
+     std::ptr::read_volatile(row.as_ptr());std::ptr::read_volatile(row.as_ptr().add(row.len()-1));}
+   } else if b.mode==5 {
     for r in r0..r1 {let gr=&gate[r*f.gu_row..(r+1)*f.gu_row];let ur=&up[r*f.gu_row..(r+1)*f.gu_row];
      if f.gu==42{let mut aa=[&*j.act[0];MAX_ROWS];for t in 0..nr{aa[t]=&*j.act[t];}if dispatch().avx512{super::rust_q2::dot512(gr,&aa[..nr],&mut g[..nr]);super::rust_q2::dot512(ur,&aa[..nr],&mut u[..nr]);}else{super::rust_q2::dot256(gr,&aa[..nr],&mut g[..nr]);super::rust_q2::dot256(ur,&aa[..nr],&mut u[..nr]);}}
      else {let mut yy=[(&*j.nact[0].cast::<NativeAct>()).q.as_slice();MAX_ROWS];for t in 0..nr{yy[t]=(&*j.nact[t].cast::<NativeAct>()).q.as_slice();}let d=dispatch();if (nr as i32)>=d.mt_min&&matches!(f.gu,16|17|18|21|22)&&d.iq512{super::rust_iq::dot_multi512(f.gu,gr,&yy[..nr],&mut g[..nr]);super::rust_iq::dot_multi512(f.gu,ur,&yy[..nr],&mut u[..nr]);}else if (nr as i32)>=d.mt_min&&matches!(f.gu,16|17|18|21|22)&&d.iq256{super::rust_iq::dot_multi256(f.gu,gr,&yy[..nr],&mut g[..nr]);super::rust_iq::dot_multi256(f.gu,ur,&yy[..nr],&mut u[..nr]);}else{for t in 0..nr{g[t]=super::rust_iq::dot_single(f.gu,gr,yy[t]);u[t]=super::rust_iq::dot_single(f.gu,ur,yy[t]);}}}
@@ -99,6 +103,21 @@ impl NativePool {
   // SAFETY: all workers parked after phase 5; job rows were admitted before publication.
   unsafe {let b=&*self.shared.batch.get();for e in 0..count{let rows=b.jobs[e].rows as usize;let s=&mut*self.shared.split[e].get();for t in 0..rows{if f.down==42{if dispatch().avx512{super::rust_quant::q8_one_avx512(&s.ff[t],&mut s.a2[t]);}else{super::rust_quant::q8_one_avx2(&s.ff[t],&mut s.a2[t]);}}else{super::rust_quant::q8_zero(&s.ff[t],&mut s.hq[t].q);}}}}
   self.phase(6,count*H);
+ }
+ /// Fault the borrowed matrices in on every worker (and the caller) after `MADV_WILLNEED` on all of
+ /// them: a file-mapped source's misses become many outstanding reads instead of one serial stream
+ /// (expert_source.cpp `prefetch` on its fetch threads). Reads only; nothing is computed or written.
+ pub fn prefetch_borrowed(&mut self,gu:i32,down:i32,experts:&[super::BorrowedExpert<'_>])->Result<()> {
+  let f=NativeFmt::new(gu,down)?;
+  if !(1..=MAX_JOBS).contains(&experts.len()){return Err(Error::Shape);}
+  for x in experts{if x.gate.len()!=f.up_off||x.up.len()!=f.up_off||x.down.len()!=f.bytes-f.down_off{return Err(Error::Shape);}}
+  for x in experts{for m in [x.gate,x.up,x.down]{super::rust_platform::will_need(m);}}
+  self.shared.wait_parked();
+  // SAFETY: all workers parked; the borrowed matrices outlive this call, which returns only after the
+  // phase finished and the workers parked again. The phase only reads them.
+  unsafe {let b=&mut*self.shared.batch.get();b.format=f;b.count=experts.len();for (e,x) in experts.iter().enumerate(){b.jobs[e]=Job{gate:x.gate.as_ptr(),up:x.up.as_ptr(),down:x.down.as_ptr(),..Job::default()};}}
+  self.phase(7,experts.len()*(2*FF+H));
+  Ok(())
  }
  /// One whole group straight from borrowed encoded matrices into the caller's output rows: a single
  /// two-phase dispatch, no copy of expert bytes or activations. Every borrow ends before this returns;
