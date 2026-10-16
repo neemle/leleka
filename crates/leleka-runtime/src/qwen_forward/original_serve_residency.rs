@@ -562,18 +562,6 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
 ) -> Result<usize> {
-    let refilled = queue_refill_lent(binding, moe, cache)?;
-    cache.sync_queued().map_err(|e| driver_error(&e))?;
-    Ok(refilled)
-}
-
-/// `refill_lent` without its wait: the copies are queued; `OriginalExpertCache::sync_queued` must complete them before
-/// any window reads the cache (the refilled slots are resident only then).
-pub(in crate::qwen_forward) fn queue_refill_lent<'ctx>(
-    binding: &ModelBinding,
-    moe: &MoeWeightCache<'ctx>,
-    cache: &mut OriginalExpertCache<'ctx>,
-) -> Result<usize> {
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let mut refilled = 0usize;
     for slot in 0..cache.slots() {
@@ -582,6 +570,7 @@ pub(in crate::qwen_forward) fn queue_refill_lent<'ctx>(
         cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
         refilled += 1;
     }
+    cache.sync_queued().map_err(|e| driver_error(&e))?;
     Ok(refilled)
 }
 

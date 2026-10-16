@@ -183,8 +183,6 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// that survive requests.
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
-    /// The prompt's lent slots still need their refill (queued by the decode phase beside the window capture).
-    refill_due: bool,
     residency: ResidencyState,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
@@ -344,7 +342,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             layout,
             expert_cache,
             loan,
-            refill_due: false,
             residency,
             timing: (0.0, 0.0),
             executor,
@@ -470,7 +467,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             conversation,
             expert_cache,
             residency,
-            refill_due,
             ..
         } = self;
         let binding: &ModelBinding = *binding;
@@ -507,32 +503,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let owners = executor.take_qsa_owners()?;
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
         let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
-        // generate.cpp `refill` of the prompt's lent slots: queued once the canonical image is uploaded, so the copies
-        // run beside the host-bound window capture, and completed before the first window reads the cache.
-        let mut queued: Option<Result<usize>> = None;
         let p = profile::span("decode.assemble");
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
             pcie_mode,
-            &mut || {
-                if *refill_due {
-                    if let Some(cache) = expert_cache.as_mut() {
-                        *refill_due = false;
-                        queued = Some(original_serve_residency::queue_refill_lent(binding, &*moe, cache));
-                    }
-                }
-            },
         );
         drop(p);
-        if let Some(queued) = queued {
-            let _p = profile::span("decode.refill_sync");
-            let synced = queued.and_then(|_| {
-                expert_cache.as_mut().ok_or(Error::IdentityMismatch)?.sync_queued().map_err(|e| super::original_serve_verifier::driver_error(&e))
-            });
-            if let Err(error) = synced {
-                broken.get_or_insert(error);
-            }
-        }
         crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
         let resources = match assembled {
             Ok(resources) => resources,
@@ -697,11 +673,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         drop(p);
         let _p = profile::span("prefill.refill");
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
-            // a read that succeeded is followed by the decode phase, which refills beside the window capture
-            (Some(_), Some(_)) if read.is_ok() && refill_overlap() => {
-                self.refill_due = true;
-                Ok(())
-            }
             (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache).map(|_| ()),
             _ => Ok(()),
         };
@@ -879,13 +850,6 @@ pub(crate) fn dbg_el() -> f32 {
     DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }
 
-/// `LELEKA_SERVE_REFILL_OVERLAP=off`: refill the prompt's lent slots at the end of the prompt phase (the earlier order;
-/// A/B control). Default: queued by the decode phase beside the window capture.
-fn refill_overlap() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_SERVE_REFILL_OVERLAP").is_ok_and(|v| v == "off" || v == "0"))
-}
-
 fn operator_note(text: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve {text}");
@@ -1016,14 +980,6 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = Instant::now();
         let result = self.decode_phase(request, emit, cancel);
-        // A decode phase that stopped before its window capture leaves the refill to be done here.
-        if std::mem::take(&mut self.refill_due) {
-            if let Some(cache) = self.expert_cache.as_mut() {
-                if let Err(error) = original_serve_residency::refill_lent(self.binding, &self.moe, cache) {
-                    self.mark_broken(error);
-                }
-            }
-        }
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
         profile::add("prefill.phase", self.timing.0);
