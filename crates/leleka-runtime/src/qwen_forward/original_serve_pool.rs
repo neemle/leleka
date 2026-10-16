@@ -201,7 +201,7 @@ struct DirectTier {
     routes: Vec<Option<MoeExpertWeights>>,
     /// One source fence per layer group (default) or one per job (`LELEKA_CPU_POOL_FENCE=job`, A/B arm).
     group_fence: bool,
-    /// The router lookahead over a file-mapped source (`LELEKA_CPU_POOL_LOOKAHEAD=off` disables it).
+    /// The router lookahead over a file-mapped source (opt-in: `LELEKA_CPU_POOL_LOOKAHEAD=on`).
     lookahead_enabled: bool,
     lookahead: Option<RouterLookahead>,
     /// Which experts of the next layer the VRAM tier holds (set by the tier before each group).
@@ -410,7 +410,9 @@ impl<'a> CpuExpertPool<'a> {
                 if !group_fence {
                     eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
                 }
-                let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() != Ok("off");
+                // Opt-in, like the Original's: on the 8-core laptop with a warm page cache it measured no gain, and
+                // its router GEMVs (~0.7 ms per layer) compete with the workers for the cores.
+                let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() == Ok("on");
                 Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize] })
             }
         };
@@ -538,7 +540,7 @@ impl CpuExpertPool<'_> {
             tier.lookahead_enabled = false;
             match tier.start_lookahead(binding) {
                 Ok(lookahead) => {
-                    eprintln!("leleka-serve cpu expert pool: router lookahead on (mapped experts; LELEKA_CPU_POOL_LOOKAHEAD=off disables)");
+                    eprintln!("leleka-serve cpu expert pool: router lookahead on (mapped experts, LELEKA_CPU_POOL_LOOKAHEAD=on)");
                     tier.lookahead = Some(lookahead);
                 }
                 Err(e) => eprintln!("leleka-serve cpu expert pool: WARNING: router lookahead not started ({e:?})"),
