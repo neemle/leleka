@@ -392,6 +392,7 @@ impl Qwen4ExpArtifact {
             shard0_sha256: self.shards[0].artifact_sha256(),
             copied_spans: 0,
             copied_bytes: 0,
+            file_mapped: false,
         };
         self.resident_experts = Some(ResidentExpertBank {
             banks: Rc::new(capture.banks),

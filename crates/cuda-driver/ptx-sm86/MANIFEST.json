@@ -1624,7 +1624,7 @@
    "ptxas": "ok",
    "recipe": "precise",
    "recipe_confidence": "entries+flag-mode",
-   "retarget_rejected": "ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
+   "retarget_rejected": "ptxas /home/para/laptop/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/laptop/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
    "rules": [],
    "sm120_bytes": 1343875,
    "sm120_nvcc": "13.0.88",
@@ -2494,13 +2494,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 23782,
+   "sm120_bytes": 23915,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
-   "sm120_sha256": "748a2e0d5fcd12a9d49a20fa1556190b22b0630680c7a4ef398d901f47f471b3",
+   "sm120_sha256": "8d3ecbaecbf28445ba64485bdff3d91a21d87b85d5939a0152ef2f2414480e22",
    "sm120_stored_nul": true,
-   "sm86_bytes": 23781,
-   "sm86_sha256": "2447167293973383cb42afd73fc280b14f679bae30ad84764ed74bd07d2a6ca8"
+   "sm86_bytes": 23914,
+   "sm86_sha256": "32d96ca6a72f40eda21d51d9f4d4d377c373c63783cc422910883bb8d8d8b08d"
   },
   {
    "entries": 5,
