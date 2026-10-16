@@ -245,3 +245,73 @@ impl<'ctx> KarPleCache<'ctx> {
         Ok(values.into_boxed_slice())
     }
 }
+
+/// Row-level parity probe against the Original's `strata_next_kar_ple_probe`
+/// (gpu/kar/src/kar_ple_cpu_probe.cpp). Test-only: it admits a plain file path
+/// through the same `VerifiedKarPleArtifact::verify` + pinned profile as
+/// production, but does not touch the sealed-fd admission.
+#[cfg(all(test, target_os = "linux"))]
+mod row_parity_probe {
+    use super::*;
+    use crate::model_binding::qwen4exp_kar_ple::pinned_profile;
+    use leleka_cuda_driver::Driver;
+    use leleka_model_format::kar::{KarInspection, VerifiedKarPleArtifact};
+    use std::io::Write;
+
+    fn fnv(values: &[f32]) -> u64 {
+        let mut hash = 0xcbf29ce484222325u64;
+        for v in values {
+            for b in v.to_le_bytes() {
+                hash ^= u64::from(b);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+        }
+        hash
+    }
+
+    #[test]
+    #[ignore = "reads the real 55 GB KAR archive and uses the GPU; set LELEKA_PLE_PROBE_ARCHIVE and LELEKA_PLE_PROBE_ROWS"]
+    fn dump_decoded_rows_for_original_comparison() {
+        let archive = std::env::var("LELEKA_PLE_PROBE_ARCHIVE").expect("archive path");
+        let rows_path = std::env::var("LELEKA_PLE_PROBE_ROWS").expect("rows file");
+        let mut rows: Vec<u64> = std::fs::read_to_string(rows_path)
+            .expect("rows file readable")
+            .split_whitespace()
+            .map(|t| t.parse().expect("row number"))
+            .collect();
+        let wanted = rows.len();
+        while rows.len() % 16 != 0 {
+            rows.push(*rows.last().unwrap());
+        }
+        let file = std::fs::File::open(archive).expect("archive opens");
+        let inspection = KarInspection::inspect(file).expect("inspect");
+        let artifact =
+            VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
+                .expect("pinned verify");
+        let identity = BindingIdentity::test_identity();
+        let binding = KarPleBinding::new(&identity, artifact).expect("binding");
+        let driver = Driver::load().expect("driver");
+        let device = driver.device(0).expect("device0");
+        let context = device.create_context(2usize << 30).expect("context");
+        let mut cache = KarPleCache::new(&context, &binding).expect("cache");
+        let mut dump = std::env::var("LELEKA_PLE_PROBE_DUMP")
+            .ok()
+            .map(|p| std::fs::File::create(p).expect("dump file"));
+        let mut done = 0;
+        for chunk in rows.chunks_exact(16) {
+            let batch: [u64; 16] = chunk.try_into().unwrap();
+            let values = cache.gather(&binding, &batch).expect("gather");
+            for (i, row) in batch.iter().enumerate() {
+                if done + i < wanted {
+                    println!("row={} fnv1a64={:016x}", row, fnv(&values[i * 160..(i + 1) * 160]));
+                }
+            }
+            if let Some(dump) = dump.as_mut() {
+                for v in values.iter() {
+                    dump.write_all(&v.to_le_bytes()).unwrap();
+                }
+            }
+            done += 16;
+        }
+    }
+}
