@@ -17,6 +17,7 @@ macro_rules! elog {
 pub mod app;
 pub mod asset_bundle;
 pub mod auth;
+pub mod backend_worker;
 pub mod config;
 pub mod derived_iq3;
 pub mod derived_mixed;

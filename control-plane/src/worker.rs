@@ -28,11 +28,11 @@ pub enum GenerationResult {
 }
 
 impl GenerationResult {
-    fn take(&mut self) -> Self {
+    pub(crate) fn take(&mut self) -> Self {
         std::mem::replace(self, Self::Finished)
     }
 
-    fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         match self {
             Self::Buffered(sender) => sender.is_closed(),
             Self::Streaming(sender) => sender.is_closed(),
@@ -40,7 +40,7 @@ impl GenerationResult {
         }
     }
 
-    async fn closed(&mut self) {
+    pub(crate) async fn closed(&mut self) {
         match self {
             Self::Buffered(sender) => sender.closed().await,
             Self::Streaming(sender) => sender.closed().await,
@@ -48,7 +48,7 @@ impl GenerationResult {
         }
     }
 
-    async fn send_event(&self, event: Event) {
+    pub(crate) async fn send_event(&self, event: Event) {
         if let Self::Streaming(sender) = self {
             let _ = sender.send(Ok(event)).await;
         }
@@ -890,7 +890,7 @@ async fn generate(
 }
 
 /// Hand one event to the client side (buffered or streamed).
-async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Event) {
+pub(crate) async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Event) {
     match &command.result {
         GenerationResult::Buffered(_) => events.push(event),
         GenerationResult::Streaming(_) => command.result.send_event(event).await,
@@ -899,7 +899,7 @@ async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Ev
 }
 
 /// The terminal event: hand `done` to the client and record the generation.
-async fn finish(
+pub(crate) async fn finish(
     command: &mut GenerationCommand,
     mut events: Vec<Event>,
     done: Done,
@@ -921,7 +921,7 @@ async fn finish(
     Ok(())
 }
 
-async fn send_failure(result: GenerationResult, message: String) {
+pub(crate) async fn send_failure(result: GenerationResult, message: String) {
     match result {
         GenerationResult::Buffered(sender) => {
             let _ = sender.send(Err(message));
@@ -942,7 +942,11 @@ fn parse_ready(line: &str) -> Option<usize> {
     (context > 0).then_some(context)
 }
 
-async fn update(status: &RwLock<WorkerStatus>, state: WorkerState, max_context: Option<usize>) {
+pub(crate) async fn update(
+    status: &RwLock<WorkerStatus>,
+    state: WorkerState,
+    max_context: Option<usize>,
+) {
     let mut status = status.write().await;
     if state != WorkerState::Ready {
         status.metrics.fail();

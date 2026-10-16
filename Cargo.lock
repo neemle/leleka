@@ -2125,6 +2125,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "jsonschema",
+ "leleka-backend-api",
  "leleka-model-format",
  "leleka-offline-tools",
  "leleka-quant-core",

@@ -43,6 +43,8 @@ pub enum Step {
     },
     /// Sleep, ending early when the generation is cancelled.
     Pause(Duration),
+    /// Sleep and ignore cancellation, a dropped stream and an engine restart: a wedged engine.
+    Unresponsive(Duration),
     /// Block until cancelled, then end with `Terminal(Cancelled)`.
     AwaitCancel,
     /// `Terminal(Completed)`.
@@ -117,6 +119,8 @@ struct Shared {
     epoch: AtomicU64,
     /// Set by `restart_engine`: the running generation ends without a terminal event.
     kill: AtomicBool,
+    /// The engine process is down: `load` is refused until `reload_engine`.
+    down: AtomicBool,
     queue: Mutex<VecDeque<Script>>,
     responder: Mutex<Option<Responder>>,
     requests: Mutex<Vec<GenerationRequest>>,
@@ -149,6 +153,7 @@ impl ScriptedEngine {
             ready: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             kill: AtomicBool::new(false),
+            down: AtomicBool::new(false),
             queue: Mutex::new(VecDeque::new()),
             responder: Mutex::new(None),
             requests: Mutex::new(Vec::new()),
@@ -216,6 +221,7 @@ impl ScriptedHandle {
     /// no longer loaded and every handle issued before is stale.
     pub fn restart_engine(&self) {
         self.shared.kill.store(true, Ordering::Release);
+        self.shared.down.store(true, Ordering::Release);
         self.shared.ready.store(false, Ordering::Release);
         self.shared.epoch.fetch_add(1, Ordering::AcqRel);
     }
@@ -223,6 +229,7 @@ impl ScriptedHandle {
     /// The engine process is back and has the model loaded again (a new handle, a new epoch).
     pub fn reload_engine(&self) {
         self.shared.kill.store(false, Ordering::Release);
+        self.shared.down.store(false, Ordering::Release);
         self.shared.epoch.fetch_add(1, Ordering::AcqRel);
         self.shared.ready.store(true, Ordering::Release);
     }
@@ -284,6 +291,9 @@ impl Backend for ScriptedEngine {
                 false,
             )
         })?;
+        if self.shared.down.load(Ordering::Acquire) {
+            return Err(error(ErrorCode::BackendUnavailable, "engine is down", true));
+        }
         if model != self.shared.descriptor {
             return Err(error(
                 ErrorCode::UnsupportedModel,
@@ -433,6 +443,10 @@ fn play(shared: &Shared, cancel: &AtomicBool, sink: GenerationSink, script: Scri
                 {
                     thread::sleep(Duration::from_millis(2));
                 }
+                Ok(())
+            }
+            Step::Unresponsive(duration) => {
+                thread::sleep(duration);
                 Ok(())
             }
             Step::AwaitCancel => {
