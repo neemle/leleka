@@ -19,12 +19,15 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 
-pub mod proto {
-    tonic::include_proto!("leleka.runtime.v1");
-}
-pub const PROTOCOL_VERSION: u32 = 1;
-pub const MESSAGE_LIMIT: usize = 2 * 1024 * 1024;
-pub const FRAME_LIMIT: usize = 64 * 1024;
+pub use leleka_runtime_client::{
+    FRAME_LIMIT, MESSAGE_LIMIT, PROTOCOL_VERSION,
+    convert::{
+        config_from_proto, config_to_proto, descriptor_from_proto, descriptor_to_proto,
+        loaded_to_proto, mode_to_proto,
+    },
+    proto,
+};
+pub(crate) use leleka_runtime_client::convert::{literal_loopback, refusal, valid_token};
 const MAX_IDS: usize = 256;
 const EVENT_QUEUE: usize = 16;
 type WireStream<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
@@ -62,29 +65,11 @@ fn lock<T>(mutex: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, Status> {
         .lock()
         .map_err(|_| Status::internal("runtime_state_unavailable"))
 }
-pub(crate) fn valid_token(token: &str) -> bool {
-    (32..=4096).contains(&token.len()) && token.bytes().all(|b| (0x21..=0x7e).contains(&b))
-}
-pub(crate) fn literal_loopback(address: SocketAddr) -> Result<(), Status> {
-    if !address.ip().is_loopback() {
-        return Err(Status::permission_denied("loopback_required"));
-    }
-    Ok(())
-}
 fn uuid(value: &str) -> Result<(), Status> {
     if Uuid::parse_str(value).is_err() || value.len() != 36 {
         return Err(refusal(tonic::Code::InvalidArgument, "invalid_uuid"));
     }
     Ok(())
-}
-/// Only this marker is positive evidence of nonacceptance. Absence is uncertain.
-pub(crate) fn refusal(code: tonic::Code, reason: &'static str) -> Status {
-    let mut status = Status::new(code, reason);
-    status.metadata_mut().insert(
-        "x-leleka-accepted",
-        "false".parse().expect("literal metadata"),
-    );
-    status
 }
 fn backend_status(error: &api::BackendError) -> Status {
     let (code, reason) = match error.code {
@@ -921,137 +906,6 @@ fn pump(
     }
 }
 
-pub fn descriptor_to_proto(value: &api::ModelDescriptor) -> proto::ModelDescriptor {
-    proto::ModelDescriptor {
-        family: value.family.clone(),
-        architecture: value.architecture.clone(),
-        artifact_digest: value.artifact_digest.clone(),
-        weight_format: value.weight_format.clone(),
-    }
-}
-pub fn descriptor_from_proto(
-    value: &proto::ModelDescriptor,
-) -> Result<api::ModelDescriptor, Status> {
-    let model = api::ModelDescriptor {
-        family: value.family.clone(),
-        architecture: value.architecture.clone(),
-        artifact_digest: value.artifact_digest.clone(),
-        weight_format: value.weight_format.clone(),
-    };
-    if [
-        model.family.len(),
-        model.architecture.len(),
-        model.weight_format.len(),
-    ]
-    .into_iter()
-    .any(|n| n > 128)
-        || model.validate().is_err()
-    {
-        return Err(refusal(
-            tonic::Code::InvalidArgument,
-            "invalid_model_descriptor",
-        ));
-    }
-    Ok(model)
-}
-pub fn mode_to_proto(mode: &api::InferenceMode) -> proto::InferenceMode {
-    use proto::inference_mode::Selection;
-    let selection = match mode {
-        api::InferenceMode::Native => Selection::Native(proto::NativeMode {}),
-        api::InferenceMode::ExperimentalKarPle { profile_id } => {
-            Selection::KarPle(proto::KarPleMode {
-                profile_id: profile_id.clone(),
-            })
-        }
-        api::InferenceMode::ExperimentalMtp { profile_id } => Selection::Mtp(proto::MtpMode {
-            profile_id: profile_id.clone(),
-        }),
-        api::InferenceMode::ExperimentalKarExperts(e) => {
-            Selection::KarExperts(proto::KarExpertsMode {
-                bundle_directory: e.bundle_directory.clone(),
-                archive_file: e.archive_file.clone(),
-                binding_file: e.binding_file.clone(),
-                provenance_file: e.provenance_file.clone(),
-                levels: u32::from(e.levels),
-                cache_mib: e.cache_mib,
-                prefill_mode: match e.prefill_mode {
-                    api::KarPrefillMode::DecodeOnly => 1,
-                    api::KarPrefillMode::AllRoutedBatched => 2,
-                },
-            })
-        }
-    };
-    proto::InferenceMode {
-        selection: Some(selection),
-    }
-}
-pub fn config_to_proto(config: &api::RuntimeConfig) -> proto::LoadConfig {
-    proto::LoadConfig {
-        version: u32::from(config.load_config_version),
-        mode: Some(mode_to_proto(&config.inference_mode)),
-        gpu_memory_limit_bytes: config.gpu_memory_limit_bytes,
-        allow_experimental: config.allow_experimental,
-    }
-}
-pub fn config_from_proto(config: &proto::LoadConfig) -> Result<api::RuntimeConfig, Status> {
-    use proto::inference_mode::Selection;
-    let mode = match config.mode.as_ref().and_then(|m| m.selection.as_ref()) {
-        Some(Selection::Native(_)) => api::InferenceMode::Native,
-        Some(Selection::KarPle(p)) => api::InferenceMode::ExperimentalKarPle {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::Mtp(p)) => api::InferenceMode::ExperimentalMtp {
-            profile_id: p.profile_id.clone(),
-        },
-        Some(Selection::KarExperts(e)) => {
-            api::InferenceMode::ExperimentalKarExperts(api::KarExpertLoad {
-                bundle_directory: e.bundle_directory.clone(),
-                archive_file: e.archive_file.clone(),
-                binding_file: e.binding_file.clone(),
-                provenance_file: e.provenance_file.clone(),
-                levels: u8::try_from(e.levels)
-                    .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_expert_levels"))?,
-                cache_mib: e.cache_mib,
-                prefill_mode: match e.prefill_mode {
-                    1 => api::KarPrefillMode::DecodeOnly,
-                    2 => api::KarPrefillMode::AllRoutedBatched,
-                    _ => {
-                        return Err(refusal(
-                            tonic::Code::InvalidArgument,
-                            "invalid_expert_prefill",
-                        ));
-                    }
-                },
-            })
-        }
-        None => {
-            return Err(refusal(
-                tonic::Code::InvalidArgument,
-                "missing_inference_mode",
-            ));
-        }
-    };
-    let value = api::RuntimeConfig {
-        load_config_version: u16::try_from(config.version)
-            .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_version"))?,
-        inference_mode: mode,
-        gpu_memory_limit_bytes: config.gpu_memory_limit_bytes,
-        allow_experimental: config.allow_experimental,
-    };
-    value
-        .validate()
-        .map_err(|_| refusal(tonic::Code::InvalidArgument, "invalid_load_config"))?;
-    Ok(value)
-}
-pub fn loaded_to_proto(value: &api::LoadedModel) -> proto::LoadedModel {
-    proto::LoadedModel {
-        handle: value.handle.clone(),
-        descriptor: Some(descriptor_to_proto(&value.descriptor)),
-        load_config_version: u32::from(value.load_config_version),
-        effective_mode: Some(mode_to_proto(&value.effective_mode)),
-        mode_identity_digest: value.mode_identity_digest.clone(),
-    }
-}
 fn capabilities_to_proto(value: &api::BackendCapabilities) -> proto::Capabilities {
     proto::Capabilities {
         models: value
