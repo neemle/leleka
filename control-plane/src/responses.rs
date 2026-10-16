@@ -518,17 +518,28 @@ pub struct CreateRequest {
     pub include: Vec<String>,
     pub prompt_cache_key: Option<String>,
     pub client_metadata: Option<HashMap<String, String>>,
+    /// Hosted-service routing hints Codex may send. They select nothing on a local single-model
+    /// server: validated, accepted, and not forwarded to the model.
+    pub service_tier: Option<String>,
+    pub user: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextOptions {
+    /// Absent means plain text (Codex sends `text: {"verbosity": ...}` with no format).
+    #[serde(default)]
     pub format: TextFormat,
+    /// A GPT-5 style hint (`low`, `medium`, `high`); the Qwen template has no such control, so it is
+    /// accepted and has no effect.
+    #[serde(default, skip_serializing)]
+    pub verbosity: Option<String>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TextFormat {
+    #[default]
     Text,
     JsonObject,
     JsonSchema {
@@ -683,6 +694,7 @@ impl CreateRequest {
         }
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { name, schema, .. },
+            ..
         }) = &self.text
             && (name.is_empty() || schema.get("type").and_then(Value::as_str) != Some("object"))
         {
@@ -693,6 +705,7 @@ impl CreateRequest {
         }
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { schema, .. },
+            ..
         }) = &self.text
         {
             if reject_remote_refs(schema).is_err() {
@@ -706,6 +719,24 @@ impl CreateRequest {
             }
         }
         reasoning_effort(self)?;
+        if self
+            .service_tier
+            .as_deref()
+            .is_some_and(|tier| !matches!(tier, "auto" | "default" | "flex" | "priority" | "scale"))
+        {
+            return Err(("service_tier", "unsupported service tier"));
+        }
+        if self
+            .text
+            .as_ref()
+            .and_then(|text| text.verbosity.as_deref())
+            .is_some_and(|level| !matches!(level, "low" | "medium" | "high"))
+        {
+            return Err(("text.verbosity", "use low, medium or high"));
+        }
+        if self.user.as_ref().is_some_and(|user| user.len() > 512) {
+            return Err(("user", "user exceeds 512 bytes"));
+        }
         if self
             .include
             .iter()
@@ -1122,22 +1153,23 @@ pub async fn create(
         Ok(prepared) => prepared,
         Err(error) => return *error,
     };
-    let remaining = state
-        .worker
-        .read()
-        .await
-        .max_context
-        .map(|context| {
-            context
-                .saturating_sub(token_ids.len())
-                .min(u32::MAX as usize) as u32
-        })
-        .unwrap_or(32768);
+    let (remaining, output_cap) = {
+        let worker = state.worker.read().await;
+        let remaining = worker
+            .max_context
+            .map(|context| {
+                context
+                    .saturating_sub(token_ids.len())
+                    .min(u32::MAX as usize) as u32
+            })
+            .unwrap_or(32768);
+        (remaining, worker.output_cap.unwrap_or(u32::MAX))
+    };
     let generate = Generate {
         token_ids,
         max_new: request
             .max_output_tokens
-            .unwrap_or(32768.min(remaining).max(1)),
+            .unwrap_or(32768.min(remaining).min(output_cap).max(1)),
         sampling: request.sampling(),
         tune: request.strata_tune.map(Into::into),
         cvec: request.experimental_speed_projection,
@@ -1284,7 +1316,9 @@ pub async fn create(
     let usage = Usage {
         input_tokens: done.prompt_tokens,
         output_tokens: done.generated,
-        reasoning_tokens,
+        // Counted from the ids that were decoded; a text-level engine reports its own total, which
+        // this count must never exceed (equal on the stdio wire, where each id is one T line).
+        reasoning_tokens: reasoning_tokens.min(done.generated),
         cached_tokens: done.reused.unwrap_or(0),
     };
     match ResponseTrace::build_with_terminal(
@@ -1373,22 +1407,26 @@ fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str, &'
     }
     if fields
         .get("summary")
-        .is_some_and(|value| !value.is_null() && value != "auto")
+        .is_some_and(|value| !value.is_null() && value != "auto" && value != "none")
     {
         return Err((
             "reasoning.summary",
-            "only auto or null is supported; this runtime returns raw reasoning content with an empty summary",
+            "only auto, none or null is supported; this runtime returns raw reasoning content with an empty summary",
         ));
     }
     match fields.get("effort") {
         None | Some(Value::Null) => Ok(Effort::XHigh),
         Some(Value::String(effort)) => match effort.as_str() {
             "none" => Ok(Effort::None),
-            "low" => Ok(Effort::Low),
+            // The template has no "minimal"; the closest instruction it has is the brief one.
+            "minimal" | "low" => Ok(Effort::Low),
             "medium" => Ok(Effort::Medium),
             "high" => Ok(Effort::High),
             "xhigh" => Ok(Effort::XHigh),
-            _ => Err(("reasoning.effort", "use none, low, medium, high or xhigh")),
+            _ => Err((
+                "reasoning.effort",
+                "use none, minimal, low, medium, high or xhigh",
+            )),
         },
         _ => Err(("reasoning.effort", "effort must be a string or null")),
     }
@@ -2239,7 +2277,7 @@ fn stream_live_buffered(
                         Usage {
                             input_tokens: done.prompt_tokens,
                             output_tokens: done.generated,
-                            reasoning_tokens,
+                            reasoning_tokens: reasoning_tokens.min(done.generated),
                             cached_tokens: done.reused.unwrap_or(0),
                         },
                         &id,
@@ -3105,6 +3143,23 @@ mod tests {
     use std::{fs, sync::Arc};
     use tokio::sync::mpsc;
 
+    /// Open the durable history again after a handle was dropped. `flock` belongs to the open file
+    /// description; a child another test forks while the handle is open keeps it until exec, so under a
+    /// parallel run the lock can outlive the `drop` by a few milliseconds. The production rule stays strict.
+    fn reopen_history(root: &std::path::Path) -> ResponseHistory {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match ResponseHistory::open(Some(root)) {
+                Err(error)
+                    if error.contains("already in use") && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                other => return other.unwrap(),
+            }
+        }
+    }
+
     fn make_request(extra: Value) -> CreateRequest {
         let mut value = json!({"model": "strata-local", "input": "test", "stream": true});
         value
@@ -3770,7 +3825,7 @@ mod tests {
         let before = history.entries["resp_64"].response.clone();
         assert!(history.delete_committed("resp_1").unwrap());
         drop(history);
-        let mut history = ResponseHistory::open(Some(&root)).unwrap();
+        let mut history = reopen_history(&root);
         assert_eq!(history.entries.len(), 63);
         assert!(history.get("resp_0", "model").is_none());
         assert!(history.get("resp_1", "model").is_none());
@@ -3807,7 +3862,7 @@ mod tests {
         std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(ResponseHistory::open(Some(&root)).is_err());
         std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let history = ResponseHistory::open(Some(&root)).unwrap();
+        let history = reopen_history(&root);
         assert_eq!(history.entries["resp_64"].response, before);
         drop(history);
         let link = root.with_extension("symlink");
@@ -4978,6 +5033,58 @@ mod tests {
             json!("low"),
         ] {
             assert!(make_request(json!({"reasoning":value})).validate().is_err());
+        }
+    }
+
+    /// What Codex sends beyond the OpenAI minimum: accepted when it selects nothing on a local
+    /// single-model server, refused when it asks for something this runtime cannot deliver.
+    #[test]
+    fn codex_hints_are_accepted_when_harmless_and_refused_when_they_promise_something() {
+        let accepted = [
+            json!({"service_tier": "priority"}),
+            json!({"service_tier": "default"}),
+            json!({"user": "session-1"}),
+            json!({"text": {"verbosity": "low"}}),
+            json!({"text": {"verbosity": "high", "format": {"type": "text"}}}),
+            json!({"reasoning": {"effort": "minimal"}}),
+            json!({"reasoning": {"effort": "medium", "summary": "none"}}),
+            json!({"include": ["reasoning.encrypted_content"], "prompt_cache_key": "k",
+                   "client_metadata": {"x-codex-turn-metadata": "{}"}, "store": false}),
+        ];
+        for value in accepted {
+            let request = make_request(value.clone());
+            assert!(request.validate().is_ok(), "{value}");
+            assert!(render_request_prompt(&request).is_ok(), "{value}");
+        }
+        // `minimal` is the brief-thinking instruction, not a separate mode.
+        let minimal = make_request(json!({"reasoning": {"effort": "minimal"}}));
+        let low = make_request(json!({"reasoning": {"effort": "low"}}));
+        assert_eq!(
+            render_request_prompt(&minimal).unwrap(),
+            render_request_prompt(&low).unwrap()
+        );
+        // A text object with only a verbosity is plain text.
+        assert!(!is_structured(&make_request(
+            json!({"text": {"verbosity": "low"}})
+        )));
+        for value in [
+            json!({"service_tier": "turbo"}),
+            json!({"text": {"verbosity": "loud"}}),
+            json!({"user": "u".repeat(513)}),
+            json!({"reasoning": {"summary": "concise"}}),
+            json!({"reasoning": {"summary": "detailed"}}),
+            json!({"max_tool_calls": 1}),
+            json!({"include": ["message.output_text.logprobs"]}),
+        ] {
+            let refused = serde_json::from_value::<CreateRequest>({
+                let mut body = json!({"model": "m", "input": "x"});
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(value.as_object().unwrap().clone());
+                body
+            })
+            .map_or(true, |request| request.validate().is_err());
+            assert!(refused, "{value}");
         }
     }
 

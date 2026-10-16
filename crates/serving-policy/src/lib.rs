@@ -10,6 +10,7 @@ pub mod fixed;
 pub mod idle;
 pub mod reasoning;
 pub mod shared;
+pub mod stop;
 pub mod stride;
 pub mod timings;
 pub mod vision;

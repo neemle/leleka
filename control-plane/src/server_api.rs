@@ -155,7 +155,7 @@ pub async fn idle_unload_loop(state: AppState, idle: Duration, poll: Duration) {
         }
         let outcome = unload(&state, Some(idle)).await;
         if outcome == Outcome::Unloaded {
-            eprintln!(
+            crate::elog!(
                 "model unloaded after {:.0} s idle; the next request loads it again",
                 idle.as_secs_f64()
             );
@@ -374,9 +374,9 @@ pub async fn settings_post(
     match state.settings.set_shared(&defaults) {
         Ok(shared) => {
             if shared.is_empty() {
-                eprintln!("other apps use their own settings again");
+                crate::elog!("other apps use their own settings again");
             } else {
-                eprintln!("other apps now use the Chat settings: {}", shared.to_json());
+                crate::elog!("other apps now use the Chat settings: {}", shared.to_json());
             }
             reply(
                 StatusCode::OK,

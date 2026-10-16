@@ -64,6 +64,7 @@ done
             conn.close()
             return status, data
 
+        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:

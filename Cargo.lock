@@ -1086,6 +1086,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-runtime-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "leleka-backend-api",
+ "prost",
+ "protoc-bin-vendored",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "uuid",
+]
+
+[[package]]
 name = "leleka-sampler-ref"
 version = "0.1.0"
 dependencies = [
@@ -2125,9 +2141,11 @@ dependencies = [
  "http-body",
  "http-body-util",
  "jsonschema",
+ "leleka-backend-api",
  "leleka-model-format",
  "leleka-offline-tools",
  "leleka-quant-core",
+ "leleka-runtime-client",
  "leleka-sampler-ref",
  "leleka-serving-policy",
  "leleka-tokenizer",
@@ -2142,6 +2160,7 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
+ "uuid",
  "webpki-root-certs",
 ]
 
@@ -2156,6 +2175,7 @@ dependencies = [
  "jsonschema",
  "leleka-backend-api",
  "leleka-runtime",
+ "leleka-runtime-client",
  "leleka-sampler-ref",
  "leleka-serving-policy",
  "minijinja",
@@ -2165,9 +2185,11 @@ dependencies = [
  "regex",
  "regex-syntax",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
+ "strata-control",
  "subtle",
  "sysinfo",
  "tokio",

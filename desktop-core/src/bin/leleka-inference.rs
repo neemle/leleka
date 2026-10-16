@@ -1,7 +1,7 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
 use leleka_runtime::backend::{
-    InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode, OriginalServeOptions,
-    RankedExpertProfileSource, original_serve_choice, spawn_backend, spawn_backend_original_serve,
+    InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode,
+    OriginalServeOptions, RankedExpertProfileSource, original_serve_choice, spawn_backend,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256,
     spawn_backend_experimental_optimized_windowed256_adaptive_slots,
@@ -10,6 +10,7 @@ use leleka_runtime::backend::{
     spawn_backend_experimental_optimized_windowed256_retained_scratch,
     spawn_backend_experimental_optimized_windowed256_streamed_spill,
     spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots,
+    spawn_backend_original_serve,
 };
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
@@ -946,7 +947,11 @@ fn operator_original_serve(
     let mut offset = 0usize;
     while offset < args.len() {
         let flag = args[offset].as_str();
-        let value = || args.get(offset + 1).map(String::as_str).ok_or("original_serve_option_value_required");
+        let value = || {
+            args.get(offset + 1)
+                .map(String::as_str)
+                .ok_or("original_serve_option_value_required")
+        };
         if flag == BACKEND_MODE_FLAG {
             if mode.is_some() {
                 return Err("duplicate_backend_mode");
@@ -957,7 +962,11 @@ fn operator_original_serve(
             if std::mem::replace(&mut capacity, true) {
                 return Err("duplicate_original_prefill_capacity");
             }
-            options.prefill_capacity = Some(value()?.parse().map_err(|_| "invalid_original_prefill_capacity")?);
+            options.prefill_capacity = Some(
+                value()?
+                    .parse()
+                    .map_err(|_| "invalid_original_prefill_capacity")?,
+            );
             offset += 2;
         } else if flag == MTP_RT_DIR_FLAG {
             if std::mem::replace(&mut directory, true) {
@@ -972,15 +981,25 @@ fn operator_original_serve(
             options.spec_min_p = value()?.parse().map_err(|_| "invalid_spec_min_p")?;
             offset += 2;
         } else if flag == PUBLIC_EVALUATION_OUTPUT_FLAG {
-            let end = offset.checked_add(2).ok_or("public_evaluation_output_required")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("public_evaluation_output_required")?);
+            let end = offset
+                .checked_add(2)
+                .ok_or("public_evaluation_output_required")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("public_evaluation_output_required")?,
+            );
             offset = end;
         } else if EXECUTION_FLAGS.contains(&flag) {
             ordinary.push(args[offset].clone());
             offset += 1;
         } else {
-            let end = offset.checked_add(4).ok_or("invalid_operator_source_pairs")?;
-            ordinary.extend_from_slice(args.get(offset..end).ok_or("invalid_operator_source_pairs")?);
+            let end = offset
+                .checked_add(4)
+                .ok_or("invalid_operator_source_pairs")?;
+            ordinary.extend_from_slice(
+                args.get(offset..end)
+                    .ok_or("invalid_operator_source_pairs")?,
+            );
             offset = end;
         }
     }
@@ -999,17 +1018,43 @@ mod original_serve_operator_tests {
     #[test]
     fn the_four_options_are_consumed_and_everything_else_passes_through_unchanged() {
         let input = args(&[
-            "--backend-mode", "original", "--original-prefill-capacity", "1024", "--mtp-rt-dir", "/sanitized/mtp",
-            "--spec-min-p", "0.25", OPTIMIZED_FLAG, "--kar-archive", "/sanitized/a", "--kar-staging", "/sanitized/s",
-            PUBLIC_EVALUATION_OUTPUT_FLAG, "/sanitized/out",
+            "--backend-mode",
+            "original",
+            "--original-prefill-capacity",
+            "1024",
+            "--mtp-rt-dir",
+            "/sanitized/mtp",
+            "--spec-min-p",
+            "0.25",
+            OPTIMIZED_FLAG,
+            "--kar-archive",
+            "/sanitized/a",
+            "--kar-staging",
+            "/sanitized/s",
+            PUBLIC_EVALUATION_OUTPUT_FLAG,
+            "/sanitized/out",
         ]);
         let (mode, options, rest) = operator_original_serve(&input).unwrap();
         assert_eq!(mode, Some(OriginalServeMode::Original));
         assert_eq!(options.mode, OriginalServeMode::Original);
         assert_eq!(options.prefill_capacity, Some(1024));
-        assert_eq!(options.mtp_rt_directory, Some(PathBuf::from("/sanitized/mtp")));
+        assert_eq!(
+            options.mtp_rt_directory,
+            Some(PathBuf::from("/sanitized/mtp"))
+        );
         assert_eq!(options.spec_min_p, 0.25);
-        assert_eq!(rest, args(&[OPTIMIZED_FLAG, "--kar-archive", "/sanitized/a", "--kar-staging", "/sanitized/s", PUBLIC_EVALUATION_OUTPUT_FLAG, "/sanitized/out"]));
+        assert_eq!(
+            rest,
+            args(&[
+                OPTIMIZED_FLAG,
+                "--kar-archive",
+                "/sanitized/a",
+                "--kar-staging",
+                "/sanitized/s",
+                PUBLIC_EVALUATION_OUTPUT_FLAG,
+                "/sanitized/out"
+            ])
+        );
     }
 
     #[test]
@@ -1024,7 +1069,12 @@ mod original_serve_operator_tests {
     #[test]
     fn operands_are_never_scanned_for_options() {
         // a source operand that spells an option stays an operand of its tuple
-        let opaque = args(&["--kar-archive", BACKEND_MODE_FLAG, "--kar-staging", "/sanitized/s"]);
+        let opaque = args(&[
+            "--kar-archive",
+            BACKEND_MODE_FLAG,
+            "--kar-staging",
+            "/sanitized/s",
+        ]);
         let (mode, _, rest) = operator_original_serve(&opaque).unwrap();
         assert_eq!(mode, None);
         assert_eq!(rest, opaque);
@@ -1037,7 +1087,12 @@ mod original_serve_operator_tests {
             args(&["--backend-mode", "fast"]),
             args(&["--backend-mode", "auto", "--backend-mode", "auto"]),
             args(&["--original-prefill-capacity", "many"]),
-            args(&["--original-prefill-capacity", "1", "--original-prefill-capacity", "2"]),
+            args(&[
+                "--original-prefill-capacity",
+                "1",
+                "--original-prefill-capacity",
+                "2",
+            ]),
             args(&["--spec-min-p", "x"]),
             args(&["--mtp-rt-dir"]),
             args(&["--unpaired"]),

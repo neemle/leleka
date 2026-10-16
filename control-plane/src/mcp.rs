@@ -192,7 +192,7 @@ impl StdioTransport {
                         continue;
                     }
                     if std::env::var_os("STRATA_DEBUG").is_some() {
-                        eprintln!("[mcp {label}] {line}");
+                        crate::elog!("[mcp {label}] {line}");
                     }
                     let mut log = log.lock().expect("mcp log");
                     log.push_back(line);
@@ -873,7 +873,7 @@ impl Server {
                     .collect::<Vec<_>>()
                     .join(", ")
                     + if tools.len() > 8 { ", ..." } else { "" };
-                eprintln!(
+                crate::elog!(
                     "MCP server {:?}: {} tool{}{}",
                     self.name,
                     tools.len(),
@@ -897,7 +897,7 @@ impl Server {
                 if let Some(transport) = transport {
                     transport.close().await;
                 }
-                eprintln!(
+                crate::elog!(
                     "MCP server {:?} did not start: {error}. Its tools are left out; the chat works without them.",
                     self.name
                 );
@@ -928,7 +928,7 @@ impl Server {
                         state.error.clone().unwrap_or_else(|| "it stopped".into())
                     )));
                 }
-                eprintln!("MCP server {:?} had stopped; starting it again", self.name);
+                crate::elog!("MCP server {:?} had stopped; starting it again", self.name);
                 if !self.start_locked(&mut state).await {
                     return Err(failed(format!(
                         "the server could not be started again: {}",
@@ -1410,7 +1410,7 @@ pub fn settings_from(block: &Value) -> Result<Settings, String> {
                     settings.max_rounds = usize::try_from(count).unwrap_or(usize::MAX);
                 }
             }
-            other => eprintln!(
+            other => crate::elog!(
                 "config mcp.{other}={}: unknown key, ignored",
                 leleka_serving_policy::shared::py_repr(value)
             ),

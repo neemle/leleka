@@ -73,7 +73,7 @@ impl Settings {
         if let Some(path) = &self.shared_path
             && let Err(error) = persist(path, &cleaned)
         {
-            eprintln!("could not save the shared settings: {error}");
+            crate::elog!("could not save the shared settings: {error}");
         }
         Ok(cleaned)
     }

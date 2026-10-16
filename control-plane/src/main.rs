@@ -938,7 +938,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         tokio::spawn(async move { hub.start().await });
     }
     if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
-        eprintln!("CORS on /v1/*: WARNING: any web page may use the model (no API key)");
+        strata_control::elog!(
+            "CORS on /v1/*: WARNING: any web page may use the model (no API key)"
+        );
     }
     if let Some(path) = config.tokenizer_dir.as_deref() {
         state.tokenizer = Some(Arc::new(tokenizer::Tokenizer::from_assets(path)?));
@@ -949,10 +951,51 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     // The image encoder starts before the engine: a GPU encoder takes its VRAM first, and the engine sizes its
     // cache from what is left.
     if let Some(vision) = config.vision.take() {
-        eprintln!("loading the vision encoder ...");
+        strata_control::elog!("loading the vision encoder ...");
         state.vision = Some(strata_control::vision::Vision::start(vision).await?);
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let runtime_task = match config.runtime.take() {
+        Some(runtime) => {
+            let tokenizer = state
+                .tokenizer
+                .clone()
+                .ok_or("runtime requires the tokenizer assets (runtime.tokenizer_dir)")?;
+            let (sender, receiver) = mpsc::channel(16);
+            let (control_sender, control_receiver) = mpsc::channel(16);
+            state.generation = Some(sender);
+            state.control = Some(control_sender);
+            state.worker.write().await.known_max_context = Some(runtime.max_context);
+            let backend = leleka_runtime_client::backend::GrpcBackend::new(
+                tokio::runtime::Handle::current(),
+                runtime.address,
+                runtime.token,
+            );
+            let worker_config = strata_control::backend_worker::BackendWorkerConfig {
+                tokenizer,
+                model: runtime.model,
+                runtime: runtime.runtime,
+                max_context: runtime.max_context,
+                max_output_tokens: runtime.max_output_tokens,
+                generation_timeout: runtime.generation_timeout,
+                stall_timeout: runtime.stall_timeout,
+                attach_retry: runtime.attach_retry,
+                health_interval: runtime.health_interval,
+                cancel_drain_timeout: Duration::from_secs(20),
+            };
+            Some(tokio::spawn(
+                strata_control::backend_worker::run_backend_worker(
+                    Box::new(backend),
+                    worker_config,
+                    state.worker.clone(),
+                    shutdown_rx.clone(),
+                    receiver,
+                    control_receiver,
+                ),
+            ))
+        }
+        None => None,
+    };
     let worker_task = config.worker.map(|mut config| {
         config.vision = state.vision.clone();
         let (sender, receiver) = mpsc::channel(16);
@@ -968,7 +1011,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         ))
     });
     if let (Some(idle), true) = (config.idle_unload, state.control.is_some()) {
-        eprintln!(
+        strata_control::elog!(
             "the model unloads after {} s without requests",
             idle.as_secs_f64()
         );
@@ -981,7 +1024,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             poll,
         ));
     }
-    eprintln!("strata-control listening on {}", listener.local_addr()?);
+    strata_control::elog!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
     let state_mcp = state.mcp.clone();
     let state_vision = state.vision.clone();
@@ -992,7 +1035,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             shutdown_signal().await;
             lifecycle.begin_shutdown();
             if !shutdown_grace.is_zero() && !lifecycle.wait_drained(shutdown_grace).await {
-                eprintln!("Shutdown admission grace expired; stopping worker");
+                strata_control::elog!("Shutdown admission grace expired; stopping worker");
             }
             let _ = server_shutdown.send(true);
         })
@@ -1005,6 +1048,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         vision.close().await;
     }
     if let Some(task) = worker_task {
+        task.await?;
+    }
+    if let Some(task) = runtime_task {
         task.await?;
     }
     result?;

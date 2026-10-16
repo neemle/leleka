@@ -13,6 +13,8 @@ path = "src/main.rs"
 axum = "0.8"
 futures-core = "0.3"
 hex = "0.4"
+leleka-backend-api = { path = "../crates/backend-api" }
+leleka-runtime-client = { path = "../crates/runtime-client" }
 leleka-tokenizer = { path = "../crates/tokenizer" }
 leleka-sampler-ref = { path = "../crates/sampler-ref" }
 leleka-serving-policy = { path = "../crates/serving-policy" }
@@ -32,6 +34,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 subtle = "2.6.1"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
 webpki-root-certs = "1.0"
 
 [build-dependencies]
@@ -39,4 +42,6 @@ cc = "1"
 sha2 = "0.11"
 
 [dev-dependencies]
+leleka-backend-api = { path = "../crates/backend-api", features = ["scripted"] }
+leleka-tokenizer = { path = "../crates/tokenizer" }
 http-body-util = "0.1"

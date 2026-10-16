@@ -27,6 +27,8 @@ pub struct Config {
     pub bind: SocketAddr,
     pub model: Option<String>,
     pub worker: Option<WorkerConfig>,
+    /// Serve in front of a running `leleka-inference` instead of a stdio engine (`runtime` block).
+    pub runtime: Option<crate::runtime_config::RuntimeBackend>,
     pub tokenizer_dir: Option<PathBuf>,
     /// Other names the model answers to (`aliases`).
     pub aliases: Vec<String>,
@@ -69,6 +71,7 @@ struct FileConfig {
     bind: Option<String>,
     model: Option<String>,
     engine: Option<FileEngine>,
+    runtime: Option<crate::runtime_config::FileRuntime>,
     aliases: Option<serde_json::Value>,
     cors_origins: Option<serde_json::Value>,
     trusted_origins: Option<serde_json::Value>,
@@ -383,7 +386,28 @@ impl Config {
             }
             tokenizer_dir = Some(native.output.join("tokenizer"));
         }
-        if worker.is_none() && tokenizer_dir.is_some() {
+        if file.runtime.is_some() {
+            if worker.is_some() {
+                return Err("runtime and engine are mutually exclusive: the API serves in front of either a stdio engine child or a running leleka-inference".into());
+            }
+            if file.native_model.is_some()
+                || file.mtp_pack.is_some()
+                || file.vision.is_some()
+                || file.gpu_requirement.is_some()
+                || file.cuda_memory.is_some()
+                || file.engine_probe
+            {
+                return Err("runtime cannot be combined with native_model, mtp_pack, vision, gpu_requirement, cuda_memory or engine_probe: the runtime process owns the model and the GPU".into());
+            }
+        }
+        let runtime = file
+            .runtime
+            .map(crate::runtime_config::FileRuntime::resolve)
+            .transpose()?;
+        if let Some(runtime) = &runtime {
+            tokenizer_dir.get_or_insert_with(|| runtime.tokenizer_dir.clone());
+        }
+        if worker.is_none() && runtime.is_none() && tokenizer_dir.is_some() {
             return Err("tokenizer_dir requires an engine executable".into());
         }
         if worker.is_none() && file.gpu_requirement.is_some() {
@@ -484,7 +508,7 @@ impl Config {
             file.sampling.as_ref().unwrap_or(&serde_json::Value::Null),
         )?;
         for ignored in &sampling.ignored {
-            eprintln!("config sampling.{ignored}: unknown key, ignored");
+            crate::elog!("config sampling.{ignored}: unknown key, ignored");
         }
         if let Some(value) = &file.reasoning_budget_tokens {
             leleka_serving_policy::reasoning::parse_budget(None, Some(value))
@@ -558,6 +582,7 @@ impl Config {
             bind,
             model,
             worker,
+            runtime,
             tokenizer_dir,
         })
     }
@@ -628,9 +653,11 @@ impl Config {
             crate::doctor::check(requirement).await?;
             if let Some(policy) = self.cuda_memory {
                 let selected = policy.select().await?;
-                eprintln!(
+                crate::elog!(
                     "cuda_memory: selected {} for declared {} + {} MiB; allocation is not reserved",
-                    selected.uuid, policy.required_mib, policy.reserve_mib
+                    selected.uuid,
+                    policy.required_mib,
+                    policy.reserve_mib
                 );
                 self.worker
                     .as_mut()
@@ -762,6 +789,62 @@ mod tests {
         ] {
             assert!(load(&dir, value).is_err(), "{name}");
         }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_runtime_block_excludes_every_way_of_starting_an_engine_itself() {
+        let dir = temp("runtime-exclusive");
+        let runtime = json!({
+            "address": "127.0.0.1:18766", "token_env": "LELEKA_RUNTIME_TOKEN_UNSET_IN_TESTS",
+            "tokenizer_dir": "/models/tokenizer",
+            "model": {"family": "f", "architecture": "a", "weight_format": "w",
+                      "artifact_digest": format!("sha256:{}", "a".repeat(64))},
+            "mode": {"type": "native"}, "max_context": 4096
+        });
+        for (name, extra) in [
+            ("engine", json!({"engine": {"executable": "/bin/e"}})),
+            ("native_model", json!({"native_model": {}})),
+            ("mtp_pack", json!({"mtp_pack": "/m"})),
+            ("engine_probe", json!({"engine_probe": true})),
+        ] {
+            let mut value = json!({"runtime": runtime});
+            for (key, item) in extra.as_object().unwrap() {
+                value[key] = item.clone();
+            }
+            let error = load(&dir, value).err().unwrap_or_default();
+            assert!(!error.is_empty(), "{name} must be refused");
+        }
+        // Alone it is accepted up to the credential, which comes from the environment.
+        let error = load(&dir, json!({"runtime": runtime})).err().unwrap();
+        assert!(
+            error.contains("LELEKA_RUNTIME_TOKEN_UNSET_IN_TESTS"),
+            "{error}"
+        );
+        let engine_error = load(
+            &dir,
+            json!({"runtime": runtime, "engine": {"executable": "/bin/e"}}),
+        )
+        .err()
+        .unwrap();
+        assert!(
+            engine_error.contains("mutually exclusive"),
+            "{engine_error}"
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The documented example stays a valid block: it parses completely and stops only at the
+    /// credential, which comes from the environment.
+    #[test]
+    fn the_runtime_example_config_is_valid_up_to_the_credential() {
+        let dir = temp("runtime-example");
+        let example: serde_json::Value =
+            serde_json::from_str(include_str!("../config.runtime.example.json")).unwrap();
+        let mut value = example.clone();
+        value.as_object_mut().unwrap().remove("api_key_file");
+        let error = load(&dir, value).err().unwrap();
+        assert!(error.contains("LELEKA_RUNTIME_TOKEN is not set"), "{error}");
         let _ = fs::remove_dir_all(dir);
     }
 

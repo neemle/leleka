@@ -1,6 +1,23 @@
+/// Write one diagnostic line to stderr and ignore any failure.
+///
+/// `eprintln!` panics when stderr cannot be written (a log consumer that went away gives `EPIPE`, a full disk
+/// `ENOSPC`). On the serving path that would kill the worker supervisor or a response task in the middle of a
+/// request, so every diagnostic in this crate goes through here: charter Gate A requires a terminal event on
+/// every stream no matter what happens to the logs. A consumer that is merely slow can still block the write;
+/// that is bounded by the log sink, not by this macro.
+#[macro_export]
+macro_rules! elog {
+    ($($arg:tt)*) => {{
+        use ::std::io::Write as _;
+        let mut stderr = ::std::io::stderr().lock();
+        let _ = ::std::writeln!(stderr, $($arg)*);
+    }};
+}
+
 pub mod app;
 pub mod asset_bundle;
 pub mod auth;
+pub mod backend_worker;
 pub mod config;
 pub mod derived_iq3;
 pub mod derived_mixed;
@@ -40,6 +57,7 @@ pub mod prepare_preview;
 pub mod prompt;
 mod response_tools;
 pub mod responses;
+pub mod runtime_config;
 pub mod service_install;
 pub mod service_unit;
 pub mod stream_parts;

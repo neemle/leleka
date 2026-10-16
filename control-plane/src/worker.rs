@@ -28,11 +28,11 @@ pub enum GenerationResult {
 }
 
 impl GenerationResult {
-    fn take(&mut self) -> Self {
+    pub(crate) fn take(&mut self) -> Self {
         std::mem::replace(self, Self::Finished)
     }
 
-    fn is_closed(&self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         match self {
             Self::Buffered(sender) => sender.is_closed(),
             Self::Streaming(sender) => sender.is_closed(),
@@ -40,7 +40,7 @@ impl GenerationResult {
         }
     }
 
-    async fn closed(&mut self) {
+    pub(crate) async fn closed(&mut self) {
         match self {
             Self::Buffered(sender) => sender.closed().await,
             Self::Streaming(sender) => sender.closed().await,
@@ -48,7 +48,7 @@ impl GenerationResult {
         }
     }
 
-    async fn send_event(&self, event: Event) {
+    pub(crate) async fn send_event(&self, event: Event) {
         if let Self::Streaming(sender) = self {
             let _ = sender.send(Ok(event)).await;
         }
@@ -78,6 +78,10 @@ pub struct WorkerStatus {
     /// When a request last started or finished, or the engine became ready.
     pub last_activity: Option<tokio::time::Instant>,
     pub metrics: crate::metrics::GenerationMetrics,
+    /// The most output tokens this engine accepts for one request, when it has its own limit (the
+    /// runtime gRPC facade does). A default output budget never exceeds it; an explicit request above
+    /// it is refused by the worker, not truncated.
+    pub output_cap: Option<u32>,
 }
 
 impl Default for WorkerStatus {
@@ -88,6 +92,7 @@ impl Default for WorkerStatus {
             known_max_context: None,
             last_activity: None,
             metrics: Default::default(),
+            output_cap: None,
         }
     }
 }
@@ -229,7 +234,7 @@ async fn wait_unloaded(
 /// then the free-VRAM gate. A failing command is logged and the load goes on, as in the Original.
 async fn reload_gate(config: &WorkerConfig) -> Result<(), LoadError> {
     if let Some(before) = &config.before_load {
-        eprintln!("before loading: {before:?}");
+        crate::elog!("before loading: {before:?}");
         let mut command = match before {
             BeforeLoad::Shell(line) => {
                 let mut c = Command::new("sh");
@@ -248,14 +253,14 @@ async fn reload_gate(config: &WorkerConfig) -> Result<(), LoadError> {
             Ok(mut child) => match timeout(Duration::from_secs(120), child.wait()).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => {
-                    eprintln!("the before_load command failed ({error}); loading anyway")
+                    crate::elog!("the before_load command failed ({error}); loading anyway")
                 }
                 Err(_) => {
-                    eprintln!("the before_load command timed out; loading anyway");
+                    crate::elog!("the before_load command timed out; loading anyway");
                     let _ = child.kill().await;
                 }
             },
-            Err(error) => eprintln!("the before_load command failed ({error}); loading anyway"),
+            Err(error) => crate::elog!("the before_load command failed ({error}); loading anyway"),
         }
     }
     if config.min_free_vram_mib > 0 {
@@ -286,7 +291,7 @@ pub async fn run_supervised(
     mut control: mpsc::Receiver<Control>,
 ) {
     if config.max_restarts > 3 {
-        eprintln!("worker max_restarts must be between 0 and 3");
+        crate::elog!("worker max_restarts must be between 0 and 3");
         update(&status, WorkerState::Failed, None).await;
         return;
     }
@@ -325,7 +330,7 @@ pub async fn run_supervised(
             let message = match &error {
                 LoadError::GpuBusy(m) | LoadError::Failed(m) => m.clone(),
             };
-            eprintln!("{message}");
+            crate::elog!("{message}");
             fail_loads(&mut waiting, &error).await;
             if let Some(command) = inbox.take() {
                 send_failure(command.result, message).await;
@@ -338,7 +343,7 @@ pub async fn run_supervised(
             && let Err(error) = vision.ensure_running().await
         {
             let message = error.to_string();
-            eprintln!("{message}");
+            crate::elog!("{message}");
             let error = LoadError::Failed(message.clone());
             fail_loads(&mut waiting, &error).await;
             if let Some(command) = inbox.take() {
@@ -380,7 +385,7 @@ pub async fn run_supervised(
         }
         update(&status, WorkerState::Restarting, None).await;
         let delay = Duration::from_secs(2 << attempt);
-        eprintln!(
+        crate::elog!(
             "Strata engine restart {}/{} in {} seconds",
             attempt + 1,
             config.max_restarts,
@@ -441,7 +446,7 @@ async fn run_session(
     let mut command = Command::new(&config.executable);
     if let Some(selection) = &config.cuda_memory {
         if let Err(error) = selection.recheck().await {
-            eprintln!("GPU admission failed before worker spawn: {error}");
+            crate::elog!("GPU admission failed before worker spawn: {error}");
             update(status, WorkerState::Failed, None).await;
             return SessionExit::StartupFailed;
         }
@@ -462,7 +467,7 @@ async fn run_session(
     {
         Ok(child) => child,
         Err(error) => {
-            eprintln!("failed to start Strata engine: {error}");
+            crate::elog!("failed to start Strata engine: {error}");
             update(status, WorkerState::Failed, None).await;
             return SessionExit::StartupFailed;
         }
@@ -485,7 +490,7 @@ async fn run_session(
                 return SessionExit::Stopped;
             }
             _ = &mut startup_deadline => {
-                eprintln!("Strata engine did not become ready before the startup timeout");
+                crate::elog!("Strata engine did not become ready before the startup timeout");
                 stop(&mut child, &mut stdin).await;
                 update(status, WorkerState::Failed, None).await;
                 return SessionExit::StartupFailed;
@@ -521,20 +526,20 @@ async fn run_session(
                     }
                     break max_context;
                 }
-                eprintln!("Strata engine sent an invalid READY line");
+                crate::elog!("Strata engine sent an invalid READY line");
                 stop(&mut child, &mut stdin).await;
                 update(status, WorkerState::Failed, None).await;
                 return SessionExit::StartupFailed;
             }
             Ok(Some(_)) => {}
             Ok(None) => {
-                eprintln!("Strata engine exited before READY");
+                crate::elog!("Strata engine exited before READY");
                 terminate(&mut child, &mut stdin).await;
                 update(status, WorkerState::Failed, None).await;
                 return SessionExit::StartupFailed;
             }
             Err(error) => {
-                eprintln!("failed to read Strata engine output: {error}");
+                crate::elog!("failed to read Strata engine output: {error}");
                 stop(&mut child, &mut stdin).await;
                 update(status, WorkerState::Failed, None).await;
                 return SessionExit::StartupFailed;
@@ -550,7 +555,7 @@ async fn run_session(
                 return SessionExit::Stopped;
             },
             result = child.wait() => {
-                eprintln!("Strata engine exited: {result:?}");
+                crate::elog!("Strata engine exited: {result:?}");
                 update(status, WorkerState::Failed, None).await;
                 return SessionExit::RuntimeFailed;
             },
@@ -620,7 +625,7 @@ async fn run_session(
                                 }
                             } => {
                                 if let Err(error) = result {
-                                    eprintln!("Strata engine protocol failed: {error}");
+                                    crate::elog!("Strata engine protocol failed: {error}");
                                     update(status, WorkerState::Failed, None).await;
                                     terminate(&mut child, &mut stdin).await;
                                     // A full streaming channel must not delay process cleanup
@@ -818,7 +823,7 @@ async fn generate(
                             combine_done(&passes[0], &passes, generated, wire::Finish::Length);
                         return finish(command, events, combined, false, status).await;
                     }
-                    eprintln!(
+                    crate::elog!(
                         "thinking budget reached ({} tokens): wrapping up the thinking",
                         plan.budget
                     );
@@ -890,7 +895,7 @@ async fn generate(
 }
 
 /// Hand one event to the client side (buffered or streamed).
-async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Event) {
+pub(crate) async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Event) {
     match &command.result {
         GenerationResult::Buffered(_) => events.push(event),
         GenerationResult::Streaming(_) => command.result.send_event(event).await,
@@ -899,7 +904,7 @@ async fn deliver(command: &GenerationCommand, events: &mut Vec<Event>, event: Ev
 }
 
 /// The terminal event: hand `done` to the client and record the generation.
-async fn finish(
+pub(crate) async fn finish(
     command: &mut GenerationCommand,
     mut events: Vec<Event>,
     done: Done,
@@ -921,7 +926,7 @@ async fn finish(
     Ok(())
 }
 
-async fn send_failure(result: GenerationResult, message: String) {
+pub(crate) async fn send_failure(result: GenerationResult, message: String) {
     match result {
         GenerationResult::Buffered(sender) => {
             let _ = sender.send(Err(message));
@@ -942,7 +947,11 @@ fn parse_ready(line: &str) -> Option<usize> {
     (context > 0).then_some(context)
 }
 
-async fn update(status: &RwLock<WorkerStatus>, state: WorkerState, max_context: Option<usize>) {
+pub(crate) async fn update(
+    status: &RwLock<WorkerStatus>,
+    state: WorkerState,
+    max_context: Option<usize>,
+) {
     let mut status = status.write().await;
     if state != WorkerState::Ready {
         status.metrics.fail();
