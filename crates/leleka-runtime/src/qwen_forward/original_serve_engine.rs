@@ -350,6 +350,11 @@ impl OriginalServeSettings {
     }
     /// Draft cap the engine shares with the controller's `DraftPreparation`.
     pub(crate) fn max_drafts(&self)->usize {self.mtp_max_t.min(self.max_t).saturating_sub(1)}
+    /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`, line 1537)
+    /// before `mtp.load(..., o.spec, ...)` (line 2610), so the drafter accepts every window the verifier runs (suffix drafts go up to
+    /// `max_t`) while its own chain stays capped by `max_drafts()` (`set_max_drafts(S_mtp - 1)`). Loading it at `mtp_max_t` made every
+    /// window wider than that fail `draft` (`T > max_t_`) with InvalidQwenShape.
+    pub(crate) fn mtp_load_t(&self)->usize {self.max_t}
     /// The one production call of `OriginalSpecController::new`.
     pub(crate) fn controller(&self)->Result<OriginalSpecController> {
         OriginalSpecController::new(SpecConfig::new(self.max_t,self.mtp_max_t,self.max_context,self.vocabulary,
@@ -901,6 +906,9 @@ mod tests {
         let s=OriginalServeSettings::mode17(4096,VOCAB,false);
         assert_eq!((s.max_t,s.mtp_max_t,s.suffix_min_match),(6,4,3));
         assert_eq!(s.max_drafts(),3);
+        // the drafter is loaded at the verify width (6), not at its own window width (4): suffix windows are 6 rows wide
+        assert_eq!(s.mtp_load_t(),6);
+        assert!(s.mtp_load_t()>=s.max_t&&s.max_drafts()<s.mtp_load_t());
         let c=s.controller().unwrap();
         assert!(c.finished()&&!c.is_failed());
         assert!(OriginalServeSettings{max_context:0,..s}.controller().is_err());

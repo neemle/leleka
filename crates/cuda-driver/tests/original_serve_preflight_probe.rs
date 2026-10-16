@@ -13,7 +13,7 @@
 //!   PROBE_BUDGET_GIB       context budget in GiB                            (default 6)
 //!   PROBE_CAPACITY         prompt chunk capacity of the prefill arena       (default 1024)
 //!   PROBE_VERIFY_MAX_T     verifier window width (`settings.max_t` = SPEC+2)  (default 6)
-//!   PROBE_MTP_MAX_T        MTP `max_t` (`settings.mtp_max_t` = SPEC)          (default 4)
+//!   PROBE_MTP_MAX_T        MTP `max_t` = `settings.mtp_load_t()` = verify width     (default 6; 4 reproduces the T=6 draft failure)
 //!   PROBE_MAX_T            max_t of the lazy-constructor sweep               (default 8)
 //!   PROBE_CELLS            serving cell count `max_cells`                   (default 262144, the trained context)
 //!   PROBE_GU_MAX/DOWN_MAX/MAX_BLOB   per-expert byte sizes the arena is carved from
@@ -338,7 +338,7 @@ fn preflight_30_synthetic_mtp_full_owner() {
     let driver = Driver::load().expect("driver");
     let device = driver.device(0).expect("device 0");
     let context = device.create_context(budget()).expect("context");
-    let mtp_max_t = env_usize("PROBE_MTP_MAX_T", 4);
+    let mtp_max_t = env_usize("PROBE_MTP_MAX_T", 6);
     let capacity = env_usize("PROBE_CAPACITY", 1024);
     let vocab = env_usize("PROBE_VOCAB", 248_320);
     let head_kind = env_usize("PROBE_HEAD_KIND", 21) as u32;
@@ -400,7 +400,7 @@ fn synthetic_verifier<'ctx>(
     // ---- the MTP drafter over the same head allocation (the serve stack lends `OriginalNativeOutput::mtp_head`)
     let mut mtp = if std::env::var("PROBE_DRAFT").map_or(true, |v| v != "0") {
         let head_weights = need!("head.retain_weights", head.retain_weights());
-        synthetic_mtp(context, Some(head_weights), head_kind, vocab, env_usize("PROBE_MTP_MAX_T", 4), env_usize("PROBE_CAPACITY", 1024), false)
+        synthetic_mtp(context, Some(head_weights), head_kind, vocab, env_usize("PROBE_MTP_MAX_T", 6), env_usize("PROBE_CAPACITY", 1024), false)
     } else {
         None
     };
@@ -479,7 +479,7 @@ fn synthetic_verifier<'ctx>(
     eprintln!("PREFLIGHT synthetic verifier weights allocated={}MiB", context.allocated_bytes() >> 20);
 
     // The stack assembles a NEW verifier per request (bank, graphs, QSA journal) over the same MTP drafter; run PROBE_REQUESTS of them.
-    let requests = env_usize("PROBE_REQUESTS", 2);
+    let requests = env_usize("PROBE_REQUESTS", 6);
     let mut reset_snapshot = None;
     for request in 0..requests {
         eprintln!("PREFLIGHT ---- request {request}");
@@ -608,9 +608,21 @@ fn synthetic_verifier<'ctx>(
             let mut history = need!("alloc penalty history", context.allocate(4096 * 8 * 4));
             let _ = step!("penalty history init", history.copy_from(&vec![0xffu8; 4096 * 8 * 4]));
             // windows: greedy t=1,2,max_t, then SAMPLED (penalties, every sampler path) t=3
-            let plan: Vec<(usize, Option<SamplerPath>)> =
-                vec![(1, None), (2, None), (max_t, None), (3, Some(SamplerPath::Split)), (2, Some(SamplerPath::OneBlock)), (2, Some(SamplerPath::Old))];
-            for (t, sampled) in plan {
+            // Round shape of the serve loop: a T=1 window + draft, then a full T=max_t window that accepts `a+1` rows (a cycles
+            // through PROBE_ACCEPTED_ROWS per request) + draft with the ring still anchored at the previous speculative snapshot.
+            let rows_list = env_list("PROBE_ACCEPTED_ROWS", "0,1,2,3,4,5");
+            let a = rows_list[request % rows_list.len().max(1)] as usize % max_t;
+            // (window rows, sampler, rows kept by the commit, draft after the commit)
+            let plan: Vec<(usize, Option<SamplerPath>, usize, bool)> = vec![
+                (1, None, 1, true),
+                (max_t, None, a + 1, true),
+                (2, None, 2, false),
+                (3, Some(SamplerPath::Split), 3, false),
+                (2, Some(SamplerPath::OneBlock), 2, false),
+                (2, Some(SamplerPath::Old), 2, false),
+            ];
+            let mut ring_prior: Option<MtpInt8Snapshot> = None;
+            for (t, sampled, keep, draft_after) in plan {
                 let tokens: Vec<i32> = (0..t).map(|i| 100 + i as i32).collect();
                 let ple = vec![0.0f32; t * 2560];
                 let mut params = SamplerParams::default();
@@ -653,7 +665,7 @@ fn synthetic_verifier<'ctx>(
                 }
                 // alternate the synchronous and the asynchronous (event) commit; the next run / read joins the event
                 let async_commit = t == 2;
-                if step!(format!("verifier.commit(keep={t}, async={async_commit})"), verifier.commit(t, async_commit)).is_none() {
+                if step!(format!("verifier.commit(keep={keep}, async={async_commit})"), verifier.commit(keep, async_commit)).is_none() {
                     break;
                 }
                 // the reads `OriginalServeHost::publish_committed` / `settle_state` make after a commit
@@ -661,7 +673,7 @@ fn synthetic_verifier<'ctx>(
                 last_checkpoint = step!("with_committed_qsa(0).checkpoint", verifier.with_committed_qsa(0, |index| index.checkpoint(&mut publish_ws)));
                 last_prefix = step!("qsa_journal.committed_mapped_prefix(0)", qsa_journal.committed_mapped_prefix(0));
                 let _ = step!("with_committed_gdn(0)", verifier.with_committed_gdn(0, |values, history| Ok((values.len(), history.len()))));
-                if t == 1 {
+                if draft_after {
                     if let (Some((ring, actor)), Some(selection), Some(done)) = (mtp.as_mut(), selection.take(), completed.take()) {
                         // `OriginalServeHost::draft_committed`: the MTP drafter over the completed window (first call records its graphs)
                         actor.set_prompt_len(1);
@@ -679,19 +691,24 @@ fn synthetic_verifier<'ctx>(
                             coupled_j: None,
                         };
                         // the draft session restores a stored checkpoint and uses that very snapshot as `prior`
-                    let prior = match reset_snapshot.take() {
-                        Some(restored) => Some(restored),
-                        None => step!("ring.empty_snapshot", ring.empty_snapshot()),
+                    let prior = match (ring_prior.take(), reset_snapshot.take()) {
+                        (Some(speculative), _) => Some(speculative),
+                        (None, Some(restored)) => Some(restored),
+                        (None, None) => step!("ring.empty_snapshot", ring.empty_snapshot()),
                     };
                     if let Some(prior) = prior {
                             let started = std::time::Instant::now();
-                            let drafted = actor.draft_from_verifier(ring, &prior, done, selection, t - 1, 0.0, &policy);
-                            let _ = step!(format!("actor.draft_from_verifier in {:?}", started.elapsed()), drafted.map(|d| (d.ids().to_vec(), d.first_position())));
+                            eprintln!("PREFLIGHT draft: window t={t} position={position} accepted_row={} ring_prior_end={}", keep - 1, prior.next_position());
+                            let drafted = actor.draft_from_verifier(ring, &prior, done, selection, keep - 1, 0.0, &policy);
+                            if let Some(d) = step!(format!("actor.draft_from_verifier(t={t}, a={}) in {:?}", keep - 1, started.elapsed()), drafted) {
+                                eprintln!("PREFLIGHT   drafted ids {:?}, ring snapshot end {}", d.ids(), d.final_snapshot().next_position());
+                                ring_prior = Some(d.final_snapshot().clone());
+                            }
                             let _ = step!("actor.idle", actor.idle());
                         }
                     }
                 }
-                position += t;
+                position += keep;
             }
         }
         // `disassemble`: closing the verifier must succeed after a request that drafted, or the stack is marked broken

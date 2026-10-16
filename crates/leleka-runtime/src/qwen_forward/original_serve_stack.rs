@@ -188,7 +188,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?;
         let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?;
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
-        let request = OriginalMtpRequest::ring_int8(settings.mtp_max_t, config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
+        let request = OriginalMtpRequest::ring_int8(settings.mtp_load_t(), config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
         let (executor, draft) = match &config.rt_directory {
             Some(directory) => OriginalPromptExecutor::select_rt_mtp(
                 binding, &dense, &mut session, context, &embedding, &output, directory, config.capacity, true, &request,
@@ -196,7 +196,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
             None => {
                 let mut executor = OriginalPromptExecutor::new(
-                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_max_t, true,
+                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_load_t(), true,
                 ).map_err(at("OriginalPromptExecutor::new"))?;
                 let assembly = OriginalMtpFullOwner::assemble(binding, &session, context, &moe, &embedding, &output, &request)
                     .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
