@@ -16,6 +16,37 @@ fn skip_expert_dma() -> bool {
     *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
 }
 use host_stage::{HostStage, Job};
+#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[path = "mmq_original_chunk_stream.rs"]
+mod chunk_stream;
+#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+use chunk_stream::{ChunkStream, Entry as StreamEntry};
+#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+struct ChunkStream;
+#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+impl ChunkStream {
+    fn entry(&self, _: u8, _: u32) -> Option<usize> {
+        None
+    }
+    fn next_layer_is(&self, _: u8) -> bool {
+        false
+    }
+    fn entry_matches(&self, _: usize, _: [&[u8]; 3]) -> bool {
+        false
+    }
+    fn acquire(&mut self, _: usize, _: usize) -> Result<(ffi::BufferHandle, usize)> {
+        Err(Error::UnsupportedPlatform)
+    }
+    fn consumed(&mut self, _: usize, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    fn finish_layer(&mut self, _: u8, _: usize) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    fn stop(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
 const COMMAND_CAP: usize = 2048;
 trait RingArena: GroupArena {
     fn stage_slots(&self) -> Result<usize>;
@@ -64,6 +95,11 @@ pub struct OriginalMmqCopySchedule<'ctx> {
     /// first use, with one completion event per page-locked buffer.
     host: Option<HostStage>,
     host_events: Vec<OriginalGpuEvent<'ctx>>,
+    /// prefill.cpp's `stream_all` issuer for the current prompt chunk (`begin_prompt_stream`), its bank and
+    /// raw per-slot events.
+    stream: Option<ChunkStream>,
+    stream_bank: Option<Rc<crate::MappedExpertBank<'ctx>>>,
+    stream_events: Vec<usize>,
 }
 impl Context<'_> {
     pub fn original_mmq_copy_schedule(&self, slots: usize) -> Result<OriginalMmqCopySchedule<'_>> {
@@ -84,6 +120,9 @@ impl Context<'_> {
             host_metadata_outside: 0,
             host: None,
             host_events: Vec::new(),
+            stream: None,
+            stream_bank: None,
+            stream_events: Vec::new(),
         };
         let result = (|| {
             owner
@@ -123,7 +162,7 @@ impl Context<'_> {
         Ok(owner)
     }
 }
-impl OriginalMmqCopySchedule<'_> {
+impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     /// Byte accounting only: the real caller computes retained bank, source
     /// vector and current router-layer capacities before this exclusive loan.
     pub fn retain_host_metadata_charge(&mut self, bytes: usize) -> Result<()> {
@@ -142,6 +181,151 @@ impl OriginalMmqCopySchedule<'_> {
     }
     pub fn ring_slots(&self) -> usize {
         self.events.len()
+    }
+    /// Whether a prompt-chunk expert stream is active.
+    pub fn prompt_stream_active(&self) -> bool {
+        self.stream.is_some()
+    }
+    /// prefill.cpp `stream_all` for the rest of this prompt chunk, from `first` (a layer about to run its
+    /// MoE) to the last layer: an issuer thread copies every expert the arena cache does not hold, layer by
+    /// layer in id order, from the page-locked `bank` into this arena's copy ring, at most `inflight` copies
+    /// queued at a time. Only for a registered bank (a pageable one is staged by the ring's `HostStage`).
+    /// The caller ends the stream (`end_prompt_stream`) before the row lease or the bank go, on every path.
+    pub fn begin_prompt_stream(
+        &mut self,
+        read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        first: u8,
+        inflight: usize,
+    ) -> Result<()> {
+        self.begin_stream_inner(read, bank, first, inflight)
+    }
+    #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+    fn begin_stream_inner(
+        &mut self,
+        _: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        _: &Rc<crate::MappedExpertBank<'ctx>>,
+        _: u8,
+        _: usize,
+    ) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+    fn begin_stream_inner(
+        &mut self,
+        read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
+        bank: &Rc<crate::MappedExpertBank<'ctx>>,
+        first: u8,
+        inflight: usize,
+    ) -> Result<()> {
+        use crate::ffi::original_stager::Api as StagerApi;
+        self.validate_context(self.context)?;
+        if self.stream.is_some() || bank.pageable() || !bank.cache_context_matches(self.context) || first >= 48
+            || !read.context_matches(self.context)
+        {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let lease = read.lease();
+        let ring = lease.copy_ring_slots()?;
+        let mut targets = Vec::new();
+        targets.try_reserve_exact(ring).map_err(|_| Error::HostAllocation)?;
+        for index in 0..ring {
+            targets.push(lease.copy_ring_span(index)?);
+        }
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact((48 - usize::from(first)) * 512)
+            .map_err(|_| Error::HostAllocation)?;
+        for layer in first..48 {
+            for expert in 0..512u32 {
+                if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
+                    continue;
+                }
+                let pieces = bank.expert_pieces(layer, expert)?;
+                let bytes: usize = pieces.iter().map(|p| p.1).sum();
+                if targets.iter().any(|t| t.1 < bytes) {
+                    return Err(Error::InvalidSize);
+                }
+                entries.push(StreamEntry { layer, expert, pieces });
+            }
+        }
+        let api = std::sync::Arc::new(StagerApi::load()?);
+        let token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
+        let guard = self.context.enter()?;
+        let mut events = Vec::new();
+        let created = (|| -> Result<()> {
+            events.try_reserve_exact(2 * ring).map_err(|_| Error::HostAllocation)?;
+            for _ in 0..2 * ring {
+                events.push(api.event_create()?);
+            }
+            Ok(())
+        })();
+        let pop = guard.finish();
+        if let Err(primary) = combine(created, pop) {
+            let guard = self.context.enter()?;
+            for e in &events {
+                let _ = api.event_destroy(*e);
+            }
+            let _ = guard.finish();
+            return Err(primary);
+        }
+        let (copied, used) = (events[..ring].to_vec(), events[ring..].to_vec());
+        let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
+        // the copies must follow everything the compute path queued so far on its own streams
+        self.context.synchronize()?;
+        match ChunkStream::start(api, token, copy, first, entries, targets, copied, used, inflight) {
+            Ok(stream) => {
+                self.stream = Some(stream);
+                self.stream_bank = Some(Rc::clone(bank));
+                self.stream_events = events;
+                Ok(())
+            }
+            Err(primary) => {
+                let guard = self.context.enter()?;
+                let loaded = StagerApi::load();
+                if let Ok(api) = loaded {
+                    for e in &events {
+                        let _ = api.event_destroy(*e);
+                    }
+                }
+                let _ = guard.finish();
+                Err(primary)
+            }
+        }
+    }
+    /// End the chunk's expert stream: stop and join the issuer, drain the copy and compute streams, release the
+    /// raw events. Idempotent; a failure poisons the schedule.
+    pub fn end_prompt_stream(&mut self) -> Result<()> {
+        let Some(mut stream) = self.stream.take() else { return Ok(()) };
+        let stopped = stream.stop();
+        let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
+        let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
+        drop(stream);
+        let drained = combine(copy, compute);
+        let mut result = combine(stopped, drained);
+        let events = std::mem::take(&mut self.stream_events);
+        if result.is_ok() {
+            result = self.destroy_stream_events(&events);
+        } else {
+            self.failed = true;
+            std::mem::forget(events);
+        }
+        self.stream_bank.take();
+        result
+    }
+    #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+    fn destroy_stream_events(&self, _: &[usize]) -> Result<()> {
+        Ok(())
+    }
+    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+    fn destroy_stream_events(&self, events: &[usize]) -> Result<()> {
+        let api = crate::ffi::original_stager::Api::load()?;
+        let guard = self.context.enter()?;
+        let mut result = Ok(());
+        for e in events {
+            result = combine(result, api.event_destroy(*e));
+        }
+        combine(result, guard.finish())
     }
     /// Bounded Rust metadata includes conservative actual private event/API/Rc
     /// storage. CUDA's opaque residency remains actual physical room, not zero.
@@ -178,6 +362,7 @@ impl OriginalMmqCopySchedule<'_> {
         if self.closed {
             return Ok(());
         }
+        let ended = self.end_prompt_stream();
         self.closed = true;
         let copy = self
             .copy
@@ -187,7 +372,7 @@ impl OriginalMmqCopySchedule<'_> {
             .compute
             .as_ref()
             .map_or(Ok(()), OriginalGpuStream::synchronize);
-        let mut result = combine(copy, compute);
+        let mut result = combine(ended, combine(copy, compute));
         if let Some(mut host) = self.host.take() {
             if result.is_ok() {
                 result = combine(result, host.close());
@@ -233,6 +418,8 @@ struct Source<'read> {
     slot: Option<usize>,
     /// the host staging job of an expert copied through `HostStage`
     job: Option<usize>,
+    /// the chunk stream entry of an expert the issuer copies (`begin_prompt_stream`)
+    entry: Option<usize>,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
 /// The actual source Rc prevents unregister/free during H2D or gathered use.
@@ -249,6 +436,9 @@ pub(super) struct Ring<'read, 'ctx> {
     stage_next: usize,
     /// host staging started for this layer; DMAs of staged jobs known complete (in order)
     staging: bool,
+    /// this layer's experts come from the chunk stream
+    streamed: bool,
+    layer: u8,
     stage_done: usize,
     submitted: bool,
     drained: bool,
@@ -301,6 +491,8 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             flags: Vec::new(),
             stage_next: 0,
             staging: false,
+            streamed: false,
+            layer: layer as u8,
             stage_done: 0,
             submitted: false,
             drained: false,
@@ -392,13 +584,39 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     resident,
                     slot: None,
                     job: None,
+                    entry: None,
                 });
+            }
+            // With an active chunk stream for this layer, every non-resident expert is the stream's entry.
+            if let Some(stream) = owner.schedule.stream.as_ref() {
+                if stream.next_layer_is(layer as u8) {
+                    for source in &mut owner.sources {
+                        if source.resident.is_some() {
+                            continue;
+                        }
+                        let entry = stream
+                            .entry(layer as u8, source.spans[0].expert())
+                            .ok_or(Error::InvalidProjectionShape)?;
+                        // the stream copies exactly the bytes this span names
+                        if !stream.entry_matches(entry, [
+                            bank.cache_source(&source.spans[0])?,
+                            bank.cache_source(&source.spans[1])?,
+                            bank.cache_source(&source.spans[2])?,
+                        ]) {
+                            return Err(Error::InvalidProjectionShape);
+                        }
+                        source.entry = Some(entry);
+                    }
+                    owner.streamed = true;
+                } else {
+                    return Err(Error::InvalidProjectionShape);
+                }
             }
             // Experts not page-locked (a pageable bank) are copied by the host stager's helpers into page-locked
             // buffers, in launch order, ahead of their DMAs.
             let mut jobs = Vec::new();
             for source in &mut owner.sources {
-                if source.resident.is_none() && bank.host_staged(source.spans) {
+                if source.resident.is_none() && source.entry.is_none() && bank.host_staged(source.spans) {
                     let mut pieces = [(0usize, 0usize, 0u32); 3];
                     for (role, span) in source.spans.iter().enumerate() {
                         let bytes = bank.cache_source(span)?;
@@ -506,7 +724,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             .sources
             .get(index)
             .ok_or(Error::InvalidProjectionShape)?;
-        if source.resident.is_some() {
+        if source.resident.is_some() || source.entry.is_some() {
             return Ok(());
         }
         if source.slot.is_some() {
@@ -611,8 +829,23 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
         let sl = source.slot;
+        let entry = source.entry;
         let raw = if let Some(raw) = source.resident {
             raw
+        } else if let Some(k) = entry {
+            // the chunk stream's copy of entry k (the compute stream waits for it)
+            let schedule = &mut *self.schedule;
+            let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+            let (span, bytes) = schedule
+                .compute
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .with_enqueue(|s| stream.acquire(k, s))?;
+            [
+                span.checked_subspan(bytes, 0, gu)?,
+                span.checked_subspan(bytes, gu, gu)?,
+                span.checked_subspan(bytes, gu * 2, down)?,
+            ]
         } else {
             let sl = sl.ok_or(Error::InvalidProjectionShape)?;
             let slot = &mut self.slots[sl];
@@ -654,6 +887,15 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             ((gu * 2 + down) / 16) as u32,
             ffi::MmqOriginalGatherArguments::new(raw, gate_up, down_out, gu, down),
         ))?;
+        if let Some(k) = entry {
+            let schedule = &mut *self.schedule;
+            let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+            schedule
+                .compute
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .with_enqueue(|s| stream.consumed(k, s))?;
+        }
         if let Some(sl) = sl {
             let slot = &mut self.slots[sl];
             let events = &mut self.schedule.events[sl];
@@ -670,6 +912,18 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
     /// Every status is copied only after BOTH real streams drain. Numeric
     /// refusal remains stage/group ordered; later transport failure is primary.
     pub(super) fn finish_statuses(&mut self) -> Result<&[u8]> {
+        if self.streamed {
+            // release the layer's unrouted stream entries (in order) and hand the stream to the next layer
+            let layer = self.layer;
+            let schedule = &mut *self.schedule;
+            let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+            schedule
+                .compute
+                .as_mut()
+                .ok_or(Error::ContextPoisoned)?
+                .with_enqueue(|s| stream.finish_layer(layer, s))?;
+            self.streamed = false;
+        }
         self.drain()?;
         let status = self.status.as_ref().ok_or(Error::ContextPoisoned)?;
         let guard = self.context.enter()?;
@@ -716,6 +970,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             return Ok(());
         }
         self.closed = true;
+        if self.streamed {
+            // a layer that did not finish leaves the stream unusable: stop its issuer now (the owner ends it)
+            if let Some(stream) = self.schedule.stream.as_mut() {
+                let _ = stream.stop();
+            }
+            self.streamed = false;
+        }
         // no stager helper reads the bank after this
         if self.staging {
             if let Some(host) = self.schedule.host.as_mut() {

@@ -348,6 +348,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 crate::bringup_trace!("DBG[{:.0}s] L{index} moe ok",crate::qwen_forward::original_serve_stack::dbg_el());
             }
             let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
+            // the chunk's expert stream (if any) ended with the last MoE layer; never carried past the layers
+            moe.end_prompt_stream()?;
             let final_span=prof::span(PStage::Final,drain);
             crate::bringup_trace!("DBG[{:.0}s] forward: all layers ok, final row",crate::qwen_forward::original_serve_stack::dbg_el());
             let final_row=rows.preview_conditioning(binding,dense,&txn).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] preview_conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
@@ -393,6 +395,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         match operation{
             Err(primary)=>{
                 crate::bringup_trace!("DBG[{:.0}s] forward operation failed: {primary:?}",crate::qwen_forward::original_serve_stack::dbg_el());
+                // stop the chunk's expert stream before the transaction rolls back
+                if moe.end_prompt_stream().is_err(){self.failed=true;}
                 let cleanup=txn.abort_with_draft(binding,dense,&mut self.layers,&checkpoint,draft,&draft_checkpoint);
                 if cleanup.is_err()||self.context.is_poisoned(){self.failed=true;}
                 Err(primary)
