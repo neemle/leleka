@@ -11,7 +11,9 @@ use std::io::Write;
 pub struct OriginalVerifyCpuRows<'a>{pub layer:usize,pub group:usize,pub first_row:usize,pub activation:&'a [f32],pub ids:&'a [i32],pub route_weights:&'a [f32]}
 /// Borrowed real mapped destination; CPU writes it directly before M publication.
 /// This cannot escape the actual group callback or publish flags independently.
-pub struct OriginalVerifyCpuSink<'a,'ctx>{bank:&'a mut OriginalVerifyBank<'ctx>,first:usize,rows:usize}
+/// `layer`, `group`, `groups` and `ring` name the doorbell this callback serves; the GPU plan of the group
+/// (`publish_gpu_plan`, original_verify_gpu_plan.rs) is published through the same sink.
+pub struct OriginalVerifyCpuSink<'a,'ctx>{pub(super) bank:&'a mut OriginalVerifyBank<'ctx>,pub(super) first:usize,pub(super) rows:usize,pub(super) layer:usize,pub(super) group:usize,pub(super) groups:usize,pub(super) ring:u32}
 impl OriginalVerifyCpuSink<'_, '_>{pub fn with_output<R>(&mut self,produce:impl FnOnce(&mut [f32])->Result<R>)->Result<R>{let g=self.bank.geometry();let mut m=self.bank.physical.mapped[13].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;m.as_mut().ok_or(Error::ContextPoisoned)?.with_cpu_output(self.first*g.k*g.n*4,self.rows*g.k*g.n,produce)}}
 pub struct OriginalVerifyWindowResult{pub selection:NativeHeadSelection,pub generation:u64,pub first_position:usize,pub rows:usize}
 pub struct OriginalVerifier<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx>>{
@@ -76,7 +78,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
     let x=physical.mapped[6].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let ids=physical.mapped[7].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let w=physical.mapped[8].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
-    MappedAllocation::with_cpu_rows(x.as_ref().ok_or(Error::ContextPoisoned)?,ids.as_ref().ok_or(Error::ContextPoisoned)?,w.as_ref().ok_or(Error::ContextPoisoned)?,begin,rows,g.n,g.k,|activation,ids,route_weights|pool(OriginalVerifyCpuRows{layer,group,first_row:begin,activation,ids,route_weights},&mut OriginalVerifyCpuSink{bank:self.bank.as_mut().ok_or(Error::ContextPoisoned)?,first:begin,rows},self.copy.as_mut().ok_or(Error::ContextPoisoned)?))?;
+    MappedAllocation::with_cpu_rows(x.as_ref().ok_or(Error::ContextPoisoned)?,ids.as_ref().ok_or(Error::ContextPoisoned)?,w.as_ref().ok_or(Error::ContextPoisoned)?,begin,rows,g.n,g.k,|activation,ids,route_weights|pool(OriginalVerifyCpuRows{layer,group,first_row:begin,activation,ids,route_weights},&mut OriginalVerifyCpuSink{bank:self.bank.as_mut().ok_or(Error::ContextPoisoned)?,first:begin,rows,layer,group,groups,ring:want},self.copy.as_mut().ok_or(Error::ContextPoisoned)?))?;
     drop((x,ids,w));
     // A pool with no GPU plan publishes the literal empty plan; actual DMA
     // producers publish A and raise B only from completed host callbacks.
@@ -89,6 +91,8 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
    // then request sampling with Philox counter tied to actual position.
    let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;
    self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+   // Every PCIe copy of the window has landed: the registered sources it read may go.
+   self.bank.as_mut().ok_or(Error::ContextPoisoned)?.release_pcie_sources();
    // The window's GPU stage stamps (single-group windows only, as in Original).
    if groups==1&&self.bank()?.profile_enabled(){let stamps=self.bank()?.read_profile()?;self.profile.add_window(&stamps,48,|l|l%4==3);}
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.verifier_head_after_drain(self.compute.as_mut().ok_or(Error::ContextPoisoned)?,&receipt,sampling)

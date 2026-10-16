@@ -14,6 +14,8 @@ leleka-experimental-ref = { path = "../experimental-ref" }
 [features]
 default = []
 cuda-driver = []
+# Model-free GPU probes of the Original expert tier (slot fill from caller bytes); never a production path.
+expert-tier-probe = []
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 libc = "=0.2.190"

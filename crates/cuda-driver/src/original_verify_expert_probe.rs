@@ -1,0 +1,291 @@
+//! Model-free device probe of the verify window's expert tier (feature `expert-tier-probe`; never a serving
+//! path). One layer group of the window's `post` phase runs eagerly on a real verifier bank, with the very
+//! launches the recorded graph makes (`moe` planners and the bank's own flag/plan/row kernels) and the very
+//! host protocol `OriginalVerifier::run` follows around the pool callback:
+//!
+//! ```text
+//! compute: quantize_expert_input | wait A | plan copy | VRAM groups | wait B | PCIe groups | wait M
+//!          | copy cpu rows (only the CPU's) | hit add
+//! host   : pool(rows, sink, copy)  [publishes the GPU plan (A), stages PCIe (B), writes its CPU rows]
+//!          | empty plan unless published | M
+//! ```
+//!
+//! The result is the group's `parts` rows (`rows * k * n` floats): what `combine` would weight. A runtime test
+//! drives it with synthetic expert blobs and the real CPU pool to prove placement, the hit/miss split and the
+//! GPU-vs-CPU rounding bound without a model.
+use super::kernels::ArenaMap;
+use super::moe::{self, MoeKnobs, OriginalVerifyExpertFormats};
+use super::window_plan::PlanLayout;
+use super::window_record::{ExpertTier, Rows};
+use super::*;
+use crate::{OriginalGpuStream, OriginalStreamKind};
+
+struct ProbeArena<'p, 'ctx>(&'p Physical<'ctx>);
+impl ArenaMap for ProbeArena<'_, '_> {
+    fn span(&self, name: &str, offset: usize, bytes: usize) -> Result<u64> {
+        self.0.span(name, offset, bytes)
+    }
+}
+
+/// A verifier bank, its two streams and the window's MoE modules, for eager single-group runs.
+pub struct OriginalExpertTierProbe<'ctx> {
+    bank: Option<OriginalVerifyBank<'ctx>>,
+    compute: Option<OriginalGpuStream<'ctx>>,
+    copy: Option<OriginalGpuStream<'ctx>>,
+    formats: OriginalVerifyExpertFormats,
+}
+
+/// The probe geometry: the model's MoE shape with a small context and vocabulary (no head runs here).
+pub fn expert_probe_geometry(max_t: usize, max_expert_blob: usize) -> OriginalVerifyGeometry {
+    OriginalVerifyGeometry {
+        max_t,
+        n: 2560,
+        hc: 4,
+        lr: 320,
+        ff: 640,
+        experts: 512,
+        k: 10,
+        channels: 10240,
+        value_heads: 48,
+        key_heads: 16,
+        heads: 24,
+        kv_heads: 2,
+        head_dim: 256,
+        index_heads: 4,
+        index_dim: 128,
+        index_block: 4,
+        selection: 2051,
+        max_cells: 256,
+        vocabulary: 1024,
+        max_expert_blob,
+    }
+}
+
+impl<'ctx> Context<'ctx> {
+    pub fn original_expert_tier_probe(
+        &'ctx self,
+        max_t: usize,
+        max_expert_blob: usize,
+        formats: OriginalVerifyExpertFormats,
+    ) -> Result<OriginalExpertTierProbe<'ctx>> {
+        let bank = self.original_verify_bank(expert_probe_geometry(max_t, max_expert_blob))?;
+        let mut probe = OriginalExpertTierProbe { bank: Some(bank), compute: None, copy: None, formats };
+        let opened = (|| {
+            probe.bank()?.physical.ensure_window_assets(&moe::assets())?;
+            probe.copy = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+            probe.compute = Some(self.original_gpu_stream(OriginalStreamKind::NonBlocking)?);
+            Ok(())
+        })();
+        match opened {
+            Ok(()) => Ok(probe),
+            Err(primary) => combine(Err(primary), probe.close_inner()),
+        }
+    }
+}
+
+impl<'ctx> OriginalExpertTierProbe<'ctx> {
+    fn bank(&self) -> Result<&OriginalVerifyBank<'ctx>> {
+        self.bank.as_ref().ok_or(Error::ContextPoisoned)
+    }
+    fn launch_window(&mut self, launches: Vec<kernels::Launch>) -> Result<()> {
+        let physical = self.bank()?.physical.clone();
+        let modules = physical.window.try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        let compute = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
+        for launch in launches {
+            let mut command = launch.command()?;
+            let module = modules
+                .iter()
+                .find(|(n, _, _)| *n == launch.asset.key())
+                .ok_or(Error::InvalidDriverValue(launch.asset.unsealed))?;
+            compute.with_enqueue(|h| module.1.launch(h, &mut command))?;
+        }
+        Ok(())
+    }
+    fn launch_bank(&mut self, mut commands: Vec<Command>) -> Result<()> {
+        let physical = self.bank()?.physical.clone();
+        let module = physical.module.as_ref().ok_or(Error::ContextPoisoned)?;
+        let compute = self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
+        for command in &mut commands {
+            compute.with_enqueue(|h| module.launch(h, command))?;
+        }
+        Ok(())
+    }
+    fn write_mapped(&self, index: usize, offset: usize, bytes: &[u8]) -> Result<()> {
+        let physical = &self.bank()?.physical;
+        let mut slot = physical.mapped[index].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        slot.as_mut().ok_or(Error::ContextPoisoned)?.write(offset, bytes)
+    }
+    fn flag(&self, index: usize, value: u32) -> Result<()> {
+        let physical = &self.bank()?.physical;
+        let mut slot = physical.mapped[index].try_borrow_mut().map_err(|_| Error::InvalidQwenShape)?;
+        slot.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0, value)
+    }
+    fn arena_handle(&self, name: &str, offset: usize, bytes: usize) -> Result<crate::ffi::BufferHandle> {
+        let physical = &self.bank()?.physical;
+        let span = physical.layout.span(name)?;
+        if offset.checked_add(bytes).is_none_or(|end| end > span.bytes) {
+            return Err(Error::InvalidSize);
+        }
+        let arena = physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+        handle(arena)?.checked_subspan(arena.len(), span.offset + offset, bytes)
+    }
+
+    /// Run one window group of `rows = ids.len() / k` rows (group 0, layer `layer`): `activation` is the FFN
+    /// input `mixed` (`rows * n`), `ids` the router's top-k per row. `pool` is called exactly like the
+    /// verifier's pool callback (its rows, the sink, the copy stream). Returns the group's `parts`.
+    pub fn run_group(
+        &mut self,
+        layer: usize,
+        activation: &[f32],
+        ids: &[i32],
+        pool: impl FnOnce(OriginalVerifyCpuRows<'_>, &mut OriginalVerifyCpuSink<'_, 'ctx>, &mut OriginalGpuStream<'ctx>) -> Result<()>,
+    ) -> Result<Vec<f32>> {
+        let g = self.bank()?.geometry();
+        let (n, k) = (g.n, g.k);
+        let rows = ids.len() / k;
+        if rows == 0 || rows > g.max_t || ids.len() != rows * k || activation.len() != rows * n || layer >= 48 {
+            return Err(Error::InvalidQwenShape);
+        }
+        let context = self.bank()?.physical.context;
+        let ring = 1u32;
+        let group = Rows { begin: 0, end: rows, group: 0 };
+        // the doorbell's publication and the device FFN input
+        for flag in 9..=12 {
+            self.flag(flag, 0)?;
+        }
+        let as_bytes = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        self.write_mapped(6, 0, &as_bytes(activation))?;
+        self.write_mapped(7, 0, &ids.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())?;
+        self.write_mapped(8, 0, &as_bytes(&vec![1.0 / k as f32; rows * k]))?;
+        {
+            let mixed = self.arena_handle("mixed", 0, rows * n * 4)?;
+            let guard = context.enter()?;
+            let copy = context.driver.api.copy_from(mixed, &as_bytes(activation));
+            combine(copy, guard.finish())?;
+            // parts / hit_out start from a known state, as a reused window would not guarantee
+            let zero = (|| {
+                for name in ["parts", "hit_out"] {
+                    let h = self.arena_handle(name, 0, rows * k * n * 4)?;
+                    let guard = context.enter()?;
+                    let z = context.driver.api.zero(h.qwen_address(), rows * k * n * 4);
+                    combine(z, guard.finish())?;
+                }
+                Ok(())
+            })();
+            zero?;
+        }
+        // compute side, in the recorded order of `post`
+        let knobs = MoeKnobs::mode17();
+        let layout = PlanLayout::new(g.max_t * k);
+        let (quantize, vram, pcie, hit_add) = {
+            let arena = ProbeArena(&self.bank()?.physical);
+            (
+                moe::plan_quantize_expert_input(&arena, &g, &knobs, group)?,
+                moe::plan_expert_groups(&arena, &g, &knobs, &self.formats, layer, group, ExpertTier::Vram)?,
+                moe::plan_expert_groups(&arena, &g, &knobs, &self.formats, layer, group, ExpertTier::Pcie)?,
+                moe::plan_hit_add(&arena, &g, group)?,
+            )
+        };
+        let physical = self.bank()?.physical.clone();
+        let wait = |index: usize| -> Result<Command> {
+            command("verify_wait_flag_ge_kernel", [1, 1, 1], [1, 1, 1], vec![Arg::Address(physical.mapped_address(index, 0, 4)?), Arg::I32(ring as i32)])
+        };
+        let plan_copy = command(
+            "verify_copy_i32_from_mapped_kernel",
+            [1, 1, 1],
+            [128, 1, 1],
+            vec![
+                Arg::Address(physical.span("plan", 0, layout.words * 4)?),
+                Arg::Address(physical.mapped_address(14, 0, layout.words * 4)?),
+                Arg::I32(layout.words as i32),
+            ],
+        )?;
+        let plan_word = |word: usize| physical.span("plan", word * 4, 4);
+        let copy_rows = command(
+            "verify_copy_rows_from_mapped_kernel",
+            [(rows * k) as u32, 1, 1],
+            [128, 1, 1],
+            vec![
+                Arg::Address(physical.span("parts", 0, rows * k * n * 4)?),
+                Arg::Address(physical.mapped_address(13, 0, rows * k * n * 4)?),
+                Arg::I64((n / 4) as i64),
+                Arg::Address(plan_word(layout.dst)?),
+                Arg::Address(plan_word(layout.counts + 1)?),
+            ],
+        )?;
+        let enqueued = (|| {
+            self.launch_window(quantize)?;
+            self.launch_bank(vec![wait(11)?, plan_copy])?;
+            self.launch_window(vram)?;
+            self.launch_bank(vec![wait(12)?])?;
+            self.launch_window(pcie)?;
+            self.launch_bank(vec![wait(10)?, copy_rows])?;
+            self.launch_window(hit_add)
+        })();
+        // host side: the pool callback, then the run loop's empty plan and M
+        let served = enqueued.and_then(|()| {
+            let bank = self.bank.as_mut().ok_or(Error::ContextPoisoned)?;
+            let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?;
+            let x = physical.mapped[6].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let ids_m = physical.mapped[7].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            let w = physical.mapped[8].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+            MappedAllocation::with_cpu_rows(
+                x.as_ref().ok_or(Error::ContextPoisoned)?,
+                ids_m.as_ref().ok_or(Error::ContextPoisoned)?,
+                w.as_ref().ok_or(Error::ContextPoisoned)?,
+                0,
+                rows,
+                n,
+                k,
+                |activation, ids, route_weights| {
+                    pool(
+                        OriginalVerifyCpuRows { layer, group: 0, first_row: 0, activation, ids, route_weights },
+                        &mut OriginalVerifyCpuSink { bank, first: 0, rows, layer, group: 0, groups: 1, ring },
+                        copy,
+                    )
+                },
+            )
+        });
+        let finished = served.and_then(|()| {
+            let a = physical.mapped[11].try_borrow().map_err(|_| Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)?;
+            if a != ring {
+                self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(0, ring)?;
+            }
+            self.flag(10, ring)?;
+            self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+            self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+            self.bank.as_mut().ok_or(Error::ContextPoisoned)?.release_pcie_sources();
+            let parts = self.arena_handle("parts", 0, rows * k * n * 4)?;
+            let mut bytes = vec![0u8; rows * k * n * 4];
+            let guard = context.enter()?;
+            let read = context.driver.api.copy_to(parts, &mut bytes);
+            combine(read, guard.finish())?;
+            Ok(bytes.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap_or([0; 4]))).collect())
+        });
+        if finished.is_err() {
+            // no spin kernel may outlive a failed probe: raise every flag and drain both streams
+            let _ = self.bank.as_mut().map(OriginalVerifyBank::release_gpu_waits);
+            let _ = self.compute.as_ref().map(OriginalGpuStream::synchronize);
+            let _ = self.copy.as_ref().map(OriginalGpuStream::synchronize);
+        }
+        finished
+    }
+    fn close_inner(&mut self) -> Result<()> {
+        let mut result = Ok(());
+        for stream in [self.compute.take(), self.copy.take()].into_iter().flatten() {
+            result = combine(result, stream.close());
+        }
+        if let Some(bank) = self.bank.take() {
+            result = combine(result, bank.close());
+        }
+        result
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.close_inner()
+    }
+}
+impl Drop for OriginalExpertTierProbe<'_> {
+    fn drop(&mut self) {
+        let _ = self.close_inner();
+    }
+}
