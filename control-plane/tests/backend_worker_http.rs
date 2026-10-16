@@ -1128,3 +1128,73 @@ async fn an_engine_that_tokenizes_the_prompt_itself_agrees_with_the_input_token_
     assert!(counted["input_tokens"].as_u64().unwrap() > 10);
     stack.finish().await;
 }
+
+/// The runtime facade caps one request's output budget. A default budget is clamped to the cap by the
+/// HTTP layer; an explicit request above the cap is refused, never silently truncated to a shorter
+/// answer than the client asked for.
+#[tokio::test]
+async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_excess() {
+    let stack = Stack::start_with("bw-cap", |config| config.max_output_tokens = 1000).await;
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(stack.engine.requests()[0].max_output_tokens, 1000);
+
+    let (status, text) = stack
+        .post("/v1/responses", &body(json!({"max_output_tokens": 1001})))
+        .await;
+    assert_eq!(status, 502, "{text}");
+    assert!(
+        text.contains("exceeds the runtime's limit of 1000"),
+        "{text}"
+    );
+    assert_eq!(
+        stack.engine.requests().len(),
+        1,
+        "the excess never reached the engine"
+    );
+
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    let (status, _) = stack
+        .post("/v1/responses", &body(json!({"max_output_tokens": 1000})))
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(stack.engine.requests()[1].max_output_tokens, 1000);
+    stack.finish().await;
+}
+
+#[tokio::test]
+async fn every_sampling_control_reaches_the_engine_as_fixed_point() {
+    let stack = Stack::start("bw-sampling").await;
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    let (status, text) = stack
+        .post(
+            "/v1/responses",
+            &body(
+                json!({"temperature": 0.7, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
+                "repetition_penalty": 1.1, "frequency_penalty": -0.5, "presence_penalty": 0.25,
+                "penalty_last_n": 128, "seed": 99}),
+            ),
+        )
+        .await;
+    assert_eq!(status, 200, "{text}");
+    let sent = &stack.engine.requests()[0];
+    assert_eq!(sent.temperature_milli, 700);
+    let s = &sent.sampling;
+    assert_eq!(s.top_p_micro, Some(900_000));
+    assert_eq!(s.top_k, Some(40));
+    assert_eq!(s.min_p_micro, Some(50_000));
+    assert_eq!(s.repetition_penalty_micro, Some(1_100_000));
+    assert_eq!(s.frequency_penalty_micro, Some(-500_000));
+    assert_eq!(s.presence_penalty_micro, Some(250_000));
+    assert_eq!(s.penalty_last_n, Some(128));
+    assert_eq!(s.seed, Some(99));
+    // An unset control keeps the Original's default: nothing is invented on the way.
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    assert_eq!(stack.post("/v1/responses", &body(json!({}))).await.0, 200);
+    let plain = &stack.engine.requests()[1];
+    assert_eq!(plain.temperature_milli, 0);
+    assert_eq!(plain.sampling.top_p_micro, None);
+    assert_eq!(plain.sampling.seed, None);
+    stack.finish().await;
+}
