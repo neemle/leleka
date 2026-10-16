@@ -175,6 +175,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
   if result.is_err()&&self.owner.context.is_poisoned(){self.failed=true;}result?;Ok((resident,table,prefix.end))
  }
  pub(crate) fn reject_alias(&self,b:&DeviceBuffer<'_>)->Result<()>{self.owner.reject_alias(b)}
+ /// Resident pages (VRAM slots) of this layer's streamed KV (`--kv-resident` / 4).
+ pub fn resident_pages(&self)->usize{self.owner.resident_pages()}
+ /// `kv_stream_counters` of this layer (synchronous; the Original prints them at the end of a request).
+ pub fn stream_counters(&self)->Result<crate::KvStreamCounters>{self.validate_context(self.owner.context)?;self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?.counters()}
 }
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx>{

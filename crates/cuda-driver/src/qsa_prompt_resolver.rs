@@ -20,6 +20,18 @@ fn check_abi() -> Result<()> {
     });
     if ok { Ok(()) } else { Err(Error::UnsupportedQwenOperation) }
 }
+/// `KvStreamCounters` of `kv_stream.hpp`: totals of one streamed layer since its last reset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KvStreamCounters {
+    /// Blocks copied in from the host copy.
+    pub misses: u64,
+    /// Distinct blocks looked up.
+    pub lookups: u64,
+    /// Resolve calls.
+    pub calls: u64,
+    /// A call named more blocks than the window holds (never with a legal window; the attention masks them).
+    pub overflow: bool,
+}
 pub(crate) struct Resolver<'ctx> {
     context: &'ctx Context<'ctx>,
     slots: [Option<DeviceBuffer<'ctx>>; 5],
@@ -236,6 +248,14 @@ impl<'ctx> Resolver<'ctx> {
         self.run(w, 2, [96, 1, 1], 128, copy)?;
         self.epoch = epoch;
         Ok(())
+    }
+    /// `kv_stream_counters`: a synchronous read of the control block (debug and end-of-request summary).
+    pub(crate) fn counters(&self) -> Result<KvStreamCounters> {
+        self.validate()?;
+        let c = self.ctl.as_ref().ok_or(Error::ContextPoisoned)?.copy_to_owned(CTL_BYTES)?;
+        let word = |i: usize| i32::from_le_bytes([c[4 * i], c[4 * i + 1], c[4 * i + 2], c[4 * i + 3]]);
+        let wide = |i: usize| u64::from_le_bytes(c[4 * i..4 * i + 8].try_into().expect("8 bytes"));
+        Ok(KvStreamCounters { misses: wide(4), lookups: wide(6), calls: wide(8), overflow: word(3) != 0 })
     }
     pub(crate) fn reject_alias(&self, b: &DeviceBuffer<'_>) -> Result<()> {
         for own in self.slots.iter().flatten().chain(self.ctl.iter()) {
