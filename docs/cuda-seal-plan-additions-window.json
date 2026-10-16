@@ -136,7 +136,7 @@
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
-      "sha256": "748a2e0d5fcd12a9d49a20fa1556190b22b0630680c7a4ef398d901f47f471b3"
+      "sha256": "8d3ecbaecbf28445ba64485bdff3d91a21d87b85d5939a0152ef2f2414480e22"
     },
     {
       "ptx": "crates/cuda-driver/src/qsa_prompt_select.ptx",

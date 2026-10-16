@@ -155,16 +155,16 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
 impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  /// Fixed device addresses the captured verifier window binds for this layer's streamed INT8 KV:
  /// (resident pools `[k_q, v_q, k_scale, v_scale]`, page table, host copy `[k_q, v_q, k_scale, v_scale]`,
- /// resolver `[table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot]`).
+ /// resolver `[table, slot_block, slot_stamp, slot_ref, ctl, miss_block, miss_slot]`, resident page count).
  /// Read only: no coverage, epoch or resolver state changes.
- pub(crate) fn window_kv_addresses(&self)->Result<([u64;4],u64,[u64;4],[u64;7])>{
+ pub(crate) fn window_kv_addresses(&self)->Result<([u64;4],u64,[u64;4],[u64;7],usize)>{
   self.validate_context(self.owner.context)?;
   // The captured window launches the resolver against these slots: it must have been reset (zeroed
   // page table / slot stamps) by an owner call first, exactly like the prompt paths do lazily.
   if !self.resolver_ready{return Err(Error::InvalidDriverValue("Original verifier producer unavailable: qsa_resolve: the streamed KV resolver was not initialised (reset) before the window capture"))}
   let table=self.owner.pools.table()?;
-  let resolver=self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?.window_addresses(table)?;
-  Ok((self.owner.pools.addresses()?,table,self.owner.host_addresses()?,resolver))
+  let r=self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?;let resolver=r.window_addresses(table)?;
+  Ok((self.owner.pools.addresses()?,table,self.owner.host_addresses()?,resolver,r.n_slots()))
  }
  pub(crate) fn resolved_addresses(&mut self,w:&mut NativeBatchWorkspace<'ctx>,prefix:&OriginalQsaMappedPrefix,ids:&DeviceBuffer<'_>,steps:&DeviceBuffer<'_>,t:usize)->Result<([u64;4],u64,usize)>{
   self.validate_prefix(prefix)?;w.validate_context(self.owner.context)?;if !(1..=3).contains(&t){return Err(Error::InvalidQwenShape)}
@@ -175,6 +175,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
   if result.is_err()&&self.owner.context.is_poisoned(){self.failed=true;}result?;Ok((resident,table,prefix.end))
  }
  pub(crate) fn reject_alias(&self,b:&DeviceBuffer<'_>)->Result<()>{self.owner.reject_alias(b)}
+ /// Resident pages (VRAM slots) of this layer's streamed KV (`--kv-resident` / 4).
+ pub fn resident_pages(&self)->usize{self.owner.resident_pages()}
+ /// `kv_stream_counters` of this layer (synchronous; the Original prints them at the end of a request).
+ pub fn stream_counters(&self)->Result<crate::KvStreamCounters>{self.validate_context(self.owner.context)?;self.owner.resolver.as_ref().ok_or(Error::ContextPoisoned)?.counters()}
 }
 
 impl<'ctx> OriginalQsaMappedJournal<'ctx>{

@@ -88,6 +88,46 @@ pub(crate) fn geometry() -> QsaGeometry {
     serving_context().geometry
 }
 
+/// The resident KV window (cells per QSA layer kept in VRAM, `--kv-resident`) of the default configuration.
+pub const KV_RESIDENT_DEFAULT_CELLS: usize = leleka_context::geometry::KV_RESIDENT_DEFAULT_CELLS;
+/// `qsa_kv_resident_min()`.
+pub const KV_RESIDENT_MIN_CELLS: usize = leleka_context::geometry::KV_RESIDENT_MIN_CELLS;
+
+static KV_RESIDENT: OnceLock<usize> = OnceLock::new();
+
+/// Fix the resident KV window of the streamed QSA layers for this process (`--kv-resident N`, the Original's
+/// `qsa_set_kv_resident` before any state exists). `0` keeps the whole context resident; a positive count is
+/// raised to `qsa_kv_resident_min()` (20480) and rounded up to whole pages. The first call wins; a later call
+/// must request the same count. Every owner sizes its pool from the value when it is created and launches
+/// with its own slot count, so an owner created before this call keeps the default window consistently.
+pub fn configure_kv_resident(cells: usize) -> Result<()> {
+    geometry()
+        .resident_pages_for(cells)
+        .map_err(|_| Error::InvalidDriverValue("resident KV window"))?;
+    if *KV_RESIDENT.get_or_init(|| cells) == cells {
+        Ok(())
+    } else {
+        Err(Error::InvalidDriverValue(
+            "resident KV window already configured differently",
+        ))
+    }
+}
+
+/// The configured resident KV window in cells (the default 32768 when none was configured).
+pub fn kv_resident_cells() -> usize {
+    KV_RESIDENT
+        .get()
+        .copied()
+        .unwrap_or(KV_RESIDENT_DEFAULT_CELLS)
+}
+
+/// Resident pages (VRAM slots) a new streamed QSA owner allocates.
+pub(crate) fn kv_resident_pages() -> Result<usize> {
+    geometry()
+        .resident_pages_for(kv_resident_cells())
+        .map_err(|_| Error::InvalidDriverValue("resident KV window"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +138,36 @@ mod tests {
         let c = ServingContext::trained();
         assert_eq!(c.geometry.cells(), 262_144);
         assert!(!c.rope_is_scaled());
+    }
+
+    #[test]
+    fn the_default_resident_window_is_the_frozen_8192_page_pool() {
+        assert_eq!(KV_RESIDENT_DEFAULT_CELLS, 32_768);
+        assert!(geometry().resident_pages_for(KV_RESIDENT_DEFAULT_CELLS) == Ok(8192));
+        assert!(configure_kv_resident(MAX_CONTEXT_CELLS + 4).is_err());
+    }
+
+    /// Wherever the Original streams a layer (`kv_plan` mode 1, golden-tested in `leleka-experimental-ref`)
+    /// the Rust owner allocates exactly its slot count.
+    #[test]
+    fn resident_pages_are_the_originals_kv_plan_slots() {
+        use leleka_experimental_ref::{
+            kv_stream::{PlanSwitches, StreamMode, kv_plan},
+            layout::QsaShapes,
+        };
+        let shapes = QsaShapes::real();
+        let mut streamed = 0;
+        for cells in [8_192usize, 40_960, 65_536, 262_144, 393_216, 524_288] {
+            let g = QsaGeometry::new(cells).unwrap();
+            for resident in [1usize, 20_480, 20_481, 32_768, 100_000, 262_144] {
+                let p = kv_plan(&shapes, cells as i64, 0, resident as i64, PlanSwitches::default());
+                if p.mode == StreamMode::Streamed {
+                    assert_eq!(g.resident_pages_for(resident), Ok(p.slots as usize), "{cells} {resident}");
+                    streamed += 1;
+                }
+            }
+        }
+        assert!(streamed > 10);
     }
 
     #[test]

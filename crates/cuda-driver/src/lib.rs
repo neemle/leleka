@@ -117,7 +117,8 @@ pub use qwen_dispatch::gr_batch_read::{GrMicroValues, GrMicrobatchRead};
 mod qsa_selected_kv;
 mod serving_context;
 pub use serving_context::{
-    MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS, configure_serving_context,
+    KV_RESIDENT_DEFAULT_CELLS, KV_RESIDENT_MIN_CELLS, MAX_CONTEXT_CELLS, ServingContext, TRAINED_CONTEXT_CELLS,
+    configure_kv_resident, configure_serving_context, kv_resident_cells,
     serving_context,
 };
 pub use mtp_dense_kv::MtpDenseKvRing;
@@ -3090,6 +3091,9 @@ mod qsa_prompt_host_ffi;
 mod qsa_prompt_kv;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod qsa_prompt_resolver;
+pub use qsa_prompt_resolver::KvStreamCounters;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod kv_stream_gpu;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use qsa_native_decode::{QSA_NATIVE_DECODE_BYTES, QsaNativeDecode, QsaNativeDecodeCompletion};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

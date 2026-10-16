@@ -105,7 +105,9 @@ mod tests {
             ("qsa_prompt_indexer.ptx", "qsa_decode_append", 11, 5),
             ("qsa_prompt_postops.ptx", "qsa_rope_rows", 6, 5),
             ("qsa_decode_postops.ptx", "qsa_decode_rope", 6, 5),
-            ("qsa_prompt_resolver.ptx", "leleka_qsa_stream_reset", 7, 1),
+            // `n_blocks` (context pages) and `n_slots` (the `--kv-resident` page count)
+            ("qsa_prompt_resolver.ptx", "leleka_qsa_stream_reset", 7, 2),
+            ("qsa_prompt_resolver.ptx", "leleka_qsa_resolve", 10, 1),
         ] {
             let text = committed(file);
             let state = abi_state(&text, entry, frozen, extra);

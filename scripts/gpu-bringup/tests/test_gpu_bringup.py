@@ -87,7 +87,7 @@ class PlanParsing(unittest.TestCase):
         self.assertEqual(flags, ["--ptx", "-std=c++17", "-O3", "-arch=sm_120", "--fmad=true", "--ftz=false"])
         self.assertEqual(incs, L.STANDARD_INCLUDES)
         abi = L.parse_abi_tuples((REPO / L.ABI_SOURCE).read_text())
-        self.assertEqual(abi["qsa_prompt_resolver.ptx"], {"leleka_qsa_stream_reset": (7, 1)})
+        self.assertEqual(abi["qsa_prompt_resolver.ptx"], {"leleka_qsa_stream_reset": (7, 2), "leleka_qsa_resolve": (10, 1)})
         self.assertEqual(abi["qsa_prompt_indexer.ptx"]["qsa_append_blocks"], (13, 5))
 
     def test_rope_variants_differ_only_for_the_two_fast_math_sources(self):
