@@ -10,6 +10,7 @@ unsafe extern "C" {
  fn sched_getaffinity(pid:i32,bytes:usize,set:*mut usize)->i32;
  fn pthread_self()->usize;
  fn pthread_setaffinity_np(thread:usize,bytes:usize,set:*const usize)->i32;
+ fn pthread_getaffinity_np(thread:usize,bytes:usize,set:*mut usize)->i32;
  fn sysconf(name:i32)->i64;
  fn madvise(addr:*mut u8,len:usize,advice:i32)->i32;
 }
@@ -47,6 +48,16 @@ pub(super) fn will_need(bytes:&[u8]) {
  // SAFETY: advice over pages that contain the caller's live borrowed range; MADV_WILLNEED (3) never
  // changes the contents or the mapping.
  unsafe {let _=madvise(start as *mut u8,end-start,3);}
+}
+/// The calling thread's affinity mask (to restore after `pin`).
+pub(super) fn current_affinity()->Option<[usize;16]> {
+ let mut set=[0usize;16];
+ // SAFETY: initialized cpu_set_t-sized mask of the calling thread, no pointer retention.
+ (unsafe {pthread_getaffinity_np(pthread_self(),std::mem::size_of_val(&set),set.as_mut_ptr())}==0).then_some(set)
+}
+pub(super) fn restore_affinity(set:&[usize;16]) {
+ // SAFETY: as `pin`; a refusal leaves the thread where it is.
+ unsafe {let _=pthread_setaffinity_np(pthread_self(),std::mem::size_of_val(set),set.as_ptr());}
 }
 pub(super) fn pin(core:i32) {
  if core<0{return;}let mut set=[0usize;16];if core as usize>=1024{return;}set[core as usize/64]|=1usize<<(core as usize%64);
