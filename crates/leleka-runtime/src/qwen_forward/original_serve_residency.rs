@@ -359,6 +359,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.pcie_num,
             sink.staging_capacity(),
         )?;
+        super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         let mut spans = Vec::new();
         spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
         for &e in &split.pcie_experts {
@@ -374,6 +375,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 None => spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?),
             }
         }
+        super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
+        super::original_serve_pool::window_trace::add(super::original_serve_pool::window_trace::PCIE_EXPERTS, split.pcie_experts.len() as f64);
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
         sink.publish_gpu_plan(&split.plan, cache, pcie, copy).map_err(|e| driver_error(&e))?;
         let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();

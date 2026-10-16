@@ -35,8 +35,8 @@ const BATCH_ALLOWANCE: usize = 48 << 20;
 pub(in crate::qwen_forward) mod window_trace {
     use std::cell::Cell;
     use std::time::Instant;
-    pub(in crate::qwen_forward) const NAMES: [&str; 11] =
-        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries", "fetch"];
+    pub(in crate::qwen_forward) const NAMES: [&str; 13] =
+        ["pool", "gpu_split", "plan", "prepare", "start", "join", "validate", "scatter", "experts", "entries", "fetch", "pcie_spans", "pcie_experts"];
     pub(in crate::qwen_forward) const POOL: usize = 0;
     pub(in crate::qwen_forward) const GPU_SPLIT: usize = 1;
     pub(in crate::qwen_forward) const PLAN: usize = 2;
@@ -48,7 +48,9 @@ pub(in crate::qwen_forward) mod window_trace {
     pub(in crate::qwen_forward) const EXPERTS: usize = 8;
     pub(in crate::qwen_forward) const ENTRIES: usize = 9;
     pub(in crate::qwen_forward) const FETCH: usize = 10;
-    thread_local! { static SUMS: Cell<[f64; 11]> = const { Cell::new([0.0; 11]) }; }
+    pub(in crate::qwen_forward) const PCIE_SPANS: usize = 11;
+    pub(in crate::qwen_forward) const PCIE_EXPERTS: usize = 12;
+    thread_local! { static SUMS: Cell<[f64; 13]> = const { Cell::new([0.0; 13]) }; }
     /// A clock only when tracing.
     pub(in crate::qwen_forward) fn now() -> Option<Instant> {
         crate::bringup_trace_enabled().then(Instant::now)
@@ -70,8 +72,8 @@ pub(in crate::qwen_forward) mod window_trace {
             });
         }
     }
-    pub(in crate::qwen_forward) fn take() -> [f64; 11] {
-        SUMS.with(|s| s.replace([0.0; 11]))
+    pub(in crate::qwen_forward) fn take() -> [f64; 13] {
+        SUMS.with(|s| s.replace([0.0; 13]))
     }
 }
 
