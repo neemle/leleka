@@ -8,5 +8,9 @@ engine/*
 !engine/strata/
 engine/strata/*
 !engine/strata/LICENSE
+# prompt.rs embeds the pinned chat template at compile time
+!engine/strata/serve/
+engine/strata/serve/*
+!engine/strata/serve/chat_template.jinja
 benchmarks/
 docs/
