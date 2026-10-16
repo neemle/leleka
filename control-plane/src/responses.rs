@@ -518,17 +518,28 @@ pub struct CreateRequest {
     pub include: Vec<String>,
     pub prompt_cache_key: Option<String>,
     pub client_metadata: Option<HashMap<String, String>>,
+    /// Hosted-service routing hints Codex may send. They select nothing on a local single-model
+    /// server: validated, accepted, and not forwarded to the model.
+    pub service_tier: Option<String>,
+    pub user: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextOptions {
+    /// Absent means plain text (Codex sends `text: {"verbosity": ...}` with no format).
+    #[serde(default)]
     pub format: TextFormat,
+    /// A GPT-5 style hint (`low`, `medium`, `high`); the Qwen template has no such control, so it is
+    /// accepted and has no effect.
+    #[serde(default, skip_serializing)]
+    pub verbosity: Option<String>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TextFormat {
+    #[default]
     Text,
     JsonObject,
     JsonSchema {
@@ -683,6 +694,7 @@ impl CreateRequest {
         }
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { name, schema, .. },
+            ..
         }) = &self.text
             && (name.is_empty() || schema.get("type").and_then(Value::as_str) != Some("object"))
         {
@@ -693,6 +705,7 @@ impl CreateRequest {
         }
         if let Some(TextOptions {
             format: TextFormat::JsonSchema { schema, .. },
+            ..
         }) = &self.text
         {
             if reject_remote_refs(schema).is_err() {
@@ -706,6 +719,24 @@ impl CreateRequest {
             }
         }
         reasoning_effort(self)?;
+        if self
+            .service_tier
+            .as_deref()
+            .is_some_and(|tier| !matches!(tier, "auto" | "default" | "flex" | "priority" | "scale"))
+        {
+            return Err(("service_tier", "unsupported service tier"));
+        }
+        if self
+            .text
+            .as_ref()
+            .and_then(|text| text.verbosity.as_deref())
+            .is_some_and(|level| !matches!(level, "low" | "medium" | "high"))
+        {
+            return Err(("text.verbosity", "use low, medium or high"));
+        }
+        if self.user.as_ref().is_some_and(|user| user.len() > 512) {
+            return Err(("user", "user exceeds 512 bytes"));
+        }
         if self
             .include
             .iter()
@@ -1376,22 +1407,26 @@ fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str, &'
     }
     if fields
         .get("summary")
-        .is_some_and(|value| !value.is_null() && value != "auto")
+        .is_some_and(|value| !value.is_null() && value != "auto" && value != "none")
     {
         return Err((
             "reasoning.summary",
-            "only auto or null is supported; this runtime returns raw reasoning content with an empty summary",
+            "only auto, none or null is supported; this runtime returns raw reasoning content with an empty summary",
         ));
     }
     match fields.get("effort") {
         None | Some(Value::Null) => Ok(Effort::XHigh),
         Some(Value::String(effort)) => match effort.as_str() {
             "none" => Ok(Effort::None),
-            "low" => Ok(Effort::Low),
+            // The template has no "minimal"; the closest instruction it has is the brief one.
+            "minimal" | "low" => Ok(Effort::Low),
             "medium" => Ok(Effort::Medium),
             "high" => Ok(Effort::High),
             "xhigh" => Ok(Effort::XHigh),
-            _ => Err(("reasoning.effort", "use none, low, medium, high or xhigh")),
+            _ => Err((
+                "reasoning.effort",
+                "use none, minimal, low, medium, high or xhigh",
+            )),
         },
         _ => Err(("reasoning.effort", "effort must be a string or null")),
     }
@@ -4981,6 +5016,58 @@ mod tests {
             json!("low"),
         ] {
             assert!(make_request(json!({"reasoning":value})).validate().is_err());
+        }
+    }
+
+    /// What Codex sends beyond the OpenAI minimum: accepted when it selects nothing on a local
+    /// single-model server, refused when it asks for something this runtime cannot deliver.
+    #[test]
+    fn codex_hints_are_accepted_when_harmless_and_refused_when_they_promise_something() {
+        let accepted = [
+            json!({"service_tier": "priority"}),
+            json!({"service_tier": "default"}),
+            json!({"user": "session-1"}),
+            json!({"text": {"verbosity": "low"}}),
+            json!({"text": {"verbosity": "high", "format": {"type": "text"}}}),
+            json!({"reasoning": {"effort": "minimal"}}),
+            json!({"reasoning": {"effort": "medium", "summary": "none"}}),
+            json!({"include": ["reasoning.encrypted_content"], "prompt_cache_key": "k",
+                   "client_metadata": {"x-codex-turn-metadata": "{}"}, "store": false}),
+        ];
+        for value in accepted {
+            let request = make_request(value.clone());
+            assert!(request.validate().is_ok(), "{value}");
+            assert!(render_request_prompt(&request).is_ok(), "{value}");
+        }
+        // `minimal` is the brief-thinking instruction, not a separate mode.
+        let minimal = make_request(json!({"reasoning": {"effort": "minimal"}}));
+        let low = make_request(json!({"reasoning": {"effort": "low"}}));
+        assert_eq!(
+            render_request_prompt(&minimal).unwrap(),
+            render_request_prompt(&low).unwrap()
+        );
+        // A text object with only a verbosity is plain text.
+        assert!(!is_structured(&make_request(
+            json!({"text": {"verbosity": "low"}})
+        )));
+        for value in [
+            json!({"service_tier": "turbo"}),
+            json!({"text": {"verbosity": "loud"}}),
+            json!({"user": "u".repeat(513)}),
+            json!({"reasoning": {"summary": "concise"}}),
+            json!({"reasoning": {"summary": "detailed"}}),
+            json!({"max_tool_calls": 1}),
+            json!({"include": ["message.output_text.logprobs"]}),
+        ] {
+            let refused = serde_json::from_value::<CreateRequest>({
+                let mut body = json!({"model": "m", "input": "x"});
+                body.as_object_mut()
+                    .unwrap()
+                    .extend(value.as_object().unwrap().clone());
+                body
+            })
+            .map_or(true, |request| request.validate().is_err());
+            assert!(refused, "{value}");
         }
     }
 

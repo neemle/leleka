@@ -1198,3 +1198,190 @@ async fn every_sampling_control_reaches_the_engine_as_fixed_point() {
     assert_eq!(plain.sampling.seed, None);
     stack.finish().await;
 }
+
+fn shell_tool() -> Value {
+    json!({"type": "function", "name": "shell", "description": "Run a command", "strict": false,
+        "parameters": {"type": "object",
+            "properties": {"command": {"type": "array", "items": {"type": "string"}}},
+            "required": ["command"]}})
+}
+
+/// The request shape of the Codex console (fields and values as it sends them), two turns, stateless
+/// replay of the first turn's output items, through the runtime stack. Synthetic prompts and scripted
+/// engine output: this checks that the surface is accepted and the protocol holds, not Codex itself.
+#[tokio::test]
+async fn a_codex_shaped_request_streams_reasoning_and_a_tool_call_and_replays_statelessly() {
+    let stack = Stack::start("bw-codex").await;
+    let turn_one = json!({
+        "model": "fixture",
+        "instructions": "You are a coding agent.",
+        "input": [{"type": "message", "role": "user",
+                   "content": [{"type": "input_text", "text": "List the files."}]}],
+        "tools": [shell_tool()],
+        "tool_choice": "auto",
+        "parallel_tool_calls": false,
+        "reasoning": {"effort": "medium", "summary": "auto"},
+        "store": false,
+        "stream": true,
+        "include": ["reasoning.encrypted_content"],
+        "prompt_cache_key": "019a0000-0000-7000-8000-000000000000",
+        "text": {"verbosity": "low"},
+        "service_tier": "priority",
+        "client_metadata": {"x-codex-installation-id": "synthetic-installation"}
+    });
+    let markup = "The user wants a listing.</think>\n\n<tool_call>\n<function=shell>\n<parameter=command>\n[\"ls\",\"-la\"]\n</parameter>\n</function>\n</tool_call>";
+    scripted_text(&stack.engine, markup, 11);
+    let (status, text) = stack.post("/v1/responses", &turn_one).await;
+    assert_eq!(status, 200, "{text}");
+    let events = sse_events(&text);
+    assert_stream_invariants(&events);
+    assert_eq!(events.last().unwrap()["type"], "response.completed");
+    let kinds: Vec<&str> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert!(
+        kinds.contains(&"response.reasoning_text.delta"),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"response.function_call_arguments.done"),
+        "{kinds:?}"
+    );
+    let response = events.last().unwrap()["response"].clone();
+    assert_eq!(response["store"], json!(false));
+    let output = response["output"].as_array().unwrap().clone();
+    let reasoning = output.iter().find(|i| i["type"] == "reasoning").unwrap();
+    assert_eq!(reasoning["content"][0]["text"], "The user wants a listing.");
+    let call = output
+        .iter()
+        .find(|i| i["type"] == "function_call")
+        .unwrap()
+        .clone();
+    assert_eq!(call["name"], "shell");
+    assert_eq!(
+        serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
+        json!({"command": ["ls", "-la"]})
+    );
+
+    // The prompt the engine saw: the instructions as the system turn, thinking opened for the model.
+    let prompt = stack.engine.requests()[0].prompt.clone();
+    assert!(prompt.starts_with("<|im_start|>system\n"), "{prompt}");
+    assert!(prompt.contains("You are a coding agent."), "{prompt}");
+    assert!(prompt.contains("List the files."), "{prompt}");
+    assert!(prompt.ends_with("<think>\n"), "{prompt}");
+    assert_eq!(stack.engine.requests()[0].max_output_tokens, 4096);
+
+    // store:false really stores nothing.
+    let (status, _) = stack
+        .get(&format!(
+            "/v1/responses/{}",
+            response["id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(status, 404);
+
+    // Turn two replays the whole transcript, the way a stateless client does.
+    let mut input = turn_one["input"].as_array().unwrap().clone();
+    input.extend(output);
+    input.push(
+        json!({"type": "function_call_output", "call_id": call["call_id"],
+        "output": "Cargo.toml\nsrc"}),
+    );
+    let mut turn_two = turn_one.clone();
+    turn_two["input"] = Value::Array(input);
+    turn_two["reasoning"] = json!({"effort": "medium", "summary": "auto"});
+    scripted_text(
+        &stack.engine,
+        "There are two entries.</think>\n\nCargo.toml and src.",
+        13,
+    );
+    let (status, text) = stack.post("/v1/responses", &turn_two).await;
+    assert_eq!(status, 200, "{text}");
+    let events = sse_events(&text);
+    assert_stream_invariants(&events);
+    assert_eq!(events.last().unwrap()["type"], "response.completed");
+    let final_text = text_of(&events.last().unwrap()["response"]);
+    assert_eq!(final_text, "Cargo.toml and src.");
+    let second = &stack.engine.requests()[1].prompt;
+    assert!(second.contains("Cargo.toml\nsrc"), "{second}");
+    assert!(second.contains("The user wants a listing."), "{second}");
+    assert!(second.contains("<function=shell>"), "{second}");
+    stack.finish().await;
+}
+
+#[tokio::test]
+async fn codex_tool_choice_and_parallel_calls_are_enforced_on_the_generated_calls() {
+    let stack = Stack::start("bw-toolchoice").await;
+    let two_calls = format!(
+        "{}\n{}",
+        tool_markup("shell", &json!({"command": ["ls"]})),
+        tool_markup("shell", &json!({"command": ["pwd"]}))
+    );
+    let request = |extra: Value| {
+        let mut value = body(json!({"tools": [shell_tool()], "stream": true}));
+        for (key, item) in extra.as_object().unwrap() {
+            value[key] = item.clone();
+        }
+        value
+    };
+    // parallel_tool_calls:false + two calls => the response fails instead of publishing both.
+    scripted_text(&stack.engine, &two_calls, 17);
+    let (_, text) = stack
+        .post(
+            "/v1/responses",
+            &request(json!({"parallel_tool_calls": false})),
+        )
+        .await;
+    let events = sse_events(&text);
+    assert_stream_invariants(&events);
+    assert_eq!(events.last().unwrap()["type"], "response.failed");
+    // parallel allowed => both calls arrive.
+    scripted_text(&stack.engine, &two_calls, 17);
+    let (_, text) = stack
+        .post(
+            "/v1/responses",
+            &request(json!({"parallel_tool_calls": true})),
+        )
+        .await;
+    let events = sse_events(&text);
+    assert_eq!(events.last().unwrap()["type"], "response.completed");
+    let calls = events.last().unwrap()["response"]["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["type"] == "function_call")
+        .count();
+    assert_eq!(calls, 2);
+    // tool_choice none + a call => failure; required + plain text => failure; forced name mismatch.
+    scripted_text(
+        &stack.engine,
+        &tool_markup("shell", &json!({"command": ["ls"]})),
+        17,
+    );
+    let (_, text) = stack
+        .post("/v1/responses", &request(json!({"tool_choice": "none"})))
+        .await;
+    assert_eq!(sse_events(&text).last().unwrap()["type"], "response.failed");
+    scripted_text(&stack.engine, "just words", 17);
+    let (_, text) = stack
+        .post(
+            "/v1/responses",
+            &request(json!({"tool_choice": "required"})),
+        )
+        .await;
+    assert_eq!(sse_events(&text).last().unwrap()["type"], "response.failed");
+    scripted_text(
+        &stack.engine,
+        &tool_markup("shell", &json!({"command": ["ls"]})),
+        17,
+    );
+    let (_, text) = stack
+        .post(
+            "/v1/responses",
+            &request(json!({"tool_choice": {"type": "function", "name": "shell"}})),
+        )
+        .await;
+    assert_eq!(
+        sse_events(&text).last().unwrap()["type"],
+        "response.completed"
+    );
+    stack.finish().await;
+}
