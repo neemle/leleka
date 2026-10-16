@@ -367,13 +367,20 @@ fn produce_original_gdn<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
     txn:&OriginalPromptTxn<'_, '_>,context:&'ctx Context<'ctx>,layer:LayerId,
     read:OriginalDeviceGrRead<'arena,'loan,'ctx>,gdn:&mut leleka_cuda_driver::OriginalGdnPromptDevice<'ctx>,
 )->Result<OriginalDeviceBlock<'arena,'loan,'ctx>>{
+    use super::prefill_profile::{span,Stage as P,Drain};
+    let drain=Some(context as &dyn Drain);
+    let state_in=span(P::GdnStateIn,drain);
     let prior=txn.gdn_prior(layer)?;
     let(start,rows)=super::session::chunk::GdnChunkStart::from_original_prompt(txn,layer,&prior)?;
     let mut owner=super::gdn::chunk_device::GdnChunkDevice::new(binding,context,dense,start.clone())?;
+    drop(state_in);
+    let compute=span(P::GdnCompute,drain);
     let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
     let(block,edges)=super::gdn::GdnStage::produce_prompt_device(binding,layer,dense,context,
         &mut owner,rows,read,gdn,&mut workspace)?;
     drop(workspace);
+    drop(compute);
+    let _state_out=span(P::GdnStateOut,drain);
     let seal=super::session::chunk::GdnChunkSeal::from_original_prompt(txn,&start,edges)?;
     let next=owner.finish(seal,binding,dense)?;txn.stage_gdn(&prior,next)?;Ok(block)
 }

@@ -23,6 +23,12 @@ pub(crate) enum Stage {
     AttnRead,
     /// GDN mixer (projections, conv, recurrence, out) incl. the following GR injection.
     Gdn,
+    /// GDN layer state staging: the chunk owner's prior upload, scratch and finite guard.
+    GdnStateIn,
+    /// GDN projections, conv, recurrence and output of the chunk.
+    GdnCompute,
+    /// GDN end state download, mirror adoption and journal staging.
+    GdnStateOut,
     /// QSA mixer (index, selection, attention, KV) incl. the following GR injection.
     Qsa,
     /// GR read before the FFN.
@@ -50,8 +56,9 @@ pub(crate) enum Stage {
     /// Expert-cache slot loan for the chunk's arena (expert tier only).
     Lend,
 }
-const STAGES: [Stage; 19] = [
-    Stage::Input, Stage::Initialize, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::Qsa,
+const STAGES: [Stage; 22] = [
+    Stage::Input, Stage::Initialize, Stage::Ple, Stage::Validate, Stage::AttnRead, Stage::Gdn, Stage::GdnStateIn,
+    Stage::GdnCompute, Stage::GdnStateOut, Stage::Qsa,
     Stage::FfnRead, Stage::Moe, Stage::MoePrepare, Stage::MoeSpans, Stage::MoeRing, Stage::MoeFinish, Stage::Inject,
     Stage::Final, Stage::DraftKv, Stage::FinishPreview, Stage::Publish, Stage::Lend,
 ];
@@ -64,6 +71,9 @@ impl Stage {
             Self::Validate => "validate",
             Self::AttnRead => "attn_read",
             Self::Gdn => "gdn",
+            Self::GdnStateIn => "gdn.state_in",
+            Self::GdnCompute => "gdn.compute",
+            Self::GdnStateOut => "gdn.state_out",
             Self::Qsa => "qsa",
             Self::FfnRead => "ffn_read",
             Self::Moe => "moe",
