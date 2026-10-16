@@ -211,6 +211,8 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     Ok(outcome) => {
                         if pass == 0 {
                             eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                        } else {
+                            eprintln!("DBG corpus {index} output pass={pass} ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
                         }
                         let ttft = first.unwrap_or(total);
                         let decode_s = (total - ttft).as_secs_f64();

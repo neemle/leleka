@@ -11,6 +11,7 @@ unsafe extern "C" {
  fn pthread_self()->usize;
  fn pthread_setaffinity_np(thread:usize,bytes:usize,set:*const usize)->i32;
  fn sysconf(name:i32)->i64;
+ fn madvise(addr:*mut u8,len:usize,advice:i32)->i32;
 }
 pub(super) fn stack_size()->Result<usize> {
  #[cfg(not(target_env="gnu"))] {return Err(Error::Unsupported);}
@@ -29,6 +30,15 @@ pub(super) fn cores(skip_first:bool)->Vec<i32> {
  else {let n=unsafe {sysconf(84)};for i in 0..n.max(0){allowed.push(i as i32);}}
  let mut seen=Vec::new();let mut physical=Vec::new();for cpu in allowed {let key=(read_cpu(cpu,"physical_package_id"),read_cpu(cpu,"core_id"));if key.0>=0&&key.1>=0 {if seen.contains(&key){continue;}seen.push(key);}physical.push(cpu);}
  if skip_first&&!physical.is_empty(){physical.remove(0);}physical
+}
+/// `madvise(MADV_WILLNEED)` over the pages of `bytes`: the kernel starts reading a file-mapped range in the
+/// background (expert_source.cpp `warm`). Advice only; a failure changes nothing.
+pub(super) fn will_need(bytes:&[u8]) {
+ if bytes.is_empty(){return;}
+ let page=4096usize;let start=bytes.as_ptr() as usize&!(page-1);let end=bytes.as_ptr() as usize+bytes.len();
+ // SAFETY: advice over pages that contain the caller's live borrowed range; MADV_WILLNEED (3) never
+ // changes the contents or the mapping.
+ unsafe {let _=madvise(start as *mut u8,end-start,3);}
 }
 pub(super) fn pin(core:i32) {
  if core<0{return;}let mut set=[0usize;16];if core as usize>=1024{return;}set[core as usize/64]|=1usize<<(core as usize%64);

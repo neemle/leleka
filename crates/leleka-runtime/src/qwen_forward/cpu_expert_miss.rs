@@ -118,7 +118,7 @@ fn native_error(error:leleka_native_cpu_expert::Error)->CpuMissError {
         E::Allocation|E::BudgetExceeded=>CpuMissError::Allocation,E::NonFinite=>CpuMissError::NonFinite,
         E::NativeFailure|E::Closed=>CpuMissError::NativeFailure }
 }
-fn validate_triplet([gate,up,down]:[MoeWeightDescriptor;3])->Result<(GateUpFormat,DownFormat)> {
+pub(crate) fn validate_triplet([gate,up,down]:[MoeWeightDescriptor;3])->Result<(GateUpFormat,DownFormat)> {
     if gate.expert.is_none() || gate.expert!=up.expert || gate.expert!=down.expert || gate.layer!=up.layer || gate.layer!=down.layer ||
         gate.role!=0 || up.role!=1 || down.role!=2 || gate.columns!=H || up.columns!=H || gate.rows!=FF || up.rows!=FF ||
         down.columns!=FF || down.rows!=H || gate.raw_kind!=up.raw_kind || gate.bytes!=up.bytes { return Err(CpuMissError::Shape); }
