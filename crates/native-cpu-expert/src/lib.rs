@@ -46,6 +46,7 @@ pub mod rust_bench;
 mod rust_quant_grids;
 #[allow(unsafe_code)] mod rust_weight_iq;
 pub use rust_kq::{bf16_rows,bf16_rows_multi};
+pub use rust_platform::advise_will_need;
 
 const H: usize = 2560;
 const FF: usize = 640;

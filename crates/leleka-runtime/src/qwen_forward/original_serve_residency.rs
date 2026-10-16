@@ -393,6 +393,10 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
                 _ => stats.cpu_entries += 1,
             }
         }
+        if self.cpu.lookahead_running() && layer + 1 < LAYERS {
+            let next = layer + 1;
+            self.cpu.set_next_resident(|e| cache.resident_slot(next, e).is_some());
+        }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         self.cpu.run_entries(rows, sink, Some(&include))
     }

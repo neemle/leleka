@@ -33,6 +33,14 @@ pub(super) fn cores(skip_first:bool)->Vec<i32> {
 }
 /// `madvise(MADV_WILLNEED)` over the pages of `bytes`: the kernel starts reading a file-mapped range in the
 /// background (expert_source.cpp `warm`). Advice only; a failure changes nothing.
+/// `madvise(MADV_WILLNEED)` over `[addr, addr+len)` rounded out to pages: advice only, it never reads or
+/// writes the range, so any address is memory-safe (an unmapped range just fails).
+pub fn advise_will_need(addr:usize,len:usize) {
+ if len==0{return;}
+ let page=4096usize;let start=addr&!(page-1);let Some(end)=addr.checked_add(len) else {return};
+ // SAFETY: MADV_WILLNEED (3) only schedules readahead; it accesses no memory of this process.
+ unsafe {let _=madvise(start as *mut u8,end-start,3);}
+}
 pub(super) fn will_need(bytes:&[u8]) {
  if bytes.is_empty(){return;}
  let page=4096usize;let start=bytes.as_ptr() as usize&!(page-1);let end=bytes.as_ptr() as usize+bytes.len();

@@ -20,6 +20,7 @@ use super::{
 use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole, MoeRoutedSourceScope};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
+use super::original_serve_lookahead::{LayerLayout, RouterLookahead};
 use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
 
 const HIDDEN: usize = 2560;
@@ -200,6 +201,11 @@ struct DirectTier {
     routes: Vec<Option<MoeExpertWeights>>,
     /// One source fence per layer group (default) or one per job (`LELEKA_CPU_POOL_FENCE=job`, A/B arm).
     group_fence: bool,
+    /// The router lookahead over a file-mapped source (`LELEKA_CPU_POOL_LOOKAHEAD=off` disables it).
+    lookahead_enabled: bool,
+    lookahead: Option<RouterLookahead>,
+    /// Which experts of the next layer the VRAM tier holds (set by the tier before each group).
+    next_resident: Vec<bool>,
 }
 
 /// One opened expert of a group: its bank spans, formats and whether it was already admitted.
@@ -258,6 +264,38 @@ fn same_spans(a: &[ResidentExpertBankSpan; 3], b: &[ResidentExpertBankSpan; 3]) 
 }
 
 impl DirectTier {
+    fn start_lookahead(&mut self, binding: &ModelBinding) -> Result<RouterLookahead> {
+        let mut routers: Vec<Box<[u16]>> = Vec::new();
+        let mut layouts: Vec<LayerLayout> = Vec::new();
+        for layer in 0..48u32 {
+            let weights = binding.moe_route_weights(layer).map_err(binding_error)?;
+            let block = binding.moe_route_matrix_block(&weights, 0, EXPERTS as usize).map_err(binding_error)?;
+            routers.push(block.bytes().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect());
+            let at = Self::index(layer, 0)?;
+            if self.routes[at].is_none() {
+                let selected = std::array::from_fn(|i| i as u32);
+                self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
+            }
+            let members = [(self.routes[at].as_ref().ok_or(Error::IdentityMismatch)?, 0)];
+            let layout = binding.with_moe_routed_source(&members, binding_error, |source| {
+                let spans = [
+                    source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error),
+                    source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error),
+                    source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error),
+                ];
+                let finish = source.finish().map_err(binding_error);
+                let mut layout: LayerLayout = [(0, 0); 3];
+                for (slot, span) in layout.iter_mut().zip(spans) {
+                    let span = span?;
+                    *slot = ((span.bytes().as_ptr() as usize).wrapping_sub(span.offset()), span.bytes().len());
+                }
+                finish.map(|()| layout)
+            })?;
+            layouts.push(layout);
+        }
+        RouterLookahead::start(routers, layouts).ok_or(Error::InputAllocation)
+    }
+
     fn index(layer: u32, expert: u32) -> Result<usize> {
         if layer >= 48 || expert >= EXPERTS as u32 {
             return Err(Error::InvalidExpert);
@@ -283,7 +321,7 @@ impl DirectTier {
                 self.routes[at] = Some(binding.moe_expert_weights(layer, selected).map_err(binding_error)?);
             }
         }
-        let DirectTier { pool, held, routes, group_fence } = self;
+        let DirectTier { pool, held, routes, group_fence, .. } = self;
         let mut members: Vec<[(&MoeExpertWeights, usize); 1]> = Vec::new();
         members.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
         for &expert in experts {
@@ -372,7 +410,8 @@ impl<'a> CpuExpertPool<'a> {
                 if !group_fence {
                     eprintln!("leleka-serve cpu expert pool: one source fence per job (LELEKA_CPU_POOL_FENCE=job)");
                 }
-                Some(DirectTier { pool, held, routes, group_fence })
+                let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() != Ok("off");
+                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize] })
             }
         };
         let legacy = match path {
@@ -464,6 +503,11 @@ impl CpuExpertPool<'_> {
         let layer = rows.layer as u32;
         let count = rows.ids.len() / TOP_K;
         let tier = self.direct.as_mut().ok_or(Error::IdentityMismatch)?;
+        if let Some(lookahead) = &tier.lookahead {
+            let resident = &tier.next_resident;
+            lookahead.submit(rows.layer, rows.activation, |e| resident[e]);
+        }
+        tier.next_resident.fill(false);
         let mut ids: Vec<u32> = Vec::new();
         ids.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         for job in plan {
@@ -489,6 +533,17 @@ impl CpuExpertPool<'_> {
             }
             Ok(())
         })?;
+        if tier.lookahead_enabled && tier.lookahead.is_none() && opened.iter().any(|(s, _, _)| s.iter().any(ResidentExpertBankSpan::file_mapped)) {
+            // Once: the routers' BF16 host copies and the bank layout of every layer, then the thread.
+            tier.lookahead_enabled = false;
+            match tier.start_lookahead(binding) {
+                Ok(lookahead) => {
+                    eprintln!("leleka-serve cpu expert pool: router lookahead on (mapped experts; LELEKA_CPU_POOL_LOOKAHEAD=off disables)");
+                    tier.lookahead = Some(lookahead);
+                }
+                Err(e) => eprintln!("leleka-serve cpu expert pool: WARNING: router lookahead not started ({e:?})"),
+            }
+        }
         let mut formats = None;
         for (_, format, _) in &opened {
             if *formats.get_or_insert(*format) != *format {
@@ -528,6 +583,18 @@ impl CpuExpertPool<'_> {
         });
         window_trace::lap(window_trace::JOIN, clock);
         sink_result(written, failure)
+    }
+
+    /// The VRAM tier tells the router lookahead which experts of `layer` it holds (before each group).
+    pub(in crate::qwen_forward) fn set_next_resident(&mut self, resident: impl Fn(usize) -> bool) {
+        if let Some(tier) = self.direct.as_mut().filter(|t| t.lookahead.is_some()) {
+            for (e, slot) in tier.next_resident.iter_mut().enumerate() {
+                *slot = resident(e);
+            }
+        }
+    }
+    pub(in crate::qwen_forward) fn lookahead_running(&self) -> bool {
+        self.direct.as_ref().is_some_and(|t| t.lookahead.is_some())
     }
 
     /// The PCIe tier's (or an adaptive swap's) source spans of `experts` of `layer`, through the same
@@ -639,6 +706,19 @@ impl CpuExpertPool<'_> {
             eprintln!("CROSSCHECK cpu pool: {} groups, {} expert rows bit-identical (direct vs legacy)", self.crosscheck.groups, self.crosscheck.rows);
         }
         Ok(())
+    }
+}
+
+impl Drop for DirectTier {
+    fn drop(&mut self) {
+        if let Some(lookahead) = &self.lookahead {
+            let s = lookahead.stats();
+            use std::sync::atomic::Ordering::Relaxed;
+            eprintln!(
+                "leleka-serve router lookahead: {} layers submitted, {} skipped, {} experts warmed, {:.1} ms busy",
+                s.submitted.load(Relaxed), s.skipped.load(Relaxed), s.predicted.load(Relaxed), s.busy_us.load(Relaxed) as f64 / 1e3
+            );
+        }
     }
 }
 
