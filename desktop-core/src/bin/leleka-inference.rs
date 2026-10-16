@@ -29,6 +29,8 @@ const BACKEND_MODE_FLAG: &str = "--backend-mode";
 const ORIGINAL_PREFILL_CAPACITY_FLAG: &str = "--original-prefill-capacity";
 const MTP_RT_DIR_FLAG: &str = "--mtp-rt-dir";
 const SPEC_MIN_P_FLAG: &str = "--spec-min-p";
+const KV_FLAG: &str = "--kv";
+const KV_RESIDENT_FLAG: &str = "--kv-resident";
 const EXECUTION_FLAGS: [&str; 7] = [
     ADAPTIVE_SLOTS_FLAG,
     RESIDENT_OWNERS_FLAG,
@@ -44,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)]"
         );
         return Ok(());
     }
@@ -943,6 +945,7 @@ fn operator_original_serve(
     let mut mode = None;
     let mut options = OriginalServeOptions::default();
     let (mut capacity, mut directory, mut floor) = (false, false, false);
+    let (mut kv, mut kv_resident) = (false, false);
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0usize;
     while offset < args.len() {
@@ -979,6 +982,20 @@ fn operator_original_serve(
                 return Err("duplicate_spec_min_p");
             }
             options.spec_min_p = value()?.parse().map_err(|_| "invalid_spec_min_p")?;
+            offset += 2;
+        } else if flag == KV_FLAG {
+            if std::mem::replace(&mut kv, true) {
+                return Err("duplicate_kv");
+            }
+            options.kv_format = Some(
+                leleka_runtime::memory_plan::KvFormat::parse_cli(value()?).ok_or("invalid_kv")?,
+            );
+            offset += 2;
+        } else if flag == KV_RESIDENT_FLAG {
+            if std::mem::replace(&mut kv_resident, true) {
+                return Err("duplicate_kv_resident");
+            }
+            options.kv_resident = Some(value()?.parse().map_err(|_| "invalid_kv_resident")?);
             offset += 2;
         } else if flag == PUBLIC_EVALUATION_OUTPUT_FLAG {
             let end = offset
@@ -1058,6 +1075,18 @@ mod original_serve_operator_tests {
     }
 
     #[test]
+    fn kv_format_and_resident_window_are_consumed() {
+        let (_, options, rest) =
+            operator_original_serve(&args(&["--kv", "int8", "--kv-resident", "20480"])).unwrap();
+        assert_eq!(options.kv_format, Some(leleka_runtime::memory_plan::KvFormat::Int8));
+        assert_eq!(options.kv_resident, Some(20_480));
+        assert!(rest.is_empty());
+        // parsed here, refused by the stack (no sealed owner): the Original spellings
+        let (_, options, _) = operator_original_serve(&args(&["--kv", "q4"])).unwrap();
+        assert_eq!(options.kv_format, Some(leleka_runtime::memory_plan::KvFormat::Q4_0));
+    }
+
+    #[test]
     fn nothing_given_means_no_mode_and_default_options() {
         let (mode, options, rest) = operator_original_serve(&[]).unwrap();
         assert_eq!(mode, None);
@@ -1095,6 +1124,10 @@ mod original_serve_operator_tests {
             ]),
             args(&["--spec-min-p", "x"]),
             args(&["--mtp-rt-dir"]),
+            args(&["--kv", "int4"]),
+            args(&["--kv", "int8", "--kv", "int8"]),
+            args(&["--kv-resident", "-1"]),
+            args(&["--kv-resident", "1", "--kv-resident", "2"]),
             args(&["--unpaired"]),
         ] {
             assert!(operator_original_serve(&bad).is_err(), "{bad:?}");

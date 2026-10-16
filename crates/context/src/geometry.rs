@@ -188,6 +188,62 @@ impl QsaGeometry {
     }
 }
 
+/// What the INT8 KV of the twelve streamed QSA layers costs for one context and resident window (the Rust
+/// owners' actual sizes: `QsaPromptKv` resident pools, page table and resolver state in VRAM, the pinned
+/// mapped host copy, and the one model-owned staging pool of the prompt path). A Leleka extension next to
+/// `memory_plan` (whose plan.hpp arithmetic charges the whole KV to VRAM and stays the admission rule).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KvStreamFootprint {
+    pub cells: usize,
+    pub resident_cells: usize,
+    /// Resident pages (VRAM slots) of each layer.
+    pub resident_pages: usize,
+    /// VRAM of one layer: resident runs + page table + resolver state.
+    pub layer_vram_bytes: usize,
+    /// VRAM of the twelve layers.
+    pub vram_bytes: usize,
+    /// Pinned, device-mapped host memory of the twelve host copies.
+    pub pinned_host_bytes: usize,
+    /// The prompt path's staging pool (one per model, VRAM).
+    pub stage_bytes: usize,
+}
+
+/// QSA layers of the served model.
+pub const QSA_LAYERS: usize = 12;
+
+impl QsaGeometry {
+    /// [`KvStreamFootprint`] of this context with `--kv-resident resident_cells`.
+    pub fn kv_stream_footprint(self, resident_cells: usize) -> R<KvStreamFootprint> {
+        let resident_pages = self.resident_pages_for(resident_cells)?;
+        let layer_vram_bytes = self.resident_bytes_with(resident_pages, stream_map_bytes(resident_pages)?)?;
+        Ok(KvStreamFootprint {
+            cells: self.cells,
+            resident_cells,
+            resident_pages,
+            layer_vram_bytes,
+            vram_bytes: mul(layer_vram_bytes, QSA_LAYERS)?,
+            pinned_host_bytes: mul(self.mapped_host_bytes()?, QSA_LAYERS)?,
+            stage_bytes: self.stage_bytes()?,
+        })
+    }
+}
+
+impl fmt::Display for KvStreamFootprint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let gib = |b: usize| b as f64 / (1u64 << 30) as f64;
+        write!(
+            f,
+            "kv int8 context={} resident={} cells ({} pages/layer) vram={:.3} GiB (+{:.3} GiB prompt stage) pinned-host={:.3} GiB",
+            self.cells,
+            self.resident_pages * PAGE_CELLS,
+            self.resident_pages,
+            gib(self.vram_bytes),
+            gib(self.stage_bytes),
+            gib(self.pinned_host_bytes)
+        )
+    }
+}
+
 /// The default resident device runs hold `RESIDENT_PAGES` pages regardless of the context (the "actual 32K
 /// resident pool", `--kv-resident 32768`): `[16777216, 16777216, 524288, 524288]` bytes.
 pub const RESIDENT_PAGES: usize = 8192;
@@ -281,6 +337,21 @@ mod tests {
             resident_runs(RESIDENT_PAGES).unwrap().iter().sum::<usize>(),
             32_768 * KV_CELL_BYTES
         );
+    }
+
+    #[test]
+    fn production_profile_footprint() {
+        // --max-context 262144 --kv int8 --kv-resident 32768 (the default here)
+        let f = QsaGeometry::TRAINED.kv_stream_footprint(32_768).unwrap();
+        assert_eq!(f.resident_pages, 8192);
+        assert_eq!(f.layer_vram_bytes, 34_603_008 + 262_144 + 163_904);
+        assert_eq!(f.vram_bytes, 12 * 35_029_056);
+        assert_eq!(f.pinned_host_bytes, 12 * 276_825_088);
+        assert_eq!(f.stage_bytes, 277_086_212);
+        // the smallest window frees 12 x 3072 pages x 4224 B of VRAM for expert slots
+        let small = QsaGeometry::TRAINED.kv_stream_footprint(20_480).unwrap();
+        assert_eq!(f.vram_bytes - small.vram_bytes, 12 * 3072 * (4224 + 20));
+        assert!(f.to_string().starts_with("kv int8 context=262144 resident=32768 cells (8192 pages/layer)"));
     }
 
     #[test]

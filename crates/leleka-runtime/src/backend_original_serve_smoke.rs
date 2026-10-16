@@ -175,3 +175,130 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }
+
+/// Long-context smoke of the streamed INT8 KV (`--kv int8 --kv-resident N`): one greedy request over a prompt
+/// far longer than the resident window, so the decode windows' selections are resolved from the pinned host
+/// copy. A passcode is planted at the start and asked for at the end; the answer is REPORTED, not asserted
+/// (it is a model-quality signal, not a KV invariant). Streaming is lossless: running this once with
+/// `LELEKA_ORIGINAL_SERVE_KV_RESIDENT=0` (whole context resident) and once with 20480 must print identical
+/// `long-smoke output ids` (one process per window: the window is fixed per process).
+///
+/// * `LELEKA_ORIGINAL_SERVE_LONG_SMOKE=yes`          explicit opt-in, plus the model inputs of the smoke above;
+/// * `LELEKA_ORIGINAL_SERVE_LONG_TOKENS`             prompt length in tokens (default 40000);
+/// * `LELEKA_ORIGINAL_SERVE_KV_RESIDENT`             resident cells per QSA layer (default 20480; 0 = all);
+/// * `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT`             request ceiling (default 65536);
+/// * `LELEKA_ORIGINAL_SERVE_LONG_MAX_NEW`            generated tokens (default 32);
+/// * `LELEKA_ORIGINAL_SERVE_CAPACITY` / `_BUDGET_GIB` / `_RT_DIR` as above (capacity default 2048).
+///
+/// Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored --nocapture original_serve_long_context`.
+#[test]
+#[ignore = "one explicitly scheduled inherited KAR+MTP load and GPU; long prompt"]
+fn original_serve_long_context_streamed_kv_smoke() {
+    let _ = dbg_el();
+    assert!(
+        env::var("LELEKA_ORIGINAL_SERVE_LONG_SMOKE").is_ok_and(|value| value == "yes"),
+        "explicit long-context serve smoke opt-in required"
+    );
+    let number = |name: &str, default: usize| -> usize {
+        env::var(name).ok().map(|v| v.parse().unwrap_or_else(|_| panic!("{name} must be a count"))).unwrap_or(default)
+    };
+    let target = number("LELEKA_ORIGINAL_SERVE_LONG_TOKENS", 40_000);
+    let resident = number("LELEKA_ORIGINAL_SERVE_KV_RESIDENT", 20_480);
+    let max_context = number("LELEKA_ORIGINAL_SERVE_MAX_CONTEXT", 65_536);
+    let max_new = number("LELEKA_ORIGINAL_SERVE_LONG_MAX_NEW", 32);
+    assert!(target >= 64 && target + max_new + 8 <= max_context, "the prompt and the answer must fit the ceiling");
+    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+    let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
+    let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
+    let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
+    let metadata = artifact.tokenizer();
+    let tokenizer = Tokenizer::from_vocabulary(
+        &metadata.model,
+        &metadata.pre,
+        metadata.tokens.clone(),
+        metadata.merges.clone(),
+        metadata.token_types.clone(),
+    )
+    .expect("verified tokenizer construction failed");
+    let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
+    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
+        artifact,
+        &inherited,
+        &required_path("LELEKA_STRA169_MTP_PACK"),
+        &required_path("LELEKA_STRA169_MTP_STAGING"),
+    )
+    .expect("actual pinned KAR+MTP binding failed");
+    binding.load_resident_expert_source().expect("resident expert source load failed");
+    let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28);
+    let driver = Driver::load().expect("CUDA driver load failed");
+    let device = driver.device(0).expect("CUDA device 0 unavailable");
+    let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
+
+    // the prompt: passcode, deterministic varied filler up to the target length, the question
+    const COLORS: [&str; 8] = ["amber", "blue", "crimson", "green", "grey", "ivory", "orange", "violet"];
+    const THINGS: [&str; 8] = ["heron", "lantern", "barge", "orchard", "glacier", "market", "violin", "quarry"];
+    const PLACES: [&str; 8] = ["harbour", "valley", "library", "bridge", "station", "garden", "tower", "village"];
+    let head = tokenizer
+        .encode("Remember this: the secret passcode is 4817-QX. Below is a long log of unrelated notes.\n\n", true)
+        .expect("tokenization failed");
+    let question = tokenizer
+        .encode("\n\nEnd of the notes. Question: what is the secret passcode given at the very beginning? Answer: the secret passcode is", false)
+        .expect("tokenization failed");
+    let budget = target.saturating_sub(head.len() + question.len());
+    let mut filler: Vec<u32> = Vec::with_capacity(budget + 64);
+    let mut state = 0x2545_f491u64;
+    let mut note = 0usize;
+    while filler.len() < budget {
+        let mut sentences = String::new();
+        for _ in 0..64 {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let pick = |shift: u32| (state >> shift) as usize % 8;
+            sentences.push_str(&format!(
+                "Note {note}: the {} {} near the {} was counted {} times. ",
+                COLORS[pick(20)],
+                THINGS[pick(30)],
+                PLACES[pick(40)],
+                (state >> 50) % 997
+            ));
+            note += 1;
+        }
+        filler.extend(tokenizer.encode(&sentences, false).expect("tokenization failed"));
+    }
+    filler.truncate(budget);
+    let prompt: Vec<u32> = head.iter().chain(&filler).chain(&question).copied().collect();
+    eprintln!("long-smoke prompt tokens={} kv-resident={resident} max-context={max_context}", prompt.len());
+
+    let mut config = StackConfig::new(max_context as i64);
+    config.capacity = number("LELEKA_ORIGINAL_SERVE_CAPACITY", 2048);
+    config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    config.kv_resident = resident;
+    let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
+        Ok(stack) => stack,
+        Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
+    };
+    let started = std::time::Instant::now();
+    let mut tokens = Vec::new();
+    let outcome = stack
+        .serve(&request(&prompt, max_new, None, eos), &mut |round| {
+            tokens.extend_from_slice(round);
+            Ok(())
+        }, &mut || false)
+        .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+    assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
+    assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
+    assert_eq!(stack.health(), None);
+    let ids: Vec<u32> = tokens.iter().map(|&t| t as u32).collect();
+    let text = tokenizer.decode(&ids).unwrap_or_default();
+    eprintln!("long-smoke output ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+    eprintln!(
+        "long-smoke result prompt={} resident={resident} produced={} rounds={} wall_s={:.1} needle_found={} text={text:?}",
+        prompt.len(),
+        outcome.produced,
+        outcome.rounds,
+        started.elapsed().as_secs_f64(),
+        text.contains("4817")
+    );
+    stack.close().expect("stack cleanup failed");
+    Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
+}

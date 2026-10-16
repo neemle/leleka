@@ -50,10 +50,21 @@ pub struct OriginalServeOptions {
     pub mtp_rt_directory: Option<PathBuf>,
     /// `--spec-min-p`: the draft-probability floor of a window (0 keeps the full window).
     pub spec_min_p: f32,
+    /// `--kv`: QSA K/V storage; `None` takes INT8, the only format with sealed owners.
+    pub kv_format: Option<crate::memory_plan::KvFormat>,
+    /// `--kv-resident N`: cells per QSA layer kept in VRAM (0 = the whole context); `None` takes 32768.
+    pub kv_resident: Option<usize>,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
-        Self { mode: OriginalServeMode::Auto, prefill_capacity: None, mtp_rt_directory: None, spec_min_p: 0.0 }
+        Self {
+            mode: OriginalServeMode::Auto,
+            prefill_capacity: None,
+            mtp_rt_directory: None,
+            spec_min_p: 0.0,
+            kv_format: None,
+            kv_resident: None,
+        }
     }
 }
 impl OriginalServeOptions {
@@ -362,6 +373,12 @@ mod runner {
             config.capacity = capacity;
         }
         config.rt_directory = options.mtp_rt_directory.clone();
+        if let Some(format) = options.kv_format {
+            config.kv_format = format;
+        }
+        if let Some(cells) = options.kv_resident {
+            config.kv_resident = cells;
+        }
         let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
             use std::io::Write;
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());

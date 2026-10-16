@@ -147,6 +147,29 @@ mod tests {
         assert!(configure_kv_resident(MAX_CONTEXT_CELLS + 4).is_err());
     }
 
+    /// Wherever the Original streams a layer (`kv_plan` mode 1, golden-tested in `leleka-experimental-ref`)
+    /// the Rust owner allocates exactly its slot count.
+    #[test]
+    fn resident_pages_are_the_originals_kv_plan_slots() {
+        use leleka_experimental_ref::{
+            kv_stream::{PlanSwitches, StreamMode, kv_plan},
+            layout::QsaShapes,
+        };
+        let shapes = QsaShapes::real();
+        let mut streamed = 0;
+        for cells in [8_192usize, 40_960, 65_536, 262_144, 393_216, 524_288] {
+            let g = QsaGeometry::new(cells).unwrap();
+            for resident in [1usize, 20_480, 20_481, 32_768, 100_000, 262_144] {
+                let p = kv_plan(&shapes, cells as i64, 0, resident as i64, PlanSwitches::default());
+                if p.mode == StreamMode::Streamed {
+                    assert_eq!(g.resident_pages_for(resident), Ok(p.slots as usize), "{cells} {resident}");
+                    streamed += 1;
+                }
+            }
+        }
+        assert!(streamed > 10);
+    }
+
     #[test]
     fn refuses_past_trained_without_scaling_and_bad_counts() {
         assert!(configure_serving_context(524_288, &RopeScaling::default()).is_err());

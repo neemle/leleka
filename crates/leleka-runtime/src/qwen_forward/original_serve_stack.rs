@@ -36,6 +36,7 @@ use super::{
 };
 use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, PromptPlan};
 use crate::model_binding::qwen4exp_input::ModelBinding;
+use leleka_context::memory_plan::KvFormat;
 use leleka_cuda_driver::{
     Context, DeviceBuffer, NativeHeadDispatch, OriginalMtpFullPolicy, OriginalMtpScalarPolicy, OriginalPrefillArena,
     OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
@@ -66,6 +67,12 @@ pub(crate) struct StackConfig {
     /// Read the verifier's GDN/PLE state back into the session at the end of every request (needed only by
     /// a consumer that reuses the session; the default reset-per-request flow skips the 110 MB transfer).
     pub(crate) settle_state: bool,
+    /// `--kv`: QSA K/V storage. Only `int8` (the production `--kv int8`) has sealed owners; fp16, q4_0 and
+    /// k8v4 are refused (docs/kv-streaming.md).
+    pub(crate) kv_format: KvFormat,
+    /// `--kv-resident N`: cells of each QSA layer kept in VRAM, the rest streamed from pinned host memory
+    /// (raised to 20480; 0 = the whole context). Default 32768, the window every earlier build used.
+    pub(crate) kv_resident: usize,
 }
 impl StackConfig {
     pub(crate) fn new(max_context: i64) -> Self {
@@ -76,10 +83,20 @@ impl StackConfig {
             coupled: OriginalServeSettings::coupled_from_environment(),
             cpu_workers: CPU_WORKERS,
             settle_state: false,
+            kv_format: KvFormat::Int8,
+            kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
         }
     }
+    /// The streamed KV of this configuration (`None` when the window is not servable).
+    pub(crate) fn kv_footprint(&self) -> Option<leleka_context::geometry::KvStreamFootprint> {
+        leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(self.kv_resident).ok()
+    }
     pub(crate) fn validate(&self) -> Result<()> {
+        if self.kv_format != KvFormat::Int8 {
+            return Err(Error::Unsupported(super::contract::Stage::Session));
+        }
         if !ADMITTED_CAPACITIES.contains(&self.capacity)
+            || self.kv_footprint().is_none()
             || self.capacity > 8192
             || self.max_context < 1
             || self.max_context as u64 > super::contract::serving_cells()
@@ -160,6 +177,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<Self, ServeFailure> {
         crate::bringup_trace!("DBG[{:.0}s] OriginalServeStack::open begin", dbg_el());
         config.validate().map_err(at("config.validate"))?;
+        // generate.cpp: qsa_set_kv_resident before any QSA state exists (every streamed owner sizes from it)
+        leleka_cuda_driver::configure_kv_resident(config.kv_resident).map_err(|_| ServeFailure {
+            error: Error::InvalidDimension,
+            detail: Some(format!("--kv-resident {}: the process already serves another resident KV window", config.kv_resident)),
+        })?;
+        if let Some(footprint) = config.kv_footprint() {
+            operator_note(&footprint.to_string());
+        }
         if !std::ptr::eq(context, &*shared) {
             return Err(failure(Error::IdentityMismatch));
         }
@@ -532,6 +557,11 @@ pub(crate) fn dbg_el() -> f32 {
     DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }
 
+fn operator_note(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "leleka-serve {text}");
+}
+
 fn operator_line(what: &str, failure: &ServeFailure) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "leleka-serve {what}: {}", failure.describe());
@@ -588,6 +618,23 @@ mod tests {
         assert!(StackConfig { cpu_workers: 0, ..config.clone() }.validate().is_err());
         assert!(StackConfig { cpu_workers: 65, ..config.clone() }.validate().is_err());
         assert!(StackConfig { max_context: i64::MAX, ..config }.validate().is_err());
+    }
+
+    #[test]
+    fn kv_defaults_to_the_production_int8_window_and_refuses_unported_formats() {
+        let config = StackConfig::new(4096);
+        assert_eq!((config.kv_format, config.kv_resident), (KvFormat::Int8, 32_768));
+        assert_eq!(config.kv_footprint().map(|f| f.resident_pages), Some(8192));
+        for kv_resident in [0usize, 1, 20_480, 40_000, 262_144] {
+            assert!(StackConfig { kv_resident, ..config.clone() }.validate().is_ok(), "{kv_resident}");
+        }
+        assert!(StackConfig { kv_resident: 524_292, ..config.clone() }.validate().is_err());
+        for kv_format in [KvFormat::Fp16, KvFormat::Q4_0, KvFormat::K8V4, KvFormat::Int8Keyless] {
+            assert_eq!(
+                StackConfig { kv_format, ..config.clone() }.validate(),
+                Err(Error::Unsupported(crate::qwen_forward::contract::Stage::Session))
+            );
+        }
     }
 
     #[test]
