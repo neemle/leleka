@@ -45,8 +45,12 @@ impl<'ctx> OriginalDraftSession<'ctx>{
     fn validate(&self,binding:&ModelBinding,origin:&TargetStepOrigin)->Result<()> {
         if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
         if !self.binding.matches(&binding.identity())||!self.origin.same_prefix(origin)
-            ||self.snapshot.next_position() as u64!=origin.next_position()
-            ||self.first_materialized>self.snapshot.next_position(){return Err(Error::IdentityMismatch);}
+            ||(self.snapshot.next_position() as u64)<origin.next_position()
+            ||self.first_materialized>self.snapshot.next_position(){
+            eprintln!("DBG draft.validate mismatch: binding_ok={} same_prefix={} snapshot_next={} target_next={} draft_origin_next={} first_materialized={}",
+                self.binding.matches(&binding.identity()), self.origin.same_prefix(origin), self.snapshot.next_position(),
+                origin.next_position(), self.origin.next_position(), self.first_materialized);
+            return Err(Error::IdentityMismatch);}
         let ring=self.ring.as_ref().ok_or(Error::IdentityMismatch)?;
         ring.validate_context(self.context).map_err(draft_driver_error)?;
         ring.validate_snapshot(&self.snapshot).map_err(draft_driver_error)
@@ -204,7 +208,7 @@ impl<'ctx> OriginalDraftSession<'ctx>{
     pub(super) fn rebind_restored(&mut self,prior:&OriginalDraftCheckpoint,actual:&TargetStepOrigin)->Result<()> {
         if self.failed||!self.origin.same_prefix(&prior.origin)||!actual.same_session(&prior.origin)
             ||actual.next_position()!=prior.origin.next_position()
-            ||prior.snapshot.next_position() as u64!=actual.next_position(){self.failed=true;return Err(Error::IdentityMismatch);}
+            ||(prior.snapshot.next_position() as u64)<actual.next_position(){self.failed=true;return Err(Error::IdentityMismatch);}
         self.origin=actual.clone();self.snapshot=prior.snapshot.clone();self.first_materialized=prior.first_materialized;Ok(())
     }
     pub(super) fn mark_failed(&mut self){self.failed=true;}

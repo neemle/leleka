@@ -249,6 +249,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
     )->Result<OriginalPromptPending<'session,'program,'ctx>>{
         self.validate(binding,dense,session)?;
         let tokens=source.window(binding,session.target_origin()?.next_position(),count)?;
+        eprintln!("DBG[{:.0}s] forward: tokens={} self.capacity={} arena.capacity={} count={count}",crate::qwen_forward::original_serve_stack::dbg_el(),tokens.len(),self.capacity,arena.capacity());
         if tokens.is_empty()||tokens.len()>self.capacity||arena.capacity()!=self.capacity{return Err(Error::InvalidDimension);}
         let checkpoint=session.original_checkpoint(binding)?;
         let draft_checkpoint=draft.checkpoint(binding,session)?;
@@ -273,6 +274,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             let mut carrier=Carrier::Plain(rows);
             for layer in binding.ordered_layers(){
                 let index=layer.index();let role=super::super::gr::GrRole::Attention(index);
+                eprintln!("DBG[{:.0}s] forward layer {index} {:?} begin",crate::qwen_forward::original_serve_stack::dbg_el(),layer.kind());
                 if index==1{
                     let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
                     rows.validate_original_rows(binding,dense)?;
@@ -291,6 +293,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                     },
                     Carrier::Normed(mut rows)=>{rows.validate_original_rows(binding,dense)?;rows.read(binding,dense,prompt)?},
                 };
+                eprintln!("DBG[{:.0}s] L{index} attn-read ok",crate::qwen_forward::original_serve_stack::dbg_el());
                 read.validate_original_rows(binding,dense)?;
                 let mut ffn=if self.fused {
                     let rows=match layer.kind(){
@@ -305,10 +308,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                             self.qsa.as_mut().ok_or(Error::IdentityMismatch)?,self.transport.as_mut().ok_or(Error::IdentityMismatch)?,self.attention.as_mut().ok_or(Error::IdentityMismatch)?)?,
                     };Carrier::Plain(rows)
                 };
+                eprintln!("DBG[{:.0}s] L{index} mixer ok",crate::qwen_forward::original_serve_stack::dbg_el());
                 match &mut ffn{
                     Carrier::Plain(rows)=>{rows.validate_original_rows(binding,dense)?;},
                     Carrier::Normed(rows)=>{rows.validate_original_rows(binding,dense)?;},
                 };
+                eprintln!("DBG[{:.0}s] L{index} ffn-validate ok",crate::qwen_forward::original_serve_stack::dbg_el());
                 let mut read=match ffn{
                     Carrier::Plain(rows)=>rows.read(binding,dense,prompt,super::super::gr::GrRole::Ffn(index))?,
                     Carrier::Normed(rows)=>rows.read(binding,dense,prompt)?,
@@ -318,23 +323,30 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 carrier=if self.fused&&index!=0&&index!=47{
                     Carrier::Normed(read.complete_original_moe_normed(binding,dense,moe,prompt)?)
                 }else{Carrier::Plain(read.complete_original_moe(binding,dense,moe,prompt)?)};
+                eprintln!("DBG[{:.0}s] L{index} moe ok",crate::qwen_forward::original_serve_stack::dbg_el());
             }
             let Carrier::Plain(mut rows)=carrier else{return Err(Error::IdentityMismatch);};
-            let final_row=rows.preview_conditioning(binding,dense,&txn)?;
-            let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn)?;
+            eprintln!("DBG[{:.0}s] forward: all layers ok, final row",crate::qwen_forward::original_serve_stack::dbg_el());
+            let final_row=rows.preview_conditioning(binding,dense,&txn).map_err(|e|{eprintln!("DBG[{:.0}s] preview_conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
+            eprintln!("DBG[{:.0}s] final_row ok",crate::qwen_forward::original_serve_stack::dbg_el());
+            let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn).map_err(|e|{eprintln!("DBG[{:.0}s] sample conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
+            eprintln!("DBG[{:.0}s] sample ok",crate::qwen_forward::original_serve_stack::dbg_el());
             let producer=self.mtp_prefill.as_mut().ok_or(Error::IdentityMismatch)?;
             let scalar=self.mtp_scalar.as_mut().ok_or(Error::IdentityMismatch)?;
             let scalar_weights=std::rc::Rc::clone(self.mtp_scalar_weights.as_ref().ok_or(Error::IdentityMismatch)?);
             let draft_kv=draft.with_pending_ring(binding,&txn,|ring,prior,first_needed|{
+                eprintln!("DBG[{:.0}s] draft ring open first_needed={first_needed:?}",crate::qwen_forward::original_serve_stack::dbg_el());
                 let mut workspace=dense.native_batch_workspace(binding,self.context)?.ok_or(Error::IdentityMismatch)?;
                 let outcome=rows.record_original_draft_kv(binding,dense,moe,&txn,&final_row,sample.next(),
                     producer,&mut workspace,ring,prior,embedding.borrow(binding,self.context)?,first_needed,&policy.kv,&mut cancelled)?;
+                eprintln!("DBG[{:.0}s] record_original_draft_kv -> {}",crate::qwen_forward::original_serve_stack::dbg_el(),match &outcome{OriginalPromptDraftOutcome::Completed(_)=>"Completed",OriginalPromptDraftOutcome::Fallback(reason)=>{eprintln!("DBG fallback reason: {reason:?}");"Fallback"},OriginalPromptDraftOutcome::Skipped=>"Skipped",OriginalPromptDraftOutcome::Cancelled=>"Cancelled"});
                 let outcome=match outcome{
                     OriginalPromptDraftOutcome::Fallback(_)=>rows.record_original_scalar_draft_kv(
                         binding,dense,moe,&txn,&final_row,sample.next(),scalar,&mut workspace,ring,prior,
                         scalar_weights,first_needed,policy,&mut cancelled)?,
                     other=>other,
                 };
+                eprintln!("DBG[{:.0}s] after scalar fallback -> {}",crate::qwen_forward::original_serve_stack::dbg_el(),match &outcome{OriginalPromptDraftOutcome::Completed(_)=>"Completed",OriginalPromptDraftOutcome::Fallback(_)=>"Fallback",OriginalPromptDraftOutcome::Skipped=>"Skipped",OriginalPromptDraftOutcome::Cancelled=>"Cancelled"});
                 match outcome{
                     OriginalPromptDraftOutcome::Completed(completed)=>Ok(completed),
                     // Optional unported storage and actual no-materialization
@@ -342,13 +354,15 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                     OriginalPromptDraftOutcome::Fallback(_)|OriginalPromptDraftOutcome::Skipped|
                     OriginalPromptDraftOutcome::Cancelled=>Err(Error::Unsupported(Stage::Session)),
                 }
-            })?;
+            }).map_err(|e|{eprintln!("DBG[{:.0}s] with_pending_ring err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
+            eprintln!("DBG[{:.0}s] forward: draft kv ok",crate::qwen_forward::original_serve_stack::dbg_el());
             if cancelled(){return Err(Error::Unsupported(Stage::Session));}
-            rows.finish_after_preview(binding,dense,&txn,&final_row)?;
+            rows.finish_after_preview(binding,dense,&txn,&final_row).map_err(|e|{eprintln!("DBG[{:.0}s] finish_after_preview err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             Ok((final_row,sample,draft_kv))
         })();
         match operation{
             Err(primary)=>{
+                eprintln!("DBG[{:.0}s] forward operation failed: {primary:?}",crate::qwen_forward::original_serve_stack::dbg_el());
                 let cleanup=txn.abort_with_draft(binding,dense,&mut self.layers,&checkpoint,draft,&draft_checkpoint);
                 if cleanup.is_err()||self.context.is_poisoned(){self.failed=true;}
                 Err(primary)
