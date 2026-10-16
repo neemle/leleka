@@ -130,6 +130,15 @@ fn span_layer(span: &ResidentExpertBankSpan) -> Option<usize> {
 }
 
 impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
+    /// The plan block's entry capacity (`GpuPlanSink::cap` = `max_t * k`).
+    pub fn plan_capacity(&self) -> usize {
+        let g = self.bank.geometry();
+        g.max_t * g.k
+    }
+    /// Staging blobs of this group (`staging_cap`: 16, or 8 in a split window).
+    pub fn staging_capacity(&self) -> usize {
+        staging_blobs_per_group(self.groups)
+    }
     /// The routed ids of this group's rows (`rows * k`), as the doorbell published them.
     fn group_ids(&self) -> Result<Vec<i32>> {
         let g = self.bank.geometry();

@@ -11,6 +11,10 @@
 //! back afterwards (see `original_serve_verifier`). There is no conversation cache: every request starts at
 //! position 0.
 //!
+//! With `StackConfig::expert_tier` on, the stack also owns the VRAM expert tier (`original_serve_residency`):
+//! the cache is opened last, filled from the profile, lent to the prompt path per request and refilled
+//! before the decode phase, whose windows compute the resident experts on the GPU.
+//!
 //! Nothing here computes a model number. Where an asset or a producer the Original needs is not available the
 //! error comes from its owner and is surfaced untouched (`ServeFailure`).
 use super::{
@@ -24,7 +28,8 @@ use super::{
     original_serve_engine::{serve_request, OriginalServeEngine, OriginalServeSettings, ServeOutcome},
     original_serve_host::{HostOwners, OriginalServeHost, RequestSampling},
     original_serve_native::NativeServePort,
-    original_serve_pool::CpuExpertPool,
+    original_serve_pool::{CpuExpertPool, OriginalServePool},
+    original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
     original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, VerifyWeights, PLE_HISTORY_BYTES},
     original_spec_controller::{OriginalSpecController, SpecError},
@@ -37,8 +42,8 @@ use super::{
 use crate::backend::original_prompt::{PlanError, PromptOptions, PromptPath, PromptPlan};
 use crate::model_binding::qwen4exp_input::ModelBinding;
 use leleka_cuda_driver::{
-    Context, DeviceBuffer, NativeHeadDispatch, OriginalMtpFullPolicy, OriginalMtpScalarPolicy, OriginalPrefillArena,
-    OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES,
+    Context, DeviceBuffer, NativeHeadDispatch, OriginalExpertCache, OriginalMtpFullPolicy, OriginalMtpScalarPolicy,
+    OriginalPrefillArena, OriginalVerifyExpertFormats, PLE_SCRATCH_BYTES, PrefillLayoutOptions,
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
@@ -66,6 +71,9 @@ pub(crate) struct StackConfig {
     /// Read the verifier's GDN/PLE state back into the session at the end of every request (needed only by
     /// a consumer that reuses the session; the default reset-per-request flow skips the 110 MB transfer).
     pub(crate) settle_state: bool,
+    /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
+    /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
+    pub(crate) expert_tier: ExpertTierConfig,
 }
 impl StackConfig {
     pub(crate) fn new(max_context: i64) -> Self {
@@ -76,6 +84,7 @@ impl StackConfig {
             coupled: OriginalServeSettings::coupled_from_environment(),
             cpu_workers: CPU_WORKERS,
             settle_state: false,
+            expert_tier: ExpertTierConfig::off(),
         }
     }
     pub(crate) fn validate(&self) -> Result<()> {
@@ -87,8 +96,14 @@ impl StackConfig {
         {
             return Err(Error::InvalidDimension);
         }
-        Ok(())
+        self.expert_tier.validate()
     }
+}
+
+/// Bytes the prompt path's buffers need at `options.capacity` (what a loan must cover).
+fn prefill_bytes(options: PrefillLayoutOptions) -> Result<usize> {
+    let carve = options.carve().map_err(|e| super::original_serve_verifier::driver_error(&e))?;
+    Ok(carve.borrowed_bytes.max(carve.source_bytes_needed))
 }
 
 fn plan_error(error: PlanError) -> Error {
@@ -119,7 +134,16 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     history: OriginalNativePenaltyHistory<'ctx>,
     ple_history: DeviceBuffer<'ctx>,
     ple_scratch: DeviceBuffer<'ctx>,
-    arena: OriginalPrefillArena<'ctx, 'ctx>,
+    /// The prompt path's own buffers; `None` while it borrows the expert cache's last slots instead.
+    arena: Option<OriginalPrefillArena<'ctx, 'ctx>>,
+    layout: PrefillLayoutOptions,
+    /// The VRAM expert tier (`None`: off), the slots the prompt path borrows per request, the adaptive
+    /// counts that survive requests.
+    expert_cache: Option<OriginalExpertCache<'ctx>>,
+    loan: Option<usize>,
+    residency: ResidencyState,
+    /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
+    timing: (f64, f64),
     executor: OriginalPromptExecutor<'ctx>,
     draft: super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
     session: QwenSession<'ctx>,
@@ -206,13 +230,43 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
         };
         let mut executor = executor;
-        let arena = context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?;
+        // generate.cpp: the expert cache is sized after everything else, and the prompt path's own buffers
+        // after the cache when it cannot borrow them; without the tier the order is unchanged.
+        let tier = config.expert_tier.enabled();
+        let mut arena = if tier { None } else { Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?) };
         let history = OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?;
         let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
         let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
         let pool = CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?;
         let empty_session = executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?;
         let empty_draft = draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?;
+        let residency = ResidencyState::new(&config.expert_tier);
+        let mut loan = None;
+        let expert_cache = match original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity)
+            .map_err(at("expert tier"))?
+        {
+            Some((cache, filled)) => {
+                if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
+                    loan = original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
+                        .map_err(at("expert-cache loan"))?;
+                }
+                operator_note(&format!(
+                    "expert cache {} slots ({:.2} GiB, {}), {filled} filled from the profile; the prompt path {}; GPU experts round differently from the CPU's (bench/results/2026-09-27-cache-parity)",
+                    cache.slots(),
+                    cache.bytes() as f64 / f64::from(1u32 << 30),
+                    if cache.per_layer_admission() { "per layer" } else { "global" },
+                    match loan {
+                        Some(k) => format!("borrows its last {k} slots"),
+                        None => "allocates its own buffers".to_owned(),
+                    }
+                ));
+                Some(cache)
+            }
+            None => None,
+        };
+        if arena.is_none() && loan.is_none() {
+            arena = Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?);
+        }
         Ok(Self {
             binding,
             context,
@@ -232,6 +286,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             ple_history,
             ple_scratch,
             arena,
+            layout,
+            expert_cache,
+            loan,
+            residency,
+            timing: (0.0, 0.0),
             executor,
             draft,
             session,
@@ -241,6 +300,20 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             dense,
             output,
             embedding,
+        })
+    }
+
+    /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn last_timing(&self) -> (f64, f64) {
+        self.timing
+    }
+    /// The VRAM expert tier's counters (`None` when the tier is off).
+    pub(crate) fn expert_tier_stats(&self) -> Option<original_serve_residency::ResidencyStats> {
+        self.expert_cache.as_ref().map(|cache| {
+            let mut stats = self.residency.stats;
+            stats.swaps = cache.swaps();
+            stats
         })
     }
 
@@ -262,7 +335,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
-        let Self { history, ple_history, ple_scratch, arena, executor, draft, session, pool, kar, moe, dense, output, embedding, .. } = self;
+        let Self {
+            history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar, moe, dense, output,
+            embedding, ..
+        } = self;
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
@@ -273,6 +349,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         note(ple_history.release().map_err(|_| Error::CudaExecution));
         note(ple_scratch.release().map_err(|_| Error::CudaExecution));
         drop(arena);
+        if let Some(cache) = expert_cache {
+            note(cache.close().map_err(|e| super::original_serve_verifier::driver_error(&e)));
+        }
         note(executor.close());
         note(draft.close());
         drop((session, pool, kar));
@@ -317,6 +396,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             dense,
             output,
             broken,
+            expert_cache,
+            residency,
             ..
         } = self;
         let binding: &ModelBinding = *binding;
@@ -360,6 +441,26 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         let DecodeResources { verifier, qsa, slots } = resources;
         let committed = request.prompt[..n - 1].to_vec();
+        // The window's expert tier: the GPU share first and the CPU pool on the rest, or the CPU pool alone.
+        let mut gpu_pool;
+        let pool: &mut dyn OriginalServePool<'ctx> = match (expert_cache.as_mut(), moe.original_expert_bank()) {
+            (Some(cache), Some(bank)) => {
+                gpu_pool = GpuExpertPool {
+                    binding,
+                    moe: &*moe,
+                    cache,
+                    bank,
+                    cpu: &mut *pool,
+                    state: &mut *residency,
+                    pcie_num: config.expert_tier.pcie_num(),
+                    adapt_every: config.expert_tier.adapt_every,
+                    adapt_swaps: config.expert_tier.adapt_swaps as usize,
+                };
+                &mut gpu_pool
+            }
+            (Some(_), None) => return Err(SpecError::Forward(Error::IdentityMismatch)),
+            (None, _) => &mut *pool,
+        };
         let owners = HostOwners {
             binding,
             dense: &*dense,
@@ -369,7 +470,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             executor: &mut *executor,
             kar: kar.as_mut(),
             history: &mut *history,
-            pool: &mut *pool,
+            pool,
             qsa: Rc::clone(&qsa),
             slots,
             ple_history,
@@ -443,15 +544,24 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 
     /// Condition `prompt[..n-1]` through the batched Original prefill, one chunk transaction at a time.
+    /// With the expert tier the prompt path borrows the cache's last slots for the request (the unlent prefix
+    /// still serves its hits) and every lent slot is refilled before the decode phase, also on failure.
     fn prefill_phase(
         &mut self,
         request: &ServeRequest,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
-        let Self { binding, config, settings, moe, arena, executor, draft, session, kar, dense, embedding, scalar_policy, .. } = self;
+        let Self {
+            binding, config, settings, moe, arena, layout, expert_cache, loan, executor, draft, session, kar, dense,
+            embedding, scalar_policy, ..
+        } = self;
         let binding: &ModelBinding = *binding;
         let n = request.prompt.len();
         crate::bringup_trace!("DBG[{:.0}s] prefill_phase start n={n}", dbg_el());
+        // generate.cpp `apply_pending(true)` at a request start: the swaps in flight land first.
+        if let Some(cache) = expert_cache.as_mut() {
+            cache.wait_swaps().map_err(|e| SpecError::Forward(super::original_serve_verifier::driver_error(&e)))?;
+        }
         // generate.cpp: mtp.set_prompt_len(n) before the prompt is read; the draft cap and the request's
         // sampling parameters configure the actor for the whole request.
         executor.set_mtp_prompt_len(binding, n as i64)?;
@@ -476,6 +586,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         let plan = PromptPlan::new(&tokens, 0, None, None, options, config.capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={})", dbg_el(), config.capacity); plan_error(e) })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
+        let mut actions = Vec::new();
         for action in plan {
             crate::bringup_trace!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
             if action.path == PromptPath::FinalSeed {
@@ -485,24 +596,84 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             let PromptPath::Batched { .. } = action.path else {
                 return Err(Error::IdentityMismatch.into());
             };
-            if session.target_origin()?.next_position() != action.first as u64 {
+            actions.push((action.first, action.count));
+        }
+        let mut chunks = PromptChunks {
+            binding,
+            executor: &mut *executor,
+            dense: &*dense,
+            session: &mut *session,
+            source: &source,
+            kar: kar.as_mut(),
+            moe: &mut *moe,
+            draft: &mut *draft,
+            embedding: &*embedding,
+            scalar_policy: &*scalar_policy,
+        };
+        let read = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
+            (Some(slots), Some(cache), _) if !actions.is_empty() => {
+                let read = match cache.lend_prefill_tail(slots, *layout) {
+                    Ok(mut lent) => chunks.run(&actions, &mut lent, cancel),
+                    Err(e) => Err(SpecError::Forward(super::original_serve_verifier::driver_error(&e))),
+                };
+                // generate.cpp `refill`: every lent slot is given back before a window reads, whatever happened
+                let refilled = original_serve_residency::refill_lent(binding, &*moe, cache);
+                match (read, refilled) {
+                    (Ok(()), Err(error)) => Err(SpecError::Forward(error)),
+                    (read, _) => read,
+                }
+            }
+            (_, _, Some(own)) => chunks.run(&actions, own, cancel),
+            (_, _, None) if actions.is_empty() => Ok(()),
+            _ => Err(Error::IdentityMismatch.into()),
+        };
+        read?;
+        if session.target_origin()?.next_position() != (n as u64 - 1) {
+            return Err(Error::IdentityMismatch.into());
+        }
+        Ok(())
+    }
+}
+
+/// The owners one batched prompt chunk needs, so the chunks run over the stack's own buffers or a loan.
+struct PromptChunks<'s, 'ctx> {
+    binding: &'s ModelBinding,
+    executor: &'s mut OriginalPromptExecutor<'ctx>,
+    dense: &'s DenseWeightCache<'ctx>,
+    session: &'s mut QwenSession<'ctx>,
+    source: &'s Rc<OriginalPromptInput>,
+    kar: Option<&'s mut KarPleCache<'ctx>>,
+    moe: &'s mut MoeWeightCache<'ctx>,
+    draft: &'s mut super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
+    embedding: &'s OriginalPromptEmbedding<'ctx>,
+    scalar_policy: &'s OriginalMtpScalarPolicy,
+}
+impl<'ctx> PromptChunks<'_, 'ctx> {
+    fn run(
+        &mut self,
+        actions: &[(usize, usize)],
+        arena: &mut OriginalPrefillArena<'_, 'ctx>,
+        cancel: &mut dyn FnMut() -> bool,
+    ) -> std::result::Result<(), SpecError> {
+        for &(first, count) in actions {
+            if self.session.target_origin()?.next_position() != first as u64 {
                 return Err(Error::IdentityMismatch.into());
             }
             if cancel() {
                 return Err(SpecError::Cancelled);
             }
-            let pending = executor.forward(
-                binding,
-                &*dense,
-                &mut *session,
-                &source,
-                action.count,
-                kar.as_mut(),
-                &mut *moe,
+            let pending = self.executor.forward(
+                self.binding,
+                self.dense,
+                &mut *self.session,
+                self.source,
+                count,
+                self.kar.as_deref_mut(),
+                &mut *self.moe,
                 &mut *arena,
-                &mut *draft,
-                &*embedding,
-                &*scalar_policy,
+                &mut *self.draft,
+                self.embedding,
+                self.scalar_policy,
                 || cancel(),
             );
             if let Err(e) = &pending { crate::bringup_trace!("DBG[{:.0}s] executor.forward err {e:?}", dbg_el()); }
@@ -518,9 +689,6 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             pending.publish()?;
             crate::bringup_trace!("DBG[{:.0}s] published", dbg_el());
         }
-        if session.target_origin()?.next_position() != (n as u64 - 1) {
-            return Err(Error::IdentityMismatch.into());
-        }
         Ok(())
     }
 }
@@ -530,6 +698,11 @@ static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::ne
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
 pub(crate) fn dbg_el() -> f32 {
     DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+}
+
+fn operator_note(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "leleka-serve {text}");
 }
 
 fn operator_line(what: &str, failure: &ServeFailure) {
@@ -558,7 +731,11 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         result
     }
     fn prefill(&mut self, request: &ServeRequest, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
-        self.prefill_phase(request, cancel)
+        let started = Instant::now();
+        self.timing = (0.0, 0.0);
+        let result = self.prefill_phase(request, cancel);
+        self.timing.0 = started.elapsed().as_secs_f64() * 1e3;
+        result
     }
     fn decode(
         &mut self,
@@ -566,7 +743,10 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         emit: &mut dyn FnMut(&[i32]) -> Result<()>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
-        self.decode_phase(request, emit, cancel)
+        let started = Instant::now();
+        let result = self.decode_phase(request, emit, cancel);
+        self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
+        result
     }
 }
 

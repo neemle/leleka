@@ -822,6 +822,11 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.table
             .choose_loan(requested, auto, auto_max, context, lend_percent, needed)
     }
+    /// generate.cpp `part_slots`: the slots from the end of the cache that hold `bytes_needed`.
+    pub fn lend_slots(&self, bytes_needed: usize) -> Result<usize> {
+        self.ensure_live()?;
+        self.table.lend_slots(bytes_needed)
+    }
     /// Holding this owner excludes every cache refill/use through &mut self.
     /// Overwritten residents remain NeedsRefill after the loan ends until their
     /// real original bytes have been copied and fenced again.

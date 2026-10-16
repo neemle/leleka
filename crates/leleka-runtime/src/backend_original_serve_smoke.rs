@@ -10,7 +10,16 @@
 //! * `LELEKA_STRA169_MTP_PACK`, `LELEKA_STRA169_MTP_STAGING`     the pinned MTP pack and its staging dir;
 //! * optional `LELEKA_ORIGINAL_SERVE_RT_DIR`      an Original `--mtp DIR` bank instead of the pinned pack;
 //! * optional `LELEKA_ORIGINAL_SERVE_CAPACITY`    prompt chunk capacity (default 1024);
-//! * optional `LELEKA_ORIGINAL_SERVE_BUDGET_GIB`  context budget (default 28).
+//! * optional `LELEKA_ORIGINAL_SERVE_BUDGET_GIB`  context budget (default 28);
+//! * optional VRAM expert tier (`ExpertTierConfig::from_environment`): `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS`
+//!   (`auto` | N), `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE` (STRP profile), `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER`
+//!   (`yes`), `LELEKA_ORIGINAL_SERVE_PCIE_FRAC`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS`,
+//!   `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB`, `LELEKA_ORIGINAL_SERVE_PREFILL_BORROW` (`no`).
+//!   With the tier on, greedy outputs may differ from a tier-off run (GPU experts round differently); the
+//!   reset determinism checks still hold within one configuration.
+//!
+//! Every request prints `DBG timing ...`: prompt ms, decode ms, produced tokens and decode tok/s (wall clock,
+//! including the per-request verifier assembly), plus the tier's hit/miss counters when it is on.
 //!
 //! Run: `cargo test -p leleka-runtime --features cuda-driver -- --ignored original_serve_smoke`.
 //! While the verifier window producers listed in `UNBOUND_PRODUCERS` are unbound the stack refuses to open
@@ -31,6 +40,15 @@ fn required_path(name: &str) -> PathBuf {
 
 fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
     ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, vec![eos as i32])
+}
+
+fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
+    let (prompt_ms, decode_ms) = stack.last_timing();
+    let rate = if decode_ms > 0.0 { produced as f64 * 1e3 / decode_ms } else { 0.0 };
+    eprintln!("DBG timing {label}: prompt {prompt_ms:.1} ms, decode {decode_ms:.1} ms, produced {produced}, decode {rate:.2} tok/s");
+    if let Some(stats) = stack.expert_tier_stats() {
+        eprintln!("DBG timing {label}: {}", stats.describe());
+    }
 }
 
 #[test]
@@ -74,6 +92,9 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(4096);
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+        .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
+    eprintln!("DBG smoke: expert tier {:?}", config.expert_tier);
     eprintln!("DBG[{:.0}s] smoke: opening serve stack (budget {budget_gib} GiB, capacity {})", dbg_el(), config.capacity);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
         Ok(stack) => stack,
@@ -99,6 +120,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert_eq!(outcome.produced, tokens.len());
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
+        report_timing(&stack, "greedy", tokens.len());
         runs.push(tokens);
     }
     eprintln!("DBG[{:.0}s] smoke: greedy run0 tokens ({}): {:?}", dbg_el(), runs[0].len(), runs[0]);
@@ -160,7 +182,10 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
             let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
             match stack.serve(&corpus_request, &mut |round| { out.extend_from_slice(round); Ok(()) }, &mut || false) {
-                Ok(outcome) => eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" ")),
+                Ok(outcome) => {
+                    eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                    report_timing(&stack, &format!("corpus {index}"), out.len());
+                }
                 Err(e) => eprintln!("DBG corpus {index} FAILED {e:?} health={:?}", stack.health()),
             }
         }

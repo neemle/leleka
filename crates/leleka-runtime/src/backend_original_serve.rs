@@ -345,6 +345,9 @@ mod runner {
                 outcome.produced,
                 outcome.rounds
             );
+            if let Some(stats) = stack.expert_tier_stats() {
+                let _ = writeln!(std::io::stderr().lock(), "leleka-serve {}", stats.describe());
+            }
         }
         if cancelled() {
             return Err(GenerationFailure::Cancelled);
@@ -362,6 +365,9 @@ mod runner {
             config.capacity = capacity;
         }
         config.rt_directory = options.mtp_rt_directory.clone();
+        // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
+        config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+            .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
         let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
             use std::io::Write;
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());

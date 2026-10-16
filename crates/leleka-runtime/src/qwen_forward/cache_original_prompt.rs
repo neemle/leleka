@@ -65,6 +65,41 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(cache)
     }
 
+    /// The registered retained model bank the prompt path streams from: also the source of the VRAM expert
+    /// tier's fills, lent-slot refills, adaptive swaps and PCIe copies.
+    pub(crate) fn original_expert_bank(&self) -> Option<Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>> {
+        self.original_expert_bank.clone()
+    }
+
+    /// The registered gate/up/down spans of routed expert `expert` of `layer` (generate.cpp `srcp->blob(l, e)`:
+    /// the bytes of one native expert, in the `native_expert::Format` order the window kernels read).
+    pub(crate) fn original_expert_spans(
+        &self, binding: &ModelBinding, layer: u32, expert: u32,
+    ) -> Result<[ResidentExpertBankSpan; 3]> {
+        let bank = self.original_expert_bank.as_ref().ok_or(Error::IdentityMismatch)?;
+        if layer >= 48 || expert >= 512 { return Err(Error::InvalidExpert); }
+        let selected = std::array::from_fn(|i| (expert + i as u32) % 512);
+        let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+        let members = [(&bound, 0)];
+        binding.with_moe_routed_source(&members, binding_error, |source| {
+            let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
+            let operation = (|| {
+                source.validate_binding(binding).map_err(binding_error)?;
+                for role in roles {
+                    let key = source.descriptor(0, role).map_err(binding_error)?;
+                    if key.layer != layer || key.expert != Some(expert) { return Err(Error::IdentityMismatch); }
+                }
+                let spans = [source.mapped_span(0, roles[0]).map_err(binding_error)?,
+                    source.mapped_span(0, roles[1]).map_err(binding_error)?,
+                    source.mapped_span(0, roles[2]).map_err(binding_error)?];
+                if !bank.eligible(&spans) { return Err(Error::IdentityMismatch); }
+                Ok(spans)
+            })();
+            let finish = source.finish().map_err(binding_error);
+            match operation { Err(e) => Err(e), Ok(v) => { finish?; Ok(v) } }
+        })
+    }
+
     /// Resolve genuine whole shared G/U/D/scalar buffers before lending any of
     /// them to the device program. Protect all four against cache eviction.
     pub(super) fn original_shared_layer(
