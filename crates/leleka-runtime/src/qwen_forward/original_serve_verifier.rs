@@ -170,6 +170,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     max_t: usize,
     max_cells: usize,
     pcie_mode: u8,
+    after_prepare: &mut dyn FnMut(),
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
     let dense = weights.dense;
     // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
@@ -199,6 +200,8 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         Ok(parts) => parts,
         Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
     };
+    // The canonical image is uploaded: device copies the caller queues now run beside the host-bound capture below.
+    after_prepare();
     // ---- from here the owners move into the journal
     let mut slots = Vec::new();
     let mut indices = Vec::new();
