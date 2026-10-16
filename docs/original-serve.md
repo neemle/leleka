@@ -291,3 +291,13 @@ Job 801: queueing the prompt's lent-slot refill beside the window capture saved 
 Job 800 profile of the old path (adaptive, before the merge of f845d86) per round: window 36.6 ms (CPU share 25.0,
 PCIe plan 1.6 of it), publish 1.3 (twelve checkpoints, each with a context synchronize that waits for the swaps),
 draft 3.5; per request: verifier assembly 111 ms (canonical GDN upload 17, seven graph captures 92), teardown 13.
+
+Job 804 (3eb7405-era binary rt-b8, static, o m x x m o): sharing the verify window's sealed modules across the
+per-request verifiers (`Context::window_modules`, `LELEKA_WINDOW_MODULE_CACHE=off` to disable) cut the verifier
+assembly from 118 / 118 to 70 / 70 ms (module loading 49 -> 0.4 ms; capture 29 and instantiate 21 ms remain) and
+the TTFT mean over the 12 requests from 807 / 812 to 763 / 755 ms, outputs 12/12 identical, decode unchanged
+(49.2 / 49.4 vs 49.1 / 49.2 tok/s). Re-using the previous verifier's graph executables through cuGraphExecUpdate
+(6fa92c1) broke the stack in both arms that enabled it (window `CudaExecution` after a few requests; the 3080
+laptop saw the same on its third request) and was reverted (c45bcaa); the root cause was not isolated: the failure
+appears only when the update is accepted (with the module cache off the functions differ, the update is refused,
+the graph is instantiated and the runs pass).
