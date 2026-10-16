@@ -362,6 +362,14 @@ fn original_serve_long_context_streamed_kv_smoke() {
     for prompt in &prompts {
     let prompt = prompt.as_slice();
     eprintln!("long-smoke prompt tokens={} kv-resident={resident} max-context={max_context}", prompt.len());
+    // LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR: write the prompt as `prompt<N>.ids` (comma-separated) for the Original's
+    // `--tokens-file`, so both engines read the identical token sequence
+    if let Some(dir) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_IDS_DIR") {
+        let path = PathBuf::from(dir).join(format!("prompt{}.ids", prompt.len()));
+        let text = prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
+        std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+        eprintln!("long-smoke prompt ids -> {}", path.display());
+    }
     for pass in 0..repeat {
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();
