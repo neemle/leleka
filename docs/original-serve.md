@@ -255,3 +255,39 @@ With `STRATA_CKPT_REREAD=1` (separate process) F, S and Q2 re-read are token-ide
 (S: same chunks, unlike the full read); P differs because the re-read from 0 also cuts the root boundary. The
 existing serve smoke passes with the cache on by default. Job 412 (same requests, cache off) shows the stack is
 deterministic within and across processes for identical inputs and identical chunks.
+
+## Round overhead (jobs 800-804)
+
+RTX 5090, Ryzen 9 9950X3D, driver 595.99.02; one binary per job with A/B environment switches; 6 prompts of
+`~/work/gpu-runs/prompts.txt` x 2 passes x 128 greedy tokens (`LELEKA_SMOKE_MIN_P=0.5`), expert tier on (2048 slots,
+per layer, profile, `PCIE_FRAC=0.55`), `LELEKA_SERVE_PROFILE=1`. "Static" = `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`
+(placement independent of copy timing, so arms are compared token for token). Per-round figures are profile sums
+over the 12 corpus requests divided by their rounds.
+
+Job 803 (round-overhead 3e8e10e on port-gpu-bringup f845d86, static, arms A B C D D C B A):
+
+| arm | decode tok/s (12 req) | ms/round | window | PCIe plan | publish | draft | vs old |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| old (serial publish, no overlap, DMA) | 47.5 / 47.4 | 52.5 / 52.6 | 50.0 / 50.1 | 2.36 | 0.24 | 2.48 | - |
+| new (all three) | 49.1 / 49.2 | 50.8 / 50.6 | 48.6 / 48.4 | 0.10 | 0.20 | 2.19 | 12/12 identical (x2) |
+| new, DMA staging | 49.1 / 47.7 | 51.0 / 52.3 | 48.8 / 50.0 | 2.24-2.34 | 0.17 | 2.18 | 10/12, 12/12 |
+| new, no overlap | 48.9 / 48.9 | 50.9 / 50.9 | 48.5 / 48.5 | 0.09 | 0.19 | 2.44 | 12/12 identical (x2) |
+
+"Identical" = every corpus request's tokens and round count, plus the smoke's greedy, seeded-sampled and short
+requests. The 10/12 DMA arm differs from its own repeat as well: the two other DMA-staged arms (old x2, DMA-2) agree.
+TTFT is unchanged by these (793-803 ms means; the conversation cache resumes pass 1).
+
+With the adaptive tier (default) the fenced publication removed the per-round context synchronizes (publish 1.9 ->
+0.2 ms, draft 3.3 -> 2.2 ms) but the swap copies then overlap the next window and its CPU share (CPU pool +1-2
+ms/round; 62.6 / 63.8 vs 63.7 / 64.4 tok/s with `LELEKA_SERVE_PUBLISH=serial`); the swaps are now awaited at the
+round start (3eb7405, job 804).
+
+Job 802 (`--pcie-frac` 0 vs 0.55 with the copy kernel, adaptive, a b b a): 41.9 / 42.7 vs 62.2 / 63.6 tok/s, TTFT
+1214 / 1209 vs 1212 / 1207 ms; the default is now 0.55 (placement differs, so tokens do).
+
+Job 801: queueing the prompt's lent-slot refill beside the window capture saved nothing (TTFT 1215 vs 1218 ms; the
+~49 ms is host span validation) and was reverted.
+
+Job 800 profile of the old path (adaptive, before the merge of f845d86) per round: window 36.6 ms (CPU share 25.0,
+PCIe plan 1.6 of it), publish 1.3 (twelve checkpoints, each with a context synchronize that waits for the swaps),
+draft 3.5; per request: verifier assembly 111 ms (canonical GDN upload 17, seven graph captures 92), teardown 13.
