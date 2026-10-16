@@ -9,13 +9,16 @@ use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
-/// prefill.cpp `stream_all` order (`begin_prompt_stream`): on for chunks of at least `STRATA_PREFILL_STREAM_MIN`
-/// rows (1024) over a registered bank; `LELEKA_PREFILL_STREAM=0` keeps the per-layer copy ring.
+/// EXPERIMENTAL, off by default: prefill.cpp `stream_all` order (`begin_prompt_stream`) with next-MoE copies
+/// queued under the GDN kernel batches, for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows (1024) over a
+/// registered bank, with `LELEKA_PREFILL_STREAM=1`. Measured (job 0708): the copies moved out of the ring into
+/// the GDN windows instead of overlapping them (8192-token chunks 2,676 vs 2,730 ms, 2048-token chunks 1,755 vs
+/// 1,410 ms), so the per-layer copy ring stays the default.
 /// `LELEKA_PREFILL_PCIE_GBPS` (default 45) sizes the copies queued under a GDN layer's kernels.
 fn prompt_stream_settings() -> Option<(usize, f64)> {
     static SETTINGS: std::sync::OnceLock<Option<(usize, f64)>> = std::sync::OnceLock::new();
     *SETTINGS.get_or_init(|| {
-        if std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "0") {
+        if !std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "1") {
             return None;
         }
         let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);

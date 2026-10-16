@@ -109,8 +109,18 @@ boundaries like this one; a deliberate default change).
 `80627bc` ran the Original's `stream_all` with its own issuer thread: slower (job 707: 1,083 vs 1,413 tok/s at
 2048, 2,419 vs 2,624 at 8192) because every stage of the port's compute path drains with cuCtxSynchronize, which
 also waits for whatever the issuer has queued. `e9b8a5e` drives the same stream from the calling thread and queues
-the next MoE's copies only under the GDN prompt producer's sync-free kernel batch (`prefetch_point`). Results:
-job 0708 (below).
+the next MoE's copies only under the GDN prompt producer's sync-free kernel batch (`prefetch_point`). Job 0708
+(same binary, A/B with the switch): at 8192-token chunks moe.ring fell 1,108 -> 776 ms but the GDN windows grew
+537-578 -> 825-850 ms (chunk 2,676 vs 2,730 ms, 2,992 vs 2,941 tok/s on 16,000 tokens: within noise); at 2048 the
+chunk got slower (1,755 vs 1,410 ms). The copies moved out of the ring into the GDN windows instead of overlapping
+them. The stream is therefore EXPERIMENTAL and off (`LELEKA_PREFILL_STREAM=1` enables it). Real overlap needs the
+compute path's drains scoped to its own streams (cuStreamSynchronize of the producers' streams instead of
+cuCtxSynchronize) and the per-stage finite-status readbacks deferred; both are driver-wide changes.
+
+Final RTX 5090 numbers (job 0708, stream off, tier off, greedy ids equal to every earlier build of the same
+chunking): 16,000 tokens at chunk 8192 2,941 tok/s (5.44 s), 8,000 tokens 1,878 tok/s (first prompt of the process,
+includes the one-time expert finite admission ~0.8 s); chunk 2048 ~1,430-1,450 tok/s steady. One-pass row staging
+(`84983ab`): init.upload 179-189 -> 131-141 ms per 8192 chunk.
 
 ### Laptop (RTX 3080, same harness, cache off for pairing: `LELEKA_LAPTOP_PROMPT_CACHE=0`)
 
