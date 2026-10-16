@@ -6,6 +6,12 @@ to this branch. The run recipe is [`rust-runtime-run.md`](rust-runtime-run.md).
 
 ## 0. Findings that decide the next work
 
+> Update 2026-10-16, branch `claude/api-over-rust-engine`: finding 1 and section 7 task 1 are addressed in software by
+> [`api-over-rust-engine.md`](api-over-rust-engine.md) (the full `strata-next` API in front of the runtime, tested with a scripted
+> engine; no real engine run). Findings 2-5 and the delivery tasks are unchanged. The lock flakes of section 1 are most likely a test
+> artefact (a `flock` kept alive past `drop` by a child another test forked meanwhile); the reopen in those tests now waits, and 12 of 12
+> parallel runs of the `strata-desktop-core` lib suite passed afterwards (the mechanism itself was not isolated).
+
 1. **Two serving stacks exist and the full API is wired to the wrong one.** `strata-next` (`control-plane/`) has the Responses /
    Chat / Messages surface, text.format, custom tools, reasoning, drain, history, MCP hub, but it drives an *engine process over
    the Original stdio wire protocol* (`READY`/`GEN <token ids>`/`T <id>`/`DONE`, `control-plane/src/wire.rs`). The Rust engine

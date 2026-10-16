@@ -115,6 +115,46 @@ Notes taken from the code:
 * After an engine restart the model is **not** loaded again automatically; issue `load-mtp` again (new epoch).
 * `leleka-inference` and `leleka-daemon` shut down gracefully on SIGINT only (observed: the daemon exits 0 on SIGINT and with status 143 on SIGTERM); under systemd use `KillSignal=SIGINT`, as the templates do.
 
+## The full API in front of the runtime: `strata-next` with a `runtime` block
+
+`leleka-daemon` serves only a narrow text subset of `/v1/responses`. For Codex and the rest of the native API (Responses with
+stored responses, tools, `text.format`, reasoning; Chat Completions; Messages; `input_tokens`; drain; metrics) run `strata-next`
+with a `runtime` block instead of an `engine` child. Design and limits: [`api-over-rust-engine.md`](api-over-rust-engine.md).
+
+```text
+client / Codex --HTTP, Bearer STRATA api key--> strata-next  127.0.0.1:8081
+strata-next    --gRPC, Bearer LELEKA_RUNTIME_TOKEN--> leleka-inference  127.0.0.1:18766   (the same process the daemon talks to)
+```
+
+Order (steps 1 and 3 of the commands above are unchanged; the daemon is optional and only needed for `leleka-cli`):
+
+```sh
+# 1. engine, as above      2. (optional) leleka-daemon      3. explicit load: leleka-cli ... load-mtp qwen-iq3 qwen4exp-kar-ple-mtp-v1
+# 4. the tokenizer assets strata-next counts tokens with (same GGUF the engine loads; written once, offline):
+strata-next model extract-tokenizer $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf --output $S/tokenizer-assets
+# 5. the API
+export LELEKA_RUNTIME_TOKEN=...            # same value the engine was started with; 32..4096 printable ASCII bytes
+strata-next serve --config control-plane/config.runtime.example.json     # edit tokenizer_dir (= $S/tokenizer-assets/tokenizer) and api_key_file
+strata-next wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file /etc/leleka/api-key
+```
+
+`runtime.model` and `runtime.mode` name what the engine must have loaded (here the pinned IQ3_S artifact and the experimental
+`qwen4exp-kar-ple-mtp-v1` mode). `strata-next` **only attaches**: it never sends Load or Unload, so an HTTP request cannot start a
+55 GB load. If the runtime has nothing loaded, another artifact, or another mode, `/ready` stays 503 (worker `starting` or
+`restarting`) and the reason is logged (`waiting for the engine: ...`); when the runtime restarts, readiness drops within
+`runtime.health_interval_s` and returns by itself once the operator has loaded the model again. `/unload` answers `unsupported`.
+
+What a client can rely on, and what it cannot (verified with a scripted engine only; no model has run through this path):
+
+* `max_output_tokens` above `runtime.max_output_tokens` (default 4096, the runtime facade's own cap) is refused with a message;
+  an omitted value is clamped to that cap instead of the usual 32768.
+* The runtime accepts 256 generations per epoch; after that every request fails with `generation_capacity` until the runtime
+  is restarted and loaded again (`api_over_runtime::documents_the_256_generations_per_runtime_epoch_limit`).
+* Images, `reasoning_budget_tokens`, `strata_tune` and `experimental_speed_projection` are refused: the text contract cannot carry them.
+* `usage.output_tokens` is the engine's count; `reasoning_tokens` is approximate.
+* Credential handling: the runtime token comes from the environment variable named by `token_env`, is never printed, and the address
+  must be a loopback `ip:port`.
+
 ## What was executed for this page (host-side, no model, no GPU context)
 
 Host: Ubuntu 26.04.1, kernel 7.0.0-38, driver 595.99.02, RTX 5090 idle apart from the bring-up job, which was left alone.

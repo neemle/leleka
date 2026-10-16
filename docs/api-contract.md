@@ -537,7 +537,11 @@ This local Qwen implementation does not provide OpenAI encrypted reasoning.
 ## Console request compatibility
 
 The native route accepts the console's `include`, `prompt_cache_key`, and
-string-valued `client_metadata` fields. Only `reasoning.encrypted_content` is
+string-valued `client_metadata` fields. It also accepts, validates and ignores the hosted-service hints a Codex
+configuration may add: `service_tier` (`auto`, `default`, `flex`, `priority`, `scale`), `user`, `text.verbosity` (`low`,
+`medium`, `high`; `text.format` may then be absent and means plain text), `reasoning.effort: minimal` (served as `low`, the template's
+brief-thinking instruction) and `reasoning.summary: none`. Still refused: `concise`/`detailed` summaries, `max_tool_calls`,
+other `include` values and unknown fields. Only `reasoning.encrypted_content` is
 accepted in `include`: it is an optional inclusion hint, and this runtime still
 returns **raw reasoning content, not encrypted content**. Metadata is not added
 to the model prompt or persisted by the runtime. The cache key is a routing hint;
@@ -817,3 +821,16 @@ connection cleanup follow it. The rendered systemd unit retains its 45-second
 hard stop; the 20-second grace cap reserves time for worker cleanup. Standalone
 execution has no new overall exit deadline. For longer maintenance, explicitly
 drain and wait before sending the stop signal.
+
+## Runtime backend (text-level engine)
+
+With a `runtime` block in the configuration (`control-plane/config.runtime.example.json`) the same Responses, Chat and Messages
+routes run in front of a `leleka-inference` process over the `leleka.runtime.v1` gRPC contract instead of a stdio engine child.
+The engine contract is text in, text out, so the surface differs from the stdio engine in these ways (see
+`docs/api-over-rust-engine.md`): the prompt is sent as the rendered template text after a round-trip check against the token ids
+that were counted; text deltas are re-tokenized for the HTTP layer with a byte-equality check, `<|im_end|>` / `<|endoftext|>`
+end the text and cancel the engine generation, `usage.output_tokens` is the engine's own count and `reasoning_tokens` an
+approximation bounded by it; images, `reasoning_budget_tokens`, `strata_tune` and `experimental_speed_projection` are
+refused with an error; a default `max_output_tokens` is clamped to `runtime.max_output_tokens` (4096, the runtime's cap) and a larger
+explicit value is refused; `/unload` is `unsupported` because the runtime's lifecycle belongs to its operator. A terminal event
+(`response.completed`, `response.incomplete` or `response.failed`) ends every stream, including when the engine dies.

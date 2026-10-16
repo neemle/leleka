@@ -109,4 +109,48 @@ Not expressible over the text contract, refused (fail closed, with an explicit m
 
 ## What the slice delivers and what it does not
 
-See "Status" at the end of this page, written after the implementation.
+### Delivered (branch `claude/api-over-rust-engine`)
+
+| piece | where |
+| --- | --- |
+| worker for a text-level engine, selected by the `runtime` config block; same `GenerationCommand` channel, `WorkerStatus` and `Control` as the stdio supervisor | `control-plane/src/backend_worker.rs`, `runtime_config.rs`, `main.rs` (`serve`) |
+| `Backend` over the real gRPC contract that **attaches** to a loaded runtime (no Load/Unload RPC), re-reads epoch and handle before every generation | `crates/runtime-client` (`GrpcBackend`); the proto, conversions and validated client moved here from `desktop-core`, which re-exports them unchanged |
+| in-process scripted engine implementing the same `Backend` trait (feature `scripted`) | `crates/backend-api/src/scripted.rs` |
+| literal stop markers across deltas | `crates/serving-policy/src/stop.rs` |
+| harmless Codex hints accepted (`service_tier`, `user`, `text.verbosity`, `reasoning.effort: minimal`, `summary: none`) | `control-plane/src/responses.rs` |
+| a test-only fake `leleka-inference` over the real `RuntimeServer`, driven by the existing scripted `engine.sh` programs | `desktop-core/examples/fake_runtime.rs`, `scripts/test-api-over-runtime.py`, `fixture.runtime_stack()` in `scripts/smoke-worker-cancel.py` |
+
+### Tests (no GPU, no model; commands run from the repository root)
+
+| layer | command | what it covers |
+| --- | --- | --- |
+| API + worker over the scripted engine, real HTTP/SSE | `cargo test -p strata-control --test backend_worker_http` (27) | Responses JSON/SSE, Chat, tools (function and custom), `text.format` valid/invalid, finish reasons, stop literals, client disconnect, generation deadline, wedged engine, dying engine, native tool-call delta, refused features, output cap, sampling fixed point, token counting, Codex-shaped two-turn exchange with stateless replay, `tool_choice` / `parallel_tool_calls` |
+| `GrpcBackend` over loopback HTTP/2 | `cargo test -p leleka-runtime-client` (11) | attach checks, no Load RPC, frame mapping, missing terminal, drop/cancel, stale epoch, unreachable runtime |
+| whole chain: router -> worker -> `GrpcBackend` -> gRPC -> real `RuntimeServer` -> scripted engine | `cargo test -p strata-desktop-core --test api_over_runtime` (6) | streaming, finish reasons, tool call, stop marker, disconnect through gRPC, failure and engine death, runtime restart and re-attach, the 256-generation limit |
+| existing HTTP smokes, unchanged assertions, engine moved behind the runtime | `python3 scripts/test-api-over-runtime.py target/debug/strata-next target/debug/examples/fake_runtime` (10 scripts) | replay driver and corrupted-stream rejection, custom tools, Chat, Messages, 216 tool-policy cases, input tokens, stored responses across a restart, keep-alive, drain, queue deadline |
+
+The ten scripts are the ones whose assertions do not depend on `strata-next` owning the engine process. Not moved:
+`smoke-worker-cancel.py` (a wedged engine ends the stdio supervisor; the runtime backend re-attaches instead),
+`smoke-signal-drain.py` (expects `QUIT` on the engine's stdin) and `smoke-generation-deadline.py` (the deadline is a
+`runtime.generation_timeout_s` here, covered by `backend_worker_http`).
+
+### Not covered / known gaps
+
+* **No real engine ran.** Nothing here loads a model or touches CUDA. Tokenizer agreement between `strata-next`'s assets and the
+  engine's GGUF tokenizer is checked per request (prompt round trip) and by the input-token counter comparison (`the engine counted
+  N input tokens, the control plane M` on stderr), but never against the real vocabulary.
+* **Output budget.** `RuntimeServer::generate` refuses `max_output_tokens > 4096`; the worker carries that cap
+  (`runtime.max_output_tokens`), clamps default budgets to it and refuses larger explicit ones. Codex's 32768 default is therefore
+  not reachable until the runtime's cap is raised (its value belongs to the engine owner).
+* **256 generations per runtime epoch.** `RuntimeServer` (`MAX_IDS`) and the engine backend (`seen`) remember every accepted
+  request id and refuse new work after 256; `api_over_runtime::documents_the_256_generations_per_runtime_epoch_limit` records it.
+  An agent session exhausts that quickly; the runtime needs eviction or an epoch rollover before this stack can serve for hours.
+* **Token ids.** `usage.output_tokens` is the engine's; `reasoning_tokens` is derived from re-tokenized text, approximate, and clamped
+  to the engine total. Reasoning-budget wrap-up, images, `strata_tune` and control vectors are refused (fail closed).
+* **No prefix reuse and no prefill progress.** The runtime resets to position 0 per request (`original-serve.md`), and the text
+  contract has no progress events, so the stall watchdog is off by default; `: keep-alive` comments still flow.
+* **Sampling precision** is refused at generation time (502), not at admission (400), for values that are not exact
+  thousandths/millionths.
+* **Lifecycle** stays with the operator: `/unload` reports `unsupported` and `/load` is a no-op while attached; the runtime must
+  already be loaded (`leleka-cli load-mtp`) with the mode named in the `runtime` block.
+* `leleka-daemon` is unchanged and still has its narrow Responses subset; retiring that route is a separate step.
