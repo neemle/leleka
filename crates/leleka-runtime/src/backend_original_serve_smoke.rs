@@ -198,7 +198,14 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             for pass in 0..repeat {
                 let mut out = Vec::new();
                 let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
+                // request: temperature 0.7, top-k 20, top-p 0.95, repeat penalty 1.1 over 64, fixed seed) instead of greedy.
+                let sampled = env::var("LELEKA_SMOKE_SAMPLED").is_ok_and(|v| v == "1");
+                let sampler = leleka_sampler_ref::SamplerParams {
+                    top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
+                    penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
+                };
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, vec![eos as i32]);
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
                 let served = stack.serve(&corpus_request, &mut |round| {

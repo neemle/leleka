@@ -6,6 +6,8 @@ use crate::{OriginalGpuStream,OriginalGpuEvent,OriginalGpuGraph,OriginalCaptureP
 use crate::OriginalNativeHeadGraphResources;
 use std::time::{Duration,Instant};
 use std::io::Write;
+/// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
+fn commit_sync_forced()->bool{static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();*ON.get_or_init(||std::env::var_os("STRATA_COMMIT_SYNC").is_some())}
 /// CPU source callback receives borrowed actual mapped layer rows. No tensor or
 /// source certificate is minted; Root keeps descriptor/cache owners through it.
 pub struct OriginalVerifyCpuRows<'a>{pub layer:usize,pub group:usize,pub first_row:usize,pub activation:&'a [f32],pub ids:&'a [i32],pub route_weights:&'a [f32]}
@@ -127,7 +129,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  pub fn commit(&mut self,n_keep:usize,async_commit:bool)->Result<()>{
   if self.failed||self.active||!self.window_ready{return Err(Error::InvalidQwenShape)}let span_commit=crate::host_profile::span("drv.commit_enqueue");self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_commit(n_keep)?;
   let operation=(||{self.commit.as_mut().ok_or(Error::ContextPoisoned)?.enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;self.window_ready=false;
-   let forced=std::env::var_os("STRATA_COMMIT_SYNC").is_some();
+   let forced=commit_sync_forced();
    if async_commit&&!forced{self.event.as_mut().ok_or(Error::ContextPoisoned)?.record(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit_pending=true;Ok(())}
    else{let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_stream_drain(&receipt)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())}
   })();drop(span_commit);if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())
