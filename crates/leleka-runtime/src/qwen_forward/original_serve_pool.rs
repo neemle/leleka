@@ -17,10 +17,10 @@ use super::{
     cpu_expert_miss::{runtime_error, validate_triplet, CpuMissWorkspace},
     input::binding_error,
 };
-use crate::model_binding::qwen4exp_input::{ModelBinding, MoeExpertWeights, MoeMatrixRole};
+use crate::model_binding::qwen4exp_input::{ModelBinding, MoeMatrixRole};
 use leleka_cuda_driver::{OriginalGpuStream, OriginalVerifyCpuRows, OriginalVerifyCpuSink};
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
-use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool};
+use leleka_native_cpu_expert::{BorrowedExpert, BorrowedGroup, DirectCpuPool, DownFormat, GateUpFormat};
 
 const HIDDEN: usize = 2560;
 const TOP_K: usize = 10;
@@ -299,9 +299,8 @@ impl CpuExpertPool<'_> {
         sink_result(written, failure)
     }
 
-    /// The direct path: per expert one source scope (binding, actual gate/up/down descriptors, their
-    /// formats, the resident bank spans of exactly this expert), then the whole group in one synchronous
-    /// dispatch writing every computed row in place.
+    /// The direct path: per expert one source scope (`admitted_expert`), then the whole group in one
+    /// synchronous dispatch writing every computed row in place.
     fn run_direct(
         &mut self,
         rows: &OriginalVerifyCpuRows<'_>,
@@ -317,57 +316,10 @@ impl CpuExpertPool<'_> {
         let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
         sources.try_reserve_exact(plan.len()).map_err(|_| Error::InputAllocation)?;
         let mut formats = None;
-        // One bound route per window row (its own top-10); every job first seen in that row shares it.
-        let mut bound: [Option<MoeExpertWeights>; 8] = std::array::from_fn(|_| None);
         for job in plan {
-            let (first_row, first_slot) = job.pairs[0];
-            if bound.get(first_row).ok_or(Error::InvalidDimension)?.is_none() {
-                bound[first_row] = Some(binding.moe_expert_weights(layer, selection(rows.ids, first_row)?).map_err(binding_error)?);
-            }
-            let weights = bound[first_row].as_ref().ok_or(Error::IdentityMismatch)?;
-            let members = [(weights, first_slot)];
-            let admitted = &mut tier.admitted[layer as usize * EXPERTS as usize + job.expert as usize];
-            let (spans, format) = binding.with_moe_routed_source(&members, binding_error, |source| {
-                let operation = (|| {
-                    source.validate_binding(binding).map_err(binding_error)?;
-                    let keys = [
-                        source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                        source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                        source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
-                    ];
-                    if keys.iter().any(|k| k.layer != layer || k.expert != Some(job.expert as u32)) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    let format = validate_triplet(keys).map_err(runtime_error)?;
-                    let spans = [
-                        source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                        source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                        source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
-                    ];
-                    let same = |held: &[ResidentExpertBankSpan; 3]| {
-                        held.iter().zip(&spans).all(|(a, b)| a.bytes().as_ptr() == b.bytes().as_ptr() && a.bytes().len() == b.bytes().len())
-                    };
-                    if !admitted.as_ref().is_some_and(same) {
-                        // First use (or a different span): admit every row of the actual matrices.
-                        *admitted = None;
-                        let checked = [
-                            source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
-                            source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
-                            source.mapped_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
-                        ];
-                        if !same(&checked) {
-                            return Err(Error::IdentityMismatch);
-                        }
-                        *admitted = Some(checked);
-                    }
-                    Ok((spans, format))
-                })();
-                let finish = source.finish().map_err(binding_error);
-                match operation {
-                    Err(e) => Err(e),
-                    Ok(v) => finish.map(|()| v),
-                }
-            })?;
+            let expert = u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?;
+            let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize).ok_or(Error::InvalidExpert)?;
+            let (spans, format) = admitted_expert(binding, layer, expert, admitted)?;
             if *formats.get_or_insert(format) != format {
                 return Err(Error::IdentityMismatch);
             }
@@ -404,6 +356,15 @@ impl CpuExpertPool<'_> {
         });
         window_trace::lap(window_trace::JOIN, clock);
         sink_result(written, failure)
+    }
+
+    /// The PCIe tier's source spans of `expert`, through the same per-call validation and one-time row
+    /// admission as the CPU's own experts; `None` on the legacy path (the caller keeps its full scan).
+    pub(in crate::qwen_forward) fn admitted_spans(&mut self, layer: u32, expert: u32) -> Option<Result<[ResidentExpertBankSpan; 3]>> {
+        let binding = self.binding;
+        let tier = self.direct.as_mut()?;
+        let admitted = tier.admitted.get_mut(layer as usize * EXPERTS as usize + expert as usize)?;
+        Some(admitted_expert(binding, layer, expert, admitted).map(|(spans, _)| spans))
     }
 
     /// The legacy path's results: owned copies, batches of `JOBS_PER_BATCH` joined in turn, every result
@@ -507,6 +468,66 @@ impl CpuExpertPool<'_> {
         }
         Ok(())
     }
+}
+
+/// One routed expert's resident source, opened and validated on every call (binding, the actual
+/// gate/up/down descriptors of exactly this layer and expert, their formats, the bank spans) while its
+/// encoded rows are admitted only on first use: `admitted` retains the checked spans, so the bank bytes
+/// they address stay alive and immutable, and a later span at the same address needs no new scan.
+pub(in crate::qwen_forward) fn admitted_expert(
+    binding: &ModelBinding,
+    layer: u32,
+    expert: u32,
+    admitted: &mut Option<[ResidentExpertBankSpan; 3]>,
+) -> Result<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))> {
+    if layer >= 48 || expert >= EXPERTS as u32 {
+        return Err(Error::InvalidExpert);
+    }
+    // A route that selects `expert` in slot 0 (cache_original_prompt.rs `original_expert_spans`).
+    let selected = std::array::from_fn(|i| (expert + i as u32) % EXPERTS as u32);
+    let bound = binding.moe_expert_weights(layer, selected).map_err(binding_error)?;
+    let members = [(&bound, 0)];
+    binding.with_moe_routed_source(&members, binding_error, |source| {
+        let operation = (|| {
+            source.validate_binding(binding).map_err(binding_error)?;
+            let keys = [
+                source.descriptor(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                source.descriptor(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                source.descriptor(0, MoeMatrixRole::Down).map_err(binding_error)?,
+            ];
+            if keys.iter().any(|k| k.layer != layer || k.expert != Some(expert)) {
+                return Err(Error::IdentityMismatch);
+            }
+            let format = validate_triplet(keys).map_err(runtime_error)?;
+            let spans = [
+                source.bank_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                source.bank_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                source.bank_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+            ];
+            let same = |held: &[ResidentExpertBankSpan; 3]| {
+                held.iter().zip(&spans).all(|(a, b)| a.bytes().as_ptr() == b.bytes().as_ptr() && a.bytes().len() == b.bytes().len())
+            };
+            if !admitted.as_ref().is_some_and(same) {
+                // First use (or a different span): admit every row of the actual matrices.
+                *admitted = None;
+                let checked = [
+                    source.mapped_span(0, MoeMatrixRole::Gate).map_err(binding_error)?,
+                    source.mapped_span(0, MoeMatrixRole::Up).map_err(binding_error)?,
+                    source.mapped_span(0, MoeMatrixRole::Down).map_err(binding_error)?,
+                ];
+                if !same(&checked) {
+                    return Err(Error::IdentityMismatch);
+                }
+                *admitted = Some(checked);
+            }
+            Ok((spans, format))
+        })();
+        let finish = source.finish().map_err(binding_error);
+        match operation {
+            Err(e) => Err(e),
+            Ok(v) => finish.map(|()| v),
+        }
+    })
 }
 
 fn sink_result(written: leleka_cuda_driver::Result<()>, failure: Option<Error>) -> Result<()> {

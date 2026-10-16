@@ -355,7 +355,17 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let mut spans = Vec::new();
         spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
         for &e in &split.pcie_experts {
-            spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?);
+            // The direct CPU tier's admission (rows scanned once per expert) serves the PCIe sources too.
+            match self.cpu.admitted_spans(layer as u32, e) {
+                Some(admitted) => {
+                    let admitted = admitted?;
+                    if !self.bank.eligible(&admitted) {
+                        return Err(Error::IdentityMismatch);
+                    }
+                    spans.push(admitted);
+                }
+                None => spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?),
+            }
         }
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
         sink.publish_gpu_plan(&split.plan, cache, pcie, copy).map_err(|e| driver_error(&e))?;
@@ -387,7 +397,16 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
-            let spans = self.moe.original_expert_spans(self.binding, swap.layer as u32, swap.incoming as u32)?;
+            let spans = match self.cpu.admitted_spans(swap.layer as u32, swap.incoming as u32) {
+                Some(admitted) => {
+                    let admitted = admitted?;
+                    if !self.bank.eligible(&admitted) {
+                        return Err(Error::IdentityMismatch);
+                    }
+                    admitted
+                }
+                None => self.moe.original_expert_spans(self.binding, swap.layer as u32, swap.incoming as u32)?,
+            };
             self.cache.swap_slot_queued(slot, Rc::clone(&self.bank), spans).map_err(|e| driver_error(&e))?;
         }
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
