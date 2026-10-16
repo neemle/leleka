@@ -332,7 +332,10 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn).map_err(|e|{eprintln!("DBG[{:.0}s] sample conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             eprintln!("DBG[{:.0}s] sample ok",crate::qwen_forward::original_serve_stack::dbg_el());
             let producer=self.mtp_prefill.as_mut().ok_or(Error::IdentityMismatch)?;
-            let scalar=self.mtp_scalar.as_mut().ok_or(Error::IdentityMismatch)?;
+            // The scalar (short prompt) fallback must run on the drafter's OWN scalar owner: the ring of the shared layout is paired
+            // with that owner's main arena, a standalone owner is refused with InvalidQwenShape.
+            let (context,max_t)=(self.context,self.max_t);
+            let scalar=self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?.actor_mut(binding,context,max_t)?;
             let scalar_weights=std::rc::Rc::clone(self.mtp_scalar_weights.as_ref().ok_or(Error::IdentityMismatch)?);
             let draft_kv=draft.with_pending_ring(binding,&txn,|ring,prior,first_needed|{
                 eprintln!("DBG[{:.0}s] draft ring open first_needed={first_needed:?}",crate::qwen_forward::original_serve_stack::dbg_el());

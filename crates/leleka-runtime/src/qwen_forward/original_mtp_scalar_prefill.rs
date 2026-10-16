@@ -1,7 +1,7 @@
 //! Private child of genuine original_mtp_prefill runtime adapter. Same Final
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
 use super::*;
-use leleka_cuda_driver::{OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
+use leleka_cuda_driver::{OriginalMtpActor,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
 impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
     /// Original Prefill uses only known-next conditioning with no head/D2H.
     /// The genuine all-row R and immutable input owners survive through drain.
@@ -9,7 +9,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
     pub(in crate::qwen_forward) fn record_original_scalar_draft_kv(
         &mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,mtp:&MoeWeightCache<'ctx>,
         txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal,last_next:TokenId,
-        producer:&mut OriginalMtpScalarPrefill<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
+        producer:&mut OriginalMtpActor<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
         ring:&mut MtpOriginalInt8<'ctx>,prior:&MtpInt8Snapshot,
         retained:Rc<OriginalMtpRetainedScalarWeights<'ctx>>,first_needed:usize,policy:&OriginalMtpScalarPolicy,
         cancelled:impl FnMut()->bool,
@@ -56,7 +56,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
         }).map_err(micro_driver_error)?;
         // Input/draft host policy and all eleven immutable device owners are live
         // throughout drain; never mint scalar committed products for prior rows.
-        let result=producer.record(&mut self.device,workspace,ring,prior,&next,
+        let result=producer.record_scalar_prefill(&mut self.device,workspace,ring,prior,&next,
             usize::try_from(txn.start_position()).map_err(|_|Error::Overflow)?,first_needed,
             retained,policy,cancelled).map_err(micro_driver_error)?;
         self.sources.validate(binding,dense)?;txn.validate_final(preview)?;

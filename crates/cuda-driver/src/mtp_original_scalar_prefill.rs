@@ -1474,3 +1474,7 @@ impl Drop for OriginalMtpScalarPrefill<'_> {
 
 #[path = "mtp_original_scalar_graph.rs"]
 mod graph;
+
+#[cfg(test)]
+#[path = "mtp_original_scalar_short_gpu.rs"]
+mod short_prompt_gpu;

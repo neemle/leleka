@@ -126,6 +126,11 @@ impl<'ctx> Context<'ctx> {
     }
 }
 impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
+    /// Test-only: a residual over a bare row lease (the GPU short-prompt probe has no model rows).
+    #[cfg(test)]
+    pub(crate) fn for_probe(lease: OriginalPromptRows<'arena, 'loan, 'ctx>) -> Self {
+        Self { lease }
+    }
     pub(crate) fn lease(&self) -> &OriginalPromptRows<'arena, 'loan, 'ctx> {
         &self.lease
     }
