@@ -577,7 +577,7 @@ async fn conclude(
     let ended = Instant::now();
     let prompt_ms = state
         .first_delta
-        .map_or(ended, |at| at)
+        .unwrap_or(ended)
         .duration_since(state.started)
         .as_secs_f64()
         * 1000.0;

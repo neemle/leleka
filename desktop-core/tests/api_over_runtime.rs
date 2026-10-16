@@ -12,7 +12,7 @@ use std::{
 };
 
 use leleka_backend_api::{
-    FinishReason, InferenceMode, ModelDescriptor, RuntimeConfig, Usage,
+    FinishReason, InferenceMode, RuntimeConfig, Usage,
     scripted::{Script, ScriptedEngine, ScriptedHandle},
 };
 use leleka_runtime_client::{

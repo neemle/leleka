@@ -7,7 +7,7 @@
 //! calls and structured output validated, finish reasons, cancellation, and failure completion even when
 //! the engine dies. Fixtures are the repository's sanitized ones (`benchmarks/fixtures/responses`).
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use leleka_backend_api::{
     ErrorCode, FinishReason, InferenceMode, RuntimeConfig, Usage,
@@ -31,7 +31,7 @@ const COMMENTARY_PROMPT: &str =
 
 /// A tokenizer with a few merges, so that re-tokenizing a piece of text does not give the ids the
 /// whole text has (the engine never reports ids; only bytes must survive).
-fn merging_tokenizer(dir: &PathBuf) -> Arc<Tokenizer> {
+fn merging_tokenizer(dir: &std::path::Path) -> Arc<Tokenizer> {
     let root = dir.join("tokenizer");
     std::fs::create_dir(&root).unwrap();
     let mut vocabulary = serde_json::Map::new();

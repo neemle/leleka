@@ -5,7 +5,6 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
-    net::SocketAddr,
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
@@ -987,6 +986,7 @@ fn event_to_proto(value: api::GenerationEvent) -> proto::generation_frame::Paylo
 mod tests {
     use super::*;
     use crate::runtime_client::RuntimeClient;
+    use std::net::SocketAddr;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     const TOKEN: &str = "synthetic-runtime-test-token-00000000";
     struct Mock {
