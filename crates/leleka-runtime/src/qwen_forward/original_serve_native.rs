@@ -137,6 +137,26 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
                 Err(e)=>eprintln!("DBG logprobs err {e:?}"),
             }
         }
+        // Bring-up diagnostic (LELEKA_TRACE_RESIDUAL=<dir>): the final residual R of every row of the completed window,
+        // raw little-endian f32 (rows, hc*n_embd), file `r_win<seq>_pos<first position>.f32`.
+        if let Some(dir)=std::env::var_os("LELEKA_TRACE_RESIDUAL") {
+            match self.verifier.window_residual_rows() {
+                Ok((rows,start,values))=>{
+                    let bytes:Vec<u8>=values.iter().flat_map(|v|v.to_le_bytes()).collect();
+                    static WINDOW_SEQ:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+                    let seq=WINDOW_SEQ.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+                    let path=std::path::Path::new(&dir).join(format!("r_win{seq:05}_pos{start}.f32"));
+                    eprintln!("DBG residual window seq={seq} first={start} rows={rows} inputs={inputs:?} floats={} -> {}",values.len(),path.display());
+                    if let Err(e)=std::fs::write(&path,bytes) { eprintln!("DBG residual write err {e:?}"); }
+                    if let Ok(Some(ladder))=self.verifier.window_ladder_rows() {
+                        let bytes:Vec<u8>=ladder.iter().flat_map(|v|v.to_le_bytes()).collect();
+                        let path=std::path::Path::new(&dir).join(format!("l_win{seq:05}_pos{start}.f32"));
+                        if let Err(e)=std::fs::write(&path,bytes) { eprintln!("DBG ladder write err {e:?}"); }
+                    }
+                }
+                Err(e)=>eprintln!("DBG residual err {e:?}"),
+            }
+        }
         Ok(NativeWindow{generation:result.generation,position,rows:t,ids,inputs:inputs.to_vec(),
             selection:RefCell::new(Some(result.selection)),keep:None})
     }

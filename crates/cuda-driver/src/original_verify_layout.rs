@@ -49,7 +49,7 @@ impl OriginalVerifyLayout{
    ("hit_scratch",s2.max(native),1),("head_mixed",t*g.n,4),("head_inj",g.hc,4),
    ("sh_bf16",t*g.n,2),("sh_gate",t*g.ff,4),("sh_up",t*g.ff,4),("sh_g",t+4,4),
    ("head_logits",t*g.vocabulary,4),("hist_snap",t*9*g.hc*g.n,4),
-  ]{take(name,count,width)?;}drop(take);
+  ]{take(name,count,width)?;}if std::env::var_os("LELEKA_TRACE_LADDER").is_some(){take("dbg_ladder",96*t*g.hc*g.n,4)?;}drop(take);
   let mapped_bytes=[t*4,t*4*4,t*(g.heads+g.kv_heads+g.index_heads)*4,(2+t)*4+16,t*g.n*4,t*4+16,t*g.n*4,t*g.k*4,t*g.k*4,64,64,64,64,t*g.k*g.n*4,plan_i32*4*2+64];
   Ok(Self{geometry:g,spans,bytes:align(used,256)?,plan_i32,mapped_bytes})
  }

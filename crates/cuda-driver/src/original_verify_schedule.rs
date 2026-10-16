@@ -170,6 +170,29 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
    write_window_logprobs(out,&values,vocabulary,targets,first as i64,extra_id,topk).map_err(|_|Error::InvalidDriverValue("window_logprobs output"))
   })
  }
+ /// Bring-up diagnostic: the final residual R (`hc*n` f32 per row, all rows) of the last completed window and its first
+ /// position. Read-only; same completion guard as the logits readers.
+ pub fn window_residual_rows(&self)->Result<(usize,usize,Vec<f32>)>{
+  self.require_completed_window()?;let bank=self.bank()?;let t=bank.last_t;let g=bank.geometry();let bytes_len=t.checked_mul(g.hc).and_then(|n|n.checked_mul(g.n)).and_then(|n|n.checked_mul(4)).ok_or(Error::InvalidSize)?;
+  let s=bank.physical.layout.span("R")?;let b=bank.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;let span=handle(b)?.checked_subspan(b.len(),s.offset,bytes_len)?;
+  let context=bank.physical.context;let mut bytes=zero(bytes_len)?;let guard=context.enter()?;let copy=context.driver.api.copy_to(span,&mut bytes);let sync=context.driver.api.synchronize();let pop=guard.finish();
+  if copy.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){poison(context);std::mem::forget(bytes);return combine(combine(copy,sync),pop).map(|()|unreachable!())}
+  combine(combine(copy,sync),pop)?;
+  let mut values=Vec::new();values.try_reserve_exact(bytes_len/4).map_err(|_|Error::HostAllocation)?;values.extend(bytes.as_chunks::<4>().0.iter().map(|b|f32::from_le_bytes(*b)));Ok((t,bank.last_position,values))
+ }
+ /// Bring-up diagnostic: the `dbg_ladder` frames (96 x rows x hc*n f32, frame = 2*layer + half) of the last completed window,
+ /// `None` when the region was not laid out (LELEKA_TRACE_LADDER unset at bank creation).
+ pub fn window_ladder_rows(&self)->Result<Option<Vec<f32>>>{
+  self.require_completed_window()?;let bank=self.bank()?;let t=bank.last_t;let g=bank.geometry();let row=g.hc*g.n;
+  let Ok(s)=bank.physical.layout.span("dbg_ladder") else{return Ok(None)};let b=bank.physical.arena.as_ref().ok_or(Error::ContextPoisoned)?;
+  let total=96*g.max_t*row*4;let span=handle(b)?.checked_subspan(b.len(),s.offset,total)?;
+  let context=bank.physical.context;let mut bytes=zero(total)?;let guard=context.enter()?;let copy=context.driver.api.copy_to(span,&mut bytes);let sync=context.driver.api.synchronize();let pop=guard.finish();
+  if copy.as_ref().err().is_some_and(transport)||sync.is_err()||pop.is_err(){poison(context);std::mem::forget(bytes);return combine(combine(copy,sync),pop).map(|()|unreachable!())}
+  combine(combine(copy,sync),pop)?;
+  let mut values=Vec::new();values.try_reserve_exact(96*t*row).map_err(|_|Error::HostAllocation)?;
+  for frame in 0..96{let at=frame*g.max_t*row*4;values.extend(bytes[at..at+t*row*4].as_chunks::<4>().0.iter().map(|b|f32::from_le_bytes(*b)));}
+  Ok(Some(values))
+ }
  pub fn windows(&self)->u64{self.windows}
  fn abort_gpu_waits(&mut self)->Result<()>{
   self.released=true;if let Some(r)=&self.registration{r.mark_released()}

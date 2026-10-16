@@ -384,7 +384,9 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         Ok(())
     }
     fn hc_read(&mut self, layer: usize, half: HcHalf, apply: bool, rows: Rows) -> Result<()> {
-        self.plan_launch(|p| p.hc_read(layer, half, apply, rows))
+        self.plan_launch(|p| p.hc_read(layer, half, apply, rows))?;
+        let frame = layer * 2 + usize::from(half == HcHalf::Ffn);
+        self.resources.base.journal.capture_ladder(self.capture, frame, rows.begin, rows.end)
     }
     fn quantize_q8_1(&mut self, _layer: usize, source: QuantSource, rows: Rows) -> Result<()> {
         self.plan_launch(|p| p.quantize_q8_1(source, rows))

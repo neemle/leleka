@@ -303,6 +303,15 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
  }
  /// Retain the actual PLE history after each chronological row, before its
  /// subsequent overwrite. Only the actual producer's capture calls this.
+ /// Bring-up diagnostic (LELEKA_TRACE_LADDER): copy rows `[begin,end)` of the residual R into frame `frame` of the
+ /// `dbg_ladder` region (frame = 2*layer + half). A no-op when the region was not laid out.
+ pub fn capture_ladder(&self,capture:&mut OriginalCapture<'_, 'ctx>,frame:usize,begin:usize,end:usize)->Result<()>{
+  if self.physical.layout.span("dbg_ladder").is_err(){return Ok(())}
+  let g=self.physical.layout.geometry;let row=g.hc*g.n;if frame>=96||end>g.max_t||begin>=end{return Err(Error::InvalidQwenShape)}
+  let mut commands=Vec::new();
+  for t in begin..end{commands.push(command("verify_copy_from_mapped_kernel",[64,1,1],[256,1,1],vec![Arg::Address(self.physical.span("dbg_ladder",(frame*g.max_t+t)*row*4,row*4)?),Arg::Address(self.physical.span("R",t*row*4,row*4)?),Arg::I64((row/4)as i64)])?);}
+  self.submit(capture,commands)
+ }
  pub fn capture_ple_snapshot(&self,capture:&mut OriginalCapture<'_, 'ctx>,row:usize)->Result<()>{
   let g=self.physical.layout.geometry;if row>=g.max_t{return Err(Error::InvalidQwenShape)}let history=self.ple.ok_or(Error::InvalidQwenShape)?;let words=9*10240;let src=admit(self.physical.context,history,words*4)?;
   self.submit(capture,vec![command("verify_copy_from_mapped_kernel",[64,1,1],[256,1,1],vec![Arg::Address(self.physical.span("hist_snap",row*words*4,words*4)?),Arg::Address(src),Arg::I64((words/4)as i64)])?])

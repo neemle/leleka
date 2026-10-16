@@ -151,6 +151,9 @@ impl InputStage {
                 return Err(Error::InvalidToken);
             }
             let rows = hash::rows(token as u32, before, binding.input_constants())?;
+            if std::env::var_os("LELEKA_TRACE_PLE").is_some() {
+                eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
+            }
             let gathered = match (binding.kar_ple_binding(), kar.as_deref_mut()) {
                 (Some(provider), Some(cache)) => {
                     if !provider.matches(&binding.identity()) || !cache.context_matches(context) {
