@@ -582,6 +582,10 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     original_finite_experts: [u64; 48 * 512 / 64],
+    /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
+    /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    prompt_routing: Option<(Vec<f32>, f32)>,
     routed_finite: Option<Rc<RoutedFiniteOwner<'ctx>>>,
     routed_workspace: Option<Rc<RoutedWorkspaceOwner<'ctx>>>,
     routed_resident: Option<Rc<RoutedResidentOwner<'ctx>>>,
@@ -659,6 +663,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             original_prompt_metadata_bytes: 0,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             original_finite_experts: [0; 48 * 512 / 64],
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            prompt_routing: None,
             routed_finite: None,
             routed_workspace: None,
             routed_resident: None,

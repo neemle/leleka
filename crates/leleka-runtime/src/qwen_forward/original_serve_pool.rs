@@ -207,7 +207,7 @@ struct DirectTier {
     /// Which experts of the next layer the VRAM tier holds (set by the tier before each group).
     next_resident: Vec<bool>,
     /// Admitted experts' validated spans and formats by (layer, expert): the bank spans are immutable, so a group whose
-    /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=off` disables).
+    /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables; not measured on a device yet).
     opened_cache: Vec<Option<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))>>,
     open_cache_on: bool,
 }
@@ -445,7 +445,7 @@ impl<'a> CpuExpertPool<'a> {
                 let mut opened_cache = Vec::new();
                 opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 opened_cache.resize_with(table, || None);
-                let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() != Ok("off");
+                let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
                 Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on })
             }
         };

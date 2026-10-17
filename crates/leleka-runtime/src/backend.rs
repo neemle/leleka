@@ -4,7 +4,7 @@
 pub(crate) mod original_prompt;
 #[path = "backend_original_serve.rs"]
 mod original_serve;
-pub use original_serve::{OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
+pub use original_serve::{ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
@@ -1268,11 +1268,15 @@ fn serve_load(
     };
     // Only this fresh unpublished selected binding can gain the raw RAM bank.
     // Complete GGUF/KAR/MTP admission already finished; no sessions or Ready exist.
-    if optimized.is_some() {
+    // The Original serve stack reads the same bank (CPU window tier, prompt arena); without it the stack's
+    // arena fails with InputRead at Load. The operator picks the RAM copy (server) or the mappings (laptop).
+    if optimized.is_some() || original.is_some() {
         (if streamed_spill {
             binding.adopt_resident_expert_capture(expert_capture.ok_or_else(|| {
                 load_failure(LoadPhase::SelectedBinding, invalid("streamed expert capture absent"))
             })?)
+        } else if original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Mapped) {
+            binding.load_mapped_expert_source()
         } else {
             binding.load_resident_expert_source()
         }).map_err(|error| {
@@ -3473,6 +3477,9 @@ mod original_serve_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_arms.rs"]
+mod original_serve_arms;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "resident_mmq_model_proof.rs"]

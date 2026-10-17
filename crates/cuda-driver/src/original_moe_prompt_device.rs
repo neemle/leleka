@@ -629,6 +629,10 @@ impl<'program, 'arena, 'loan, 'ctx> OriginalMoePromptLayer<'program, 'arena, 'lo
     pub fn experts(&self) -> &[u32] {
         &self.order
     }
+    /// Routed rows per expert of `experts()` (host-known from the route IDs the grouping already read).
+    pub fn counts(&self) -> &[u32] {
+        &self.counts
+    }
     pub fn metadata_bytes(&self) -> Result<usize> {
         [
             self.order.capacity(),

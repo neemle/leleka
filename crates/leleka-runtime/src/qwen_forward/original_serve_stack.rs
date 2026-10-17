@@ -32,6 +32,7 @@ use super::{
     original_serve_pool::{CpuExpertPool, OriginalServePool},
     original_serve_profile as profile,
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
+    original_serve_seed::{self, SeedReport},
     original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
     original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, VerifyWeights, PLE_HISTORY_BYTES},
     original_spec_controller::{OriginalSpecController, SpecError},
@@ -187,6 +188,12 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
     residency: ResidencyState,
+    /// The (layer, expert) pairs the tier held right after the profile fill (`reset_expert_tier`).
+    initial_owners: Vec<Option<(usize, usize)>>,
+    /// The last request's prompt-routing seed (`LELEKA_ORIGINAL_SERVE_SEED`), if one was made.
+    seed_report: Option<SeedReport>,
+    /// The prompt counts of the last seed (kept for the `LELEKA_SEED_TRACE` coverage line).
+    seed_counts: Option<Vec<f32>>,
     /// Lent-slot refill copies are queued and not yet waited (`LELEKA_REFILL_DEFER`): the decode phase waits before any
     /// window reads the cache; every other user of the cache waits inside its own entry points.
     refill_pending: bool,
@@ -324,6 +331,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
             None => None,
         };
+        let initial_owners: Vec<Option<(usize, usize)>> = expert_cache
+            .as_ref()
+            .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
+            .unwrap_or_default();
         if arena.is_none() && loan.is_none() {
             arena = Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?);
         }
@@ -353,6 +364,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             expert_cache,
             loan,
             residency,
+            initial_owners,
+            seed_report: None,
+            seed_counts: None,
             refill_pending: false,
             refill_due: false,
             timing: (0.0, 0.0),
@@ -397,6 +411,40 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             stats.swaps = cache.swaps();
             stats
         })
+    }
+
+    /// The tier's configuration, for an experiment that switches the adaptive tier or the seed between requests (the
+    /// adaptive counts are allocated at open, so `adapt_every` may be changed freely, a seed needs the tier on).
+    #[allow(dead_code)]
+    pub(crate) fn expert_tier_mut(&mut self) -> &mut ExpertTierConfig {
+        &mut self.config.expert_tier
+    }
+
+    /// The last request's seed from the prompt's routing (`None`: seed off, or no prompt rows were read).
+    #[allow(dead_code)]
+    pub(crate) fn last_seed(&self) -> Option<SeedReport> {
+        self.seed_report
+    }
+
+    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the last request.
+    #[allow(dead_code)]
+    pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
+        self.residency.round_marks()
+    }
+
+    /// A first-request state for an experiment: the tier back on the starting profile's set, the adaptive counts and
+    /// the draft/adaptation controller as in a new process. Returns the swaps the restore needed.
+    #[allow(dead_code)]
+    pub(crate) fn reset_expert_tier(&mut self) -> Result<usize> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        self.residency.clear_usage();
+        self.controller = self.settings.controller()?;
+        match self.expert_cache.as_mut() {
+            Some(cache) => original_serve_seed::restore_placement(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &self.initial_owners),
+            None => Ok(0),
+        }
     }
 
     /// Prompt tokens the last request reused from the conversation cache (generate.cpp `REUSED`).
@@ -718,9 +766,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         resume: usize,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
+        self.residency.begin_request();
+        self.seed_report = None;
         if let Some(cache) = self.expert_cache.as_mut() {
             let _p = profile::span("prefill.wait_swaps");
             cache.wait_swaps().map_err(|e| SpecError::Forward(super::original_serve_verifier::driver_error(&e)))?;
+        }
+        // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
+        let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
+        if seeding {
+            self.moe.capture_prompt_routing(true, self.config.expert_tier.seed_decay);
         }
         let p = profile::span("prefill.read");
         let read = self.prefill_actions(request, resume, cancel);
@@ -728,21 +783,94 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _p = profile::span("prefill.refill");
         // a failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
         // decode phase's host-side assembly
-        let defer = read.is_ok() && original_serve_residency::refill_defer_enabled() && self.loan.is_some() && self.expert_cache.is_some();
+        // (the prompt-routing seed needs the lent slots refilled first, so it turns the deferral off for its requests)
+        let defer = read.is_ok() && !seeding && original_serve_residency::refill_defer_enabled() && self.loan.is_some() && self.expert_cache.is_some();
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
             (Some(_), Some(cache)) if !defer => {
                 original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false).map(|_| ())
             }
             _ => Ok(()),
         };
+        let routing = if seeding { self.moe.take_prompt_routing() } else { None };
+        let seeded = match (&read, &refilled, routing) {
+            (Ok(()), Ok(()), Some(counts)) if !defer => {
+                let _p = profile::span("prefill.seed");
+                self.seed_residency(&counts)
+            }
+            _ => Ok(()),
+        };
         self.refill_due = defer;
-        match (read, refilled) {
-            (Ok(()), Err(error)) => {
+        match (read, refilled, seeded) {
+            (Ok(()), Err(error), _) | (Ok(()), Ok(()), Err(error)) => {
                 self.mark_broken(error);
                 Err(SpecError::Forward(error))
             }
-            (read, _) => read,
+            (read, _, _) => read,
         }
+    }
+
+    /// Put the prompt's own routing into the tier's placement before the first window (see `original_serve_seed`).
+    fn seed_residency(&mut self, counts: &[f32]) -> Result<()> {
+        let tier = &self.config.expert_tier;
+        let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
+        let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };
+        let started = Instant::now();
+        let swaps = original_serve_seed::plan(counts, cache, max, keep);
+        let planned = started.elapsed();
+        let mut report = original_serve_seed::summarize(counts, &swaps);
+        original_serve_seed::queue_swaps(self.binding, &self.moe, cache, &mut self.pool, &mut self.residency.spans, &swaps)?;
+        report.plan_ms = planned.as_secs_f64() * 1e3;
+        report.queue_ms = (started.elapsed() - planned).as_secs_f64() * 1e3;
+        self.residency.add_usage(counts, usage);
+        if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+            eprintln!(
+                "DBG seed: prompt rows {} routed -> {} swaps (gain {:.0}, most in one layer {}), plan {:.2} ms, queue {:.2} ms",
+                report.rows, report.planned, report.gain, report.max_layer_swaps, report.plan_ms, report.queue_ms
+            );
+        }
+        self.seed_report = Some(report);
+        if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+            self.seed_counts = Some(counts.to_vec());
+        }
+        Ok(())
+    }
+
+    /// `LELEKA_SEED_TRACE`: how much of the request's decode routing (the adaptive counts, so for a static arm) the resident
+    /// set covers: the starting profile's set, the prompt's top experts (what the seed installs, per layer slot counts of the
+    /// profile) and the best any static set could do (the decode's own top experts).
+    fn seed_coverage_trace(&mut self) {
+        let Some(prompt) = self.seed_counts.take() else { return };
+        let usage = self.residency.usage();
+        if usage.len() != prompt.len() || self.config.expert_tier.adapt_every != 0 {
+            return;
+        }
+        let mut slots = [0usize; 48];
+        let mut initial = vec![false; 48 * 512];
+        for &(layer, expert) in self.initial_owners.iter().flatten() {
+            slots[layer] += 1;
+            initial[layer * 512 + expert] = true;
+        }
+        let total: f64 = usage.iter().map(|&u| f64::from(u)).sum();
+        if total <= 0.0 {
+            return;
+        }
+        let (mut by_prompt, mut oracle, mut by_initial) = (0f64, 0f64, 0f64);
+        for layer in 0..48 {
+            let range = layer * 512..(layer + 1) * 512;
+            let mut order: Vec<usize> = (0..512).collect();
+            order.sort_by(|&a, &b| prompt[range.start + b].total_cmp(&prompt[range.start + a]));
+            by_prompt += order.iter().take(slots[layer]).map(|&e| f64::from(usage[range.start + e])).sum::<f64>();
+            let mut best: Vec<f32> = usage[range.clone()].to_vec();
+            best.sort_by(|a, b| b.total_cmp(a));
+            oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
+            by_initial += (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
+        }
+        eprintln!(
+            "DBG seed-coverage: decode entries {total:.0}; covered by the starting set {:.1}%, the prompt's top experts {:.1}%, the decode's own top experts {:.1}% (oracle)",
+            100.0 * by_initial / total,
+            100.0 * by_prompt / total,
+            100.0 * oracle / total
+        );
     }
 
     fn prefill_actions(
@@ -1094,6 +1222,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         profile::add("prefill.phase", self.timing.0);
         profile::report("request");
         self.residency.flush_routing();
+        self.seed_coverage_trace();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
