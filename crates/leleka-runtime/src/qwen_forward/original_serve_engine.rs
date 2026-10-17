@@ -373,17 +373,25 @@ pub(crate) struct ServeOutcome {pub(crate) stop:ServeStop,pub(crate) produced:us
 pub(crate) fn serve_request<E:OriginalSpecEngine>(controller:&mut OriginalSpecController,engine:&mut E,
     prompt:&[i32],max_new:usize,min_p:f32,eos:&[i32],mut emit:impl FnMut(&[i32])->Result<()>,
     mut cancel:impl FnMut()->bool,mut clock_ms:impl FnMut()->f64)->std::result::Result<ServeOutcome,SpecError> {
+    let begin_span=super::original_serve_profile::span("ctrl.begin_request");
     controller.begin_request(prompt,max_new,min_p,eos)?;
+    drop(begin_span);
     let (mut produced,mut rounds,mut stop)=(0usize,0usize,None);
     let looped=(||->std::result::Result<(),SpecError> {
         while !controller.finished() {
             let started=clock_ms();
+            let vc_span=super::original_serve_profile::span("round.verify_commit");
             let Some(round)=controller.verify_commit(engine,&mut cancel)? else {break};
+            drop(vc_span);
+            let emit_span=super::original_serve_profile::span("round.emit");
             let emitted=emit(round.tokens());
+            drop(emit_span);
             produced+=round.tokens().len();rounds+=1;
             if round.stopped_on_eos() {stop=Some(ServeStop::Eos);}
             // A failed emit still finishes the round (drain + join) before reporting.
+            let fr_span=super::original_serve_profile::span("round.finish");
             let finished=controller.finish_round(engine,round,||clock_ms()-started,&mut cancel);
+            drop(fr_span);
             emitted?;finished?;
         }
         Ok(())

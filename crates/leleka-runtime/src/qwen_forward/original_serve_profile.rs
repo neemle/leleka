@@ -64,7 +64,9 @@ pub(crate) fn report(label: &str) {
     if !enabled() {
         return;
     }
-    let sums = SUMS.with(|sums| std::mem::take(&mut *sums.borrow_mut()));
+    let mut sums = SUMS.with(|sums| std::mem::take(&mut *sums.borrow_mut()));
+    // the driver's own host spans (window launch, doorbell waits, syncs, head, MTP draft graphs)
+    sums.extend(leleka_cuda_driver::host_profile::take());
     let mut line = format!("DBG profile {label}:");
     for (name, ms, count) in sums {
         line.push_str(&format!(" {name}={ms:.2}/{count}"));

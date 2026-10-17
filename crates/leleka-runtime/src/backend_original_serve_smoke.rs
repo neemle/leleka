@@ -89,7 +89,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
 
-    let mut config = StackConfig::new(4096);
+    let mut config = StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
@@ -193,12 +193,27 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         // LELEKA_SMOKE_REPEAT serves every prompt N times (default 1) so warm timings are visible next to the first request.
         let repeat: usize = env::var("LELEKA_SMOKE_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
         for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-            let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
+            // LELEKA_SMOKE_CHAT=1: each line is one user turn of a Qwen chat (thinking off), the shape an agent request has
+            // (a turn checkpoint at the last <|im_start|>, a resume on the repeated pass).
+            let chat = env::var("LELEKA_SMOKE_CHAT").is_ok_and(|v| v == "1");
+            let turn = if chat {
+                format!("<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", line.trim())
+            } else {
+                line.to_owned()
+            };
+            let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
             for pass in 0..repeat {
                 let mut out = Vec::new();
                 let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
+                // request: temperature 0.7, top-k 20, top-p 0.95, repeat penalty 1.1 over 64, fixed seed) instead of greedy.
+                let sampled = env::var("LELEKA_SMOKE_SAMPLED").is_ok_and(|v| v == "1");
+                let sampler = leleka_sampler_ref::SamplerParams {
+                    top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
+                    penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
+                };
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, vec![eos as i32]);
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
                 let served = stack.serve(&corpus_request, &mut |round| {
