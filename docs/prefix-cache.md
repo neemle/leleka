@@ -189,7 +189,112 @@ request to the longest `cached_tokens`, ties to the less loaded. The router itse
 
 ## Results
 
-RESULTS_PLACEHOLDER
+All numbers below are from the real model; every log line is in the job logs named (kept outside Git, with the binary hashes). Greedy decoding, the
+VRAM expert tier in STATIC mode (`LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=2048`, per layer, `ADAPT_EVERY=0`) with the prompt-routing seed OFF
+(`LELEKA_ORIGINAL_SERVE_SEED=off`), so the expert placement is identical for every arm; MTP drafting on; INT8 K/V, `--kv-resident 20480`,
+max context 262144. Hardware: RTX 5090 (driver 595.99), 121 GB RAM of which 55 GB is the sealed KAR memfd and ~50 GB the resident expert source;
+model `sha256:4c1eb2ce...aca3` (shard 0); chunk 2048 unless stated. Workload generator: `backend_original_serve_prefix_smoke.rs` (real tokenizer;
+deterministic text; the sessions' histories are literally extended, the way an agent resends its context).
+
+How "equal" was checked: after a request served from the cache, the SAME prompt is served again with the cache bypassed (`prefix_bypass`: no
+lookup, no insertion; a full read from position 0 on the same chunk grid) and the committed token ids are compared (16-24 greedy tokens each).
+This is the charter's non-lossy rule applied to the cache: it is not compared with the Original's turn/root cuts, which change the chunking.
+
+### 1. The failure mode today (job 921, `legacy`: the Original's conversation cache as shipped)
+
+Three sessions A, B, C share an 8k-token system+tools+repo prefix, requests interleaved `A1 B1 C1 A2 B2 C2 ...` (5 turns, +4k tokens per turn, 10k -> 26k).
+
+| request | prompt tokens | reused (legacy) | re-read (legacy) | TTFT legacy | reused (prefix) | re-read (prefix) | TTFT prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 10,020 | 0 | 10,019 | 11.2 s | 0 | 10,019 | 8.6 s |
+| B1 / C1 | 10,020 | 7,998 | 2,021 | 2.2 s | 6,144 | 3,875 | 2.8-2.9 s |
+| A2 / B2 / C2 | 14,051 | 7,998 | 6,052 | 4.4-7.5 s | 8,192 | 5,858 | 4.1 s |
+| A3 / B3 / C3 | 18,082 | 7,998 | 10,083 | 7.3-7.8 s | 12,288 | 5,793 | 4.4 s |
+| A4 / B4 / C4 | 22,113 | 7,998 | 14,114 | 10.0-10.3 s | 16,384 | 5,728 | 4.3-4.4 s |
+| A5 / B5 / C5 | 26,144 | 7,998 | 18,145 | 12.9-13.0 s | 20,480 | 5,663 | 4.5 s |
+| all 15 | 271,215 | 111,972 (41.3%) | 159,243 | mean 8.3 s, p95 13.0 s | 184,320 (68.0%) | 86,895 | mean 4.4 s, p95 4.5 s |
+
+Today, after the first request every request reuses only the pinned root (7,998 tokens: the first turn boundary); the session's own later K/V is
+overwritten by the other sessions and re-read, so TTFT grows with the context (13 s at 26k). With the prefix cache TTFT is flat (4.4 s) because
+only the suffix since the last grid point is read (~5.7k tokens at ~1.4k tok/s with 2048-token chunks; a bigger chunk reads it faster, see 3).
+At 10k the cache reuses less than the root (6,144 < 7,998): the grid has no turn cuts, so the shared 8k prefix is cached at its last 2048 boundary.
+Equality: **all 14 verified requests produced the same ids as the full read** (job 922).
+Restore cost: import 11 ms mean (24 ms max, 18,432 tokens = 262 MB copied in 24 ms); lookup 23 us mean; parking 3.5 ms per request mean.
+
+### 2. A realistic agent trace (jobs 923 legacy, 924 prefix)
+
+Synthetic Codex-like trace after `docs/experiments/2026-10-03-agent-ab-threejs.md` (97 requests, 3.3M input tokens): 4 sessions x 24 requests = 96
+requests in seeded random interleaving, a 2.5k-token system+tools prefix shared by all, each session growing from ~3k to ~40k tokens with
+heavy-tailed tool outputs (64 to ~6k tokens). 2.19M prompt tokens in total.
+
+| | legacy (job 923) | prefix cache (job 924, auto budget 7.8 GiB) |
+| --- | ---: | ---: |
+| prompt tokens reused | 580,618 (26.5%) | 1,927,168 (88.0%) |
+| prompt tokens read again | 1,608,955 | 262,405 |
+| TTFT mean / p50 / p95 / max | 12.5 / 11.3 / 27.6 / 27.6 s | 2.5 / 1.7 / 5.3 / 5.8 s |
+| sum of TTFT over the trace | 1,200 s | 244 s |
+| decode (mean of per-request rates) | 29.9 tok/s | 31.7 tok/s |
+
+| context | requests | legacy reuse | legacy mean TTFT | prefix reuse | prefix mean TTFT |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0-8k | 18 | 61% | 2.2 s | 55% | 2.2 s |
+| 8-16k | 16 | 39% | 5.6 s | 76% | 2.6 s |
+| 16-24k | 13 | 39% | 8.9 s | 82% | 3.0 s |
+| 24-32k | 19 | 23% | 15.6 s | 90% | 2.6 s |
+| 32-50k | 30 | 21% | 22.0 s | 93% | 2.5 s |
+
+Under a real byte budget (7.8 GiB: the memory available when the stack opened was 14.5 GiB) the adaptive policy admitted 67 checkpoints, rejected 9 and
+evicted 25, ending with 42 nodes and 76 blocks (7,801 MiB used): the trace still reused 88%. RSS grew by the amount the store reports. The last
+request of every session (reused 38,912 of 40.7k tokens) was re-read with the cache bypassed: all 4 equal (TTFT 1.7 s cached vs 28.9 s full read).
+Cancel safety (a request cancelled during the prefill, one cancelled after its first round, the same prompt served and verified, a switch to
+another session): all passed. Restore: 99 hits; a hit that copied nothing cost 1.3 ms; the 40 hits that copied 20-37k tokens (up to 524 MB) took 34 ms
+on average (43 ms max). Lookup over a 40k-token prompt: 29 us mean, 59 us max.
+
+Decode speed: the decode path is untouched; the only effect is a one-time cold start of the VRAM resident K/V window after an import (the
+resolver is reset because the host image changed): for the same request with identical output, decode took 594 vs 565 ms (+5%, 29 ms) at 10k
+context and 596 vs 593 ms (+0.5%) at 40k (jobs 922 / 924; 14 + 4 pairs, +0.5% to +5%, never more than 30 ms per request).
+
+### 3. 100k and 180k contexts
+
+Two sessions A and B, each 8k shared + private history, 3 turns (+3k tokens per turn), interleaved `A1 B1 A2 B2 A3 B3`, chunk = grid = 8192 (the chunk
+of job 915, where plain prefill of 100k / 180k ran at 3.4 / 3.5k tok/s and decode worked), auto budget **7.8 GiB** (only 14.5 GiB were available when the
+stack opened). `legacy` = the Original's conversation cache.
+
+| context | request | prompt tokens | reused legacy | TTFT legacy | reused prefix | TTFT prefix | restore (host RAM -> K/V + state) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 100k | A1 / B1 (cold) | 100,020 | 0 / 7,998 | 31.3 / 27.6 s | 0 / 0 (the 8,000-token shared prefix is shorter than one 8192 block) | 31.4 / 30.0 s | - |
+| 100k | A2 / B2 | 103,051 | 7,998 | 28.2 / 28.1 s | 98,304 | 2.33 / 2.33 s | 98,304 tokens (1.4 GB) in 101 ms |
+| 100k | A3 / B3 | 106,082 | 7,998 | 28.6 / 28.6 s | 98,304 | 2.79 / 2.79 s | 101 ms |
+| 180k | A1 / B1 (cold) | 180,020 | 0 / 7,998 | 54.8 / 51.3 s | 0 / 0 | 55.1 / 53.7 s | - |
+| 180k | A2 / B2 | 183,051 | 7,998 | 53.1 / 53.1 s | 172,032 | 4.76 / 4.76 s | 172,032 tokens (2.4 GB) in 175-177 ms |
+| 180k | A3 / B3 | 186,082 | 7,998 | 53.7 / 53.6 s | 180,224 | 2.72 / 2.72 s | 182-194 ms |
+
+* Re-prefilling a 180k session costs 53 s (legacy: every request, because the other session overwrote the buffer); with the cache the request reads
+  only the suffix since the last 8192 boundary plus what is new: 4.8 s (A2: 11k tokens, two chunks) and 2.7 s (6k tokens), i.e. 11-20 times faster. The
+  restore itself is 0.1-0.2 s for 1.4-2.6 GB (13-14 GB/s host memcpy into the pinned image + the index rows), the lookup over a 186k-token prompt 0.2 ms.
+* Equality: A3 and B3 at 100k and 180k were each re-read with the cache bypassed (30.7 s / 55.7 s full read vs 2.8 s / 2.7 s cached): **identical ids**.
+  Cancel safety at 100k (prefill cancelled, decode cancelled, retry equal to a full read, switch to the other session): passed.
+* The 7.8 GiB budget holds about two 180k sessions: it ended with 16 nodes and 44 blocks (7,832 MiB), after 32 admissions, 13 rejections and 16 evictions;
+  both sessions still resumed at 172k / 180k, i.e. the policy kept each session's frontier and thinned its history.
+* RAM per session: 8192-token blocks are 116 MB; 180k tokens = 22 blocks = 2.56 GB, plus 127 MB per node kept. The auto budget here is small because the
+  box holds the sealed KAR memfd and the 50 GB resident expert source; with `--expert-source mapped` (file-backed experts) the cache could take tens of GiB more.
+* Parking cost on the request that builds a session (cold 180k): 350 ms for 9 admitted checkpoints (host copies of 8 blocks + state clones), against 55 s of prefill.
+
+
+### 4. Laptop (RTX 3080 Laptop 16 GB, WSL2, mapped experts, sm86 build; slow CPU experts: ~45 tok/s prefill)
+
+Same grid workload, small (3k shared + 1k private, +1.5k per turn, 3 sessions x 3 turns, chunk/grid 1024), `legacy` vs `prefix`, auto budget (12.7 GiB):
+`prefix` reused 28,672 of 49,950 prompt tokens (57%) vs 23,984 (48%) for `legacy`, whose turn>=2 requests all reuse the 2,998-token root; all 8 + 8 verified
+requests were equal to the full read (including the cancelled-prefill and cancelled-decode checks and a copy of 1-4 blocks from host RAM, import 0.2-1.2 s
+there because the WSL launch latency of the per-layer resolver reset dominates). One run of the same scenario ended in `Failed(CudaExecution)` on its
+last request while the host was busy compiling; two reruns on an idle host passed (see Remaining).
+
+### 5. The policy at the production size, model-free
+
+`twelve_sessions_growing_to_180k_tokens...` (release, `--ignored`): 12 sessions behind one runtime, 8k shared prompt, histories growing 4k per request to 184k
+tokens (516 requests), real node/block sizes (127 MB / 29 MB), 13 GB budget: the budget holds (13,305 of 13,312 MiB), reuse 62.2% (12 sessions of ~90k
+tokens average do not fit in 13 GB: the cache keeps the sessions it can and rejects 8,212 candidate checkpoints), lookup over up to 184k tokens 124 us mean /
+1.2 ms max, the policy 3.0 ms per request mean / 37 ms max.
 
 ## Tests
 
@@ -206,4 +311,21 @@ RESULTS_PLACEHOLDER
 
 ## Remaining
 
-REMAINING_PLACEHOLDER
+* **Grid granularity.** The grid is the price of exactness (a state is shareable only where every request cuts the same way). A shared prefix shorter
+  than one block is not cached (the 8,000-token prompt of the 8192 runs), and a session re-reads on average half a block. Smaller blocks cut that loss
+  but run the prefill at the small chunk's speed (~1.4k tok/s at 2048 vs ~3.5k at 8192 on the 5090). A two-level grid (fine steps over the first tokens,
+  coarse after) would keep both; not built.
+* **Cold VRAM window after an import.** The resident K/V window is reset when the host image changed; the first decode rounds refill it (+0.5-5%,
+  <= 30 ms per request on identical outputs). A targeted invalidation of only the overwritten pages would remove it.
+* **RAM is the ceiling.** 2.6 GB of blocks per 180k-token session plus 127 MB per node; the 5090 holder leaves 7-35 GiB depending on the page cache
+  (`auto` follows it, and re-checks `MemAvailable` before every insertion). More sessions need `--expert-source mapped`, a bigger box, or a spill tier
+  (NVMe) that is not built. The INT8 K/V images are not compressed.
+* **One buffer, one generation.** The cache removes the cost of switching sessions, not the serialization of the engine; concurrent sessions need runtimes,
+  hence the pool summary.
+* **Exactness holds for the static expert tier.** With the adaptive tier or the prompt-routing seed on, GPU/CPU expert placement noise is the known
+  envelope (the checks above ran with `ADAPT_EVERY=0`, seed off). The live continuation of the Original is not used (decode-produced cells are not
+  prefill cells).
+* **Not defaulted.** The cache is opt-in (`--prefix-cache-mib auto` replaces the conversation cache). One laptop run (host busy compiling) ended in
+  `Failed(CudaExecution)` on its last request and invalidated the cache as designed; four reruns on an idle host passed. Unexplained (suspect the WDDM
+  watchdog under host-memory contention); enabling by default is a one-line change in `leleka-inference` once the pool acceptance tests are done.
+* **The router** and a Bloom summary for hundreds of runtimes are not part of this work; the summary lists up to 512 heads (about 25 KB).

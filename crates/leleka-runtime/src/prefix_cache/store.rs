@@ -929,4 +929,80 @@ mod tests {
         let depths: Vec<usize> = s.heads().iter().map(|h| h.1 / G).collect();
         assert!(depths.iter().any(|d| *d < 39), "{depths:?}");
     }
+
+    /// The pool at the production size, model-free: 12 agent sessions behind one runtime, an 8k shared system prompt, histories
+    /// growing by 4k tokens per request up to 180k, interleaved round robin, 2048-token blocks, the sizes a real node and block have
+    /// (127 MB of state, 29 MB per block) against a 13 GB budget. Checks the budget, the hit rate, the cost of the policy and of a
+    /// lookup over a 180k-token prompt.
+    #[test]
+    #[ignore = "scale simulation, seconds in release: cargo test --release -p leleka-runtime --lib -- --ignored twelve_sessions"]
+    fn twelve_sessions_growing_to_180k_tokens_stay_inside_the_budget_and_the_lookup_stays_fast() {
+        const BLOCK_TOKENS: usize = 2048;
+        const STATE_BYTES: usize = 127 << 20;
+        const BLOCK_BYTES: usize = 29 << 20;
+        let mut s = PrefixStore::<Payload, Payload>::new(StoreConfig {
+            block_tokens: BLOCK_TOKENS,
+            budget_bytes: 13 << 30,
+            max_nodes: 1024,
+            policy: PolicyParams::default(),
+        });
+        let token = |session: i32, i: usize| -> i32 {
+            if i < 4 * BLOCK_TOKENS { (i as i32 * 31) % 247_000 + 1 } else { ((i64::from(session) * 1_000_003 + i as i64 * 7919) % 247_000 + 1) as i32 }
+        };
+        let sessions = 12;
+        let mut lengths = vec![8_192usize; sessions];
+        let (mut match_us, mut policy_us) = (Vec::new(), Vec::new());
+        let (mut reused, mut prompt_total) = (0usize, 0usize);
+        for _round in 0..43 {
+            for session in 0..sessions {
+                let n = lengths[session];
+                let prompt: Vec<i32> = (0..n).map(|i| token(session as i32, i)).collect();
+                s.tick(n);
+                let limit = n - 1;
+                let started = std::time::Instant::now();
+                let hit = s.longest_match(&prompt, limit);
+                match_us.push(started.elapsed().as_secs_f64() * 1e6);
+                let resume = hit.map_or(0, |m| m.tokens);
+                match hit {
+                    Some(m) => s.record_hit(&m),
+                    None => s.record_miss(),
+                }
+                reused += resume;
+                prompt_total += limit;
+                let last_grid = limit / BLOCK_TOKENS * BLOCK_TOKENS;
+                let started = std::time::Instant::now();
+                let mut end = (resume / BLOCK_TOKENS + 1) * BLOCK_TOKENS;
+                while end <= last_grid {
+                    if let Consider::Admit(c) = s.consider(&prompt[..end], end == last_grid, STATE_BYTES, BLOCK_BYTES) {
+                        let blocks = c.missing.iter().map(|j| (*j, Payload(BLOCK_BYTES))).collect();
+                        s.commit(c, &prompt[..end], Payload(STATE_BYTES), blocks).unwrap();
+                    }
+                    end += BLOCK_TOKENS;
+                }
+                policy_us.push(started.elapsed().as_secs_f64() * 1e6);
+                assert!(s.bytes() <= s.config().budget_bytes);
+                lengths[session] += 4_096;
+            }
+        }
+        s.check_invariants();
+        let longest = lengths.iter().max().copied().unwrap();
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        let max = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max);
+        eprintln!(
+            "scale: {} requests, longest prompt {longest}; reuse {:.1}%; lookup mean {:.0} us max {:.0} us; policy per request mean {:.0} us max {:.0} us;              nodes {} blocks {} bytes {} MiB of {}; admitted {} rejected {} evicted {}",
+            match_us.len(),
+            100.0 * reused as f64 / prompt_total as f64,
+            mean(&match_us), max(&match_us), mean(&policy_us), max(&policy_us),
+            s.node_count(), s.block_count(), s.bytes() >> 20, s.config().budget_bytes >> 20,
+            s.stats().admitted, s.stats().rejected, s.stats().evicted
+        );
+        assert!(longest >= 170_000);
+        // the cache is smaller than the sum of the histories (12 x ~90k tokens on average = 15 GB of blocks alone): it must have chosen
+        assert!(s.stats().evicted > 0 || s.stats().rejected > 0);
+        // a lookup over a 180k-token prompt (hashing and comparing every token) is milliseconds even in a debug build
+        assert!(max(&match_us) < 200_000.0, "{} us", max(&match_us));
+        assert!(max(&policy_us) < 2_000_000.0, "{} us", max(&policy_us));
+        // sessions keep resuming close to their frontier: the hit rate stays high
+        assert!(reused as f64 / prompt_total as f64 > 0.5);
+    }
 }
