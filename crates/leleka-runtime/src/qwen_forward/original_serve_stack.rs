@@ -189,6 +189,9 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// Lent-slot refill copies are queued and not yet waited (`LELEKA_REFILL_DEFER`): the decode phase waits before any
     /// window reads the cache; every other user of the cache waits inside its own entry points.
     refill_pending: bool,
+    /// The lent slots still have to be refilled: the decode phase queues the copies right after its host-side intake
+    /// uploads (so they overlap the graph capture instead of queueing small uploads behind 1.4 GB of DMA).
+    refill_due: bool,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
     executor: OriginalPromptExecutor<'ctx>,
@@ -350,6 +353,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             loan,
             residency,
             refill_pending: false,
+            refill_due: false,
             timing: (0.0, 0.0),
             executor,
             draft,
@@ -484,6 +488,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             expert_cache,
             residency,
             refill_pending,
+            refill_due,
             ..
         } = self;
         let binding: &ModelBinding = *binding;
@@ -521,9 +526,21 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
         let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
         let p = profile::span("decode.assemble");
+        // queued after assembly's own uploads (canonical GDN image), before the graph capture
+        let mut queue_refill = || -> Result<()> {
+            if !std::mem::take(&mut *refill_due) {
+                return Ok(());
+            }
+            if let Some(cache) = expert_cache.as_mut() {
+                let _p = profile::span("prefill.refill");
+                original_serve_residency::refill_lent(binding, &*moe, cache, &mut residency.spans, true)?;
+                *refill_pending = true;
+            }
+            Ok(())
+        };
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
-            pcie_mode,
+            pcie_mode, &mut queue_refill,
         );
         drop(p);
         // the lent slots' refill copies (queued at the end of the prompt phase) have run behind the assembly: wait for them
@@ -710,14 +727,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _p = profile::span("prefill.refill");
         // a failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
         // decode phase's host-side assembly
-        let defer = read.is_ok() && original_serve_residency::refill_defer_enabled();
+        let defer = read.is_ok() && original_serve_residency::refill_defer_enabled() && self.loan.is_some() && self.expert_cache.is_some();
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
-            (Some(_), Some(cache)) => {
-                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, defer).map(|_| ())
+            (Some(_), Some(cache)) if !defer => {
+                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false).map(|_| ())
             }
             _ => Ok(()),
         };
-        self.refill_pending = defer && refilled.is_ok() && self.loan.is_some() && self.expert_cache.is_some();
+        self.refill_due = defer;
         match (read, refilled) {
             (Ok(()), Err(error)) => {
                 self.mark_broken(error);
@@ -1040,7 +1057,14 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = Instant::now();
         let result = self.decode_phase(request, emit, cancel);
-        // an exit before the decode phase reached its wait still leaves the refill copies to be waited
+        // an exit before the decode phase queued the refill still refills now; one before it waited still waits
+        if std::mem::take(&mut self.refill_due) {
+            if let Some(cache) = self.expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false) {
+                    self.mark_broken(error);
+                }
+            }
+        }
         if std::mem::take(&mut self.refill_pending) {
             if let Some(cache) = self.expert_cache.as_mut() {
                 if let Err(error) = original_serve_residency::settle_refill(cache) {

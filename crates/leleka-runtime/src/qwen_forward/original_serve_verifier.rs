@@ -170,6 +170,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     max_t: usize,
     max_cells: usize,
     pcie_mode: u8,
+    after_prepare: &mut dyn FnMut() -> std::result::Result<(), Error>,
 ) -> std::result::Result<DecodeResources<'a, 'ctx>, AssembleFailure<'ctx>> {
     let dense = weights.dense;
     // The window graphs bind each layer's streamed-KV resolver. The prompt path initialises it lazily on its
@@ -199,6 +200,11 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         Ok(parts) => parts,
         Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
     };
+    // The caller's work that wants the intake uploads done and the graph capture still ahead (the lent-slot refill copies).
+    if let Err(error) = after_prepare() {
+        drop(canonical);
+        return Err(AssembleFailure { failure: error.into(), owners: Some(owners) });
+    }
     // ---- from here the owners move into the journal
     let mut slots = Vec::new();
     let mut indices = Vec::new();
