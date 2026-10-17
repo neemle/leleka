@@ -99,7 +99,8 @@ impl StackConfig {
             max_context,
             rt_directory: None,
             coupled: OriginalServeSettings::coupled_from_environment(),
-            cpu_workers: CPU_WORKERS,
+            // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
+            cpu_workers: std::env::var("LELEKA_ORIGINAL_SERVE_CPU_WORKERS").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).unwrap_or(CPU_WORKERS),
             settle_state: false,
             kv_format: KvFormat::Int8,
             kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,

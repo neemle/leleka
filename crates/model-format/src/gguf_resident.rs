@@ -97,6 +97,32 @@ impl Drop for FileSpan {
         }
     }
 }
+
+/// `LELEKA_BANK_THP=on` (claude/decode-parity): ask for transparent huge pages over the 2 MiB-aligned part of a
+/// resident tensor's buffer before it is first touched. The expert banks are read by the CPU pool and by the GPU
+/// (PCIe copy kernel / DMA) at random; 4 KiB pages make both walk a page table per page. Advice only.
+#[allow(unsafe_code)]
+fn advise_huge_pages(bytes: &mut Vec<u8>) {
+    #[cfg(target_os = "linux")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("LELEKA_BANK_THP").is_ok_and(|v| v == "on")) {
+            return;
+        }
+        const HUGE: usize = 2 << 20;
+        let start = bytes.as_mut_ptr() as usize;
+        let end = start + bytes.capacity();
+        let (first, last) = ((start + HUGE - 1) & !(HUGE - 1), end & !(HUGE - 1));
+        if last > first {
+            // SAFETY: the range lies inside the Vec's own allocation; MADV_HUGEPAGE changes no contents.
+            unsafe {
+                let _ = rustix::mm::madvise(first as *mut std::ffi::c_void, last - first, rustix::mm::Advice::LinuxHugepage);
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = bytes;
+}
 impl VerifiedGgufFile {
     /// Constructor is source-owned: arbitrary caller bytes cannot become a bank.
     pub(crate) fn load_resident_tensor(
@@ -126,6 +152,7 @@ impl VerifiedGgufFile {
         if charged_bytes > capacity_ceiling {
             return Err(ResidentLoadError::Budget);
         }
+        advise_huge_pages(&mut bytes);
         bytes.resize(length, 0);
         let bytes = self
             .read_tensor_owned(tensor_number, 0, bytes.into_boxed_slice())
