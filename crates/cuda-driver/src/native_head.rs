@@ -769,11 +769,14 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
                 stream.native_head_stream_key()?,
             )?;
             self.prepare_commands(&commands)?;
+            let span_sample = crate::host_profile::span("head.sample_sync");
             let operation = stream.with_enqueue(|h| self.submit(h, std::mem::take(&mut commands)));
             let sync = stream.synchronize();
+            drop(span_sample);
             combine(operation, sync)?;
             self.commands.borrow_mut().clear();
         }
+        let _span_ids = crate::host_profile::span("head.read_ids");
         let ids = self
             .mapped
             .as_ref()

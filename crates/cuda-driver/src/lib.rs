@@ -132,6 +132,7 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
+pub mod host_profile;
 pub mod experimental;
 /// Per-command timing of the batched prompt producers (bring-up profiling only).
 pub mod command_profile;

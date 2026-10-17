@@ -186,6 +186,12 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
     residency: ResidencyState,
+    /// Lent-slot refill copies are queued and not yet waited (`LELEKA_REFILL_DEFER`): the decode phase waits before any
+    /// window reads the cache; every other user of the cache waits inside its own entry points.
+    refill_pending: bool,
+    /// The lent slots still have to be refilled: the decode phase queues the copies right after its host-side intake
+    /// uploads (so they overlap the graph capture instead of queueing small uploads behind 1.4 GB of DMA).
+    refill_due: bool,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
     executor: OriginalPromptExecutor<'ctx>,
@@ -346,6 +352,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             expert_cache,
             loan,
             residency,
+            refill_pending: false,
+            refill_due: false,
             timing: (0.0, 0.0),
             executor,
             draft,
@@ -413,10 +421,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
         let Self {
-            conversation, history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar, moe,
-            dense, output, embedding, ..
+            conversation, residency, history, ple_history, ple_scratch, arena, expert_cache, executor, draft, session, pool, kar,
+            moe, dense, output, embedding, ..
         } = self;
         drop(conversation);
+        // the span cache retains registered-source spans of the bank `moe` closes below
+        drop(residency);
         let mut first: Option<Error> = None;
         let mut note = |result: Result<()>| {
             if let Err(error) = result {
@@ -477,6 +487,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             conversation,
             expert_cache,
             residency,
+            refill_pending,
+            refill_due,
             ..
         } = self;
         let binding: &ModelBinding = *binding;
@@ -514,11 +526,36 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let ple_history: &DeviceBuffer<'ctx> = &*ple_history;
         let weights = VerifyWeights { dense: &*dense, moe: &*moe, shared: &shared, formats: &*formats, ple_scratch: &*ple_scratch };
         let p = profile::span("decode.assemble");
+        // queued after assembly's own uploads (canonical GDN image), before the graph capture
+        let mut queue_refill = || -> Result<()> {
+            if !std::mem::take(&mut *refill_due) {
+                return Ok(());
+            }
+            if let Some(cache) = expert_cache.as_mut() {
+                let _p = profile::span("prefill.refill");
+                original_serve_residency::refill_lent(binding, &*moe, cache, &mut residency.spans, true)?;
+                *refill_pending = true;
+            }
+            Ok(())
+        };
         let assembled = assemble(
             binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
-            pcie_mode,
+            pcie_mode, &mut queue_refill,
         );
         drop(p);
+        // the lent slots' refill copies (queued at the end of the prompt phase) have run behind the assembly: wait for them
+        // before a window or the tier's own bookkeeping touches the cache
+        if std::mem::take(refill_pending) {
+            if let Some(cache) = expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::settle_refill(cache) {
+                    broken.get_or_insert(error);
+                    if let Ok(resources) = assembled {
+                        let _ = disassemble(resources).map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
+                    }
+                    return Err(SpecError::Forward(error));
+                }
+            }
+        }
         crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
         let resources = match assembled {
             Ok(resources) => resources,
@@ -605,6 +642,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         drop(serve_span);
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
+                        // STRATA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
+                        let gpu_profile = verifier.profile_report();
+                        if !gpu_profile.is_empty() {
+                            eprintln!("DBG verify-profile:{gpu_profile}");
+                        }
                         // conversation cache: the session can be continued as is only when the draft ring
                         // stands at its position (then its recurrent state is settled to match)
                         let live = conversation.is_some()
@@ -683,10 +725,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let read = self.prefill_actions(request, resume, cancel);
         drop(p);
         let _p = profile::span("prefill.refill");
+        // a failed or cancelled read still refills at once (generate.cpp `refill`); a good one overlaps the copies with the
+        // decode phase's host-side assembly
+        let defer = read.is_ok() && original_serve_residency::refill_defer_enabled() && self.loan.is_some() && self.expert_cache.is_some();
         let refilled = match (self.loan, self.expert_cache.as_mut()) {
-            (Some(_), Some(cache)) => original_serve_residency::refill_lent(self.binding, &self.moe, cache).map(|_| ()),
+            (Some(_), Some(cache)) if !defer => {
+                original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false).map(|_| ())
+            }
             _ => Ok(()),
         };
+        self.refill_due = defer;
         match (read, refilled) {
             (Ok(()), Err(error)) => {
                 self.mark_broken(error);
@@ -707,12 +755,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         crate::bringup_trace!("DBG[{:.0}s] prefill_phase start n={n} resume={resume}", dbg_el());
         // generate.cpp: mtp.set_prompt_len(n) before the prompt is read; the draft cap and the request's
         // sampling parameters configure the actor for the whole request.
+        let mtp_setup_span = profile::span("prefill.mtp_setup");
         self.executor.set_mtp_prompt_len(binding, n as i64)?;
         self.executor.set_mtp_max_drafts(binding, i32::try_from(self.settings.max_drafts()).map_err(|_| Error::Overflow)?)?;
         self.executor.set_mtp_draft_sampling(binding, &request.params)?;
+        drop(mtp_setup_span);
         if n < 2 {
             return Ok(());
         }
+        let setup_span = profile::span("prefill.setup");
         let tokens: Vec<u32> = request.prompt.iter().map(|&t| t as u32).collect();
         let source = OriginalPromptInput::from_tokenized(binding, &tokens)?;
         let options = PromptOptions {
@@ -734,6 +785,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let capacity = self.config.capacity;
         let plan = PromptPlan::new(&tokens, resume, reread_to, None, options, capacity).map_err(|e| { crate::bringup_trace!("DBG[{:.0}s] PromptPlan::new err {e:?} (n={n} capacity={capacity})", dbg_el()); plan_error(e) })?;
         crate::bringup_trace!("DBG[{:.0}s] prompt plan ok", dbg_el());
+        drop(setup_span);
         for action in plan {
             crate::bringup_trace!("DBG[{:.0}s] prompt action path={:?} first={} count={}", dbg_el(), action.path, action.first, action.count);
             if action.path == PromptPath::FinalSeed {
@@ -806,6 +858,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     /// the cache, never the request: the cache is dropped and the request goes on.
     fn after_prompt_action(&mut self, prompt: &[i32], action: &crate::backend::original_prompt::PromptAction) {
         let Some(mut conversation) = self.conversation.take() else { return };
+        let _span = profile::span("conv.after_action");
         if let Err(error) = conversation.after_action(self, prompt, action) {
             operator_text(&format!("conversation cache: {error}; dropping the cache"));
             conversation.invalidate();
@@ -967,6 +1020,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         self.reused = 0;
         self.resume_point = 0;
         let mut conversation = self.conversation.take()?;
+        let _resume_span = profile::span("request.resume");
         let resume = if self.broken.is_some() {
             conversation.invalidate();
             None
@@ -1003,6 +1057,21 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = Instant::now();
         let result = self.decode_phase(request, emit, cancel);
+        // an exit before the decode phase queued the refill still refills now; one before it waited still waits
+        if std::mem::take(&mut self.refill_due) {
+            if let Some(cache) = self.expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::refill_lent(self.binding, &self.moe, cache, &mut self.residency.spans, false) {
+                    self.mark_broken(error);
+                }
+            }
+        }
+        if std::mem::take(&mut self.refill_pending) {
+            if let Some(cache) = self.expert_cache.as_mut() {
+                if let Err(error) = original_serve_residency::settle_refill(cache) {
+                    self.mark_broken(error);
+                }
+            }
+        }
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts

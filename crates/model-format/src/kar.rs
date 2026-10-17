@@ -1113,14 +1113,7 @@ impl VerifiedKarPleArtifact {
                         .ok_or(KarError::Range("KAR PLE scale overflow"))?,
                 )
                 .ok_or(KarError::Range("KAR PLE scale overflow"))?;
-            self.reader
-                .file
-                .seek(SeekFrom::Start(scale))
-                .map_err(KarError::Io)?;
-            self.reader
-                .file
-                .read_exact(&mut packet.payload[..10])
-                .map_err(KarError::Io)?;
+            read_at(&mut self.reader.file, scale, &mut packet.payload[..10])?;
             for plane in 0..2usize {
                 let at = p
                     .planes
@@ -1131,14 +1124,7 @@ impl VerifiedKarPleArtifact {
                     )
                     .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
                     .ok_or(KarError::Range("KAR PLE plane overflow"))?;
-                self.reader
-                    .file
-                    .seek(SeekFrom::Start(at))
-                    .map_err(KarError::Io)?;
-                self.reader
-                    .file
-                    .read_exact(&mut packet.payload[10 + plane * 20..30 + plane * 20])
-                    .map_err(KarError::Io)?;
+                read_at(&mut self.reader.file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
             }
             if packet.payload[..10]
                 .as_chunks::<2>()
@@ -1270,6 +1256,21 @@ fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(), KarError> 
         done += n;
     }
     Ok(())
+}
+
+/// Read exactly `buf.len()` bytes at absolute offset `at`: one `pread` on unix (the PLE row reader issues ~50 reads
+/// per decoded token; a seek + read pair doubled the system calls and left the file offset moving).
+fn read_at(file: &mut File, at: u64, buf: &mut [u8]) -> Result<(), KarError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(buf, at).map_err(KarError::Io)
+    }
+    #[cfg(not(unix))]
+    {
+        file.seek(SeekFrom::Start(at)).map_err(KarError::Io)?;
+        file.read_exact(buf).map_err(KarError::Io)
+    }
 }
 
 #[path = "kar_nested.rs"]
