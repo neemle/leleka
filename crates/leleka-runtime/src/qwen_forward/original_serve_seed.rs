@@ -99,34 +99,51 @@ pub(super) fn queue_swaps<'ctx>(
     cache.arm_swaps().map_err(|e| driver_error(&e))
 }
 
-/// Put the tier back on the starting set `initial` (the slots' owners right after the profile fill): per layer, the
-/// missing experts replace the resident ones the profile did not hold, blocking. Returns the swaps made.
+/// Put the tier back on the starting placement `initial` (every slot's owner right after the profile fill, by slot):
+/// the same expert in the same slot, so a run after a restore cannot differ from a run in a new process by slot order.
+/// Swaps are queued in rounds and awaited (blocking); a slot whose target is still held by another slot waits for it, and a
+/// cycle is broken through one temporary expert. Returns the swaps made.
 pub(super) fn restore_placement<'ctx>(
     binding: &ModelBinding,
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
     cpu: &mut CpuExpertPool<'_>,
-    initial: &[(usize, usize)],
+    initial: &[Option<(usize, usize)>],
 ) -> Result<usize> {
-    cache.wait_swaps().map_err(|e| driver_error(&e))?;
-    let mut wanted = vec![false; LAYERS * EXPERTS];
-    for &(layer, expert) in initial {
-        wanted[layer * EXPERTS + expert] = true;
-    }
-    let mut swaps = Vec::new();
-    for layer in 0..LAYERS {
-        let missing = (0..EXPERTS).filter(|&e| wanted[layer * EXPERTS + e] && cache.resident_slot(layer, e).is_none());
-        let surplus = (0..EXPERTS).filter(|&e| !wanted[layer * EXPERTS + e] && cache.resident_slot(layer, e).is_some());
-        for (incoming, outgoing) in missing.zip(surplus) {
-            swaps.push(Swap { gain: 0.0, layer, incoming, outgoing });
+    let mut made = 0usize;
+    for _round in 0..64 {
+        cache.wait_swaps().map_err(|e| driver_error(&e))?;
+        let mut mapped = vec![false; LAYERS * EXPERTS];
+        for slot in 0..cache.slots() {
+            if let Some((layer, expert)) = cache.slot_owner(slot) {
+                mapped[layer * EXPERTS + expert] = true;
+            }
         }
+        let mut swaps = Vec::new();
+        let mut stuck = None;
+        for (slot, target) in initial.iter().enumerate() {
+            let (Some((layer, want)), Some((_, have))) = (*target, cache.slot_owner(slot)) else { continue };
+            if have == want {
+                continue;
+            }
+            if mapped[layer * EXPERTS + want] {
+                stuck.get_or_insert((layer, have));
+                continue;
+            }
+            swaps.push(Swap { gain: 0.0, layer, incoming: want, outgoing: have });
+            mapped[layer * EXPERTS + have] = false;
+            mapped[layer * EXPERTS + want] = true;
+        }
+        if swaps.is_empty() {
+            let Some((layer, have)) = stuck else { return Ok(made) };
+            // only cycles are left: move one slot to an expert nobody holds, the next round resolves the rest
+            let temporary = (0..EXPERTS).find(|&e| !mapped[layer * EXPERTS + e]).ok_or(Error::IdentityMismatch)?;
+            swaps.push(Swap { gain: 0.0, layer, incoming: temporary, outgoing: have });
+        }
+        made += swaps.len();
+        queue_swaps(binding, moe, cache, cpu, &swaps)?;
     }
-    if swaps.is_empty() {
-        return Ok(0);
-    }
-    queue_swaps(binding, moe, cache, cpu, &swaps)?;
-    cache.wait_swaps().map_err(|e| driver_error(&e))?;
-    Ok(swaps.len())
+    Err(Error::IdentityMismatch)
 }
 
 /// The report of a planned batch (`rows`: from the counts).

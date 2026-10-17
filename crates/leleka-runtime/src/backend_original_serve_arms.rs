@@ -39,6 +39,7 @@ pub(super) fn parse_arms(text: &str) -> Vec<ArmSpec> {
                     "seed" => arm.seed_swaps = num(value).map_or(crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS, |n| n as usize),
                     "keep" => arm.keep = num(value).expect("keep=F") as f32,
                     "usage" => arm.usage = num(value).expect("usage=F") as f32,
+                    "id" => {}
                     "decay" => arm.decay = num(value).expect("decay=F") as f32,
                     other => panic!("arm {label}: unknown token {other}"),
                 }

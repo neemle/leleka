@@ -188,7 +188,7 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     loan: Option<usize>,
     residency: ResidencyState,
     /// The (layer, expert) pairs the tier held right after the profile fill (`reset_expert_tier`).
-    initial_owners: Vec<(usize, usize)>,
+    initial_owners: Vec<Option<(usize, usize)>>,
     /// The last request's prompt-routing seed (`LELEKA_ORIGINAL_SERVE_SEED`), if one was made.
     seed_report: Option<SeedReport>,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
@@ -322,9 +322,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
             None => None,
         };
-        let initial_owners: Vec<(usize, usize)> = expert_cache
+        let initial_owners: Vec<Option<(usize, usize)>> = expert_cache
             .as_ref()
-            .map(|cache| (0..cache.slots()).filter_map(|slot| cache.slot_owner(slot)).collect())
+            .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
             .unwrap_or_default();
         if arena.is_none() && loan.is_none() {
             arena = Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?);
