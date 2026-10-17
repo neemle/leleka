@@ -10,7 +10,8 @@ use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
 /// prefill.cpp `stream_all` order (`begin_prompt_stream`): for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows
-/// (1024) over a registered bank every layer's experts are copied by an issuer thread with a bounded copy queue,
+/// (default 4096: it copies every expert of every layer, while the per-layer ring copies only the routed ones, about
+/// 60% of them at 2048 rows, so a 2048-row chunk is DMA-bound and 20% slower with the stream; ~100% at 8192) over a registered bank every layer's experts are copied by an issuer thread with a bounded copy queue,
 /// overlapped with the mixers; the compute path's drains are stream-scoped meanwhile. `LELEKA_PREFILL_STREAM=0`
 /// keeps the per-layer copy ring. Measured (docs/prefill-throughput.md, jobs 956-965): 16,000 tokens at chunk 8192
 /// +13..27% prefill tok/s over the per-layer ring, identical greedy ids.
@@ -25,7 +26,7 @@ fn prompt_stream_settings() -> Option<(usize, f64)> {
         return None;
     }
     let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
-    Some((number("STRATA_PREFILL_STREAM_MIN", 1024), 45e9))
+    Some((number("STRATA_PREFILL_STREAM_MIN", 4096), 45e9))
 }
 /// Test harness switch for in-process paired A/B (`LELEKA_PREFILL_STREAM_SEQ`): -1 = the environment, 0 off, 1 on.
 pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
