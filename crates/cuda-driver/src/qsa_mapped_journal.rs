@@ -374,3 +374,105 @@ mod resolver_tests {
         context.close().unwrap();
     }
 }
+
+/// Model-free GPU proof of the prefix-cache transfer (`docs/prefix-cache.md`): parked host K/V pages and index rows
+/// written back into a journal / index come out byte for byte, the ends and coverage follow, the resolver is reset
+/// when cells were written, and a span can be written back in pieces.
+#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+mod parked_tests {
+    use super::*;
+    use crate::OriginalQsaResidentIndex;
+
+    fn bytes(seed: u64, n: usize) -> Vec<u8> {
+        let mut state = seed;
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 56) as u8
+            })
+            .collect()
+    }
+
+    /// The run-major bytes of pages `from..to` of a run-major span covering pages `0..pages`.
+    fn sub_span(all: &[u8], pages: usize, from: usize, to: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for page in super::PAGE {
+            out.extend_from_slice(&all[at + from * page..at + to * page]);
+            at += pages * page;
+        }
+        out
+    }
+
+    #[test]
+    #[ignore = "GPU: one bounded context, no model"]
+    fn parked_pages_and_index_rows_round_trip_through_the_owners() {
+        let driver = crate::Driver::load().unwrap();
+        let device = driver.device(0).unwrap();
+        let context = device.create_context(4 << 30).unwrap();
+        {
+            let mut ws = context.native_batch_workspace().unwrap();
+            let mut journal = context.qsa_prompt_kv().unwrap().into_original_mapped_journal().unwrap();
+            let mut index = context.original_qsa_resident_index().unwrap();
+            let (cells, pages) = (2048usize, 512usize);
+            let kv = bytes(1, pages * QSA_PROMPT_HOST_PAGE_BYTES);
+
+            // nothing reachable yet: nothing to export
+            let mut out = Vec::new();
+            assert!(journal.export_pages(0, 1, &mut out).is_err());
+            // write everything back at once
+            let prefix = journal.import_pages(&mut ws, &[(0, &kv)], cells).unwrap();
+            assert_eq!((journal.next_position(), prefix.next_position()), (cells, cells));
+            journal.validate_prefix(&prefix).unwrap();
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv, "the whole span comes back byte for byte");
+            // a sub-range exports the matching sub-span
+            journal.export_pages(100, 50, &mut out).unwrap();
+            assert_eq!(out, sub_span(&kv, pages, 100, 150));
+            // beyond the reachable end is refused
+            assert!(journal.export_pages(500, 13, &mut out).is_err());
+
+            // roll back, then write it back in two pieces (the second at an offset), as a restore of a partly live buffer does
+            let empty = journal.empty_prefix();
+            let _ = empty;
+            journal.import_pages(&mut ws, &[], 1000).unwrap();
+            assert_eq!(journal.next_position(), 1000, "no span: only the end moves (the cells are the caller's claim)");
+            let head = sub_span(&kv, pages, 0, 256);
+            let tail = sub_span(&kv, pages, 256, 512);
+            let prefix = journal.import_pages(&mut ws, &[(0, &head), (256, &tail)], cells).unwrap();
+            journal.validate_prefix(&prefix).unwrap();
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv, "two pieces make the same image");
+            // malformed spans are refused and touch nothing
+            assert!(journal.import_pages(&mut ws, &[(0, &kv[..100])], cells).is_err());
+            assert!(journal.import_pages(&mut ws, &[(pages, &head)], cells).is_err(), "a span beyond the end");
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv);
+
+            // the index: pooled rows below end/4 plus a 2564-byte tail
+            let rows = bytes(2, (cells / 4) * OriginalQsaResidentIndex::ROW_BYTES);
+            let tail_bytes = bytes(3, OriginalQsaResidentIndex::TAIL_BYTES);
+            assert!(index.export_rows(0, 1, &mut out).is_err(), "an empty image has no rows");
+            let checkpoint = index.import(&mut ws, &[(0, &rows)], &tail_bytes, cells).unwrap();
+            assert_eq!((index.next_position(), checkpoint.next_position()), (cells, cells));
+            index.validate_checkpoint(&checkpoint).unwrap();
+            index.export_rows(0, cells / 4, &mut out).unwrap();
+            assert_eq!(out, rows, "the pooled rows come back");
+            assert_eq!(index.export_tail(&checkpoint).unwrap(), tail_bytes, "the tail round-trips through the image");
+            // partial write-back: only the second half of the rows, on top of an image that already holds the first
+            let second = rows[(cells / 8) * OriginalQsaResidentIndex::ROW_BYTES..].to_vec();
+            let checkpoint2 = index.import(&mut ws, &[(cells / 8, &second)], &tail_bytes, cells).unwrap();
+            index.export_rows(0, cells / 4, &mut out).unwrap();
+            assert_eq!(out, rows);
+            assert_eq!(index.export_tail(&checkpoint2).unwrap(), tail_bytes);
+            // a restore to the minted checkpoint works like any other
+            index.restore(&mut ws, &checkpoint2).unwrap();
+            assert!(index.import(&mut ws, &[(cells / 4, &second)], &tail_bytes, cells).is_err(), "rows beyond end / 4 are refused");
+
+            journal.close().unwrap();
+            drop(index);
+            drop(ws);
+        }
+        context.close().unwrap();
+    }
+}

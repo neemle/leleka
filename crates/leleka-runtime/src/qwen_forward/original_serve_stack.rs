@@ -540,6 +540,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
     }
 
+    /// Verification arm: while set, requests read their whole prompt on the grid without using or changing the prefix
+    /// cache (the reference a cached request must reproduce).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_bypass(&mut self, bypass: bool) {
+        if let Some(prefix) = self.prefix.as_mut() {
+            prefix.set_bypass(bypass);
+        }
+    }
+
     /// The prefix cache's summary for a front router (`None` when the cache is off).
     #[allow(dead_code)]
     pub(crate) fn prefix_summary(&self, max_heads: usize) -> Option<PrefixSummary> {

@@ -142,6 +142,8 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     seen_block_bytes: Option<usize>,
     park_ms_request: f64,
     admitted_request: u64,
+    /// Verification: the next requests neither look up nor add checkpoints (a full read on the same grid).
+    bypass: bool,
 }
 
 fn lcp(a: &[i32], b: &[i32]) -> usize {
@@ -171,7 +173,13 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             seen_block_bytes: None,
             park_ms_request: 0.0,
             admitted_request: 0,
+            bypass: false,
         }
+    }
+
+    /// While set, requests read their whole prompt from 0 on the grid and leave the store alone.
+    pub(super) fn set_bypass(&mut self, bypass: bool) {
+        self.bypass = bypass;
     }
 
     pub(super) fn block_tokens(&self) -> usize {
@@ -231,6 +239,10 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let g = self.block_tokens;
         self.park_ms_request = 0.0;
         self.admitted_request = 0;
+        if self.bypass {
+            self.req = None;
+            return Ok(None);
+        }
         self.store.tick(prompt.len());
         let limit = prompt.len().saturating_sub(1);
         self.req = Some(Req { limit, last_grid: limit / g * g });
