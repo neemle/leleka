@@ -118,7 +118,7 @@ log "starting leleka-inference (sm: $(sha256sum "$BIN/leleka-inference" | cut -c
 eval "\"$BIN/leleka-inference\" --listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN \
   --shard0 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf\" \
   --shard1 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf\" \
-  --gpu 0 --gpu-budget ${E2E_GPU_BUDGET:-30064771072} --context-tokens 262144 \
+  --gpu 0 --gpu-budget ${E2E_GPU_BUDGET:-25769803776} --context-tokens 262144 \
   --kar-archive-fd $FD --kar-provenance \"$A/qwen-iq3-s-l2-v4.kar.provenance.json\" \
   --mtp-pack \"$A/data/mtp-rt\" --mtp-staging \"$G/mtp-staging-own\" \
   --backend-mode original ${E2E_ENGINE_ARGS:-} >\"$OUT/inference.log\" 2>&1 &"
