@@ -161,9 +161,19 @@ rss() { awk '/VmRSS/{print int($2/1024)" MiB"}' /proc/$1/status; }
 log "rss after load: inference $(rss "$PID_INF"), strata-next $(rss "$PID_STR"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 
 # ---- client ------------------------------------------------------------------------------------------------------
-python3 -I "$CLIENT" --base http://127.0.0.1:8081 --key-file "$KEYFILE" --model qwen-iq3 --out "$OUT/results.json" \
-  --scenarios "${E2E_SCENARIOS:-all}" --context-dir "$CONTEXT" --pids "inference=$PID_INF,strata=$PID_STR,daemon=$PID_DAE" ${E2E_CLIENT_ARGS:-} 2>&1 | tee "$OUT/client.log"
-RC=${PIPESTATUS[0]}
+bash "$HERE/sample_env.sh" "$OUT/env.tsv" "${E2E_SAMPLE_S:-30}" "inference=$PID_INF" "strata=$PID_STR" "daemon=$PID_DAE" >/dev/null 2>&1 &
+PID_SAMPLER=$!
+if [ -n "${E2E_RUN_CMD:-}" ]; then
+  # an external client (the Codex CLI jobs): it gets the base URL and a key variable; the key file stays private
+  export E2E_BASE_URL=http://127.0.0.1:8081 E2E_MODEL=qwen-iq3 E2E_OUT_DIR="$OUT"
+  E2E_API_KEY=$(cat "$KEYFILE") bash -c "$E2E_RUN_CMD" 2>&1 | tee "$OUT/client.log"
+  RC=${PIPESTATUS[0]}
+else
+  python3 -I "$CLIENT" --base http://127.0.0.1:8081 --key-file "$KEYFILE" --model qwen-iq3 --out "$OUT/results.json" \
+    --scenarios "${E2E_SCENARIOS:-all}" --context-dir "$CONTEXT" --pids "inference=$PID_INF,strata=$PID_STR,daemon=$PID_DAE" ${E2E_CLIENT_ARGS:-} 2>&1 | tee "$OUT/client.log"
+  RC=${PIPESTATUS[0]}
+fi
+kill "$PID_SAMPLER" 2>/dev/null
 log "client exit status $RC"
 log "engine stderr tail (request outcome lines):"
 grep -E 'leleka-serve request|panicked|ERROR|error' "$OUT/inference.log" | tail -n 15 | cut -c1-300

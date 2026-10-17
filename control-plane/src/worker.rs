@@ -915,6 +915,17 @@ pub(crate) async fn finish(
     disconnected: bool,
     status: &RwLock<WorkerStatus>,
 ) -> Result<(), String> {
+    // One line per generation: the operator's only per-request record (no prompt or output text).
+    crate::elog!(
+        "generation done: finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        done.finish,
+        done.prompt_tokens,
+        done.reused.unwrap_or(0),
+        done.generated,
+        done.prompt_ms,
+        done.decode_ms,
+        disconnected
+    );
     let event = Event::Done(done.clone());
     match command.result.take() {
         GenerationResult::Buffered(sender) => {
