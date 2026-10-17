@@ -97,7 +97,7 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) resident_budget_gib: f64,
     /// EXPERIMENTAL, port-only (`LELEKA_ORIGINAL_SERVE_SEED`): at the end of each request's prompt phase the experts the
     /// prompt's own prefill routed to replace the least-routed resident ones, in one batch of at most this many swaps
-    /// (0: off, the default). See `original_serve_seed`.
+    /// (0: off). Default when the configuration comes from the environment: `DEFAULT_SEED_SWAPS` (on); `ExpertTierConfig::off()` keeps 0. See `original_serve_seed`.
     pub(crate) seed_swaps: usize,
     /// `_SEED_KEEP`: routed-row credit given to every resident expert when ranking the seed's swaps (the blend with the
     /// starting profile; 0 = the prompt's counts alone).
@@ -206,6 +206,9 @@ impl ExpertTierConfig {
         if let Some(v) = var("RESIDENT_BUDGET_GIB") {
             config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
+        // Default ON (operator decision: long-running agent sessions; a fresh process starts from the prompt's own
+        // routing). `LELEKA_ORIGINAL_SERVE_SEED=off` restores the plain profile start.
+        config.seed_swaps = super::original_serve_seed::DEFAULT_SEED_SWAPS;
         if let Some(v) = var("SEED") {
             config.seed_swaps = match v.as_str() {
                 "off" | "no" | "0" => 0,
