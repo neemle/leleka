@@ -362,11 +362,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     let identity = format!("qwen4exp:{PINNED_MODEL}:kv={:?}:resident={}", config.kv_format, config.kv_resident);
                     let serve = PrefixServe::new(prefix_config.clone(), config.capacity, bytes, &identity);
                     operator_note(&format!(
-                        "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} KiB per token, host memory available {:?} MiB, namespace {}",
+                        "prefix cache on: block/grid {} tokens, budget {} MiB, state ~{} MiB + {} B per token, host memory available {:?} MiB, namespace {}",
                         serve.block_tokens(),
                         bytes >> 20,
                         PARKED_STATE_ESTIMATE >> 20,
-                        PARKED_BYTES_PER_TOKEN >> 10,
+                        PARKED_BYTES_PER_TOKEN,
                         available.map(|b| b >> 20),
                         crate::prefix_cache::summary::hex(serve.namespace())
                     ));

@@ -35,7 +35,8 @@ pub(crate) enum PrefixBudget {
 #[derive(Clone, Debug)]
 pub(crate) struct PrefixConfig {
     pub(crate) budget: PrefixBudget,
-    /// Tokens per block and per chunk-grid step; 0 = `min(capacity, 2048)`.
+    /// Tokens per block and per chunk-grid step; 0 = the prefill capacity (a grid step is then one full chunk, so the prefill runs
+    /// at the speed of the chunk size the operator chose).
     pub(crate) block_tokens: usize,
     pub(crate) max_nodes: usize,
     /// Host memory that must stay available after an insertion.
@@ -63,7 +64,7 @@ impl PrefixConfig {
         Ok(())
     }
     pub(crate) fn resolved_block(&self, capacity: usize) -> usize {
-        if self.block_tokens == 0 { capacity.min(2048) } else { self.block_tokens }
+        if self.block_tokens == 0 { capacity } else { self.block_tokens }
     }
     /// Budget in bytes for the host memory available now; 0 = off.
     pub(crate) fn resolve_budget(&self, mem_available: Option<u64>) -> u64 {
@@ -758,8 +759,9 @@ mod tests {
     #[test]
     fn config_resolution_follows_the_operator() {
         let cfg = PrefixConfig::auto();
-        assert_eq!(cfg.resolved_block(8192), 2048);
+        assert_eq!(cfg.resolved_block(8192), 8192);
         assert_eq!(cfg.resolved_block(1024), 1024);
+        assert_eq!(PrefixConfig { block_tokens: 2048, ..PrefixConfig::auto() }.resolved_block(8192), 2048);
         assert!(cfg.validate(1024).is_ok());
         assert!(PrefixConfig { block_tokens: 300, ..PrefixConfig::auto() }.validate(1024).is_err());
         assert!(PrefixConfig { block_tokens: 4096, ..PrefixConfig::auto() }.validate(2048).is_err());

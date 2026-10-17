@@ -79,7 +79,7 @@ pub(super) fn published_prefix_summary() -> Option<String> {
 pub struct PrefixCacheOptions {
     /// Host-RAM budget in bytes: `None` = auto from the memory available when the stack opens, `Some(0)` = off.
     pub budget_bytes: Option<u64>,
-    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = `min(capacity, 2048)`.
+    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
     pub block_tokens: usize,
 }
 
