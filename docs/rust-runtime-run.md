@@ -148,8 +148,7 @@ What a client can rely on, and what it cannot (verified with a scripted engine o
 
 * `max_output_tokens` above `runtime.max_output_tokens` (default 4096, the runtime facade's own cap) is refused with a message;
   an omitted value is clamped to that cap instead of the usual 32768.
-* The runtime accepts 256 generations per epoch; after that every request fails with `generation_capacity` until the runtime
-  is restarted and loaded again (`api_over_runtime::documents_the_256_generations_per_runtime_epoch_limit`).
+* The runtime keeps a bounded window (16384) of recent generation identities to refuse a replayed id; it no longer ends after 256 generations.
 * Images, `reasoning_budget_tokens`, `strata_tune` and `experimental_speed_projection` are refused: the text contract cannot carry them.
 * `usage.output_tokens` is the engine's count; `reasoning_tokens` is approximate.
 * Credential handling: the runtime token comes from the environment variable named by `token_env`, is never printed, and the address

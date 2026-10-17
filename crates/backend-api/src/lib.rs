@@ -11,9 +11,11 @@ use std::sync::{
 };
 
 mod load_mode;
+mod recent_ids;
 #[cfg(feature = "scripted")]
 pub mod scripted;
 pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
+pub use recent_ids::{DEFAULT_RECENT_IDS, RecentIds};
 
 /// Version understood by this crate and advertised in [`BackendIdentity`].
 // Version 2 replaces independent capability axes with explicit model tuples.

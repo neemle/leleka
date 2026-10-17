@@ -4,7 +4,7 @@ use leleka_backend_api as api;
 use prost::Message;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
@@ -49,7 +49,7 @@ struct State {
     loaded: Option<api::LoadedModel>,
     capabilities: api::BackendCapabilities,
     operations: HashMap<String, Operation>,
-    requests: HashSet<String>,
+    requests: api::RecentIds,
     lifecycle_busy: bool,
     active: Option<String>,
     stopping: bool,
@@ -163,7 +163,7 @@ impl RuntimeServer {
                     loaded: None,
                     capabilities: api::BackendCapabilities::default(),
                     operations: HashMap::new(),
-                    requests: HashSet::new(),
+                    requests: api::RecentIds::default(),
                     lifecycle_busy: false,
                     active: None,
                     stopping: false,
@@ -554,7 +554,6 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             }
             if state.active.is_some()
                 || state.lifecycle_busy
-                || state.requests.len() >= MAX_IDS
                 || state.stopping
                 || state.sequence == u64::MAX
             {
@@ -572,7 +571,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             if !state.capabilities.supports(&loaded.descriptor) {
                 return Err(refusal(tonic::Code::FailedPrecondition, "model_not_ready"));
             }
-            state.requests.insert(command.request_id.clone());
+            state.requests.insert(&command.request_id);
             state.active = Some(command.request_id.clone());
             publish(&self.inner, &mut state);
             loaded
@@ -1428,36 +1427,41 @@ mod tests {
         task.await.unwrap();
     }
     #[tokio::test(flavor = "current_thread")]
-    async fn runtime_rpc_accepted_identity_never_authorizes_retry_when_capacity_is_full() {
+    async fn runtime_rpc_accepted_identity_stays_fenced_while_a_full_ledger_rolls_over() {
         let (mut client, server, stop, task, _, _, _) = fixture().await;
         let (epoch, handle) = load_fixture(&mut client).await;
         let accepted = request(&epoch, &handle, "A");
         let other_active = Uuid::new_v4().to_string();
         {
             let mut state = server.inner.state.lock().unwrap();
-            state.requests.insert(accepted.request_id.clone());
-            for _ in state.requests.len()..MAX_IDS {
-                state.requests.insert(Uuid::new_v4().to_string());
+            let capacity = state.requests.capacity();
+            // The accepted identity is the newest of a full ledger.
+            for _ in 1..capacity {
+                state.requests.insert(&Uuid::new_v4().to_string());
             }
+            state.requests.insert(&accepted.request_id);
+            assert_eq!(state.requests.len(), capacity);
         }
-        // A full ledger and a busy slot must both retain the accepted fence.
+        // A busy slot or a repeated identity is refused, whatever the ledger holds.
         for active in [None, Some(accepted.request_id.clone()), Some(other_active)] {
             server.inner.state.lock().unwrap().active = active.clone();
             let duplicate = client.generate(accepted.clone()).await.err().unwrap();
             assert_eq!(duplicate.code(), tonic::Code::AlreadyExists);
             assert_eq!(duplicate.message(), "generation_not_replayed");
             assert!(duplicate.metadata().get("x-leleka-accepted").is_none());
-            // A new identity still receives the proven unaccepted refusal.
-            let fresh = client
-                .generate(request(&epoch, &handle, "A"))
-                .await
-                .err()
-                .unwrap();
-            assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
-            assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
+            if active.is_some() {
+                // A new identity meets the busy slot, not a full ledger, and is proven unaccepted.
+                let fresh = client
+                    .generate(request(&epoch, &handle, "A"))
+                    .await
+                    .err()
+                    .unwrap();
+                assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
+                assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
+            }
             let state = server.inner.state.lock().unwrap();
             assert_eq!(state.active, active);
-            assert_eq!(state.requests.len(), MAX_IDS);
+            assert_eq!(state.requests.len(), state.requests.capacity());
             assert!(state.requests.contains(&accepted.request_id));
         }
         drop(client);

@@ -31,7 +31,7 @@ use leleka_backend_api::{
     BACKEND_API_VERSION, Backend, BackendCapabilities, BackendError, BackendIdentity,
     ContractError, ErrorCode, FinishReason, GenerationEvent, GenerationRequest, GenerationSink,
     GenerationStream, GenerationTerminal, InferenceMode, LOAD_CONFIG_VERSION, LoadedModel,
-    ModelDescriptor, RuntimeConfig, SupportedModelTuple, Usage,
+    ModelDescriptor, RecentIds, RuntimeConfig, SupportedModelTuple, Usage,
 };
 use leleka_cuda_driver::Driver;
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
@@ -41,7 +41,6 @@ pub use measurement::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -620,7 +619,7 @@ fn spawn_backend_configured(
     Ok(Box::new(Proxy {
         tx,
         shared,
-        seen: HashSet::new(),
+        seen: RecentIds::default(),
         kar_configured,
         mtp_configured,
         kar_experts_configured,
@@ -648,7 +647,7 @@ struct Shared {
 struct Proxy {
     tx: SyncSender<Command>,
     shared: Arc<Shared>,
-    seen: HashSet<String>,
+    seen: RecentIds,
     kar_configured: bool,
     mtp_configured: bool,
     kar_experts_configured: bool,
@@ -791,9 +790,6 @@ impl Backend for Proxy {
         if self.seen.contains(&request.request_id) {
             return Err(invalid("generation request was already accepted"));
         }
-        if self.seen.len() == 256 {
-            return Err(exhausted("generation identity registry is full"));
-        }
         let cancel = Arc::new(AtomicBool::new(false));
         *self
             .shared
@@ -811,7 +807,7 @@ impl Backend for Proxy {
         }
         let result = self.wait(rx);
         if result.is_ok() {
-            self.seen.insert(id);
+            self.seen.insert(&id);
         } else {
             clear_active(&self.shared);
         }
@@ -3415,7 +3411,7 @@ mod tests {
         let mut proxy = Proxy {
             tx,
             shared,
-            seen: HashSet::new(),
+            seen: RecentIds::default(),
             kar_configured: false,
             mtp_configured: false,
             kar_experts_configured: false,
