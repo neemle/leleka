@@ -1143,9 +1143,10 @@ async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_exce
     let (status, text) = stack
         .post("/v1/responses", &body(json!({"max_output_tokens": 1001})))
         .await;
-    assert_eq!(status, 502, "{text}");
+    // a client error: refused by the HTTP layer as a 400 before anything is queued (it used to surface as a 502)
+    assert_eq!(status, 400, "{text}");
     assert!(
-        text.contains("exceeds the runtime's limit of 1000"),
+        text.contains("exceeds the runtime's limit of 1000") && text.contains("invalid_output_limit"),
         "{text}"
     );
     assert_eq!(
@@ -1160,6 +1161,41 @@ async fn the_runtimes_output_cap_clamps_the_default_and_refuses_an_explicit_exce
         .await;
     assert_eq!(status, 200);
     assert_eq!(stack.engine.requests()[1].max_output_tokens, 1000);
+    stack.finish().await;
+}
+
+/// A prompt that cannot fit the context is the client's error: 400 `context_length_exceeded` from the HTTP layer
+/// (found by the e2e run: it used to be a 502 `generation_failed` after queueing), and a default output budget leaves
+/// the engine's 8-token margin so a prompt that just fits is served instead of refused.
+#[tokio::test]
+async fn a_prompt_that_cannot_fit_the_context_is_a_400_and_the_default_budget_keeps_the_margin() {
+    let stack = Stack::start_with("bw-context", |config| config.max_context = 600).await;
+    // explicit budget that does not fit
+    let (status, text) = stack
+        .post("/v1/responses", &body(json!({"max_output_tokens": 4000})))
+        .await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("context_length_exceeded"), "{text}");
+    // a prompt longer than the context
+    let long = "word ".repeat(2000);
+    let (status, text) = stack
+        .post("/v1/responses", &body(json!({"input": long})))
+        .await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("context_length_exceeded"), "{text}");
+    assert!(stack.engine.requests().is_empty(), "nothing reached the engine");
+    // a request that fits, with the default budget: prompt + max_new + 8 == context at most
+    stack.engine.push(Script::stop_with(&["a"], usage(1, 1, 0)));
+    let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
+    assert_eq!(status, 200, "{text}");
+    let seen = &stack.engine.requests()[0];
+    let prompt_tokens = stack.tokenizer.encode(&seen.prompt, true).unwrap().len();
+    assert!(
+        prompt_tokens + seen.max_output_tokens as usize + 8 <= 600,
+        "{} + {} + 8 > 600",
+        prompt_tokens,
+        seen.max_output_tokens
+    );
     stack.finish().await;
 }
 

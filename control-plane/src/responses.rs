@@ -1087,6 +1087,9 @@ pub async fn count_input_tokens(
     }
 }
 
+/// The engines refuse a request unless `prompt + max_new + 8 <= context`.
+const CONTEXT_MARGIN_TOKENS: usize = 8;
+
 fn queue_error(error: crate::queue::Error) -> Response {
     match error {
         crate::queue::Error::Expired => api_error(
@@ -1153,18 +1156,55 @@ pub async fn create(
         Ok(prepared) => prepared,
         Err(error) => return *error,
     };
-    let (remaining, output_cap) = {
+    let (max_context, output_cap) = {
         let worker = state.worker.read().await;
-        let remaining = worker
-            .max_context
-            .map(|context| {
-                context
-                    .saturating_sub(token_ids.len())
-                    .min(u32::MAX as usize) as u32
-            })
-            .unwrap_or(32768);
-        (remaining, worker.output_cap.unwrap_or(u32::MAX))
+        (worker.max_context, worker.output_cap.unwrap_or(u32::MAX))
     };
+    // The worker refuses `prompt + max_new + 8 > context` and an output budget above the runtime's cap, but only after the
+    // request was queued, as a 502. These are client errors: answer them here, as 400, before anything is queued.
+    let prompt_tokens = token_ids.len();
+    let remaining = max_context
+        .map(|context| {
+            context
+                .saturating_sub(prompt_tokens)
+                .saturating_sub(CONTEXT_MARGIN_TOKENS)
+                .min(u32::MAX as usize) as u32
+        })
+        .unwrap_or(32768);
+    if let Some(context) = max_context
+        && (remaining == 0
+            || request
+                .max_output_tokens
+                .is_some_and(|new| u64::from(new) > u64::from(remaining)))
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "context_length_exceeded",
+            Some("input"),
+            &format!(
+                "the prompt has {prompt_tokens} tokens and the output budget is {}; the model's context is {context} tokens                  (prompt + output budget + {CONTEXT_MARGIN_TOKENS} tokens of margin must fit)",
+                request
+                    .max_output_tokens
+                    .map_or_else(|| "unset".to_owned(), |n| n.to_string()),
+            ),
+        );
+    }
+    if request
+        .max_output_tokens
+        .is_some_and(|new| new > output_cap)
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "invalid_output_limit",
+            Some("max_output_tokens"),
+            &format!(
+                "max_output_tokens {} exceeds the runtime's limit of {output_cap}",
+                request.max_output_tokens.unwrap_or_default()
+            ),
+        );
+    }
     let generate = Generate {
         token_ids,
         max_new: request

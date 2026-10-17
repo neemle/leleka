@@ -79,7 +79,7 @@ class Client:
                 return res
             event, data = None, []
             while True:
-                line = r.fp.readline()
+                line = r.readline()
                 if not line:
                     break
                 now = time.monotonic() - t0
