@@ -89,6 +89,10 @@ pub struct Needs {
     pub binary_has_sm86: Option<bool>,
     /// Ports already owned by this deployment's own running service are not conflicts.
     pub service_running: bool,
+    /// The public API is bound beyond the loopback interface (`--api-bind`).
+    pub api_bind_open: bool,
+    /// The sealed archive comes from the parent process (`--kar-fd`): the service does not copy it.
+    pub kar_fd_inherited: bool,
     /// Expert profile present, and its digest is the pinned one (only meaningful for profiles that name one).
     pub expert_profile: Option<ExpertProfileState>,
 }
@@ -311,6 +315,15 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
 
     // 3. RAM
     let ram = &facts.memory;
+    // An inherited sealed archive is already counted in the parent's memory: only the engine's own need remains.
+    let min_available = if needs.kar_fd_inherited {
+        profile
+            .min_ram_available_bytes
+            .saturating_sub(ARCHIVE_BYTES)
+            .max(4 * GIB)
+    } else {
+        profile.min_ram_available_bytes
+    };
     if ram.available == 0 && ram.total == 0 {
         checks.push(check(
             "ram",
@@ -330,23 +343,23 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
                 gib(profile.min_ram_total_bytes)
             ));
         }
-        if ram.available < profile.min_ram_available_bytes {
+        if ram.available < min_available {
             level = Level::Fail;
             problems.push(format!(
                 "{} available is below the {} needed to start (kar_source={})",
                 gib(ram.available),
-                gib(profile.min_ram_available_bytes),
+                gib(min_available),
                 profile.kar_source.as_str()
             ));
         }
         if let Some(limit) = facts.cgroup_memory_max
-            && limit < profile.min_ram_available_bytes
+            && limit < min_available
         {
             level = Level::Fail;
             problems.push(format!(
                 "the cgroup memory limit {} is below the {} needed",
                 gib(limit),
-                gib(profile.min_ram_available_bytes)
+                gib(min_available)
             ));
         }
         let fix = if level == Level::Fail {
@@ -606,6 +619,16 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             "loopback ports",
             format!("already in use: {}", busy.join(", ")),
             Some("stop the other listener or pick other ports with --api-port / --engine-port / --daemon-port".into()),
+        ));
+    }
+
+    if needs.api_bind_open {
+        checks.push(check(
+            "api-bind",
+            Level::Warn,
+            "API listen address",
+            "the API is bound beyond the loopback interface; the bearer key is its only protection and there is no TLS".into(),
+            Some("publish the port to 127.0.0.1 only (docker run -p 127.0.0.1:8081:8081) or put a TLS proxy / SSH tunnel in front".into()),
         ));
     }
 

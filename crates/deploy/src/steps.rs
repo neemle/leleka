@@ -258,10 +258,15 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
 }
 
 pub async fn probe_ready(ctx: &Context) -> bool {
-    let Ok(key) = std::fs::read_to_string(ctx.paths.api_key()) else {
+    probe_ready_at(&ctx.paths, &ctx.opts.ports.api).await
+}
+
+/// `GET /ready` with the key of `paths`. False on any failure (no key, nothing listening, 503).
+pub async fn probe_ready_at(paths: &Paths, api: &str) -> bool {
+    let Ok(key) = std::fs::read_to_string(paths.api_key()) else {
         return false;
     };
-    let Ok(address) = ctx.opts.ports.api.parse() else {
+    let Some(address) = crate::config::probe_address(api) else {
         return false;
     };
     matches!(http::get(address, "/ready", Some(key.trim_end()), Duration::from_secs(3)).await, Ok(r) if r.status == 200)

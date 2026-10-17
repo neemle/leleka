@@ -2,7 +2,7 @@
 use crate::{
     cli::{Command, Environment, USAGE, UpOptions, parse},
     plan::{Context, Mode, Step, StepState, UnitScopeTag, gather, plan_steps, render_plan},
-    preflight::{Level, Report},
+    preflight::Report,
     profile::{BUILTIN, Profile},
     steps::{self, gather_fs, say},
     supervisor,
@@ -197,6 +197,9 @@ pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
             Ok(0)
         }
         Mode::Foreground => {
+            if let Some(fd) = ctx.opts.kar_fd {
+                crate::sealed::check_inherited_archive(fd, crate::profile::ARCHIVE_BYTES)?;
+            }
             if steps::probe_ready(ctx).await {
                 say("a supervisor for this state directory is already ready");
                 summary(ctx, config);
@@ -210,7 +213,7 @@ pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
             }
             let options = supervisor::Options {
                 config: ctx.paths.run_config(),
-                kar_fd: None,
+                kar_fd: ctx.opts.kar_fd,
             };
             let run = supervisor::run(options);
             tokio::pin!(run);
@@ -316,31 +319,41 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
     eprintln!("{text}");
 }
 
+/// Which systemd unit of this deployment exists (system first), judged by the unit file.
+fn installed_scope(paths: &crate::layout::Paths) -> Option<UnitScopeTag> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    [UnitScopeTag::System, UnitScopeTag::User]
+        .into_iter()
+        .find(|scope| {
+            crate::units::unit_path(scope.scope(), home.as_deref(), paths.unit_name())
+                .is_ok_and(|path| path.is_file())
+        })
+}
+
+/// Cheap by design (the container health check runs it every 30 s): no GPU probe, no hashing.
 async fn status(opts: UpOptions) -> i32 {
-    let ctx = gather(&opts, &env_var);
-    let status: Option<Value> = std::fs::read_to_string(ctx.paths.status_file())
+    let paths = opts.dirs.paths();
+    let api = crate::config::RunConfig::read(&paths.run_config())
+        .map(|config| config.ports.api)
+        .unwrap_or_else(|_| opts.ports.api.clone());
+    let status: Option<Value> = std::fs::read_to_string(paths.status_file())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
-    let ready = steps::probe_ready(&ctx).await;
-    let unit = match ctx.mode {
-        Mode::Systemd(_) => {
-            let scope = if let Mode::Systemd(scope) = ctx.mode {
-                scope
-            } else {
-                UnitScopeTag::User
-            };
+    let ready = steps::probe_ready_at(&paths, &api).await;
+    let unit = match installed_scope(&paths) {
+        Some(scope) => {
             let mut command = tokio::process::Command::new("systemctl");
             if scope == UnitScopeTag::User {
                 command.arg("--user");
             }
-            command.args(["is-active", ctx.paths.unit_name()]);
+            command.args(["is-active", paths.unit_name()]);
             command
                 .output()
                 .await
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         }
-        _ => None,
+        None => None,
     };
     if opts.json {
         println!(
@@ -353,11 +366,12 @@ async fn status(opts: UpOptions) -> i32 {
     } else {
         println!("ready: {ready}");
         if let Some(unit) = unit {
-            println!("systemd unit {}: {unit}", ctx.paths.unit_name());
+            println!("systemd unit {}: {unit}", paths.unit_name());
         }
         match status {
             Some(s) => println!(
-                "supervisor: phase {} (pid {}), engine restarts {}, updated {}\n  {}",
+                "supervisor: phase {} (pid {}), engine restarts {}, updated {}
+  {}",
                 s["phase"].as_str().unwrap_or("?"),
                 s["supervisor_pid"],
                 s["engine_restarts"],
@@ -369,7 +383,7 @@ async fn status(opts: UpOptions) -> i32 {
             ),
             None => println!(
                 "supervisor: no status file in {} (never started?)",
-                ctx.paths.run_dir().display()
+                paths.run_dir().display()
             ),
         }
     }
@@ -377,16 +391,16 @@ async fn status(opts: UpOptions) -> i32 {
 }
 
 async fn down(opts: UpOptions) -> i32 {
-    let ctx = gather(&opts, &env_var);
-    match ctx.mode {
-        Mode::Systemd(scope) => {
+    let paths = opts.dirs.paths();
+    match installed_scope(&paths) {
+        Some(scope) => {
             let mut command = tokio::process::Command::new("systemctl");
             if scope == UnitScopeTag::User {
                 command.arg("--user");
             }
-            match command.args(["stop", ctx.paths.unit_name()]).status().await {
+            match command.args(["stop", paths.unit_name()]).status().await {
                 Ok(status) if status.success() => {
-                    eprintln!("leleka: stopped {}", ctx.paths.unit_name());
+                    eprintln!("leleka: stopped {}", paths.unit_name());
                     0
                 }
                 Ok(status) => {
@@ -399,14 +413,11 @@ async fn down(opts: UpOptions) -> i32 {
                 }
             }
         }
-        _ => {
+        None => {
             eprintln!(
-                "leleka: foreground mode: stop it with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
+                "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
             );
             0
         }
     }
 }
-
-#[allow(dead_code)]
-fn unused(_: Level) {}

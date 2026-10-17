@@ -110,15 +110,16 @@ impl RunConfig {
             ));
         }
         self.profile.validate()?;
-        for (name, address) in [
-            ("api", &self.ports.api),
-            ("engine", &self.ports.engine),
-            ("daemon", &self.ports.daemon),
+        for (name, address, must_be_loopback) in [
+            ("api", &self.ports.api, false),
+            ("engine", &self.ports.engine, true),
+            ("daemon", &self.ports.daemon, true),
         ] {
             let parsed: std::net::SocketAddr = address
                 .parse()
                 .map_err(|_| format!("ports.{name} must be a literal ip:port"))?;
-            if !parsed.ip().is_loopback() {
+            // Only the API may leave the loopback interface (containers); the engine and the gateway never.
+            if must_be_loopback && !parsed.ip().is_loopback() {
                 return Err(format!(
                     "ports.{name} must be a loopback address (use an SSH tunnel for remote access)"
                 ));
@@ -246,6 +247,17 @@ impl RunConfig {
     }
 }
 
+/// The address to probe for an `ip:port` the service binds: an unspecified address (0.0.0.0, ::) is probed on
+/// the loopback interface.
+pub fn probe_address(bind: &str) -> Option<std::net::SocketAddr> {
+    let address: std::net::SocketAddr = bind.parse().ok()?;
+    Some(if address.ip().is_unspecified() {
+        std::net::SocketAddr::from(([127, 0, 0, 1], address.port()))
+    } else {
+        address
+    })
+}
+
 /// Pretty JSON with a trailing newline, the byte form that is written and compared.
 pub fn to_file_text(value: &impl Serialize) -> String {
     let mut text = serde_json::to_string_pretty(value).expect("serializable");
@@ -370,8 +382,21 @@ mod tests {
 
     #[test]
     fn validation_rejects_non_loopback_and_future_schemas() {
+        // Only the API may be bound beyond loopback (container use); the others never.
+        let mut open_api = config("rtx5090-32g");
+        open_api.ports.api = "0.0.0.0:8081".into();
+        assert!(open_api.validate().is_ok());
+        assert_eq!(
+            probe_address("0.0.0.0:8081"),
+            Some("127.0.0.1:8081".parse().unwrap())
+        );
+        assert_eq!(
+            probe_address("127.0.0.1:1"),
+            Some("127.0.0.1:1".parse().unwrap())
+        );
+        assert_eq!(probe_address("nonsense"), None);
         let mut bad = config("rtx5090-32g");
-        bad.ports.api = "0.0.0.0:8081".into();
+        bad.ports.engine = "0.0.0.0:18766".into();
         assert!(bad.validate().unwrap_err().contains("loopback"));
         let mut bad = config("rtx5090-32g");
         bad.schema_version = 9;

@@ -303,7 +303,10 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
         })
     };
     let (api_addr, engine_addr, daemon_addr) = (
-        parse("api", &config.ports.api)?,
+        crate::config::probe_address(&config.ports.api).ok_or(Failure {
+            code: 2,
+            message: "ports.api is not an ip:port".into(),
+        })?,
         parse("engine", &config.ports.engine)?,
         parse("daemon", &config.ports.daemon)?,
     );

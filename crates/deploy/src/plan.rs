@@ -198,7 +198,12 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
             profile = Err(message);
         }
     }
-    let mode = resolve_mode(opts.mode, &facts, user_session_available(var));
+    let choice = if opts.kar_fd.is_some() && opts.mode == ModeChoice::Auto {
+        ModeChoice::Foreground
+    } else {
+        opts.mode
+    };
+    let mode = resolve_mode(choice, &facts, user_session_available(var));
     let service_user = if matches!(mode, Mode::Systemd(UnitScopeTag::System)) {
         opts.service_user
             .clone()
@@ -232,6 +237,9 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
             .and_then(|m| m.as_ref().ok())
             .map(Manifest::has_sm86),
         service_running: service_running(&paths),
+        kar_fd_inherited: opts.kar_fd.is_some(),
+        api_bind_open: crate::config::probe_address(&opts.ports.api)
+            .is_some_and(|a| !a.ip().is_loopback()),
         expert_profile: None,
     };
     let (config, report) = match &profile {

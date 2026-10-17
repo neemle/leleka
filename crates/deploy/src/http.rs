@@ -92,10 +92,7 @@ pub fn parse_response(raw: &[u8]) -> Result<Response, String> {
 fn dechunk(body: &str) -> String {
     let mut out = String::new();
     let mut rest = body;
-    while let Some((size_line, after)) = rest.split_once(
-        "
-",
-    ) {
+    while let Some((size_line, after)) = rest.split_once("\r\n") {
         let Ok(size) = usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16)
         else {
             break;
@@ -104,10 +101,7 @@ fn dechunk(body: &str) -> String {
             break;
         }
         out.push_str(&after[..size]);
-        rest = after[size..].trim_start_matches(
-            "
-",
-        );
+        rest = after[size..].trim_start_matches("\r\n");
     }
     out
 }

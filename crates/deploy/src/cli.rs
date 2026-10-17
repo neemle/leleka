@@ -25,7 +25,9 @@ UP / PREFLIGHT OPTIONS
   --bin-src DIR             where to take the six binaries from (default: the directory of this binary)
   --mode auto|system|user|foreground|none
   --foreground              same as --mode foreground (WSL without systemd, containers, terminals)
-  --api-port N              API port on 127.0.0.1 (default 8081)
+  --api-port N              API port (default 8081)
+  --api-bind IP             API listen address (default 127.0.0.1; 0.0.0.0 only inside a container whose port
+                            is published to 127.0.0.1 or tunnelled; the key is the only protection, no TLS)
   --engine-port N           engine gRPC port (default 18766)
   --daemon-port N           gateway port (default 18080)
   --gpu-budget-gib N        override the profile's GPU memory budget
@@ -36,6 +38,8 @@ UP / PREFLIGHT OPTIONS
   --cublas-dir DIR          use this CUDA 12 cuBLAS directory instead of searching / downloading
   --no-install-cublas       fail instead of downloading cuBLAS 12.9.1.4
   --timeout-s N             wait this long for readiness (default 3600)
+  --kar-fd N                an already sealed KAR memfd inherited from the parent process: not copied again,
+                            its RAM is not required (foreground / --mode none only)
   --service-user NAME       system unit only: account the service runs as (default leleka, created if missing)
 
 ENVIRONMENT
@@ -71,6 +75,8 @@ pub struct UpOptions {
     pub timeout_s: u64,
     /// System unit only: the account the service runs as (created when missing). Default `leleka`.
     pub service_user: Option<String>,
+    /// An already sealed archive descriptor inherited from the parent (foreground / prepare-only runs).
+    pub kar_fd: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -103,6 +109,7 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--mode", true),
     ("--foreground", false),
     ("--api-port", true),
+    ("--api-bind", true),
     ("--engine-port", true),
     ("--daemon-port", true),
     ("--gpu-budget-gib", true),
@@ -114,6 +121,7 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--no-install-cublas", false),
     ("--timeout-s", true),
     ("--service-user", true),
+    ("--kar-fd", true),
 ];
 
 fn parse_flags(args: &[String], table: &[(&str, bool)]) -> Result<Flags, String> {
@@ -161,6 +169,19 @@ fn number<T: std::str::FromStr>(flags: &Flags, name: &str, default: T) -> Result
             .unwrap_or("")
             .parse()
             .map_err(|_| format!("{name} needs a number")),
+    }
+}
+
+/// `--api-bind IP`: where the public API listens. Loopback unless asked; the engine and the gateway always
+/// stay on loopback. A non-loopback bind is for containers (publish the port to 127.0.0.1 on the host).
+fn api_bind(flags: &Flags) -> Result<String, String> {
+    match text(flags, "--api-bind") {
+        None => Ok("127.0.0.1".into()),
+        Some(ip) => match ip.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V4(v4)) => Ok(v4.to_string()),
+            Ok(std::net::IpAddr::V6(_)) => Err("--api-bind takes an IPv4 address".into()),
+            Err(_) => Err(format!("--api-bind needs an IP address, not {ip:?}")),
+        },
     }
 }
 
@@ -235,11 +256,30 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
             }
         }
     };
+    let kar_fd = match flags.get("--kar-fd") {
+        None => None,
+        Some(_) => {
+            let fd: u32 = number(&flags, "--kar-fd", 0u32)?;
+            if !(3..=1_048_576).contains(&fd) {
+                return Err(
+                    "--kar-fd must be an inherited descriptor number of 3 or higher".into(),
+                );
+            }
+            if matches!(mode, ModeChoice::System | ModeChoice::User) {
+                return Err("--kar-fd belongs to a process that holds the descriptor; use it with --foreground or --mode none, not with a systemd unit".into());
+            }
+            Some(fd)
+        }
+    };
     if mode == ModeChoice::System && !env.root {
         return Err("--mode system needs root (use sudo), or --mode user / --foreground".into());
     }
     let ports = Ports {
-        api: format!("127.0.0.1:{}", port(&flags, "--api-port", 8081)?),
+        api: format!(
+            "{}:{}",
+            api_bind(&flags)?,
+            port(&flags, "--api-port", 8081)?
+        ),
         engine: format!("127.0.0.1:{}", port(&flags, "--engine-port", 18766)?),
         daemon: format!("127.0.0.1:{}", port(&flags, "--daemon-port", 18080)?),
     };
@@ -265,6 +305,7 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
         gpu_budget_gib: ranged(&flags, "--gpu-budget-gib", 1u64..=1024)?,
         context_tokens: ranged(&flags, "--context-tokens", 1u32..=262_144)?,
         service_user: text(&flags, "--service-user").map(str::to_owned),
+        kar_fd,
         fetch: !flags.contains_key("--no-fetch"),
         reverify: flags.contains_key("--reverify"),
         mtp_pack: text(&flags, "--mtp-pack").map(PathBuf::from),
@@ -394,6 +435,18 @@ mod tests {
         ] {
             assert!(parse_as(false, bad).is_err(), "{bad:?} should fail");
         }
+    }
+
+    #[test]
+    fn api_bind_is_explicit_and_only_for_the_api() {
+        let Command::Up(options) = parse_as(false, &["up", "--api-bind", "0.0.0.0"]).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(options.ports.api, "0.0.0.0:8081");
+        assert_eq!(options.ports.engine, "127.0.0.1:18766");
+        assert!(parse_as(false, &["up", "--api-bind", "localhost"]).is_err());
+        assert!(parse_as(false, &["up", "--api-bind", "::"]).is_err());
     }
 
     #[test]

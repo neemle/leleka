@@ -19,6 +19,11 @@ pub fn seal_file(
 }
 
 #[cfg(not(target_os = "linux"))]
+pub fn check_inherited_archive(_fd: u32, _expect_bytes: u64) -> Result<(), String> {
+    Err("inherited descriptors require Linux".into())
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn open_inherited(_fd: u32) -> Result<std::fs::File, String> {
     Err("inherited descriptors require Linux".into())
 }
@@ -131,6 +136,32 @@ mod linux {
         }
         File::open(format!("/proc/self/fd/{fd}"))
             .map_err(|e| format!("descriptor {fd} is not open in this process: {e}"))
+    }
+
+    /// The descriptor the parent passed with `--kar-fd` must be what the engine will accept: a regular, unlinked
+    /// file of the pinned length with every seal. Checked here so that the mistake surfaces before an engine start.
+    pub fn check_inherited_archive(fd: u32, expect_bytes: u64) -> Result<(), String> {
+        use std::os::unix::fs::MetadataExt;
+        let file = open_inherited(fd)?;
+        let meta = file
+            .metadata()
+            .map_err(|e| format!("cannot inspect descriptor {fd}: {e}"))?;
+        if !meta.is_file() || meta.nlink() != 0 || meta.len() != expect_bytes {
+            return Err(format!(
+                "descriptor {fd} is not an unlinked regular file of {expect_bytes} bytes (it has {} bytes, {} links)",
+                meta.len(),
+                meta.nlink()
+            ));
+        }
+        if !fcntl_get_seals(&file)
+            .map_err(|e| format!("cannot read the seals of descriptor {fd}: {e}"))?
+            .contains(SEALS)
+        {
+            return Err(format!(
+                "descriptor {fd} lacks the WRITE, GROW, SHRINK and SEAL seals"
+            ));
+        }
+        Ok(())
     }
 
     /// `leleka exec-inherit -- COMMAND ARG...`: standard input is the sealed archive. Move it to a descriptor
