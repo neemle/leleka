@@ -124,8 +124,8 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
  pub(in crate::qwen_forward) fn export_span(&self,first:usize,tokens:usize)->Result<ParkedLayerSpan>{
   if first%4!=0||tokens%4!=0||tokens==0||first+tokens>self.current.next_position() as usize{return Err(Error::InvalidPosition)}
   let(mut kv,mut index)=(Vec::new(),Vec::new());
-  self.kv.export_pages(first/4,tokens/4,&mut kv).map_err(device_error)?;
-  self.index.export_rows(first/4,tokens/4,&mut index).map_err(device_error)?;
+  {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_kv");self.kv.export_pages(first/4,tokens/4,&mut kv).map_err(device_error)?;}
+  {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_index");self.index.export_rows(first/4,tokens/4,&mut index).map_err(device_error)?;}
   Ok(ParkedLayerSpan{first_token:first,tokens,kv,index})
  }
  /// The tail of the layer's index checkpoint at its current end (what `import` needs besides the spans).
@@ -141,8 +141,8 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
   if !std::ptr::eq(context,self.context)||!self.current.0.binding.matches(&binding.identity()){return Err(Error::IdentityMismatch)}
   let index_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.index[..])).collect();
   let kv_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.kv[..])).collect();
-  let index=self.index.import(ws,&index_spans,tail,end).map_err(device_error);
-  let kv=self.kv.import_pages(ws,&kv_spans,end).map_err(device_error);
+  let index={let _p=crate::qwen_forward::original_serve_profile::span("prefix.layer_index");self.index.import(ws,&index_spans,tail,end).map_err(device_error)};
+  let kv={let _p=crate::qwen_forward::original_serve_profile::span("prefix.layer_kv");self.kv.import_pages(ws,&kv_spans,end).map_err(device_error)};
   let(index,kv)=(index?,kv?);
   self.current=ResidentQsaPrior(Rc::new(Prior{binding:self.current.0.binding.clone(),owner:self.current.0.owner.clone(),origin,layer:self.current.layer(),provider:self.current.0.provider.clone(),index,kv}));
   Ok(self.current.clone())

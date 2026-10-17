@@ -50,7 +50,7 @@ impl PrefixConfig {
             budget: PrefixBudget::Auto,
             block_tokens: 0,
             max_nodes: 1024,
-            memory_floor: 8 << 30,
+            memory_floor: 3 << 30,
             policy: PolicyParams::default(),
             laptop: false,
         }
@@ -148,6 +148,8 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     /// Verification: the next requests neither look up nor add checkpoints (a full read on the same grid).
     bypass: bool,
     last_match_us: f64,
+    /// (milliseconds of the K/V + state import, milliseconds of the draft re-anchoring) of the last hit.
+    last_import_split: (f64, f64),
 }
 
 fn lcp(a: &[i32], b: &[i32]) -> usize {
@@ -180,7 +182,13 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             admitted_request: 0,
             bypass: false,
             last_match_us: 0.0,
+            last_import_split: (0.0, 0.0),
         }
+    }
+
+    /// (import, draft re-anchoring) milliseconds of the last hit.
+    pub(super) fn last_import_split(&self) -> (f64, f64) {
+        self.last_import_split
     }
 
     /// Microseconds the last lookup took (also on a miss).
@@ -264,6 +272,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let Some(hit) = found else {
             self.store.record_miss();
             self.last_match_us = match_us;
+            // the caller resets the owners to the empty prompt, which also rewrites the first index row: no cell of the
+            // buffer is claimed any more, even if the request is cancelled before its first chunk
+            self.live.clear();
             return Ok(None);
         };
         // Cells of the positional buffer that already hold this prefix. A request that extends everything the buffer
@@ -281,9 +292,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         // the import overwrites every cell from the first named block on
         self.live.truncate(if blocks.is_empty() { common } else { first_block * g });
         device.import(state, &blocks)?;
+        let imported_ms = started.elapsed().as_secs_f64() * 1e3;
         device.restore_draft(state, hit.tokens)?;
         let copied_tokens = blocks.len() * g;
         let import_ms = started.elapsed().as_secs_f64() * 1e3;
+        self.last_import_split = (imported_ms, import_ms - imported_ms);
         self.live.clear();
         self.live.extend_from_slice(&prompt[..hit.tokens]);
         self.last_match_us = match_us;
@@ -601,6 +614,26 @@ mod tests {
     }
 
     #[test]
+    fn a_miss_resets_the_owners_so_nothing_is_claimed_even_if_the_request_is_cancelled_before_its_first_chunk() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 0, 4, 10);
+        request(&mut s, &mut d, &a, None);
+        assert_eq!(s.live_tokens(), a.len() - 1);
+        // another session misses: the owners are reset (the empty-prompt rollback rewrites the first index row), then the
+        // request is cancelled before it read anything
+        let b = session(2, 0, 4, 10);
+        assert_eq!(s.begin(&mut d, &b).unwrap(), None);
+        assert_eq!(s.live_tokens(), 0);
+        s.finish(true);
+        // A comes back: it resumes from its checkpoints and every cell is written back (none is claimed from the buffer)
+        let (start, digest) = request(&mut s, &mut d, &a, None);
+        let start = start.unwrap();
+        assert_eq!((start.resume, start.copied_tokens), (4 * G, 4 * G));
+        assert_eq!(digest, full_digest(&a));
+    }
+
+    #[test]
     fn the_same_session_continuing_copies_no_cells() {
         let mut s = serve();
         let mut d = Fake::new();
@@ -692,7 +725,7 @@ mod tests {
     fn low_host_memory_skips_the_checkpoint_instead_of_building_it() {
         let mut s = serve();
         let mut d = Fake::new();
-        d.available = Some(1 << 20); // below the 8 GiB floor
+        d.available = Some(1 << 20); // below the 3 GiB floor
         let a = session(1, 0, 3, 10);
         let start = s.begin(&mut d, &a).unwrap();
         assert_eq!(start, None);
@@ -734,5 +767,8 @@ mod tests {
         assert_eq!(PrefixConfig { budget: PrefixBudget::Bytes(5), ..PrefixConfig::auto() }.resolve_budget(None), 5);
         assert_eq!(PrefixConfig::auto().resolve_budget(None), 0);
         assert!(PrefixConfig::auto().resolve_budget(Some(80 << 30)) > (30 << 30));
+        // the 5090 server after the expert source: a few GiB, not nothing
+        let server = PrefixConfig::auto().resolve_budget(Some(14 << 30));
+        assert!(server >= (7 << 30) && server <= (8 << 30), "{server}");
     }
 }

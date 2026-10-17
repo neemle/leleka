@@ -228,10 +228,10 @@ impl<'driver> QwenSession<'driver> {
                 ||blocks.iter().any(|b|b.layers[slot].is_some()!=wanted){return Err(Error::IdentityMismatch);}
         }
         let generation=self.checkpoint_generation.checked_add(1).ok_or(Error::Overflow)?;
-        self.complete_cuda()?;
+        {let _p=super::super::original_serve_profile::span("prefix.import_sync");self.complete_cuda()?;}
         self.checkpoint_generation=generation;
         let context=dense.retained_context(binding,self.mtp_context()?)?;
-        let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+        let mut workspace={let _p=super::super::original_serve_profile::span("prefix.import_workspace");dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?};
         let mut restored=std::array::from_fn(|_|None);let mut first_error=None;
         let end=usize::try_from(parked.position).map_err(|_|Error::Overflow)?;
         for(slot,layer)in layers.iter_mut().enumerate(){if let Some(layer)=layer{

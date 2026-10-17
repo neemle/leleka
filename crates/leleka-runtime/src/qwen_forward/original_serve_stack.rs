@@ -1266,11 +1266,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     self.reused = start.resume;
                     self.resume_point = start.resume;
                     operator_text(&format!(
-                        "prefix request: n={n} hit=yes resume={} shared={} copied_tokens={} import_ms={:.1} match_us={:.0} live_tokens={}",
+                        "prefix request: n={n} hit=yes resume={} shared={} copied_tokens={} import_ms={:.1} (state+kv {:.1}, draft {:.1}) match_us={:.0} live_tokens={}",
                         start.resume,
                         start.shared,
                         start.copied_tokens,
                         start.import_ms,
+                        prefix.last_import_split().0,
+                        prefix.last_import_split().1,
                         start.match_us,
                         prefix.live_tokens()
                     ));
@@ -1307,6 +1309,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         if let Some(error) = self.broken {
             return Err(error);
         }
+        let _p = profile::span("prefix.park_state");
         let session = self.executor.park_session(self.binding, &mut self.session)?;
         let draft = self.draft.checkpoint(self.binding, &self.session)?;
         Ok(StackState { session, draft })
@@ -1315,6 +1318,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         if let Some(error) = self.broken {
             return Err(error);
         }
+        let _p = profile::span("prefix.park_block");
         self.executor.park_block(&self.session, first, tokens).map(StackBlock)
     }
     fn import(&mut self, state: &StackState, blocks: &[(usize, &StackBlock)]) -> Result<()> {
@@ -1322,6 +1326,7 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
             return Err(error);
         }
         let blocks: Vec<&ParkedBlock> = blocks.iter().map(|(_, block)| &block.0).collect();
+        let _p = profile::span("prefix.import_session");
         // a refused import touches nothing; a failed physical one poisons the executor
         let imported = self.executor.import_session(self.binding, &self.dense, &mut self.session, &state.session, &blocks);
         if let Err(error) = imported {
@@ -1334,8 +1339,12 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
             return Err(error);
         }
         let result = (|| {
-            self.draft.resume_at(self.binding, &self.dense, &self.session, &state.draft)?;
+            {
+                let _p = profile::span("prefix.draft_resume_at");
+                self.draft.resume_at(self.binding, &self.dense, &self.session, &state.draft)?;
+            }
             let upto = i64::try_from(resume).map_err(|_| Error::Overflow)?;
+            let _p = profile::span("prefix.mtp_kv_restore");
             self.executor.mtp_kv_restore(self.binding, &self.session, &mut self.draft, upto)
         })();
         if let Err(error) = result {

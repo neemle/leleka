@@ -25,13 +25,15 @@ pub struct AutoBudget {
 }
 
 impl AutoBudget {
-    /// The server profile: keep 16 GiB free, take 60% of the rest, never more than 96 GiB.
+    /// The server profile: keep 4 GiB available, take 75% of the rest, never more than 96 GiB. (On the 5090 server the
+    /// sealed KAR memfd, the resident expert source and the pinned K/V leave only ~14 GiB available when the stack opens,
+    /// so a generous floor would switch the cache off exactly where it is wanted.)
     pub const fn server(mem_available: Option<u64>) -> Self {
-        Self { mem_available, floor: 16 * GIB, percent: 60, cap: 96 * GIB, min_useful: 512 * MIB }
+        Self { mem_available, floor: 4 * GIB, percent: 75, cap: 96 * GIB, min_useful: GIB }
     }
-    /// The laptop profile: keep 6 GiB free, take 50% of the rest, never more than 24 GiB.
+    /// The laptop profile: the same shares, never more than 24 GiB.
     pub const fn laptop(mem_available: Option<u64>) -> Self {
-        Self { mem_available, floor: 6 * GIB, percent: 50, cap: 24 * GIB, min_useful: 512 * MIB }
+        Self { mem_available, floor: 4 * GIB, percent: 75, cap: 24 * GIB, min_useful: GIB }
     }
     /// Budget in bytes; `0` = the cache is off.
     pub fn bytes(&self) -> u64 {
@@ -69,22 +71,26 @@ mod tests {
 
     #[test]
     fn auto_takes_a_share_of_what_is_left_above_the_floor() {
-        // the 5090 server after the expert source: ~67 GiB available
-        let b = AutoBudget::server(Some(67 * GIB)).bytes();
-        assert_eq!(b, (51 * GIB) * 60 / 100 / MIB * MIB);
-        assert!(b > 30 * GIB && b < 31 * GIB);
+        // the 5090 server after the sealed KAR memfd and the resident expert source (job 915: ~14-19 GiB available)
+        let b = AutoBudget::server(Some(14 * GIB)).bytes();
+        assert_eq!(b, 10 * GIB * 75 / 100);
+        // the same server with a mapped expert source: much more is available
+        assert_eq!(AutoBudget::server(Some(67 * GIB)).bytes(), 63 * GIB * 75 / 100 / MIB * MIB);
         // plenty of memory: capped
         assert_eq!(AutoBudget::server(Some(1000 * GIB)).bytes(), 96 * GIB);
-        // the laptop profile with a small machine
-        assert_eq!(AutoBudget::laptop(Some(10 * GIB)).bytes(), 2 * GIB);
+        // the laptop profile: 31 GiB available in WSL
+        assert_eq!(AutoBudget::laptop(Some(31 * GIB)).bytes(), 27 * GIB * 75 / 100 / MIB * MIB);
+        assert_eq!(AutoBudget::laptop(Some(60 * GIB)).bytes(), 24 * GIB, "the laptop ceiling");
+        assert_eq!(AutoBudget::laptop(Some(10 * GIB)).bytes(), 6 * GIB * 75 / 100 / MIB * MIB);
     }
 
     #[test]
     fn auto_is_off_when_nothing_useful_fits_or_telemetry_is_missing() {
         assert_eq!(AutoBudget::server(None).bytes(), 0);
-        assert_eq!(AutoBudget::server(Some(16 * GIB)).bytes(), 0);
-        assert_eq!(AutoBudget::server(Some(16 * GIB + GIB / 2)).bytes(), 0, "300 MiB is below the useful minimum");
-        assert_eq!(AutoBudget::laptop(Some(5 * GIB)).bytes(), 0);
+        assert_eq!(AutoBudget::server(Some(4 * GIB)).bytes(), 0);
+        assert_eq!(AutoBudget::server(Some(5 * GIB)).bytes(), 0, "750 MiB is below the useful minimum");
+        assert_eq!(AutoBudget::laptop(Some(3 * GIB)).bytes(), 0);
+        assert!(AutoBudget::server(Some(6 * GIB)).bytes() >= GIB);
     }
 
     #[test]
