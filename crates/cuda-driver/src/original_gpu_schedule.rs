@@ -261,18 +261,15 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         self.inner.bump()?;
         self.inner.run(|a, h| a.copy_h2d_many(pieces, h, batch))
     }
-    /// Whether the driver has `cuStreamWriteValue32` (otherwise flag B is raised by a host callback).
-    pub(crate) fn can_write_u32(&self) -> bool {
-        self.inner.api.can_write_u32()
-    }
-    /// `cuStreamWriteValue32` of the device alias of a mapped host word after every earlier operation of this stream
-    /// (the flag-B raise without a host callback). The word's owner must outlive this stream's next fence.
-    pub(crate) fn enqueue_write_u32(&mut self, device_address: u64, value: u32) -> Result<()> {
-        if self.inner.capture.get() || device_address == 0 || device_address % 4 != 0 {
+    /// Flag B after every earlier operation of this stream: `cuStreamWriteValue32` of the word's device alias when the
+    /// driver takes it (no callback thread), else the host callback of `enqueue_raise_u32`. The word's owner must outlive
+    /// this stream's next fence.
+    pub(crate) fn enqueue_raise_flag(&mut self, host_word: usize, device_address: u64, value: u32) -> Result<()> {
+        if self.inner.capture.get() {
             return Err(Error::InvalidQwenShape);
         }
         self.inner.bump()?;
-        self.inner.run(|a, h| a.write_u32_after(h, device_address, value))
+        self.inner.run(|a, h| a.raise_flag_after(h, host_word, device_address, value))
     }
     /// `fetch_dma`'s `cudaLaunchHostFunc(raise_flag)`: the mapped host word rises to `value` after every
     /// earlier operation of this stream. The word's owner must outlive this stream's next fence.
