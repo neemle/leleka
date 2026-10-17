@@ -739,7 +739,7 @@ def sc_long(ctx, sc):
     sc.metric("context_tokens_with_overhead", n)
     sc.check(f"context built to >= {ctx.long_tokens} tokens", n >= ctx.long_tokens, n)
     q1 = "Question: which Rust crate contains the Responses API worker for a text-level engine, and what file is it in? Answer in one sentence."
-    body = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\n" + q1, max_out=96, temperature=0, store=False)
+    body = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\n" + q1, tools=False, max_out=96, temperature=0, store=False)
     s = ctx.c.stream("/v1/responses", body)
     check_stream(sc, s, "long turn1")
     rates(sc, s, "long_t1_")
@@ -762,7 +762,7 @@ def sc_long(ctx, sc):
     if s.t_first_byte is not None and (s2.first("response.output_text.delta") or 0) > 0:
         sc.metric("long_ttft_speedup_x", round((ttft(s) or 0) / max(ttft(s2) or 1e-9, 1e-9), 2))
     # a different question over the same context from scratch (root/turn checkpoint reuse)
-    body3 = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\nQuestion: how many tools does a Codex request declare in the e2e client? Short answer.", max_out=48, temperature=0)
+    body3 = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\nQuestion: how many tools does a Codex request declare in the e2e client? Short answer.", tools=False, max_out=48, temperature=0)
     s3 = ctx.c.stream("/v1/responses", body3)
     check_stream(sc, s3, "long variant")
     rates(sc, s3, "long_t3_")
@@ -770,6 +770,17 @@ def sc_long(ctx, sc):
     sc.check("long variant: shared context prefix reused", c3 > 0.5 * u1.get("input_tokens", 1), c3)
     if s.comments:
         sc.note(f"long turn1: {len(s.comments)} keep-alive comment(s) during prefill")
+    # Informational: the same long context with the Codex tool list. The model decides whether to call a tool; a malformed call
+    # ends the stream with response.failed (the model's format error, see docs/e2e-run.md), which is recorded, not scored.
+    body4 = codex_body(ctx.model, "Repository context follows.\n" + ctxt + "\n\n" + q1, tools=True, max_out=256, temperature=0)
+    s4 = ctx.c.stream("/v1/responses", body4)
+    r4 = s4.response()
+    sc.metric("long_with_tools_status", r4.get("status"))
+    sc.metric("long_with_tools_types", [i.get("type") for i in r4.get("output", [])])
+    sc.metric("long_with_tools_error", r4.get("error"))
+    rates(sc, s4, "long_t4_")
+    if r4.get("status") == "completed":
+        check_calls(sc, r4, "long with tools")
 
 
 def sc_xlong(ctx, sc):
