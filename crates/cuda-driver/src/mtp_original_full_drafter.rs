@@ -429,9 +429,34 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                     .ok_or(Error::BudgetExceeded)?;
             }
             graph.mtp_stage_chain()?;
+            // LELEKA_SERVE_PROFILE: the GPU time of the step's graph (events around the launch), next to its wall time
+            let mut timing = if crate::host_profile::enabled() {
+                match (
+                    self.context.original_gpu_event(crate::OriginalEventKind::Timing),
+                    self.context.original_gpu_event(crate::OriginalEventKind::Timing),
+                ) {
+                    (Ok(a), Ok(b)) => Some((a, b)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some((a, _)) = timing.as_mut() {
+                let _ = a.record(stream);
+            }
             let step_result = graph
                 .enqueue(stream)
-                .and_then(|_| graph.mtp_finish_step(stream));
+                .and_then(|_| {
+                    if let Some((_, b)) = timing.as_mut() {
+                        let _ = b.record(stream);
+                    }
+                    graph.mtp_finish_step(stream)
+                });
+            if let Some((a, b)) = timing.as_ref() {
+                if let Ok(ms) = a.elapsed_ms(b) {
+                    crate::host_profile::add("gpu.mtp_chain_step", f64::from(ms));
+                }
+            }
             let output = match step_result {
                 Ok(o) => o,
                 Err(error) => {
