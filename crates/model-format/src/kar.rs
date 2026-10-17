@@ -1174,7 +1174,8 @@ impl VerifiedKarPleArtifact {
                 partition: 0,
             },
         );
-        let workers = (rows.len() / 4096).clamp(1, 8);
+        // positional reads of a file that is not in the page cache are latency-bound: many in flight
+        let workers = (rows.len() / 512).clamp(1, 32);
         if workers == 1 {
             self.read_chunk(rows, &mut packets)?;
         } else {

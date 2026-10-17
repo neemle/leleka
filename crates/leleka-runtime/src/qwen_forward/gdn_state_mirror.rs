@@ -479,6 +479,22 @@ impl<'ctx> GdnStateMirror<'ctx> {
         Ok(pending)
     }
 
+    /// The device image of `prior` when this mirror holds exactly that state (identity of the producing state, never a
+    /// position): the buffer moves to the caller and a fresh one takes its place, so the chunk starts from the very bytes
+    /// it downloaded as `prior` instead of converting and uploading them again. `adopt_chunk` releases the stand-in.
+    pub(super) fn take_resident_for(&mut self, prior: &GdnPrior) -> Result<Option<DeviceBuffer<'ctx>>> {
+        if self.failed.get()
+            || !prior.mirror_admits(&self.binding, self.layer)
+            || !self.key.as_ref().is_some_and(|key| key.matches(prior))
+            || self.buffer.as_ref().is_none_or(|b| b.len() != MIRROR_BYTES)
+        {
+            return Ok(None);
+        }
+        let spare = self.context.allocate(MIRROR_BYTES).map_err(driver_error)?;
+        self.key = None;
+        Ok(self.buffer.replace(spare))
+    }
+
     /// Actual sealed chunk producer alone provides canonical payload and buffer.
     pub(super) fn adopt_chunk(
         &mut self,
