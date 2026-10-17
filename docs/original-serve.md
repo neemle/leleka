@@ -387,10 +387,15 @@ after ~15 tokens. Static + seed beats a fresh adaptive tier by 14-27 % on these 
 38-57 % of the decode's routed entries (job 976 `DBG seed-coverage`; the profile's set 7-9 %, the best static set for the
 decode itself 61-87 %).
 
+Replicate on the merged base (sd-b1 = this branch + port-gpu-bringup 5e0bd84 with the span cache, prefill kernels and ms-trim,
+job 977, a third cold-start order, placeholder profile, corpus + natural prompts, 20 requests per arm): static 48.4,
+static + seed 65.6 (+36 %), adaptive 56.4, adaptive + seed 69.2 tok/s; VRAM @8 8 / 51 / 13 / 52 %; seed greedy ids
+identical to static in 0 / 14 requests (A/A 10 / 12). The laptop on that base (lap4): 9.1 / 15.2 / 11.4 / 17.7 tok/s.
+
 16000-token prompts do NOT work: the prompt's top experts cover 9-10 % of the decode routing (the starting set 8 %), also
 with the last chunk alone (`decay=0`), for synthetic notes (job 971, 974) and for this repository's source (job 974); the
 decode's own best static set would cover 56-73 %. The seed is neutral there (VRAM @all 8-10 %, tok/s within noise, +90 ms)
-and adaptive (+ seed, 5-12 % over adaptive alone) is the only one that learns the answer's experts. The signal is the
+and adaptive (+ seed, 5-12 % over adaptive alone; job 977: 46.3 vs 49.1 tok/s, static 38.8 vs 43.2) is the only one that learns the answer's experts. The signal is the
 content match between the prompt and the answer; averaging 16000 rows washes it out.
 
 RTX 3080 laptop (16 GB, mapped pageable bank, no PCIe share, profile `data/expert-profile.bin`, 300 / 1200 / 2600-token
