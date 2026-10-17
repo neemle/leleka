@@ -252,6 +252,24 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         self.inner.bump()?;
         self.inner.run(|a, h| a.copy_h2d(destination, source, h))
     }
+    /// All the DMA pieces of one group in a single context entry (`batch`: one `cuMemcpyBatchAsync`). Same contract as
+    /// `enqueue_copy_h2d` for every piece.
+    pub(crate) fn enqueue_copy_h2d_many(&mut self, pieces: &[(u64, &[u8])], batch: bool) -> Result<()> {
+        if self.inner.capture.get() || pieces.is_empty() || pieces.iter().any(|p| p.0 == 0 || p.1.is_empty()) {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.inner.bump()?;
+        self.inner.run(|a, h| a.copy_h2d_many(pieces, h, batch))
+    }
+    /// `cuStreamWriteValue32` of the device alias of a mapped host word after every earlier operation of this stream
+    /// (the flag-B raise without a host callback). The word's owner must outlive this stream's next fence.
+    pub(crate) fn enqueue_write_u32(&mut self, device_address: u64, value: u32) -> Result<()> {
+        if self.inner.capture.get() || device_address == 0 || device_address % 4 != 0 {
+            return Err(Error::InvalidQwenShape);
+        }
+        self.inner.bump()?;
+        self.inner.run(|a, h| a.write_u32_after(h, device_address, value))
+    }
     /// `fetch_dma`'s `cudaLaunchHostFunc(raise_flag)`: the mapped host word rises to `value` after every
     /// earlier operation of this stream. The word's owner must outlive this stream's next fence.
     pub(crate) fn enqueue_raise_u32(&mut self, word: usize, value: u32) -> Result<()> {

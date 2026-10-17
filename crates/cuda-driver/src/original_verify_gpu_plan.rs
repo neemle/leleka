@@ -286,20 +286,58 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
                     // stays retained by the verifier until the window's copy-stream fence.
                     self.bank.retain_pcie_source(Rc::clone(source.bank))?;
                 }
-                for (q, s) in spans.iter().enumerate() {
-                    let mut offset = staging + (q * stride) as u64;
-                    for part in s {
-                        let bytes = source.bank.cache_source(part)?;
-                        for (at, n) in source.bank.copy_pieces(bytes) {
-                            copy.enqueue_copy_h2d(offset + at as u64, &bytes[at..at + n])?;
+                let (many, batch, write) = dma_options();
+                if many {
+                    let mut pieces: Vec<(u64, &[u8])> = Vec::new();
+                    for (q, s) in spans.iter().enumerate() {
+                        let mut offset = staging + (q * stride) as u64;
+                        for part in s {
+                            let bytes = source.bank.cache_source(part)?;
+                            for (at, n) in source.bank.copy_pieces(bytes) {
+                                pieces.push((offset + at as u64, &bytes[at..at + n]));
+                            }
+                            offset += bytes.len() as u64;
                         }
-                        offset += bytes.len() as u64;
                     }
+                    if !pieces.is_empty() {
+                        copy.enqueue_copy_h2d_many(&pieces, batch)?;
+                    }
+                } else {
+                    for (q, s) in spans.iter().enumerate() {
+                        let mut offset = staging + (q * stride) as u64;
+                        for part in s {
+                            let bytes = source.bank.cache_source(part)?;
+                            for (at, n) in source.bank.copy_pieces(bytes) {
+                                copy.enqueue_copy_h2d(offset + at as u64, &bytes[at..at + n])?;
+                            }
+                            offset += bytes.len() as u64;
+                        }
+                    }
+                }
+                if write {
+                    let device_b = self.bank.physical.mapped[12]
+                        .try_borrow()
+                        .map_err(|_| Error::InvalidQwenShape)?
+                        .as_ref()
+                        .ok_or(Error::ContextPoisoned)?
+                        .address(0, 4)?;
+                    return copy.enqueue_write_u32(device_b, self.ring);
                 }
                 copy.enqueue_raise_u32(flag_b, self.ring)
             }
         }
     }
+}
+
+/// DMA staging options (`--pcie-mode dma` only), read once: `LELEKA_PCIE_DMA_MANY=off` keeps one driver entry per piece
+/// (the earlier path), `LELEKA_PCIE_DMA_BATCH=on` issues a group's pieces with one `cuMemcpyBatchAsync`,
+/// `LELEKA_PCIE_FLAGB=write` raises flag B with `cuStreamWriteValue32` instead of a host callback.
+fn dma_options() -> (bool, bool, bool) {
+    static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
+    *OPTIONS.get_or_init(|| {
+        let env = |name: &str| std::env::var(name).unwrap_or_default();
+        (env("LELEKA_PCIE_DMA_MANY") != "off", env("LELEKA_PCIE_DMA_BATCH") == "on", env("LELEKA_PCIE_FLAGB") == "write")
+    })
 }
 
 #[cfg(test)]
