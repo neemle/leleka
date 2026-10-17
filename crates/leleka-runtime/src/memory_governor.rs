@@ -1,0 +1,246 @@
+//! The runtime's side of `leleka-memory`: builds the startup plan from what this process is about to allocate, installs the
+//! process-wide governor, locks/guards the sealed KAR memfd, brackets the stack's opening steps with the load ledger,
+//! registers the allocation classes in the inventory and hands the report to the status surface.
+//!
+//! The decisions live in `leleka-memory` (pure, tested on fixtures); this file only gathers the facts and applies the answers.
+//! See `docs/memory-safety.md`.
+
+use leleka_backend_api::BackendError;
+use leleka_memory::ledger::{DeviceSample, OpenStage};
+use leleka_memory::{
+    CacheWish, Entry, FixedItem, Governor, GovernorConfig, HostFacts, KarForm, PlanInput, RealProc, SamplerGuard, Space, VramFacts, When,
+};
+use std::sync::Mutex;
+
+/// Bytes of a conversation checkpoint (the GDN/PLE images, the draft ring and the index tails): 118 MB measured by the
+/// conversation-cache work (`docs/original-serve.md`), used to size `--prompt-cache` against the budget.
+pub(crate) const CHECKPOINT_BYTES: u64 = 118 << 20;
+/// The routed-expert bank as a RAM copy (`--expert-source resident`): `docs/deploy.md`, "page-locked RAM copy (50.3 GB)".
+/// Replaced by the loader's own report once it has run (`ResidentExpertSourceReport::charged_bytes`).
+pub(crate) const RESIDENT_BANK_BYTES: u64 = 50_300_000_000;
+/// Pinned staging rings, the MTP pack staging, the CPU pool scratch and the empty-prompt checkpoints taken at open.
+/// Provisional until the measured table of `docs/memory-safety.md` (job 91x-mem-inventory) replaces it.
+pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 3 << 30;
+
+/// How the stack was asked to run, as far as memory is concerned.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StartArgs {
+    pub kv_resident: usize,
+    pub gpu_budget_bytes: u64,
+    /// `None`: no inherited archive (the Original path refuses that elsewhere).
+    pub kar_file_backed: Option<bool>,
+    pub expert_source_mapped: bool,
+    /// `None`: no prefix cache; `Some(None)`: auto; `Some(Some(bytes))`: explicit (0 = off).
+    pub prefix: Option<Option<u64>>,
+    pub prompt_cache: usize,
+}
+
+static SAMPLER: Mutex<Option<SamplerGuard>> = Mutex::new(None);
+
+fn refusal_error(text: String) -> BackendError {
+    BackendError { code: leleka_backend_api::ErrorCode::ResourceExhausted, message: text, retryable: false }
+}
+
+/// Create (once) and return the process-wide governor.
+pub(crate) fn install(laptop: bool) -> Result<&'static Governor, BackendError> {
+    if let Some(g) = Governor::global() {
+        return Ok(g);
+    }
+    let facts = HostFacts::probe(&RealProc);
+    let total = facts.effective_total().unwrap_or(0);
+    let cfg = GovernorConfig::from_env(total, laptop, &|k| std::env::var(k).ok())
+        .map_err(|e| BackendError { code: leleka_backend_api::ErrorCode::InvalidRequest, message: e, retryable: false })?;
+    let g = Governor::real(cfg).install();
+    let mut sampler = SAMPLER.lock().unwrap_or_else(|p| p.into_inner());
+    if sampler.is_none() {
+        *sampler = Some(g.spawn_sampler());
+    }
+    Ok(g)
+}
+
+/// Plan the host budget before a single model byte is read; refuse with numbers when the fixed footprint does not fit.
+pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendError> {
+    let laptop = args.expert_source_mapped || args.kar_file_backed == Some(true);
+    let g = install(laptop)?;
+    let footprint = leleka_cuda_driver::serving_context().geometry.kv_stream_footprint(args.kv_resident).ok();
+    let mut fixed = Vec::new();
+    if let Some(f) = footprint {
+        fixed.push(FixedItem::new(
+            "kv_host_pinned",
+            f.pinned_host_bytes as u64,
+            Space::HostPinned,
+            &format!("12 QSA layers x {} cells x 1056 B (the pinned host image of the whole serving context)", f.cells),
+        ));
+    }
+    if !args.expert_source_mapped {
+        fixed.push(FixedItem::new("expert_bank_resident", RESIDENT_BANK_BYTES, Space::HostPinned, "routed experts of shard 0 as a RAM copy (--expert-source resident)"));
+    }
+    fixed.push(FixedItem::new(
+        "rings_staging_pool_checkpoints",
+        OTHER_FIXED_ESTIMATE,
+        Space::HostPinned,
+        "pinned staging rings + MTP staging + CPU pool scratch + empty-prompt checkpoints (provisional, see docs/memory-safety.md)",
+    ));
+    let kar = match args.kar_file_backed {
+        Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
+        _ => KarForm::MemfdInherited { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
+    };
+    let host = g.probe();
+    let resident_complement = std::env::var("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0 && args.expert_source_mapped)
+        .map(|v| (v * (1u64 << 30) as f64) as u64);
+    let input = PlanInput {
+        host,
+        policy: g.policy(),
+        kar,
+        fixed,
+        prefix: match args.prefix {
+            None | Some(Some(0)) => CacheWish::Off,
+            Some(None) => CacheWish::Auto,
+            Some(Some(bytes)) => CacheWish::Bytes(bytes),
+        },
+        conversation_checkpoints: if args.prefix.is_some_and(|p| p != Some(0)) { 0 } else { args.prompt_cache as u64 },
+        checkpoint_bytes: CHECKPOINT_BYTES,
+        resident_complement,
+        vram: None,
+        vram_budget: args.gpu_budget_bytes,
+        vram_fixed_estimate: None,
+    };
+    g.startup(&input).map_err(|r| refusal_error(r.to_string()))?;
+    Ok(g)
+}
+
+/// Lock the sealed memfd (when the limits allow) and keep the residency guard on it; a no-op for the file-backed archive.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) fn guard_archive(g: &Governor, archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive) -> Result<(), BackendError> {
+    use std::os::fd::AsFd;
+    if archive.file_backed() {
+        return Ok(());
+    }
+    g.guard_archive(archive.archive_handle().as_fd(), crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES)
+        .map(|_| ())
+        .map_err(|r| refusal_error(r.to_string()))?;
+    g.inventory().set(
+        Entry::new("kar", "memfd", Space::HostShmem, When::Startup, "the pinned level-2 archive, sealed memfd (55,295,529,472 B), shared with the holder")
+            .bytes(crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES)
+            .swappable(g.report()["archive"]["lock"]["outcome"]["outcome"] != "locked"),
+    );
+    Ok(())
+}
+
+/// The device reading for a ledger stage.
+pub(crate) fn device_sample(context: &leleka_cuda_driver::Context<'_>) -> Option<DeviceSample> {
+    let (free, total) = context.memory_info().ok()?;
+    Some(DeviceSample { accounted: context.allocated_bytes() as u64, free: free as u64, total: total as u64 })
+}
+
+/// Check the device once it exists: refuse (with numbers) only against a measured footprint, otherwise note.
+pub(crate) fn check_vram(g: &Governor, context: &leleka_cuda_driver::Context<'_>, budget: u64) -> Result<(), BackendError> {
+    match context.memory_info() {
+        Ok((free, total)) => g
+            .check_vram(VramFacts { free: free as u64, total: total as u64 }, budget, None)
+            .map_err(|r| refusal_error(r.to_string())),
+        Err(_) => Ok(()),
+    }
+}
+
+/// A ledger stage around one opening step of the stack (a no-op without a governor).
+pub(crate) struct Stage(Option<(&'static Governor, OpenStage)>);
+
+pub(crate) fn begin(name: &str, context: Option<&leleka_cuda_driver::Context<'_>>) -> Stage {
+    Stage(Governor::global().map(|g| (g, g.ledger().begin(name, g.source(), context.and_then(device_sample)))))
+}
+
+pub(crate) fn end(stage: Stage, context: Option<&leleka_cuda_driver::Context<'_>>) {
+    if let Some((g, open)) = stage.0 {
+        let s = g.ledger().end(open, g.source(), context.and_then(device_sample));
+        crate::bringup_trace!(
+            "DBG memory stage {}: rss {:+} MiB pinned {:+} MiB avail {:+} MiB dev {:?}",
+            s.name,
+            s.rss >> 20,
+            s.pinned >> 20,
+            s.available >> 20,
+            s.device_driver.map(|d| d >> 20)
+        );
+    }
+}
+
+/// Register or update one inventory class (a no-op without a governor).
+pub(crate) fn account(component: &str, class: &str, space: Space, when: When, formula: &str, bytes: u64) {
+    if let Some(g) = Governor::global() {
+        g.inventory().set(Entry::new(component, class, space, when, formula).bytes(bytes));
+    }
+}
+
+/// Update the bytes of a registered class.
+pub(crate) fn set_bytes(id: &str, bytes: u64) {
+    if let Some(g) = Governor::global() {
+        g.inventory().set_bytes(id, bytes);
+    }
+}
+
+/// The report the status surface serves (`None` before the governor exists).
+pub(crate) fn report() -> Option<String> {
+    let g = Governor::global()?;
+    g.publish();
+    leleka_memory::published_report()
+}
+
+/// The `auto` prefix budget at stack open, or the explicit one clamped to what the host has now.
+pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_stack::PrefixBudget, available: Option<u64>, complement_pending: u64) -> Option<u64> {
+    use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
+    let g = Governor::global()?;
+    let policy = g.policy();
+    let bytes = match budget {
+        View::Off => 0,
+        View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
+        View::Bytes(wish) => {
+            let elastic = available
+                .map(|a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending))
+                .unwrap_or(0);
+            let granted = wish.min(elastic) / leleka_memory::MIB * leleka_memory::MIB;
+            if granted < wish {
+                g.log(&format!(
+                    "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
+                    wish >> 20,
+                    granted >> 20,
+                    elastic >> 20,
+                    policy.soft_floor >> 20
+                ));
+            }
+            granted
+        }
+    };
+    g.set_prefix_budget(bytes);
+    Some(bytes)
+}
+
+/// Room for the page-locked resident complement: available memory less the soft floor and the reserve.
+pub(crate) fn complement_room(available: u64) -> u64 {
+    match Governor::global() {
+        Some(g) => {
+            let p = g.policy();
+            available.saturating_sub(p.soft_floor + p.reserve)
+        }
+        None => available.saturating_sub(4 << 30).saturating_sub(256 << 20),
+    }
+}
+
+/// Give back the page cache the load created: the shards were read once to verify and to copy the resident bank, and nothing
+/// reads those pages again (the bank is a RAM copy). Left in place they are the cache pressure that pushed the sealed memfd
+/// into swap. Clean pages only, `POSIX_FADV_DONTNEED`; best effort.
+#[cfg(target_os = "linux")]
+pub(crate) fn drop_file_cache(paths: &[&std::path::Path]) {
+    let before = HostFacts::probe(&RealProc).meminfo.cached;
+    for path in paths {
+        if let Ok(file) = std::fs::File::open(path) {
+            let _ = rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::DontNeed);
+        }
+    }
+    let after = HostFacts::probe(&RealProc).meminfo.cached;
+    if let (Some(g), Some(b), Some(a)) = (Governor::global(), before, after) {
+        g.log(&format!("page cache of the model shards released: {} MiB -> {} MiB cached", b >> 20, a >> 20));
+    }
+}

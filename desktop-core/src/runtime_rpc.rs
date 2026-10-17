@@ -55,6 +55,8 @@ struct State {
     stopping: bool,
     /// The backend's prefix-cache summary as of the last observation (`Backend::prefix_cache_summary`).
     prefix_cache_json: String,
+    /// The backend's memory-governor report as of the last observation (`Backend::memory_report`).
+    memory_json: String,
 }
 struct Operation {
     digest: [u8; 32],
@@ -134,6 +136,7 @@ fn snapshot(state: &State) -> proto::Snapshot {
         }),
         active_request_id: state.active.clone().unwrap_or_default(),
         prefix_cache_json: if state.stopping { String::new() } else { state.prefix_cache_json.clone() },
+        memory_json: if state.stopping { String::new() } else { state.memory_json.clone() },
     }
 }
 fn publish(inner: &Inner, state: &mut State) {
@@ -171,6 +174,7 @@ impl RuntimeServer {
                     active: None,
                     stopping: false,
                     prefix_cache_json: String::new(),
+                    memory_json: String::new(),
                 }),
                 changes,
                 controls: Arc::new(Semaphore::new(16)),
@@ -740,14 +744,15 @@ fn close_admission(inner: &Inner) {
 }
 fn refresh_capabilities(inner: &Inner) {
     // Observations must not wait behind a load/acceptance acknowledgement.
-    let (capabilities, summary) = match inner.backend.try_lock() {
-        Ok(backend) => (backend.capabilities(), backend.prefix_cache_summary()),
+    let (capabilities, summary, memory) = match inner.backend.try_lock() {
+        Ok(backend) => (backend.capabilities(), backend.prefix_cache_summary(), backend.memory_report()),
         Err(std::sync::TryLockError::WouldBlock) => return,
-        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None),
+        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None, None),
     };
     if let Ok(mut state) = inner.state.lock() {
         // the summary changes with every request; watchers are told about it only through a snapshot they ask for
         state.prefix_cache_json = summary.unwrap_or_default();
+        state.memory_json = memory.unwrap_or_default();
         let capabilities = if state.loaded.is_some() {
             capabilities
         } else {

@@ -343,6 +343,7 @@ async fn status_value(state: &AppState) -> Value {
         "last_timings": timings,
         "machine": {"at": now_s(), "gpu": null, "ram": null},
         "prefix_cache": state.prefix_cache.status(),
+        "memory": state.memory.status(),
     })
 }
 

@@ -193,6 +193,7 @@ struct Inner {
     transitions: Mutex<VecDeque<TransitionRecord>>,
     counters: Counters,
     ledger: Ledger,
+    vram: Mutex<Option<crate::plan::VramPlan>>,
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     guarded: Mutex<Option<Guarded>>,
     stop: AtomicBool,
@@ -238,6 +239,7 @@ impl Governor {
                 transitions: Mutex::new(VecDeque::new()),
                 counters: Counters::default(),
                 ledger: Ledger::new(),
+                vram: Mutex::new(None),
                 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
                 guarded: Mutex::new(None),
                 stop: AtomicBool::new(false),
@@ -328,6 +330,23 @@ impl Governor {
         }
         self.set_plan(plan.clone());
         Ok(plan)
+    }
+
+    /// The device check once the device is visible (`cuMemGetInfo`): refuse or note, and keep the numbers for the report.
+    pub fn check_vram(&self, vram: crate::plan::VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(), Refusal> {
+        match crate::plan::check_vram(&self.inner.cfg.policy, vram, budget, fixed_estimate) {
+            Ok((plan, note)) => {
+                if let Some(note) = note {
+                    self.log(&format!("note: {note}"));
+                }
+                *lock(&self.inner.vram) = Some(plan);
+                Ok(())
+            }
+            Err(refusal) => {
+                self.log(&format!("REFUSING TO START: {refusal}"));
+                Err(refusal)
+            }
+        }
     }
 
     pub fn set_plan(&self, plan: Plan) {
@@ -702,6 +721,7 @@ impl Governor {
             "archive": archive,
             "inventory": self.inventory().to_json(),
             "ledger": self.inner.ledger.to_json(),
+            "vram": &*lock(&self.inner.vram),
             "transitions": &*lock(&self.inner.transitions),
         })
     }

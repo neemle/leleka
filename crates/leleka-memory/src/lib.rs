@@ -18,5 +18,5 @@ pub mod procfs;
 pub use governor::{Admission, Governor, GovernorConfig, LockReport, Refuse, RequestShape, SamplerGuard, ShedDirective, published_report};
 pub use host::{FakeProc, HostFacts, ProcSource, RealProc};
 pub use inventory::{Entry, Inventory, Space, When};
-pub use plan::{CacheWish, FixedItem, GIB, KarForm, MIB, Plan, PlanInput, Policy, Refusal, VramFacts};
+pub use plan::{CacheWish, FixedItem, GIB, KarForm, MIB, Plan, PlanInput, Policy, Refusal, VramFacts, VramPlan, check_vram};
 pub use pressure::Level;

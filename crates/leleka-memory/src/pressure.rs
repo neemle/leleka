@@ -105,7 +105,7 @@ impl Monitor {
         let mut why = String::from("within budget");
         // the level the sample asks for if the hysteresis margin is applied (to decide a step down)
         let mut relaxed_level = Level::Normal;
-        let mut raise = |l: Level, relaxed: Level, reason: String, level: &mut Level, why: &mut String, rl: &mut Level| {
+        let raise = |l: Level, relaxed: Level, reason: String, level: &mut Level, why: &mut String, rl: &mut Level| {
             if l > *level {
                 *level = l;
                 *why = reason;

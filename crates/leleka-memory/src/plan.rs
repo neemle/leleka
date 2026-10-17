@@ -191,6 +191,37 @@ pub fn gib(bytes: u64) -> String {
     format!("{:.2} GiB", bytes as f64 / GIB as f64)
 }
 
+/// The device check, run when the device is first visible: refuses when a measured fixed footprint does not fit in the free
+/// VRAM, otherwise only notes a free VRAM below the declared budget. The note (if any) is returned.
+pub fn check_vram(policy: &Policy, vram: VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(VramPlan, Option<String>), Refusal> {
+    let plan = VramPlan { free: vram.free, total: vram.total, budget, headroom: policy.vram_headroom };
+    if let Some(estimate) = fixed_estimate {
+        if plan.free < estimate.saturating_add(plan.headroom) && policy.enforce {
+            return Err(Refusal {
+                code: "vram",
+                message: format!("the device footprint does not fit: {} free of {} total", gib(plan.free), gib(plan.total)),
+                numbers: vec![
+                    ("vram free".into(), plan.free),
+                    ("vram fixed footprint".into(), estimate),
+                    ("vram headroom".into(), plan.headroom),
+                ],
+                advice: vec![
+                    "stop the other GPU processes (nvidia-smi)".into(),
+                    "lower --gpu-budget / the expert slots / --kv-resident".into(),
+                ],
+            });
+        }
+    }
+    let note = (plan.free < plan.budget).then(|| {
+        format!(
+            "VRAM free {} is below the declared --gpu-budget {}: the stack may run out of device memory while it opens",
+            gib(plan.free),
+            gib(plan.budget)
+        )
+    });
+    Ok((plan, note))
+}
+
 /// The budget. Pure: no file system, no clock.
 pub fn plan(input: &PlanInput) -> Result<Plan, Refusal> {
     let policy = input.policy;
@@ -200,33 +231,14 @@ pub fn plan(input: &PlanInput) -> Result<Plan, Refusal> {
         KarForm::MemfdToCreate { bytes } => bytes,
         KarForm::MemfdInherited { .. } | KarForm::File { .. } => 0,
     };
-    let vram = input.vram.map(|v| VramPlan { free: v.free, total: v.total, budget: input.vram_budget, headroom: policy.vram_headroom });
-    if let (Some(v), Some(estimate)) = (&vram, input.vram_fixed_estimate) {
-        if v.free < estimate.saturating_add(v.headroom) && policy.enforce {
-            return Err(Refusal {
-                code: "vram",
-                message: format!("the device footprint does not fit: {} free of {} total", gib(v.free), gib(v.total)),
-                numbers: vec![
-                    ("vram free".into(), v.free),
-                    ("vram fixed footprint".into(), estimate),
-                    ("vram headroom".into(), v.headroom),
-                ],
-                advice: vec![
-                    "stop the other GPU processes (nvidia-smi)".into(),
-                    "lower --gpu-budget / the expert slots / --kv-resident".into(),
-                ],
-            });
+    let vram = match input.vram {
+        Some(v) => {
+            let (plan, note) = check_vram(&policy, v, input.vram_budget, input.vram_fixed_estimate)?;
+            notes.extend(note);
+            Some(plan)
         }
-    }
-    if let Some(v) = &vram {
-        if v.free < v.budget {
-            notes.push(format!(
-                "VRAM free {} is below the declared --gpu-budget {}: the stack may run out of device memory while it opens",
-                gib(v.free),
-                gib(v.budget)
-            ));
-        }
-    }
+        None => None,
+    };
     let Some(available) = input.host.effective_available() else {
         notes.push("host memory telemetry is unavailable (MemAvailable): caches are off and the monitor sheds (fail closed)".into());
         return Ok(Plan {

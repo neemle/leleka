@@ -553,6 +553,23 @@ mod runner {
                         let _ = reply.send(Err(exhausted("prompt and output exceed configured context")));
                         continue;
                     }
+                    // memory admission: refuse before the first byte of work when the host is under pressure (the front end
+                    // answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
+                    if let Some(governor) = leleka_memory::Governor::global() {
+                        let shape = leleka_memory::RequestShape {
+                            prompt_tokens: prompt.len() as u64,
+                            max_new_tokens: u64::from(request.max_output_tokens),
+                            max_context: u64::from(context_tokens),
+                        };
+                        if let leleka_memory::Admission::Refuse(refusal) = governor.admit(&shape) {
+                            let _ = reply.send(Err(BackendError {
+                                code: ErrorCode::ResourceExhausted,
+                                message: format!("{}: retry_after={}: {}", refusal.code, refusal.retry_after_secs, refusal.message),
+                                retryable: refusal.status == 503,
+                            }));
+                            continue;
+                        }
+                    }
                     let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                         .map_err(|_| unavailable("generation queue unavailable"))?;
                     if reply.send(Ok(stream)).is_err() {

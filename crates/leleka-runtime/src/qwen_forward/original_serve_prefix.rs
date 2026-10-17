@@ -153,6 +153,10 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     last_match_us: f64,
     /// (milliseconds of the K/V + state import, milliseconds of the draft re-anchoring) of the last hit.
     last_import_split: (f64, f64),
+    /// The budget the operator/governor granted at open: shedding lowers the store's budget below it and restores it.
+    configured_budget: usize,
+    /// The memory governor asked to shed and the budget is currently below `configured_budget`.
+    shed: bool,
 }
 
 fn lcp(a: &[i32], b: &[i32]) -> usize {
@@ -186,7 +190,40 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             bypass: false,
             last_match_us: 0.0,
             last_import_split: (0.0, 0.0),
+            configured_budget: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
+            shed: false,
         }
+    }
+
+    /// Apply the memory governor's shed directive (`Governor::directive`): `Some(bytes)` evicts down to that budget (lowest
+    /// expected-value-per-byte first), `None` restores the configured one after a shed. Returns the bytes evicted.
+    pub(super) fn apply_shed(&mut self, target: Option<u64>, governor: &leleka_memory::Governor) -> usize {
+        match target {
+            Some(bytes) => {
+                let bytes = usize::try_from(bytes).unwrap_or(usize::MAX).min(self.configured_budget);
+                if bytes >= self.store.config().budget_bytes {
+                    return 0;
+                }
+                let before = self.store.bytes();
+                self.store.set_budget(bytes);
+                self.shed = true;
+                let freed = before.saturating_sub(self.store.bytes());
+                governor.note_evicted(freed as u64);
+                freed
+            }
+            None => {
+                if self.shed {
+                    self.store.set_budget(self.configured_budget);
+                    self.shed = false;
+                }
+                0
+            }
+        }
+    }
+
+    /// Whether a shed is in force (the store's budget is below the configured one).
+    pub(super) fn shedding(&self) -> bool {
+        self.shed
     }
 
     /// (import, draft re-anchoring) milliseconds of the last hit.
@@ -323,6 +360,11 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         end: usize,
     ) -> Result<ChunkOutcome, Error> {
         let g = self.block_tokens;
+        // a long prefill can outlast a change of memory pressure: follow the governor between chunks, not only between requests
+        if let Some(governor) = leleka_memory::Governor::global() {
+            let directive = governor.directive(self.store.bytes() as u64);
+            self.apply_shed(directive.prefix_budget, governor);
+        }
         if self.live.len() <= end {
             let have = self.live.len();
             self.live.extend_from_slice(&prompt[have..end]);

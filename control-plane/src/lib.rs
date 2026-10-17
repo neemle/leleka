@@ -48,6 +48,7 @@ pub mod metrics;
 pub mod model;
 pub mod model_pipeline;
 pub mod models_api;
+pub mod memory_view;
 pub mod prefix_view;
 pub mod mtp_fetch;
 pub mod mtp_pack;
