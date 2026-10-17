@@ -261,6 +261,10 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         self.inner.bump()?;
         self.inner.run(|a, h| a.copy_h2d_many(pieces, h, batch))
     }
+    /// Whether the driver has `cuStreamWriteValue32` (otherwise flag B is raised by a host callback).
+    pub(crate) fn can_write_u32(&self) -> bool {
+        self.inner.api.can_write_u32()
+    }
     /// `cuStreamWriteValue32` of the device alias of a mapped host word after every earlier operation of this stream
     /// (the flag-B raise without a host callback). The word's owner must outlive this stream's next fence.
     pub(crate) fn enqueue_write_u32(&mut self, device_address: u64, value: u32) -> Result<()> {

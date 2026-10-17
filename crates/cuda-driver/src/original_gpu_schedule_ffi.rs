@@ -315,6 +315,9 @@ mod platform {
             }
             Ok(())
         }
+        pub(crate) fn can_write_u32(&self) -> bool {
+            self.write_value.is_some()
+        }
         /// `cuStreamWriteValue32` of a device-visible mapped host word after every earlier operation of the stream
         /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
         pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
@@ -431,5 +434,8 @@ impl Api {
     }
     pub(crate) fn write_u32_after(&self, _: usize, _: u64, _: u32) -> Result<()> {
         Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn can_write_u32(&self) -> bool {
+        false
     }
 }

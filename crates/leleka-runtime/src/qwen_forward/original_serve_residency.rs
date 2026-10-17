@@ -45,8 +45,9 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 const LOAN_FLOOR: usize = 128;
 
 /// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
-/// PCIe share. `Auto` is the copy kernel wherever the expert source has device aliases (a registered resident
-/// bank), DMA for the pageable low-RAM bank.
+/// PCIe share. `Auto` is DMA on the copy stream (job 981/982, RTX 5090, 6 prompts x 2 passes: +16 % static and +12-15 %
+/// adaptive over the copy kernel, which generate.cpp makes its default); `kernel` is the in-graph copy kernel, available
+/// wherever the expert source has device aliases (a registered resident bank).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PcieMode {
     Auto,
@@ -61,7 +62,7 @@ impl PcieMode {
         match self {
             PcieMode::Dma => Some(0),
             PcieMode::Kernel => kernel_ok.then_some(2),
-            PcieMode::Auto => Some(if kernel_ok { 2 } else { 0 }),
+            PcieMode::Auto => Some(0),
         }
     }
 }
@@ -963,9 +964,9 @@ mod tests {
     }
 
     #[test]
-    fn the_pcie_mode_is_the_copy_kernel_wherever_the_source_has_device_aliases() {
-        // auto: generate.cpp's default copy kernel, DMA for the pageable low-RAM bank or spans that do not tile
-        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(2));
+    fn the_pcie_mode_auto_is_dma_and_the_kernel_needs_device_aliases() {
+        // auto: DMA staging (this port's default; generate.cpp's is the copy kernel), the kernel only on request
+        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(0));
         assert_eq!(PcieMode::Auto.graph_mode(true, true), Some(0));
         assert_eq!(PcieMode::Auto.graph_mode(false, false), Some(0));
         assert_eq!(PcieMode::Kernel.graph_mode(false, true), Some(2));

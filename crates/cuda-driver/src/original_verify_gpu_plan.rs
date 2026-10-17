@@ -314,7 +314,7 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
                         }
                     }
                 }
-                if write {
+                if write && copy.can_write_u32() {
                     let device_b = self.bank.physical.mapped[12]
                         .try_borrow()
                         .map_err(|_| Error::InvalidQwenShape)?
@@ -329,14 +329,15 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     }
 }
 
-/// DMA staging options (`--pcie-mode dma` only), read once: `LELEKA_PCIE_DMA_MANY=off` keeps one driver entry per piece
-/// (the earlier path), `LELEKA_PCIE_DMA_BATCH=on` issues a group's pieces with one `cuMemcpyBatchAsync`,
-/// `LELEKA_PCIE_FLAGB=write` raises flag B with `cuStreamWriteValue32` instead of a host callback.
+/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default (job 981: +6 % over the per-piece path):
+/// `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece, `LELEKA_PCIE_DMA_BATCH=off` to one
+/// `cuMemcpyBatchAsync`-free loop inside the entry, `LELEKA_PCIE_FLAGB=host` raises flag B with a host callback instead of
+/// `cuStreamWriteValue32`. A driver without the batch / write calls takes the loop / host callback by itself.
 fn dma_options() -> (bool, bool, bool) {
     static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
     *OPTIONS.get_or_init(|| {
         let env = |name: &str| std::env::var(name).unwrap_or_default();
-        (env("LELEKA_PCIE_DMA_MANY") != "off", env("LELEKA_PCIE_DMA_BATCH") == "on", env("LELEKA_PCIE_FLAGB") == "write")
+        (env("LELEKA_PCIE_DMA_MANY") != "off", env("LELEKA_PCIE_DMA_BATCH") != "off", env("LELEKA_PCIE_FLAGB") != "host")
     })
 }
 
