@@ -695,7 +695,11 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
         };
         drop(span_spans);
         let _span_queue = super::original_serve_profile::span("refill.queue");
-        cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        if defer_wait {
+            cache.fill_slot_queued_async(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        } else {
+            cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        }
         refilled += 1;
     }
     if defer_wait {
