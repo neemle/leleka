@@ -911,8 +911,8 @@ async fn text_the_contract_cannot_carry_is_refused_not_dropped() {
             &body(json!({"reasoning": {"effort": "high"}, "reasoning_budget_tokens": 5})),
         )
         .await;
-    assert_eq!(status, 502, "{text}");
-    assert!(text.contains("reasoning_budget_tokens"), "{text}");
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("reasoning_budget_tokens") && text.contains("unsupported_request_field"), "{text}");
     // Per-request engine tuning is not part of the contract.
     let (status, text) = stack
         .post(
@@ -920,13 +920,13 @@ async fn text_the_contract_cannot_carry_is_refused_not_dropped() {
             &body(json!({"strata_tune": {"pcie_frac": 0.5}})),
         )
         .await;
-    assert_eq!(status, 502, "{text}");
+    assert_eq!(status, 400, "{text}");
     assert!(text.contains("strata_tune"), "{text}");
     // Sampling that is not exact thousandths is refused like the daemon does.
     let (status, text) = stack
         .post("/v1/responses", &body(json!({"temperature": 0.0005})))
         .await;
-    assert_eq!(status, 502, "{text}");
+    assert_eq!(status, 400, "{text}");
     assert!(text.contains("temperature"), "{text}");
     // None of these reached the engine.
     assert!(stack.engine.requests().is_empty());

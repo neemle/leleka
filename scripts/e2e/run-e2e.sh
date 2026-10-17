@@ -66,6 +66,8 @@ export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=${LELEKA_ORIGINAL_SERVE_EXPERT_PER
 export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.55}
 export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=${LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE:-$G/baseline/profile.bin}
 export LELEKA_SERVE_PROFILE=1 LELEKA_GRAPH_EXEC_REUSE=off RUST_BACKTRACE=1
+# synthetic prompts only: log the generated text when a streamed tool turn fails (operator debugging switch)
+export STRATA_DEBUG_FAILED_OUTPUT=1
 
 cat >"$STATE/daemon.json" <<EOF
 {"schema_version":1,"listen":"127.0.0.1:18080","token_env":"LELEKA_GATEWAY_TOKEN",
