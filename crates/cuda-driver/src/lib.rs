@@ -3171,9 +3171,10 @@ mod original_sampler_mapped;
 pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
 
 mod native_prompt_device;
+mod prefill_stage;
 pub use native_prompt_device::{
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
-    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice,
+    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PromptInputStage,
 };
 
 #[cfg(all(

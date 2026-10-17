@@ -24,6 +24,10 @@ pub(crate) fn add(producer: &'static str, index: usize, label: &'static str, ela
         }
     }
 }
+/// The same accumulation for host-side stages of the runtime (`LELEKA_PREFILL_PROFILE_SYNC`).
+pub fn record(producer: &'static str, index: usize, label: &'static str, elapsed: Duration) {
+    add(producer, index, label, elapsed)
+}
 /// The accumulated totals as `producer#index:label=ms(xcount)` and reset.
 pub fn take_report() -> String {
     let Ok(mut totals) = TOTALS.lock() else { return String::new() };

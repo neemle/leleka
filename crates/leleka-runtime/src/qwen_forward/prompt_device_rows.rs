@@ -31,8 +31,11 @@ impl<'source,'ctx> PromptDeviceSource<'source,'ctx>{
     pub(in crate::qwen_forward) fn from_original(binding:&ModelBinding,context:&'ctx Context<'ctx>,
         txn:&OriginalPromptTxn<'_, '_>,index:usize)->Result<PromptDeviceSource<'static,'ctx>>{
         let input=txn.input(index)?;let key=txn.source_key(index,&input,context)?;
-        if input.streams().values().len()!=10240||input.ple_embedding().len()!=2560{return Err(Error::InvalidDimension)}
-        if input.streams().values().iter().chain(input.ple_embedding()).any(|x|!x.is_finite()){return Err(Error::NonFinite)}
+        // A deferred input (the batched KAR prompt path) keeps its values on the device; the driver checks them there.
+        if !input.is_deferred(){
+            if input.streams().values().len()!=10240||input.ple_embedding().len()!=2560{return Err(Error::InvalidDimension)}
+            if input.streams().values().iter().chain(input.ple_embedding()).any(|x|!x.is_finite()){return Err(Error::NonFinite)}
+        }
         key.validate_initial(&binding.identity(),&input)?;
         Ok(PromptDeviceSource{binding:binding.identity(),context,input:SourceInput::Owned(input),original:Some(key)})
     }
@@ -187,17 +190,25 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
         self.sources.validate(binding,cache)?;phase.seal_final()?;
         Ok(PromptDeviceFinal{binding:binding.identity(),phase,token:last.input.token(),position:last.input.position(),product:FinalProduct::Host(streams),lease_identity})
     }
-    pub(in crate::qwen_forward) fn initialize(binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,context:&Context<'_>,producer:&mut OriginalPromptDevice<'ctx>,lease:OriginalPromptRows<'arena,'loan,'ctx>,rows:Vec<PromptDeviceSource<'source,'ctx>>)->Result<Self>{
+    pub(in crate::qwen_forward) fn initialize(binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,context:&Context<'_>,producer:&mut OriginalPromptDevice<'ctx>,lease:OriginalPromptRows<'arena,'loan,'ctx>,rows:Vec<PromptDeviceSource<'source,'ctx>>,
+        stage:Option<leleka_cuda_driver::PromptInputStage<'_,'ctx>>)->Result<Self>{
         let context=cache.retained_context(binding,context)?;
         if rows.is_empty()||rows.len()!=lease.rows(){return Err(Error::InvalidDimension)}
         let sources=Sources{binding:binding.identity(),context,rows,role:GrRole::Attention(0),validated:0};sources.validate(binding,cache)?;
         // Only initial real source staging: Original also uploads initial R
         // and PLE embeddings. Later layer phases retain this same device R.
         // The driver stages every row's streams and PLE embedding in place (one pass, same bytes and refusals).
-        let mut slices=Vec::new();slices.try_reserve_exact(sources.rows.len()).map_err(|_|Error::InputAllocation)?;
-        for s in &sources.rows{slices.push((s.input.streams().values(),s.input.ple_embedding()));}
-        let result=(||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
-            producer.initialize_rows(lease,&mut workspace,&slices).map_err(micro_driver_error)})();
+        let deferred=sources.rows.iter().filter(|s|s.input.is_deferred()).count();
+        if deferred!=0&&(deferred!=sources.rows.len()||stage.is_none())||deferred==0&&stage.is_some(){return Err(Error::IdentityMismatch)}
+        let result=if let Some(stage)=stage{
+            (||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+                producer.initialize_staged(lease,&mut workspace,stage).map_err(micro_driver_error)})()
+        }else{
+            let mut slices=Vec::new();slices.try_reserve_exact(sources.rows.len()).map_err(|_|Error::InputAllocation)?;
+            for s in &sources.rows{slices.push((s.input.streams().values(),s.input.ple_embedding()));}
+            (||{let mut workspace=cache.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+                producer.initialize_rows(lease,&mut workspace,&slices).map_err(micro_driver_error)})()
+        };
         if producer.is_failed(){cache.transport_failure_flag(binding,context)?.set(true)}
         let device=result?;sources.validate(binding,cache)?;
         if let Some(phase)=sources.original_phase()?{phase.initialize(sources.rows.len())?;}
@@ -369,10 +380,15 @@ fn produce_original_gdn<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
 )->Result<OriginalDeviceBlock<'arena,'loan,'ctx>>{
     use super::prefill_profile::{span,Stage as P,Drain};
     let drain=Some(context as &dyn Drain);
+    let timed=leleka_cuda_driver::command_profile::enabled();let mut mark=std::time::Instant::now();
+    let mut lap=|index:usize,label:&'static str|{if timed{leleka_cuda_driver::command_profile::record("gdn-host",index,label,mark.elapsed());mark=std::time::Instant::now();}};
     let state_in=span(P::GdnStateIn,drain);
     let prior=txn.gdn_prior(layer)?;
+    lap(1,"in: gdn_prior");
     let(start,rows)=super::session::chunk::GdnChunkStart::from_original_prompt(txn,layer,&prior)?;
+    lap(2,"in: chunk start + row keys");
     let mut owner=super::gdn::chunk_device::GdnChunkDevice::new(binding,context,dense,start.clone())?;
+    lap(3,"in: chunk device (state upload, alloc)");
     drop(state_in);
     let compute=span(P::GdnCompute,drain);
     let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
@@ -380,9 +396,11 @@ fn produce_original_gdn<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
         &mut owner,rows,read,gdn,&mut workspace)?;
     drop(workspace);
     drop(compute);
+    lap(4,"compute: produce_prompt_device");
     let _state_out=span(P::GdnStateOut,drain);
     let seal=super::session::chunk::GdnChunkSeal::from_original_prompt(txn,&start,edges)?;
-    let next=owner.finish(seal,binding,dense)?;txn.stage_gdn(&prior,next)?;Ok(block)
+    lap(5,"out: seal (row edges)");
+    let next=owner.finish(seal,binding,dense)?;lap(6,"out: owner.finish (download, mirror)");txn.stage_gdn(&prior,next)?;lap(7,"out: stage_gdn");Ok(block)
 }
 #[allow(clippy::too_many_arguments)]
 fn produce_original_qsa<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
@@ -391,14 +409,21 @@ fn produce_original_qsa<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
     qsa:&mut leleka_cuda_driver::OriginalQsaResidentPromptDevice<'ctx>,transport:&mut leleka_cuda_driver::OriginalQsaResidentTransport<'ctx>,
     attention:&mut leleka_cuda_driver::OriginalQsaResidentAttention<'ctx>,
 )->Result<OriginalDeviceBlock<'arena,'loan,'ctx>>{
+    let timed=leleka_cuda_driver::command_profile::enabled();let mut mark=std::time::Instant::now();
+    let mut lap=|index:usize,label:&'static str|{if timed{leleka_cuda_driver::command_profile::record("qsa-host",index,label,mark.elapsed());mark=std::time::Instant::now();}};
     txn.validate_phase(GrRole::Attention(layer.get()),true)?;
     let inputs=txn.input_references()?;let prior=txn.qsa_prior(binding,layer)?;
     let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
+    lap(1,"host setup");
     let selected=layer_owner.prepare(binding,dense,txn.original_session(),&inputs,&prior,qsa,read,&mut workspace)?;
+    lap(2,"prepare (index, projections)");
     let(block,completed)=selected.complete(binding,dense,txn.original_session(),&mut workspace,transport,attention)?;
+    lap(3,"complete (kv, attention, out)");
     completed.validate_rows(binding,dense,txn.original_session(),&inputs)?;
+    lap(4,"validate_rows");
     let seal=completed.seal_prefix(binding,dense,txn.original_session(),&inputs,qsa,&mut workspace,txn.len())?;
-    drop(workspace);txn.stage_qsa(binding,dense,seal)?;Ok(block)
+    lap(5,"seal_prefix");
+    drop(workspace);txn.stage_qsa(binding,dense,seal)?;lap(6,"stage_qsa");Ok(block)
 }
 impl<'weight,'source,'arena,'loan,'ctx> PromptDeviceNormedRows<'weight,'source,'arena,'loan,'ctx>{
     pub(in crate::qwen_forward) fn validate_original_rows(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'_>)->Result<()>{
