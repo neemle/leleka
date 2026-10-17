@@ -235,7 +235,19 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
             return;
         }
+        // LELEKA_SPEC_ARMS (see OriginalServeSettings::arms_from_environment): pass p of prompt i is served by arm (p + i) % arms,
+        // so a prompt meets every arm (LELEKA_SMOKE_REPEAT = arms x repetitions) in a rotated order.
+        let spec_arms = stack.spec_arms();
         for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            // `@file:PATH` stands for the whole content of that file (a source file to rewrite: code with its newlines)
+            let file_text;
+            let line = match line.trim().strip_prefix("@file:") {
+                Some(path) => {
+                    file_text = std::fs::read_to_string(path.trim()).expect("@file prompt unreadable");
+                    file_text.as_str()
+                }
+                None => line,
+            };
             // LELEKA_SMOKE_CHAT=1: each line is one user turn of a Qwen chat (thinking off), the shape an agent request has
             // (a turn checkpoint at the last <|im_start|>, a resume on the repeated pass).
             let chat = env::var("LELEKA_SMOKE_CHAT").is_ok_and(|v| v == "1");
@@ -247,6 +259,9 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
             for pass in 0..repeat {
+                if !spec_arms.is_empty() {
+                    assert!(stack.select_spec_arm(&spec_arms[(pass + index) % spec_arms.len()]));
+                }
                 let mut out = Vec::new();
                 let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                 // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
@@ -267,16 +282,16 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                 let total = started.elapsed();
                 match served {
                     Ok(outcome) => {
-                        if pass == 0 {
+                        if pass == 0 && spec_arms.is_empty() {
                             eprintln!("DBG corpus {index} output ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
                         } else {
-                            eprintln!("DBG corpus {index} output pass={pass} ({} tokens, rounds {}): {}", out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
+                            eprintln!("DBG corpus {index} output pass={pass} arm={} ({} tokens, rounds {}): {}", stack.spec_arm(), out.len(), outcome.rounds, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(" "));
                         }
                         let ttft = first.unwrap_or(total);
                         let decode_s = (total - ttft).as_secs_f64();
                         let decode_tps = if out.len() > 1 && decode_s > 0.0 { (out.len() - 1) as f64 / decode_s } else { 0.0 };
-                        eprintln!("DBG corpus {index} timing pass={pass} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
-                            ids.len(), out.len(), outcome.rounds, ttft.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, decode_tps);
+                        eprintln!("DBG corpus {index} timing pass={pass} arm={} prompt={} produced={} rounds={} ttft_ms={:.1} total_ms={:.1} decode_tok_s={:.2}",
+                            stack.spec_arm(), ids.len(), out.len(), outcome.rounds, ttft.as_secs_f64() * 1e3, total.as_secs_f64() * 1e3, decode_tps);
                         report_timing(&stack, &format!("corpus {index} pass {pass}"), out.len());
                     }
                     Err(e) => eprintln!("DBG corpus {index} pass={pass} FAILED {e:?} health={:?}", stack.health()),

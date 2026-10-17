@@ -379,6 +379,25 @@ impl OriginalServeSettings {
     pub(crate) fn coupled_from_environment()->bool {
         std::env::var("STRATA_SPEC_COUPLED").is_ok_and(|v|!v.is_empty()&&v!="0")
     }
+    /// `LELEKA_SPEC_ARMS=fixed3,fixed4,fixed6,adaptive`: named window policies one process can switch between per request (an
+    /// A/B inside one model load, same tier and caches). `fixedN` is the Original's `--spec N` (suffix 3), `adaptive` the
+    /// adaptive window; the verifier is built for the widest arm. Empty when unset.
+    pub(crate) fn arms_from_environment(max_context:i64,vocabulary:u32,coupled:bool)->Vec<(String,Self)> {
+        let Ok(list)=std::env::var("LELEKA_SPEC_ARMS") else {return Vec::new()};
+        let base=Self::from_environment(max_context,vocabulary,coupled);
+        let mut arms=Vec::new();
+        for label in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
+            let mut s=base;s.adaptive=None;
+            if let Some(n)=label.strip_prefix("fixed").and_then(|n|n.parse::<usize>().ok()) {
+                let n=n.clamp(2,MAX_T);s.max_t=(n+2).min(MAX_T);s.mtp_max_t=n;s.suffix_min_match=3;
+            } else if label=="adaptive" {
+                s.max_t=MAX_T;s.mtp_max_t=MAX_T;s.suffix_min_match=3;
+                s.adaptive=Some(AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment());
+            } else {continue;}
+            arms.push((label.to_owned(),s));
+        }
+        arms
+    }
     /// Draft cap the engine shares with the controller's `DraftPreparation`.
     pub(crate) fn max_drafts(&self)->usize {self.mtp_max_t.min(self.max_t).saturating_sub(1)}
     /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`, line 1537)
@@ -433,8 +452,6 @@ pub(crate) fn serve_request<E:OriginalSpecEngine>(controller:&mut OriginalSpecCo
         let _=controller.finish_request(engine);return Err(e);
     }
     controller.finish_request(engine)?;
-    if super::original_spec_controller::stats_enabled() {eprintln!("DBG spec-stats: {}",controller.take_stats().line());}
-    else {let _=controller.take_stats();}
     let stop=stop.unwrap_or(if produced>=max_new {ServeStop::Length} else {ServeStop::Context});
     Ok(ServeOutcome{stop,produced,rounds})
 }
