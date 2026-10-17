@@ -114,10 +114,15 @@ def quantile(values, q):
     k = (len(v) - 1) * q; lo, hi = int(math.floor(k)), int(math.ceil(k))
     return v[lo] + (v[hi] - v[lo]) * (k - lo)
 
+def _qs(v):
+    v = [x for x in v if not math.isnan(x)]
+    return {"median": quantile(v, .5), "p90": quantile(v, .9), "p99": quantile(v, .99), "max": max(v, default=float("nan"))}
+
 def summary(rows):
-    d = [r["dmax"] for r in rows]
+    """Distribution of the three per-position deviations: dmax (max over the common top-k, the tail included), d_top1 (the
+    reference's argmax token) and d_target (the token on the path); plus the argmax flips and the reference margin at each."""
     flips = [r for r in rows if r["flip"]]
-    return {"n": len(rows), "median": quantile(d, .5), "p90": quantile(d, .9), "p99": quantile(d, .99),
-            "max": max((x for x in d if not math.isnan(x)), default=float("nan")),
-            "flips": len(flips), "flip_margins": sorted(round(r["ref_margin"], 3) for r in flips),
-            "mean_d_target": statistics.mean([r["d_target"] for r in rows]) if rows else float("nan")}
+    return {"n": len(rows), "dmax": _qs([r["dmax"] for r in rows]), "d_top1": _qs([r["d_top1"] for r in rows]),
+            "d_target": _qs([r["d_target"] for r in rows]), "flips": len(flips),
+            "flip_margins": sorted(round(r["ref_margin"], 3) for r in flips),
+            "flip_pos": [(r.get("case"), r["pos"], round(r["ref_margin"], 3), round(r["other_margin"], 3)) for r in flips]}

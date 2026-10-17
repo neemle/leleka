@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline data preparation for the quality gate (docs/quality-gate.md). Runs on the GPU server, writes only under OUT.
 
-usage: q_prep.py OUT [--orig-out FILE] [--requests FILE] [--port-log TAG=FILE[@ARM] ...]
+usage: q_prep.py OUT [--orig-out FILE] [--requests FILE] [--port-log TAG=FILE[@ARM] ...] [--free-run TAG=RUNDIR ...]
 
 Writes, for the six-prompt corpus of ~/work/gpu-runs/prompts.txt:
   OUT/cases/<name>.ids   comma-separated token ids: the prompt followed by one engine's greedy tokens
@@ -44,11 +44,12 @@ def main(argv):
     out = argv[0]; opts = argv[1:]
     orig = os.path.expanduser("~/work/gpu-runs/round-profile/orig-ph/out.txt")
     reqs = os.path.expanduser("~/work/gpu-runs/round-profile/original-requests.txt")
-    ports = []
+    ports, frees = [], []
     i = 0
     while i < len(opts):
         if opts[i] == "--orig-out": orig = opts[i + 1]; i += 2
         elif opts[i] == "--requests": reqs = opts[i + 1]; i += 2
+        elif opts[i] == "--free-run": tag, f = opts[i + 1].split("=", 1); frees.append((tag, f)); i += 2
         elif opts[i] == "--port-log": tag, f = opts[i + 1].split("=", 1); ports.append((tag, f)); i += 2
         else: raise SystemExit("bad option " + opts[i])
     os.makedirs(out + "/cases", exist_ok=True); os.makedirs(out + "/force", exist_ok=True)
@@ -72,6 +73,12 @@ def main(argv):
         seqs = port_sequences(f, arm or None)
         for i, p in enumerate(P):
             if i in seqs: add(f"{tag}{i}", i, p, seqs[i], "port " + f)
+    for tag, run in frees:     # the free requests (labels free:<p>:<rep>) of an Original run written by q-common.sh orig_run
+        names = [n for n in open(run + "/reqs.txt.names").read().split(chr(10)) if n]
+        seqs = orig_sequences(run + "/out.txt")
+        for n, toks in zip(names, seqs):
+            if n.startswith("free:") and n.endswith(":0"):
+                p = int(n.split(":")[1]); add(f"{tag}{p}", p, P[p], toks, "Original free run " + run)
     json.dump(meta, open(out + "/cases/meta.json", "w"), indent=1)
     print(sorted(meta), "->", out)
 
