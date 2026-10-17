@@ -63,7 +63,7 @@ pub struct StoreConfig {
 pub struct Stats {
     pub requests: u64,
     pub hits: u64,
-    /// Hits whose deepest node was built by another session (the live buffer did not already hold it).
+    /// Hits on a branch point: a node with descendants (a prefix shared by several sessions, or a forked history).
     pub shared_hits: u64,
     pub misses: u64,
     pub reused_tokens: u64,
@@ -274,9 +274,23 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.stats.misses += 1;
     }
 
-    /// A request resumed from `m`. `shared`: the live buffer did not already hold this prefix, i.e. another
-    /// session built it.
-    pub fn record_hit(&mut self, m: &Match, shared: bool) {
+    /// Whether the node has descendants, i.e. whether histories fork below it: a system prompt shared by several
+    /// sessions, or a rewritten history. (A session's own frontier has none.)
+    pub fn is_branch_point(&self, key: u64) -> bool {
+        let Some(node) = self.nodes.get(&key) else { return false };
+        let at = node.path.len() - 1;
+        self.nodes.values().any(|other| other.path.len() > node.path.len() && other.path[at] == key)
+    }
+
+    /// A request resumed from `m`. A hit on a branch point counts as evidence of sharing, a hit on a frontier as
+    /// the session's own continuation (see [`PolicyParams`]).
+    pub fn record_hit(&mut self, m: &Match) {
+        let branch = self.is_branch_point(m.key);
+        self.record_hit_as(m, branch);
+    }
+
+    /// `record_hit` with the sharing verdict given by the caller.
+    pub fn record_hit_as(&mut self, m: &Match, shared: bool) {
         let weight = if shared { self.cfg.policy.shared_weight } else { self.cfg.policy.continuation_weight };
         let clock = self.clock;
         let half_life = self.cfg.policy.half_life;
@@ -664,6 +678,27 @@ mod tests {
     }
 
     #[test]
+    fn a_node_with_descendants_is_a_branch_point_and_a_frontier_is_not() {
+        let mut s = store(100_000);
+        let a = tokens(1, 2, 5);
+        let b = tokens(2, 2, 5);
+        put(&mut s, &a, 2, false);
+        put(&mut s, &a, 5, true);
+        let shared = s.longest_match(&b, b.len()).unwrap();
+        let own = s.longest_match(&a, a.len()).unwrap();
+        assert!(s.is_branch_point(shared.key), "A's chain continues below the shared prefix");
+        assert!(!s.is_branch_point(own.key));
+        s.record_hit(&shared);
+        s.record_hit(&own);
+        assert_eq!(s.stats().shared_hits, 1);
+        assert_eq!(s.stats().hits, 2);
+        // once B has built its own chain the shared node has two branches below it
+        put(&mut s, &b, 5, true);
+        assert!(s.is_branch_point(shared.key));
+        assert!(!s.is_branch_point(0xdead));
+    }
+
+    #[test]
     fn an_existing_node_is_only_touched() {
         let mut s = store(10_000);
         let a = tokens(1, 0, 3);
@@ -708,7 +743,7 @@ mod tests {
         for _ in 0..3 {
             s.tick(10);
             let m = s.longest_match(&other, other.len() + 1).unwrap();
-            s.record_hit(&m, false);
+            s.record_hit_as(&m, false);
         }
         let fresh = tokens(3, 0, 1);
         assert_eq!(put(&mut s, &fresh, 1, true), Consider::Exists, "a new frontier beats an idle one");
@@ -727,7 +762,7 @@ mod tests {
         for _ in 0..4 {
             s.tick(10);
             let m = s.longest_match(&hot, 100).unwrap();
-            s.record_hit(&m, true);
+            s.record_hit_as(&m, true);
         }
         // an interior (non-frontier) candidate of another prompt is worth far less than the shared, used root
         let cold = tokens(2, 0, 1);
@@ -757,7 +792,7 @@ mod tests {
             let t = tokens(session, 2, 4);
             let m = s.longest_match(&t, t.len()).unwrap();
             assert!(m.tokens >= 2 * G);
-            s.record_hit(&m, true);
+            s.record_hit_as(&m, true);
             put(&mut s, &t, 4, true);
             s.check_invariants();
             assert!(s.bytes() <= s.config().budget_bytes);
@@ -881,7 +916,7 @@ mod tests {
         for k in 1..=40 {
             s.tick(100);
             if let Some(m) = s.longest_match(&t, k * G) {
-                s.record_hit(&m, false);
+                s.record_hit_as(&m, false);
             }
             put(&mut s, &t, k, true);
             assert!(s.bytes() <= s.config().budget_bytes);

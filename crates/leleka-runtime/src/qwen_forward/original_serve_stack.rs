@@ -1266,9 +1266,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     self.reused = start.resume;
                     self.resume_point = start.resume;
                     operator_text(&format!(
-                        "prefix request: n={n} hit=yes resume={} shared={} copied_tokens={} import_ms={:.1} (state+kv {:.1}, draft {:.1}) match_us={:.0} live_tokens={}",
+                        "prefix request: n={n} hit=yes resume={} switched={} branch={} copied_tokens={} import_ms={:.1} (state+kv {:.1}, draft {:.1}) match_us={:.0} live_tokens={}",
                         start.resume,
-                        start.shared,
+                        start.switched,
+                        start.branch,
                         start.copied_tokens,
                         start.import_ms,
                         prefix.last_import_split().0,

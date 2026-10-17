@@ -104,8 +104,10 @@ pub(super) trait PrefixDevice {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Start {
     pub(super) resume: usize,
-    /// The checkpoint was built by another session (the positional buffer did not hold its prefix).
-    pub(super) shared: bool,
+    /// The positional buffer did not hold the request's prefix (another session ran in between, or nothing is live).
+    pub(super) switched: bool,
+    /// The checkpoint is a branch point: histories fork below it (a prefix shared by several sessions, or a rewrite).
+    pub(super) branch: bool,
     /// Tokens whose cells were written back from host memory.
     pub(super) copied_tokens: usize,
     pub(super) import_ms: f64,
@@ -279,11 +281,13 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             return Ok(None);
         };
         // Cells of the positional buffer that already hold this prefix. A request that extends everything the buffer
-        // holds is the session's own continuation; one that leaves it somewhere inside is another session (or a
-        // rewrite of history), and its hit counts as a shared one.
+        // holds is the session's own continuation (no copy needed beyond what the buffer lacks); one that leaves it
+        // somewhere inside came after another session. Whether the HIT is shared evidence is a different question: it is
+        // when histories fork below the node (`is_branch_point`), whichever session ran last.
         let common_full = lcp(&self.live, &prompt[..limit]);
         let continuation = !self.live.is_empty() && common_full == self.live.len();
-        let shared = !continuation;
+        let switched = !continuation;
+        let branch = self.store.is_branch_point(hit.key);
         let common = common_full.min(hit.tokens);
         let copy = common < hit.tokens;
         let started = Instant::now();
@@ -301,8 +305,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.live.clear();
         self.live.extend_from_slice(&prompt[..hit.tokens]);
         self.last_match_us = match_us;
-        self.store.record_hit(&hit, shared);
-        Ok(Some(Start { resume: hit.tokens, shared, copied_tokens, import_ms, match_us }))
+        self.store.record_hit_as(&hit, branch);
+        Ok(Some(Start { resume: hit.tokens, switched, branch, copied_tokens, import_ms, match_us }))
     }
 
     /// The prefill is about to write the cells from `first` on.
@@ -577,7 +581,7 @@ mod tests {
         d.log.clear();
         let (start, digest) = request(&mut s, &mut d, &b, None);
         let start = start.unwrap();
-        assert_eq!((start.resume, start.shared), (4 * G, true));
+        assert_eq!((start.resume, start.switched, start.branch), (4 * G, true, true));
         assert_eq!(start.copied_tokens, 0, "the buffer held A, whose first four blocks are the shared prompt: nothing to write back");
         assert_eq!(digest, full_digest(&b), "the resumed read ends in exactly the full read's state");
         assert_eq!(s.stats().hits, 1);
@@ -643,7 +647,7 @@ mod tests {
         p.extend(doc(777, 1, 40));
         let (start, digest) = request(&mut s, &mut d, &p, None);
         let start = start.unwrap();
-        assert_eq!((start.resume, start.shared, start.copied_tokens), (6 * G, false, 0));
+        assert_eq!((start.resume, start.switched, start.branch, start.copied_tokens), (6 * G, false, false, 0));
         assert_eq!(digest, full_digest(&p));
     }
 
@@ -659,7 +663,7 @@ mod tests {
         let (start, digest) = request(&mut s, &mut d, &a, None);
         let start = start.unwrap();
         assert_eq!(start.resume, 8 * G);
-        assert!(start.shared);
+        assert!(start.switched);
         assert_eq!(start.copied_tokens, 6 * G, "blocks 2..8; the two shared blocks were in the buffer");
         assert_eq!(digest, full_digest(&a));
     }

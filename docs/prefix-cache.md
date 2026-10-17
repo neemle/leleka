@@ -23,7 +23,8 @@ see "Results".
 
 ### One token grid
 
-The prompt is read on a fixed grid (`PromptOptions::grid`, `--prefix-cache-block`, default `min(prefill capacity, 2048)`):
+The prompt is read on a fixed grid (`PromptOptions::grid`, `--prefix-cache-block`, default the prefill capacity, so a grid step is one
+full chunk and the prefill runs at the speed of the chunk size the operator chose):
 every batched chunk ends on a multiple of `block_tokens`, apart from the last one of a request, which ends at `n - 1` (the
 last prompt token starts the first verify window). There are no turn or root cuts. Consequences:
 
@@ -32,7 +33,9 @@ last prompt token starts the first verify window). There are no turn or root cut
   why the Original's turn/root cuts make a resumed read differ from a full read);
 * a request resumed at a grid point reads exactly the chunks a full read reads from there, so a cache hit reproduces the full
   read bit for bit (checked on the real model, "Results");
-* what a session loses at the end of a request is the partial last chunk (on average half a block, 1k tokens at 2048).
+* what a session loses at the end of a request is the partial last chunk (on average half a block: 1k tokens at 2048, 4k at 8192). The block
+  size trades that loss against the prefill's per-chunk overhead: on the 5090 a 2048-token chunk prefills at ~1.4k tok/s on a 10-26k context
+  (jobs 921/922) and an 8192-token chunk at ~3.5k tok/s (job 915), so the default follows `--original-prefill-capacity`.
 
 ### Blocks, nodes, sharing
 
@@ -100,12 +103,15 @@ shared roots surviving churn, a long session settling on a sparse chain, oversiz
 
 ### Budget
 
-`--prefix-cache-mib auto|N|0`. `auto` takes 60% of what `MemAvailable` has above a 16 GiB floor when the stack opens (server
-profile, ceiling 96 GiB; laptop profile 50% above 6 GiB, ceiling 24 GiB), and is off when that is under 512 MiB. `MemAvailable`
-already excludes the sealed KAR memfd (shmem) and the pinned K/V, so on the 5090 server (121 GB, 55 GB sealed memfd, ~50 GB
-expert source) it comes out around 30 GB, i.e. about 11 sessions of 180k tokens (2.6 GB of blocks + 120 MB of state each) or
-more than 200 8k-token sessions that share a system prompt. Before every insertion the live `MemAvailable` is checked again
-against a floor (8 GiB): an insertion that would breach it is skipped, and unknown telemetry fails closed.
+`--prefix-cache-mib auto|N|0`. `auto` keeps 4 GiB of `MemAvailable` free and takes 75% of the rest when the stack opens (ceiling 96 GiB, 24 GiB
+with the laptop profile), and is off when that is under 1 GiB. `MemAvailable` already excludes the sealed KAR memfd (shmem) and the pinned K/V,
+and it counts reclaimable page cache. On the 5090 server (121 GB; 55 GB sealed memfd, ~50 GB resident expert source) it was 22 GiB at open in
+job 922, so the budget came out at 13.7 GiB; right after the model load it can be lower (job 915 sampled 14 GiB while the expert source was still
+being copied), and it differs run to run with the page cache. The cost of a session is its blocks plus the states of the nodes kept: blocks are
+14.2 KB per token (2.56 GB at 180k tokens), a state is about 127 MB (GDN/PLE images, the draft ring, the index tails), so at the default grid a
+180k-token session costs 2.6 GB of blocks plus 127 MB per node kept (one node when thinned, 22 at an 8192 grid when all are kept). Before every
+insertion the live `MemAvailable` is checked again against a 3 GiB floor: an insertion that would breach it is skipped, and unknown telemetry fails
+closed. The accounting matches the process: job 922's store reported 5,176 MiB used and the process RSS grew by about 5.3 GB.
 
 ### Concurrency, cancellation, failure
 
@@ -133,7 +139,7 @@ physical owner invalidates it with the stack.
 | Knob | Default | Meaning |
 | --- | --- | --- |
 | `--prefix-cache-mib auto\|N\|0` | off | Host-RAM budget; `auto` per the profile above. Turning it on replaces the conversation cache. |
-| `--prefix-cache-block TOKENS` | `min(prefill capacity, 2048)` | Block size and chunk grid; a multiple of 256, at most the prefill capacity. |
+| `--prefix-cache-block TOKENS` | the prefill capacity | Block size and chunk grid; a multiple of 256, at most the prefill capacity. |
 | `LELEKA_PREFIX_TRACE=1` | off | One line per admitted checkpoint. |
 
 Logs (stderr, `leleka-serve ...`): `prefix cache on: ...` at open; per request `prefix request: n= hit= resume= shared=
