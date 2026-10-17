@@ -50,7 +50,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)]"
         );
         return Ok(());
     }
@@ -126,10 +126,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         gpu_budget_bytes: budget.parse().map_err(|_| "invalid_gpu_budget")?,
         context_tokens: context.parse().map_err(|_| "invalid_context_bound")?,
         kar_ple_source: sources.kar,
-        kar_ple_inherited: sources
-            .inherited
-            .map(|(fd, provenance)| InheritedKarArchive::open(fd, provenance))
-            .transpose()?,
+        kar_ple_inherited: match (sources.inherited, sources.kar_file) {
+            (Some((fd, provenance)), None) => Some(InheritedKarArchive::open(fd, provenance)?),
+            // Low-RAM form (docs/laptop-profile.md): an ordinary read-only file instead of a 55 GB sealed memfd.
+            (None, Some((file, provenance))) => Some(InheritedKarArchive::open_read_only_file(&file, provenance)?),
+            _ => None,
+        },
         mtp_source: sources.mtp,
         // The routed-expert KAR source has no operator flag in this binary yet.
         kar_expert_source: None,
@@ -348,6 +350,8 @@ struct OperatorSources {
     kar: OperatorSource,
     mtp: OperatorSource,
     inherited: Option<(u32, PathBuf)>,
+    /// `--kar-archive-file PATH --kar-provenance PATH`: the archive as a read-only regular file.
+    kar_file: Option<(PathBuf, PathBuf)>,
 }
 
 fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &'static str> {
@@ -355,9 +359,19 @@ fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &
         return Err("invalid_operator_source_pairs");
     }
     let mut inherited = None;
+    let mut kar_file = None;
     let mut ordinary = Vec::with_capacity(args.len());
     for pair in args.as_chunks::<4>().0 {
-        if pair[0] == "--kar-archive-fd" {
+        if pair[0] == "--kar-archive-file" {
+            if kar_file.is_some()
+                || pair[2] != "--kar-provenance"
+                || pair[1].is_empty()
+                || pair[3].is_empty()
+            {
+                return Err("invalid_kar_archive_file_arguments");
+            }
+            kar_file = Some((PathBuf::from(&pair[1]), PathBuf::from(&pair[3])));
+        } else if pair[0] == "--kar-archive-fd" {
             if inherited.is_some()
                 || pair[2] != "--kar-provenance"
                 || pair[1].is_empty()
@@ -378,13 +392,14 @@ fn operator_sources_with_inherited(args: &[String]) -> Result<OperatorSources, &
         }
     }
     let (kar, mtp) = operator_sources(&ordinary)?;
-    if kar.is_some() && inherited.is_some() {
+    if (kar.is_some() as u8) + (inherited.is_some() as u8) + (kar_file.is_some() as u8) > 1 {
         return Err("conflicting_kar_sources");
     }
     Ok(OperatorSources {
         kar,
         mtp,
         inherited,
+        kar_file,
     })
 }
 
@@ -499,6 +514,26 @@ mod inherited_source_tests {
     use super::*;
 
     #[test]
+    fn read_only_file_form_is_exclusive_with_the_fd_and_the_staged_forms() {
+        let file = ["--kar-archive-file", "/assets/a.kar", "--kar-provenance", "/assets/a.json"].map(String::from);
+        let mtp = ["--mtp-pack", "pack", "--mtp-staging", "private"].map(String::from);
+        let parsed = operator_sources_with_inherited(&file.iter().chain(&mtp).cloned().collect::<Vec<_>>()).unwrap();
+        assert_eq!(parsed.kar_file, Some(("/assets/a.kar".into(), "/assets/a.json".into())));
+        assert_eq!((parsed.inherited, parsed.kar), (None, None));
+        let fd = ["--kar-archive-fd", "9", "--kar-provenance", "proof.json"].map(String::from);
+        let staged = ["--kar-archive", "archive", "--kar-staging", "private"].map(String::from);
+        for other in [&fd, &staged, &file] {
+            assert!(operator_sources_with_inherited(&file.iter().chain(other).cloned().collect::<Vec<_>>()).is_err());
+        }
+        let mut invalid = file.clone();
+        invalid[2] = "--kar-staging".into();
+        assert!(operator_sources_with_inherited(&invalid).is_err());
+        let mut invalid = file.clone();
+        invalid[1].clear();
+        assert!(operator_sources_with_inherited(&invalid).is_err());
+    }
+
+    #[test]
     fn inherited_kar_pair_is_bounded_exclusive_and_keeps_mtp_independent() {
         let inherited =
             ["--kar-archive-fd", "9", "--kar-provenance", "proof.json"].map(String::from);
@@ -507,6 +542,7 @@ mod inherited_source_tests {
             kar: None,
             mtp: Some(("pack".into(), "private".into())),
             inherited: Some((9, "proof.json".into())),
+            kar_file: None,
         };
         for args in [
             inherited.iter().chain(&mtp).cloned().collect::<Vec<_>>(),
@@ -551,6 +587,7 @@ mod inherited_source_tests {
                 kar: None,
                 mtp: None,
                 inherited: None,
+                kar_file: None,
             }
         );
     }
