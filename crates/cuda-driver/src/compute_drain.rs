@@ -36,11 +36,15 @@ pub(crate) fn background() -> usize {
     BACKGROUND.load(Ordering::SeqCst)
 }
 /// Drain the legacy default stream and every registered stream but the background one.
-pub(crate) fn drain(mut sync: impl FnMut(usize) -> crate::Result<()>) -> crate::Result<()> {
-    let background = background();
-    let mut result = sync(0);
+pub(crate) fn drain(sync: impl FnMut(usize) -> crate::Result<()>) -> crate::Result<()> {
     let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
-    for &stream in all.iter() {
+    drain_set(&all, background(), sync)
+}
+/// The legacy default stream first, then each stream of `all` except `background`; the first error wins but every
+/// stream is still waited for.
+fn drain_set(all: &[usize], background: usize, mut sync: impl FnMut(usize) -> crate::Result<()>) -> crate::Result<()> {
+    let mut result = sync(0);
+    for &stream in all {
         if stream != background {
             let r = sync(stream);
             if result.is_ok() {
@@ -164,4 +168,29 @@ pub fn set_issue_depth(depth: usize) {
 }
 pub(crate) fn issue_depth_override() -> usize {
     DEPTH_OVERRIDE.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drain_waits_for_default_and_compute_streams_but_not_the_background_one() {
+        let mut seen = Vec::new();
+        drain_set(&[11, 12, 13], 12, |s| {
+            seen.push(s);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(seen, [0, 11, 13]);
+    }
+    #[test]
+    fn drain_reports_the_first_error_after_waiting_for_every_stream() {
+        let mut seen = Vec::new();
+        let result = drain_set(&[5, 6, 7], 0, |s| {
+            seen.push(s);
+            if s == 6 { Err(crate::Error::ContextPoisoned) } else { Ok(()) }
+        });
+        assert!(matches!(result, Err(crate::Error::ContextPoisoned)));
+        assert_eq!(seen, [0, 5, 6, 7]);
+    }
 }
