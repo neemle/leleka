@@ -502,7 +502,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         // generate.cpp `ver.set_pcie_mode`: only a window that can stage anything over PCIe records the copy kernel.
         let pcie_mode = match (expert_cache.as_ref(), moe.original_expert_bank()) {
-            (Some(_), Some(bank)) if config.expert_tier.pcie_num() > 0 => {
+            (Some(_), Some(bank)) if config.expert_tier.pcie_num_for(bank.pageable()) > 0 => {
                 config.expert_tier.pcie_mode.graph_mode(bank.pageable(), blobs.spans_tile_blobs()).ok_or(Error::Unsupported(
                     super::contract::Stage::Session,
                 ))?
@@ -560,6 +560,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let mut gpu_pool;
         let pool: &mut dyn OriginalServePool<'ctx> = match (expert_cache.as_mut(), moe.original_expert_bank()) {
             (Some(cache), Some(bank)) => {
+                let pcie_num = config.expert_tier.pcie_num_for(bank.pageable());
                 gpu_pool = GpuExpertPool {
                     binding,
                     moe: &*moe,
@@ -567,7 +568,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     bank,
                     cpu: &mut *pool,
                     state: &mut *residency,
-                    pcie_num: config.expert_tier.pcie_num(),
+                    pcie_num,
                     adapt_every: config.expert_tier.adapt_every,
                     adapt_swaps: config.expert_tier.adapt_swaps as usize,
                 };
@@ -1055,6 +1056,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         profile::add("mtp.instantiate", instantiate_ms);
         profile::add("prefill.phase", self.timing.0);
         profile::report("request");
+        self.residency.flush_routing();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {

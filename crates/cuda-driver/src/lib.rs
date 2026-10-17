@@ -420,7 +420,6 @@ impl<'driver> Device<'driver> {
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
             window_modules: RefCell::new(Vec::new()),
-            parked_execs: RefCell::new(Vec::new()),
         })
     }
 }
@@ -472,9 +471,6 @@ pub struct Context<'driver> {
     /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
     /// (the serve path assembles one per request) and unloaded with the context.
     window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
-    /// Drained verifier graph executables kept for the next verifier's graphs of the same shape (destroyed with
-    /// the context).
-    parked_execs: RefCell<Vec<original_gpu_schedule::ParkedExec>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -2094,22 +2090,6 @@ impl Context<'_> {
     }
     /// The shared verify-window modules: unloaded (current context) once no bank holds them; a module a live
     /// bank still shares is left to that bank's own unload.
-    fn destroy_parked_execs(&mut self) -> Result<()> {
-        let parked = std::mem::take(self.parked_execs.get_mut());
-        if parked.is_empty() {
-            return Ok(());
-        }
-        if self.is_poisoned() {
-            std::mem::forget(parked);
-            return Err(Error::ContextPoisoned);
-        }
-        let guard = self.enter()?;
-        let mut result = Ok(());
-        for p in parked {
-            result = combine(result, p.api.exec_destroy(p.exec));
-        }
-        combine(result, guard.finish())
-    }
     fn unload_window_modules(&mut self) -> Result<()> {
         let modules = std::mem::take(self.window_modules.get_mut());
         if modules.is_empty() {
@@ -2174,7 +2154,6 @@ impl Context<'_> {
         let unload = combine(unload, self.unload_kar_levels());
         let unload = combine(unload, self.unload_experimental());
         let unload = combine(unload, self.unload_window_modules());
-        let unload = combine(unload, self.destroy_parked_execs());
         if let Some(handle) = self.handle.take() {
             // cuCtxDestroy accepts an owned non-current context. Pushing here
             // would add a stack entry for a handle invalidated by destruction.
@@ -2636,7 +2615,6 @@ mod tests {
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
             window_modules: RefCell::new(Vec::new()),
-            parked_execs: RefCell::new(Vec::new()),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

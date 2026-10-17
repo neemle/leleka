@@ -49,7 +49,7 @@ The load must be the explicit KAR PLE MTP load, as for the windowed256 modes.
 | `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS` = `auto` \| N | `--expert-cache` | off (a profile alone means auto) |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes` | `--expert-cache-per-layer` | global |
 | `LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=P` | `--expert-profile` | none |
-| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0.55 (job 802) |
+| `LELEKA_ORIGINAL_SERVE_PCIE_FRAC` | `--pcie-frac` | 0.55 over a pinned bank (job 802); 0 over the pageable low-RAM bank unless set |
 | `LELEKA_ORIGINAL_SERVE_PCIE_MODE` = `auto` \| `dma` \| `kernel` | `--pcie-mode` | auto (the copy kernel when the bank has device aliases) |
 | `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY` / `_ADAPT_SWAPS` | `--adapt-every` / `--adapt-swaps` | 4 / 96 |
 | `LELEKA_ORIGINAL_SERVE_VRAM_RESERVE_MIB` / `_DECODE_RESERVE_MIB` | `--vram-reserve-mib` / port only | 700 / 1024 (auto sizing) |
@@ -255,3 +255,72 @@ With `STRATA_CKPT_REREAD=1` (separate process) F, S and Q2 re-read are token-ide
 (S: same chunks, unlike the full read); P differs because the re-read from 0 also cuts the root boundary. The
 existing serve smoke passes with the cache on by default. Job 412 (same requests, cache off) shows the stack is
 deterministic within and across processes for identical inputs and identical chunks.
+
+## Round overhead (jobs 800-804)
+
+RTX 5090, Ryzen 9 9950X3D, driver 595.99.02; one binary per job with A/B environment switches; 6 prompts of
+`~/work/gpu-runs/prompts.txt` x 2 passes x 128 greedy tokens (`LELEKA_SMOKE_MIN_P=0.5`), expert tier on (2048 slots,
+per layer, profile, `PCIE_FRAC=0.55`), `LELEKA_SERVE_PROFILE=1`. "Static" = `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`
+(placement independent of copy timing, so arms are compared token for token). Per-round figures are profile sums
+over the 12 corpus requests divided by their rounds.
+
+Job 803 (round-overhead 3e8e10e on port-gpu-bringup f845d86, static, arms A B C D D C B A):
+
+| arm | decode tok/s (12 req) | ms/round | window | PCIe plan | publish | draft | vs old |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| old (serial publish, no overlap, DMA) | 47.5 / 47.4 | 52.5 / 52.6 | 50.0 / 50.1 | 2.36 | 0.24 | 2.48 | - |
+| new (all three) | 49.1 / 49.2 | 50.8 / 50.6 | 48.6 / 48.4 | 0.10 | 0.20 | 2.19 | 12/12 identical (x2) |
+| new, DMA staging | 49.1 / 47.7 | 51.0 / 52.3 | 48.8 / 50.0 | 2.24-2.34 | 0.17 | 2.18 | 10/12, 12/12 |
+| new, no overlap | 48.9 / 48.9 | 50.9 / 50.9 | 48.5 / 48.5 | 0.09 | 0.19 | 2.44 | 12/12 identical (x2) |
+
+"Identical" = every corpus request's tokens and round count, plus the smoke's greedy, seeded-sampled and short
+requests. The 10/12 DMA arm differs from its own repeat as well: the two other DMA-staged arms (old x2, DMA-2) agree.
+TTFT is unchanged by these (793-803 ms means; the conversation cache resumes pass 1).
+
+With the adaptive tier (default) the fenced publication removed the per-round context synchronizes (publish 1.9 ->
+0.2 ms, draft 3.3 -> 2.2 ms) but the swap copies then overlap the next window and its CPU share (CPU pool +1-2
+ms/round; 62.6 / 63.8 vs 63.7 / 64.4 tok/s with `LELEKA_SERVE_PUBLISH=serial`); the swaps are now awaited at the
+round start (3eb7405, job 804).
+
+Job 802 (`--pcie-frac` 0 vs 0.55 with the copy kernel, adaptive, a b b a): 41.9 / 42.7 vs 62.2 / 63.6 tok/s, TTFT
+1214 / 1209 vs 1212 / 1207 ms; the default is now 0.55 (placement differs, so tokens do).
+
+Job 801: queueing the prompt's lent-slot refill beside the window capture saved nothing (TTFT 1215 vs 1218 ms; the
+~49 ms is host span validation) and was reverted.
+
+Job 800 profile of the old path (adaptive, before the merge of f845d86) per round: window 36.6 ms (CPU share 25.0,
+PCIe plan 1.6 of it), publish 1.3 (twelve checkpoints, each with a context synchronize that waits for the swaps),
+draft 3.5; per request: verifier assembly 111 ms (canonical GDN upload 17, seven graph captures 92), teardown 13.
+
+Job 804 (3eb7405-era binary rt-b8, static, o m x x m o): sharing the verify window's sealed modules across the
+per-request verifiers (`Context::window_modules`, `LELEKA_WINDOW_MODULE_CACHE=off` to disable) cut the verifier
+assembly from 118 / 118 to 70 / 70 ms (module loading 49 -> 0.4 ms; capture 29 and instantiate 21 ms remain) and
+the TTFT mean over the 12 requests from 807 / 812 to 763 / 755 ms, outputs 12/12 identical, decode unchanged
+(49.2 / 49.4 vs 49.1 / 49.2 tok/s). Re-using the previous verifier's graph executables through cuGraphExecUpdate
+(6fa92c1) broke the stack in both arms that enabled it (window `CudaExecution` after a few requests; the 3080
+laptop saw the same on its third request) and was reverted (c45bcaa); the root cause was not isolated: the failure
+appears only when the update is accepted (with the module cache off the functions differ, the update is refused,
+the graph is instantiated and the runs pass).
+
+### Expert residency (job 805, rt-b9 = round-overhead 973e0d2 on port-gpu-bringup 0850cfe)
+
+`~/work/gpu-runs/baseline/profile.bin` is a placeholder: `make_profile.py --no-base` without a trace, i.e. every
+(layer, expert) pair in index order interleaved across the layers. With it, static residency serves 7-9 % of the
+routed entries from VRAM (random placement: 2048 of 24,576 experts is 8.3 %). Same 6 prompts x 2 passes x 128 tokens:
+
+| residency | profile | decode tok/s (12 req, 2 runs) | VRAM hits per request |
+| --- | --- | --- | --- |
+| static | placeholder | 49.9 / 49.9 | 7-9 % |
+| static | shipped `data/expert-profile.bin` (sha256 8f59b4aa, the laptop's) | 51.0 / 51.0 | 4-19 % |
+| static | trace of 12 unrelated prompts x 256 tokens (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING` + `make_profile.py`) | 54.9 / 54.9 | 12-22 % |
+| adaptive (default) | placeholder | 66.8 / 67.0 | pass 0: 15-43 %, pass 1: 31-64 % |
+| adaptive | shipped | 67.2 / 67.2 | pass 0: 11-50 %, pass 1: 31-59 % |
+| adaptive | trace | 67.1 | pass 0: 15-48 %, pass 1: 35-62 % |
+| adaptive, swaps polled (`LELEKA_SERVE_SWAP_WAIT=off`) | placeholder | 64.8 | |
+| adaptive, old host path (serial publish, no overlap, DMA, polled) | placeholder | 69.2 (one run) | |
+
+The adaptive tier's gain is residency matched to the conversation being served (it swaps in what these very
+requests route): no static ranking from another workload gets there, and under adaptation the starting profile
+hardly matters. The prompt's own routing (computed by the prefill) would be the earliest signal for a first
+request; that needs a hook in the prompt path and is not done. The single old-path run was faster than the new
+default with adaptation (window 32.9 vs 35.4 ms at an equal CPU share): job 807 separates the PCIe staging mode.
