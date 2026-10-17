@@ -233,3 +233,18 @@ The GDN weight dequantization, 0.80 s of a short prompt's GDN on this card, is n
 (`gdn#3/#5/#20`); end-to-end prefill tok/s moves by 0-5% because the expert DMA from the page cache is 85% of the time.
 The remaining laptop-only costs are `input.ple` (random 20-byte reads of the 55 GB KAR file that is not in the page cache:
 ~0.5-1 s per prompt, 32 reader threads) and the 3 MB state download (`gdn.state_out`, WSL pageable copy).
+
+Expert tier ON (job 962: `EXPERT_SLOTS=2048` per layer, profile, `PCIE_FRAC=0.55`; same binary, `B` = switches off). All greedy ids
+equal job 0708's reference of the same chunking:
+
+| chunk | tokens | B | N | gain |
+| --- | --- | --- | --- | --- |
+| 2048 | 8,000 / 16,000 | 1,178 / 1,477 | 1,316 / 1,685 | +12% / +14% |
+| 8192 | 8,000 (rep1 / rep2) | 1,639 / 1,886 | 1,959 / 2,123 | +20% / +13% |
+| 8192 | 16,000 (rep1 / rep2) | 2,897 / 2,902 | 3,606 / 3,627 | +24% / +25% |
+
+`LELEKA_PREFILL_FAST_REC=1` (two-barrier recurrence), bit-identical on the 5090 probe (0.81 -> 0.71 ms at 1,500 tokens, one layer), measured
+3,756 / 3,662 tok/s at 16,000 tokens (tier off / on) against 3,735 / 3,606 for the default: within noise at chunk level, so it stays
+EXPERIMENTAL and off. Defaults of the other four switches are on. What remains: the expert DMA (claude/prefill-overlap), the GDN
+recurrence (155 ms, a 128-step FMA chain per token that cannot be reordered without changing bits), cuBLAS GEMMs at the tensor-core
+limit, per-layer host drains.
