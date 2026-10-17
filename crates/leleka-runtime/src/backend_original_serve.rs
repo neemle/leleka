@@ -39,6 +39,32 @@ impl OriginalServeMode {
     }
 }
 
+/// Where the routed experts come from for the Original path. The window CPU tier and the prompt arena read the
+/// bank of the selected binding, so exactly one form must be admitted before the stack opens.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ExpertSource {
+    /// A RAM copy of the routed experts of shard 0 (about 50 GB, page-locked): the server form, as the serve smoke does.
+    #[default]
+    Resident,
+    /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form, `docs/laptop-profile.md`.
+    Mapped,
+}
+impl ExpertSource {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "resident" => Some(Self::Resident),
+            "mapped" => Some(Self::Mapped),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resident => "resident",
+            Self::Mapped => "mapped",
+        }
+    }
+}
+
 /// Operator choices of the Original path. Nothing here enters an RPC.
 #[derive(Clone, Debug)]
 pub struct OriginalServeOptions {
@@ -63,6 +89,8 @@ pub struct OriginalServeOptions {
     pub prompt_cache_root: usize,
     /// `--turn-token ID`: the token that opens a chat turn (`<|im_start|>`); `None` = no turn checkpoints.
     pub turn_token: Option<u32>,
+    /// `--expert-source resident|mapped`: how the routed-expert bank is admitted before the stack opens.
+    pub expert_source: ExpertSource,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
@@ -77,6 +105,7 @@ impl Default for OriginalServeOptions {
             prompt_cache_every: 16_384,
             prompt_cache_root: 2048,
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
+            expert_source: ExpertSource::default(),
         }
     }
 }

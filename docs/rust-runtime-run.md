@@ -5,6 +5,10 @@ against the model assets, and what was and was not executed to check it. **No mo
 was involved in any check on this page**; it makes no performance or quality claim. The model-facing steps (`load-mtp`, a
 real `/v1/responses`) belong to the GPU bring-up and are written down here from the code, not from a run.
 
+> **One command instead of the manual steps below:** `leleka up` ([`deploy.md`](deploy.md)) preflights the host, fetches and verifies the
+> model, builds the archive, installs, creates the sealed KAR descriptor itself (no `kar_holder.py`), loads the model and waits for readiness.
+> This page stays the reference for what each process does.
+
 ## Processes
 
 ```text

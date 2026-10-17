@@ -1026,6 +1026,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-deploy"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "leleka-experimental-ref"
 version = "0.1.0"
 dependencies = [

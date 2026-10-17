@@ -345,3 +345,75 @@ differs at 19 / 4 / 100 on prompts 0, 2, 3; adaptive port identical on prompt 1 
 on the rest. GPU and CPU experts round differently and each engine places a different set on the GPU, so this is
 the documented cache-parity envelope, not a gate; prompt 2 diverging at token 4 in both port modes (the Original
 stops at 90 tokens, the port runs to 128) is the one worth a logit-level look.
+
+## Residency seeded from the prompt's own routing (`claude/seed-residency`, experimental, off by default)
+
+The adaptive tier needs rounds to learn a request's experts (job 805: a first request gains +13-20 % from it, a repeated
+one +35 %). The prompt's prefill already holds the signal: the MoE stage reads the route ids on the host to group the rows
+by expert (`OriginalMoePromptLayer::counts`, as prefill.cpp `m.cnt`; the Original does not use it for residency, its
+`--dump-routing` records decode windows only). `LELEKA_ORIGINAL_SERVE_SEED=on|N` (N = most swaps) collects those counts per
+(layer, expert) (a host-side add of <= 512 entries per layer, no device work and no extra synchronize), and after the
+lent slots are refilled swaps the most-routed missing experts of every layer into the slots of the least-routed
+resident ones (the adaptive tier's own ranking, `choose_swaps`, counts >= 2 and gain >= 1.5) as ONE batch on the tier's
+copy stream; the verifier assembly overlaps the copies and the first round's `apply_pending` lands them. Related knobs:
+`_SEED_KEEP` (credit for every resident expert: the blend with the profile), `_SEED_USAGE` (add the prompt counts to the
+adaptive counts), `_SEED_DECAY` (fade earlier prompt chunks; 0 = last chunk only), `LELEKA_SEED_TRACE=1`. The seed turns
+`LELEKA_REFILL_DEFER` off for its requests. Code: `original_serve_seed.rs`, the hook in `cache_original_prompt.rs`.
+
+Method: one process per run, `LELEKA_SMOKE_ARMS` / `LELEKA_LAPTOP_ARMS` / `LELEKA_ORIGINAL_SERVE_LONG_ARMS`
+(`backend_original_serve_arms.rs`): every request starts from a first-request state (`reset_expert_tier`: the profile's
+placement slot for slot, empty adaptive counts, a fresh controller; conversation cache off), the arms of one prompt run
+back to back in reversed order on alternate prompts, each prompt twice, other cold-start orders per job. Hit rates are the
+VRAM share of window entries over the first 8 / 16 / 32 rounds (`@8`...). `static+id=b` is an A/A control of `static`,
+`static+seed=1` the hook-only control (captures the counts, one swap).
+
+RTX 5090, first requests, 128 new tokens, `baseline/profile.bin` (placeholder) start, 2048 slots per layer, jobs 973 / 975
+(sd-a4; the same on the trace profile within 1 tok/s):
+
+| arm (12 corpus prompts of 56-101 tokens) | decode tok/s | VRAM @8 / @32 rounds | prompt phase ms |
+| --- | --- | --- | --- |
+| static | 47.9 | 8.3 / 8.3 % | 633 |
+| static, A/A repeat | 48.2 | 8.3 / 8.3 % | 601 |
+| static + hook only (seed=1) | 47.3 | 8.5 / 8.4 % | 601 |
+| static + seed | 63.9 | 52.5 / 45.8 % | 683 (~1800 swaps, 85-90 ms to queue) |
+| adaptive | 56.1 | 13.4 / 29.0 % | 601 |
+| adaptive + seed | 67.4 | 53.7 / 51.8 % | 706 |
+
+The 300 / 1200 / 2600-token natural prompts: static 52.2, static + seed 77.2, adaptive 60.7, adaptive + seed 79.5 tok/s
+(VRAM @8: 7 / 64 / 12 / 62 %); prompt phase +83 ms. Trace-profile start (job 975): static 51.5 / 52.6, static + seed
+65.3 / 75.6, adaptive 59.2 / 59.7, adaptive + seed 68.9 / 81.8 tok/s (corpus / natural prompts). The hook alone costs
+nothing measurable (prompt phase 601 vs 601 ms, 1457 vs 1459 ms); the seed costs ~85 ms at the prompt end and is repaid
+after ~15 tokens. Static + seed beats a fresh adaptive tier by 14-27 % on these prompts: the prompt's top experts cover
+38-57 % of the decode's routed entries (job 976 `DBG seed-coverage`; the profile's set 7-9 %, the best static set for the
+decode itself 61-87 %).
+
+Replicate on the merged base (sd-b1 = this branch + port-gpu-bringup 5e0bd84 with the span cache, prefill kernels and ms-trim,
+job 977, a third cold-start order, placeholder profile, corpus + natural prompts, 20 requests per arm): static 48.4,
+static + seed 65.6 (+36 %), adaptive 56.4, adaptive + seed 69.2 tok/s; VRAM @8 8 / 51 / 13 / 52 %; seed greedy ids
+identical to static in 0 / 14 requests (A/A 10 / 12). The laptop on that base (lap4): 9.1 / 15.2 / 11.4 / 17.7 tok/s.
+
+16000-token prompts do NOT work: the prompt's top experts cover 9-10 % of the decode routing (the starting set 8 %), also
+with the last chunk alone (`decay=0`), for synthetic notes (job 971, 974) and for this repository's source (job 974); the
+decode's own best static set would cover 56-73 %. The seed is neutral there (VRAM @all 8-10 %, tok/s within noise, +90 ms)
+and adaptive (+ seed, 5-12 % over adaptive alone; job 977: 46.3 vs 49.1 tok/s, static 38.8 vs 43.2) is the only one that learns the answer's experts. The signal is the
+content match between the prompt and the answer; averaging 16000 rows washes it out.
+
+RTX 3080 laptop (16 GB, mapped pageable bank, no PCIe share, profile `data/expert-profile.bin`, 300 / 1200 / 2600-token
+prompts, 128 new tokens, jobs lap1-lap4): static 9.1-10.0, static + seed 14.8-16.1 (+60 %), adaptive 9.7-11.4, adaptive +
+seed 16.3-17.9 tok/s; VRAM @8 17 -> 74 %. The seed costs +0.8-1.1 s on the prompt phase (the ~2500 swaps are copied from
+pageable memory and the queueing returns after the staging), repaid after ~20 tokens; `seed=1024` halves both
+(12.6 tok/s, +0.25 s).
+
+Quality: a seed moves experts between the GPU and the CPU, whose rounding differs (cache-parity bench), and greedy ids are
+not invariant to it. Static arms, ids against the same prompt of `static`: seed on 0-1 / 12 identical (first difference
+at token 2-100, median ~10) on the 5090, 0-1 / 6 on the laptop. The placement-only control (job 973 vs 975, the same
+static arm with the placeholder vs the trace profile, no seed) is 0 / 6 identical, first differences at token 2-58, and
+`static + seed=1` (one swapped expert) is 1 / 12: the divergence is the known GPU/CPU envelope, not a property of the
+seed. Repeats of the same configuration agree (`static + id=b`: 12/12 with the trace profile, 10/12 on the placeholder,
+the two differences after token 58; laptop 4-5 / 6). No quality gate was run (no perplexity / task eval), so the seed
+stays experimental.
+
+Recommendation: keep it off by default; enable it (`=on`) for chat- and agent-sized prompts (up to a few thousand tokens)
+where the answer continues the prompt's domain, on both machines; it is a loss-free no-op (+0.1 s) on long prompts, so a
+length cap is a choice, not a need. Not measured: a real multi-turn agent loop, where the conversation cache already skips
+most of the prefill (the seed then sees only the new rows).
