@@ -756,11 +756,13 @@ pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>
     cache.sync_queued().map_err(|e| driver_error(&e))
 }
 
-/// `LELEKA_REFILL_DEFER=off`: wait for the lent-slot refill at the end of the prompt phase (the earlier behaviour; A/B control)
-/// instead of behind the decode phase's assembly.
+/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's assembly, after
+/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902 measured
+/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited for the same
+/// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
 pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("LELEKA_REFILL_DEFER").is_ok_and(|v| v == "off" || v == "0"))
+    *ON.get_or_init(|| std::env::var("LELEKA_REFILL_DEFER").is_ok_and(|v| v == "on" || v == "1"))
 }
 
 #[cfg(test)]

@@ -41,7 +41,7 @@ PCIe stage and the CPU pool.
 
 | span | before | after |
 | --- | --- | --- |
-| lent-slot refill (`prefill.refill`) | 48-50 (46 in the per-call span scan) | 21 (copy enqueue), copies on their own stream |
+| lent-slot refill (`prefill.refill`) | 48-50 (46 in the per-call span scan) | 42 (21 enqueue with cached spans + 21 DMA wait); the DMA is 1.4 GB at ~34 GB/s, hidden only if nothing else uploads behind it |
 | table clear of the suffix drafter (`ctrl.begin_request`, 262144-cell context) | 1.0 | 0.0 |
 | canonical GDN intake (`drv.canonical_gdn`, 113 MB) | 11.5 | 11.7 (H2D bound, single pass kept) |
 | verifier assembly (`decode.assemble`) | 61 | unchanged (owner: `claude/round-overhead`) |
@@ -55,7 +55,7 @@ draft: not a cost.
 
 * PCIe / swap / refill source spans are looked up once per (layer, expert) and kept (`LELEKA_SPAN_CACHE=off`).
 * Suffix drafter clears the slots it claimed instead of the whole table (`LELEKA_SUFFIX_RESET=full`).
-* Lent-slot refill waits behind the decode phase's assembly, on its own non-blocking stream (`LELEKA_REFILL_DEFER=off`).
+* Lent-slot refill queued after the decode phase's intake uploads, on its own stream (`LELEKA_REFILL_DEFER=on`; EXPERIMENTAL, off by default: the end-of-prompt variant measured no gain, this one is unmeasured).
 * KAR PLE rows with `pread` (half the system calls), one write for the window PLE staging, one-pass canonical GDN intake.
 
 ## Paired A/B (jobs 901, 902; RTX 5090, driver 595.99.02, CUDA 13.2, 6-prompt corpus x 2 passes, 128 new tokens, spec-min-p 0.5,
