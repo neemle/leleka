@@ -419,6 +419,10 @@ impl ResidencyState {
     pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
         self.marks.iter().map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]]).collect()
     }
+    /// The adaptive tier's routed counts (`layer * 512 + expert`; empty when the tier is off).
+    pub(crate) fn usage(&self) -> &[f32] {
+        &self.usage
+    }
     /// A fresh adaptive history: the routed counts start empty (the experiments' first-request state).
     pub(crate) fn clear_usage(&mut self) {
         self.usage.iter_mut().for_each(|v| *v = 0.0);

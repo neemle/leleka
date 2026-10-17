@@ -191,6 +191,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     initial_owners: Vec<Option<(usize, usize)>>,
     /// The last request's prompt-routing seed (`LELEKA_ORIGINAL_SERVE_SEED`), if one was made.
     seed_report: Option<SeedReport>,
+    /// The prompt counts of the last seed (kept for the `LELEKA_SEED_TRACE` coverage line).
+    seed_counts: Option<Vec<f32>>,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
     executor: OriginalPromptExecutor<'ctx>,
@@ -357,6 +359,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             residency,
             initial_owners,
             seed_report: None,
+            seed_counts: None,
             timing: (0.0, 0.0),
             executor,
             draft,
@@ -776,7 +779,48 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             );
         }
         self.seed_report = Some(report);
+        if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+            self.seed_counts = Some(counts.to_vec());
+        }
         Ok(())
+    }
+
+    /// `LELEKA_SEED_TRACE`: how much of the request's decode routing (the adaptive counts, so for a static arm) the resident
+    /// set covers: the starting profile's set, the prompt's top experts (what the seed installs, per layer slot counts of the
+    /// profile) and the best any static set could do (the decode's own top experts).
+    fn seed_coverage_trace(&mut self) {
+        let Some(prompt) = self.seed_counts.take() else { return };
+        let usage = self.residency.usage();
+        if usage.len() != prompt.len() || self.config.expert_tier.adapt_every != 0 {
+            return;
+        }
+        let mut slots = [0usize; 48];
+        let mut initial = vec![false; 48 * 512];
+        for &(layer, expert) in self.initial_owners.iter().flatten() {
+            slots[layer] += 1;
+            initial[layer * 512 + expert] = true;
+        }
+        let total: f64 = usage.iter().map(|&u| f64::from(u)).sum();
+        if total <= 0.0 {
+            return;
+        }
+        let (mut by_prompt, mut oracle, mut by_initial) = (0f64, 0f64, 0f64);
+        for layer in 0..48 {
+            let range = layer * 512..(layer + 1) * 512;
+            let mut order: Vec<usize> = (0..512).collect();
+            order.sort_by(|&a, &b| prompt[range.start + b].total_cmp(&prompt[range.start + a]));
+            by_prompt += order.iter().take(slots[layer]).map(|&e| f64::from(usage[range.start + e])).sum::<f64>();
+            let mut best: Vec<f32> = usage[range.clone()].to_vec();
+            best.sort_by(|a, b| b.total_cmp(a));
+            oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
+            by_initial += (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
+        }
+        eprintln!(
+            "DBG seed-coverage: decode entries {total:.0}; covered by the starting set {:.1}%, the prompt's top experts {:.1}%, the decode's own top experts {:.1}% (oracle)",
+            100.0 * by_initial / total,
+            100.0 * by_prompt / total,
+            100.0 * oracle / total
+        );
     }
 
     fn prefill_actions(
@@ -1095,6 +1139,7 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         profile::add("prefill.phase", self.timing.0);
         profile::report("request");
         self.residency.flush_routing();
+        self.seed_coverage_trace();
         result
     }
     fn finish(&mut self, ended: std::result::Result<(), ServeError>) {
