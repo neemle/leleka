@@ -11,6 +11,9 @@ use crate::{
 };
 use std::ffi::CStr;
 const RESERVE: usize = 128 << 20;
+#[path = "native_prompt_device_stage.rs"]
+mod stage_impl;
+pub use stage_impl::PromptInputStage;
 const PLE_PTX: &[u8] = concat!(include_str!("ple_prompt_device.ptx"), "\0").as_bytes();
 const PLE_SHA: [u8; 32] = [
     0x41, 0x2e, 0xd1, 0xdc, 0xcd, 0x1f, 0xc6, 0x2c, 0x5c, 0xf6, 0xc7, 0x50, 0xad, 0x8d, 0x2f, 0x45,
@@ -51,6 +54,13 @@ pub struct OriginalPromptDevice<'ctx> {
     pack: Option<KernelModule>,
     ple: Option<KernelModule>,
     gr: Option<KernelModule>,
+    /// Batched input staging (`prefill_stage.cu`): the chunk's PLE rows decoded and the embedding rows broadcast.
+    stage: Option<KernelModule>,
+    /// Device landing area of `initialize_staged` (PLE slot indices, embedding row indices, cache updates);
+    /// allocated at its first use, sized by the capacity.
+    stage_scratch: Option<DeviceBuffer<'ctx>>,
+    /// Which public operation the next `run` belongs to (per-command profile key only).
+    profile_tag: &'static str,
     failed: bool,
 }
 pub struct OriginalDeviceResidual<'arena, 'loan, 'ctx> {
@@ -424,6 +434,7 @@ fn scan_gr(
         ],
     )
 }
+use crate::prefill_stage::fused_scans;
 fn bytes(n: usize) -> Result<Vec<u8>> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| Error::HostAllocation)?;
@@ -461,6 +472,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             || GR_PTX.last() != Some(&0)
             || GR_PTX[..GR_PTX.len() - 1].contains(&0)
             || crate::qwen_ffi::sha256(&GR_PTX[..GR_PTX.len() - 1]) != GR_SHA
+            || crate::prefill_stage::admit().is_err()
         {
             return Err(Error::UnsupportedQwenOperation);
         }
@@ -485,6 +497,9 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             pack: None,
             ple: None,
             gr: None,
+            stage: None,
+            stage_scratch: None,
+            profile_tag: "prompt",
             failed: false,
         };
         let operation = (|| -> Result<()> {
@@ -501,6 +516,10 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 owner.pack = Some(KernelModule::load(PACK_PTX, &[c"ple_pack"])?);
                 owner.ple = Some(KernelModule::load(PLE_PTX, PLE_ENTRIES)?);
                 owner.gr = Some(KernelModule::load(GR_PTX, GR_ENTRIES)?);
+                owner.stage = Some(KernelModule::load(
+                    crate::prefill_stage::PTX,
+                    crate::prefill_stage::ENTRIES,
+                )?);
                 Ok(())
             })();
             let pop = guard.finish();
@@ -775,10 +794,14 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         if op.is_ok() {
             op = self.context.driver.api.synchronize()
         }
-        for cmd in &mut commands {
+        // LELEKA_PREFILL_PROFILE_SYNC: each command drained on its own and charged to (tag, position)
+        let timed = crate::command_profile::enabled();
+        for (position, cmd) in commands.iter_mut().enumerate() {
             if op.is_err() {
                 break;
             }
+            let started = std::time::Instant::now();
+            let mut label = "gemm";
             op = match cmd {
                 C::Kernel {
                     family,
@@ -790,9 +813,18 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                     let module = match family {
                         0 => self.pack.as_ref(),
                         1 => self.ple.as_ref(),
+                        3 => self.stage.as_ref(),
                         _ => self.gr.as_ref(),
                     }
                     .ok_or(Error::ContextPoisoned)?;
+                    if timed {
+                        let entries = match family {
+                            1 => PLE_ENTRIES,
+                            3 => crate::prefill_stage::ENTRIES,
+                            _ => GR_ENTRIES,
+                        };
+                        label = entries.get(*index).and_then(|e| e.to_str().ok()).unwrap_or("kernel");
+                    }
                     module.launch(*index, *grid, *block, blas.stream(), args)
                 }
                 C::Gemm {
@@ -805,6 +837,10 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                     alpha,
                     beta,
                 } => blas.gemm_bf16(*input, *weight, *output, *t, *n, *k, alpha, beta),
+            };
+            if timed && op.is_ok() {
+                op = blas.synchronize();
+                crate::command_profile::add(self.profile_tag, position + 1, label, started.elapsed());
             }
         }
         let sync = blas.synchronize();
@@ -872,6 +908,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         weights: PleClosedWeights<'_, '_>,
         history: &mut OriginalPleHistory<'ctx>,
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        self.profile_tag = "ple";
         let lease = &mut residual.lease;
         self.validate(lease, workspace)?;
         if history.failed || !std::ptr::eq(history.context, self.context) {
@@ -1144,6 +1181,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         epsilon: f32,
         normed: bool,
     ) -> Result<OriginalDeviceGrRead<'arena, 'loan, 'ctx>> {
+        self.profile_tag = if normed { "readn" } else { "read" };
         let lease = &mut residual.lease;
         self.validate(lease, workspace)?;
         if !epsilon.is_finite() || epsilon < 0. {
@@ -1189,37 +1227,61 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         let flags = self.status()?;
         let mut v = Vec::new();
         v.try_reserve_exact(20).map_err(|_| Error::HostAllocation)?;
-        if !normed {
+        let fused = fused_scans();
+        if fused {
+            // the norm guard rides on the norm kernel; a normed read follows `inject_gr_fused`, which already guarded
+            // this very norm (same R, rs and gamma), so nothing is left to scan
+            if !normed {
+                kernel(
+                    &mut v,
+                    3,
+                    3,
+                    t * 4,
+                    256,
+                    vec![
+                        A::Address(h[0]),
+                        A::Address(w[0]),
+                        A::F32(epsilon),
+                        A::Address(h[1]),
+                        A::Address(h[2]),
+                        low(3),
+                        A::Address(flags),
+                    ],
+                );
+            }
+        } else {
+            if !normed {
+                kernel(
+                    &mut v,
+                    2,
+                    0,
+                    t * 4,
+                    256,
+                    vec![
+                        A::Address(h[0]),
+                        A::Address(w[0]),
+                        A::F32(epsilon),
+                        A::Address(h[1]),
+                        A::Address(h[2]),
+                        low(3),
+                    ],
+                );
+            }
             kernel(
                 &mut v,
                 2,
-                0,
-                t * 4,
+                5,
+                (t * 10240).div_ceil(256),
                 256,
                 vec![
                     A::Address(h[0]),
-                    A::Address(w[0]),
-                    A::F32(epsilon),
                     A::Address(h[1]),
-                    A::Address(h[2]),
-                    low(3),
+                    A::Address(w[0]),
+                    A::Address(flags),
+                    A::I64(t as i64),
                 ],
             );
         }
-        kernel(
-            &mut v,
-            2,
-            5,
-            (t * 10240).div_ceil(256),
-            256,
-            vec![
-                A::Address(h[0]),
-                A::Address(h[1]),
-                A::Address(w[0]),
-                A::Address(flags),
-                A::I64(t as i64),
-            ],
-        );
         let gemm = |v: &mut Vec<C>, input, lo, weight, out, n, k| {
             v.push(C::Gemm {
                 input: h[input],
@@ -1268,44 +1330,69 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             vec![A::Address(h[4]), A::Address(flags), A::I64(t as i64)],
         );
         gemm(&mut v, 5, 6, w[2], 7, 10240, 320);
-        scan_gr(&mut v, h[7], flags, 10240, t, 3);
+        if !fused {
+            scan_gr(&mut v, h[7], flags, 10240, t, 3);
+        }
         // Original injection GEMM precedes mixed production.
         gemm(&mut v, 2, 3, w[3], 12, 4, 10240);
         scan_gr(&mut v, h[12], flags, 4, t, 6);
-        kernel(
-            &mut v,
-            2,
-            2,
-            (t * 2560).div_ceil(256),
-            256,
-            vec![
-                A::Address(h[0]),
-                A::Address(h[1]),
-                A::Address(w[0]),
-                A::Address(h[7]),
-                A::Address(h[8]),
-                A::Address(h[9]),
-                A::I64(t as i64),
-                A::Address(h[11]),
-                low(10),
-            ],
-        );
-        kernel(
-            &mut v,
-            2,
-            7,
-            (t * 10240).div_ceil(256),
-            256,
-            vec![
-                A::Address(h[0]),
-                A::Address(h[1]),
-                A::Address(w[0]),
-                A::Address(h[7]),
-                A::Address(flags),
-                A::I64(t as i64),
-            ],
-        );
-        scan_gr(&mut v, h[8], flags, 2560, t, 5);
+        if fused {
+            // mix + the guards of the gated tensor (3), the products (4) and the mixed row (5)
+            kernel(
+                &mut v,
+                3,
+                4,
+                (t * 2560).div_ceil(256),
+                256,
+                vec![
+                    A::Address(h[0]),
+                    A::Address(h[1]),
+                    A::Address(w[0]),
+                    A::Address(h[7]),
+                    A::Address(h[8]),
+                    A::Address(h[9]),
+                    A::I64(t as i64),
+                    A::Address(h[11]),
+                    low(10),
+                    A::Address(flags),
+                ],
+            );
+        } else {
+            kernel(
+                &mut v,
+                2,
+                2,
+                (t * 2560).div_ceil(256),
+                256,
+                vec![
+                    A::Address(h[0]),
+                    A::Address(h[1]),
+                    A::Address(w[0]),
+                    A::Address(h[7]),
+                    A::Address(h[8]),
+                    A::Address(h[9]),
+                    A::I64(t as i64),
+                    A::Address(h[11]),
+                    low(10),
+                ],
+            );
+            kernel(
+                &mut v,
+                2,
+                7,
+                (t * 10240).div_ceil(256),
+                256,
+                vec![
+                    A::Address(h[0]),
+                    A::Address(h[1]),
+                    A::Address(w[0]),
+                    A::Address(h[7]),
+                    A::Address(flags),
+                    A::I64(t as i64),
+                ],
+            );
+            scan_gr(&mut v, h[8], flags, 2560, t, 5);
+        }
         self.run(
             lease,
             workspace,
@@ -1335,6 +1422,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         mut block: OriginalDeviceBlock<'arena, 'loan, 'ctx>,
         workspace: &mut NativeBatchWorkspace<'ctx>,
     ) -> Result<OriginalDeviceResidual<'arena, 'loan, 'ctx>> {
+        self.profile_tag = "injectchk";
         let lease = &mut block.read.lease;
         self.validate(lease, workspace)?;
         let t = lease.rows();
@@ -1367,23 +1455,42 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 "GR native block",
             ],
         )?;
+        self.profile_tag = "inject";
         let mut v = Vec::new();
         v.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
-        kernel(
-            &mut v,
-            2,
-            3,
-            (t * 10240).div_ceil(256),
-            256,
-            vec![
-                A::Address(r),
-                A::Address(b),
-                A::Address(inj),
-                A::I64(4),
-                A::I64(t as i64),
-            ],
-        );
-        scan_gr(&mut v, r, flags, 10240, t, 7);
+        if fused_scans() {
+            kernel(
+                &mut v,
+                3,
+                6,
+                (t * 10240).div_ceil(256),
+                256,
+                vec![
+                    A::Address(r),
+                    A::Address(b),
+                    A::Address(inj),
+                    A::I64(4),
+                    A::I64(t as i64),
+                    A::Address(flags),
+                ],
+            );
+        } else {
+            kernel(
+                &mut v,
+                2,
+                3,
+                (t * 10240).div_ceil(256),
+                256,
+                vec![
+                    A::Address(r),
+                    A::Address(b),
+                    A::Address(inj),
+                    A::I64(4),
+                    A::I64(t as i64),
+                ],
+            );
+            scan_gr(&mut v, r, flags, 10240, t, 7);
+        }
         self.run(
             lease,
             workspace,
@@ -1413,6 +1520,7 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
         gamma: &'weight DeviceBuffer<'ctx>,
         epsilon: f32,
     ) -> Result<OriginalDeviceNormedResidual<'weight, 'arena, 'loan, 'ctx>> {
+        self.profile_tag = "injectchk";
         let lease = &mut block.read.lease;
         self.validate(lease, workspace)?;
         if !epsilon.is_finite() || epsilon < 0. {
@@ -1454,41 +1562,65 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 "GR native block",
             ],
         )?;
+        self.profile_tag = "injectf";
         let mut v = Vec::new();
         v.try_reserve_exact(3).map_err(|_| Error::HostAllocation)?;
-        kernel(
-            &mut v,
-            2,
-            8,
-            t * 4,
-            256,
-            vec![
-                A::Address(r),
-                A::Address(b),
-                A::Address(inj),
-                A::I64(4),
-                A::Address(w),
-                A::F32(epsilon),
-                A::Address(rs),
-                A::Address(high),
-                low,
-            ],
-        );
-        scan_gr(&mut v, r, flags, 10240, t, 7);
-        kernel(
-            &mut v,
-            2,
-            5,
-            (t * 10240).div_ceil(256),
-            256,
-            vec![
-                A::Address(r),
-                A::Address(rs),
-                A::Address(w),
-                A::Address(flags),
-                A::I64(t as i64),
-            ],
-        );
+        if fused_scans() {
+            // write + the guards of R after the write (7) and of the next half's norm (0)
+            kernel(
+                &mut v,
+                3,
+                5,
+                t * 4,
+                256,
+                vec![
+                    A::Address(r),
+                    A::Address(b),
+                    A::Address(inj),
+                    A::I64(4),
+                    A::Address(w),
+                    A::F32(epsilon),
+                    A::Address(rs),
+                    A::Address(high),
+                    low,
+                    A::Address(flags),
+                ],
+            );
+        } else {
+            kernel(
+                &mut v,
+                2,
+                8,
+                t * 4,
+                256,
+                vec![
+                    A::Address(r),
+                    A::Address(b),
+                    A::Address(inj),
+                    A::I64(4),
+                    A::Address(w),
+                    A::F32(epsilon),
+                    A::Address(rs),
+                    A::Address(high),
+                    low,
+                ],
+            );
+            scan_gr(&mut v, r, flags, 10240, t, 7);
+            kernel(
+                &mut v,
+                2,
+                5,
+                (t * 10240).div_ceil(256),
+                256,
+                vec![
+                    A::Address(r),
+                    A::Address(rs),
+                    A::Address(w),
+                    A::Address(flags),
+                    A::I64(t as i64),
+                ],
+            );
+        }
         self.run(
             lease,
             workspace,
@@ -1521,7 +1653,12 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
     fn close_inner(&mut self) -> Result<()> {
         self.failed = true;
         let mut result = Ok(());
-        for m in [self.pack.take(), self.ple.take(), self.gr.take()]
+        for m in [
+            self.pack.take(),
+            self.ple.take(),
+            self.gr.take(),
+            self.stage.take(),
+        ]
             .into_iter()
             .flatten()
         {
@@ -1543,7 +1680,10 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             }
             result = combine(result, r);
         }
-        if let Some(b) = self.status.take() {
+        for b in [self.status.take(), self.stage_scratch.take()]
+            .into_iter()
+            .flatten()
+        {
             let r = if self.context.is_poisoned() {
                 std::mem::forget(b);
                 Err(Error::ContextPoisoned)
