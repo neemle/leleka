@@ -128,6 +128,25 @@ fn original_serve_laptop_bench() {
     let repeat = number("LELEKA_LAPTOP_REPEAT", 2).max(1);
     // setup.py's `--spec-min-p 0.5` (the draft-probability floor; greedy output does not depend on it)
     let spec_min_p: f32 = env::var("LELEKA_LAPTOP_SPEC_MIN_P").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SPEC_MIN_P")).unwrap_or(0.5);
+    // LELEKA_LAPTOP_ARMS (see backend_original_serve_arms.rs): first-request A/B of the expert tier's policies; every
+    // prompt of LELEKA_LAPTOP_ORDER (default: file order) once per arm from a first-request tier state, `repeat` times.
+    if let Ok(arms) = env::var("LELEKA_LAPTOP_ARMS") {
+        let arms = super::original_serve_arms::parse_arms(&arms);
+        let order: Vec<usize> = env::var("LELEKA_LAPTOP_ORDER")
+            .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_LAPTOP_ORDER: indices")).collect())
+            .unwrap_or_else(|_| (0..prompts.len()).collect());
+        for rep in 0..repeat {
+            for (k, &index) in order.iter().enumerate() {
+                for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
+                    let request = ServeRequest::new(prompts[index].clone(), max_new, None, 7, spec_min_p, vec![eos as i32]);
+                    super::original_serve_arms::serve_arm(&mut stack, &arm, &request, &format!("p{} rep{rep}", index + 1), &format!("prompt={}", prompts[index].len()));
+                }
+            }
+        }
+        stack.close().expect("stack cleanup failed");
+        Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
+        return;
+    }
     for pass in 0..repeat {
         for (index, ids) in prompts.iter().enumerate() {
             let request = ServeRequest::new(ids.clone(), max_new, None, 7, spec_min_p, vec![eos as i32]);
