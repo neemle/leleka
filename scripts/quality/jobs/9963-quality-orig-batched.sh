@@ -1,12 +1,12 @@
 set -uo pipefail
-# Quality gate job: the Original's logits for the first generated tokens of corpus prompts 0..4 with the prompt read by the BATCHED path
+# Quality gate job: the Original's logits for the first generated tokens of corpus prompts 2 and 0 (the Original diverges from itself at token 4 / 6 there) with the prompt read by the BATCHED path
 # (the path of a real request; the other reads put the whole path through the verify windows). Per prompt one process:
 # path = prompt + up to 40 of the Original's pass-0 tokens, --turn-token = the prompt's last token (absent from those 40), so the prompt
 # is read batched up to its last token and the generated part goes through the windows (--short-read 40), where STRATA_LOGPOS logs it.
 source ~/work/gpu-runs/quality/q-common.sh
 mem_ok 60 || { echo "abort: MemAvailable < 60 GiB"; exit 3; }
 header
-for i in 2 0 3 4 1; do
+for i in 2 0; do
   T=$(python3 - $Q $i <<'PY'
 import sys, json
 q, i = sys.argv[1], int(sys.argv[2])

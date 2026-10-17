@@ -1,8 +1,7 @@
 set -uo pipefail
 # Quality gate: long-context retrieval (needle: "the secret passcode is 4817-QX") at 100k and 180k tokens on the unmodified Original, same token ids
 # as jobs 915/916 (long-180k/prompt{100000,180000}.ids). Phase 1: free greedy answer of 600 tokens per prompt (batched prefill chunk 8192, int8 KV
-# streamed, tier static). Phase 2 (new process): teacher-forced read of prompt + the first K<=100 answer tokens, the batched prompt then the answer
-# through the verify windows (--turn-token = the prompt's last token), top-16 logprobs per row. Also writes long-force/answer<N>.ids for the port.
+# streamed, tier static). Writes long-force/answer<N>.ids (first K<=100 tokens) for the port and ret2.txt (the teacher-forced read request: job 9965, only queued if the engines' answers differ).
 source ~/work/gpu-runs/quality/q-common.sh
 mem_ok 60 || { echo "abort: MemAvailable < 60 GiB"; exit 3; }
 header
@@ -31,5 +30,4 @@ for n, ans in zip((100000, 180000), seqs):
     lines.append("GEN 1 " + open(f"{L}/prompt{n}.ids").read().strip() + "," + ",".join(map(str, ans[:k])))
 open(req, "w").write("\n".join(lines) + "\nQUIT\n")
 PY
-orig_serve RET-orig-read $Q/ret2.txt $COMMON $(kar_args)
 date -u +%FT%TZ
