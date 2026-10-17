@@ -116,6 +116,10 @@ fn engine(fake: &Path, args: &[String]) {
         "fake engine: listening on {listen} pid {}",
         std::process::id()
     );
+    if fake.join("fail-load").exists() {
+        // The real engine reports a failed load on its own stderr and stays up.
+        eprintln!("leleka-load phase=OriginalStack class=BackendUnavailable");
+    }
     if fake.join("crash-engine-once").exists() {
         let _ = fs::remove_file(fake.join("crash-engine-once"));
         std::thread::spawn(|| {
@@ -187,9 +191,7 @@ fn cli(fake: &Path, args: &[String]) {
             println!("{{\"operation_id\":\"op-1\",\"epoch\":\"e\",\"model\":\"{id}\"}}");
             // Loading takes a moment in the real engine.
             std::thread::sleep(Duration::from_millis(700));
-            if fake.join("fail-load").exists() {
-                eprintln!("leelka-load phase=OriginalStack class=BackendUnavailable");
-            } else {
+            if !fake.join("fail-load").exists() {
                 let _ = fs::write(fake.join("loaded"), "1");
             }
             println!("{{\"state\":1}}");

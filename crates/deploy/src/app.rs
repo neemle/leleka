@@ -308,6 +308,10 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         gib(ctx.facts.memory.available)
     ));
     text.push_str(&format!("  service    {}\n", ctx.mode.label()));
+    if ctx.mode == Mode::Systemd(UnitScopeTag::User) {
+        text.push_str("             a user unit runs while you have a session; `loginctl enable-linger $USER` starts it at boot
+");
+    }
     text.push_str(&format!(
         "  logs       {}  (leleka.log, engine.log, gateway.log, api.log)\n",
         ctx.paths.logs().display()
