@@ -12,6 +12,11 @@ to this branch. The run recipe is [`rust-runtime-run.md`](rust-runtime-run.md).
 > artefact (a `flock` kept alive past `drop` by a child another test forked meanwhile); the reopen in those tests now waits, and 12 of 12
 > parallel runs of the `strata-desktop-core` lib suite passed afterwards (the mechanism itself was not isolated).
 
+> Update 2026-10-17, branch `claude/deploy`: the packaging half of finding 4 and tasks 3-4 of section 7 are addressed in software by
+> [`deploy.md`](deploy.md) (`leleka up`: preflight incl. driver/cuBLAS/`/proc`/RAM/disk, asset fetch+verify+archive with stamps, native sealed-memfd supervisor,
+> auto-load and readiness, systemd unit, OCI recipe, release tarball with provenance). Still open there: the MTP pack has no automated producer, no clean-VM run on
+> Ubuntu 24.04/26.04, the image was not built here (see `deploy.md` section 10), and SIGTERM handling of the daemon/engine is worked around by the supervisor (it sends SIGINT).
+
 1. **Two serving stacks exist and the full API is wired to the wrong one.** `strata-next` (`control-plane/`) has the Responses /
    Chat / Messages surface, text.format, custom tools, reasoning, drain, history, MCP hub, but it drives an *engine process over
    the Original stdio wire protocol* (`READY`/`GEN <token ids>`/`T <id>`/`DONE`, `control-plane/src/wire.rs`). The Rust engine
