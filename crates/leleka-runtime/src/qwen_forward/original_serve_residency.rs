@@ -281,11 +281,23 @@ pub(in crate::qwen_forward) struct Swap {
     pub(in crate::qwen_forward) outgoing: usize,
 }
 
+/// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
+/// `LELEKA_ADAPT_MIN_COUNT` (2.0: the least routed count a missing expert needs to be swapped in),
+/// `LELEKA_ADAPT_MARGIN` (1.5: the count lead over the victim), `LELEKA_ADAPT_DECAY` (0.7: counts decay per adaptation).
+fn adapt_tuning() -> (f32, f32, f32) {
+    static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
+    *TUNING.get_or_init(|| {
+        let var = |name: &str, default: f32| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(default);
+        (var("LELEKA_ADAPT_MIN_COUNT", 2.0), var("LELEKA_ADAPT_MARGIN", 1.5), var("LELEKA_ADAPT_DECAY", 0.7))
+    })
+}
+
 /// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
 /// least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
 /// order (`std::sort` leaves tie order unspecified).
 pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usize, usize) -> bool, max_swaps: usize) -> Vec<Swap> {
+    let (min_count, margin, _) = adapt_tuning();
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
         return swaps;
@@ -296,7 +308,7 @@ pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usi
         let mut vict: Vec<(f32, usize)> = Vec::new();
         for (e, &value) in u.iter().enumerate() {
             if !resident(layer, e) {
-                if value >= 2.0 {
+                if value >= min_count {
                     cand.push((value, e));
                 }
             } else {
@@ -309,7 +321,7 @@ pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usi
         cand.sort_by(|a, b| b.0.total_cmp(&a.0));
         vict.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (c, v) in cand.iter().zip(&vict) {
-            if c.0 < v.0 + 1.5 {
+            if c.0 < v.0 + margin {
                 break;
             }
             swaps.push(Swap { gain: c.0 - v.0, layer, incoming: c.1, outgoing: v.1 });
@@ -516,8 +528,9 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.cache.swap_slot_queued(slot, Rc::clone(&self.bank), spans).map_err(|e| driver_error(&e))?;
         }
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
+        let decay = adapt_tuning().2;
         for value in &mut self.state.usage {
-            *value *= 0.7;
+            *value *= decay;
         }
         self.state.stats.adaptations += 1;
         self.state.stats.swaps += swaps.len() as u64;
