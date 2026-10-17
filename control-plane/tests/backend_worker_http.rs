@@ -125,6 +125,7 @@ impl Stack {
             stall_timeout: None,
             attach_retry: Duration::from_millis(20),
             cancel_drain_timeout: Duration::from_secs(5),
+            prefix_view: None,
         };
         tune(&mut config);
         let status = Arc::new(RwLock::new(WorkerStatus::default()));
@@ -966,6 +967,7 @@ async fn a_prompt_that_is_not_the_canonical_encoding_is_refused() {
         stall_timeout: None,
         attach_retry: Duration::from_millis(20),
         cancel_drain_timeout: Duration::from_secs(1),
+        prefix_view: None,
     };
     tokio::spawn(run_backend_worker(
         Box::new(engine),

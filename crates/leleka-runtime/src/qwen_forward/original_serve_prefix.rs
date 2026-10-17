@@ -108,6 +108,8 @@ pub(super) struct Start {
     /// Tokens whose cells were written back from host memory.
     pub(super) copied_tokens: usize,
     pub(super) import_ms: f64,
+    /// Microseconds the lookup of the deepest checkpoint took (hash chain + token comparison over the whole prompt).
+    pub(super) match_us: f64,
 }
 
 /// What `after_chunk` did.
@@ -141,9 +143,11 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     seen_state_bytes: Option<usize>,
     seen_block_bytes: Option<usize>,
     park_ms_request: f64,
+    consider_ms_request: f64,
     admitted_request: u64,
     /// Verification: the next requests neither look up nor add checkpoints (a full read on the same grid).
     bypass: bool,
+    last_match_us: f64,
 }
 
 fn lcp(a: &[i32], b: &[i32]) -> usize {
@@ -172,9 +176,16 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             seen_state_bytes: None,
             seen_block_bytes: None,
             park_ms_request: 0.0,
+            consider_ms_request: 0.0,
             admitted_request: 0,
             bypass: false,
+            last_match_us: 0.0,
         }
+    }
+
+    /// Microseconds the last lookup took (also on a miss).
+    pub(super) fn last_match_us(&self) -> f64 {
+        self.last_match_us
     }
 
     /// While set, requests read their whole prompt from 0 on the grid and leave the store alone.
@@ -238,6 +249,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     ) -> Result<Option<Start>, Error> {
         let g = self.block_tokens;
         self.park_ms_request = 0.0;
+        self.consider_ms_request = 0.0;
         self.admitted_request = 0;
         if self.bypass {
             self.req = None;
@@ -246,8 +258,12 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.store.tick(prompt.len());
         let limit = prompt.len().saturating_sub(1);
         self.req = Some(Req { limit, last_grid: limit / g * g });
-        let Some(hit) = self.store.longest_match(prompt, limit) else {
+        let lookup = Instant::now();
+        let found = self.store.longest_match(prompt, limit);
+        let match_us = lookup.elapsed().as_secs_f64() * 1e6;
+        let Some(hit) = found else {
             self.store.record_miss();
+            self.last_match_us = match_us;
             return Ok(None);
         };
         // Cells of the positional buffer that already hold this prefix. A request that extends everything the buffer
@@ -270,8 +286,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let import_ms = started.elapsed().as_secs_f64() * 1e3;
         self.live.clear();
         self.live.extend_from_slice(&prompt[..hit.tokens]);
+        self.last_match_us = match_us;
         self.store.record_hit(&hit, shared);
-        Ok(Some(Start { resume: hit.tokens, shared, copied_tokens, import_ms }))
+        Ok(Some(Start { resume: hit.tokens, shared, copied_tokens, import_ms, match_us }))
     }
 
     /// The prefill is about to write the cells from `first` on.
@@ -300,7 +317,10 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let (est_state, est_block) = device.estimate(g);
         let est_state = self.seen_state_bytes.unwrap_or(est_state);
         let est_block = self.seen_block_bytes.unwrap_or(est_block);
-        let candidate = match self.store.consider(&prompt[..end], frontier, est_state, est_block) {
+        let considering = Instant::now();
+        let verdict = self.store.consider(&prompt[..end], frontier, est_state, est_block);
+        self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
+        let candidate = match verdict {
             Consider::Exists => return Ok(ChunkOutcome::Exists),
             Consider::Rejected(why) => return Ok(ChunkOutcome::Rejected(why)),
             Consider::Admit(candidate) => candidate,
@@ -342,8 +362,8 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     }
 
     /// Admissions of the request just served and the time spent parking them.
-    pub(super) fn request_parking(&self) -> (u64, f64) {
-        (self.admitted_request, self.park_ms_request)
+    pub(super) fn request_parking(&self) -> (u64, f64, f64) {
+        (self.admitted_request, self.park_ms_request, self.consider_ms_request)
     }
 
     /// The metrics line.

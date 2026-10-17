@@ -72,6 +72,8 @@ pub struct BackendWorkerConfig {
     /// How long a cancelled generation may take to produce its terminal event before the engine
     /// is treated as lost.
     pub cancel_drain_timeout: Duration,
+    /// Where the engine's prefix-cache summary is copied (health tick and after every request); `None` = not shown.
+    pub prefix_view: Option<Arc<crate::prefix_view::PrefixView>>,
 }
 
 type Engine = Arc<Mutex<Box<dyn api::Backend>>>;
@@ -307,6 +309,7 @@ pub async fn run_backend_worker(
                         update(&status, WorkerState::Failed, None).await;
                         continue 'attach;
                     }
+                    refresh_prefix_view(&engine, &config).await;
                 }
                 message = control.recv(), if !control_closed => match message {
                     Some(Control::Load { reply }) => {
@@ -335,6 +338,7 @@ pub async fn run_backend_worker(
                     {
                         Served::Done => {
                             status.write().await.last_activity = Some(Instant::now());
+                            refresh_prefix_view(&engine, &config).await;
                         }
                         Served::Shutdown => {
                             update(&status, WorkerState::Stopping, None).await;
@@ -349,6 +353,14 @@ pub async fn run_backend_worker(
                 }
             }
         }
+    }
+}
+
+/// Copy the engine's prefix-cache summary into the view the status endpoint reads.
+async fn refresh_prefix_view(engine: &Engine, config: &BackendWorkerConfig) {
+    if let Some(view) = &config.prefix_view {
+        let summary = on_engine(engine, |backend| backend.prefix_cache_summary()).await.ok().flatten();
+        view.set(summary);
     }
 }
 

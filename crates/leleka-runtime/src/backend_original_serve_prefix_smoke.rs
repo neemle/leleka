@@ -25,12 +25,17 @@
 //! * `LELEKA_PFX_CAPACITY` (2048) prompt chunk; `LELEKA_ORIGINAL_SERVE_MAX_CONTEXT` (262144),
 //!   `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (20480).
 //!
+//! * `LELEKA_PFX_LAPTOP=yes`           the laptop profile (docs/laptop-profile.md): the KAR archive as a read-only file
+//!   (`LELEKA_LAPTOP_KAR_FILE`, else the sealed memfd), the routed experts mapped from the shard instead of copied into RAM,
+//!   `LELEKA_LAPTOP_CPU_WORKERS` (7), the `auto` prefix budget of the laptop profile, `LELEKA_LAPTOP_CELLS` (a smaller process geometry).
+//!
 //! Run: `cargo test -p leleka-runtime -- --ignored --exact backend::original_serve_prefix_smoke::original_serve_prefix_cache_smoke`.
 use super::*;
 use crate::qwen_forward::{
     original_serve_request::{ServeError, ServeRequest},
     original_serve_stack::{OriginalServeStack, PrefixBudget, PrefixConfig, StackConfig},
 };
+use crate::qwen_forward::original_serve_stack::dbg_el;
 use std::env;
 
 fn required_path(name: &str) -> PathBuf {
@@ -166,7 +171,7 @@ fn original_serve_prefix_cache_smoke() {
     let max_context = number("LELEKA_ORIGINAL_SERVE_MAX_CONTEXT", 262_144);
     let resident = number("LELEKA_ORIGINAL_SERVE_KV_RESIDENT", 20_480);
 
-    let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+    let laptop = env::var("LELEKA_PFX_LAPTOP").is_ok_and(|v| v == "yes");
     let shard0 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD0"), SHARD0).expect("pinned shard0 verification failed");
     let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
@@ -180,7 +185,14 @@ fn original_serve_prefix_cache_smoke() {
     )
     .expect("verified tokenizer construction failed");
     let eos = *metadata.special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    let provenance = required_path("LELEKA_STRA169_KAR_PROVENANCE");
+    let inherited = match env::var_os("LELEKA_LAPTOP_KAR_FILE") {
+        Some(path) if laptop => InheritedKarArchive::open_read_only_file(std::path::Path::new(&path), provenance).expect("read-only KAR admission failed"),
+        _ => {
+            let fd: u32 = env::var("LELEKA_STRA169_KAR_FD").expect("missing inherited sealed archive descriptor").parse().expect("invalid descriptor");
+            InheritedKarArchive::open(fd, provenance).expect("inherited KAR admission failed")
+        }
+    };
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,
@@ -188,8 +200,17 @@ fn original_serve_prefix_cache_smoke() {
         &required_path("LELEKA_STRA169_MTP_STAGING"),
     )
     .expect("actual pinned KAR+MTP binding failed");
-    binding.load_resident_expert_source().expect("resident expert source load failed");
-    let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 28);
+    if laptop {
+        binding.load_mapped_expert_source().expect("mapped expert source load failed");
+        if let Ok(cells) = env::var("LELEKA_LAPTOP_CELLS") {
+            let cells: usize = cells.parse().expect("LELEKA_LAPTOP_CELLS must be a count");
+            leleka_cuda_driver::configure_serving_context(cells, &Default::default()).expect("serving context refused");
+            eprintln!("PFX config: process geometry {cells} cells (experimental)");
+        }
+    } else {
+        binding.load_resident_expert_source().expect("resident expert source load failed");
+    }
+    let budget_gib = number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", if laptop { 15 } else { 28 });
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
@@ -251,13 +272,16 @@ fn original_serve_prefix_cache_smoke() {
     config.capacity = capacity;
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.kv_resident = resident;
+    if laptop {
+        config.cpu_workers = number("LELEKA_LAPTOP_CPU_WORKERS", 7) as i32;
+    }
     match mode.as_str() {
         "prefix" => {
             let budget = match text("LELEKA_PFX_MIB", "auto").as_str() {
                 "auto" => PrefixBudget::Auto,
                 other => PrefixBudget::Bytes(other.parse::<u64>().expect("LELEKA_PFX_MIB: auto or MiB") << 20),
             };
-            config.prefix = Some(PrefixConfig { budget, block_tokens: number("LELEKA_PFX_BLOCK", 0), ..PrefixConfig::auto() });
+            config.prefix = Some(PrefixConfig { budget, block_tokens: number("LELEKA_PFX_BLOCK", 0), laptop, ..PrefixConfig::auto() });
         }
         "legacy" => {}
         "off" => config.conversation = None,
@@ -338,6 +362,19 @@ fn original_serve_prefix_cache_smoke() {
             );
             if !equal {
                 failed.push(format!("verify req {i}"));
+                // localise: where the ids first differ, and whether each arm is repeatable on its own
+                let at = served.tokens.iter().zip(&full.tokens).position(|(a, b)| a != b);
+                let cached_again = serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat cached read failed");
+                stack.prefix_bypass(true);
+                let full_again = serve_one(&mut stack, &prompt, max_new, eos, None, None).expect("repeat full read failed");
+                stack.prefix_bypass(false);
+                eprintln!(
+                    "PFX-VERIFY-DIAG req={i} first_difference_at={at:?} cached_repeat_equal_cached={} (reused {}) full_repeat_equal_full={} cached_repeat_equal_full={}",
+                    cached_again.tokens == served.tokens,
+                    cached_again.reused,
+                    full_again.tokens == full.tokens,
+                    cached_again.tokens == full.tokens
+                );
             }
         }
         if let Some(line) = stack.prefix_metrics() {

@@ -1266,17 +1266,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     self.reused = start.resume;
                     self.resume_point = start.resume;
                     operator_text(&format!(
-                        "prefix request: n={n} hit=yes resume={} shared={} copied_tokens={} import_ms={:.1} live_tokens={}",
+                        "prefix request: n={n} hit=yes resume={} shared={} copied_tokens={} import_ms={:.1} match_us={:.0} live_tokens={}",
                         start.resume,
                         start.shared,
                         start.copied_tokens,
                         start.import_ms,
+                        start.match_us,
                         prefix.live_tokens()
                     ));
                     Some(start.resume)
                 }
                 Ok(None) => {
-                    operator_text(&format!("prefix request: n={n} hit=no resume=0"));
+                    operator_text(&format!("prefix request: n={n} hit=no resume=0 match_us={:.0}", prefix.last_match_us()));
                     None
                 }
                 Err(error) => {
@@ -1443,8 +1444,8 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         }
         if let Some(prefix) = self.prefix.as_mut() {
             prefix.finish(completed);
-            let (admitted, park_ms) = prefix.request_parking();
-            operator_text(&format!("prefix request done: admitted={admitted} park_ms={park_ms:.1} {}", prefix.describe()));
+            let (admitted, park_ms, consider_ms) = prefix.request_parking();
+            operator_text(&format!("prefix request done: admitted={admitted} park_ms={park_ms:.1} policy_ms={consider_ms:.1} {}", prefix.describe()));
         }
     }
 }

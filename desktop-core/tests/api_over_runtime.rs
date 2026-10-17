@@ -170,6 +170,7 @@ struct Stack {
 impl Stack {
     async fn start(name: &str, address: SocketAddr) -> Self {
         let tokenizer = tokenizer(name);
+        let prefix_view = Arc::new(strata_control::prefix_view::PrefixView::default());
         let config = BackendWorkerConfig {
             tokenizer: tokenizer.clone(),
             model: ScriptedEngine::fixture_descriptor(),
@@ -181,6 +182,7 @@ impl Stack {
             attach_retry: Duration::from_millis(50),
             health_interval: Duration::from_millis(50),
             cancel_drain_timeout: Duration::from_secs(5),
+            prefix_view: Some(prefix_view.clone()),
         };
         let backend = leleka_runtime_client::backend::GrpcBackend::new(
             tokio::runtime::Handle::current(),
@@ -205,6 +207,7 @@ impl Stack {
             tokenizer: Some(tokenizer),
             generation: Some(requests),
             control: Some(control),
+            prefix_cache: prefix_view,
             ..Default::default()
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -560,6 +563,61 @@ async fn documents_the_256_generations_per_runtime_epoch_limit() {
     let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
     assert_eq!(status, 502, "{text}");
     assert!(text.contains("generation_capacity"), "{text}");
+    stack.finish().await;
+    runtime.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engines_prefix_summary_reaches_v1_status_and_answers_prefix_match() {
+    let runtime = Runtime::start(None).await;
+    runtime.operator_loads_the_model().await;
+    let stack = Stack::start("chain-prefix", runtime.address).await;
+    stack.wait_state(WorkerState::Ready).await;
+    let get_status = || async {
+        let text = stack.client.get(format!("{}/v1/status", stack.base)).send().await.unwrap().text().await.unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+
+    // an engine without a prefix cache reports none
+    assert_eq!(get_status().await["prefix_cache"], Value::Null);
+
+    // the engine's cache summary travels runtime -> snapshot (gRPC) -> worker health tick -> /v1/status
+    let summary = json!({
+        "version": 1, "chain_version": 1, "namespace": "00000000000000ab", "block_tokens": 2048,
+        "budget_bytes": 1u64 << 30, "used_bytes": 1u64 << 20, "nodes": 2, "blocks": 6, "truncated": false,
+        "heads": [{"h": "00000000000000a1", "tokens": 4096}, {"h": "00000000000000a2", "tokens": 12288}],
+        "stats": {"requests": 3, "hits": 1, "shared_hits": 1, "misses": 2, "reused_tokens": 4096, "prompt_tokens": 9000, "admitted": 2, "rejected": 0, "evicted": 0},
+    });
+    runtime.engine.set_prefix_summary(Some(summary.to_string()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        let status = get_status().await;
+        if status["prefix_cache"].is_object() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "the summary never reached /v1/status");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(status["prefix_cache"]["namespace"], "00000000000000ab");
+    assert_eq!(status["prefix_cache"]["heads"].as_array().unwrap().len(), 2);
+
+    let (code, text) = stack
+        .post(
+            "/v1/prefix_match",
+            &json!({"namespace": "00000000000000ab", "block_hashes": ["00000000000000a1", "00000000000000aa", "00000000000000a2"]}),
+        )
+        .await;
+    assert_eq!(code, 200, "{text}");
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((answer["cached_tokens"].as_u64(), answer["block_tokens"].as_u64()), (Some(12288), Some(2048)));
+
+    // the cache goes away (the engine restarted without it): the view clears
+    runtime.engine.set_prefix_summary(None);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !get_status().await["prefix_cache"].is_null() {
+        assert!(Instant::now() < deadline, "the summary never cleared");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     stack.finish().await;
     runtime.stop().await;
 }
