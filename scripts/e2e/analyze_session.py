@@ -215,6 +215,14 @@ for name, v in (("time to first text (prefill + first token)", ttft_s), ("decode
     print(f"   {name:52s} {v:9.1f} s  {100 * v / den:5.1f} %")
 print("   queue wait: 0 by construction (one client, one generation at a time; strata-next /metrics queue_used was 0)")
 
+gen_tot = sum(max(r["gen"] - 1, 0) for r in reqs if r["decode_ms"] > 0)
+dec_tot = sum(r["decode_ms"] for r in reqs if r["decode_ms"] > 0) / 1000
+print("\n== HEADLINE: weighted decode tok/s over the whole session")
+print(f"   {gen_tot / max(dec_tot, 1e-9):.1f} tok/s = {gen_tot} tokens after the first / {dec_tot:.1f} s decode time ({n} requests; per-request median {med([x['decode_tok_s'] for x in rows if x['decode_tok_s'] != ''])})")
+print("   reference lines (earlier vanilla Strata Codex tic-tac-toe runs, 256K, INT8 K+V, same host): native 115.7 tok/s (about 110 at 180k fill), KAR PLE 150.1-150.3 tok/s (about 160); 98-99 % of CLI input tokens cached")
+eng = [r["eng"] for r in reqs if r["eng"] and r["eng"].get("rounds")]
+if eng:
+    print(f"   engine tokens per verify round (accepted drafts + 1), all requests: {sum(e['produced'] for e in eng) / max(sum(e['rounds'] for e in eng), 1):.2f}")
 print("\n== Context growth (prompt tokens per request)")
 step = max(1, n // 12)
 for b0 in range(0, n, step):

@@ -3480,6 +3480,9 @@ mod original_serve_smoke;
 #[path = "backend_original_serve_prefix_smoke.rs"]
 mod original_serve_prefix_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_replay.rs"]
+mod original_serve_replay;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
