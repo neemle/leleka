@@ -1,13 +1,14 @@
 {
   "name": "rtx5090-32g",
-  "description": "RTX 5090 class server (sm_120, 32 GB VRAM, >= 64 GB RAM). The 55 GB level-2 KAR archive is copied once into a sealed memfd. Values are the documented bring-up configuration (docs/rust-runtime-run.md), not a tuned or quality-gated profile.",
+  "description": "RTX 5090 class server (sm_120, 32 GB VRAM, >= 100 GiB RAM). The 55 GB level-2 KAR archive is copied once into a sealed memfd and the 50 GB routed-expert bank is a page-locked RAM copy (the bring-up smoke form). Values are the documented bring-up configuration (docs/rust-runtime-run.md), not a tuned or quality-gated profile.",
   "select": {"sm_min": 120, "sm_max": 130, "vram_mib_min": 30000, "vram_mib_max": 1000000},
   "gpu_budget_bytes": 25769803776,
   "context_tokens": 262144,
   "kar_source": "memfd",
+  "expert_source": "resident",
   "min_driver_major": 595,
   "min_vram_total_mib": 30000,
-  "min_ram_total_bytes": 68719476736,
-  "min_ram_available_bytes": 60000000000,
+  "min_ram_total_bytes": 107374182400,
+  "min_ram_available_bytes": 113000000000,
   "engine_env": {}
 }

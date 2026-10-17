@@ -352,6 +352,42 @@ fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
 }
 
 #[test]
+fn a_refused_load_fails_fast_and_shows_the_engine_log() {
+    // The real engine stays alive when its load fails; only the operation record says so.
+    let fixture = Fixture::new("refused");
+    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
+    fs::create_dir_all(fixture.fake_dir()).unwrap();
+    fs::write(fixture.fake_dir().join("fail-load"), "").unwrap();
+    let mut profile = Profile::builtin("rtx3080-16g").unwrap();
+    profile.kar_source = KarSource::File;
+    let config = fixture.write_state(profile);
+    fs::create_dir_all(&fixture.dirs.assets).unwrap();
+    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    let started = Instant::now();
+    let mut supervisor = start_supervisor(&fixture, &config, None);
+    let status =
+        wait_exit(&mut supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
+    assert_eq!(status.code(), Some(1));
+    assert!(
+        started.elapsed() < Duration::from_secs(40),
+        "a refused load must not wait for the load timeout"
+    );
+    let state = fixture.status().unwrap();
+    let message = state["message"].as_str().unwrap();
+    assert!(
+        message.contains("refused the load") && message.contains("BackendUnavailable"),
+        "{message}"
+    );
+    // The engine it started is gone.
+    let engine_pid = fs::read_to_string(fixture.fake_dir().join("engine.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!pid_alive(engine_pid));
+}
+
+#[test]
 fn a_broken_configuration_is_exit_code_two_with_a_clear_message() {
     let fixture = Fixture::new("badconfig");
     fs::create_dir_all(&fixture.root).unwrap();

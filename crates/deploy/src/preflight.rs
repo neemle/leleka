@@ -711,7 +711,7 @@ mod tests {
             }],
             memory: Memory {
                 total: 121 * GIB,
-                available: 100 * GIB,
+                available: 118 * GIB,
                 swap_total: 0,
             },
             systemd_system: true,
@@ -946,6 +946,34 @@ mod tests {
         facts.cgroup_memory_max = Some(32 * GIB);
         assert_eq!(
             level_of(&evaluate(&facts, &server, &needs()), "ram"),
+            Level::Fail
+        );
+    }
+
+    #[test]
+    fn an_inherited_sealed_archive_is_not_counted_twice() {
+        let profile = Profile::builtin("rtx5090-32g").unwrap();
+        let mut facts = server_facts();
+        // 70 GiB available: not enough to copy the archive and hold the 50 GB expert bank, enough when the
+        // parent already holds the sealed archive.
+        facts.memory = Memory {
+            total: 121 * GIB,
+            available: 70 * GIB,
+            swap_total: 0,
+        };
+        assert_eq!(
+            level_of(&evaluate(&facts, &profile, &needs()), "ram"),
+            Level::Fail
+        );
+        let mut n = needs();
+        n.kar_fd_inherited = true;
+        assert_eq!(
+            level_of(&evaluate(&facts, &profile, &n), "ram"),
+            Level::Pass
+        );
+        facts.memory.available = 20 * GIB;
+        assert_eq!(
+            level_of(&evaluate(&facts, &profile, &n), "ram"),
             Level::Fail
         );
     }

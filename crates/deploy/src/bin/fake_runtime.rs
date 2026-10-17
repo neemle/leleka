@@ -183,10 +183,30 @@ fn cli(fake: &Path, args: &[String]) {
                 eprintln!("Error: \"runtime_not_connected\"");
                 std::process::exit(1);
             }
+            // Like the real CLI: the operation id and epoch are printed before the command is sent.
+            println!("{{\"operation_id\":\"op-1\",\"epoch\":\"e\",\"model\":\"{id}\"}}");
             // Loading takes a moment in the real engine.
             std::thread::sleep(Duration::from_millis(700));
-            let _ = fs::write(fake.join("loaded"), "1");
-            println!("{{\"operation_id\":\"x\"}}");
+            if fake.join("fail-load").exists() {
+                eprintln!("leelka-load phase=OriginalStack class=BackendUnavailable");
+            } else {
+                let _ = fs::write(fake.join("loaded"), "1");
+            }
+            println!("{{\"state\":1}}");
+        }
+        ["operation", model, "op-1", "e"] if *model == id => {
+            let state = if fake.join("fail-load").exists() {
+                3
+            } else if fake.join("loaded").exists() {
+                2
+            } else {
+                1
+            };
+            println!(
+                "{{
+  \"state\": {state}
+}}"
+            );
         }
         _ => {
             eprintln!("fake cli: unsupported {rest:?}");

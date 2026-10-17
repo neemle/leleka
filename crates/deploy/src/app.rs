@@ -173,7 +173,7 @@ pub async fn up(opts: UpOptions) -> i32 {
 }
 
 pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
-    steps::prepare(ctx, steps).await?;
+    let changes = steps::prepare(ctx, steps).await?;
     let config = steps::config_of(ctx)?;
     match ctx.mode {
         Mode::None => {
@@ -191,7 +191,7 @@ pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
                 steps::hand_over_to_service_user(ctx)?;
             }
             let changed = steps::install_unit(ctx, scope).await?;
-            steps::start_unit(ctx, scope, changed).await?;
+            steps::start_unit(ctx, scope, changed || changes.needs_restart()).await?;
             steps::wait_ready(ctx, Some(scope)).await?;
             summary(ctx, config);
             Ok(0)

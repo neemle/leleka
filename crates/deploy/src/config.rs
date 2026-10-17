@@ -178,6 +178,8 @@ impl RunConfig {
             paths.mtp_staging().display().to_string(),
             "--backend-mode".into(),
             "original".into(),
+            "--expert-source".into(),
+            profile.expert_source.as_str().into(),
         ]);
         if let Some(value) = profile.prefill_capacity {
             args.extend(["--original-prefill-capacity".into(), value.to_string()]);
@@ -337,7 +339,7 @@ mod tests {
         assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
         assert!(text.contains("--gpu 0 --gpu-budget 25769803776 --context-tokens 262144"));
         assert!(text.contains("--kar-archive-fd {FD} --kar-provenance /data/leleka/qwen-iq3-s-l2-v4.kar.provenance.json"));
-        assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original"));
+        assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident"));
         // The engine parser reads the first 14 arguments positionally.
         assert_eq!(args[..14].len(), 14);
         assert_eq!(args[12], "--context-tokens");
@@ -352,6 +354,7 @@ mod tests {
             text.contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar --kar-provenance")
         );
         assert!(text.contains("--gpu-budget 16106127360 --context-tokens 8192"));
+        assert!(text.contains("--expert-source mapped"));
         assert!(!text.contains("{FD}"));
     }
 

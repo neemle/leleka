@@ -45,6 +45,25 @@ impl KarSource {
     }
 }
 
+/// How the routed experts are admitted (`leleka-inference --expert-source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExpertSource {
+    /// A page-locked RAM copy of the routed experts (about 50 GB): the server form.
+    Resident,
+    /// Read-only mappings of shard 0, nothing copied: the low-RAM form.
+    Mapped,
+}
+
+impl ExpertSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExpertSource::Resident => "resident",
+            ExpertSource::Mapped => "mapped",
+        }
+    }
+}
+
 /// Automatic selection window (`sm` is compute capability times ten; `sm_max` and `vram_mib_max` are exclusive).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +92,7 @@ pub struct Profile {
     #[serde(default)]
     pub prompt_cache: Option<u32>,
     pub kar_source: KarSource,
+    pub expert_source: ExpertSource,
     pub min_driver_major: u32,
     pub min_vram_total_mib: u64,
     /// Free VRAM required at start. Defaults to the budget; a profile whose budget is an upper bound that the

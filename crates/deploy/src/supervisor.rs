@@ -206,6 +206,41 @@ pub fn parse_runtime_status(text: &str, id: &str) -> Option<(bool, bool)> {
     ))
 }
 
+/// `runtime.proto` `OperationResult.State`.
+const OPERATION_FAILED: i64 = 3;
+const OPERATION_INDETERMINATE: i64 = 4;
+
+/// The operation id and epoch that `leleka-cli load-mtp` prints before it sends the command.
+pub fn parse_operation(text: &str) -> Option<(String, String)> {
+    text.lines().find_map(|line| {
+        let value: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
+        Some((
+            value.get("operation_id")?.as_str()?.to_owned(),
+            value.get("epoch")?.as_str()?.to_owned(),
+        ))
+    })
+}
+
+/// `state` of the pretty JSON that `leleka-cli operation` prints (the numeric `OperationResult.State`).
+pub fn parse_operation_state(text: &str) -> Option<i64> {
+    let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
+    value.get("state")?.as_i64()
+}
+
+/// The last `lines` lines of a text file (empty when it cannot be read).
+pub fn tail_of(path: &Path, lines: usize) -> String {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let all: Vec<&str> = text.lines().collect();
+    all[all.len().saturating_sub(lines)..]
+        .iter()
+        .map(|l| l.chars().take(240).collect::<String>())
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
 /// Token rule of the runtime: 32..4096 printable ASCII bytes.
 pub fn valid_token(token: &str) -> bool {
     (32..=4096).contains(&token.len()) && token.bytes().all(|b| (0x21..=0x7e).contains(&b))
@@ -778,20 +813,21 @@ impl Supervisor {
             "loading the model (verifies the shards and the archive)",
         );
         self.log.line("loading the model: leleka-cli load-mtp (the engine verifies SHA-256 of shards and archive; this takes minutes)");
-        match self.cli(&["load-mtp", &id, MTP_PROFILE]).await {
-            Ok((true, _)) => {}
-            // The CLI never retries an uncertain command; neither do we.
-            Ok((false, text)) => {
-                return fail(
-                    1,
-                    format!(
-                        "load-mtp was refused: {}",
-                        text.lines().last().unwrap_or("no output")
-                    ),
-                );
-            }
-            Err(message) => return fail(1, message),
-        }
+        let operation: Option<(String, String)> =
+            match self.cli(&["load-mtp", &id, MTP_PROFILE]).await {
+                Ok((true, text)) => parse_operation(&text),
+                // The CLI never retries an uncertain command; neither do we.
+                Ok((false, text)) => {
+                    return fail(
+                        1,
+                        format!(
+                            "load-mtp was refused: {}",
+                            text.lines().last().unwrap_or("no output")
+                        ),
+                    );
+                }
+                Err(message) => return fail(1, message),
+            };
         let started = Instant::now();
         let mut last_report = Instant::now();
         loop {
@@ -815,6 +851,28 @@ impl Supervisor {
                     started.elapsed().as_secs_f32()
                 ));
                 return Ok(());
+            }
+            // The engine process stays up when its load fails; the operation record says so. Do not wait
+            // out the timeout for a load that has already been refused.
+            if let Some((operation_id, epoch)) = &operation
+                && let Ok((true, text)) = self.cli(&["operation", &id, operation_id, epoch]).await
+                && let Some(state) = parse_operation_state(&text)
+                && matches!(state, OPERATION_FAILED | OPERATION_INDETERMINATE)
+            {
+                return fail(
+                    1,
+                    format!(
+                        "the engine {} the load; the last lines of {}:
+{}",
+                        if state == OPERATION_FAILED {
+                            "refused"
+                        } else {
+                            "lost"
+                        },
+                        self.paths.logs().join("engine.log").display(),
+                        tail_of(&self.paths.logs().join("engine.log"), 8)
+                    ),
+                );
             }
             if started.elapsed() > Duration::from_secs(self.config.load_timeout_s) {
                 return fail(
@@ -928,6 +986,45 @@ mod tests {
         assert_eq!(parse_runtime_status("not json", "qwen-iq3"), None);
         let ready = text.replace("\"model_ready\":false", "\"model_ready\":true");
         assert_eq!(parse_runtime_status(&ready, "qwen-iq3"), Some((true, true)));
+    }
+
+    #[test]
+    fn operation_records_are_parsed_from_the_cli_output() {
+        let load = "{\"operation_id\":\"0f0e\",\"epoch\":\"ab\",\"model\":\"qwen-iq3\"}
+{
+  \"state\": 1
+}
+";
+        assert_eq!(parse_operation(load), Some(("0f0e".into(), "ab".into())));
+        assert_eq!(parse_operation("nothing"), None);
+        assert_eq!(
+            parse_operation_state(
+                "{
+  \"state\": 3,
+  \"reason\": \"load_failed\"
+}"
+            ),
+            Some(3)
+        );
+        assert_eq!(parse_operation_state("Error: x"), None);
+        let dir = std::env::temp_dir().join(format!("leleka-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("e.log"),
+            "a
+b
+c
+d
+",
+        )
+        .unwrap();
+        assert_eq!(
+            tail_of(&dir.join("e.log"), 2),
+            "c
+d"
+        );
+        assert_eq!(tail_of(&dir.join("missing.log"), 2), "");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -35,6 +35,7 @@ const PROMPT_CACHE_FLAG: &str = "--prompt-cache";
 const PROMPT_CACHE_EVERY_FLAG: &str = "--prompt-cache-every";
 const PROMPT_CACHE_ROOT_FLAG: &str = "--prompt-cache-root";
 const TURN_TOKEN_FLAG: &str = "--turn-token";
+const EXPERT_SOURCE_FLAG: &str = "--expert-source";
 const EXECUTION_FLAGS: [&str; 7] = [
     ADAPTIVE_SLOTS_FLAG,
     RESIDENT_OWNERS_FLAG,
@@ -50,7 +51,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
         );
         return Ok(());
     }
@@ -988,6 +989,7 @@ fn operator_original_serve(
     let (mut capacity, mut directory, mut floor) = (false, false, false);
     let (mut kv, mut kv_resident) = (false, false);
     let (mut cache, mut every, mut root, mut turn) = (false, false, false, false);
+    let mut expert_source = false;
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0usize;
     while offset < args.len() {
@@ -1072,6 +1074,13 @@ fn operator_original_serve(
                 Some(u32::try_from(id).map_err(|_| "invalid_turn_token")?)
             };
             offset += 2;
+        } else if flag == EXPERT_SOURCE_FLAG {
+            if std::mem::replace(&mut expert_source, true) {
+                return Err("duplicate_expert_source");
+            }
+            options.expert_source =
+                leleka_runtime::backend::ExpertSource::parse(value()?).ok_or("invalid_expert_source")?;
+            offset += 2;
         } else if flag == PUBLIC_EVALUATION_OUTPUT_FLAG {
             let end = offset
                 .checked_add(2)
@@ -1105,6 +1114,31 @@ mod original_serve_operator_tests {
     use super::*;
     fn args(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn expert_source_is_resident_by_default_and_mapped_on_request() {
+        let (_, options, rest) = operator_original_serve(&args(&[])).unwrap();
+        assert_eq!(options.expert_source, leleka_runtime::backend::ExpertSource::Resident);
+        assert!(rest.is_empty());
+        let (_, options, rest) = operator_original_serve(&args(&[
+            "--expert-source",
+            "mapped",
+            "--kar-archive-file",
+            "/a.kar",
+            "--kar-provenance",
+            "/a.json",
+        ]))
+        .unwrap();
+        assert_eq!(options.expert_source, leleka_runtime::backend::ExpertSource::Mapped);
+        assert_eq!(rest, args(&["--kar-archive-file", "/a.kar", "--kar-provenance", "/a.json"]));
+        for bad in [
+            args(&["--expert-source"]),
+            args(&["--expert-source", "copy"]),
+            args(&["--expert-source", "mapped", "--expert-source", "resident"]),
+        ] {
+            assert!(operator_original_serve(&bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

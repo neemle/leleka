@@ -5,6 +5,7 @@
   "gpu_budget_bytes": 16106127360,
   "context_tokens": 8192,
   "kar_source": "file",
+  "expert_source": "mapped",
   "min_driver_major": 595,
   "min_vram_total_mib": 14000,
   "min_vram_free_mib": 14500,

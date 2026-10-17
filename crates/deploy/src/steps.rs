@@ -998,7 +998,21 @@ fn kar_runs_tool(ctx: &Context, steps: &[Step]) -> bool {
 
 /// Run every `Todo` step of the plan up to (not including) the start of the service. Returns the steps as
 /// re-planned after the work, which the caller prints in `--json` mode.
-pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
+/// What the preparation changed that a running service does not see until it restarts.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    pub binaries: usize,
+    pub configs: usize,
+}
+
+impl Changes {
+    pub fn needs_restart(&self) -> bool {
+        self.binaries > 0 || self.configs > 0
+    }
+}
+
+pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<Changes, String> {
+    let mut changes = Changes::default();
     let total = steps.len();
     for (index, step) in steps.iter().enumerate() {
         match &step.state {
@@ -1023,6 +1037,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
         let result: Result<(), String> = match step.id {
             "layout" => make_dirs(ctx),
             "binaries" => install_binaries(ctx).map(|n| {
+                changes.binaries += n;
                 say(&format!(
                     "installed {n} binaries into {}",
                     ctx.paths.bin_dir().display()
@@ -1038,6 +1053,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
             "mtp-pack" => import_mtp_pack(ctx).await,
             "tokenizer" => extract_tokenizer(ctx).await,
             "config" => write_configs(ctx).map(|n| {
+                changes.configs += n;
                 say(&format!(
                     "wrote {n} configuration file(s) in {}",
                     ctx.paths.dirs.state.display()
@@ -1053,7 +1069,7 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
             started.elapsed().as_secs_f32()
         ));
     }
-    Ok(())
+    Ok(changes)
 }
 
 /// Re-plan with the current state of the disk (after `prepare`), used to decide what `start` has to do.

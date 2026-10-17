@@ -38,7 +38,8 @@ RUN groupadd --gid 10001 leleka \
 
 COPY --chmod=0755 bin/ /opt/leleka/bin/
 COPY --from=cublas --chmod=0644 /out/lib/ /opt/leleka/lib/cublas/
-COPY --chmod=0644 MANIFEST.json PROVENANCE.json SHA256SUMS /usr/share/leleka/
+# MANIFEST.json sits next to bin/ so that `leleka` sees the build features (sm86) and the binary digests.
+COPY --chmod=0644 MANIFEST.json PROVENANCE.json SHA256SUMS /opt/leleka/
 COPY --chmod=0755 install.sh /usr/share/leleka/install.sh
 
 # `leleka up` finds libcublas.so.12 in PREFIX/lib/cublas on its own and records it in the service environment.
