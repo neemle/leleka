@@ -2025,9 +2025,9 @@ mod enabled {
             // SAFETY: the closed MMQ facade validates actual same-context,
             // disjoint whole raw source and padded destination allocations.
             // Owners stay borrowed until synchronize/pop, with poison on uncertainty.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_moe_down(
             &self,
@@ -2038,9 +2038,9 @@ mod enabled {
             // a checked ten-slot destination address and exactly10240 bytes.
             // Both allocations remain borrowed until sync and context restore;
             // ambiguous completion poisons their context before any later free.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, 10_240)
-            })
+            }))
         }
         pub(crate) fn copy_original_down_group(
             &self,
@@ -2053,9 +2053,9 @@ mod enabled {
             }
             // SAFETY: actual affine grouped Down producer and prompt arena
             // supply disjoint checked extents; both survive sync and pop.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_moe_group_column(
             &self,
@@ -2066,9 +2066,9 @@ mod enabled {
             // a checked 64-column destination address and exactly2560 bytes.
             // Both allocations remain borrowed until sync and context restore;
             // ambiguous completion poisons their context before any later free.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, 2560)
-            })
+            }))
         }
     }
 }

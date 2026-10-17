@@ -380,9 +380,9 @@ mod enabled {
         }
         pub(crate) fn synchronize(&self) -> Result<()> {
             // SAFETY: actual private stream remains owned through this call.
-            check("cuStreamSynchronize", unsafe {
+            crate::compute_drain::timed(7, || check("cuStreamSynchronize", unsafe {
                 (self.sync)(self.stream() as *mut c_void)
-            })
+            }))
         }
         pub(crate) fn close(mut self) -> Result<()> {
             self.close_inner()

@@ -150,7 +150,7 @@ mod platform {
             check("cuStreamDestroy_v2", unsafe { (self.destroy)(s as Handle) })
         }
         pub(crate) fn stream_sync(&self, s: usize) -> Result<()> {
-            check("cuStreamSynchronize", unsafe { (self.sync)(s as Handle) })
+            crate::compute_drain::timed(7, || check("cuStreamSynchronize", unsafe { (self.sync)(s as Handle) }))
         }
         pub(crate) fn stream_query(&self, s: usize) -> Result<bool> {
             let q = unsafe { (self.query)(s as Handle) };
@@ -201,9 +201,9 @@ mod platform {
             }
         }
         pub(crate) fn event_sync(&self, e: usize) -> Result<()> {
-            check("cuEventSynchronize", unsafe {
+            crate::compute_drain::timed(7, || check("cuEventSynchronize", unsafe {
                 (self.event_sync)(e as Handle)
-            })
+            }))
         }
         pub(crate) fn elapsed(&self, a: usize, b: usize) -> Result<f32> {
             let mut ms = 0.;
