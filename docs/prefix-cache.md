@@ -45,7 +45,7 @@ last prompt token starts the first verify window). There are no turn or root cut
   (`hash::chain_step`), so by the whole token prefix it ends, and stores its tokens (verified on every match, so a 64-bit
   collision cannot produce a hit).
 * A **node** is a checkpoint at a grid point: the GDN and PLE host images, the predecessors, the index checkpoint tails of the
-  twelve layers (2,564 B each) and the draft ring's snapshot (about 120 MB at the 5090 profile), plus the list of its block
+  twelve layers (2,564 B each) and the draft ring's snapshot (about 127 MB in all at the 5090 profile), plus the list of its block
   hashes. A node needs its blocks and nothing else.
 * Blocks are shared by reference (`refs` = nodes covering them): N agents with the same 8k system prompt hold ONE copy of its
   four blocks. Evicting a node frees its state and exactly the blocks no other node covers.
@@ -68,8 +68,8 @@ before `n - 1` (`longest_match`: hashing 180k tokens and comparing them is about
    the suffix.
 
 The same session continuing copies no K/V at all (the buffer already holds its prefix); a session returning after others
-copies only the blocks the others overwrote. Cost model: the copy is a host memcpy of 14.2 KB per token (2.56 GB for 180k
-cold: about 0.3-0.5 s), against ~60 s of prefill.
+copies only the blocks the others overwrote. Measured on the 5090: 98k tokens (1.4 GB) restored in 101 ms and 172-180k tokens (2.4-2.6 GB) in
+175-194 ms (13-14 GB/s, a host memcpy of 14.2 KB per token), a hit that copies nothing in 1-3 ms, against 28-55 s of prefill.
 
 ### Admission and eviction (what is kept)
 
@@ -221,19 +221,19 @@ At 10k the cache reuses less than the root (6,144 < 7,998): the grid has no turn
 Equality: **all 14 verified requests produced the same ids as the full read** (job 922).
 Restore cost: import 11 ms mean (24 ms max, 18,432 tokens = 262 MB copied in 24 ms); lookup 23 us mean; parking 3.5 ms per request mean.
 
-### 2. A realistic agent trace (jobs 923 legacy, 924 prefix)
+### 2. A realistic agent trace (jobs 923 legacy, 927 prefix; 924 is the same run with the policy before its last fix)
 
 Synthetic Codex-like trace after `docs/experiments/2026-10-03-agent-ab-threejs.md` (97 requests, 3.3M input tokens): 4 sessions x 24 requests = 96
 requests in seeded random interleaving, a 2.5k-token system+tools prefix shared by all, each session growing from ~3k to ~40k tokens with
 heavy-tailed tool outputs (64 to ~6k tokens). 2.19M prompt tokens in total.
 
-| | legacy (job 923) | prefix cache (job 924, auto budget 7.8 GiB) |
+| | legacy (job 923) | prefix cache (job 927, auto budget 7.8 GiB) |
 | --- | ---: | ---: |
 | prompt tokens reused | 580,618 (26.5%) | 1,927,168 (88.0%) |
 | prompt tokens read again | 1,608,955 | 262,405 |
-| TTFT mean / p50 / p95 / max | 12.5 / 11.3 / 27.6 / 27.6 s | 2.5 / 1.7 / 5.3 / 5.8 s |
+| TTFT mean / p50 / p95 / max | 12.5 / 11.3 / 27.6 / 27.6 s | 2.5 / 1.7 / 5.5 / 5.8 s |
 | sum of TTFT over the trace | 1,200 s | 244 s |
-| decode (mean of per-request rates) | 29.9 tok/s | 31.7 tok/s |
+| decode (mean of per-request rates) | 29.9 tok/s | 31.9 tok/s |
 
 | context | requests | legacy reuse | legacy mean TTFT | prefix reuse | prefix mean TTFT |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -243,11 +243,11 @@ heavy-tailed tool outputs (64 to ~6k tokens). 2.19M prompt tokens in total.
 | 24-32k | 19 | 23% | 15.6 s | 90% | 2.6 s |
 | 32-50k | 30 | 21% | 22.0 s | 93% | 2.5 s |
 
-Under a real byte budget (7.8 GiB: the memory available when the stack opened was 14.5 GiB) the adaptive policy admitted 67 checkpoints, rejected 9 and
-evicted 25, ending with 42 nodes and 76 blocks (7,801 MiB used): the trace still reused 88%. RSS grew by the amount the store reports. The last
-request of every session (reused 38,912 of 40.7k tokens) was re-read with the cache bypassed: all 4 equal (TTFT 1.7 s cached vs 28.9 s full read).
+Under a real byte budget (7.8 GiB: the memory available when the stack opened was 14.5 GiB) the adaptive policy admitted 68 checkpoints, rejected 8 and
+evicted 25, ending with 43 nodes and 76 blocks (7,833 MiB used): the trace still reused 88%. RSS grew by the amount the store reports (53.6 -> 61.4 GB). The last
+request of every session (reused 38,912 of 40.7k tokens) was re-read with the cache bypassed: all 4 equal (TTFT 1.7 s cached vs 28.8-29.2 s full read).
 Cancel safety (a request cancelled during the prefill, one cancelled after its first round, the same prompt served and verified, a switch to
-another session): all passed. Restore: 99 hits; a hit that copied nothing cost 1.3 ms; the 40 hits that copied 20-37k tokens (up to 524 MB) took 34 ms
+another session): all passed. Restore (job 924): 99 hits; a hit that copied nothing cost 1.3 ms; the 40 hits that copied 20-37k tokens (up to 524 MB) took 34 ms
 on average (43 ms max). Lookup over a 40k-token prompt: 29 us mean, 59 us max.
 
 Decode speed: the decode path is untouched; the only effect is a one-time cold start of the VRAM resident K/V window after an import (the
