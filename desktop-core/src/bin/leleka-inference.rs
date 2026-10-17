@@ -36,6 +36,8 @@ const PROMPT_CACHE_EVERY_FLAG: &str = "--prompt-cache-every";
 const PROMPT_CACHE_ROOT_FLAG: &str = "--prompt-cache-root";
 const TURN_TOKEN_FLAG: &str = "--turn-token";
 const EXPERT_SOURCE_FLAG: &str = "--expert-source";
+const PREFIX_CACHE_MIB_FLAG: &str = "--prefix-cache-mib";
+const PREFIX_CACHE_BLOCK_FLAG: &str = "--prefix-cache-block";
 const EXECUTION_FLAGS: [&str; 7] = [
     ADAPTIVE_SLOTS_FLAG,
     RESIDENT_OWNERS_FLAG,
@@ -51,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--prefix-cache-mib auto|N|0 (cross-session prefix cache in host RAM, replaces the conversation cache; auto = a share of the memory available at start; default off)] [--prefix-cache-block TOKENS (block and chunk-grid size, a multiple of 256; default the prefill capacity)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
         );
         return Ok(());
     }
@@ -990,6 +992,7 @@ fn operator_original_serve(
     let (mut kv, mut kv_resident) = (false, false);
     let (mut cache, mut every, mut root, mut turn) = (false, false, false, false);
     let mut expert_source = false;
+    let (mut prefix_mib, mut prefix_block) = (false, false);
     let mut ordinary = Vec::with_capacity(args.len());
     let mut offset = 0usize;
     while offset < args.len() {
@@ -1073,6 +1076,20 @@ fn operator_original_serve(
             } else {
                 Some(u32::try_from(id).map_err(|_| "invalid_turn_token")?)
             };
+            offset += 2;
+        } else if flag == PREFIX_CACHE_MIB_FLAG {
+            if std::mem::replace(&mut prefix_mib, true) {
+                return Err("duplicate_prefix_cache_mib");
+            }
+            let budget = leleka_runtime::prefix_cache::budget::parse_mib(value()?)?;
+            options.prefix_cache.get_or_insert_with(Default::default).budget_bytes = budget;
+            offset += 2;
+        } else if flag == PREFIX_CACHE_BLOCK_FLAG {
+            if std::mem::replace(&mut prefix_block, true) {
+                return Err("duplicate_prefix_cache_block");
+            }
+            options.prefix_cache.get_or_insert_with(Default::default).block_tokens =
+                value()?.parse().map_err(|_| "invalid_prefix_cache_block")?;
             offset += 2;
         } else if flag == EXPERT_SOURCE_FLAG {
             if std::mem::replace(&mut expert_source, true) {

@@ -118,6 +118,14 @@ mod enabled {
             }
             Ok(())
         }
+        /// Copy `out.len()` bytes of the mapped host image starting at `o` (the prefix-cache export of K/V cells).
+        pub(crate) fn read(&self, o: usize, out: &mut [u8]) -> Result<()> {
+            let p = self.range(o, out.len())?;
+            unsafe {
+                std::ptr::copy_nonoverlapping(p as *const u8, out.as_mut_ptr(), out.len());
+            }
+            Ok(())
+        }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
                 check("cuMemFreeHost", unsafe { (self.free)(p as *mut c_void) })?;
@@ -162,6 +170,9 @@ impl MappedAllocation {
         configured_bytes().unwrap_or(0)
     }
     pub(crate) fn address(&self, _: usize, _: usize) -> Result<u64> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn read(&self, _: usize, _: &mut [u8]) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn write(&mut self, _: usize, _: &[u8]) -> Result<()> {

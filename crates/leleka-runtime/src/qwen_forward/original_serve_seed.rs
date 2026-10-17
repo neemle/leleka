@@ -1,4 +1,4 @@
-//! EXPERIMENTAL, off by default (`LELEKA_ORIGINAL_SERVE_SEED`): residency seeded from the prompt's own routing.
+//! ON by default when the configuration is read from the environment (`LELEKA_ORIGINAL_SERVE_SEED=off` disables; formerly experimental): residency seeded from the prompt's own routing.
 //!
 //! The Original's adaptive tier learns which experts to keep in VRAM from the verified windows, a few rounds at a time
 //! (`ADAPT_EVERY` rounds, at most `ADAPT_SWAPS` swaps), so a first request decodes on the starting profile's placement

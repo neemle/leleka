@@ -45,6 +45,19 @@ mod platform {
     type GraphStream = unsafe extern "C" fn(Handle, Handle) -> i32;
     type CopyH2d = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
     type HostFn = unsafe extern "C" fn(*mut c_void);
+    /// `cuMemcpyBatchAsync_v2` (CUDA 12.8+/13): dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream.
+    type CopyBatch = unsafe extern "C" fn(*mut u64, *mut u64, *mut usize, usize, *mut BatchAttributes, *mut usize, usize, Handle) -> i32;
+    /// `cuStreamWriteValue32_v2`: stream, device address, value, flags.
+    type WriteValue = unsafe extern "C" fn(Handle, u64, u32, u32) -> i32;
+    /// `CUmemcpyAttributes`: srcAccessOrder, srcLocHint {type, id}, dstLocHint {type, id}, flags.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct BatchAttributes {
+        src_access_order: u32,
+        src_loc: [i32; 2],
+        dst_loc: [i32; 2],
+        flags: u32,
+    }
     type LaunchHostFn = unsafe extern "C" fn(Handle, HostFn, *mut c_void) -> i32;
     /// One `fetch_dma` flag raise: the mapped host word and the ring value it must reach.
     struct Raise {
@@ -84,6 +97,11 @@ mod platform {
         launch: GraphStream,
         copy_h2d: CopyH2d,
         host_fn: LaunchHostFn,
+        copy_batch: Option<CopyBatch>,
+        write_value: Option<WriteValue>,
+        /// set when the driver refused the batch / stream-write call once (WSL, older drivers): the plain calls take over
+        batch_refused: std::sync::atomic::AtomicBool,
+        write_refused: std::sync::atomic::AtomicBool,
     }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
@@ -131,6 +149,16 @@ mod platform {
                 launch: sym!(c"cuGraphLaunch", GraphStream),
                 copy_h2d: sym!(c"cuMemcpyHtoDAsync_v2", CopyH2d),
                 host_fn: sym!(c"cuLaunchHostFunc", LaunchHostFn),
+                copy_batch: {
+                    let p = unsafe { libc::dlsym(l.0, c"cuMemcpyBatchAsync_v2".as_ptr()) };
+                    (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, CopyBatch>(p) })
+                },
+                write_value: {
+                    let p = unsafe { libc::dlsym(l.0, c"cuStreamWriteValue32_v2".as_ptr()) };
+                    (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, WriteValue>(p) })
+                },
+                batch_refused: std::sync::atomic::AtomicBool::new(false),
+                write_refused: std::sync::atomic::AtomicBool::new(false),
                 _library: l,
             })
         }
@@ -272,6 +300,53 @@ mod platform {
                 (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle)
             })
         }
+        /// Every `(destination, source)` piece of a group in stream order: one `cuMemcpyBatchAsync` when `batch` and the
+        /// driver has it, else one `cuMemcpyHtoDAsync` per piece. The caller keeps every source (a registered bank) and
+        /// destination alive until the stream's fence.
+        pub(crate) fn copy_h2d_many(&self, pieces: &[(u64, &[u8])], s: usize, batch: bool) -> Result<()> {
+            if let (true, Some(f), false) = (batch, self.copy_batch, self.batch_refused.load(std::sync::atomic::Ordering::Relaxed)) {
+                let mut dsts: Vec<u64> = pieces.iter().map(|p| p.0).collect();
+                let mut srcs: Vec<u64> = pieces.iter().map(|p| p.1.as_ptr() as u64).collect();
+                let mut sizes: Vec<usize> = pieces.iter().map(|p| p.1.len()).collect();
+                // srcAccessOrder STREAM (1): the registered bank stays valid until the stream's fence
+                let mut attr = BatchAttributes { src_access_order: 1, src_loc: [0, 0], dst_loc: [0, 0], flags: 0 };
+                let mut index = 0usize;
+                let code = unsafe {
+                    f(dsts.as_mut_ptr(), srcs.as_mut_ptr(), sizes.as_mut_ptr(), pieces.len(), &mut attr, &mut index, 1, s as Handle)
+                };
+                if code == 0 {
+                    return Ok(());
+                }
+                // refused (not supported here, or an argument it does not take): never again; the plain calls below
+                // enqueue every piece (a piece the refused call may have queued is copied again with the same bytes)
+                self.batch_refused.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            for (dst, src) in pieces {
+                self.copy_h2d(*dst, src, s)?;
+            }
+            Ok(())
+        }
+        pub(crate) fn can_write_u32(&self) -> bool {
+            self.write_value.is_some()
+        }
+        /// `cuStreamWriteValue32` of a device-visible mapped host word after every earlier operation of the stream
+        /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
+        pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
+            let f = self.write_value.ok_or(Error::MissingSymbol("cuStreamWriteValue32_v2"))?;
+            check("cuStreamWriteValue32_v2", unsafe { f(s as Handle, device_address, value, 0) })
+        }
+        /// Flag B after the copies: a stream write of the device alias when the driver takes it, else (or after one
+        /// refusal) the host callback raising the mapped host word.
+        pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {
+            use std::sync::atomic::Ordering::Relaxed;
+            if let (Some(f), false, true) = (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0) {
+                if unsafe { f(s as Handle, device_address, value, 0) } == 0 {
+                    return Ok(());
+                }
+                self.write_refused.store(true, Relaxed);
+            }
+            self.raise_u32_after(s, host_word, value)
+        }
         /// `cudaLaunchHostFunc(raise_flag)` of `fetch_dma`: `word` rises to at least `value` once every earlier
         /// operation of the stream completed. `word` must be a live 4-byte-aligned mapped host word.
         pub(crate) fn raise_u32_after(&self, s: usize, word: usize, value: u32) -> Result<()> {
@@ -375,6 +450,18 @@ impl Api {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn raise_u32_after(&self, _: usize, _: usize, _: u32) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn copy_h2d_many(&self, _: &[(u64, &[u8])], _: usize, _: bool) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn write_u32_after(&self, _: usize, _: u64, _: u32) -> Result<()> {
+        Err(Error::UnsupportedPlatform)
+    }
+    pub(crate) fn can_write_u32(&self) -> bool {
+        false
+    }
+    pub(crate) fn raise_flag_after(&self, _: usize, _: usize, _: u64, _: u32) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
 }

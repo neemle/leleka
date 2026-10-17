@@ -188,6 +188,50 @@ pub(crate) static PCIE: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: original_verify_window_pcie.ptx (PCIe span staging copy)",
 };
 
+/// Alternative PCIe staging copy kernels (`original_verify_window_pcie_fast.cu`, claude/decode-parity): several 16-byte
+/// loads in flight per thread. Loaded and launched only when `LELEKA_PCIE_KERNEL` names one (no sm_86 companion yet).
+pub(crate) static PCIE_FAST: AssetSpec = AssetSpec {
+    name: "original_verify_window_pcie_fast.ptx",
+    ptx: include_bytes!("original_verify_window_pcie_fast.ptx"),
+    sha: [116, 7, 133, 159, 141, 136, 129, 102, 63, 58, 100, 110, 190, 40, 140, 49, 19, 140, 206, 50, 39, 193, 197, 217, 226, 229, 146, 100, 142, 215, 122, 234],
+    entries: &[
+        "verify_fetch_spans_k1u4_kernel",
+        "verify_fetch_spans_k1u8_kernel",
+        "verify_fetch_spans_k1u16_kernel",
+        "verify_fetch_spans_k2u4_kernel",
+        "verify_fetch_spans_k2u8_kernel",
+        "verify_fetch_spans_k2u16_kernel",
+    ],
+    unsealed: "Original verifier asset unsealed: original_verify_window_pcie_fast.ptx (alternative PCIe staging copy)",
+};
+
+/// `LELEKA_PCIE_KERNEL` = `k1u4|k1u8|k1u16|k2u4|k2u8|k2u16` selects an alternative staging copy kernel of the copy-kernel
+/// PCIe mode (default: the sealed `verify_fetch_spans_kernel`); `LELEKA_PCIE_GRID=BLOCKSxTHREADS` its launch shape
+/// (default 384x256, the Original's `48 * 8` blocks of 256).
+pub(crate) fn pcie_fast_kernel() -> Option<(&'static str, [u32; 3], [u32; 3])> {
+    static CHOICE: std::sync::OnceLock<Option<(&'static str, [u32; 3], [u32; 3])>> = std::sync::OnceLock::new();
+    *CHOICE.get_or_init(|| {
+        let name = match std::env::var("LELEKA_PCIE_KERNEL").ok()?.as_str() {
+            "k1u4" => "verify_fetch_spans_k1u4_kernel",
+            "k1u8" => "verify_fetch_spans_k1u8_kernel",
+            "k1u16" => "verify_fetch_spans_k1u16_kernel",
+            "k2u4" => "verify_fetch_spans_k2u4_kernel",
+            "k2u8" => "verify_fetch_spans_k2u8_kernel",
+            "k2u16" => "verify_fetch_spans_k2u16_kernel",
+            _ => return None,
+        };
+        let (blocks, threads) = std::env::var("LELEKA_PCIE_GRID")
+            .ok()
+            .and_then(|v| {
+                let (b, t) = v.split_once('x')?;
+                Some((b.parse::<u32>().ok()?, t.parse::<u32>().ok()?))
+            })
+            .filter(|&(b, t)| (1..=4096).contains(&b) && (32..=1024).contains(&t) && t % 32 == 0)
+            .unwrap_or((48 * 8, 256));
+        Some((name, [blocks, 1, 1], [threads, 1, 1]))
+    })
+}
+
 /// Every module the MoE producers may launch from (the lead loads them all before capture).
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     vec![
@@ -204,6 +248,9 @@ pub(crate) fn assets() -> Vec<&'static AssetSpec> {
         &EXPERTS,
         &PCIE,
     ]
+    .into_iter()
+    .chain(pcie_fast_kernel().map(|_| &PCIE_FAST))
+    .collect()
 }
 
 /// Kernels of the MoE family that need `MAX_DYNAMIC_SHARED_SIZE` raised before capture: none (the generic
@@ -849,6 +896,12 @@ mod tests {
     use super::*;
 
     const BASE: u64 = 0x2000_0000;
+
+    #[test]
+    fn the_alternative_pcie_staging_copy_kernels_are_sealed() {
+        PCIE_FAST.assert_sealed_and_fail_closed();
+        assert!(PCIE_FAST.sealed().is_ok());
+    }
 
     fn map() -> LayoutMap {
         LayoutMap::new(BASE, test_geometry())

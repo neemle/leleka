@@ -285,6 +285,54 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
     }
 }
 
+/// Prefix-cache transfer of the host K/V image (`docs/prefix-cache.md`). The host image is the authority for every
+/// reachable cell (every writer writes it), so a prefix parked in host RAM is a byte copy of whole 4-cell pages
+/// and putting it back is a byte copy plus one invalidation of the VRAM resident window.
+///
+/// A span of `n` pages is stored run-major, exactly like the image itself: `[K codes n*2048 | V codes n*2048 |
+/// K scales n*64 | V scales n*64]` = `n * HOST_PAGE_BYTES` bytes.
+impl<'ctx> OriginalQsaMappedJournal<'ctx>{
+ /// Bytes of one 4-cell page of the host image (1056 B per cell).
+ pub const HOST_PAGE_BYTES:usize=QSA_PROMPT_HOST_PAGE_BYTES;
+ /// Copy the pages `first_page..first_page + pages` of the reachable prefix out of the host image.
+ pub fn export_pages(&self,first_page:usize,pages:usize,out:&mut Vec<u8>)->Result<()>{
+  self.validate_context(self.owner.context)?;
+  if pages==0||first_page.checked_add(pages).is_none_or(|e|e>self.end/4){return Err(Error::InvalidQwenShape)}
+  // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered after it
+  self.owner.context.synchronize()?;
+  out.clear();out.try_reserve_exact(pages*Self::HOST_PAGE_BYTES).map_err(|_|Error::HostAllocation)?;out.resize(pages*Self::HOST_PAGE_BYTES,0);
+  let m=self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;let offsets=super::offsets()?;let mut at=0;
+  for(i,&page)in super::PAGE.iter().enumerate(){let n=pages*page;m.read(offsets[i]+first_page*page,&mut out[at..at+n])?;at+=n;}
+  Ok(())
+ }
+ /// Put parked spans `(first_page, bytes)` back into the host image and make the journal's reachable prefix end at
+ /// `end` cells: the cells below `end` that no span names must already hold the prefix (the caller's live-prefix
+ /// bookkeeping). Any written cell may have a stale copy in the VRAM resident window, so the resolver is reset
+ /// (as `QsaPromptKv::restore` does); with no span nothing is written and nothing is reset. The epoch does not
+ /// change: prefixes minted before are fenced by the new coverage, exactly as after `rollback`.
+ pub fn import_pages(&mut self,w:&mut NativeBatchWorkspace<'ctx>,spans:&[(usize,&[u8])],end:usize)->Result<OriginalQsaMappedPrefix>{
+  self.validate_context(self.owner.context)?;w.validate_context(self.owner.context)?;
+  if end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}
+  let page_limit=crate::serving_context::geometry().pages();
+  for(first,bytes)in spans{
+   if bytes.is_empty()||bytes.len()%Self::HOST_PAGE_BYTES!=0||first.checked_add(bytes.len()/Self::HOST_PAGE_BYTES).is_none_or(|e|e>page_limit)||(first+bytes.len()/Self::HOST_PAGE_BYTES)*4>end.div_ceil(4)*4{return Err(Error::InvalidQwenShape)}
+  }
+  // no CPU host write may race a stream use of the old cells
+  self.owner.context.synchronize().map_err(|e|{self.failed=true;e})?;
+  if !spans.is_empty(){
+   let offsets=super::offsets()?;let m=self.owner.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
+   for(first,bytes)in spans{let pages=bytes.len()/Self::HOST_PAGE_BYTES;let mut at=0;
+    for(i,&page)in super::PAGE.iter().enumerate(){let n=pages*page;m.write(offsets[i]+first*page,&bytes[at..at+n]).map_err(|e|{self.failed=true;e})?;at+=n;}}
+   let table=self.owner.pools.table()?;
+   self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w,table).map_err(|e|{self.failed=true;e})?;
+   self.resolver_ready=true;
+  }
+  self.owner.current=None;self.owner.mapped_current=None;
+  self.coverage.end.set(self.coverage.end.get().min(end));self.coverage=Rc::new(Coverage{end:Cell::new(end)});self.end=end;
+  Ok(self.prefix())
+ }
+}
+
 /// Model-free GPU proof of the one-token-prompt fix: a journal no prompt append has touched refuses the window
 /// capture until `ensure_resolver`, which initialises the resolver WITHOUT changing the epoch (prefixes minted
 /// before stay valid, unlike `reset`) and is idempotent.
@@ -321,6 +369,108 @@ mod resolver_tests {
             journal.reset(&mut ws).unwrap();
             assert!(journal.validate_prefix(&empty).is_err(), "reset changes the epoch");
             journal.close().unwrap();
+            drop(ws);
+        }
+        context.close().unwrap();
+    }
+}
+
+/// Model-free GPU proof of the prefix-cache transfer (`docs/prefix-cache.md`): parked host K/V pages and index rows
+/// written back into a journal / index come out byte for byte, the ends and coverage follow, the resolver is reset
+/// when cells were written, and a span can be written back in pieces.
+#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+mod parked_tests {
+    use super::*;
+    use crate::OriginalQsaResidentIndex;
+
+    fn bytes(seed: u64, n: usize) -> Vec<u8> {
+        let mut state = seed;
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                (state >> 56) as u8
+            })
+            .collect()
+    }
+
+    /// The run-major bytes of pages `from..to` of a run-major span covering pages `0..pages`.
+    fn sub_span(all: &[u8], pages: usize, from: usize, to: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for page in super::PAGE {
+            out.extend_from_slice(&all[at + from * page..at + to * page]);
+            at += pages * page;
+        }
+        out
+    }
+
+    #[test]
+    #[ignore = "GPU: one bounded context, no model"]
+    fn parked_pages_and_index_rows_round_trip_through_the_owners() {
+        let driver = crate::Driver::load().unwrap();
+        let device = driver.device(0).unwrap();
+        let context = device.create_context(4 << 30).unwrap();
+        {
+            let mut ws = context.native_batch_workspace().unwrap();
+            let mut journal = context.qsa_prompt_kv().unwrap().into_original_mapped_journal().unwrap();
+            let mut index = context.original_qsa_resident_index().unwrap();
+            let (cells, pages) = (2048usize, 512usize);
+            let kv = bytes(1, pages * QSA_PROMPT_HOST_PAGE_BYTES);
+
+            // nothing reachable yet: nothing to export
+            let mut out = Vec::new();
+            assert!(journal.export_pages(0, 1, &mut out).is_err());
+            // write everything back at once
+            let prefix = journal.import_pages(&mut ws, &[(0, &kv)], cells).unwrap();
+            assert_eq!((journal.next_position(), prefix.next_position()), (cells, cells));
+            journal.validate_prefix(&prefix).unwrap();
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv, "the whole span comes back byte for byte");
+            // a sub-range exports the matching sub-span
+            journal.export_pages(100, 50, &mut out).unwrap();
+            assert_eq!(out, sub_span(&kv, pages, 100, 150));
+            // beyond the reachable end is refused
+            assert!(journal.export_pages(500, 13, &mut out).is_err());
+
+            // roll back, then write it back in two pieces (the second at an offset), as a restore of a partly live buffer does
+            let empty = journal.empty_prefix();
+            let _ = empty;
+            journal.import_pages(&mut ws, &[], 1000).unwrap();
+            assert_eq!(journal.next_position(), 1000, "no span: only the end moves (the cells are the caller's claim)");
+            let head = sub_span(&kv, pages, 0, 256);
+            let tail = sub_span(&kv, pages, 256, 512);
+            let prefix = journal.import_pages(&mut ws, &[(0, &head), (256, &tail)], cells).unwrap();
+            journal.validate_prefix(&prefix).unwrap();
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv, "two pieces make the same image");
+            // malformed spans are refused and touch nothing
+            assert!(journal.import_pages(&mut ws, &[(0, &kv[..100])], cells).is_err());
+            assert!(journal.import_pages(&mut ws, &[(pages, &head)], cells).is_err(), "a span beyond the end");
+            journal.export_pages(0, pages, &mut out).unwrap();
+            assert_eq!(out, kv);
+
+            // the index: pooled rows below end/4 plus a 2564-byte tail
+            let rows = bytes(2, (cells / 4) * OriginalQsaResidentIndex::ROW_BYTES);
+            let tail_bytes = bytes(3, OriginalQsaResidentIndex::TAIL_BYTES);
+            assert!(index.export_rows(0, 1, &mut out).is_err(), "an empty image has no rows");
+            let checkpoint = index.import(&mut ws, &[(0, &rows)], &tail_bytes, cells).unwrap();
+            assert_eq!((index.next_position(), checkpoint.next_position()), (cells, cells));
+            index.validate_checkpoint(&checkpoint).unwrap();
+            index.export_rows(0, cells / 4, &mut out).unwrap();
+            assert_eq!(out, rows, "the pooled rows come back");
+            assert_eq!(index.export_tail(&checkpoint).unwrap(), tail_bytes, "the tail round-trips through the image");
+            // partial write-back: only the second half of the rows, on top of an image that already holds the first
+            let second = rows[(cells / 8) * OriginalQsaResidentIndex::ROW_BYTES..].to_vec();
+            let checkpoint2 = index.import(&mut ws, &[(cells / 8, &second)], &tail_bytes, cells).unwrap();
+            index.export_rows(0, cells / 4, &mut out).unwrap();
+            assert_eq!(out, rows);
+            assert_eq!(index.export_tail(&checkpoint2).unwrap(), tail_bytes);
+            // a restore to the minted checkpoint works like any other
+            index.restore(&mut ws, &checkpoint2).unwrap();
+            assert!(index.import(&mut ws, &[(cells / 4, &second)], &tail_bytes, cells).is_err(), "rows beyond end / 4 are refused");
+
+            journal.close().unwrap();
+            drop(index);
             drop(ws);
         }
         context.close().unwrap();

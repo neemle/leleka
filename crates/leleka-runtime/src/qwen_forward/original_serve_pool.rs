@@ -206,6 +206,10 @@ struct DirectTier {
     lookahead: Option<RouterLookahead>,
     /// Which experts of the next layer the VRAM tier holds (set by the tier before each group).
     next_resident: Vec<bool>,
+    /// Admitted experts' validated spans and formats by (layer, expert): the bank spans are immutable, so a group whose
+    /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables; not measured on a device yet).
+    opened_cache: Vec<Option<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))>>,
+    open_cache_on: bool,
 }
 
 /// One opened expert of a group: its bank spans, formats and whether it was already admitted.
@@ -313,6 +317,22 @@ impl DirectTier {
         experts: &[u32],
         between: impl FnOnce(&mut DirectCpuPool, &[Opened]) -> Result<()>,
     ) -> Result<Vec<Opened>> {
+        if self.open_cache_on && !experts.is_empty() {
+            let mut all = true;
+            for &expert in experts {
+                all &= self.opened_cache[Self::index(layer, expert)?].is_some();
+            }
+            if all {
+                let mut opened: Vec<Opened> = Vec::new();
+                opened.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+                for &expert in experts {
+                    let (spans, format) = self.opened_cache[Self::index(layer, expert)?].as_ref().ok_or(Error::IdentityMismatch)?;
+                    opened.push((spans.clone(), *format, true));
+                }
+                between(&mut self.pool, &opened)?;
+                return Ok(opened);
+            }
+        }
         for &expert in experts {
             let at = Self::index(layer, expert)?;
             if self.routes[at].is_none() {
@@ -371,6 +391,15 @@ impl DirectTier {
                 }
             }
         }
+        if self.open_cache_on {
+            for (i, &expert) in experts.iter().enumerate() {
+                let at = Self::index(layer, expert)?;
+                // admitted now (first use) or before: both leave `held` equal to the opened spans
+                if self.held[at].as_ref().is_some_and(|h| same_spans(h, &opened[i].0)) && self.opened_cache[at].is_none() {
+                    self.opened_cache[at] = Some((opened[i].0.clone(), opened[i].1));
+                }
+            }
+        }
         Ok(opened)
     }
 }
@@ -413,7 +442,11 @@ impl<'a> CpuExpertPool<'a> {
                 // Opt-in, like the Original's: on the 8-core laptop with a warm page cache it measured no gain, and
                 // its router GEMVs (~0.7 ms per layer) compete with the workers for the cores.
                 let lookahead_enabled = std::env::var("LELEKA_CPU_POOL_LOOKAHEAD").as_deref() == Ok("on");
-                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize] })
+                let mut opened_cache = Vec::new();
+                opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
+                opened_cache.resize_with(table, || None);
+                let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
+                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on })
             }
         };
         let legacy = match path {
@@ -455,7 +488,9 @@ impl CpuExpertPool<'_> {
             return Err(Error::InvalidDimension);
         }
         let mut clock = window_trace::now();
+        let plan_span = super::original_serve_profile::span("cpu.plan");
         let plan = plan_experts_where(rows.ids, count, include)?;
+        drop(plan_span);
         window_trace::lap(window_trace::PLAN, &mut clock);
         window_trace::add(window_trace::EXPERTS, plan.len() as f64);
         window_trace::add(window_trace::ENTRIES, plan.iter().map(|j| j.pairs.len()).sum::<usize>() as f64);
@@ -516,6 +551,7 @@ impl CpuExpertPool<'_> {
             ids.push(u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?);
         }
         let mut fetch_ms = 0.0f64;
+        let open_span = super::original_serve_profile::span("cpu.open");
         let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
             let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
             let Some(&(_, (gu, down), _)) = opened.first() else { return Ok(()) };
@@ -535,6 +571,7 @@ impl CpuExpertPool<'_> {
             }
             Ok(())
         })?;
+        drop(open_span);
         if tier.lookahead_enabled && tier.lookahead.is_none() && opened.iter().any(|(s, _, _)| s.iter().any(ResidentExpertBankSpan::file_mapped)) {
             // Once: the routers' BF16 host copies and the bank layout of every layer, then the thread.
             tier.lookahead_enabled = false;
@@ -561,16 +598,20 @@ impl CpuExpertPool<'_> {
         window_trace::add(window_trace::PREPARE, -fetch_ms);
         window_trace::add(window_trace::FETCH, fetch_ms);
         let mut failure = None;
+        let sink_span = super::original_serve_profile::span("cpu.sink");
         let written = sink.with_output(|out| {
             if out.len() != count * TOP_K * HIDDEN {
                 failure = Some(Error::InvalidDimension);
                 return Err(leleka_cuda_driver::Error::InvalidQwenShape);
             }
+            let zero_span = super::original_serve_profile::span("cpu.zero");
             if let Some(mask) = include {
                 for (entry, _) in mask.iter().enumerate().filter(|(_, computed)| !**computed) {
                     out[entry * HIDDEN..(entry + 1) * HIDDEN].fill(0.0);
                 }
             }
+            drop(zero_span);
+            let _compute_span = super::original_serve_profile::span("cpu.compute");
             if let Some((gu, down)) = formats {
                 // At most 80 distinct experts per group, so one dispatch (MAX_JOBS is 96).
                 for chunk in experts.chunks(leleka_native_cpu_expert::MAX_JOBS) {
@@ -584,6 +625,7 @@ impl CpuExpertPool<'_> {
             Ok(())
         });
         window_trace::lap(window_trace::JOIN, clock);
+        drop(sink_span);
         sink_result(written, failure)
     }
 

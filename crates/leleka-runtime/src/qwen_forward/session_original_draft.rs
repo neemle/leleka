@@ -11,6 +11,10 @@ pub(in crate::qwen_forward) struct OriginalDraftSession<'ctx>{
 pub(in crate::qwen_forward) struct OriginalDraftCheckpoint{
     binding:BindingIdentity,origin:TargetStepOrigin,snapshot:MtpInt8Snapshot,first_materialized:usize,
 }
+impl OriginalDraftCheckpoint{
+    /// Host bytes of the ring image (prefix-cache accounting; pages shared with neighbouring points are counted in full).
+    pub(in crate::qwen_forward) fn host_bytes(&self)->usize{self.snapshot.encoded_bytes()}
+}
 /// Exclusive canonical loan is held until all target permits are prepared and
 /// CUDA has completed. Publication below is only infallible assignment.
 pub(super) struct OriginalDraftPublication<'a,'ctx>{

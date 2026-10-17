@@ -127,6 +127,8 @@ struct Shared {
     cancels: Mutex<Vec<String>>,
     loads: Mutex<Vec<(ModelDescriptor, RuntimeConfig)>>,
     active: Mutex<Option<ActiveGeneration>>,
+    /// What `prefix_cache_summary` reports (a pool summary as JSON).
+    prefix_summary: Mutex<Option<String>>,
 }
 
 struct ActiveGeneration {
@@ -160,6 +162,7 @@ impl ScriptedEngine {
             cancels: Mutex::new(Vec::new()),
             loads: Mutex::new(Vec::new()),
             active: Mutex::new(None),
+            prefix_summary: Mutex::new(None),
         });
         (
             Self {
@@ -209,6 +212,11 @@ impl ScriptedHandle {
         self.shared.loads.lock().unwrap().clone()
     }
 
+    /// The engine reports this prefix-cache summary (JSON) from now on; `None` = it has no such cache.
+    pub fn set_prefix_summary(&self, summary: Option<String>) {
+        *self.shared.prefix_summary.lock().unwrap() = summary;
+    }
+
     pub fn is_ready(&self) -> bool {
         self.shared.ready.load(Ordering::Acquire)
     }
@@ -254,6 +262,10 @@ impl Backend for ScriptedEngine {
             implementation_version: "test".into(),
             api_version: crate::BACKEND_API_VERSION,
         }
+    }
+
+    fn prefix_cache_summary(&self) -> Option<String> {
+        self.shared.prefix_summary.lock().unwrap().clone()
     }
 
     fn capabilities(&self) -> BackendCapabilities {
