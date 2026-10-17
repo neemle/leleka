@@ -192,7 +192,7 @@ mod sys {
             self.locked
         }
         fn range(&self, offset: u64, n: u64) -> io::Result<(*mut libc::c_void, usize)> {
-            if offset % PAGE != 0
+            if !offset.is_multiple_of(PAGE)
                 || n == 0
                 || offset.checked_add(n).is_none_or(|end| end > self.len as u64)
                 || usize::try_from(offset).is_err()
@@ -269,7 +269,7 @@ mod sys {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(miri)))]
     mod tests {
         use super::*;
         use std::io::Write;

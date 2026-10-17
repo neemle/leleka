@@ -181,7 +181,9 @@ pub(crate) fn set_bytes(id: &str, bytes: u64) {
     }
 }
 
-/// The report the status surface serves (`None` before the governor exists).
+/// The report, freshly rendered (`None` before the governor exists). The status surface serves the sampler's published copy; the
+/// smokes want the state at this very moment.
+#[allow(dead_code)]
 pub(crate) fn report() -> Option<String> {
     let g = Governor::global()?;
     g.publish();

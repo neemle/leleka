@@ -214,7 +214,7 @@ async fn soak_mixed_requests_with_pressure_flips_keep_threads_descriptors_and_me
         }
         if level == "reject" {
             // every kind of request is refused up front and never reaches the engine
-            let r = stack.post(&request(pick(i) % 2 == 0)).await;
+            let r = stack.post(&request(pick(i).is_multiple_of(2))).await;
             assert_eq!(r.status().as_u16(), 503, "request {i}");
             assert!(r.headers().get("retry-after").is_some());
             let _ = r.bytes().await.unwrap();

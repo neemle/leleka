@@ -229,6 +229,15 @@ pub fn parse_cgroup_path(text: &str) -> Option<String> {
     text.lines().find_map(|l| l.strip_prefix("0::")).map(|p| p.trim().to_owned())
 }
 
+/// The `memory` controller line of a cgroup v1 (or hybrid) `/proc/self/cgroup`: `5:memory:/path`.
+pub fn parse_cgroup_v1_memory_path(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut parts = line.splitn(3, ':');
+        let (_id, controllers, path) = (parts.next()?, parts.next()?, parts.next()?);
+        controllers.split(',').any(|c| c == "memory").then(|| path.trim().to_owned())
+    })
+}
+
 /// `memory.events` counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct CgroupEvents {
@@ -386,6 +395,8 @@ RssShmem:\t 3000 kB\nVmSwap:\t 12 kB\nVmLck:\t 8 kB\nThreads:\t 41\nCapEff:\t000
         assert_eq!(parse_cgroup_limit("lots"), None);
         assert_eq!(parse_cgroup_path("0::/user.slice/user-1000.slice/session-578.scope\n").as_deref(), Some("/user.slice/user-1000.slice/session-578.scope"));
         assert_eq!(parse_cgroup_path("12:memory:/x\n"), None);
+        assert_eq!(parse_cgroup_v1_memory_path("0::/init.scope\n5:memory:/docker/abc\n").as_deref(), Some("/docker/abc"));
+        assert_eq!(parse_cgroup_v1_memory_path("5:cpu,cpuacct:/x\n0::/y\n"), None);
         let e = parse_cgroup_events("low 0\nhigh 3\nmax 4\noom 1\noom_kill 1\n").unwrap();
         assert_eq!((e.high, e.max, e.oom, e.oom_kill), (3, 4, 1, 1));
         assert!(parse_cgroup_events("low 0\nhigh 3\n").is_none());

@@ -156,7 +156,60 @@ impl HostFacts {
 /// The cgroup levels of this process, innermost first, ending at the root. `None` when cgroup v2 is not mounted or
 /// `/proc/self/cgroup` is not the unified hierarchy.
 fn probe_cgroup(src: &dyn ProcSource) -> Option<CgroupFacts> {
-    let rel = procfs::parse_cgroup_path(&src.read("/proc/self/cgroup").ok()?)?;
+    let text = src.read("/proc/self/cgroup").ok()?;
+    // the unified hierarchy first; on a hybrid host (WSL2, older container hosts) the memory controller may still be a v1
+    // hierarchy, which is where the limit lives
+    let v2 = procfs::parse_cgroup_path(&text).and_then(|rel| probe_cgroup_v2(src, rel));
+    if v2.as_ref().is_some_and(|c| !c.levels.is_empty()) {
+        return v2;
+    }
+    probe_cgroup_v1(src, &text).or(v2)
+}
+
+/// cgroup v1 `memory` controller: `limit_in_bytes` (a value near 2^63 means unlimited), `usage_in_bytes`, `memory.stat` and the
+/// `oom_kill` counter of `memory.oom_control`.
+fn probe_cgroup_v1(src: &dyn ProcSource, proc_cgroup: &str) -> Option<CgroupFacts> {
+    const ROOT: &str = "/sys/fs/cgroup/memory";
+    const UNLIMITED: u64 = 1 << 62;
+    let rel = procfs::parse_cgroup_v1_memory_path(proc_cgroup)?;
+    if rel.split('/').any(|c| c == ".." || c == ".") {
+        return None;
+    }
+    let own = format!("{ROOT}{}", if rel == "/" { String::new() } else { rel.clone() });
+    let mut dir = own.clone();
+    let mut levels = Vec::new();
+    loop {
+        let limit = src.read(&format!("{dir}/memory.limit_in_bytes")).ok().and_then(|t| t.trim().parse::<u64>().ok());
+        let current = src.read(&format!("{dir}/memory.usage_in_bytes")).ok().and_then(|t| t.trim().parse::<u64>().ok());
+        let stat = src.read(&format!("{dir}/memory.stat")).ok();
+        let reclaimable = stat
+            .as_deref()
+            .and_then(|t| procfs::flat_keyed(t, "total_inactive_file").or_else(|| procfs::flat_keyed(t, "inactive_file")))
+            .unwrap_or(0);
+        if limit.is_some() || current.is_some() {
+            let limit = limit.filter(|l| *l < UNLIMITED);
+            let headroom = match (limit, current) {
+                (Some(l), Some(c)) => Some(l.saturating_sub(c).saturating_add(reclaimable.min(c))),
+                _ => None,
+            };
+            levels.push(CgroupLevel { path: dir.clone(), limit, current, reclaimable, headroom });
+        }
+        if dir == ROOT {
+            break;
+        }
+        match dir.rfind('/') {
+            Some(i) if i >= ROOT.len() => dir.truncate(i),
+            _ => break,
+        }
+    }
+    let tightest = levels.iter().filter_map(|l| l.limit.map(|v| (v, l.path.clone()))).min_by_key(|(v, _)| *v);
+    let headroom = levels.iter().filter_map(|l| l.headroom).min();
+    let oom_kill = src.read(&format!("{own}/memory.oom_control")).ok().and_then(|t| procfs::flat_keyed(&t, "oom_kill"));
+    let events = oom_kill.map(|k| CgroupEvents { low: 0, high: 0, max: 0, oom: k, oom_kill: k });
+    Some(CgroupFacts { path: rel, levels, limit: tightest, headroom, swap_max: None, events })
+}
+
+fn probe_cgroup_v2(src: &dyn ProcSource, rel: String) -> Option<CgroupFacts> {
     // Refuse anything that could leave the cgroup root.
     if rel.split('/').any(|c| c == ".." || c == ".") {
         return None;
@@ -251,6 +304,25 @@ mod tests {
         assert_eq!(f.effective_total(), Some(30 << 30));
         assert_eq!(cg.events.unwrap().max, 2);
         assert_eq!(cg.levels.len(), 3);
+    }
+
+    #[test]
+    fn a_v1_memory_controller_limit_is_honoured_on_a_hybrid_host() {
+        let mut p = server();
+        p.set("/proc/self/cgroup", "5:memory:/docker/abc\n0::/docker/abc\n");
+        let base = "/sys/fs/cgroup/memory/docker/abc";
+        p.set(&format!("{base}/memory.limit_in_bytes"), &format!("{}\n", 12u64 << 30));
+        p.set(&format!("{base}/memory.usage_in_bytes"), &format!("{}\n", 11u64 << 30));
+        p.set(&format!("{base}/memory.stat"), &format!("cache 1\ntotal_inactive_file {}\n", 512u64 << 20));
+        p.set(&format!("{base}/memory.oom_control"), "oom_kill_disable 0\nunder_oom 0\noom_kill 2\n");
+        p.set("/sys/fs/cgroup/memory/memory.limit_in_bytes", "9223372036854771712\n");
+        p.set("/sys/fs/cgroup/memory/memory.usage_in_bytes", "123\n");
+        let f = HostFacts::probe(&p);
+        let cg = f.cgroup.as_ref().unwrap();
+        assert_eq!(cg.limit, Some((12 << 30, base.to_owned())));
+        assert_eq!(cg.headroom, Some((1u64 << 30) + (512 << 20)));
+        assert_eq!(f.effective_available(), Some((1u64 << 30) + (512 << 20)));
+        assert_eq!(cg.events.unwrap().oom_kill, 2);
     }
 
     #[test]

@@ -195,8 +195,8 @@ pub fn gib(bytes: u64) -> String {
 /// VRAM, otherwise only notes a free VRAM below the declared budget. The note (if any) is returned.
 pub fn check_vram(policy: &Policy, vram: VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(VramPlan, Option<String>), Refusal> {
     let plan = VramPlan { free: vram.free, total: vram.total, budget, headroom: policy.vram_headroom };
-    if let Some(estimate) = fixed_estimate {
-        if plan.free < estimate.saturating_add(plan.headroom) && policy.enforce {
+    if let Some(estimate) = fixed_estimate
+        && plan.free < estimate.saturating_add(plan.headroom) && policy.enforce {
             return Err(Refusal {
                 code: "vram",
                 message: format!("the device footprint does not fit: {} free of {} total", gib(plan.free), gib(plan.total)),
@@ -211,7 +211,6 @@ pub fn check_vram(policy: &Policy, vram: VramFacts, budget: u64, fixed_estimate:
                 ],
             });
         }
-    }
     let note = (plan.free < plan.budget).then(|| {
         format!(
             "VRAM free {} is below the declared --gpu-budget {}: the stack may run out of device memory while it opens",

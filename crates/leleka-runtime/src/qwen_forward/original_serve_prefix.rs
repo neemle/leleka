@@ -221,10 +221,6 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         }
     }
 
-    /// Whether a shed is in force (the store's budget is below the configured one).
-    pub(super) fn shedding(&self) -> bool {
-        self.shed
-    }
 
     /// (import, draft re-anchoring) milliseconds of the last hit.
     pub(super) fn last_import_split(&self) -> (f64, f64) {

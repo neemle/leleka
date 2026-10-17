@@ -384,6 +384,17 @@ impl Governor {
     pub fn level(&self) -> Level {
         Level::from_u8(self.inner.level.load(Ordering::Acquire))
     }
+
+    /// The caller's own sample when the sampler thread has not delivered one for five intervals (it died, or was never started):
+    /// a stuck `reject` must not outlive the thread that would have lifted it, so the owner thread drives the monitor itself.
+    fn ensure_fresh(&self) {
+        let interval = self.inner.cfg.sample_interval_ms.max(50);
+        let now = self.now_ms();
+        let last = self.inner.sampled_at_ms.load(Ordering::Acquire);
+        if now.saturating_sub(last) > interval.saturating_mul(5) && self.inner.counters.samples.load(Ordering::Relaxed) > 0 {
+            self.sample_at(now);
+        }
+    }
     /// A fresh reading of the effective available memory (one probe of a dozen small files).
     pub fn available_now(&self) -> Option<u64> {
         self.probe().effective_available()
@@ -449,6 +460,7 @@ impl Governor {
                 retry_after_secs: 0,
             });
         }
+        self.ensure_fresh();
         let level = self.level();
         let retry = lock(&self.inner.monitor).retry_after_secs().max(1);
         if level == Level::Reject {
@@ -462,8 +474,8 @@ impl Governor {
         }
         // the transient of one request (checkpoint / node state / import staging) must not take the host below the hard floor
         let transient = self.policy().reserve / 4;
-        if let Some(available) = self.available_now() {
-            if available.saturating_sub(transient) < self.policy().hard_floor {
+        if let Some(available) = self.available_now()
+            && available.saturating_sub(transient) < self.policy().hard_floor {
                 c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
                 return Admission::Refuse(Refuse {
                     status: 503,
@@ -477,13 +489,13 @@ impl Governor {
                     retry_after_secs: retry,
                 });
             }
-        }
         c.admitted.fetch_add(1, Ordering::Relaxed);
         Admission::Admit
     }
 
     /// What the cache owners must do at this level. The prefix target steps down by a quarter per second while shedding.
     pub fn directive(&self, prefix_used: u64) -> ShedDirective {
+        self.ensure_fresh();
         let level = self.level();
         let planned = self.inner.prefix_planned.load(Ordering::Acquire);
         self.inner.prefix_used.store(prefix_used, Ordering::Release);
@@ -531,7 +543,21 @@ impl Governor {
         let facts = self.probe();
         let mode = self.inner.cfg.lock_mode;
         let decision = plan_lock(mode, len, facts.memlock, &facts.status);
-        let mut mapping = match crate::lock::FdMapping::map_readonly(fd, usize::try_from(len).unwrap_or(usize::MAX)) {
+        // Map a private READ-ONLY reopen of the descriptor, never the descriptor itself: a write-sealed memfd refuses a shared
+        // mapping that could become writable (EPERM on kernels up to 5.15 when the description is read-write), and a read-only
+        // description can never become writable, so the mapping is allowed everywhere and is immutable by construction.
+        let readonly = {
+            use std::os::fd::AsRawFd;
+            std::fs::OpenOptions::new().read(true).open(format!("/proc/self/fd/{}", fd.as_raw_fd()))
+        };
+        let mapped = match &readonly {
+            Ok(file) => {
+                use std::os::fd::AsFd as _;
+                crate::lock::FdMapping::map_readonly(file.as_fd(), usize::try_from(len).unwrap_or(usize::MAX))
+            }
+            Err(e) => Err(std::io::Error::new(e.kind(), format!("cannot reopen the descriptor read-only: {e}"))),
+        };
+        let mut mapping = match mapped {
             Ok(m) => m,
             Err(e) => {
                 let report = LockReport {
@@ -563,11 +589,10 @@ impl Governor {
                 LockOutcome::NotAttempted { why }
             }
             LockDecision::Attempt { raise_soft_to } => {
-                if let Some(to) = raise_soft_to {
-                    if let Err(e) = crate::lock::raise_memlock_soft(*to) {
+                if let Some(to) = raise_soft_to
+                    && let Err(e) = crate::lock::raise_memlock_soft(*to) {
                         self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
                     }
-                }
                 let policy = self.policy();
                 let swapped = self.mapping_swapped(&mapping).unwrap_or(0);
                 let src = self.inner.src.clone();
@@ -753,47 +778,65 @@ impl Governor {
 
     // ---- sampler -----------------------------------------------------------------------------------------------
 
-    /// Start the sampler thread. It samples every interval, ticks the residency guard, publishes the report, and stops when
-    /// the guard is dropped.
+    /// Start the sampler thread (pressure level and report, every interval) and the residency-guard thread (the smaps read of
+    /// the memfd mapping costs up to a second for 55 GB, which must not delay a pressure sample). Both stop when the guard is
+    /// dropped.
     pub fn spawn_sampler(&self) -> SamplerGuard {
-        let me = self.clone();
+        fn nap(inner: &Inner, total: Duration) {
+            let mut slept = Duration::ZERO;
+            while slept < total && !inner.stop.load(Ordering::Acquire) {
+                let step = Duration::from_millis(50).min(total - slept);
+                std::thread::sleep(step);
+                slept += step;
+            }
+        }
         self.inner.stop.store(false, Ordering::Release);
-        let handle = std::thread::Builder::new()
+        let me = self.clone();
+        let sampler = std::thread::Builder::new()
             .name("leleka-memory".into())
             .spawn(move || {
                 let interval = Duration::from_millis(me.inner.cfg.sample_interval_ms);
-                let residency_every = Duration::from_millis(me.inner.cfg.residency_every_ms);
-                let mut last_residency = Instant::now().checked_sub(residency_every).unwrap_or_else(Instant::now);
                 while !me.inner.stop.load(Ordering::Acquire) {
-                    me.sample_now();
-                    if last_residency.elapsed() >= residency_every {
-                        me.residency_tick();
-                        last_residency = Instant::now();
+                    // a panic in one round (a malformed /proc read, a poisoned state) must not end the thread that lifts a pressure level
+                    let round = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        me.sample_now();
+                        me.publish();
+                    }));
+                    if round.is_err() {
+                        me.log("WARNING: the memory sampler round panicked; continuing");
                     }
-                    me.publish();
-                    let mut slept = Duration::ZERO;
-                    while slept < interval && !me.inner.stop.load(Ordering::Acquire) {
-                        let step = Duration::from_millis(50).min(interval - slept);
-                        std::thread::sleep(step);
-                        slept += step;
-                    }
+                    nap(&me.inner, interval);
                 }
             })
             .ok();
-        SamplerGuard { inner: self.inner.clone(), handle }
+        let me = self.clone();
+        let guard = std::thread::Builder::new()
+            .name("leleka-memory-guard".into())
+            .spawn(move || {
+                let every = Duration::from_millis(me.inner.cfg.residency_every_ms);
+                while !me.inner.stop.load(Ordering::Acquire) {
+                    let round = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.residency_tick()));
+                    if round.is_err() {
+                        me.log("WARNING: the memfd residency round panicked; continuing");
+                    }
+                    nap(&me.inner, every);
+                }
+            })
+            .ok();
+        SamplerGuard { inner: self.inner.clone(), handles: sampler.into_iter().chain(guard).collect() }
     }
 }
 
 /// Stops the sampler thread when dropped.
 pub struct SamplerGuard {
     inner: Arc<Inner>,
-    handle: Option<std::thread::JoinHandle<()>>,
+    handles: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for SamplerGuard {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::Release);
-        if let Some(h) = self.handle.take() {
+        for h in self.handles.drain(..) {
             let _ = h.join();
         }
     }
@@ -917,7 +960,10 @@ mod tests {
 
     #[test]
     fn env_overrides_are_validated_not_ignored() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+        let env = |pairs: &[(&str, &str)]| {
+            let owned: Vec<(String, String)> = pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            move |k: &str| owned.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+        };
         let cfg = GovernorConfig::from_env(121 * GIB, false, &env(&[("LELEKA_MEMORY_SOFT_FLOOR_MIB", "19000"), ("LELEKA_MEMORY_HARD_FLOOR_MIB", "16000"), ("LELEKA_MEMORY_LOCK", "require")])).unwrap();
         assert_eq!((cfg.policy.soft_floor, cfg.policy.hard_floor, cfg.lock_mode), (19000 * MIB, 16000 * MIB, LockMode::Require));
         for bad in [
@@ -926,13 +972,37 @@ mod tests {
             &[("LELEKA_MEMORY_CACHE_SHARE_PERCENT", "0")][..],
             &[("LELEKA_MEMORY_HARD_FLOOR_MIB", "9000"), ("LELEKA_MEMORY_SOFT_FLOOR_MIB", "8000")][..],
         ] {
-            let pairs: &'static [(&'static str, &'static str)] = Box::leak(bad.to_vec().into_boxed_slice());
-            assert!(GovernorConfig::from_env(121 * GIB, false, &env(pairs)).is_err(), "{bad:?}");
+            assert!(GovernorConfig::from_env(121 * GIB, false, &env(bad)).is_err(), "{bad:?}");
         }
         assert!(GovernorConfig::from_env(121 * GIB, false, &|_| None).is_ok());
     }
 
     #[test]
+    fn a_dead_sampler_cannot_leave_the_gate_stuck_closed() {
+        let h = live(20);
+        let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));
+        cfg.log = false;
+        cfg.sample_interval_ms = 50;
+        let g = Governor::new(cfg, h.clone());
+        set_avail(&h, 1024);
+        g.sample_at(0);
+        assert_eq!(g.level(), Level::Reject);
+        // the sampler thread is gone (never started here) and the memory is back: the requests themselves drive the monitor
+        set_avail(&h, 30 * 1024);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut admitted = false;
+        while Instant::now() < deadline {
+            if g.admit(&SHAPE) == Admission::Admit {
+                admitted = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        assert!(admitted, "a stale reject outlived the sampler");
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "wall-clock thread timing")]
     fn the_sampler_thread_samples_publishes_and_stops_on_drop() {
         let h = live(20);
         let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));

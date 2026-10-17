@@ -520,13 +520,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 ));
             }
         }
-        if directive.drop_conversation {
-            if let Some(conversation) = self.conversation.as_mut() {
-                if conversation.checkpoint_count() > 0 {
-                    conversation.invalidate();
-                    operator_note(&format!("memory pressure ({}): conversation checkpoints dropped", directive.level.as_str()));
-                }
-            }
+        if directive.drop_conversation
+            && let Some(conversation) = self.conversation.as_mut()
+            && conversation.checkpoint_count() > 0
+        {
+            conversation.invalidate();
+            operator_note(&format!("memory pressure ({}): conversation checkpoints dropped", directive.level.as_str()));
         }
     }
 
