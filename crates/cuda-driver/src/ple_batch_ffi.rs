@@ -481,7 +481,7 @@ mod enabled {
             stream: usize,
             args: &mut KernelArguments,
         ) -> Result<()> {
-            if grid == 0 || !matches!(block, 256 | 512 | 1024) || stream == 0 {
+            if grid == 0 || !matches!(block, 128 | 256 | 512 | 1024) || stream == 0 {
                 return Err(Error::InvalidQwenShape);
             }
             let function = *self

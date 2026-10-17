@@ -1113,14 +1113,7 @@ impl VerifiedKarPleArtifact {
                         .ok_or(KarError::Range("KAR PLE scale overflow"))?,
                 )
                 .ok_or(KarError::Range("KAR PLE scale overflow"))?;
-            self.reader
-                .file
-                .seek(SeekFrom::Start(scale))
-                .map_err(KarError::Io)?;
-            self.reader
-                .file
-                .read_exact(&mut packet.payload[..10])
-                .map_err(KarError::Io)?;
+            read_at(&mut self.reader.file, scale, &mut packet.payload[..10])?;
             for plane in 0..2usize {
                 let at = p
                     .planes
@@ -1131,14 +1124,7 @@ impl VerifiedKarPleArtifact {
                     )
                     .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
                     .ok_or(KarError::Range("KAR PLE plane overflow"))?;
-                self.reader
-                    .file
-                    .seek(SeekFrom::Start(at))
-                    .map_err(KarError::Io)?;
-                self.reader
-                    .file
-                    .read_exact(&mut packet.payload[10 + plane * 20..30 + plane * 20])
-                    .map_err(KarError::Io)?;
+                read_at(&mut self.reader.file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
             }
             if packet.payload[..10]
                 .as_chunks::<2>()
@@ -1153,6 +1139,123 @@ impl VerifiedKarPleArtifact {
         }
         Ok(packets)
     }
+    /// `read_rows` over any number of rows: the same three region reads per row, the same bounds and non-finite
+    /// scale refusals, but positional (`pread`, no seek) and split over a few threads, because the batched prefill
+    /// reads every row of a chunk the cache does not hold at once (tens of thousands on a cold chunk).
+    pub fn read_rows_batch(&self, rows: &[u64]) -> Result<Vec<KarPleRowPacket>, KarError> {
+        if rows.iter().any(|r| *r >= PLE_ROWS) {
+            return Err(KarError::Range("KAR PLE row outside table"));
+        }
+        if self.reader.file.metadata().map_err(KarError::Io)?.len() != self.archive_bytes() {
+            return Err(KarError::Integrity("KAR archive length changed"));
+        }
+        let mut packets = Vec::new();
+        packets
+            .try_reserve_exact(rows.len())
+            .map_err(|_| KarError::Allocation)?;
+        packets.resize(
+            rows.len(),
+            KarPleRowPacket {
+                payload: [0; 50],
+                partition: 0,
+            },
+        );
+        // positional reads of a file that is not in the page cache are latency-bound: many in flight
+        let workers = (rows.len() / 512).clamp(1, 32);
+        if workers == 1 {
+            self.read_chunk(rows, &mut packets)?;
+        } else {
+            let per = rows.len().div_ceil(workers);
+            let results: Vec<Result<(), KarError>> = std::thread::scope(|scope| {
+                let handles: Vec<_> = rows
+                    .chunks(per)
+                    .zip(packets.chunks_mut(per))
+                    .map(|(rows, out)| scope.spawn(move || self.read_chunk(rows, out)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| {
+                        h.join()
+                            .unwrap_or(Err(KarError::Format("KAR PLE reader thread panicked")))
+                    })
+                    .collect()
+            });
+            for r in results {
+                r?;
+            }
+        }
+        Ok(packets)
+    }
+    fn read_chunk(&self, rows: &[u64], out: &mut [KarPleRowPacket]) -> Result<(), KarError> {
+        for (row, packet) in rows.iter().zip(out) {
+            let index = self
+                .parts
+                .partition_point(|p| p.row_base <= *row)
+                .checked_sub(1)
+                .ok_or(KarError::Range("KAR PLE partition range"))?;
+            let p = &self.parts[index];
+            let local = row - p.row_base;
+            if local >= p.row_count {
+                return Err(KarError::Range("KAR PLE local row range"));
+            }
+            let scale = p
+                .scales
+                .checked_add(
+                    local
+                        .checked_mul(10)
+                        .ok_or(KarError::Range("KAR PLE scale overflow"))?,
+                )
+                .ok_or(KarError::Range("KAR PLE scale overflow"))?;
+            read_at(&self.reader.file, scale, &mut packet.payload[..10])?;
+            for plane in 0..2usize {
+                let at = p
+                    .planes
+                    .checked_add(
+                        (plane as u64)
+                            .checked_mul(p.stride)
+                            .ok_or(KarError::Range("KAR PLE plane overflow"))?,
+                    )
+                    .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
+                    .ok_or(KarError::Range("KAR PLE plane overflow"))?;
+                read_at(
+                    &self.reader.file,
+                    at,
+                    &mut packet.payload[10 + plane * 20..30 + plane * 20],
+                )?;
+            }
+            if packet.payload[..10]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .any(|b| u16::from_le_bytes(*b) & 0x7c00 == 0x7c00)
+            {
+                return Err(KarError::Profile("KAR PLE nonfinite scale"));
+            }
+            packet.partition =
+                u16::try_from(index).map_err(|_| KarError::Range("KAR PLE partition index"))?;
+        }
+        Ok(())
+    }
+}
+#[cfg(unix)]
+fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(), KarError> {
+    use std::os::unix::fs::FileExt;
+    file.read_exact_at(buffer, offset).map_err(KarError::Io)
+}
+#[cfg(not(unix))]
+fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(), KarError> {
+    use std::os::windows::fs::FileExt;
+    let mut done = 0;
+    while done < buffer.len() {
+        let n = file
+            .seek_read(&mut buffer[done..], offset + done as u64)
+            .map_err(KarError::Io)?;
+        if n == 0 {
+            return Err(KarError::Io(std::io::ErrorKind::UnexpectedEof.into()));
+        }
+        done += n;
+    }
+    Ok(())
 }
 
 #[path = "kar_nested.rs"]

@@ -2143,6 +2143,26 @@
    "sm86_sha256": "bfcd7c884462c1e1e28e3f73c7250fbba51bc0c95f037dba184f3224758faa33"
   },
   {
+   "entries": 17,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "prefill_stage.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "count": 1,
+     "rule": "target"
+    }
+   ],
+   "sm120_bytes": 112485,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/prefill_stage.ptx",
+   "sm120_sha256": "3aacbef45fed661823f9500a568b0d8964ef6a206664ba6a42d374b3e2bb0106",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 112484,
+   "sm86_sha256": "0cd1835dc83d3a3186f220439c6777a3a7e7048d8d09dffdbe011b1672d9553d"
+  },
+  {
    "entries": 2,
    "isa": "9.0",
    "method": "retarget",

@@ -62,6 +62,9 @@ pub struct OriginalExpertCache<'ctx> {
     /// The adaptive tier's own non-blocking stream (generate.cpp `adapt_stream`) and the completion event of
     /// its last batch (`adapt_ev`); created on the first swap.
     swap_stream: Option<api::Stream>,
+    /// Non-blocking stream of `fill_slot_queued_async` (the lent-slot refill): its copies do not order the legacy default
+    /// stream's other users behind them; `sync_queued` waits for it as well.
+    fill_stream: Option<api::Stream>,
     swap_event: Option<api::Event>,
     /// Slots whose swap copy is queued on `swap_stream`, with the retained sources they read.
     swapping: Vec<usize>,
@@ -161,6 +164,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             attempted: false,
             failed: false,
             swap_stream: None,
+            fill_stream: None,
             swap_event: None,
             swapping: Vec::new(),
             swap_sources: Vec::new(),
@@ -475,6 +479,25 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         bank: Rc<MappedExpertBank<'ctx>>,
         spans: [ResidentExpertBankSpan; 3],
     ) -> Result<()> {
+        self.fill_slot_queued_on(slot, bank, spans, false)
+    }
+    /// `fill_slot_queued` on the cache's own non-blocking stream: other users of the default stream (small synchronous
+    /// uploads of the decode phase) do not wait behind the copies. `sync_queued` is still the fence.
+    pub fn fill_slot_queued_async(
+        &mut self,
+        slot: usize,
+        bank: Rc<MappedExpertBank<'ctx>>,
+        spans: [ResidentExpertBankSpan; 3],
+    ) -> Result<()> {
+        self.fill_slot_queued_on(slot, bank, spans, true)
+    }
+    fn fill_slot_queued_on(
+        &mut self,
+        slot: usize,
+        bank: Rc<MappedExpertBank<'ctx>>,
+        spans: [ResidentExpertBankSpan; 3],
+        own_stream: bool,
+    ) -> Result<()> {
         self.ensure_live()?;
         if self.file_source_digest.is_some() {
             return Err(Error::InvalidSize);
@@ -522,6 +545,14 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             else {
                 return Err(Error::InvalidSize);
             };
+            let stream = if own_stream {
+                if self.fill_stream.is_none() {
+                    self.fill_stream = Some(self.api.as_ref().ok_or(Error::ContextPoisoned)?.create_stream()?);
+                }
+                self.fill_stream.ok_or(Error::ContextPoisoned)?
+            } else {
+                api::Stream(0)
+            };
             let mut offset = 0usize;
             for span in spans {
                 let source = bank.cache_source(span)?;
@@ -531,7 +562,7 @@ impl<'ctx> OriginalExpertCache<'ctx> {
                     self.api.as_ref().ok_or(Error::ContextPoisoned)?.copy(
                         destination.qwen_address(),
                         &source[at..at + bytes],
-                        api::Stream(0),
+                        stream,
                     )?;
                 }
                 offset += source.len();
@@ -730,6 +761,10 @@ impl<'ctx> OriginalExpertCache<'ctx> {
             .as_ref()
             .ok_or(Error::ContextPoisoned)?
             .synchronize_stream(api::Stream(0));
+        let wait = match (wait, self.fill_stream, self.api.as_ref()) {
+            (Ok(()), Some(stream), Some(api)) => api.synchronize_stream(stream),
+            (wait, _, _) => wait,
+        };
         let result = combine(wait, guard.finish());
         if result.is_err() {
             self.poison();
@@ -899,11 +934,14 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         self.failed = true;
         self.pending.clear();
         let mut released = Ok(());
-        if self.swap_event.is_some() || self.swap_stream.is_some() {
+        if self.swap_event.is_some() || self.swap_stream.is_some() || self.fill_stream.is_some() {
             let guard = self.context.enter()?;
             if let Some(api) = self.api.as_ref() {
                 if let Some(event) = self.swap_event.take() {
                     released = combine(released, api.destroy_event(event));
+                }
+                if let Some(stream) = self.fill_stream.take() {
+                    released = combine(released, api.destroy_stream(stream));
                 }
                 if let Some(stream) = self.swap_stream.take() {
                     released = combine(released, api.destroy_stream(stream));

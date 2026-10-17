@@ -4,6 +4,14 @@ use super::contract::{Error, Result};
 struct Slot { key:u64,pos:[u32;4],n:u8 }
 pub(crate) struct SuffixDrafter {
     min_match:usize,max_match:usize,history:Vec<i32>,table:Box<[Slot]>,mask:usize,last_match:usize,
+    /// Table slots claimed since the last reset, so a reset clears those instead of the whole table (the table is
+    /// sized for the whole context: 32 MB at 262144 cells, a request touches a few thousand slots).
+    touched:Vec<u32>,
+}
+/// `LELEKA_SUFFIX_RESET=full`: clear the whole table on every reset (the earlier behaviour; A/B control).
+fn sparse_reset()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||!std::env::var("LELEKA_SUFFIX_RESET").is_ok_and(|v|v=="full"))
 }
 fn mix(mut x:u64)->u64 {
     x^=x>>33;x=x.wrapping_mul(0xff51afd7ed558ccd);x^=x>>33;
@@ -16,14 +24,23 @@ impl SuffixDrafter {
         let mut table=Vec::new();table.try_reserve_exact(cap).map_err(|_|Error::InputAllocation)?;
         table.resize(cap,Slot::default());
         let mut history=Vec::new();history.try_reserve_exact(capacity_tokens).map_err(|_|Error::InputAllocation)?;
-        Ok(Self{min_match:min_match.max(3),max_match:min_match.max(max_match),history,table:table.into_boxed_slice(),mask:cap-1,last_match:0})
+        Ok(Self{min_match:min_match.max(3),max_match:min_match.max(max_match),history,table:table.into_boxed_slice(),mask:cap-1,last_match:0,touched:Vec::new()})
     }
     pub(crate) fn metadata_bytes(&self)->Result<usize> {
         self.history.capacity().checked_mul(std::mem::size_of::<i32>())
             .and_then(|n|n.checked_add(self.table.len().checked_mul(std::mem::size_of::<Slot>())?))
             .and_then(|n|n.checked_add(std::mem::size_of::<Self>())).ok_or(Error::Overflow)
     }
-    pub(crate) fn reset(&mut self) {self.history.clear();self.table.fill(Slot::default());self.last_match=0;}
+    pub(crate) fn reset(&mut self) {
+        self.history.clear();self.last_match=0;
+        // Only a slot `find_slot(.., true)` claimed holds anything: clearing those is the same table as a full fill.
+        if sparse_reset()&&self.touched.len()<=self.table.len()/4 {
+            for &i in &self.touched {self.table[i as usize]=Slot::default();}
+        } else {
+            self.table.fill(Slot::default());
+        }
+        self.touched.clear();
+    }
     pub(crate) fn reserve_reset(&self,n:usize)->Result<()> {
         if n>self.history.capacity() {return Err(Error::InputAllocation);}Ok(())
     }
@@ -38,7 +55,7 @@ impl SuffixDrafter {
         let mut i=key as usize & self.mask;
         for _ in 0..=self.mask {
             if self.table[i].key==key {return Some(i);}
-            if self.table[i].key==0 {if !insert {return None;}self.table[i].key=key;return Some(i);}
+            if self.table[i].key==0 {if !insert {return None;}self.table[i].key=key;self.touched.push(i as u32);return Some(i);}
             i=(i+1)&self.mask;
         }None
     }
@@ -67,4 +84,27 @@ impl SuffixDrafter {
     }
     pub(crate) fn last_match(&self)->usize {self.last_match}
     pub(crate) fn len(&self)->usize {self.history.len()}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sparse_reset_leaves_the_same_empty_table_as_a_full_clear() {
+        let mut drafter=SuffixDrafter::new(3,64,4096).unwrap();
+        let tokens:Vec<i32>=(0..300).map(|i|(i*7+i/3)%97).collect();
+        drafter.append(&tokens).unwrap();
+        assert!(!drafter.touched.is_empty());
+        drafter.reset();
+        assert!(drafter.table.iter().all(|s|s.key==0&&s.n==0&&s.pos==[0;4]),"every claimed slot is cleared");
+        assert!(drafter.touched.is_empty()&&drafter.len()==0);
+        // the same tokens give the same proposals after the reset as on a fresh drafter
+        let mut fresh=SuffixDrafter::new(3,64,4096).unwrap();
+        drafter.append(&tokens).unwrap();fresh.append(&tokens).unwrap();
+        let (mut a,mut b)=([0;7],[0;7]);
+        assert_eq!(drafter.propose(&mut a),fresh.propose(&mut b));
+        assert_eq!(a,b);
+        assert_eq!(drafter.last_match(),fresh.last_match());
+    }
 }

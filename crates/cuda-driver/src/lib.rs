@@ -132,6 +132,7 @@ pub use qsa_selected_kv::{QsaSelectedKvProducts, QsaSelectedKvWorkspace};
 #[allow(unsafe_code)]
 mod qwen_ffi;
 
+pub mod host_profile;
 pub mod experimental;
 /// Per-command timing of the batched prompt producers (bring-up profiling only).
 pub mod command_profile;
@@ -3171,9 +3172,10 @@ mod original_sampler_mapped;
 pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
 
 mod native_prompt_device;
+mod prefill_stage;
 pub use native_prompt_device::{
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
-    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice,
+    OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PromptInputStage,
 };
 
 #[cfg(all(

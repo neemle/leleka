@@ -15,7 +15,7 @@ use super::{
     contract::{Error, Result},
     moe_weight_cache::MoeWeightCache,
     original_serve_pool::CpuExpertPool,
-    original_serve_residency::{choose_swaps, Swap},
+    original_serve_residency::{choose_swaps, source_spans, SpanCache, Swap},
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;
@@ -66,6 +66,7 @@ pub(super) fn queue_swaps<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
     cpu: &mut CpuExpertPool<'_>,
+    known: &mut SpanCache,
     swaps: &[Swap],
 ) -> Result<()> {
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
@@ -78,19 +79,7 @@ pub(super) fn queue_swaps<'ctx>(
             continue;
         }
         let incoming: Vec<u32> = group.iter().map(|s| s.incoming as u32).collect();
-        let spans: Vec<[ResidentExpertBankSpan; 3]> = match cpu.admitted_spans(layer as u32, &incoming) {
-            Some(admitted) => {
-                let admitted = admitted?;
-                if admitted.len() != group.len() || admitted.iter().any(|spans| !bank.eligible(spans)) {
-                    return Err(Error::IdentityMismatch);
-                }
-                admitted
-            }
-            None => incoming
-                .iter()
-                .map(|&expert| moe.original_expert_spans(binding, layer as u32, expert))
-                .collect::<Result<Vec<_>>>()?,
-        };
+        let spans: Vec<[ResidentExpertBankSpan; 3]> = source_spans(cpu, &bank, moe, binding, known, layer, &incoming)?;
         for (swap, spans) in group.iter().zip(spans) {
             let slot = cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
             cache.swap_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
@@ -108,6 +97,7 @@ pub(super) fn restore_placement<'ctx>(
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
     cpu: &mut CpuExpertPool<'_>,
+    known: &mut SpanCache,
     initial: &[Option<(usize, usize)>],
 ) -> Result<usize> {
     let mut made = 0usize;
@@ -141,7 +131,7 @@ pub(super) fn restore_placement<'ctx>(
             swaps.push(Swap { gain: 0.0, layer, incoming: temporary, outgoing: have });
         }
         made += swaps.len();
-        queue_swaps(binding, moe, cache, cpu, &swaps)?;
+        queue_swaps(binding, moe, cache, cpu, known, &swaps)?;
     }
     Err(Error::IdentityMismatch)
 }
