@@ -203,7 +203,27 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             };
             let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            // LELEKA_SMOKE_FORCE_DIR=dir (quality gate, docs/quality-gate.md): `dir/c<index>.truth` is the comma-separated
+            // token list of this prompt followed by the tokens another engine produced for it. The first
+            // LELEKA_SMOKE_FORCE_PASSES (default 1) passes of this prompt decode along that text (teacher forcing: the
+            // picks are replaced by the text's tokens, the logits and the `LELEKA_TRACE_LOGPROBS` rows are the port's own);
+            // later passes are free. A forced pass produces exactly the forced tokens.
+            let truth: Option<Vec<i32>> = env::var_os("LELEKA_SMOKE_FORCE_DIR").and_then(|dir| {
+                let file = std::path::Path::new(&dir).join(format!("c{index}.truth"));
+                let text = std::fs::read_to_string(&file).ok()?;
+                let sequence: Vec<i32> = text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect();
+                assert!(
+                    sequence.len() > ids.len() && sequence[..ids.len()].iter().zip(&ids).all(|(a, &b)| *a == b as i32),
+                    "{}: the forced sequence must start with the tokenized prompt and extend it", file.display()
+                );
+                Some(sequence)
+            });
+            let forced_passes: usize = env::var("LELEKA_SMOKE_FORCE_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
             for pass in 0..repeat {
+                let forced = truth.as_ref().filter(|_| pass < forced_passes);
+                crate::qwen_forward::quality_force::set(forced.cloned());
+                eprintln!("DBG corpus {index} pass={pass} begin forced={}", forced.is_some());
+                let max_new = forced.map_or(max_new, |t| t.len() - ids.len());
                 let mut out = Vec::new();
                 let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
                 // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
@@ -222,6 +242,11 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     Ok(())
                 }, &mut || false);
                 let total = started.elapsed();
+                crate::qwen_forward::quality_force::set(None);
+                if let (Some(t), Ok(_)) = (forced, &served) {
+                    eprintln!("DBG corpus {index} pass={pass} forced: produced {} of {} forced tokens, stopped as forced: {}", out.len(), t.len() - ids.len(),
+                        out.iter().zip(&t[ids.len()..]).all(|(a, b)| a == b));
+                }
                 match served {
                     Ok(outcome) => {
                         if pass == 0 {
