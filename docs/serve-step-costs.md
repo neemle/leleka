@@ -58,4 +58,25 @@ draft: not a cost.
 * Lent-slot refill waits behind the decode phase's assembly, on its own non-blocking stream (`LELEKA_REFILL_DEFER=off`).
 * KAR PLE rows with `pread` (half the system calls), one write for the window PLE staging, one-pass canonical GDN intake.
 
-See the job 901/902 rows in the final report of the branch for the paired numbers.
+## Paired A/B (jobs 901, 902; RTX 5090, driver 595.99.02, CUDA 13.2, 6-prompt corpus x 2 passes, 128 new tokens, spec-min-p 0.5,
+expert tier 2048 slots/layer, placeholder profile, KAR PLE, conversation cache on, 12 requests per arm; decode tok/s is the mean of
+the per-request rates of corpus 0-4, ttft the mean of all 10)
+
+| comparison (order) | decode tok/s | ttft ms | corpus tokens |
+| --- | --- | --- | --- |
+| static tier: toggles off, on, on, off (901) | 49.93, 50.03, 50.03, 49.91 | 766, 758, 751, 760 | 12/12 identical in every arm |
+| adaptive tier: off, on, on, off (901) | 65.80, 65.88, 65.43, 65.77 | 743, 737, 739, 739 | placement differs per run (4/12 equal, as before) |
+| head d777560 (`rt-base2`) against this branch (`rt-ms5`), static: base, new, new, base (902) | 47.01*, 50.02, 50.03, 49.90 | 778, 750, 751, 771 | new == base-2 12/12; base-1 differs from base-2 in corpus 4 at token 77 (a near tie flipping inside the base itself) |
+| refill deferral, static: off, on, on, off (902) | 50.07, 49.99, 50.01, 50.05 | 759, 756, 752, 758 | 12/12 |
+| chat template + adaptive tier: off, on, on, off (902) | 66.60, 66.80, 66.50, 66.58 | 723, 723, 725, 723 | - |
+| sampled head + penalty window, chat (901) | 50.13 (on) vs 49.97 (off) | 734 vs 740 | not comparable with greedy |
+
+(*) first arm after a long idle, an outlier of the base binary; the second base arm is 49.90.
+
+Reading: the host trims move decode by 0.1-0.3 % (inside the arm-to-arm spread of 0.1 tok/s) and ttft by 8-20 ms. That is what the
+span table predicts: the per-round host work they remove is under 1 ms of 50 ms (the span cache converts 0.86 ms per round to
+0.06 once every expert pair has been seen; 16 requests are not enough to warm 24,576 pairs).
+
+pcie_frac probe (902, static tier, `LELEKA_ORIGINAL_SERVE_PCIE_FRAC`, owner `claude/round-overhead`): 0.55 gives 49.30 / 50.04
+tok/s, 0.35 gives 56.40 / 57.04 (+14 %), 0.25 gives 53.87 / 54.96. Placement differs, so tokens do too. The GPU stage profile
+explains it: at 0.55 the PCIe copy-kernel stage (1.0 ms per layer) outlasts the CPU pool (0.5 ms per layer).
