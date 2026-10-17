@@ -29,6 +29,9 @@ log directory when the service answers `/ready`. Look first with `--dry-run`: it
 ./bin/leleka up --dry-run --assets /data/leleka
 ```
 
+This is charter goal G2 (`PROJECT_CHARTER.md` section 6): one command, GPU and memory plan chosen automatically, external model volume, readiness only after the model is loaded, orderly stop and restart of the worker, no Python at run time.
+Its acceptance test (a clean Linux GPU node, driver installed, one command, no re-download after a restart) has **not** been run; section 10 lists what was.
+
 Container: [section 7](#7-container-image). Build your own release: [section 8](#8-build-a-release-tarball).
 
 ## 2. What `up` does
