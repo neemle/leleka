@@ -3,7 +3,7 @@
 //! (entry k lands in slot k % ring), whether or not the routing uses it.
 //!
 //! Two issue modes (`LELEKA_PREFILL_ISSUER`, default `thread`):
-//!   * `thread` (the Original's D-5 issuer): a helper thread keeps at most `LELEKA_PREFILL_DEPTH` (16) entries
+//!   * `thread` (the Original's D-5 issuer): a helper thread keeps at most `LELEKA_PREFILL_DEPTH` (2) entries
 //!     outstanding on the copy stream, i.e. the host-to-device copy engine stays busy while any other copy of the
 //!     compute path (uploads, status readbacks) waits behind at most that many entries (the engine is a FIFO: a
 //!     deep queue made every small transfer wait for it). The compute thread only waits for an entry's issue (it
@@ -265,7 +265,7 @@ impl ChunkStream {
         let threaded = std::env::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
         let depth = if threaded && targets.len() > 1 {
             (match crate::compute_drain::issue_depth_override() {
-                0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(16),
+                0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(2),
                 n => n,
             })
             .clamp(1, targets.len() - 1)
