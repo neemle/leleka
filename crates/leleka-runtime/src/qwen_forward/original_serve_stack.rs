@@ -272,13 +272,17 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
 
         vram_note(context, "open begin");
         let embedding = OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?;
+        vram_note(context, "after embedding");
         let output = OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?;
+        vram_note(context, "after output head");
         let kar = match binding.kar_ple_binding() {
             Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
             None => None,
         };
         let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?;
+        vram_note(context, "after dense");
         let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?;
+        vram_note(context, "after moe prompt arena");
         vram_note(context, "after embedding, output, kar, dense, moe");
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
         let request = OriginalMtpRequest::ring_int8(settings.mtp_load_t(), config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
