@@ -92,6 +92,10 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(4096);
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    // LELEKA_SMOKE_PROMPT_CACHE=0: every request reads its whole prompt (the first-request experiments)
+    if env::var("LELEKA_SMOKE_PROMPT_CACHE").is_ok_and(|v| v == "0") {
+        config.conversation = None;
+    }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     eprintln!("DBG smoke: expert tier {:?}", config.expert_tier);
@@ -192,6 +196,32 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         let text = std::fs::read_to_string(path).expect("prompt corpus unreadable");
         // LELEKA_SMOKE_REPEAT serves every prompt N times (default 1) so warm timings are visible next to the first request.
         let repeat: usize = env::var("LELEKA_SMOKE_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+        // LELEKA_SMOKE_ARMS (see backend_original_serve_arms.rs): first-request A/B of the expert tier's policies; each
+        // prompt of LELEKA_SMOKE_ORDER (default: file order) is served once per arm from a first-request tier state,
+        // LELEKA_SMOKE_REPEAT times over the whole order. Replaces the plain corpus loop.
+        if let Ok(arms) = env::var("LELEKA_SMOKE_ARMS") {
+            let arms = super::original_serve_arms::parse_arms(&arms);
+            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            let order: Vec<usize> = env::var("LELEKA_SMOKE_ORDER")
+                .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SMOKE_ORDER: indices")).collect())
+                .unwrap_or_else(|_| (0..lines.len()).collect());
+            let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            for rep in 0..repeat {
+                for (k, &index) in order.iter().enumerate() {
+                    let ids = tokenizer.encode(lines[index], true).expect("corpus tokenization failed");
+                    if rep == 0 {
+                        eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+                    }
+                    for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
+                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                        super::original_serve_arms::serve_arm(&mut stack, &arm, &corpus_request, &format!("p{index} rep{rep}"), &format!("prompt={}", ids.len()));
+                    }
+                }
+            }
+            stack.close().expect("stack cleanup failed");
+            Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
+            return;
+        }
         for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
             let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
@@ -371,6 +401,17 @@ fn original_serve_long_context_streamed_kv_smoke() {
         let text = prompt.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(",");
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
         eprintln!("long-smoke prompt ids -> {}", path.display());
+    }
+    // LELEKA_ORIGINAL_SERVE_LONG_ARMS (see backend_original_serve_arms.rs): the prompt once per arm from a first-request
+    // tier state, the order reversed on odd passes (`repeat` passes); replaces the plain passes below.
+    if let Ok(arms) = env::var("LELEKA_ORIGINAL_SERVE_LONG_ARMS") {
+        let arms = super::original_serve_arms::parse_arms(&arms);
+        for pass in 0..repeat {
+            for arm in super::original_serve_arms::arms_for(&arms, pass) {
+                super::original_serve_arms::serve_arm(&mut stack, &arm, &request(prompt, max_new, None, eos), &format!("long pass{pass}"), &format!("prompt={}", prompt.len()));
+            }
+        }
+        continue;
     }
     for pass in 0..repeat {
         let started = std::time::Instant::now();

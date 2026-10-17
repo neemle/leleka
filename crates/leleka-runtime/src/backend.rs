@@ -3473,6 +3473,9 @@ mod original_serve_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_arms.rs"]
+mod original_serve_arms;
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "resident_mmq_model_proof.rs"]

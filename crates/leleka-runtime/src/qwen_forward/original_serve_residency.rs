@@ -94,6 +94,16 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) prefill_borrow: bool,
     /// `--resident-budget-gib` over the low-RAM file-mapped bank (0: off): see `pin_resident_complement`.
     pub(crate) resident_budget_gib: f64,
+    /// EXPERIMENTAL, port-only (`LELEKA_ORIGINAL_SERVE_SEED`): at the end of each request's prompt phase the experts the
+    /// prompt's own prefill routed to replace the least-routed resident ones, in one batch of at most this many swaps
+    /// (0: off, the default). See `original_serve_seed`.
+    pub(crate) seed_swaps: usize,
+    /// `_SEED_KEEP`: routed-row credit given to every resident expert when ranking the seed's swaps (the blend with the
+    /// starting profile; 0 = the prompt's counts alone).
+    pub(crate) seed_keep: f32,
+    /// `_SEED_USAGE`: the prompt's counts, times this, are added to the adaptive tier's routed counts after the seed
+    /// (0 = the adaptive counts start empty, as without the seed).
+    pub(crate) seed_usage: f32,
 }
 impl ExpertTierConfig {
     pub(crate) fn off() -> Self {
@@ -110,6 +120,9 @@ impl ExpertTierConfig {
             adapt_swaps: 96,
             prefill_borrow: true,
             resident_budget_gib: 0.0,
+            seed_swaps: 0,
+            seed_keep: 0.0,
+            seed_usage: 0.0,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -123,6 +136,8 @@ impl ExpertTierConfig {
     pub(crate) fn validate(&self) -> Result<()> {
         if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
             || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
+            || !self.seed_keep.is_finite() || self.seed_keep < 0.0 || !self.seed_usage.is_finite() || self.seed_usage < 0.0
+            || self.seed_swaps > LAYERS * EXPERTS
         {
             return Err(Error::InvalidDimension);
         }
@@ -185,6 +200,19 @@ impl ExpertTierConfig {
         }
         if let Some(v) = var("RESIDENT_BUDGET_GIB") {
             config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED") {
+            config.seed_swaps = match v.as_str() {
+                "off" | "no" | "0" => 0,
+                "on" | "yes" => super::original_serve_seed::DEFAULT_SEED_SWAPS,
+                n => n.parse().map_err(|_| Error::InvalidDimension)?,
+            };
+        }
+        if let Some(v) = var("SEED_KEEP") {
+            config.seed_keep = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_USAGE") {
+            config.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
         config.validate()?;
         Ok(config)
@@ -356,6 +384,11 @@ pub(crate) struct ResidencyState {
     /// generate.cpp `--dump-routing FILE` (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`): every decode window row's routed
     /// experts, as `tools/make_profile.py` reads them (layer i32, k i32, k ids i32, k weights f32).
     routing: Option<std::io::BufWriter<std::fs::File>>,
+    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the current request (for the first-rounds
+    /// hit rates; recorded where the adaptive tier is asked for its round).
+    marks: Vec<[u64; 3]>,
+    /// The counters when the current request began.
+    mark_base: [u64; 3],
 }
 impl ResidencyState {
     pub(crate) fn new(config: &ExpertTierConfig) -> Self {
@@ -366,6 +399,29 @@ impl ResidencyState {
             usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
             stats: ResidencyStats::default(),
             routing,
+            marks: Vec::new(),
+            mark_base: [0; 3],
+        }
+    }
+    /// A new request: the per-round marks start over (the counters and the adaptive counts survive).
+    pub(crate) fn begin_request(&mut self) {
+        self.marks.clear();
+        self.mark_base = [self.stats.vram_entries, self.stats.pcie_entries, self.stats.cpu_entries];
+    }
+    /// Cumulative (vram, pcie, cpu) entries after each round of the last request, from the request's own start.
+    pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
+        self.marks.iter().map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]]).collect()
+    }
+    /// A fresh adaptive history: the routed counts start empty (the experiments' first-request state).
+    pub(crate) fn clear_usage(&mut self) {
+        self.usage.iter_mut().for_each(|v| *v = 0.0);
+    }
+    /// Add `scale * counts` (`layer * 512 + expert`) to the adaptive tier's routed counts (no-op when it is off).
+    pub(crate) fn add_usage(&mut self, counts: &[u32], scale: f32) {
+        if self.usage.len() == counts.len() && scale > 0.0 {
+            for (u, &c) in self.usage.iter_mut().zip(counts) {
+                *u += scale * c as f32;
+            }
         }
     }
     /// Write the buffered routing records out (end of a request).
@@ -492,6 +548,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.cache.poll_swaps().map(|_| ()).map_err(|e| driver_error(&e))
     }
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
+        let stats = self.state.stats;
+        self.state.marks.push([stats.vram_entries, stats.pcie_entries, stats.cpu_entries]);
         if self.state.usage.is_empty() || self.adapt_every == 0 || next_round % u64::from(self.adapt_every) != 0 {
             return Ok(());
         }
@@ -764,6 +822,9 @@ mod tests {
     fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
         let off = ExpertTierConfig::off();
         assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
+        // the prompt-routing seed is an opt-in experiment
+        assert_eq!((off.seed_swaps, off.seed_keep, off.seed_usage), (0, 0.0, 0.0));
+        assert!(ExpertTierConfig { seed_keep: -1.0, ..off.clone() }.validate().is_err());
         let with_profile = ExpertTierConfig { profile: Some("p.bin".into()), ..off.clone() };
         assert!(with_profile.enabled());
         assert_eq!(with_profile.effective_slots(), -1);

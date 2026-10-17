@@ -85,6 +85,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(cache)
     }
 
+    /// Start (`true`: zeroed counts) or stop collecting the prompt chunks' routed rows per (layer, expert).
+    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, on: bool) {
+        self.prompt_routing = on.then(|| vec![0u32; 48 * 512]);
+    }
+    /// The counts collected since `capture_prompt_routing(true)` (`layer * 512 + expert`), capture off afterwards.
+    pub(in crate::qwen_forward) fn take_prompt_routing(&mut self) -> Option<Vec<u32>> {
+        self.prompt_routing.take()
+    }
+
     /// End the prompt chunk's expert stream, if any (idempotent; every forward exit calls it).
     pub(in crate::qwen_forward) fn end_prompt_stream(&mut self) -> Result<()> {
         match self.original_copy_schedule.as_mut() {
@@ -203,6 +212,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let mut layer_program = program.prepare(read, shared, weights, formats, false)
                 .map_err(driver_error)?;
             drop(prepare_span);
+            if let Some(routing) = self.prompt_routing.as_mut() {
+                // seed capture: the routed rows per expert are already on the host (grouping read the route IDs)
+                for (&expert, &rows) in layer_program.experts().iter().zip(layer_program.counts()) {
+                    routing[layer.get() as usize * 512 + expert as usize] += rows;
+                }
+            }
             let spans_span = prof::span(PStage::MoeSpans, None);
             let mut sources: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
             sources.try_reserve_exact(layer_program.experts().len()).map_err(|_| Error::InputAllocation)?;

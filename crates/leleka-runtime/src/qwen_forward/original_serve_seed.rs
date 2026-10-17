@@ -1,0 +1,185 @@
+//! EXPERIMENTAL, off by default (`LELEKA_ORIGINAL_SERVE_SEED`): residency seeded from the prompt's own routing.
+//!
+//! The Original's adaptive tier learns which experts to keep in VRAM from the verified windows, a few rounds at a time
+//! (`ADAPT_EVERY` rounds, at most `ADAPT_SWAPS` swaps), so a first request decodes on the starting profile's placement
+//! while the adaptation catches up. The prompt's prefill already knows, per layer, how many of its rows each expert
+//! served (the MoE stage reads the route IDs on the host to group the rows by expert, `OriginalMoePromptLayer::counts`).
+//! This module adds that signal to the placement: at the end of the prompt phase, after the lent slots are refilled, the
+//! most-routed missing experts of every layer replace the least-routed resident ones (the same ranking as the adaptive
+//! tier, `choose_swaps`, with the prompt's counts as the usage) in ONE batch of swaps queued on the tier's own copy
+//! stream. The verifier assembly that follows overlaps the copies; the first round's `apply_pending` lands them.
+//!
+//! Also here: `restore_placement`, which puts the tier back on the starting profile's set between requests, so an
+//! experiment can compare first-request behaviour with and without the seed inside one process.
+use super::{
+    contract::{Error, Result},
+    moe_weight_cache::MoeWeightCache,
+    original_serve_pool::CpuExpertPool,
+    original_serve_residency::{choose_swaps, Swap},
+    original_serve_verifier::driver_error,
+};
+use crate::model_binding::qwen4exp_input::ModelBinding;
+use leleka_cuda_driver::OriginalExpertCache;
+use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
+use std::rc::Rc;
+
+const LAYERS: usize = 48;
+const EXPERTS: usize = 512;
+
+/// What `LELEKA_ORIGINAL_SERVE_SEED=on` allows: every slot may change (the ranking's own gain floor decides).
+pub(crate) const DEFAULT_SEED_SWAPS: usize = 4096;
+
+/// One request's seed, for the operator's lines and the experiments.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct SeedReport {
+    /// Routed (layer, row) entries counted, divided by the layers and the top-k: the prompt rows the prefill routed.
+    pub(crate) rows: u64,
+    pub(crate) planned: usize,
+    pub(crate) plan_ms: f64,
+    pub(crate) queue_ms: f64,
+    /// Sum of the swaps' gains (routed rows won) and the most any layer changed.
+    pub(crate) gain: f64,
+    pub(crate) max_layer_swaps: usize,
+}
+
+/// The seed's swaps: `counts[layer * 512 + expert]` are the prompt's routed rows per expert, `keep` a credit for every
+/// resident expert (the blend with the profile's placement).
+pub(super) fn plan(counts: &[u32], cache: &OriginalExpertCache<'_>, max_swaps: usize, keep: f32) -> Vec<Swap> {
+    let mut usage: Vec<f32> = counts.iter().map(|&c| c as f32).collect();
+    if keep > 0.0 {
+        for layer in 0..LAYERS {
+            for expert in 0..EXPERTS {
+                if cache.resident_slot(layer, expert).is_some() {
+                    usage[layer * EXPERTS + expert] += keep;
+                }
+            }
+        }
+    }
+    choose_swaps(&usage, |layer, expert| cache.resident_slot(layer, expert).is_some(), max_swaps)
+}
+
+/// Queue `swaps` (any number, one expert per slot, distinct within a layer) on the tier's copy stream and arm the batch;
+/// the caller (or the next round's `apply_pending`) lands it. The source spans of a layer's incoming experts are opened
+/// under one fence (the direct CPU tier's admission when it is on).
+pub(super) fn queue_swaps<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    cpu: &mut CpuExpertPool<'_>,
+    swaps: &[Swap],
+) -> Result<()> {
+    let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
+    let mut layer_swaps: Vec<Vec<&Swap>> = vec![Vec::new(); LAYERS];
+    for swap in swaps {
+        layer_swaps.get_mut(swap.layer).ok_or(Error::InvalidExpert)?.push(swap);
+    }
+    for (layer, group) in layer_swaps.iter().enumerate() {
+        if group.is_empty() {
+            continue;
+        }
+        let incoming: Vec<u32> = group.iter().map(|s| s.incoming as u32).collect();
+        let spans: Vec<[ResidentExpertBankSpan; 3]> = match cpu.admitted_spans(layer as u32, &incoming) {
+            Some(admitted) => {
+                let admitted = admitted?;
+                if admitted.len() != group.len() || admitted.iter().any(|spans| !bank.eligible(spans)) {
+                    return Err(Error::IdentityMismatch);
+                }
+                admitted
+            }
+            None => incoming
+                .iter()
+                .map(|&expert| moe.original_expert_spans(binding, layer as u32, expert))
+                .collect::<Result<Vec<_>>>()?,
+        };
+        for (swap, spans) in group.iter().zip(spans) {
+            let slot = cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
+            cache.swap_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        }
+    }
+    cache.arm_swaps().map_err(|e| driver_error(&e))
+}
+
+/// Put the tier back on the starting set `initial` (the slots' owners right after the profile fill): per layer, the
+/// missing experts replace the resident ones the profile did not hold, blocking. Returns the swaps made.
+pub(super) fn restore_placement<'ctx>(
+    binding: &ModelBinding,
+    moe: &MoeWeightCache<'ctx>,
+    cache: &mut OriginalExpertCache<'ctx>,
+    cpu: &mut CpuExpertPool<'_>,
+    initial: &[(usize, usize)],
+) -> Result<usize> {
+    cache.wait_swaps().map_err(|e| driver_error(&e))?;
+    let mut wanted = vec![false; LAYERS * EXPERTS];
+    for &(layer, expert) in initial {
+        wanted[layer * EXPERTS + expert] = true;
+    }
+    let mut swaps = Vec::new();
+    for layer in 0..LAYERS {
+        let missing = (0..EXPERTS).filter(|&e| wanted[layer * EXPERTS + e] && cache.resident_slot(layer, e).is_none());
+        let surplus = (0..EXPERTS).filter(|&e| !wanted[layer * EXPERTS + e] && cache.resident_slot(layer, e).is_some());
+        for (incoming, outgoing) in missing.zip(surplus) {
+            swaps.push(Swap { gain: 0.0, layer, incoming, outgoing });
+        }
+    }
+    if swaps.is_empty() {
+        return Ok(0);
+    }
+    queue_swaps(binding, moe, cache, cpu, &swaps)?;
+    cache.wait_swaps().map_err(|e| driver_error(&e))?;
+    Ok(swaps.len())
+}
+
+/// The report of a planned batch (`rows`: from the counts).
+pub(super) fn summarize(counts: &[u32], swaps: &[Swap]) -> SeedReport {
+    let mut per_layer = [0usize; LAYERS];
+    for swap in swaps {
+        per_layer[swap.layer] += 1;
+    }
+    SeedReport {
+        rows: counts.iter().map(|&c| u64::from(c)).sum::<u64>() / (10 * LAYERS as u64),
+        planned: swaps.len(),
+        plan_ms: 0.0,
+        queue_ms: 0.0,
+        gain: swaps.iter().map(|s| f64::from(s.gain)).sum(),
+        max_layer_swaps: per_layer.into_iter().max().unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_counts_prompt_rows_and_the_busiest_layer() {
+        let mut counts = vec![0u32; LAYERS * EXPERTS];
+        // 3 rows routed to 10 experts in every layer
+        for layer in 0..LAYERS {
+            for expert in 0..10 {
+                counts[layer * EXPERTS + expert] = 3;
+            }
+        }
+        let swaps = [
+            Swap { gain: 4.0, layer: 2, incoming: 1, outgoing: 2 },
+            Swap { gain: 2.5, layer: 2, incoming: 3, outgoing: 4 },
+            Swap { gain: 9.0, layer: 7, incoming: 5, outgoing: 6 },
+        ];
+        let report = summarize(&counts, &swaps);
+        assert_eq!((report.rows, report.planned, report.max_layer_swaps), (3, 3, 2));
+        assert_eq!(report.gain, 15.5);
+        assert_eq!(summarize(&counts, &[]).max_layer_swaps, 0);
+    }
+
+    #[test]
+    fn the_seed_ranking_is_the_adaptive_tiers_with_the_prompts_counts() {
+        let mut usage = vec![0.0f32; LAYERS * EXPERTS];
+        // layer 3: resident 0 (never routed by the prompt) and 1 (routed 6 times); candidates 20 (9 rows), 21 (2 rows)
+        for (e, u) in [(1, 6.0), (20, 9.0), (21, 2.0)] {
+            usage[3 * EXPERTS + e] = u;
+        }
+        let resident = |l: usize, e: usize| l == 3 && e < 2;
+        let swaps = choose_swaps(&usage, resident, DEFAULT_SEED_SWAPS);
+        // (20 over 0): gain 9; (21 over 1): 2 < 6 + 1.5 stops
+        assert_eq!(swaps.len(), 1);
+        assert_eq!((swaps[0].layer, swaps[0].incoming, swaps[0].outgoing), (3, 20, 0));
+    }
+}
