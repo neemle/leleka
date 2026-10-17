@@ -6,6 +6,7 @@ use crate::model_binding::qwen4exp_input::{BindingIdentity, PLE_ROWS};
 use crate::model_binding::qwen4exp_kar_ple::KarPleBinding;
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 const CACHE_BYTES: usize = 64 * 1024 * 1024;
 const SLOTS: u32 = (CACHE_BYTES / 64) as u32;
 const OUTPUT_BYTES: usize = 16 * 160 * 4;
@@ -13,6 +14,125 @@ const OUTPUT_BYTES: usize = 16 * 160 * 4;
 struct Entry {
     slot: u32,
     age: u64,
+}
+/// Row numbers are dense small integers: SipHash costs more than the rest of a chunk's lookups together.
+#[derive(Default)]
+struct RowHasher(u64);
+impl Hasher for RowHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100000001b3);
+        }
+    }
+    fn write_u64(&mut self, value: u64) {
+        let mut x = value.wrapping_add(0x9e3779b97f4a7c15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+        self.0 = x ^ (x >> 31);
+    }
+}
+type RowMap<V> = HashMap<u64, V, BuildHasherDefault<RowHasher>>;
+/// A chunk's PLE rows resolved to cache slots (`KarPleCache::stage_batch`): the update records the device must
+/// scatter and the slot of every row, plus the mapping changes `commit` publishes once the device has accepted them.
+pub(super) struct KarPleStaged {
+    updates: Vec<u8>,
+    slots: Vec<u32>,
+    inserts: Vec<(u64, u32, Option<u64>)>,
+    next_slot: u32,
+    stamp: u64,
+}
+impl KarPleStaged {
+    pub(super) fn updates(&self) -> &[u8] {
+        &self.updates
+    }
+    pub(super) fn slots(&self) -> &[u32] {
+        &self.slots
+    }
+}
+/// Rows of a chunk against the cache map: the slot of every row the cache holds (its age refreshed to `stamp`), and
+/// the distinct rows it lacks with, per position, which of them the position names (`u32::MAX` placeholder in `slots`).
+struct Lookup {
+    slots: Vec<u32>,
+    miss_rows: Vec<u64>,
+    pending: Vec<(u32, u32)>,
+}
+fn lookup_rows(entries: &mut RowMap<Entry>, rows: &[[u64; 16]], stamp: u64) -> Result<Lookup> {
+    let total = rows.len().checked_mul(16).ok_or(Error::Overflow)?;
+    let mut slots = Vec::new();
+    slots
+        .try_reserve_exact(total)
+        .map_err(|_| Error::InputAllocation)?;
+    let mut miss_rows = Vec::<u64>::new();
+    let mut miss_of = RowMap::<u32>::default();
+    let mut pending = Vec::<(u32, u32)>::new();
+    for (at, row) in rows.iter().flatten().enumerate() {
+        if let Some(entry) = entries.get_mut(row) {
+            entry.age = stamp;
+            slots.push(entry.slot);
+            continue;
+        }
+        let miss = match miss_of.get(row) {
+            Some(&m) => m,
+            None => {
+                let m = u32::try_from(miss_rows.len()).map_err(|_| Error::Overflow)?;
+                miss_rows.push(*row);
+                miss_of.insert(*row, m);
+                m
+            }
+        };
+        slots.push(u32::MAX);
+        pending.push((at as u32, miss));
+    }
+    Ok(Lookup {
+        slots,
+        miss_rows,
+        pending,
+    })
+}
+/// A slot for each missing row: free slots first (`next_slot..capacity`), then the least recently used rows the chunk
+/// did not touch (age below `stamp`). Returns the slot and the evicted row (if any) per miss, and the new `next_slot`.
+#[allow(clippy::type_complexity)]
+fn assign_slots(
+    entries: &RowMap<Entry>,
+    next_slot: u32,
+    capacity: u32,
+    stamp: u64,
+    misses: usize,
+) -> Result<(Vec<u32>, Vec<Option<u64>>, u32)> {
+    let free = (capacity - next_slot) as usize;
+    let from_free = free.min(misses);
+    let mut miss_slot = Vec::<u32>::new();
+    miss_slot
+        .try_reserve_exact(misses)
+        .map_err(|_| Error::InputAllocation)?;
+    let mut victims = Vec::<Option<u64>>::new();
+    victims
+        .try_reserve_exact(misses)
+        .map_err(|_| Error::InputAllocation)?;
+    for i in 0..from_free {
+        miss_slot.push(next_slot + i as u32);
+        victims.push(None);
+    }
+    let need = misses - from_free;
+    if need > 0 {
+        let mut candidates: Vec<(u64, u64, u32)> = entries
+            .iter()
+            .filter(|(_, e)| e.age < stamp)
+            .map(|(r, e)| (e.age, *r, e.slot))
+            .collect();
+        if candidates.len() < need {
+            return Err(Error::InvalidDimension);
+        }
+        candidates.select_nth_unstable_by_key(need - 1, |c| (c.0, c.1));
+        for c in &candidates[..need] {
+            miss_slot.push(c.2);
+            victims.push(Some(c.1));
+        }
+    }
+    Ok((miss_slot, victims, next_slot + from_free as u32))
 }
 struct Miss {
     row: u64,
@@ -30,7 +150,7 @@ pub(crate) struct KarPleCache<'ctx> {
     binding: BindingIdentity,
     archive: [u8; 32],
     profile: [u8; 32],
-    entries: HashMap<u64, Entry>,
+    entries: RowMap<Entry>,
     next_slot: u32,
     age: u64,
     failed: bool,
@@ -81,7 +201,7 @@ impl<'ctx> KarPleCache<'ctx> {
             binding: binding.identity(),
             archive: *binding.archive_digest(),
             profile: *binding.profile_digest(),
-            entries: HashMap::new(),
+            entries: RowMap::default(),
             next_slot: 0,
             age: 0,
             failed: false,
@@ -89,6 +209,97 @@ impl<'ctx> KarPleCache<'ctx> {
     }
     pub(super) fn context_matches(&self, context: &Context<'_>) -> bool {
         std::ptr::eq(self.context, context)
+    }
+    /// The device cache and the partition books, for `OriginalPromptDevice::initialize_staged`.
+    pub(super) fn device_parts(&mut self) -> (&mut DeviceBuffer<'ctx>, &DeviceBuffer<'ctx>) {
+        (&mut self.cache, &self.books)
+    }
+    /// A device failure after `stage_batch` may have scattered into the cache: no mapping is trusted again.
+    pub(super) fn invalidate(&mut self) {
+        self.failed = true;
+    }
+    /// `gather` for every PLE row of a chunk at once, on the device. Nothing is gathered here: this resolves each of
+    /// the `rows.len() * 16` rows to a cache slot (reading the archive packets of the rows the cache lacks, in
+    /// parallel), assigns slots to the misses (free slots first, then the least recently used rows the chunk does
+    /// not use) and returns the update records and slot table the driver scatters and decodes with. The decoded
+    /// value of a row depends only on its packet, so the placement never changes a value. The mapping changes
+    /// (`commit`) happen only after the device accepted the chunk.
+    pub(super) fn stage_batch(
+        &mut self,
+        binding: &KarPleBinding,
+        rows: &[[u64; 16]],
+    ) -> Result<KarPleStaged> {
+        if self.failed {
+            return Err(Error::CudaExecution);
+        }
+        if !binding.matches(&self.binding)
+            || &self.archive != binding.archive_digest()
+            || &self.profile != binding.profile_digest()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        if rows.is_empty() || rows.iter().flatten().any(|r| *r >= PLE_ROWS) {
+            return Err(Error::InvalidDimension);
+        }
+        let stamp = self.age.checked_add(1).ok_or(Error::Overflow)?;
+        let Lookup {
+            mut slots,
+            miss_rows,
+            pending,
+        } = lookup_rows(&mut self.entries, rows, stamp)?;
+        let packets = if miss_rows.is_empty() {
+            Vec::new()
+        } else {
+            binding
+                .read_rows_batch(&miss_rows)
+                .map_err(super::input::binding_error)?
+        };
+        let misses = miss_rows.len();
+        let (miss_slot, victims, next_slot) =
+            assign_slots(&self.entries, self.next_slot, SLOTS, stamp, misses)?;
+        for (at, miss) in pending {
+            slots[at as usize] = miss_slot[miss as usize];
+        }
+        let mut updates = Vec::new();
+        updates
+            .try_reserve_exact(misses * 56)
+            .map_err(|_| Error::InputAllocation)?;
+        let mut inserts = Vec::new();
+        inserts
+            .try_reserve_exact(misses)
+            .map_err(|_| Error::InputAllocation)?;
+        for (i, packet) in packets.iter().enumerate() {
+            updates.extend_from_slice(&miss_slot[i].to_le_bytes());
+            updates.extend_from_slice(packet.payload());
+            updates.extend_from_slice(&packet.partition().to_le_bytes());
+            inserts.push((miss_rows[i], miss_slot[i], victims[i]));
+        }
+        Ok(KarPleStaged {
+            updates,
+            slots,
+            inserts,
+            next_slot,
+            stamp,
+        })
+    }
+    /// Publish the mapping of a chunk the device decoded and found finite.
+    pub(super) fn commit(&mut self, staged: KarPleStaged) {
+        for (_, _, victim) in &staged.inserts {
+            if let Some(victim) = victim {
+                self.entries.remove(victim);
+            }
+        }
+        for (row, slot, _) in staged.inserts {
+            self.entries.insert(
+                row,
+                Entry {
+                    slot,
+                    age: staged.stamp,
+                },
+            );
+        }
+        self.next_slot = staged.next_slot;
+        self.age = staged.stamp;
     }
     pub(super) fn gather(
         &mut self,
@@ -313,5 +524,173 @@ mod row_parity_probe {
             }
             done += 16;
         }
+    }
+
+    #[test]
+    #[ignore = "reads the real 55 GB KAR archive (full payload verification); set LELEKA_PLE_PROBE_ARCHIVE"]
+    fn batch_read_equals_the_sixteen_row_reads() {
+        let archive = std::env::var("LELEKA_PLE_PROBE_ARCHIVE").expect("archive path");
+        let file = std::fs::File::open(archive).expect("archive opens");
+        let inspection = KarInspection::inspect(file).expect("inspect");
+        let artifact =
+            VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), pinned_profile().unwrap())
+                .expect("pinned verify");
+        let identity = BindingIdentity::test_identity();
+        let binding = KarPleBinding::new(&identity, artifact).expect("binding");
+        // a deterministic spread over the whole table plus the first and last rows, more than one reader thread's share
+        let mut state = 0x9e3779b97f4a7c15u64;
+        let mut rows: Vec<u64> = (0..40_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % PLE_ROWS
+            })
+            .collect();
+        rows[0] = 0;
+        rows[1] = PLE_ROWS - 1;
+        while rows.len() % 16 != 0 {
+            rows.push(7);
+        }
+        let batch = binding.read_rows_batch(&rows).expect("batch read");
+        assert_eq!(batch.len(), rows.len());
+        for (i, chunk) in rows.chunks_exact(16).enumerate() {
+            let sixteen = binding.read_rows(chunk.try_into().unwrap()).expect("16-row read");
+            for (j, packet) in sixteen.iter().enumerate() {
+                assert_eq!(packet.payload(), batch[i * 16 + j].payload(), "row {}", chunk[j]);
+                assert_eq!(packet.partition(), batch[i * 16 + j].partition(), "row {}", chunk[j]);
+            }
+        }
+        println!("batch read equals the 16-row reads for {} rows", rows.len());
+    }
+}
+
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    /// What `KarPleCache::commit` does to the map, over the pure parts.
+    fn apply(
+        entries: &mut RowMap<Entry>,
+        lookup: &Lookup,
+        miss_slot: &[u32],
+        victims: &[Option<u64>],
+        stamp: u64,
+    ) {
+        for victim in victims.iter().flatten() {
+            entries.remove(victim);
+        }
+        for (i, row) in lookup.miss_rows.iter().enumerate() {
+            entries.insert(
+                *row,
+                Entry {
+                    slot: miss_slot[i],
+                    age: stamp,
+                },
+            );
+        }
+    }
+    fn chunk(rows: &[u64]) -> Vec<[u64; 16]> {
+        rows.chunks(16)
+            .map(|c| std::array::from_fn(|i| c[i % c.len()]))
+            .collect()
+    }
+    /// Every row maps to one slot and no slot serves two rows.
+    fn consistent(entries: &RowMap<Entry>) {
+        let mut seen = std::collections::HashSet::new();
+        for entry in entries.values() {
+            assert!(seen.insert(entry.slot), "slot {} serves two rows", entry.slot);
+        }
+    }
+
+    #[test]
+    fn a_fresh_chunk_gets_distinct_free_slots_and_duplicates_share_one() {
+        let mut entries = RowMap::<Entry>::default();
+        let rows = chunk(&[10, 20, 10, 30, 20, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140]);
+        let lookup = lookup_rows(&mut entries, &rows, 1).unwrap();
+        assert_eq!(lookup.miss_rows.len(), 14);
+        let (miss_slot, victims, next) = assign_slots(&entries, 0, 100, 1, lookup.miss_rows.len()).unwrap();
+        assert_eq!(next, 14);
+        assert!(victims.iter().all(Option::is_none));
+        let mut slots = lookup.slots.clone();
+        for (at, miss) in &lookup.pending {
+            slots[*at as usize] = miss_slot[*miss as usize];
+        }
+        assert!(slots.iter().all(|s| *s < 14));
+        assert_eq!(slots[0], slots[2]);
+        assert_eq!(slots[1], slots[4]);
+        apply(&mut entries, &lookup, &miss_slot, &victims, 1);
+        consistent(&entries);
+        assert_eq!(entries.len(), 14);
+    }
+
+    #[test]
+    fn hits_keep_their_slots_and_refresh_their_age() {
+        let mut entries = RowMap::<Entry>::default();
+        let first = chunk(&[1, 2, 3, 4]);
+        let lookup = lookup_rows(&mut entries, &first, 1).unwrap();
+        let (slot, victims, _) = assign_slots(&entries, 0, 8, 1, lookup.miss_rows.len()).unwrap();
+        apply(&mut entries, &lookup, &slot, &victims, 1);
+        let before: Vec<(u64, u32)> = [1u64, 2, 3, 4].iter().map(|r| (*r, entries[r].slot)).collect();
+        let second = chunk(&[3, 4, 5, 6]);
+        let lookup = lookup_rows(&mut entries, &second, 2).unwrap();
+        assert_eq!(lookup.miss_rows, vec![5, 6]);
+        assert_eq!(entries[&3].age, 2);
+        assert_eq!(entries[&1].age, 1);
+        for (row, slot) in before {
+            assert_eq!(entries[&row].slot, slot);
+        }
+    }
+
+    #[test]
+    fn a_full_cache_evicts_the_oldest_rows_the_chunk_does_not_touch() {
+        let mut entries = RowMap::<Entry>::default();
+        let capacity = 12u32;
+        let mut next = 0u32;
+        // chunk 1 fills 12 slots with rows 100..112 (stamp 1), chunk 2 refreshes 100..104 (stamp 2)
+        let rows1: Vec<u64> = (100..112).collect();
+        let lookup = lookup_rows(&mut entries, &chunk(&rows1), 1).unwrap();
+        let (slot, victims, n) = assign_slots(&entries, next, capacity, 1, lookup.miss_rows.len()).unwrap();
+        apply(&mut entries, &lookup, &slot, &victims, 1);
+        next = n;
+        assert_eq!(next, capacity);
+        let lookup = lookup_rows(&mut entries, &chunk(&[100, 101, 102, 103]), 2).unwrap();
+        assert!(lookup.miss_rows.is_empty());
+        // chunk 3 touches 100, 101 and needs four new rows: the victims are the four oldest of 104..112 (age 1)
+        let rows3 = [100u64, 101, 500, 501, 502, 503];
+        let lookup = lookup_rows(&mut entries, &chunk(&rows3), 3).unwrap();
+        assert_eq!(lookup.miss_rows, vec![500, 501, 502, 503]);
+        let (slot, victims, n) = assign_slots(&entries, next, capacity, 3, lookup.miss_rows.len()).unwrap();
+        assert_eq!(n, capacity);
+        let evicted: Vec<u64> = victims.iter().map(|v| v.expect("eviction")).collect();
+        assert!(evicted.iter().all(|r| (104..112).contains(r)), "{evicted:?}");
+        let distinct: std::collections::HashSet<_> = slot.iter().collect();
+        assert_eq!(distinct.len(), 4);
+        // the evicted rows' slots are the ones handed out
+        for (i, v) in evicted.iter().enumerate() {
+            assert_eq!(entries[v].slot, slot[i]);
+        }
+        apply(&mut entries, &lookup, &slot, &victims, 3);
+        consistent(&entries);
+        assert_eq!(entries.len(), capacity as usize);
+        for r in [100u64, 101, 102, 103, 500, 501, 502, 503] {
+            assert!(entries.contains_key(&r), "row {r}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_that_needs_more_slots_than_the_untouched_rows_hold_is_refused() {
+        let mut entries = RowMap::<Entry>::default();
+        let lookup = lookup_rows(&mut entries, &chunk(&(0..8).collect::<Vec<_>>()), 1).unwrap();
+        let (slot, victims, next) = assign_slots(&entries, 0, 8, 1, lookup.miss_rows.len()).unwrap();
+        apply(&mut entries, &lookup, &slot, &victims, 1);
+        // touches 6 of the 8 rows and needs 4 new ones: only 2 rows are evictable
+        let lookup = lookup_rows(&mut entries, &chunk(&[0, 1, 2, 3, 4, 5, 90, 91, 92, 93]), 2).unwrap();
+        assert_eq!(lookup.miss_rows.len(), 4);
+        assert_eq!(
+            assign_slots(&entries, next, 8, 2, 4).err(),
+            Some(Error::InvalidDimension)
+        );
     }
 }

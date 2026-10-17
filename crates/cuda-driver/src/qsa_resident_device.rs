@@ -15,16 +15,20 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         if self.context.allocated_bytes().checked_add(needed).is_none_or(|x|x>self.context.budget_bytes())||self.context.memory_info()?.0<needed{return Err(Error::BudgetExceeded)}
         let start=resident.checkpoint(ws)?;let raw_rows=self.context.allocate(t*512)?;
         let(w,gamma)=self.admit(&read,&weights,ws)?;let half=common(&read,S::MixedHalf,5120)?;let high=common(&read,S::MixedHigh,5120)?;
-        for(i,name,n)in[(0,"Kc",512),(1,"Vc",512),(2,"Qf",12288),(3,"idx_raw",128),(4,"q_idx",512)]{self.project(&read,ws,w[i],if i<3{Some(weights.kinds[i])}else{None},n,2560,if i<3{half}else{high},arena_span(&read,name,n*4)?)?;}
+        let timed=crate::command_profile::enabled();let mut mark=std::time::Instant::now();
+        for(i,name,n)in[(0,"Kc",512),(1,"Vc",512),(2,"Qf",12288),(3,"idx_raw",128),(4,"q_idx",512)]{self.project(&read,ws,w[i],if i<3{Some(weights.kinds[i])}else{None},n,2560,if i<3{half}else{high},arena_span(&read,name,n*4)?)?;
+            if timed{crate::command_profile::add("qsa",i+1,["proj K","proj V","proj Q","proj idxK","proj idxQ"][i],mark.elapsed());mark=std::time::Instant::now();}}
         let steps=self.own(self.steps.as_ref().ok_or(Error::ContextPoisoned)?,self.capacity*16,4)?.checked_subspan(self.capacity*16,0,t*16)?;
         let out=[arena_span(&read,"Kc",2048)?,arena_span(&read,"Vc",2048)?,arena_span(&read,"q",24576)?,arena_span(&read,"sel_ids",CAP*4)?,steps];
         let raw=arena_span(&read,"idx_raw",512)?;let qfull=arena_span(&read,"Qf",49152)?;let iq=arena_span(&read,"q_idx",2048)?;
         let index=self.index.as_mut().ok_or(Error::ContextPoisoned)?;
         resident.in_flight=true;resident.unpublished=true;
         let operation=resident.placed(index,|w|w.run_resident_arena(p0,t as u32,raw,qfull,iq,gamma,out,ws,false));
+        if timed{crate::command_profile::add("qsa",6,"index+norm+rope run",mark.elapsed());mark=std::time::Instant::now();}
         if let Err(primary)=operation{let cleanup=resident.restore_private(ws,&start);if cleanup.is_ok(){resident.in_flight=false;}if self.context.is_poisoned(){std::mem::forget(raw_rows)}else{drop(raw_rows)}return combine(Err(primary),cleanup)}
         let retained=raw_rows.handle.ok_or(Error::ContextPoisoned)?;
         if let Err(primary)=resident.copy_ranges(ws,&[(raw,retained,t*512)]){let cleanup=resident.restore_private(ws,&start);if cleanup.is_ok(){resident.in_flight=false;}if self.context.is_poisoned(){std::mem::forget(raw_rows)}else{drop(raw_rows)}return combine(Err(primary),cleanup)}
+        if timed{crate::command_profile::add("qsa",7,"copy raw rows",mark.elapsed());}
         resident.provisional_end(p+t);
         let batch=OriginalQsaIndexBatch{owner:resident,start,raw:Some(raw_rows),gamma:weights.norms[3],rows:t};
         Ok(OriginalQsaResidentSelection{owner:self,read,p0,batch})
@@ -69,15 +73,20 @@ impl<'lease,'index,'weights,'arena,'loan,'ctx> OriginalQsaResidentSelection<'lea
         }
         for(name,width)in[("attn",24576),("attn_h",12288),("Qf",49152)]{if weight.overlaps(bytes,arena_span(&self.read,name,width)?,t*width){return Err(Error::OutputAliasesInput)}}
         if weight.overlaps(bytes,common(&self.read,S::Block,10240)?,t*10240){return Err(Error::OutputAliasesInput)}
+        let timed=crate::command_profile::enabled();let mut mark=std::time::Instant::now();
         let appended=kv.append_resident_arena(ws,stage,prior,&self)?;
+        if timed{crate::command_profile::add("qsa",11,"kv append",mark.elapsed());mark=std::time::Instant::now();}
         attention.attend_resident_arena(ws,stage,kv,appended.final_prefix(),&self)?;
+        if timed{crate::command_profile::add("qsa",12,"attend",mark.elapsed());mark=std::time::Instant::now();}
         let input=arena_span(&self.read,"attn",24576)?;let qf=arena_span(&self.read,"Qf",49152)?;let half=arena_span(&self.read,"attn_h",12288)?;
         let mut args=KernelArguments::new(vec![B::Address(input),B::Address(qf),B::Address(half),B::I64(t as i64)]);
         let context=self.owner.context;let blas=ws.blas()?;let guard=context.enter().map_err(|e|{context.poison();context.retain_driver();e})?;
         let op=self.owner.gate.as_ref().ok_or(Error::ContextPoisoned)?.launch(0,(t*6144).div_ceil(256)as u32,256,blas.stream(),&mut args);
         let sync=blas.synchronize();let pop=guard.finish();if op.is_err()||sync.is_err()||pop.is_err(){self.owner.failed=true;context.poison();context.retain_driver()}
         if sync.is_err()||pop.is_err(){std::mem::forget(args)}let result=combine(combine(op,sync),pop);if result.is_err(){ws.mark_failed();return result.map(|()|unreachable!("failed gate"))}
+        if timed{crate::command_profile::add("qsa",13,"gate",mark.elapsed());mark=std::time::Instant::now();}
         self.owner.project(&self.read,ws,weight,Some(out_kind),2560,6144,half,common(&self.read,S::Block,10240)?)?;
+        if timed{crate::command_profile::add("qsa",14,"proj out",mark.elapsed());}
         Ok(appended)
     }
 }
@@ -108,7 +117,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
             owner.scratch=Some(context.allocate(SCRATCH)?);owner.steps=Some(context.allocate(capacity*16)?);
             let guard=context.enter().map_err(|e|{context.poison();context.retain_driver();e})?;
             let load=(||->Result<()>{owner.index.as_mut().ok_or(Error::ContextPoisoned)?.module=Some(Module::load(INDEX,SELECT,POSTOPS,DECODE_POSTOPS)?);
-                owner.dequant=Some(KernelModule::load(concat!(include_str!("offline_native_dequant_f16.ptx"),"\0").as_bytes(),&[c"leleka_native_dequant_f16_q4_k",c"leleka_native_dequant_f16_q5_k",c"leleka_native_dequant_f16_q6_k",c"leleka_native_dequant_f16_iq4_xs"])?);
+                owner.dequant=Some(if crate::prefill_stage::fast_dequant(){KernelModule::load(crate::prefill_stage::PTX,crate::prefill_stage::ENTRIES)?}else{KernelModule::load(concat!(include_str!("offline_native_dequant_f16.ptx"),"\0").as_bytes(),&[c"leleka_native_dequant_f16_q4_k",c"leleka_native_dequant_f16_q5_k",c"leleka_native_dequant_f16_q6_k",c"leleka_native_dequant_f16_iq4_xs"])?});
                 owner.pack=Some(KernelModule::load(concat!(include_str!("qsa_native_batch.ptx"),"\0").as_bytes(),&[c"qsa_pack",c"qsa_gate_pack",c"qsa_scan_half"])?);
                 owner.gate=Some(KernelModule::load(GATE_PTX,&[c"qsa_prompt_device_gate"])?);Ok(())})();
             let pop=guard.finish();if pop.is_err(){context.poison();context.retain_driver()}combine(load,pop)?;

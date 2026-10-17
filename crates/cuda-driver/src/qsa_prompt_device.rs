@@ -38,7 +38,8 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
             owner.scratch=Some(context.allocate(SCRATCH)?);owner.steps=Some(context.allocate(capacity*16)?);
             let guard=context.enter().map_err(|e|{context.poison();context.retain_driver();e})?;
             let load=(||->Result<()>{owner.index.as_mut().ok_or(Error::ContextPoisoned)?.module=Some(Module::load(INDEX,SELECT,POSTOPS,DECODE_POSTOPS)?);
-                owner.dequant=Some(KernelModule::load(concat!(include_str!("offline_native_dequant_f16.ptx"),"\0").as_bytes(),&[c"leleka_native_dequant_f16_q4_k",c"leleka_native_dequant_f16_q5_k",c"leleka_native_dequant_f16_q6_k",c"leleka_native_dequant_f16_iq4_xs"])?);
+                owner.dequant=Some(if crate::prefill_stage::fast_dequant(){KernelModule::load(crate::prefill_stage::PTX,crate::prefill_stage::ENTRIES)?}
+                    else{KernelModule::load(concat!(include_str!("offline_native_dequant_f16.ptx"),"\0").as_bytes(),&[c"leleka_native_dequant_f16_q4_k",c"leleka_native_dequant_f16_q5_k",c"leleka_native_dequant_f16_q6_k",c"leleka_native_dequant_f16_iq4_xs"])?});
                 owner.pack=Some(KernelModule::load(concat!(include_str!("qsa_native_batch.ptx"),"\0").as_bytes(),&[c"qsa_pack",c"qsa_gate_pack",c"qsa_scan_half"])?);
                 owner.gate=Some(KernelModule::load(GATE_PTX,&[c"qsa_prompt_device_gate"])?);Ok(())})();
             let pop=guard.finish();if pop.is_err(){context.poison();context.retain_driver()}combine(load,pop)?;
@@ -64,7 +65,10 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
     fn project(&mut self,read:&OriginalDeviceGrRead<'_, '_, '_>,ws:&mut NativeBatchWorkspace<'ctx>,weight:ffi::BufferHandle,kind:Option<QsaNativeKind>,n:usize,k:usize,x:ffi::BufferHandle,output:ffi::BufferHandle)->Result<()>{
         let t=read.rows();let status=self.index.as_ref().ok_or(Error::ContextPoisoned)?.handle(10,64)?;
         let scratch=self.own(self.scratch.as_ref().ok_or(Error::ContextPoisoned)?,SCRATCH,4)?.checked_subspan(SCRATCH,0,n*k*2)?;
-        let mut dequant=KernelArguments::new(vec![B::Address(weight),B::I64((k/256*kind.map_or(0,native_block))as i64),B::I64(0),B::I64(n as i64),B::I64((k/32)as i64),B::Address(scratch)]);
+        // element-parallel dequantization of prefill_stage.cu (same FP16 bits) unless LELEKA_PREFILL_FAST_DEQUANT=0
+        let fast=crate::prefill_stage::fast_dequant();
+        let mut dequant=if fast{KernelArguments::new(vec![B::Address(weight),B::I64((k/256*kind.map_or(0,native_block))as i64),B::I64((n*k)as i64),B::I64((k/32)as i64),B::Address(scratch)])}
+            else{KernelArguments::new(vec![B::Address(weight),B::I64((k/256*kind.map_or(0,native_block))as i64),B::I64(0),B::I64(n as i64),B::I64((k/32)as i64),B::Address(scratch)])};
         let mut input=KernelArguments::new(vec![B::Address(x),B::Address(status),B::I64((t*k)as i64),B::U32(0),B::U32(if kind.is_some(){0x7c00}else{0x7f80})]);
         let lower=if self.packing==QsaNativePacking::HighAndLow&&kind.is_none(){Some(common(read,S::MixedLow,5120)?)}else{None};
         let mut low=lower.map(|h|KernelArguments::new(vec![B::Address(h),B::Address(status),B::I64((t*k)as i64),B::U32(0),B::U32(0x7f80)]));
@@ -75,7 +79,9 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         let op=(||->Result<()>{context.driver.api.copy_from(status,&zero)?;context.driver.api.synchronize()?;
             self.pack.as_ref().ok_or(Error::ContextPoisoned)?.launch(2,(t*k).div_ceil(256)as u32,256,blas.stream(),&mut input)?;
             if let Some(args)=&mut low{self.pack.as_ref().ok_or(Error::ContextPoisoned)?.launch(2,(t*k).div_ceil(256)as u32,256,blas.stream(),args)?;}
-            if let Some(kind)=kind{self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(native_entry(kind),(n*k/32).div_ceil(256)as u32,256,blas.stream(),&mut dequant)?;
+            if let Some(kind)=kind{
+                if fast{self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(crate::prefill_stage::DEQUANT_FIRST+match kind{QsaNativeKind::Q4K=>1,QsaNativeKind::Q5K=>2,QsaNativeKind::Q6K=>3,QsaNativeKind::Iq4Xs=>5},(n*k).div_ceil(256)as u32,256,blas.stream(),&mut dequant)?;}
+                else{self.dequant.as_ref().ok_or(Error::ContextPoisoned)?.launch(native_entry(kind),(n*k/32).div_ceil(256)as u32,256,blas.stream(),&mut dequant)?;}
                 self.pack.as_ref().ok_or(Error::ContextPoisoned)?.launch(2,(n*k).div_ceil(256)as u32,256,blas.stream(),&mut weight_scan)?;blas.gemm_f16(x,scratch,output,t as i32,n as i32,k as i32,&1.,&0.)?;
             }else{blas.gemm_bf16(x,weight,output,t as i32,n as i32,k as i32,&1.,&0.)?;if let Some(lower)=lower{blas.gemm_bf16(lower,weight,output,t as i32,n as i32,k as i32,&1.,&1.)?;}}
             self.index.as_ref().and_then(|i|i.module.as_ref()).ok_or(Error::ContextPoisoned)?.launch(Launch::Scan((t*n)as u32),blas.stream(),&mut scan)?;Ok(())})();

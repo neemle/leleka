@@ -18,6 +18,9 @@ pub(super) struct InputReady {
     streams: ResidualStreams,
     ple: Box<[f32]>,
     ple_rows: [u64; 16],
+    /// The batched prefill stages the row values on the device (`StagedInput`): `streams` and `ple` are empty, and
+    /// only the Original prompt path (`PromptDeviceRows::initialize`) may consume such an input.
+    deferred: bool,
 }
 
 pub(super) struct ResidualStreams {
@@ -64,6 +67,34 @@ impl InputReady {
     }
     pub(super) fn ple_rows(&self) -> &[u64; 16] {
         &self.ple_rows
+    }
+    pub(super) fn is_deferred(&self) -> bool {
+        self.deferred
+    }
+}
+
+/// The chunk-wide form of the prompt inputs that `consume_kar_deferred` collects: each distinct token's embedding
+/// row once (little-endian f32 bytes), the per-row index into them and the sixteen PLE rows of every position.
+/// The device broadcasts the embeddings to the four residual streams and decodes the PLE rows itself.
+#[derive(Default)]
+pub(super) struct StagedInput {
+    unique: std::collections::HashMap<u32, u32>,
+    embedding_bytes: Vec<u8>,
+    index: Vec<u32>,
+    rows: Vec<[u64; 16]>,
+}
+impl StagedInput {
+    pub(super) fn embedding_rows(&self) -> &[u8] {
+        &self.embedding_bytes
+    }
+    pub(super) fn embedding_index(&self) -> &[u32] {
+        &self.index
+    }
+    pub(super) fn ple_rows(&self) -> &[[u64; 16]] {
+        &self.rows
+    }
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
     }
 }
 
@@ -128,6 +159,64 @@ impl InputStage {
             streams,
             ple,
             ple_rows: rows,
+            deferred: false,
+        })
+    }
+    /// `consume_kar` for the batched Original prompt: the same identity, token, position and predecessor checks, but
+    /// neither the residual streams nor the PLE row are materialised. The token's embedding row is decoded once per
+    /// chunk and kept in `staged`; the PLE rows it selects are recorded for the chunk-wide device gather.
+    pub(super) fn consume_kar_deferred(
+        binding: &ModelBinding,
+        cache: &kar_cache::KarPleCache<'_>,
+        token: TokenId,
+        pos: Position,
+        txn: &mut QwenStepTxn,
+        staged: &mut StagedInput,
+    ) -> Result<InputReady> {
+        let kar = binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
+        if !kar.matches(&binding.identity()) || !cache.context_matches(txn.cuda_context()?) {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_ids(binding.input_constants(), token, pos)?;
+        txn.validate_binding(&binding.identity())?;
+        txn.validate_input(token, pos)?;
+        let rows = hash::rows(
+            token.get(),
+            txn.input_predecessors()?,
+            binding.input_constants(),
+        )?;
+        let unique = match staged.unique.get(&token.get()) {
+            Some(&u) => u,
+            None => {
+                let embedding = binding.embedding_row(token.get()).map_err(binding_error)?;
+                if embedding.len() != EMBEDDING_VALUES {
+                    return Err(Error::InvalidDimension);
+                }
+                if embedding.iter().any(|v| !v.is_finite()) {
+                    return Err(Error::NonFinite);
+                }
+                let u = u32::try_from(staged.unique.len()).map_err(|_| Error::Overflow)?;
+                staged
+                    .embedding_bytes
+                    .try_reserve(EMBEDDING_VALUES * 4)
+                    .map_err(|_| Error::InputAllocation)?;
+                for v in embedding.iter() {
+                    staged.embedding_bytes.extend_from_slice(&v.to_le_bytes());
+                }
+                staged.unique.insert(token.get(), u);
+                u
+            }
+        };
+        staged.index.push(unique);
+        staged.rows.push(rows);
+        Ok(InputReady {
+            binding: binding.identity(),
+            token,
+            position: pos,
+            streams: ResidualStreams { values: Box::default() },
+            ple: Box::default(),
+            ple_rows: rows,
+            deferred: true,
         })
     }
     /// The PLE input rows of one verifier window: for each input token, the sixteen PLE rows its
@@ -207,6 +296,7 @@ impl InputStage {
             streams,
             ple,
             ple_rows: rows,
+            deferred: false,
         })
     }
 }
@@ -286,6 +376,7 @@ impl InputReady {
             },
             ple: vec![0.0; EMBEDDING_VALUES].into_boxed_slice(),
             ple_rows: [0; 16],
+            deferred: false,
         }
     }
 }

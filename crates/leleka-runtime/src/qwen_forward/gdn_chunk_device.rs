@@ -6,6 +6,10 @@ use super::*;
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
 use std::{cell::Cell, rc::Rc};
 
+fn mirror_reuse_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_MIRROR").map_or(true, |v| v != "0"))
+}
 pub(in crate::qwen_forward) const CHUNK_DEVICE_CHARGE: usize = 2 * STATE_ELEMENTS * 4 + 4;
 
 pub(in crate::qwen_forward) struct ChunkEdge {
@@ -145,7 +149,18 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             owner.history = Some(history.into_boxed_slice());
             // One canonical upload per layer/chunk, even on an old mirror hit.
             // No position-only key or intermediate host state is manufactured.
-            owner.state = Some(upload(context, owner.start.prior().values())?);
+            // LELEKA_PREFILL_GDN_MIRROR=0: always upload the canonical host values (the A/B arm)
+            let resident = if mirror_reuse_enabled() {
+                cache
+                    .gdn_mirror(binding, owner.start.prior().layer().get(), context)?
+                    .take_resident_for(owner.start.prior())?
+            } else {
+                None
+            };
+            owner.state = Some(match resident {
+                Some(buffer) => buffer,
+                None => upload(context, owner.start.prior().values())?,
+            });
             owner.next = Some(allocate(context, STATE_ELEMENTS)?);
             owner.guard = Some(cache.take_gdn_guard(binding, context)?);
             Ok(())

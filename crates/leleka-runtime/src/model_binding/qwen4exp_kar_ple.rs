@@ -294,6 +294,22 @@ impl KarPleBinding {
             partition: p.partition(),
         }))
     }
+    /// `read_rows` for any number of rows (the batched prefill's cache misses).
+    pub(crate) fn read_rows_batch(&self, rows: &[u64]) -> InputResult<Vec<KarRowPacket>> {
+        let packets = self
+            .archive
+            .try_borrow()
+            .map_err(|_| InputBindingError::Busy)?
+            .read_rows_batch(rows)
+            .map_err(error)?;
+        Ok(packets
+            .into_iter()
+            .map(|p| KarRowPacket {
+                payload: *p.payload(),
+                partition: p.partition(),
+            })
+            .collect())
+    }
 }
 fn error(error: KarError) -> InputBindingError {
     match error {
