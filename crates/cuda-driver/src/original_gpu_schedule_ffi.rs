@@ -41,14 +41,6 @@ mod platform {
     type End = unsafe extern "C" fn(Handle, *mut Handle) -> i32;
     type Nodes = unsafe extern "C" fn(Handle, *mut Handle, *mut usize) -> i32;
     type Instantiate = unsafe extern "C" fn(*mut Handle, Handle, u64) -> i32;
-    /// `CUgraphExecUpdateResultInfo`.
-    #[repr(C)]
-    struct UpdateInfo {
-        result: i32,
-        error_node: Handle,
-        error_from_node: Handle,
-    }
-    type ExecUpdate = unsafe extern "C" fn(Handle, Handle, *mut UpdateInfo) -> i32;
     type GraphCall = unsafe extern "C" fn(Handle) -> i32;
     type GraphStream = unsafe extern "C" fn(Handle, Handle) -> i32;
     type CopyH2d = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
@@ -86,7 +78,6 @@ mod platform {
         end: End,
         nodes: Nodes,
         instantiate: Instantiate,
-        exec_update: ExecUpdate,
         graph_destroy: GraphCall,
         exec_destroy: GraphCall,
         upload: GraphStream,
@@ -134,7 +125,6 @@ mod platform {
                 end: sym!(c"cuStreamEndCapture", End),
                 nodes: sym!(c"cuGraphGetNodes", Nodes),
                 instantiate: sym!(c"cuGraphInstantiateWithFlags", Instantiate),
-                exec_update: sym!(c"cuGraphExecUpdate_v2", ExecUpdate),
                 graph_destroy: sym!(c"cuGraphDestroy", GraphCall),
                 exec_destroy: sym!(c"cuGraphExecDestroy", GraphCall),
                 upload: sym!(c"cuGraphUpload", GraphStream),
@@ -257,19 +247,6 @@ mod platform {
             }
             Ok(e as usize)
         }
-        /// `cuGraphExecUpdate`: `Ok(true)` when the executable now runs `g`'s parameters, `Ok(false)` when the
-        /// driver refused the update (topology or node kind differ; the executable is unchanged and still valid).
-        pub(crate) fn exec_update(&self, e: usize, g: usize) -> Result<bool> {
-            let mut info = UpdateInfo { result: 0, error_node: std::ptr::null_mut(), error_from_node: std::ptr::null_mut() };
-            // SAFETY: live executable and graph of the current context; `info` is a valid out-parameter.
-            let code = unsafe { (self.exec_update)(e as Handle, g as Handle, &mut info) };
-            // CUDA_ERROR_GRAPH_EXEC_UPDATE_FAILURE (910): a refused update, not a fault.
-            match code {
-                0 => Ok(info.result == 0),
-                910 => Ok(false),
-                _ => check("cuGraphExecUpdate", code).map(|()| false),
-            }
-        }
         pub(crate) fn graph_destroy(&self, g: usize) -> Result<()> {
             check("cuGraphDestroy", unsafe {
                 (self.graph_destroy)(g as Handle)
@@ -382,9 +359,6 @@ impl Api {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn instantiate(&self, _: usize) -> Result<usize> {
-        Err(Error::UnsupportedPlatform)
-    }
-    pub(crate) fn exec_update(&self, _: usize, _: usize) -> Result<bool> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn graph_destroy(&self, _: usize) -> Result<()> {
