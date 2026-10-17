@@ -683,6 +683,49 @@
       "group": "serve-assets",
       "optional": false,
       "include_profile": "standard"
+    },
+    {
+      "cu": "crates/cuda-driver/src/prefill_stage.cu",
+      "ptx": "crates/cuda-driver/src/prefill_stage.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--ftz=false",
+        "--prec-div=true",
+        "--prec-sqrt=true",
+        "--fmad=true"
+      ],
+      "policy": "precise (the recipe of kar_decode_levels and the fixed KAR PLE kernels it replaces for chunk-wide use; no fast-math)",
+      "entries": [
+        "leleka_prefill_ple_scatter",
+        "leleka_prefill_ple_decode",
+        "leleka_prefill_embed_broadcast",
+        "leleka_prefill_gr_norm_rs",
+        "leleka_prefill_gr_mix_r",
+        "leleka_prefill_gr_write_norm_rs",
+        "leleka_prefill_gr_write",
+        "leleka_prefill_dequant_q8_0",
+        "leleka_prefill_dequant_q4_k",
+        "leleka_prefill_dequant_q5_k",
+        "leleka_prefill_dequant_q6_k",
+        "leleka_prefill_dequant_iq4_nl",
+        "leleka_prefill_dequant_iq4_xs",
+        "leleka_prefill_gdn_conv_tiled",
+        "leleka_prefill_gdn_l2",
+        "leleka_prefill_gdn_out_norm",
+        "leleka_prefill_gdn_rec"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "prefill_stage.rs": [
+          "PIN.source_sha256",
+          "PIN.ptx_sha256"
+        ]
+      },
+      "group": "prefill-stage",
+      "optional": false
     }
   ]
 }

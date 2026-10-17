@@ -846,11 +846,12 @@ fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'
     bytes
         .try_reserve_exact(values.len().checked_mul(4).ok_or(Error::Overflow)?)
         .map_err(|_| Error::InputAllocation)?;
-    for value in values {
-        bytes.extend_from_slice(&value.to_le_bytes());
+    bytes.resize(values.len() * 4, 0);
+    for (word, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        *word = value.to_le_bytes();
     }
     let mut buffer = context.allocate(bytes.len()).map_err(driver_error)?;
-    buffer.copy_from(&bytes).map_err(driver_error)?;
+    buffer.copy_from_owned(bytes).map_err(driver_error)?;
     Ok(buffer)
 }
 fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
@@ -891,10 +892,24 @@ fn validate_values(values: &[f32], count: usize) -> Result<()> {
     if values.len() != count {
         return Err(Error::InvalidDimension);
     }
-    if values.iter().any(|v| !v.is_finite()) {
+    if !all_finite(values) {
         return Err(Error::NonFinite);
     }
     Ok(())
+}
+/// `values.iter().all(|v| v.is_finite())`, branch-free inside a block so the loop vectorises (the short-circuiting
+/// form scanned the 786,432-float recurrent state of every layer at about one float per cycle).
+fn all_finite(values: &[f32]) -> bool {
+    for block in values.chunks(8192) {
+        let mut bad = 0u32;
+        for v in block {
+            bad |= u32::from((v.to_bits() & 0x7f80_0000) == 0x7f80_0000);
+        }
+        if bad != 0 {
+            return false;
+        }
+    }
+    true
 }
 fn binding_error(error: InputBindingError) -> Error {
     match error {
@@ -992,6 +1007,40 @@ mod tests {
             driver_error(DriverError::ContextPoisoned),
             Error::CudaExecution
         );
+    }
+    #[test]
+    fn branch_free_finite_check_equals_is_finite() {
+        let specials = [
+            0.0f32,
+            -0.0,
+            1.0,
+            f32::MIN_POSITIVE / 2.0,
+            f32::MAX,
+            f32::MIN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            f32::from_bits(0x7fc0_0001),
+            f32::from_bits(0xffc0_0000),
+            f32::from_bits(0x7f80_0001),
+        ];
+        for len in [0usize, 1, 3, 8191, 8192, 8193, 20000] {
+            let clean: Vec<f32> = (0..len).map(|i| specials[i % 6]).collect();
+            assert_eq!(all_finite(&clean), clean.iter().all(|v| v.is_finite()));
+            assert!(all_finite(&clean));
+            for (at, bad) in [(0usize, 6usize), (len / 2, 8), (len.saturating_sub(1), 10), (len / 3, 11)] {
+                if len == 0 {
+                    continue;
+                }
+                let mut values = clean.clone();
+                values[at.min(len - 1)] = specials[bad];
+                assert_eq!(all_finite(&values), values.iter().all(|v| v.is_finite()), "len {len} at {at}");
+                assert!(!all_finite(&values));
+            }
+        }
+        assert_eq!(validate_values(&[1.0, f32::NAN], 2), Err(Error::NonFinite));
+        assert_eq!(validate_values(&[1.0], 2), Err(Error::InvalidDimension));
+        assert_eq!(validate_values(&[1.0, 2.0], 2), Ok(()));
     }
     #[test]
     fn original_state_layout_and_modulo_mapping_distinguish_rivals() {

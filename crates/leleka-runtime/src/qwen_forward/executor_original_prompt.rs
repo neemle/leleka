@@ -15,7 +15,8 @@ use super::super::prompt_device_rows::{OriginalDraftKvPending,OriginalPromptDraf
 pub(in crate::qwen_forward) mod embedding;
 use embedding::OriginalPromptEmbedding;
 use super::super::prefill_profile::{self as prof,Stage as PStage};
-use leleka_cuda_driver::{Context,OriginalPromptDevice,OriginalGdnPromptDevice,OriginalQsaResidentPromptDevice,
+use super::super::input::StagedInput;
+use leleka_cuda_driver::{Context,OriginalPromptDevice,PromptInputStage,OriginalGdnPromptDevice,OriginalQsaResidentPromptDevice,
     OriginalQsaResidentTransport,OriginalQsaResidentAttention,OriginalPrefillArena,
     GrNativeProfile,PleBf16Mode,QsaNativePacking,OriginalMtpPrefill,
     OriginalMtpScalarPrefill,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
@@ -34,6 +35,11 @@ pub(in crate::qwen_forward) struct OriginalPromptExecutor<'ctx>{
     mtp_full:Option<OriginalMtpFullOwner<'ctx>>,
     max_t:usize,
     layers:[Option<ResidentQsaLayer<'ctx>>;48],failed:bool,
+}
+/// `LELEKA_PREFILL_STAGED_INPUT=0` keeps the per-token host path of the KAR inputs (the A/B arm).
+fn staged_input_enabled()->bool{
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||std::env::var("LELEKA_PREFILL_STAGED_INPUT").map_or(true,|v|v!="0"))
 }
 enum Carrier<'w,'arena,'loan,'ctx>{
     Plain(PromptDeviceRows<'static,'arena,'loan,'ctx>),
@@ -262,14 +268,34 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             // admitted here must have its authentic next token in the source.
             txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
             let input_span=prof::span(PStage::Input,None);
-            for &token in tokens{
-                txn.stage_input(|step|{let pos=step.position();
-                    match (binding.kar_ple_binding(),kar.as_deref_mut()){
-                        (None,None)=>InputStage::consume(binding,token,pos,step),
-                        (Some(_),Some(cache))=>InputStage::consume_kar(binding,cache,token,pos,step),
-                        _=>Err(Error::IdentityMismatch),
-                    }
-                })?;
+            // KAR inputs are staged chunk-wide: embeddings broadcast and PLE rows decoded on the device
+            // (LELEKA_PREFILL_STAGED_INPUT=0: the per-token host path, the A/B arm).
+            let mut staged_input=None;let mut staged_ple=None;
+            if binding.kar_ple_binding().is_some()&&staged_input_enabled(){
+                let mut staged=StagedInput::default();
+                for &token in tokens{
+                    txn.stage_input(|step|{let pos=step.position();
+                        match kar.as_deref(){
+                            Some(cache)=>InputStage::consume_kar_deferred(binding,cache,token,pos,step,&mut staged),
+                            None=>Err(Error::IdentityMismatch),
+                        }
+                    })?;
+                }
+                let cache=kar.as_deref_mut().ok_or(Error::IdentityMismatch)?;
+                let kar_binding=binding.kar_ple_binding().ok_or(Error::IdentityMismatch)?;
+                let _ple_span=prof::span(PStage::InputPle,None);
+                staged_ple=Some(cache.stage_batch(kar_binding,staged.ple_rows())?);
+                staged_input=Some(staged);
+            }else{
+                for &token in tokens{
+                    txn.stage_input(|step|{let pos=step.position();
+                        match (binding.kar_ple_binding(),kar.as_deref_mut()){
+                            (None,None)=>InputStage::consume(binding,token,pos,step),
+                            (Some(_),Some(cache))=>InputStage::consume_kar(binding,cache,token,pos,step),
+                            _=>Err(Error::IdentityMismatch),
+                        }
+                    })?;
+                }
             }
             drop(input_span);
             let init_span=prof::span(PStage::Initialize,drain);
@@ -279,7 +305,24 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             drop(sources_span);
             let upload_span=prof::span(PStage::InitUpload,drain);
             let prompt=self.prompt.as_mut().ok_or(Error::IdentityMismatch)?;
-            let rows=PromptDeviceRows::initialize(binding,dense,self.context,prompt,arena.begin_rows(tokens.len()).map_err(driver_error)?,sources)?;
+            let lease=arena.begin_rows(tokens.len()).map_err(driver_error)?;
+            let rows=match (staged_input.as_ref(),staged_ple){
+                (Some(input),Some(ple))=>{
+                    let cache=kar.as_deref_mut().ok_or(Error::IdentityMismatch)?;
+                    let result={
+                        let (ple_cache,ple_books)=cache.device_parts();
+                        let stage=PromptInputStage{embedding_rows:input.embedding_rows(),embedding_index:input.embedding_index(),
+                            ple_cache,ple_books,ple_updates:ple.updates(),ple_slots:ple.slots()};
+                        PromptDeviceRows::initialize(binding,dense,self.context,prompt,lease,sources,Some(stage))
+                    };
+                    match result{
+                        Ok(rows)=>{cache.commit(ple);rows},
+                        // the device may already hold part of the scatter: the cache is not trusted again
+                        Err(error)=>{cache.invalidate();return Err(error);},
+                    }
+                },
+                _=>PromptDeviceRows::initialize(binding,dense,self.context,prompt,lease,sources,None)?,
+            };
             drop(upload_span);drop(init_span);
             let mut carrier=Carrier::Plain(rows);
             for layer in binding.ordered_layers(){
@@ -354,6 +397,22 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             crate::bringup_trace!("DBG[{:.0}s] forward: all layers ok, final row",crate::qwen_forward::original_serve_stack::dbg_el());
             let final_row=rows.preview_conditioning(binding,dense,&txn).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] preview_conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             crate::bringup_trace!("DBG[{:.0}s] final_row ok",crate::qwen_forward::original_serve_stack::dbg_el());
+            // Bring-up gate (LELEKA_TRACE_PREFILL_R=1): FNV-1a of the bits of every row of the chunk's final residual R
+            // (all four streams), for bit-exact A/B comparison of prefill variants. Slow (one drain per row); off by default.
+            if std::env::var_os("LELEKA_TRACE_PREFILL_R").is_some(){
+                let first=txn.start_position();let count=txn.len();
+                let hash=rows.with_final_residual(binding,dense,&txn,&final_row,|residual|{
+                    let mut hash=0xcbf29ce484222325u64;let mut rows_hash=Vec::with_capacity(count);
+                    for index in 0..count{
+                        let row=residual.read_prompt_row(index).map_err(driver_error)?;
+                        let mut row_hash=0xcbf29ce484222325u64;
+                        for value in row.iter(){for byte in value.to_le_bytes(){row_hash^=u64::from(byte);row_hash=row_hash.wrapping_mul(0x100000001b3);}}
+                        hash^=row_hash;hash=hash.wrapping_mul(0x100000001b3);rows_hash.push(row_hash);
+                    }
+                    Ok((hash,rows_hash))
+                })?;
+                eprintln!("PREFILL-R first={first} rows={count} fnv1a64={:016x} first_row={:016x} last_row={:016x}",hash.0,hash.1[0],hash.1[count-1]);
+            }
             let sample=OriginalPromptSample::conditioning(binding,&final_row,&txn).map_err(|e|{crate::bringup_trace!("DBG[{:.0}s] sample conditioning err {e:?}",crate::qwen_forward::original_serve_stack::dbg_el());e})?;
             crate::bringup_trace!("DBG[{:.0}s] sample ok",crate::qwen_forward::original_serve_stack::dbg_el());
             drop(final_span);
