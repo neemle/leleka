@@ -17,20 +17,24 @@
 param(
   [Parameter(Mandatory)] [string] $Model,
   [Parameter(Mandatory)] [string] $Output,
-  [Parameter(Mandatory)] [string] $OpenvinoRoot,
+  [string] $OpenvinoRoot = $env:LELEKA_OPENVINO_ROOT,   # needed by the pool arm only
   [string] $RepoRoot,
   [int] $Port = 8082,
   [int] $Context = 16384,
   [int] $SingleThreads = 10,
   [int] $PoolThreads = 7,
   [int] $Turns = 4,
+  [int] $Agents = 2,
+  # tokens of instructions shared by every agent (a system prompt and tool descriptions that the agents have in common)
+  [int] $SharedInstructionTokens = 0,
   [int] $ToolTokens = 1500,
   [int] $MaxOutput = 32,
   [int] $Pairs = 3,
   [int] $GpuMinTokens = 256,
   [string] $LogDir,
-  # the two arms to pair: 'single', 'pool', or 'single-seq' (the single worker running the two episodes one after
-  # the other, so its cache always holds the running episode: separates the second device from the second cache)
+  # the two arms to pair: 'single' (one iGPU worker, one cache), 'slots' (the same worker with one cache slot per
+  # agent, --cache-slots), 'pool' (iGPU worker + NPU worker), or 'single-seq' (the single worker running the
+  # episodes one after the other, so its cache always holds the running episode)
   [string[]] $Arms = @('single', 'pool')
 )
 $ErrorActionPreference = 'Stop'
@@ -52,16 +56,22 @@ function New-ToolOutput([int]$seed, [int]$tokens) {
   }
   $sb.ToString()
 }
-$episodes = @(
-  @{ task = 'Review the repository and summarize what each file does.'; outputs = @(1..$Turns | ForEach-Object { New-ToolOutput (1000 + $_) $ToolTokens }) },
-  @{ task = 'Find the functions that allocate in a loop and list them by file.'; outputs = @(1..$Turns | ForEach-Object { New-ToolOutput (2000 + $_) $ToolTokens }) }
-)
+$tasks = 'Review the repository and summarize what each file does.', 'Find the functions that allocate in a loop and list them by file.',
+  'List every public type and the module that defines it.', 'Find unused imports and say which files have them.',
+  'Describe the error handling of each module.', 'Find every place that spawns a thread.', 'Summarize the tests and what they cover.',
+  'List the configuration options and their defaults.'
+$episodes = @(0..($Agents - 1) | ForEach-Object {
+  $e = $_
+  @{ task = $tasks[$e % $tasks.Count] + " (agent $e)"; outputs = @(1..$Turns | ForEach-Object { New-ToolOutput (1000 * ($e + 1) + $_) $ToolTokens }) }
+})
+$instructions = if ($SharedInstructionTokens -gt 0) { "You are a coding agent. Follow these notes.`n" + (New-ToolOutput 7777 $SharedInstructionTokens) } else { $null }
 
 function Start-Arm([string]$arm, [int]$pair) {
   $work = Join-Path ([IO.Path]::GetTempPath()) ("leleka-cc-" + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory $work | Out-Null
   $threads = if ($arm -eq 'pool') { $PoolThreads } else { $SingleThreads }
   $gpuArgs = @('--model', $Model, '--ctx', "$Context", '--threads', "$threads", '--gpu-min-tokens', "$GpuMinTokens")
+  if ($arm -eq 'slots') { $gpuArgs += @('--cache-slots', "$Agents") }
   $engine = @{ executable = (Join-Path $bin 'leleka-igpu-worker.exe'); args = $gpuArgs; gptoss_gguf = $Model
     startup_timeout_s = 300; generation_timeout_s = 1500 }
   if ($arm -eq 'pool') {
@@ -98,7 +108,7 @@ function Stop-Arm($handle) {
 
 # one episode, run inside its own runspace
 $episodeScript = {
-  param($Port, $Episode, $Index, $Turns, $MaxOutput, $Clock)
+  param($Port, $Episode, $Index, $Turns, $MaxOutput, $Clock, $Instructions)
   $tool = @{ type = 'function'; name = 'read_file'; description = 'Read a source file.'
     parameters = @{ type = 'object'; properties = @{ path = @{ type = 'string' } }; required = @('path') } }
   $uri = "http://127.0.0.1:$Port/v1/responses"
@@ -110,11 +120,18 @@ $episodeScript = {
       $items += @{ type = 'function_call_output'; call_id = "call_$i"; output = $Episode.outputs[$i - 1] }
     }
     $body = @{ model = 'gpt-oss-20b'; input = $items; tools = @($tool); max_output_tokens = $MaxOutput; reasoning = @{ effort = 'low' } }
+    if ($Instructions) { $body.instructions = $Instructions }
     $start = $Clock.Elapsed.TotalSeconds
     $r = Invoke-RestMethod $uri -Method Post -Body ($body | ConvertTo-Json -Depth 10 -Compress) -ContentType 'application/json' -TimeoutSec 3000
     $end = $Clock.Elapsed.TotalSeconds
+    # the answer, without ids and times, so arms can be compared
+    $answer = @(foreach ($o in $r.output) {
+      foreach ($c in @($o.content)) { $c.text }
+      if ($o.arguments) { "$($o.name)$($o.arguments)" }
+    }) -join "`n"
+    $sha = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($answer))) -replace '-', '').Substring(0, 12)
     $rows += [pscustomobject]@{ episode = $Index; turn = $k; start_s = [math]::Round($start, 2); wall_s = [math]::Round($end - $start, 2)
-      input_tokens = $r.usage.input_tokens; cached_tokens = $r.usage.input_tokens_details.cached_tokens; output_tokens = $r.usage.output_tokens }
+      input_tokens = $r.usage.input_tokens; cached_tokens = $r.usage.input_tokens_details.cached_tokens; output_tokens = $r.usage.output_tokens; output_sha = $sha }
   }
   $rows
 }
@@ -134,7 +151,7 @@ function Run-Arm([string]$arm, [int]$pair) {
     $start = {
       param($e)
       $ps = [powershell]::Create()
-      [void]$ps.AddScript($episodeScript).AddArgument($Port).AddArgument($episodes[$e]).AddArgument($e + 1).AddArgument($Turns).AddArgument($MaxOutput).AddArgument($clock)
+      [void]$ps.AddScript($episodeScript).AddArgument($Port).AddArgument($episodes[$e]).AddArgument($e + 1).AddArgument($Turns).AddArgument($MaxOutput).AddArgument($clock).AddArgument($instructions)
       [pscustomobject]@{ PS = $ps; Async = $ps.BeginInvoke() }
     }
     $finish = {
@@ -146,9 +163,9 @@ function Run-Arm([string]$arm, [int]$pair) {
     }
     $rows = @()
     if ($arm -eq 'single-seq') {
-      foreach ($e in 0..1) { $rows += & $finish (& $start $e) }
+      foreach ($e in 0..($Agents - 1)) { $rows += & $finish (& $start $e) }
     } else {
-      $jobs = 0..1 | ForEach-Object { & $start $_ }
+      $jobs = 0..($Agents - 1) | ForEach-Object { & $start $_ }
       foreach ($j in $jobs) { $rows += & $finish $j }
     }
     $both = [math]::Round($clock.Elapsed.TotalSeconds, 2)
@@ -157,19 +174,25 @@ function Run-Arm([string]$arm, [int]$pair) {
 }
 
 $meta = @{ kind = 'meta'; date = (Get-Date -Format 'yyyy-MM-dd HH:mm'); model = (Split-Path -Leaf $Model); turns = $Turns
-  tool_tokens = $ToolTokens; max_output = $MaxOutput; pairs = $Pairs; context = $Context; single_threads = $SingleThreads
+  agents = $Agents; shared_instruction_tokens = $SharedInstructionTokens; tool_tokens = $ToolTokens; max_output = $MaxOutput; pairs = $Pairs; context = $Context; single_threads = $SingleThreads
   pool_threads = $PoolThreads; gpu_min_tokens = $GpuMinTokens; single = 'leleka-igpu-worker'; pool = 'leleka-igpu-worker + leleka-npu-worker' }
 ($meta | ConvertTo-Json -Compress) | Add-Content $Output
 foreach ($p in 1..$Pairs) {
+  $answers = @{}
   $order = if ($p % 2 -eq 1) { $Arms[0], $Arms[1] } else { $Arms[1], $Arms[0] }
   foreach ($arm in $order) {
     "pair $p, $arm"
     $result = Run-Arm $arm $p
+    $answers[$arm] = @{}
     foreach ($row in ($result.Rows | Sort-Object episode, turn)) {
+      $answers[$arm]["$($row.episode).$($row.turn)"] = $row.output_sha
       $row | Add-Member arm $arm -PassThru | Add-Member pair $p -PassThru | ConvertTo-Json -Compress | Add-Content $Output
       "  episode $($row.episode) turn $($row.turn): start $($row.start_s) s, $($row.wall_s) s, input $($row.input_tokens), cached $($row.cached_tokens)"
     }
     ([pscustomobject]@{ kind = 'arm'; arm = $arm; pair = $p; both_done_s = $result.Both } | ConvertTo-Json -Compress) | Add-Content $Output
     "  both episodes done after $($result.Both) s"
   }
+  $differ = @($answers[$Arms[0]].Keys | Where-Object { $answers[$Arms[0]][$_] -ne $answers[$Arms[1]][$_] })
+  "  answers identical between $($Arms[0]) and $($Arms[1]): $($differ.Count -eq 0)" + $(if ($differ.Count) { " (differ at $($differ -join ', '))" } else { '' })
+  ([pscustomobject]@{ kind = 'compare'; pair = $p; identical_answers = ($differ.Count -eq 0); differing = $differ } | ConvertTo-Json -Compress) | Add-Content $Output
 }

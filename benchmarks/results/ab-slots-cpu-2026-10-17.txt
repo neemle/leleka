@@ -1,0 +1,86 @@
+# one cache slot vs several in one worker, CPU prefill only (crates/cpu-worker/examples/ab_slots.rs), 2026-10-17
+model: gpt-oss-20b-MXFP4.gguf (sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB); Core Ultra 7 265U, 14 threads, kernels avx-vnni; base commit 4821fc4 plus this change
+3 agents x 3 turns, shared prefix 603 tokens, 24 output tokens greedy, 2 pairs alternating, cold cache per arm; machine otherwise idle, power and clocks not controlled
+slot choices of every prompt (LELEKA_SLOT_LOG) are in the second block
+
+3 agents x 3 turns, prompt tokens per agent and turn [[619, 1398, 2162], [619, 1383, 2143], [619, 1398, 2163]], shared prefix 603 tokens, max_new 24, 14 threads
+pair 0 1 slot(s) agent 0 turn 0: 619 prompt tokens, 0 reused, prompt 17961 ms, decode 1890 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 1 turn 0: 619 prompt tokens, 603 reused, prompt 595 ms, decode 1876 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 2 turn 0: 619 prompt tokens, 603 reused, prompt 549 ms, decode 1821 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 0 turn 1: 1398 prompt tokens, 603 reused, prompt 25483 ms, decode 1914 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 1 turn 1: 1383 prompt tokens, 603 reused, prompt 25639 ms, decode 1967 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 2 turn 1: 1398 prompt tokens, 603 reused, prompt 26008 ms, decode 1960 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 0 turn 2: 2162 prompt tokens, 603 reused, prompt 53080 ms, decode 2020 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 1 turn 2: 2143 prompt tokens, 603 reused, prompt 52467 ms, decode 2037 ms, 24 tokens, identical=true
+pair 0 1 slot(s) agent 2 turn 2: 2163 prompt tokens, 603 reused, prompt 54655 ms, decode 2121 ms, 24 tokens, identical=true
+pair 0 1 slot(s): prompt time 256.4 s, 7680 tokens computed, 4824 reused
+pair 0 3 slot(s) agent 0 turn 0: 619 prompt tokens, 0 reused, prompt 20406 ms, decode 1896 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 1 turn 0: 619 prompt tokens, 603 reused, prompt 634 ms, decode 1913 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 2 turn 0: 619 prompt tokens, 603 reused, prompt 625 ms, decode 1927 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 0 turn 1: 1398 prompt tokens, 620 reused, prompt 28465 ms, decode 1968 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 1 turn 1: 1383 prompt tokens, 620 reused, prompt 26551 ms, decode 1966 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 2 turn 1: 1398 prompt tokens, 620 reused, prompt 27810 ms, decode 2053 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 0 turn 2: 2162 prompt tokens, 1399 reused, prompt 27505 ms, decode 2130 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 1 turn 2: 2143 prompt tokens, 1384 reused, prompt 28006 ms, decode 2049 ms, 24 tokens, identical=true
+pair 0 3 slot(s) agent 2 turn 2: 2163 prompt tokens, 1399 reused, prompt 27548 ms, decode 2023 ms, 24 tokens, identical=true
+pair 0 3 slot(s): prompt time 187.6 s, 5256 tokens computed, 7248 reused
+pair 1 3 slot(s) agent 0 turn 0: 619 prompt tokens, 0 reused, prompt 21301 ms, decode 1920 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 1 turn 0: 619 prompt tokens, 603 reused, prompt 634 ms, decode 1927 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 2 turn 0: 619 prompt tokens, 603 reused, prompt 632 ms, decode 1968 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 0 turn 1: 1398 prompt tokens, 620 reused, prompt 27314 ms, decode 1974 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 1 turn 1: 1383 prompt tokens, 620 reused, prompt 27519 ms, decode 1990 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 2 turn 1: 1398 prompt tokens, 620 reused, prompt 27813 ms, decode 1990 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 0 turn 2: 2162 prompt tokens, 1399 reused, prompt 28601 ms, decode 2158 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 1 turn 2: 2143 prompt tokens, 1384 reused, prompt 28104 ms, decode 2037 ms, 24 tokens, identical=true
+pair 1 3 slot(s) agent 2 turn 2: 2163 prompt tokens, 1399 reused, prompt 28253 ms, decode 2052 ms, 24 tokens, identical=true
+pair 1 3 slot(s): prompt time 190.2 s, 5256 tokens computed, 7248 reused
+pair 1 1 slot(s) agent 0 turn 0: 619 prompt tokens, 0 reused, prompt 21236 ms, decode 1946 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 1 turn 0: 619 prompt tokens, 603 reused, prompt 650 ms, decode 1943 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 2 turn 0: 619 prompt tokens, 603 reused, prompt 628 ms, decode 1942 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 0 turn 1: 1398 prompt tokens, 603 reused, prompt 28908 ms, decode 2003 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 1 turn 1: 1383 prompt tokens, 603 reused, prompt 27621 ms, decode 1989 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 2 turn 1: 1398 prompt tokens, 603 reused, prompt 27915 ms, decode 1988 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 0 turn 2: 2162 prompt tokens, 603 reused, prompt 56533 ms, decode 2060 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 1 turn 2: 2143 prompt tokens, 603 reused, prompt 55894 ms, decode 2046 ms, 24 tokens, identical=true
+pair 1 1 slot(s) agent 2 turn 2: 2163 prompt tokens, 603 reused, prompt 57855 ms, decode 2054 ms, 24 tokens, identical=true
+pair 1 1 slot(s): prompt time 277.2 s, 7680 tokens computed, 4824 reused
+total prompt time, 1 slot [256.0, 277.0] s, 3 slots [188.0, 190.0] s; paired speed-up [1.37, 1.46]; outputs of all runs identical: true
+
+# slot log (worker standard error)
+prompt of 64 tokens: Fresh { slot: 0 }; slots hold [0]
+prompt of 619 tokens: Fresh { slot: 0 }; slots hold [0]
+prompt of 619 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 619 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 1383 tokens: Continue { slot: 0 }; slots hold [1421]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [1406]
+prompt of 2162 tokens: Continue { slot: 0 }; slots hold [1421]
+prompt of 2143 tokens: Continue { slot: 0 }; slots hold [2185]
+prompt of 2163 tokens: Continue { slot: 0 }; slots hold [2166]
+prompt of 619 tokens: Fresh { slot: 1 }; slots hold [0, 0]
+prompt of 619 tokens: Copy { from: 1, into: 2, len: 603 }; slots hold [0, 642, 603]
+prompt of 619 tokens: Copy { from: 2, into: 0, len: 603 }; slots hold [603, 642, 642]
+prompt of 1398 tokens: Continue { slot: 1 }; slots hold [642, 642, 642]
+prompt of 1383 tokens: Continue { slot: 2 }; slots hold [642, 1421, 642]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [642, 1421, 1406]
+prompt of 2162 tokens: Continue { slot: 1 }; slots hold [1421, 1421, 1406]
+prompt of 2143 tokens: Continue { slot: 2 }; slots hold [1421, 2185, 1406]
+prompt of 2163 tokens: Continue { slot: 0 }; slots hold [1421, 2185, 2166]
+prompt of 619 tokens: Fresh { slot: 0 }; slots hold [0, 0, 0]
+prompt of 619 tokens: Copy { from: 0, into: 1, len: 603 }; slots hold [642, 603, 0]
+prompt of 619 tokens: Copy { from: 1, into: 2, len: 603 }; slots hold [642, 642, 603]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [642, 642, 642]
+prompt of 1383 tokens: Continue { slot: 1 }; slots hold [1421, 642, 642]
+prompt of 1398 tokens: Continue { slot: 2 }; slots hold [1421, 1406, 642]
+prompt of 2162 tokens: Continue { slot: 0 }; slots hold [1421, 1406, 1421]
+prompt of 2143 tokens: Continue { slot: 1 }; slots hold [2185, 1406, 1421]
+prompt of 2163 tokens: Continue { slot: 2 }; slots hold [2185, 2166, 1421]
+prompt of 619 tokens: Fresh { slot: 0 }; slots hold [0]
+prompt of 619 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 619 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [642]
+prompt of 1383 tokens: Continue { slot: 0 }; slots hold [1421]
+prompt of 1398 tokens: Continue { slot: 0 }; slots hold [1406]
+prompt of 2162 tokens: Continue { slot: 0 }; slots hold [1421]
+prompt of 2143 tokens: Continue { slot: 0 }; slots hold [2185]
+prompt of 2163 tokens: Continue { slot: 0 }; slots hold [2166]

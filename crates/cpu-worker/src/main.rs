@@ -1,4 +1,4 @@
-//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]`
+//! `leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]`
 //!
 //! Started by the control plane, which writes requests to its standard input and reads protocol lines
 //! from its standard output (see `protocol`). Logs go to standard error.
@@ -18,10 +18,11 @@ struct Args {
     warm: bool,
     seed: u64,
     speculate: bool,
+    cache_slots: usize,
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]"
+    "usage: leleka-cpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -34,6 +35,7 @@ fn parse_args() -> Result<Args, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0x5EED, |d| d.as_nanos() as u64);
     let mut speculate = false;
+    let mut cache_slots = 1usize;
     let mut serving = false;
     let number = |name: &str, value: Option<String>| -> Result<u64, String> {
         value
@@ -48,6 +50,9 @@ fn parse_args() -> Result<Args, String> {
             "--ctx" => context = number("--ctx", args.next())?.max(16) as usize,
             "--no-warm" => warm = false,
             "--speculate" => speculate = true,
+            "--cache-slots" => {
+                cache_slots = number("--cache-slots", args.next())?.clamp(1, 64) as usize
+            }
             "--seed" => seed = number("--seed", args.next())?,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -62,6 +67,7 @@ fn parse_args() -> Result<Args, String> {
         warm,
         seed,
         speculate,
+        cache_slots,
     })
 }
 
@@ -87,6 +93,7 @@ fn main() -> ExitCode {
     };
     let mut engine = loaded.engine;
     engine.set_speculation(args.speculate);
+    engine.set_cache_slots(args.cache_slots);
     let stdin = BufReader::new(io::stdin());
     match serve(
         &mut engine,

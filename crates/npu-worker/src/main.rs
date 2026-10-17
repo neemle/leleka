@@ -1,5 +1,5 @@
 //! `leleka-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU]
-//! [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]` (experimental)
+//! [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]` (experimental)
 //!
 //! The CPU worker's decoder and protocol with one addition: prompts that need at least `--npu-min-tokens`
 //! tokens computed have their matrix products run by the NPU service process (`leleka-npu-service`, which
@@ -31,10 +31,11 @@ struct Args {
     min_tokens: usize,
     batch: usize,
     speculate: bool,
+    cache_slots: usize,
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU] [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]"
+    "usage: leleka-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU] [--npu-min-tokens N] [--npu-batch N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -52,6 +53,7 @@ fn parse_args() -> Result<Args, String> {
     let mut min_tokens = DEFAULT_NPU_MIN_TOKENS;
     let mut batch = DEFAULT_BATCH;
     let mut speculate = false;
+    let mut cache_slots = 1usize;
     let mut serving = false;
     let number = |name: &str, value: Option<String>| -> Result<u64, String> {
         value
@@ -66,6 +68,9 @@ fn parse_args() -> Result<Args, String> {
             "--ctx" => context = number("--ctx", args.next())?.max(16) as usize,
             "--no-warm" => warm = false,
             "--speculate" => speculate = true,
+            "--cache-slots" => {
+                cache_slots = number("--cache-slots", args.next())?.clamp(1, 64) as usize
+            }
             "--seed" => seed = number("--seed", args.next())?,
             "--openvino-root" => {
                 openvino_root = Some(PathBuf::from(
@@ -100,6 +105,7 @@ fn parse_args() -> Result<Args, String> {
         min_tokens,
         batch,
         speculate,
+        cache_slots,
     })
 }
 
@@ -138,6 +144,7 @@ fn main() -> ExitCode {
     };
     let mut engine = loaded.engine;
     engine.set_speculation(args.speculate);
+    engine.set_cache_slots(args.cache_slots);
     match args.openvino_root.clone() {
         None => eprintln!(
             "leleka-npu-worker: no --openvino-root (or LELEKA_OPENVINO_ROOT); serving from the CPU only"

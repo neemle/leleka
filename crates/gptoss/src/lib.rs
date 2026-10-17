@@ -891,6 +891,33 @@ impl State {
     pub fn truncate(&mut self, len: usize) {
         self.tokens.truncate(len);
     }
+
+    /// Make this state hold the first `len` cached tokens of `other` with their keys and values, so a prompt that
+    /// starts with them can continue from here while `other` keeps everything it had. Both states must come from
+    /// the same model and have the same capacity. The copy costs about 49 KB per token for gpt-oss-20b.
+    ///
+    /// # Panics
+    /// If the capacities differ or `other` holds fewer than `len` tokens.
+    pub fn copy_prefix_from(&mut self, other: &State, len: usize) {
+        assert_eq!(
+            self.capacity, other.capacity,
+            "states of different capacity"
+        );
+        assert!(len <= other.tokens.len(), "copying more tokens than cached");
+        for (mine, theirs) in self
+            .k
+            .iter()
+            .zip(&other.k)
+            .chain(self.v.iter().zip(&other.v))
+        {
+            let source = theirs.read().expect("KV cache lock");
+            let width = source.len() / self.capacity;
+            mine.write().expect("KV cache lock")[..len * width]
+                .copy_from_slice(&source[..len * width]);
+        }
+        self.tokens.clear();
+        self.tokens.extend_from_slice(&other.tokens[..len]);
+    }
 }
 
 /// The key and value cache as a layer-by-layer prefill on other hardware sees it: it reads the rows before its

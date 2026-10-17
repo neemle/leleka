@@ -1,6 +1,6 @@
 //! `leleka-gpu-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU]
 //! [--gpu-min-tokens N] [--gpu-batch N] [--npu-batch N] [--npu-share F] [--split-min-tokens N] [--threads N] [--ctx N]
-//! [--no-warm] [--seed N] [--speculate]` (experimental)
+//! [--no-warm] [--seed N] [--speculate] [--cache-slots N]` (experimental)
 //!
 //! The CPU worker's decoder and protocol, with long prompts prefilled by the integrated GPU and the NPU together
 //! (`leleka_gpu_npu_worker::GpuNpuPrefill`): prompts with at least `--split-min-tokens` tokens to compute give the
@@ -31,6 +31,7 @@ struct Args {
     warm: bool,
     seed: u64,
     speculate: bool,
+    cache_slots: usize,
     openvino_root: Option<PathBuf>,
     service: Option<PathBuf>,
     device: String,
@@ -42,7 +43,7 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-gpu-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU] [--gpu-min-tokens N] [--gpu-batch N] [--npu-batch N] [--npu-share F] [--split-min-tokens N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate]"
+    "usage: leleka-gpu-npu-worker --serve --model <gpt-oss.gguf> --openvino-root <dir> [--npu-service <exe>] [--npu-device NPU] [--gpu-min-tokens N] [--gpu-batch N] [--npu-batch N] [--npu-share F] [--split-min-tokens N] [--threads N] [--ctx N] [--no-warm] [--seed N] [--speculate] [--cache-slots N]"
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -55,6 +56,7 @@ fn parse_args() -> Result<Args, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0x5EED, |d| d.as_nanos() as u64);
     let mut speculate = false;
+    let mut cache_slots = 1usize;
     let mut openvino_root = std::env::var_os("LELEKA_OPENVINO_ROOT").map(PathBuf::from);
     let mut service = None;
     let mut device = "NPU".to_owned();
@@ -77,6 +79,9 @@ fn parse_args() -> Result<Args, String> {
             "--ctx" => context = number("--ctx", args.next())?.max(16) as usize,
             "--no-warm" => warm = false,
             "--speculate" => speculate = true,
+            "--cache-slots" => {
+                cache_slots = number("--cache-slots", args.next())?.clamp(1, 64) as usize
+            }
             "--seed" => seed = number("--seed", args.next())?,
             "--openvino-root" => {
                 openvino_root = Some(PathBuf::from(
@@ -117,6 +122,7 @@ fn parse_args() -> Result<Args, String> {
         warm,
         seed,
         speculate,
+        cache_slots,
         openvino_root,
         service,
         device,
@@ -163,6 +169,7 @@ fn main() -> ExitCode {
     };
     let mut engine = loaded.engine;
     engine.set_speculation(args.speculate);
+    engine.set_cache_slots(args.cache_slots);
     let gpu = match GpuPrefill::new() {
         Ok(gpu) => gpu.with_batch(args.gpu_batch),
         Err(e) => {

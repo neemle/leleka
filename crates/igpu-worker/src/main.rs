@@ -1,5 +1,5 @@
 //! `leleka-igpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N]
-//! [--gpu-min-tokens N] [--gpu-batch N] [--speculate]` (experimental)
+//! [--gpu-min-tokens N] [--gpu-batch N] [--speculate] [--cache-slots N]` (experimental)
 //!
 //! The CPU worker's decoder and protocol with one addition: prompts that need at least `--gpu-min-tokens`
 //! tokens computed are prefilled on the integrated GPU (STRA-219, `docs/igpu-prefill.md`); decoding stays on
@@ -26,10 +26,11 @@ struct Args {
     gpu_min_tokens: usize,
     gpu_batch: usize,
     speculate: bool,
+    cache_slots: usize,
 }
 
 fn usage() -> &'static str {
-    "usage: leleka-igpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--gpu-min-tokens N] [--gpu-batch N] [--speculate]"
+    "usage: leleka-igpu-worker --serve --model <gpt-oss.gguf> [--threads N] [--ctx N] [--no-warm] [--seed N] [--gpu-min-tokens N] [--gpu-batch N] [--speculate] [--cache-slots N]"
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -44,6 +45,7 @@ fn parse_args() -> Result<Args, String> {
     let mut gpu_min_tokens = DEFAULT_GPU_MIN_TOKENS;
     let mut gpu_batch = leleka_gptoss_igpu::DEFAULT_BATCH;
     let mut speculate = false;
+    let mut cache_slots = 1usize;
     let mut serving = false;
     let number = |name: &str, value: Option<String>| -> Result<u64, String> {
         value
@@ -58,6 +60,9 @@ fn parse_args() -> Result<Args, String> {
             "--ctx" => context = number("--ctx", args.next())?.max(16) as usize,
             "--no-warm" => warm = false,
             "--speculate" => speculate = true,
+            "--cache-slots" => {
+                cache_slots = number("--cache-slots", args.next())?.clamp(1, 64) as usize
+            }
             "--seed" => seed = number("--seed", args.next())?,
             "--gpu-min-tokens" => {
                 gpu_min_tokens = number("--gpu-min-tokens", args.next())?.max(1) as usize;
@@ -78,6 +83,7 @@ fn parse_args() -> Result<Args, String> {
         gpu_min_tokens,
         gpu_batch,
         speculate,
+        cache_slots,
     })
 }
 
@@ -103,6 +109,7 @@ fn main() -> ExitCode {
     };
     let mut engine = loaded.engine;
     engine.set_speculation(args.speculate);
+    engine.set_cache_slots(args.cache_slots);
     match GpuPrefill::new() {
         Ok(gpu) => {
             eprintln!(
