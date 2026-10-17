@@ -285,6 +285,54 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
     }
 }
 
+/// Prefix-cache transfer of the host K/V image (`docs/prefix-cache.md`). The host image is the authority for every
+/// reachable cell (every writer writes it), so a prefix parked in host RAM is a byte copy of whole 4-cell pages
+/// and putting it back is a byte copy plus one invalidation of the VRAM resident window.
+///
+/// A span of `n` pages is stored run-major, exactly like the image itself: `[K codes n*2048 | V codes n*2048 |
+/// K scales n*64 | V scales n*64]` = `n * HOST_PAGE_BYTES` bytes.
+impl<'ctx> OriginalQsaMappedJournal<'ctx>{
+ /// Bytes of one 4-cell page of the host image (1056 B per cell).
+ pub const HOST_PAGE_BYTES:usize=QSA_PROMPT_HOST_PAGE_BYTES;
+ /// Copy the pages `first_page..first_page + pages` of the reachable prefix out of the host image.
+ pub fn export_pages(&self,first_page:usize,pages:usize,out:&mut Vec<u8>)->Result<()>{
+  self.validate_context(self.owner.context)?;
+  if pages==0||first_page.checked_add(pages).is_none_or(|e|e>self.end/4){return Err(Error::InvalidQwenShape)}
+  // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered after it
+  self.owner.context.synchronize()?;
+  out.clear();out.try_reserve_exact(pages*Self::HOST_PAGE_BYTES).map_err(|_|Error::HostAllocation)?;out.resize(pages*Self::HOST_PAGE_BYTES,0);
+  let m=self.owner.mapped.as_ref().ok_or(Error::ContextPoisoned)?;let offsets=super::offsets()?;let mut at=0;
+  for(i,&page)in super::PAGE.iter().enumerate(){let n=pages*page;m.read(offsets[i]+first_page*page,&mut out[at..at+n])?;at+=n;}
+  Ok(())
+ }
+ /// Put parked spans `(first_page, bytes)` back into the host image and make the journal's reachable prefix end at
+ /// `end` cells: the cells below `end` that no span names must already hold the prefix (the caller's live-prefix
+ /// bookkeeping). Any written cell may have a stale copy in the VRAM resident window, so the resolver is reset
+ /// (as `QsaPromptKv::restore` does); with no span nothing is written and nothing is reset. The epoch does not
+ /// change: prefixes minted before are fenced by the new coverage, exactly as after `rollback`.
+ pub fn import_pages(&mut self,w:&mut NativeBatchWorkspace<'ctx>,spans:&[(usize,&[u8])],end:usize)->Result<OriginalQsaMappedPrefix>{
+  self.validate_context(self.owner.context)?;w.validate_context(self.owner.context)?;
+  if end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}
+  let page_limit=crate::serving_context::geometry().pages();
+  for(first,bytes)in spans{
+   if bytes.is_empty()||bytes.len()%Self::HOST_PAGE_BYTES!=0||first.checked_add(bytes.len()/Self::HOST_PAGE_BYTES).is_none_or(|e|e>page_limit)||(first+bytes.len()/Self::HOST_PAGE_BYTES)*4>end.div_ceil(4)*4{return Err(Error::InvalidQwenShape)}
+  }
+  // no CPU host write may race a stream use of the old cells
+  self.owner.context.synchronize().map_err(|e|{self.failed=true;e})?;
+  if !spans.is_empty(){
+   let offsets=super::offsets()?;let m=self.owner.mapped.as_mut().ok_or(Error::ContextPoisoned)?;
+   for(first,bytes)in spans{let pages=bytes.len()/Self::HOST_PAGE_BYTES;let mut at=0;
+    for(i,&page)in super::PAGE.iter().enumerate(){let n=pages*page;m.write(offsets[i]+first*page,&bytes[at..at+n]).map_err(|e|{self.failed=true;e})?;at+=n;}}
+   let table=self.owner.pools.table()?;
+   self.owner.resolver.as_mut().ok_or(Error::ContextPoisoned)?.reset(w,table).map_err(|e|{self.failed=true;e})?;
+   self.resolver_ready=true;
+  }
+  self.owner.current=None;self.owner.mapped_current=None;
+  self.coverage.end.set(self.coverage.end.get().min(end));self.coverage=Rc::new(Coverage{end:Cell::new(end)});self.end=end;
+  Ok(self.prefix())
+ }
+}
+
 /// Model-free GPU proof of the one-token-prompt fix: a journal no prompt append has touched refuses the window
 /// capture until `ensure_resolver`, which initialises the resolver WITHOUT changing the epoch (prefixes minted
 /// before stay valid, unlike `reset`) and is idempotent.

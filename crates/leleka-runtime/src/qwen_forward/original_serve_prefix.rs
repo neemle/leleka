@@ -1,0 +1,706 @@
+//! The cross-session prefix cache bound to the Original serve stack (`docs/prefix-cache.md`).
+//!
+//! Where the conversation cache (`original_serve_conversation`) keeps a chain of checkpoints of the ONE conversation
+//! whose K/V the positional buffer holds, this keeps content-addressed checkpoints of every prefix the stack has
+//! read, in host RAM, and puts any of them back whichever session asks:
+//!
+//! * the prompt is read on a fixed token grid (`PromptOptions::grid`): every batched chunk ends on a multiple of
+//!   `block_tokens`. The state after such a chunk is a pure function of the tokens before it, so a checkpoint taken
+//!   by one request is exactly the state any other request would reach by reading the same tokens, and a request
+//!   resumed from it reads exactly the chunks a full read reads from there;
+//! * after a chunk the policy may admit a checkpoint at that grid point (`PrefixStore::consider`): the recurrent
+//!   state (a `ParkedSession` plus the draft ring's snapshot) and the K/V cells and index rows of the blocks the
+//!   store does not hold yet (`ParkedBlock`);
+//! * a request resumes from the deepest checkpoint that is a prefix of its prompt: the state is installed and only
+//!   the cells the positional buffer does not already hold are written back (`QwenSession::import_parked`).
+//!
+//! `live` is the part of the positional buffer known to hold the current prompt's cells (written by the prefill, or
+//! put back by an import). It is truncated before a chunk or an import overwrites cells and extended after, so a
+//! cancelled or failed request never claims cells it did not finish writing.
+use super::super::contract::Error;
+use crate::prefix_cache::{
+    budget, fingerprint, ByteSize, Consider, PolicyParams, PrefixMatch, PrefixStore, PrefixSummary, Reject, Stats, StoreConfig,
+};
+use std::time::Instant;
+
+/// What the operator asked for (`--prefix-cache-mib`, `--prefix-cache-block`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PrefixBudget {
+    Off,
+    /// A share of the host memory available when the stack opens (`budget::AutoBudget`).
+    Auto,
+    Bytes(u64),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PrefixConfig {
+    pub(crate) budget: PrefixBudget,
+    /// Tokens per block and per chunk-grid step; 0 = `min(capacity, 2048)`.
+    pub(crate) block_tokens: usize,
+    pub(crate) max_nodes: usize,
+    /// Host memory that must stay available after an insertion.
+    pub(crate) memory_floor: u64,
+    pub(crate) policy: PolicyParams,
+    /// The laptop profile of `auto` (smaller floor and ceiling).
+    pub(crate) laptop: bool,
+}
+impl PrefixConfig {
+    pub(crate) fn auto() -> Self {
+        Self {
+            budget: PrefixBudget::Auto,
+            block_tokens: 0,
+            max_nodes: 1024,
+            memory_floor: 8 << 30,
+            policy: PolicyParams::default(),
+            laptop: false,
+        }
+    }
+    pub(crate) fn validate(&self, capacity: usize) -> Result<(), Error> {
+        let block = self.resolved_block(capacity);
+        if block % 256 != 0 || block == 0 || block > capacity || self.max_nodes == 0 {
+            return Err(Error::InvalidDimension);
+        }
+        Ok(())
+    }
+    pub(crate) fn resolved_block(&self, capacity: usize) -> usize {
+        if self.block_tokens == 0 { capacity.min(2048) } else { self.block_tokens }
+    }
+    /// Budget in bytes for the host memory available now; 0 = off.
+    pub(crate) fn resolve_budget(&self, mem_available: Option<u64>) -> u64 {
+        match self.budget {
+            PrefixBudget::Off => 0,
+            PrefixBudget::Bytes(bytes) => bytes,
+            PrefixBudget::Auto if self.laptop => budget::AutoBudget::laptop(mem_available).bytes(),
+            PrefixBudget::Auto => budget::AutoBudget::server(mem_available).bytes(),
+        }
+    }
+}
+
+/// What the binding needs from the stack's owners.
+pub(super) trait PrefixDevice {
+    type State: ByteSize;
+    type Block: ByteSize;
+    /// Prompt tokens the session holds.
+    fn position(&self) -> Result<u64, Error>;
+    /// Expected sizes of a parked state and of a block of `block_tokens` cells.
+    fn estimate(&self, block_tokens: usize) -> (usize, usize);
+    /// Park the point the session stands at (a published prompt-chunk boundary).
+    fn park_state(&mut self) -> Result<Self::State, Error>;
+    /// Park the cells `first .. first + tokens`.
+    fn park_block(&mut self, first: usize, tokens: usize) -> Result<Self::Block, Error>;
+    /// Install `state` and write `blocks` (`(block index, payload)`, each `block_tokens` cells from
+    /// `index * block_tokens`); the cells below the state's position that no block names already hold the prefix.
+    fn import(&mut self, state: &Self::State, blocks: &[(usize, &Self::Block)]) -> Result<(), Error>;
+    /// After `import`: re-anchor the draft ring at the state's snapshot and resynchronise the drafter.
+    fn restore_draft(&mut self, state: &Self::State, resume: usize) -> Result<(), Error>;
+    /// Host memory available now (`None` = unknown: insertion fails closed).
+    fn available_memory(&self) -> Option<u64> {
+        crate::conversation::memory::available_memory()
+    }
+}
+
+/// Where a request starts reading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Start {
+    pub(super) resume: usize,
+    /// The checkpoint was built by another session (the positional buffer did not hold its prefix).
+    pub(super) shared: bool,
+    /// Tokens whose cells were written back from host memory.
+    pub(super) copied_tokens: usize,
+    pub(super) import_ms: f64,
+}
+
+/// What `after_chunk` did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ChunkOutcome {
+    /// Not a grid point, past the cacheable part, or the cache is off.
+    Nothing,
+    Exists,
+    Rejected(Reject),
+    /// The host is short of memory: nothing was built.
+    LowMemory,
+    Admitted { tokens: usize, new_blocks: usize, bytes: usize, park_ms: f64 },
+}
+
+struct Req {
+    /// Last prompt position a checkpoint may cover (the last prompt token starts the first verify window).
+    limit: usize,
+    /// The deepest grid point of this request: the likeliest resume point of the session's next request.
+    last_grid: usize,
+}
+
+/// The policy, the store and the live-prefix bookkeeping, over the stack's payload types.
+pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
+    cfg: PrefixConfig,
+    block_tokens: usize,
+    namespace: u64,
+    store: PrefixStore<S, B>,
+    live: Vec<i32>,
+    req: Option<Req>,
+    /// Sizes measured on the last real payloads (the estimates for the next admission).
+    seen_state_bytes: Option<usize>,
+    seen_block_bytes: Option<usize>,
+    park_ms_request: f64,
+    admitted_request: u64,
+}
+
+fn lcp(a: &[i32], b: &[i32]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
+impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
+    /// `identity`: whatever makes two runtimes' caches interchangeable (model digest, KV format...), hashed with the
+    /// block size into the summary's namespace.
+    pub(super) fn new(cfg: PrefixConfig, capacity: usize, budget_bytes: u64, identity: &str) -> Self {
+        let block_tokens = cfg.resolved_block(capacity);
+        let namespace = fingerprint(&format!("{identity}|block={block_tokens}|chain={}", crate::prefix_cache::CHAIN_VERSION));
+        let store = PrefixStore::new(StoreConfig {
+            block_tokens,
+            budget_bytes: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
+            max_nodes: cfg.max_nodes,
+            policy: cfg.policy.clone(),
+        });
+        Self {
+            cfg,
+            block_tokens,
+            namespace,
+            store,
+            live: Vec::new(),
+            req: None,
+            seen_state_bytes: None,
+            seen_block_bytes: None,
+            park_ms_request: 0.0,
+            admitted_request: 0,
+        }
+    }
+
+    pub(super) fn block_tokens(&self) -> usize {
+        self.block_tokens
+    }
+    pub(super) fn namespace(&self) -> u64 {
+        self.namespace
+    }
+    pub(super) fn stats(&self) -> &Stats {
+        self.store.stats()
+    }
+    pub(super) fn bytes(&self) -> usize {
+        self.store.bytes()
+    }
+    pub(super) fn budget_bytes(&self) -> usize {
+        self.store.config().budget_bytes
+    }
+    pub(super) fn node_count(&self) -> usize {
+        self.store.node_count()
+    }
+    pub(super) fn block_count(&self) -> usize {
+        self.store.block_count()
+    }
+    pub(super) fn live_tokens(&self) -> usize {
+        self.live.len()
+    }
+    pub(super) fn summary(&self, max_heads: usize) -> PrefixSummary {
+        PrefixSummary::build(&self.store, self.namespace, max_heads)
+    }
+    /// The `prefix_match` query: how much of a prompt (given as its chain) is cached.
+    pub(super) fn prefix_match(&self, chain: &[u64]) -> PrefixMatch {
+        PrefixMatch {
+            namespace: crate::prefix_cache::summary::hex(self.namespace),
+            block_tokens: self.block_tokens as u32,
+            cached_tokens: self.store.prefix_match(chain) as u32,
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn store(&self) -> &PrefixStore<S, B> {
+        &self.store
+    }
+
+    /// The device state is unknown or gone: drop every checkpoint and the live claim.
+    pub(super) fn invalidate(&mut self) {
+        self.store.clear();
+        self.live.clear();
+        self.req = None;
+    }
+
+    /// Head of a request: install the deepest checkpoint that is a prefix of `prompt`, if any (`None` = read from 0;
+    /// the caller resets the owners). An error leaves the owners in an unknown place; the caller drops the cache.
+    pub(super) fn begin<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        prompt: &[i32],
+    ) -> Result<Option<Start>, Error> {
+        let g = self.block_tokens;
+        self.park_ms_request = 0.0;
+        self.admitted_request = 0;
+        self.store.tick(prompt.len());
+        let limit = prompt.len().saturating_sub(1);
+        self.req = Some(Req { limit, last_grid: limit / g * g });
+        let Some(hit) = self.store.longest_match(prompt, limit) else {
+            self.store.record_miss();
+            return Ok(None);
+        };
+        // Cells of the positional buffer that already hold this prefix. A request that extends everything the buffer
+        // holds is the session's own continuation; one that leaves it somewhere inside is another session (or a
+        // rewrite of history), and its hit counts as a shared one.
+        let common_full = lcp(&self.live, &prompt[..limit]);
+        let continuation = !self.live.is_empty() && common_full == self.live.len();
+        let shared = !continuation;
+        let common = common_full.min(hit.tokens);
+        let copy = common < hit.tokens;
+        let started = Instant::now();
+        let first_block = common / g;
+        let blocks = if copy { self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)? } else { Vec::new() };
+        let state = self.store.node_payload(hit.key).ok_or(Error::IdentityMismatch)?;
+        // the import overwrites every cell from the first named block on
+        self.live.truncate(if blocks.is_empty() { common } else { first_block * g });
+        device.import(state, &blocks)?;
+        device.restore_draft(state, hit.tokens)?;
+        let copied_tokens = blocks.len() * g;
+        let import_ms = started.elapsed().as_secs_f64() * 1e3;
+        self.live.clear();
+        self.live.extend_from_slice(&prompt[..hit.tokens]);
+        self.store.record_hit(&hit, shared);
+        Ok(Some(Start { resume: hit.tokens, shared, copied_tokens, import_ms }))
+    }
+
+    /// The prefill is about to write the cells from `first` on.
+    pub(super) fn before_chunk(&mut self, first: usize) {
+        self.live.truncate(first);
+    }
+
+    /// A chunk ending at `end` was published: the cells below `end` are this prompt's; maybe checkpoint there.
+    /// An error means the checkpoint could not be built (the caller drops the cache, the request goes on).
+    pub(super) fn after_chunk<D: PrefixDevice<State = S, Block = B>>(
+        &mut self,
+        device: &mut D,
+        prompt: &[i32],
+        end: usize,
+    ) -> Result<ChunkOutcome, Error> {
+        let g = self.block_tokens;
+        if self.live.len() <= end {
+            let have = self.live.len();
+            self.live.extend_from_slice(&prompt[have..end]);
+        }
+        let Some(req) = self.req.as_ref() else { return Ok(ChunkOutcome::Nothing) };
+        if end == 0 || end % g != 0 || end > req.limit {
+            return Ok(ChunkOutcome::Nothing);
+        }
+        let frontier = end == req.last_grid;
+        let (est_state, est_block) = device.estimate(g);
+        let est_state = self.seen_state_bytes.unwrap_or(est_state);
+        let est_block = self.seen_block_bytes.unwrap_or(est_block);
+        let candidate = match self.store.consider(&prompt[..end], frontier, est_state, est_block) {
+            Consider::Exists => return Ok(ChunkOutcome::Exists),
+            Consider::Rejected(why) => return Ok(ChunkOutcome::Rejected(why)),
+            Consider::Admit(candidate) => candidate,
+        };
+        let additional = (est_state + candidate.missing.len() * est_block) as u64;
+        if !budget::admit_growth(device.available_memory(), additional, self.cfg.memory_floor) {
+            self.store.abort(candidate);
+            return Ok(ChunkOutcome::LowMemory);
+        }
+        let started = Instant::now();
+        let state = device.park_state()?;
+        if device.position()? != end as u64 {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut blocks = Vec::with_capacity(candidate.missing.len());
+        for &j in &candidate.missing {
+            blocks.push((j, device.park_block(j * g, g)?));
+        }
+        self.seen_state_bytes = Some(state.byte_size());
+        if let Some((_, block)) = blocks.first() {
+            self.seen_block_bytes = Some(block.byte_size());
+        }
+        let new_blocks = blocks.len();
+        let bytes = state.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
+        let park_ms = started.elapsed().as_secs_f64() * 1e3;
+        self.store.commit(candidate, &prompt[..end], state, blocks).map_err(|_| Error::IdentityMismatch)?;
+        self.park_ms_request += park_ms;
+        self.admitted_request += 1;
+        Ok(ChunkOutcome::Admitted { tokens: end, new_blocks, bytes, park_ms })
+    }
+
+    /// The request is over. `completed` is false when the owners are lost (the checkpoints and the live claim go);
+    /// a cancelled request is completed: its chunks kept the live claim honest.
+    pub(super) fn finish(&mut self, completed: bool) {
+        self.req = None;
+        if !completed {
+            self.invalidate();
+        }
+    }
+
+    /// Admissions of the request just served and the time spent parking them.
+    pub(super) fn request_parking(&self) -> (u64, f64) {
+        (self.admitted_request, self.park_ms_request)
+    }
+
+    /// The metrics line.
+    pub(super) fn describe(&self) -> String {
+        let s = self.store.stats();
+        format!(
+            "prefix stats: nodes={} blocks={} used_mib={} budget_mib={} requests={} hits={} shared_hits={} misses={} reused_tokens={} prompt_tokens={} admitted={} rejected={} evicted={} already_cached={} live_tokens={}",
+            self.store.node_count(),
+            self.store.block_count(),
+            self.store.bytes() >> 20,
+            self.store.config().budget_bytes >> 20,
+            s.requests,
+            s.hits,
+            s.shared_hits,
+            s.misses,
+            s.reused_tokens,
+            s.prompt_tokens,
+            s.admitted,
+            s.rejected + s.rejected_after_build,
+            s.evicted,
+            s.already_cached,
+            self.live.len()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::original_prompt::{PromptOptions, PromptPath, PromptPlan};
+
+    const G: usize = 256;
+
+    /// A payload with a size.
+    struct Bytes(usize);
+    impl ByteSize for Bytes {
+        fn byte_size(&self) -> usize {
+            self.0
+        }
+    }
+    /// The state a fake device parks: where the session stood, and a digest of the tokens it had read.
+    struct State {
+        position: u64,
+        digest: u64,
+    }
+    impl ByteSize for State {
+        fn byte_size(&self) -> usize {
+            100
+        }
+    }
+    struct Block {
+        cells: Vec<i32>,
+    }
+    impl ByteSize for Block {
+        fn byte_size(&self) -> usize {
+            self.cells.len() * 4
+        }
+    }
+
+    /// A device whose positional buffer is a token per cell and whose recurrent state is a digest of every token
+    /// read in order, so a restore that mixes up cells or states is visible as soon as it is used.
+    struct Fake {
+        cells: Vec<i32>,
+        position: u64,
+        digest: u64,
+        log: Vec<String>,
+        fail_import: bool,
+        available: Option<u64>,
+    }
+    impl Fake {
+        fn new() -> Self {
+            Self { cells: vec![-1; 1 << 16], position: 0, digest: 0, log: Vec::new(), fail_import: false, available: Some(1 << 40) }
+        }
+        fn read(&mut self, tokens: &[i32], first: usize) {
+            assert_eq!(first as u64, self.position, "chunks are contiguous");
+            for (i, &t) in tokens.iter().enumerate() {
+                self.cells[first + i] = t;
+                self.digest = self.digest.wrapping_mul(1_000_003).wrapping_add(t as u64 + 7);
+            }
+            self.position += tokens.len() as u64;
+        }
+    }
+    impl PrefixDevice for Fake {
+        type State = State;
+        type Block = Block;
+        fn position(&self) -> Result<u64, Error> {
+            Ok(self.position)
+        }
+        fn estimate(&self, block_tokens: usize) -> (usize, usize) {
+            (100, block_tokens * 4)
+        }
+        fn park_state(&mut self) -> Result<State, Error> {
+            Ok(State { position: self.position, digest: self.digest })
+        }
+        fn park_block(&mut self, first: usize, tokens: usize) -> Result<Block, Error> {
+            assert!((first + tokens) as u64 <= self.position, "only cells the session has read");
+            Ok(Block { cells: self.cells[first..first + tokens].to_vec() })
+        }
+        fn import(&mut self, state: &State, blocks: &[(usize, &Block)]) -> Result<(), Error> {
+            if self.fail_import {
+                return Err(Error::CudaExecution);
+            }
+            for (j, block) in blocks {
+                self.cells[j * G..j * G + block.cells.len()].copy_from_slice(&block.cells);
+            }
+            self.log.push(format!("import {} blocks={}", state.position, blocks.len()));
+            self.position = state.position;
+            self.digest = state.digest;
+            Ok(())
+        }
+        fn restore_draft(&mut self, _: &State, resume: usize) -> Result<(), Error> {
+            self.log.push(format!("draft {resume}"));
+            Ok(())
+        }
+        fn available_memory(&self) -> Option<u64> {
+            self.available
+        }
+    }
+
+    fn cfg() -> PrefixConfig {
+        PrefixConfig { block_tokens: G, ..PrefixConfig::auto() }
+    }
+    fn serve() -> PrefixServe<State, Block> {
+        PrefixServe::new(cfg(), 1024, 1 << 30, "test")
+    }
+
+    /// One request against the fake: begin, read the plan's chunks on the grid, finish. Returns (start, digest the
+    /// session holds at the end of the prefill = a function of all tokens read).
+    fn request(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], stop_after_chunks: Option<usize>) -> (Option<Start>, u64) {
+        let start = s.begin(d, prompt).unwrap();
+        let resume = match &start {
+            Some(st) => st.resume,
+            None => {
+                // the caller resets the owners; the cells stay where they are
+                d.position = 0;
+                d.digest = 0;
+                0
+            }
+        };
+        let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
+        let options = PromptOptions { grid: s.block_tokens(), prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
+        let mut chunks = 0;
+        for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
+            if action.path == PromptPath::FinalSeed {
+                break;
+            }
+            if stop_after_chunks == Some(chunks) {
+                // cancelled before this chunk
+                s.finish(true);
+                return (start, d.digest);
+            }
+            s.before_chunk(action.first);
+            // a chunk interrupted half way would have written part of its cells: model it by a failing chunk
+            d.read(&prompt[action.first..action.first + action.count], action.first);
+            s.after_chunk(d, prompt, action.first + action.count).unwrap();
+            chunks += 1;
+        }
+        assert_eq!(d.position as usize, prompt.len() - 1);
+        // the invariant that matters: the cells the session reads are this prompt's
+        assert_eq!(&d.cells[..prompt.len() - 1], &prompt[..prompt.len() - 1]);
+        s.finish(true);
+        (start, d.digest)
+    }
+
+    /// A token that depends on the stream `seed` and the position `i` (ids stay inside the vocabulary).
+    fn tok(seed: i32, i: usize) -> i32 {
+        ((i64::from(seed) * 1_000_003 + i as i64 * 7919) % 247_000 + 1) as i32
+    }
+    fn doc(seed: i32, blocks: usize, extra: usize) -> Vec<i32> {
+        (0..blocks * G + extra).map(|i| tok(seed, i)).collect()
+    }
+    /// `shared` leading blocks from a common system prompt, then the session's own tokens.
+    fn session(id: i32, shared: usize, total: usize, extra: usize) -> Vec<i32> {
+        let mut t = doc(0, shared, 0);
+        t.extend((shared * G..total * G + extra).map(|i| tok(id, i)));
+        t
+    }
+    fn full_digest(prompt: &[i32]) -> u64 {
+        let mut d = Fake::new();
+        d.read(&prompt[..prompt.len() - 1], 0);
+        d.digest
+    }
+
+    #[test]
+    fn a_second_session_with_the_same_system_prompt_resumes_from_the_shared_blocks_and_ends_in_the_full_reads_state() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 4, 8, 50);
+        let b = session(2, 4, 8, 50);
+        let (start, digest) = request(&mut s, &mut d, &a, None);
+        assert_eq!(start, None);
+        assert_eq!(digest, full_digest(&a));
+        // A's checkpoints: every grid point of its prompt was admitted (room is plentiful)
+        assert_eq!(s.node_count(), 8);
+        assert_eq!(s.block_count(), 8);
+        // B reads the same system prompt: resumes at 4 blocks, building on A's blocks
+        d.log.clear();
+        let (start, digest) = request(&mut s, &mut d, &b, None);
+        let start = start.unwrap();
+        assert_eq!((start.resume, start.shared), (4 * G, true));
+        assert_eq!(start.copied_tokens, 0, "the buffer held A, whose first four blocks are the shared prompt: nothing to write back");
+        assert_eq!(digest, full_digest(&b), "the resumed read ends in exactly the full read's state");
+        assert_eq!(s.stats().hits, 1);
+        assert_eq!(s.stats().shared_hits, 1);
+        // B's own blocks were added, the shared four were not stored again
+        assert_eq!(s.block_count(), 12);
+    }
+
+    #[test]
+    fn interleaved_sessions_each_resume_from_their_own_deepest_checkpoint() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let mut prompts = [session(1, 4, 6, 10), session(2, 4, 6, 10), session(3, 4, 6, 10)];
+        let mut last_len = [0usize; 3];
+        for turn in 0..4 {
+            for (i, p) in prompts.iter_mut().enumerate() {
+                let (start, digest) = request(&mut s, &mut d, p, None);
+                assert_eq!(digest, full_digest(p), "turn {turn} session {i}");
+                let resume = start.map_or(0, |st| st.resume);
+                let expected = match (turn, i) {
+                    (0, 0) => 0,
+                    (0, _) => 4 * G, // the shared system prompt
+                    // the session's own deepest checkpoint: the grid point at or below its previous prefill end
+                    _ => (last_len[i] - 1) / G * G,
+                };
+                assert_eq!(resume, expected, "turn {turn} session {i}");
+                last_len[i] = p.len();
+                // the agent appends a tool result: one more block and a bit
+                p.extend(doc(1000 + (i as i32 + 1) * 10 + turn, 1, 30));
+            }
+        }
+        // sharing: the system prompt's four blocks exist once per cached chain, not once per session
+        assert!(s.stats().shared_hits >= 2);
+        assert!(s.stats().hits >= 11);
+    }
+
+    #[test]
+    fn the_same_session_continuing_copies_no_cells() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let mut p = session(1, 0, 6, 10);
+        request(&mut s, &mut d, &p, None);
+        p.extend(doc(777, 1, 40));
+        let (start, digest) = request(&mut s, &mut d, &p, None);
+        let start = start.unwrap();
+        assert_eq!((start.resume, start.shared, start.copied_tokens), (6 * G, false, 0));
+        assert_eq!(digest, full_digest(&p));
+    }
+
+    #[test]
+    fn switching_to_another_session_and_back_writes_back_only_what_the_buffer_lost() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 2, 8, 10);
+        let b = session(2, 2, 8, 10);
+        request(&mut s, &mut d, &a, None);
+        request(&mut s, &mut d, &b, None);
+        // A again: the buffer holds B; the first 2 blocks are shared, so only A's later cells are written back
+        let (start, digest) = request(&mut s, &mut d, &a, None);
+        let start = start.unwrap();
+        assert_eq!(start.resume, 8 * G);
+        assert!(start.shared);
+        assert_eq!(start.copied_tokens, 6 * G, "blocks 2..8; the two shared blocks were in the buffer");
+        assert_eq!(digest, full_digest(&a));
+    }
+
+    #[test]
+    fn a_cancelled_prefill_never_claims_cells_it_did_not_finish() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 0, 8, 10);
+        // cancelled after 3 of 8 chunks
+        request(&mut s, &mut d, &a, Some(3));
+        assert_eq!(s.live_tokens(), 3 * G);
+        assert_eq!(s.node_count(), 3, "the checkpoints of the finished chunks are good");
+        // the buffer gets scribbled over by a different request, then A is retried
+        let b = session(2, 0, 8, 10);
+        request(&mut s, &mut d, &b, Some(1));
+        let (start, digest) = request(&mut s, &mut d, &a, None);
+        let start = start.unwrap();
+        assert_eq!(start.resume, 3 * G);
+        assert_eq!(digest, full_digest(&a), "restored from the 3-block checkpoint, finished, and equal to a full read");
+    }
+
+    #[test]
+    fn a_failed_import_is_an_error_for_the_caller_and_invalidate_forgets_everything() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 0, 4, 10);
+        request(&mut s, &mut d, &a, None);
+        let mut longer = a.clone();
+        longer.extend(doc(555, 2, 0));
+        d.fail_import = true;
+        assert!(s.begin(&mut d, &longer).is_err());
+        s.invalidate();
+        d.fail_import = false;
+        assert_eq!((s.node_count(), s.block_count(), s.live_tokens()), (0, 0, 0));
+        let (start, digest) = request(&mut s, &mut d, &longer, None);
+        assert_eq!(start, None);
+        assert_eq!(digest, full_digest(&longer));
+        // a lost owner (finish(false)) forgets too
+        s.finish(false);
+        assert_eq!(s.node_count(), 0);
+    }
+
+    #[test]
+    fn the_budget_bounds_the_store_and_the_newest_frontier_survives() {
+        // room for ~3 states and 6 blocks of 256 tokens (1 KiB each here)
+        let mut s = PrefixServe::new(cfg(), 1024, 3 * 100 + 9 * 1024, "test");
+        let mut d = Fake::new();
+        let mut p = session(1, 0, 4, 10);
+        for turn in 0..6 {
+            let (_, digest) = request(&mut s, &mut d, &p, None);
+            assert_eq!(digest, full_digest(&p));
+            assert!(s.bytes() <= s.budget_bytes(), "turn {turn}: {} > {}", s.bytes(), s.budget_bytes());
+            p.extend(doc(turn + 3000, 1, 5));
+        }
+        assert!(s.stats().evicted + s.stats().rejected > 0, "the budget forced choices");
+        // the last request's deepest checkpoint is cached
+        let last = (p.len() - (G + 5) - 1) / G * G;
+        let hit = s.store().longest_match(&p, p.len() - 1).unwrap();
+        assert_eq!(hit.tokens, last);
+    }
+
+    #[test]
+    fn low_host_memory_skips_the_checkpoint_instead_of_building_it() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        d.available = Some(1 << 20); // below the 8 GiB floor
+        let a = session(1, 0, 3, 10);
+        let start = s.begin(&mut d, &a).unwrap();
+        assert_eq!(start, None);
+        d.read(&a[..G], 0);
+        s.before_chunk(0);
+        assert_eq!(s.after_chunk(&mut d, &a, G).unwrap(), ChunkOutcome::LowMemory);
+        assert_eq!(s.node_count(), 0);
+        d.available = None;
+        assert_eq!(s.after_chunk(&mut d, &a, G).unwrap(), ChunkOutcome::LowMemory, "unknown telemetry fails closed");
+    }
+
+    #[test]
+    fn the_pool_queries_see_the_cached_prefixes() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 3, 6, 10);
+        request(&mut s, &mut d, &a, None);
+        let chain = crate::prefix_cache::chain(&a, G);
+        let m = s.prefix_match(&chain);
+        assert_eq!((m.cached_tokens as usize, m.block_tokens as usize), (6 * G, G));
+        // another session that shares 3 blocks
+        let other = crate::prefix_cache::chain(&session(2, 3, 6, 10), G);
+        assert_eq!(s.prefix_match(&other).cached_tokens as usize, 3 * G);
+        let summary = s.summary(100);
+        assert_eq!(summary.namespace, m.namespace);
+        assert_eq!(summary.match_tokens(&chain) as usize, 6 * G);
+        assert!(s.describe().contains("nodes=6"));
+    }
+
+    #[test]
+    fn config_resolution_follows_the_operator() {
+        let cfg = PrefixConfig::auto();
+        assert_eq!(cfg.resolved_block(8192), 2048);
+        assert_eq!(cfg.resolved_block(1024), 1024);
+        assert!(cfg.validate(1024).is_ok());
+        assert!(PrefixConfig { block_tokens: 300, ..PrefixConfig::auto() }.validate(1024).is_err());
+        assert!(PrefixConfig { block_tokens: 4096, ..PrefixConfig::auto() }.validate(2048).is_err());
+        assert_eq!(PrefixConfig { budget: PrefixBudget::Off, ..PrefixConfig::auto() }.resolve_budget(Some(1 << 40)), 0);
+        assert_eq!(PrefixConfig { budget: PrefixBudget::Bytes(5), ..PrefixConfig::auto() }.resolve_budget(None), 5);
+        assert_eq!(PrefixConfig::auto().resolve_budget(None), 0);
+        assert!(PrefixConfig::auto().resolve_budget(Some(80 << 30)) > (30 << 30));
+    }
+}

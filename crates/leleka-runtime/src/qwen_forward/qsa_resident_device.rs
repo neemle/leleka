@@ -60,6 +60,10 @@ impl<'ctx> ResidentQsaPrior<'ctx>{
   Ok(Self(Rc::new(Prior{binding:self.0.binding.clone(),owner:self.0.owner.clone(),origin,layer:self.0.layer,provider:self.0.provider.clone(),index,kv})))
  }
 }
+/// One layer's share of a parked block: the host K/V pages and the pooled index rows of `tokens` cells from
+/// `first_token` (prefix cache; plain bytes, no lineage).
+pub(in crate::qwen_forward) struct ParkedLayerSpan{pub(in crate::qwen_forward) first_token:usize,pub(in crate::qwen_forward) tokens:usize,pub(in crate::qwen_forward) kv:Vec<u8>,pub(in crate::qwen_forward) index:Vec<u8>}
+impl ParkedLayerSpan{pub(in crate::qwen_forward) fn bytes(&self)->usize{self.kv.len()+self.index.len()}}
 pub(in crate::qwen_forward) struct ResidentQsaLayer<'ctx>{context:&'ctx Context<'ctx>,index:OriginalQsaResidentIndex<'ctx>,kv:OriginalQsaMappedJournal<'ctx>,current:ResidentQsaPrior<'ctx>}
 impl<'ctx> ResidentQsaLayer<'ctx>{
  #[allow(clippy::too_many_arguments)]
@@ -114,6 +118,34 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
   // Attempt both real restorations; preserve the first failure.
   let index=self.index.restore(ws,&prior.0.index).map_err(device_error);let kv=self.kv.rollback(ws,&prior.0.kv).map_err(device_error);index?;kv?;
   self.current=ResidentQsaPrior(Rc::new(Prior{binding:prior.0.binding.clone(),owner:prior.0.owner.clone(),origin,layer:prior.layer(),provider:prior.0.provider.clone(),index:prior.0.index.clone(),kv:prior.0.kv.clone()}));Ok(self.current.clone())
+ }
+ /// Bytes of the cells `first..first + tokens` of this layer as a prefix-cache span (host K/V pages and pooled index
+ /// rows). `first` and `tokens` are multiples of four and lie below the layer's end.
+ pub(in crate::qwen_forward) fn export_span(&self,first:usize,tokens:usize)->Result<ParkedLayerSpan>{
+  if first%4!=0||tokens%4!=0||tokens==0||first+tokens>self.current.next_position() as usize{return Err(Error::InvalidPosition)}
+  let(mut kv,mut index)=(Vec::new(),Vec::new());
+  self.kv.export_pages(first/4,tokens/4,&mut kv).map_err(device_error)?;
+  self.index.export_rows(first/4,tokens/4,&mut index).map_err(device_error)?;
+  Ok(ParkedLayerSpan{first_token:first,tokens,kv,index})
+ }
+ /// The tail of the layer's index checkpoint at its current end (what `import` needs besides the spans).
+ pub(in crate::qwen_forward) fn export_tail(&self)->Result<Vec<u8>>{
+  self.index.export_tail(&self.current.0.index).map_err(device_error)
+ }
+ /// Install a parked prefix ending at `end`: write the spans, then re-mint the layer's index checkpoint and mapped
+ /// prefix from this layer's own lineage. Both physical halves are attempted; the first failure is returned.
+ #[allow(clippy::too_many_arguments)]
+ pub(in crate::qwen_forward) fn import(&mut self,binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,session:&QwenSession<'ctx>,
+  tail:&[u8],spans:&[&ParkedLayerSpan],end:usize,ws:&mut NativeBatchWorkspace<'ctx>)->Result<ResidentQsaPrior<'ctx>>{
+  cache.validate(binding)?;let origin=session.target_origin()?;let context=cache.retained_context(binding,session.mtp_context()?)?;
+  if !std::ptr::eq(context,self.context)||!self.current.0.binding.matches(&binding.identity()){return Err(Error::IdentityMismatch)}
+  let index_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.index[..])).collect();
+  let kv_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.kv[..])).collect();
+  let index=self.index.import(ws,&index_spans,tail,end).map_err(device_error);
+  let kv=self.kv.import_pages(ws,&kv_spans,end).map_err(device_error);
+  let(index,kv)=(index?,kv?);
+  self.current=ResidentQsaPrior(Rc::new(Prior{binding:self.current.0.binding.clone(),owner:self.current.0.owner.clone(),origin,layer:self.current.layer(),provider:self.current.0.provider.clone(),index,kv}));
+  Ok(self.current.clone())
  }
  /// One-way handoff into the native verifier.  It moves the same resident
  /// index and mapped K/V owners used by the prompt executor; it never clones
