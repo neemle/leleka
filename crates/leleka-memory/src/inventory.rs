@@ -212,24 +212,25 @@ impl Inventory {
         rows.sort_by(|a, b| (a.space, a.when, a.component.as_str(), a.class.as_str()).cmp(&(b.space, b.when, b.component.as_str(), b.class.as_str())));
         let mut out = String::new();
         out.push_str(&format!(
-            "{:<15} {:<11} {:<26} {:>12} {:>12} {:>5}  {}\n",
-            "space", "when", "component.class", "MiB", "peak MiB", "swap", "size formula"
+            "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
+            "space", "when", "component.class", "MiB", "peak MiB", "planned", "swap", "size formula"
         ));
         let mib = |b: u64| format!("{:.1}", b as f64 / 1_048_576.0);
         for e in &rows {
             out.push_str(&format!(
-                "{:<15} {:<11} {:<26} {:>12} {:>12} {:>5}  {}\n",
+                "{:<15} {:<11} {:<34} {:>11} {:>11} {:>11} {:>5}  {}\n",
                 e.space.label(),
                 e.when.label(),
                 e.id(),
                 mib(e.bytes),
                 mib(e.peak),
+                e.expected.map_or("-".to_owned(), mib),
                 if e.swappable { "yes" } else { "no" },
                 e.formula
             ));
         }
         out.push_str(&format!(
-            "{:<15} {:<11} {:<26} {:>12}\n{:<15} {:<11} {:<26} {:>12}\n",
+            "{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n",
             "total",
             "",
             "host (accounted)",

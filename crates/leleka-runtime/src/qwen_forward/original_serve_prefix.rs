@@ -209,6 +209,10 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
                 self.shed = true;
                 let freed = before.saturating_sub(self.store.bytes());
                 governor.note_evicted(freed as u64);
+                if freed > 0 {
+                    // the freed blocks sit in the allocator's arenas until they are returned: without this the shed would not move MemAvailable
+                    leleka_memory::heap::trim();
+                }
                 freed
             }
             None => {

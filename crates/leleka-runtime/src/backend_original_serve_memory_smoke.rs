@@ -438,9 +438,20 @@ fn original_serve_memory_smoke() {
                 failed.push("shedding must still admit requests".into());
             }
             let used_before = stack.prefix_bytes();
+            let (avail_before, rss_before) = (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
             let _ = serve_one(&mut stack, &prompt, 4, eos, None, None);
             let used_after = stack.prefix_bytes();
-            eprintln!("MEM-SHED evicted: prefix {} MiB -> {} MiB (level {})", used_before >> 20, used_after >> 20, governor.level().as_str());
+            let (avail_after, rss_after) = (crate::conversation::memory::available_memory().unwrap_or(0), census(context.as_ref()).rss);
+            eprintln!(
+                "MEM-SHED evicted: prefix {} MiB -> {} MiB (level {}); MemAvailable {} -> {} MiB, RSS {} -> {} MiB",
+                used_before >> 20,
+                used_after >> 20,
+                governor.level().as_str(),
+                avail_before >> 20,
+                avail_after >> 20,
+                rss_before >> 20,
+                rss_after >> 20
+            );
             if used_after >= used_before && used_before > 0 {
                 failed.push("the prefix cache did not shrink under shed".into());
             }
