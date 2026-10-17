@@ -917,7 +917,8 @@ pub(crate) async fn finish(
 ) -> Result<(), String> {
     // One line per generation: the operator's only per-request record (no prompt or output text).
     crate::elog!(
-        "generation done: finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        unix_ms(),
         done.finish,
         done.prompt_tokens,
         done.reused.unwrap_or(0),
@@ -939,6 +940,13 @@ pub(crate) async fn finish(
     }
     status.write().await.metrics.finish(&done, disconnected);
     Ok(())
+}
+
+/// Wall-clock milliseconds for log lines that are joined with client-side timestamps.
+pub(crate) fn unix_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 pub(crate) async fn send_failure(result: GenerationResult, message: String) {

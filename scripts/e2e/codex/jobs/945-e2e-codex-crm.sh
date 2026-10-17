@@ -1,13 +1,16 @@
 set -uo pipefail
-# claude/e2e: the real Codex CLI writes a small CRM (Python stdlib + SQLite) against the production stack (Original serve behind strata-next).
-# Needs ~/work/codex-e2e/{bin/codex,vendor/three.module.min.js} (operator-approved downloads, never in Git) and optionally CODEX_NODE_DIR (node + playwright).
+# claude/e2e: the real Codex CLI (0.163.0) builds a CRM (Python stdlib + SQLite) with the PREFIX CACHE on (--prefix-cache-mib auto,
+# replaces the conversation cache). Long-horizon session; profiling on, engine log kept.
 export E2E_BIN=$HOME/work/leleka-e2e/bin-sm120
 export E2E_OUT=$HOME/work/leleka-e2e/runs/945-codex-crm
+export E2E_ENGINE_ARGS="--prefix-cache-mib auto"
 export CODEX_TIMEOUT_S=10200
-export CODEX_NODE_DIR=${CODEX_NODE_DIR:-$HOME/work/codex-e2e/node}
+export LELEKA_BRINGUP_TRACE=1 LELEKA_PREFIX_TRACE=1
+export E2E_SAMPLE_S=10
+export E2E_STATUS_FILE=$HOME/work/codex-e2e/STATUS.txt
 export E2E_RUN_CMD="bash $HOME/work/leleka-e2e/scripts/e2e/codex/run-codex.sh crm"
 rm -rf $E2E_OUT
-date -u +%FT%TZ; sha256sum $E2E_BIN/*
+date -u +%FT%TZ; sha256sum $E2E_BIN/* $HOME/work/codex-e2e/bin/codex
 bash $HOME/work/leleka-e2e/scripts/e2e/run-e2e.sh
 echo "run-e2e rc=$?"
 date -u +%FT%TZ

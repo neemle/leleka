@@ -5,7 +5,10 @@ model_provider = "strata"
 approval_policy = "never"
 sandbox_mode = "workspace-write"
 model_reasoning_effort = "@EFFORT@"
+model_context_window = 262144
 model_reasoning_summary = "auto"
+# Codex sends the hosted web_search tool by default; strata-next refuses hosted tools (400), as the existing launcher scripts/install-qwen-native.py also configures
+web_search = "disabled"
 
 [sandbox_workspace_write]
 network_access = false

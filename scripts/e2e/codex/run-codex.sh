@@ -36,8 +36,9 @@ sha256sum "$CODEX_BIN" "$PROMPT" | tee "$OUT/codex-inputs.sha256"
 echo "task=$TASK start=$(date -u +%FT%TZ)" | tee "$OUT/codex-task.txt"
 T0=$(date +%s)
 # The agent runs for a long time; the stack, the sampler and this timeout bound the job.
-timeout "$TIMEOUT_S" "$CODEX_BIN" exec --json --skip-git-repo-check -C "$WS" "$(cat "$PROMPT")" >"$OUT/codex-events.jsonl" 2>"$OUT/codex.err"
-RC=$?
+# every JSONL event gets the wall-clock time it was read (t_unix_ms) so it can be joined with the engine-side log
+timeout "$TIMEOUT_S" "$CODEX_BIN" exec --json --skip-git-repo-check -C "$WS" "$(cat "$PROMPT")" </dev/null 2>"$OUT/codex.err"   | python3 -u "$HERE/ts_lines.py" >"$OUT/codex-events.jsonl"
+RC=${PIPESTATUS[0]}
 echo "codex exit status $RC after $(( $(date +%s) - T0 )) s" | tee -a "$OUT/codex-task.txt"
 tail -n 5 "$OUT/codex.err" | cut -c1-300
 

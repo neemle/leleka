@@ -117,6 +117,12 @@ ls "$TOK" "$TOK/tokenizer" 2>&1 | head -5
 # ---- engine ------------------------------------------------------------------------------------------------------
 log "starting leleka-inference (sm: $(sha256sum "$BIN/leleka-inference" | cut -c1-16))"
 # The sealed KAR descriptor is inherited by the engine only: close it for the other processes started below.
+# Optional on-demand kernel tracing of the live engine (tools/cupti-trace of claude/ledger): the library is injected at process
+# start, idle until a trigger file appears (docs/e2e-run.md, "CUPTI hook"). Not set -> nothing changes.
+if [ -n "${LELEKA_CUPTI_LIB:-}" ]; then
+  [ -r "$LELEKA_CUPTI_LIB" ] || { echo "LELEKA_CUPTI_LIB not readable"; exit 3; }
+  export CUDA_INJECTION64_PATH=$LELEKA_CUPTI_LIB LELEKA_CUPTI_TRIGGER=${LELEKA_CUPTI_TRIGGER:-$OUT/cupti.trigger}
+fi
 eval "\"$BIN/leleka-inference\" --listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN \
   --shard0 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf\" \
   --shard1 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf\" \
@@ -125,6 +131,7 @@ eval "\"$BIN/leleka-inference\" --listen 127.0.0.1:18766 --token-env LELEKA_RUNT
   --mtp-pack \"$A/data/mtp-rt\" --mtp-staging \"$G/mtp-staging-own\" \
   --backend-mode original ${E2E_ENGINE_ARGS:-} >\"$OUT/inference.log\" 2>&1 &"
 PID_INF=$!
+unset CUDA_INJECTION64_PATH
 sleep 3
 alive "$PID_INF" || { log "leleka-inference died at startup"; tail -20 "$OUT/inference.log"; exit 5; }
 eval "\"$BIN/leleka-daemon\" --config \"$STATE/daemon.json\" $FD>&- >\"$OUT/daemon.log\" 2>&1 &"
@@ -161,6 +168,7 @@ rss() { awk '/VmRSS/{print int($2/1024)" MiB"}' /proc/$1/status; }
 log "rss after load: inference $(rss "$PID_INF"), strata-next $(rss "$PID_STR"), gpu $(nvidia-smi --query-gpu=memory.used --format=csv,noheader)"
 
 # ---- client ------------------------------------------------------------------------------------------------------
+if [ -n "${E2E_STATUS_FILE:-}" ]; then bash "$HERE/status_writer.sh" "$OUT" "$E2E_STATUS_FILE" "${E2E_STATUS_S:-60}" >/dev/null 2>&1 & PID_STATUS=$!; fi
 bash "$HERE/sample_env.sh" "$OUT/env.tsv" "${E2E_SAMPLE_S:-30}" "inference=$PID_INF" "strata=$PID_STR" "daemon=$PID_DAE" >/dev/null 2>&1 &
 PID_SAMPLER=$!
 if [ -n "${E2E_RUN_CMD:-}" ]; then
@@ -173,7 +181,7 @@ else
     --scenarios "${E2E_SCENARIOS:-all}" --context-dir "$CONTEXT" --pids "inference=$PID_INF,strata=$PID_STR,daemon=$PID_DAE" ${E2E_CLIENT_ARGS:-} 2>&1 | tee "$OUT/client.log"
   RC=${PIPESTATUS[0]}
 fi
-kill "$PID_SAMPLER" 2>/dev/null
+kill "$PID_SAMPLER" ${PID_STATUS:-} 2>/dev/null
 log "client exit status $RC"
 log "engine stderr tail (request outcome lines):"
 grep -E 'leleka-serve request|panicked|ERROR|error' "$OUT/inference.log" | tail -n 15 | cut -c1-300
