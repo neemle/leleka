@@ -419,7 +419,7 @@ impl PcieAuto {
             return None;
         }
         let levels: Vec<u32> = (2..=10).map(|i| i * 16).collect(); // 0.125 .. 0.625
-        let incumbent = levels.iter().enumerate().min_by_key(|(_, &l)| l.abs_diff(start_num)).map_or(0, |(i, _)| i);
+        let incumbent = levels.iter().enumerate().min_by_key(|(_, l)| l.abs_diff(start_num)).map_or(0, |(i, _)| i);
         Some(Self {
             ema: vec![None; levels.len()],
             levels,
