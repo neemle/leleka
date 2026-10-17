@@ -137,6 +137,9 @@ for i in $(seq 1 480); do
   st=$(CLI status 2>&1)
   if echo "$st" | grep -Eq '"model_ready" *: *true'; then ready=1; break; fi
   alive "$PID_INF" || { log "leleka-inference died during load"; tail -30 "$OUT/inference.log"; exit 5; }
+  if grep -q '^leleka-load phase=' "$OUT/inference.log" 2>/dev/null; then
+    log "load failed:"; grep -E '^leleka-(load|serve)' "$OUT/inference.log" | head -10; echo "$st" | head -12; exit 5
+  fi
   sleep 5
 done
 LOAD_S=$(( $(date +%s) - T_LOAD ))

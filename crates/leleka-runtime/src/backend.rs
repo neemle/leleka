@@ -1288,6 +1288,46 @@ fn serve_load(
             ));
         }
     }
+    // The Original serve path reads its routed experts from the retained model bank (CPU pool, PCIe staging, VRAM tier
+    // fills): the RAM-resident source as the serve smoke does, or with LELEKA_ORIGINAL_SERVE_EXPERT_SOURCE=mapped the
+    // low-RAM read-only mapping of shard 0 (the laptop profile). Without it the stack cannot open (found by the e2e run:
+    // `new_original_prompt_arena: InputRead`).
+    if original.is_some() {
+        let mapped = std::env::var("LELEKA_ORIGINAL_SERVE_EXPERT_SOURCE").is_ok_and(|v| v == "mapped");
+        #[cfg(target_os = "linux")]
+        let loaded_source = if mapped {
+            binding.load_mapped_expert_source()
+        } else {
+            binding.load_resident_expert_source()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let loaded_source = {
+            let _ = mapped;
+            binding.load_resident_expert_source()
+        };
+        loaded_source.map_err(|error| {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "leleka-load phase={:?} class={error:?} (retained expert source)",
+                LoadPhase::SelectedBinding
+            );
+            load_failure(
+                LoadPhase::SelectedBinding,
+                match error {
+                    InputBindingError::Allocation => exhausted("resident expert RAM unavailable"),
+                    InputBindingError::Read => unavailable("resident expert source read failed"),
+                    _ => invalid("resident expert source admission failed"),
+                },
+            )
+        })?;
+        if shared.shutdown.load(Ordering::Acquire) {
+            return Err(load_failure(
+                LoadPhase::Cancellation,
+                unavailable("native load cancelled"),
+            ));
+        }
+    }
     let driver = Driver::load()
         .map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))?;
     let device = driver
