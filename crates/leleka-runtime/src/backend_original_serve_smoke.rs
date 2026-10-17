@@ -480,7 +480,18 @@ fn original_serve_long_context_streamed_kv_smoke() {
         }
         continue;
     }
+    // LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated) holds the tokens
+    // another engine answered to the N-token prompt; the request then decodes along that text (teacher forcing, see
+    // `quality_force`) for exactly that many tokens, with the port's own logits and `LELEKA_TRACE_LOGPROBS` rows.
+    let forced_answer: Option<Vec<i32>> = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR").and_then(|dir| {
+        let text = std::fs::read_to_string(PathBuf::from(dir).join(format!("answer{}.ids", prompt.len()))).ok()?;
+        Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
+    });
+    let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
     for pass in 0..repeat {
+        crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
+            prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
+        }));
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();
         let outcome = stack
@@ -489,6 +500,7 @@ fn original_serve_long_context_streamed_kv_smoke() {
                 Ok(())
             }, &mut || false)
             .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+        crate::qwen_forward::quality_force::set(None);
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
         assert_eq!(stack.health(), None);

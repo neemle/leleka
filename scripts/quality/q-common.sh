@@ -36,7 +36,7 @@ kar_args() { echo "--ple-kar ${KAR_PATH:-/proc/self/fd/${LELEKA_STRA169_KAR_FD:-
 
 # port_run LABEL [ENV=V ...]: the port's smoke corpus (6 prompts, 2 passes): pass 0 is teacher-forced along the Original's
 # pass-0 tokens ($Q/force/c<i>.truth), pass 1 is free; every window's top-16 logprobs are traced.
-BIN=${BIN:-$HOME/work/leleka-quality-bin/q-2}
+BIN=${BIN:-$HOME/work/leleka-quality-bin/q-3}
 port_env() {
   export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json
   export LELEKA_STRA169_IQ3S_SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
@@ -71,4 +71,19 @@ port_long() {
     | grep -a -E '^[0-9]+	|^DBG logprobs|long-smoke|test result|panicked|FAILED' > $d/port.log
   echo "rc=${PIPESTATUS[0]} port-long=$label"; date -u +%FT%TZ
   grep -a -E 'long-smoke (prefill|output ids)|test result|panicked' $d/port.log | cut -c1-200
+}
+
+# orig_serve LABEL REQFILE ORIGINAL-FLAGS...: like orig_run with a ready request file (runs/LABEL/reqs.txt); same common flags.
+orig_serve() {
+  local label=$1 reqs=$2; shift 2
+  local d=$Q/runs/$label; rm -rf $d; mkdir -p $d; cp $reqs $d/reqs.txt
+  echo "=== original $label: $*"; date -u +%FT%TZ
+  STRATA_LOGPOS=$d/logpos STRATA_LOGPOS_TOPK=16 $ORIG_BIN \
+    --pack $A/data/iq3_s --native $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
+    --ple-gguf $A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
+    --serve --mtp $A/data/mtp-rt --kv int8 --spec 4 --suffix-draft 3 --spec-min-p 0.5 --expert-profile $PH --pcie-frac 0.55 \
+    "$@" < $d/reqs.txt > $d/out.txt 2> $d/err.txt
+  echo "rc=$? original=$label"; date -u +%FT%TZ
+  grep -E "^DONE|^ERR" $d/out.txt | cut -c1-200
+  grep -E "strata serve: prompt" $d/err.txt | tail -3 | cut -c1-220
 }
