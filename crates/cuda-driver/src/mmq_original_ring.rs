@@ -288,7 +288,8 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
         self.context.synchronize()?;
-        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup) {
+        let context_token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
+        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup, context_token) {
             Ok(stream) => {
                 // from here the compute path's drains stop waiting for the copy stream (end_prompt_stream restores them)
                 crate::compute_drain::set_background(copy);
