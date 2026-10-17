@@ -311,11 +311,11 @@ impl ChunkStream {
         let calls = core.calls.get();
         let bytes = core.bytes.get();
         crate::bringup_trace!(
-            "PREFILL-COPY entries={issued} calls={calls} bytes={bytes} avg_call={} dma_gbps={gbps:.1} sampled={n} issue_ms={:.1} stream_ms={stream_ms:.1} avg_gbps_over_stream={:.1} scoped_drains={}",
+            "PREFILL-COPY entries={issued} calls={calls} bytes={bytes} avg_call={} dma_gbps={gbps:.1} sampled={n} issue_ms={:.1} stream_ms={stream_ms:.1} avg_gbps_over_stream={:.1} blocking: {}",
             bytes.checked_div(calls).unwrap_or(0),
             core.issue_time.get().as_secs_f64() * 1e3,
             if stream_ms > 0.0 { bytes as f64 / (stream_ms * 1e6) } else { 0.0 },
-            crate::compute_drain::take_drains()
+            crate::compute_drain::take_blocking_report()
         );
     }
     pub(super) fn api(&self) -> &Api {

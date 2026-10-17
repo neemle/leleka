@@ -420,6 +420,7 @@ impl<'driver> Device<'driver> {
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
             window_modules: RefCell::new(Vec::new()),
+            deferred_frees: RefCell::new(Vec::new()),
         })
     }
 }
@@ -471,6 +472,9 @@ pub struct Context<'driver> {
     /// Sealed verify-window modules loaded under this context, shared by every verifier bank created later
     /// (the serve path assembles one per request) and unloaded with the context.
     window_modules: RefCell<Vec<(&'static str, Rc<original_verify::abi::Module>, Vec<&'static str>)>>,
+    /// Buffers released while a prompt chunk's expert copies are in flight (cuMemFree synchronizes the whole
+    /// device and would wait for every queued copy): freed by `flush_deferred_frees`. They stay charged.
+    deferred_frees: RefCell<Vec<(ffi::BufferHandle, usize)>>,
 }
 #[derive(Clone, Copy)]
 struct FixedKernel {
@@ -1029,6 +1033,37 @@ impl Context<'_> {
             bytes,
             _thread: PhantomData,
         })
+    }
+    /// Queue a buffer's release for after the chunk's expert stream (it stays charged until then); when the
+    /// queued bytes pass `LELEKA_PREFILL_DEFER_FREE_MIB` (512) they are freed at once.
+    fn defer_free(&self, handle: ffi::BufferHandle, bytes: usize) -> Result<()> {
+        let pending = {
+            let mut list = self.deferred_frees.borrow_mut();
+            list.push((handle, bytes));
+            list.iter().map(|b| b.1).sum::<usize>()
+        };
+        static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let limit = *LIMIT.get_or_init(|| {
+            std::env::var("LELEKA_PREFILL_DEFER_FREE_MIB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(512) << 20
+        });
+        if pending > limit { self.flush_deferred_frees() } else { Ok(()) }
+    }
+    /// Free every deferred buffer (one device synchronization).
+    pub(crate) fn flush_deferred_frees(&self) -> Result<()> {
+        let list = std::mem::take(&mut *self.deferred_frees.borrow_mut());
+        if list.is_empty() {
+            return Ok(());
+        }
+        let guard = self.enter()?;
+        let mut result = Ok(());
+        for (handle, bytes) in list {
+            let free = self.driver.api.free(handle);
+            if free.is_ok() {
+                self.allocated.set(self.allocated.get() - bytes);
+            }
+            result = combine(result, free);
+        }
+        combine(result, guard.finish())
     }
     /// Read-only sticky completion fence; never resets or changes the context.
     pub fn is_poisoned(&self) -> bool {
@@ -2366,6 +2401,10 @@ impl DeviceBuffer<'_> {
         let Some(handle) = self.handle.take() else {
             return Ok(());
         };
+        if compute_drain::background() != 0 && !self.context.poisoned.get() {
+            // a chunk expert stream is in flight: do not synchronize the device now
+            return self.context.defer_free(handle, self.bytes);
+        }
         let guard = self.context.enter()?;
         let free = self.context.driver.api.free(handle);
         if free.is_ok() {
@@ -2615,6 +2654,7 @@ mod tests {
             kar_levels: Cell::new(None),
             experimental: std::array::from_fn(|_| Cell::new(None)),
             window_modules: RefCell::new(Vec::new()),
+            deferred_frees: RefCell::new(Vec::new()),
         };
         let make = |handle| DeviceBuffer {
             context: &context,

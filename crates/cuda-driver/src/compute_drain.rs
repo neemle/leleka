@@ -12,11 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static STREAMS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 static BACKGROUND: AtomicUsize = AtomicUsize::new(0);
-static DRAINS: AtomicUsize = AtomicUsize::new(0);
-/// Scoped drains since the last call (reported once per chunk stream).
-pub(crate) fn take_drains() -> usize {
-    DRAINS.swap(0, Ordering::Relaxed)
-}
+
 
 pub(crate) fn register(stream: usize) {
     if stream == 0 {
@@ -41,7 +37,6 @@ pub(crate) fn background() -> usize {
 }
 /// Drain the legacy default stream and every registered stream but the background one.
 pub(crate) fn drain(mut sync: impl FnMut(usize) -> crate::Result<()>) -> crate::Result<()> {
-    DRAINS.fetch_add(1, Ordering::Relaxed);
     let background = background();
     let mut result = sync(0);
     let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
@@ -75,4 +70,32 @@ pub(crate) fn note_alloc(what: &str, bytes: usize) {
             .collect();
         eprintln!("PREFILL-ALLOC {what} bytes={bytes} at {}", frames.join(" <- "));
     }
+}
+
+const KINDS: usize = 6;
+static BLOCK_NS: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
+static BLOCK_N: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
+/// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain), timing it while a chunk
+/// stream is in flight.
+pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
+    if background() == 0 {
+        return f();
+    }
+    let started = std::time::Instant::now();
+    let out = f();
+    BLOCK_NS[kind].fetch_add(started.elapsed().as_nanos() as usize, Ordering::Relaxed);
+    BLOCK_N[kind].fetch_add(1, Ordering::Relaxed);
+    out
+}
+/// `alloc n/ms free n/ms h2d n/ms d2h n/ms memset n/ms drain n/ms` since the last call.
+pub(crate) fn take_blocking_report() -> String {
+    let names = ["alloc", "free", "h2d", "d2h", "memset", "drain"];
+    (0..KINDS)
+        .map(|k| {
+            let n = BLOCK_N[k].swap(0, Ordering::Relaxed);
+            let ms = BLOCK_NS[k].swap(0, Ordering::Relaxed) as f64 / 1e6;
+            format!("{}={}/{:.1}ms", names[k], n, ms)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

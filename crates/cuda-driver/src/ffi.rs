@@ -1962,9 +1962,9 @@ mod enabled {
                 // drained, then wait for the compute streams only (never for the copy stream)
                 crate::prefetch_point();
                 // SAFETY: caller guard makes its live owned context current; registered live streams.
-                return crate::compute_drain::drain(|s| {
+                return crate::compute_drain::timed(5, || crate::compute_drain::drain(|s| {
                     check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(s as *mut c_void) })
-                });
+                }));
             }
             // SAFETY: caller guard makes its live owned context current.
             check("cuCtxSynchronize", unsafe { (self.synchronize)() })
@@ -1974,7 +1974,7 @@ mod enabled {
             let mut ptr = 0;
             // SAFETY: current-context guard; nonzero, bounded size validated
             // before mutation; valid u64 CUdeviceptr output on Linux64.
-            check("cuMemAlloc_v2", unsafe { (self.allocate)(&mut ptr, bytes) })?;
+            crate::compute_drain::timed(0, || check("cuMemAlloc_v2", unsafe { (self.allocate)(&mut ptr, bytes) }))?;
             if ptr == 0 {
                 return Err(Error::InvalidDriverValue("cuMemAlloc_v2"));
             }
@@ -1984,24 +1984,24 @@ mod enabled {
             crate::compute_drain::note_alloc("cuMemFree", 0);
             // SAFETY: uniquely owned allocation, owner context is current.
             // Poisoned/uncertain contexts never enter this operation.
-            check("cuMemFree_v2", unsafe { (self.free)(buffer.0) })
+            crate::compute_drain::timed(1, || check("cuMemFree_v2", unsafe { (self.free)(buffer.0) }))
         }
         pub(crate) fn copy_from(&self, buffer: BufferHandle, owned: &[u8]) -> Result<()> {
             // SAFETY: buffer owner is current, exact allocation size checked,
             // and the caller owns this staging allocation. It synchronizes on
             // both success/error and leaks staging on ambiguous completion, so
             // the pointer stays valid even if the call retains it after return.
-            check("cuMemcpyHtoD_v2", unsafe {
+            crate::compute_drain::timed(2, || check("cuMemcpyHtoD_v2", unsafe {
                 (self.copy_from)(buffer.0, owned.as_ptr().cast(), owned.len())
-            })
+            }))
         }
         pub(crate) fn copy_to(&self, buffer: BufferHandle, owned: &mut [u8]) -> Result<()> {
             // SAFETY: valid owned writable staging of exactly the allocation
             // size; current owner context; caller synchronizes or leaks as
             // above. No borrowed output is passed directly to the driver.
-            check("cuMemcpyDtoH_v2", unsafe {
+            crate::compute_drain::timed(3, || check("cuMemcpyDtoH_v2", unsafe {
                 (self.copy_to)(owned.as_mut_ptr().cast(), buffer.0, owned.len())
-            })
+            }))
         }
         pub(crate) fn zero(&self, destination: u64, bytes: usize) -> Result<()> {
             if destination == 0 || bytes == 0 {
@@ -2009,9 +2009,9 @@ mod enabled {
             }
             // SAFETY: caller owns the current-context allocation and has
             // validated this exact nonzero extent before dispatch.
-            check("cuMemsetD8_v2", unsafe {
+            crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
                 (self.zero)(destination, 0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_mmq_weight(
             &self,

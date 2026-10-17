@@ -318,10 +318,13 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         let stopped = stream.stop();
         let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
+        let stream_ms = self.stream_started.take().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
         // drains are context-wide again (the copy stream is idle or the schedule is failed)
         crate::compute_drain::set_background(0);
+        let flushed = self.context.flush_deferred_frees();
+        let compute = combine(compute, flushed);
         if copy.is_ok() && compute.is_ok() {
-            stream.report(self.stream_started.take().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3));
+            stream.report(stream_ms);
         }
         drop(stream);
         let drained = combine(copy, compute);
@@ -665,12 +668,12 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                 return Err(Error::BudgetExceeded);
             }
             owner.status = match owner.schedule.status_pool.take() {
-                Some((bytes, buffer)) if bytes == charge => Some(buffer),
+                Some((bytes, buffer)) if bytes >= charge => Some(buffer),
                 Some((_, other)) => {
                     other.release()?;
-                    Some(context.allocate(charge)?)
+                    Some(context.allocate(charge.max(512))?)
                 }
-                None => Some(context.allocate(charge)?),
+                None => Some(context.allocate(charge.max(512))?),
             };
             // The old input quantization/metadata upload used default stream.
             // Admit that dependency once before starting nonblocking producers.
