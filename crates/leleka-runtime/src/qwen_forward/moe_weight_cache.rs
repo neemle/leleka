@@ -585,7 +585,7 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    prompt_routing: Option<Vec<u32>>,
+    prompt_routing: Option<(Vec<f32>, f32)>,
     routed_finite: Option<Rc<RoutedFiniteOwner<'ctx>>>,
     routed_workspace: Option<Rc<RoutedWorkspaceOwner<'ctx>>>,
     routed_resident: Option<Rc<RoutedResidentOwner<'ctx>>>,

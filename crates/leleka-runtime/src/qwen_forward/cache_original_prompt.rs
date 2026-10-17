@@ -86,12 +86,12 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 
     /// Start (`true`: zeroed counts) or stop collecting the prompt chunks' routed rows per (layer, expert).
-    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, on: bool) {
-        self.prompt_routing = on.then(|| vec![0u32; 48 * 512]);
+    pub(in crate::qwen_forward) fn capture_prompt_routing(&mut self, on: bool, decay: f32) {
+        self.prompt_routing = on.then(|| (vec![0f32; 48 * 512], decay));
     }
     /// The counts collected since `capture_prompt_routing(true)` (`layer * 512 + expert`), capture off afterwards.
-    pub(in crate::qwen_forward) fn take_prompt_routing(&mut self) -> Option<Vec<u32>> {
-        self.prompt_routing.take()
+    pub(in crate::qwen_forward) fn take_prompt_routing(&mut self) -> Option<Vec<f32>> {
+        self.prompt_routing.take().map(|(counts, _)| counts)
     }
 
     /// End the prompt chunk's expert stream, if any (idempotent; every forward exit calls it).
@@ -212,10 +212,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
             let mut layer_program = program.prepare(read, shared, weights, formats, false)
                 .map_err(driver_error)?;
             drop(prepare_span);
-            if let Some(routing) = self.prompt_routing.as_mut() {
-                // seed capture: the routed rows per expert are already on the host (grouping read the route IDs)
+            if let Some((routing, decay)) = self.prompt_routing.as_mut() {
+                // seed capture: the routed rows per expert are already on the host (grouping read the route IDs);
+                // the first layer of a chunk fades the earlier chunks' counts (decay 1: none)
+                if layer.get() == 0 && *decay != 1.0 {
+                    routing.iter_mut().for_each(|v| *v *= *decay);
+                }
                 for (&expert, &rows) in layer_program.experts().iter().zip(layer_program.counts()) {
-                    routing[layer.get() as usize * 512 + expert as usize] += rows;
+                    routing[layer.get() as usize * 512 + expert as usize] += rows as f32;
                 }
             }
             let spans_span = prof::span(PStage::MoeSpans, None);

@@ -104,6 +104,9 @@ pub(crate) struct ExpertTierConfig {
     /// `_SEED_USAGE`: the prompt's counts, times this, are added to the adaptive tier's routed counts after the seed
     /// (0 = the adaptive counts start empty, as without the seed).
     pub(crate) seed_usage: f32,
+    /// `_SEED_DECAY`: at each prompt chunk the earlier chunks' counts are multiplied by this (1 = a plain sum over the
+    /// prompt, 0 = the last chunk alone): the end of a long prompt predicts the answer better than its beginning.
+    pub(crate) seed_decay: f32,
 }
 impl ExpertTierConfig {
     pub(crate) fn off() -> Self {
@@ -123,6 +126,7 @@ impl ExpertTierConfig {
             seed_swaps: 0,
             seed_keep: 0.0,
             seed_usage: 0.0,
+            seed_decay: 1.0,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -137,7 +141,7 @@ impl ExpertTierConfig {
         if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
             || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
             || !self.seed_keep.is_finite() || self.seed_keep < 0.0 || !self.seed_usage.is_finite() || self.seed_usage < 0.0
-            || self.seed_swaps > LAYERS * EXPERTS
+            || !(0.0..=1.0).contains(&self.seed_decay) || self.seed_swaps > LAYERS * EXPERTS
         {
             return Err(Error::InvalidDimension);
         }
@@ -213,6 +217,9 @@ impl ExpertTierConfig {
         }
         if let Some(v) = var("SEED_USAGE") {
             config.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_DECAY") {
+            config.seed_decay = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
         config.validate()?;
         Ok(config)
@@ -417,10 +424,10 @@ impl ResidencyState {
         self.usage.iter_mut().for_each(|v| *v = 0.0);
     }
     /// Add `scale * counts` (`layer * 512 + expert`) to the adaptive tier's routed counts (no-op when it is off).
-    pub(crate) fn add_usage(&mut self, counts: &[u32], scale: f32) {
+    pub(crate) fn add_usage(&mut self, counts: &[f32], scale: f32) {
         if self.usage.len() == counts.len() && scale > 0.0 {
             for (u, &c) in self.usage.iter_mut().zip(counts) {
-                *u += scale * c as f32;
+                *u += scale * c;
             }
         }
     }
@@ -823,7 +830,7 @@ mod tests {
         let off = ExpertTierConfig::off();
         assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
         // the prompt-routing seed is an opt-in experiment
-        assert_eq!((off.seed_swaps, off.seed_keep, off.seed_usage), (0, 0.0, 0.0));
+        assert_eq!((off.seed_swaps, off.seed_keep, off.seed_usage, off.seed_decay), (0, 0.0, 0.0, 1.0));
         assert!(ExpertTierConfig { seed_keep: -1.0, ..off.clone() }.validate().is_err());
         let with_profile = ExpertTierConfig { profile: Some("p.bin".into()), ..off.clone() };
         assert!(with_profile.enabled());

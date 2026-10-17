@@ -19,6 +19,7 @@ pub(super) struct ArmSpec {
     pub seed_swaps: usize,
     pub keep: f32,
     pub usage: f32,
+    pub decay: f32,
 }
 
 /// `LELEKA_..._ARMS` text: comma-separated arm specs.
@@ -27,7 +28,7 @@ pub(super) fn parse_arms(text: &str) -> Vec<ArmSpec> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|label| {
-            let mut arm = ArmSpec { label: label.to_owned(), adapt_every: 0, seed_swaps: 0, keep: 0.0, usage: 0.0 };
+            let mut arm = ArmSpec { label: label.to_owned(), adapt_every: 0, seed_swaps: 0, keep: 0.0, usage: 0.0, decay: 1.0 };
             for token in label.split('+') {
                 let (name, value) = token.split_once('=').map_or((token, None), |(n, v)| (n, Some(v)));
                 let num = |v: Option<&str>| v.map(|v| v.parse::<f64>().unwrap_or_else(|_| panic!("arm {label}: bad number in {token}")));
@@ -38,6 +39,7 @@ pub(super) fn parse_arms(text: &str) -> Vec<ArmSpec> {
                     "seed" => arm.seed_swaps = num(value).map_or(crate::qwen_forward::original_serve_seed::DEFAULT_SEED_SWAPS, |n| n as usize),
                     "keep" => arm.keep = num(value).expect("keep=F") as f32,
                     "usage" => arm.usage = num(value).expect("usage=F") as f32,
+                    "decay" => arm.decay = num(value).expect("decay=F") as f32,
                     other => panic!("arm {label}: unknown token {other}"),
                 }
             }
@@ -84,6 +86,7 @@ pub(super) fn serve_arm(
         tier.seed_swaps = arm.seed_swaps;
         tier.seed_keep = arm.keep;
         tier.seed_usage = arm.usage;
+        tier.seed_decay = arm.decay;
     }
     let reset_started = std::time::Instant::now();
     let restored = stack.reset_expert_tier().unwrap_or_else(|e| panic!("reset_expert_tier failed: {e:?}"));

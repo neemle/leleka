@@ -729,7 +729,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         // LELEKA_ORIGINAL_SERVE_SEED: the MoE stage adds its host-known route counts per (layer, expert)
         let seeding = self.config.expert_tier.seed_swaps > 0 && self.expert_cache.is_some();
         if seeding {
-            self.moe.capture_prompt_routing(true);
+            self.moe.capture_prompt_routing(true, self.config.expert_tier.seed_decay);
         }
         let p = profile::span("prefill.read");
         let read = self.prefill_actions(request, resume, cancel);
@@ -757,7 +757,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     }
 
     /// Put the prompt's own routing into the tier's placement before the first window (see `original_serve_seed`).
-    fn seed_residency(&mut self, counts: &[u32]) -> Result<()> {
+    fn seed_residency(&mut self, counts: &[f32]) -> Result<()> {
         let tier = &self.config.expert_tier;
         let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
         let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };

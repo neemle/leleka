@@ -44,8 +44,8 @@ pub(crate) struct SeedReport {
 
 /// The seed's swaps: `counts[layer * 512 + expert]` are the prompt's routed rows per expert, `keep` a credit for every
 /// resident expert (the blend with the profile's placement).
-pub(super) fn plan(counts: &[u32], cache: &OriginalExpertCache<'_>, max_swaps: usize, keep: f32) -> Vec<Swap> {
-    let mut usage: Vec<f32> = counts.iter().map(|&c| c as f32).collect();
+pub(super) fn plan(counts: &[f32], cache: &OriginalExpertCache<'_>, max_swaps: usize, keep: f32) -> Vec<Swap> {
+    let mut usage: Vec<f32> = counts.to_vec();
     if keep > 0.0 {
         for layer in 0..LAYERS {
             for expert in 0..EXPERTS {
@@ -130,13 +130,13 @@ pub(super) fn restore_placement<'ctx>(
 }
 
 /// The report of a planned batch (`rows`: from the counts).
-pub(super) fn summarize(counts: &[u32], swaps: &[Swap]) -> SeedReport {
+pub(super) fn summarize(counts: &[f32], swaps: &[Swap]) -> SeedReport {
     let mut per_layer = [0usize; LAYERS];
     for swap in swaps {
         per_layer[swap.layer] += 1;
     }
     SeedReport {
-        rows: counts.iter().map(|&c| u64::from(c)).sum::<u64>() / (10 * LAYERS as u64),
+        rows: (counts.iter().map(|&c| f64::from(c)).sum::<f64>() / (10 * LAYERS) as f64).round() as u64,
         planned: swaps.len(),
         plan_ms: 0.0,
         queue_ms: 0.0,
@@ -151,11 +151,11 @@ mod tests {
 
     #[test]
     fn the_report_counts_prompt_rows_and_the_busiest_layer() {
-        let mut counts = vec![0u32; LAYERS * EXPERTS];
+        let mut counts = vec![0f32; LAYERS * EXPERTS];
         // 3 rows routed to 10 experts in every layer
         for layer in 0..LAYERS {
             for expert in 0..10 {
-                counts[layer * EXPERTS + expert] = 3;
+                counts[layer * EXPERTS + expert] = 3.0;
             }
         }
         let swaps = [

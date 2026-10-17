@@ -201,14 +201,27 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         // LELEKA_SMOKE_REPEAT times over the whole order. Replaces the plain corpus loop.
         if let Ok(arms) = env::var("LELEKA_SMOKE_ARMS") {
             let arms = super::original_serve_arms::parse_arms(&arms);
-            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+            // LELEKA_SMOKE_PROMPT_IDS: a file of comma-separated token IDs, one prompt per line, instead of the text lines
+            let prompts: Vec<Vec<u32>> = match env::var_os("LELEKA_SMOKE_PROMPT_IDS") {
+                Some(ids) => std::fs::read_to_string(ids)
+                    .expect("prompt id file unreadable")
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| l.split(',').map(|t| t.trim().parse().expect("token id")).collect())
+                    .collect(),
+                None => text
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| tokenizer.encode(l, true).expect("corpus tokenization failed"))
+                    .collect(),
+            };
             let order: Vec<usize> = env::var("LELEKA_SMOKE_ORDER")
                 .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SMOKE_ORDER: indices")).collect())
-                .unwrap_or_else(|_| (0..lines.len()).collect());
+                .unwrap_or_else(|_| (0..prompts.len()).collect());
             let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
             for rep in 0..repeat {
                 for (k, &index) in order.iter().enumerate() {
-                    let ids = tokenizer.encode(lines[index], true).expect("corpus tokenization failed");
+                    let ids = &prompts[index];
                     if rep == 0 {
                         eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
                     }
@@ -344,10 +357,24 @@ fn original_serve_long_context_streamed_kv_smoke() {
     let question = tokenizer
         .encode("\n\nEnd of the notes. Question: what is the secret passcode given at the very beginning? Answer: the secret passcode is", false)
         .expect("tokenization failed");
+    // LELEKA_ORIGINAL_SERVE_LONG_TEXT_FILE: a natural document (e.g. source code) as the filler instead of the notes, and
+    // LELEKA_ORIGINAL_SERVE_LONG_QUESTION: the closing question for it
+    let question = match env::var("LELEKA_ORIGINAL_SERVE_LONG_QUESTION") {
+        Ok(q) => tokenizer.encode(&q, false).expect("tokenization failed"),
+        Err(_) => question,
+    };
     let budget = target.saturating_sub(head.len() + question.len());
     let mut filler: Vec<u32> = Vec::with_capacity(budget + 64);
     let mut state = 0x2545_f491u64;
     let mut note = 0usize;
+    if let Some(path) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_TEXT_FILE") {
+        let text = std::fs::read_to_string(path).expect("long text file unreadable");
+        let ids = tokenizer.encode(&text, false).expect("tokenization failed");
+        assert!(!ids.is_empty(), "empty long text file");
+        while filler.len() < budget {
+            filler.extend_from_slice(&ids);
+        }
+    }
     while filler.len() < budget {
         let mut sentences = String::new();
         for _ in 0..64 {
