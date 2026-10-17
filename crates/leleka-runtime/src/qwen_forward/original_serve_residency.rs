@@ -82,6 +82,9 @@ pub(crate) struct ExpertTierConfig {
     /// `--pcie-frac` (0.55, generate.cpp's default): the share of a group's missed experts staged over PCIe (by the
     /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
+    /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
+    /// its misses would be DMA'd from pageable pages (job report: 6.7 vs 10-12 tok/s on the 3080 laptop).
+    pub(crate) pcie_frac_set: bool,
     /// `--pcie-mode` (auto).
     pub(crate) pcie_mode: PcieMode,
     /// `--adapt-every` (4) and `--adapt-swaps` (96); either 0 turns the adaptive tier off.
@@ -101,6 +104,7 @@ impl ExpertTierConfig {
             reserve_mib: 700,
             decode_reserve_mib: 1024,
             pcie_frac: 0.55,
+            pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
             adapt_every: 4,
             adapt_swaps: 96,
@@ -127,6 +131,11 @@ impl ExpertTierConfig {
     /// `pcie_num = clamp(round(pcie_frac * 256), 0, 256)`.
     pub(crate) fn pcie_num(&self) -> u32 {
         (self.pcie_frac * 256.0 + 0.5).clamp(0.0, 256.0) as u32
+    }
+    /// `pcie_num` for the bank the tier reads: the default 0.55 needs a registered (pinned, aliased) source; a
+    /// pageable mapped bank takes 0 unless the operator set a share.
+    pub(crate) fn pcie_num_for(&self, pageable_source: bool) -> u32 {
+        if pageable_source && !self.pcie_frac_set { 0 } else { self.pcie_num() }
     }
     pub(crate) fn adaptive(&self) -> bool {
         self.adapt_every > 0 && self.adapt_swaps > 0
@@ -155,6 +164,7 @@ impl ExpertTierConfig {
         number("DECODE_RESERVE_MIB", &mut config.decode_reserve_mib)?;
         if let Some(v) = var("PCIE_FRAC") {
             config.pcie_frac = v.parse().map_err(|_| Error::InvalidDimension)?;
+            config.pcie_frac_set = true;
         }
         if let Some(v) = var("PCIE_MODE") {
             config.pcie_mode = match v.as_str() {
@@ -343,10 +353,41 @@ impl ResidencyStats {
 pub(crate) struct ResidencyState {
     usage: Vec<f32>,
     pub(crate) stats: ResidencyStats,
+    /// generate.cpp `--dump-routing FILE` (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`): every decode window row's routed
+    /// experts, as `tools/make_profile.py` reads them (layer i32, k i32, k ids i32, k weights f32).
+    routing: Option<std::io::BufWriter<std::fs::File>>,
 }
 impl ResidencyState {
     pub(crate) fn new(config: &ExpertTierConfig) -> Self {
-        Self { usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() }, stats: ResidencyStats::default() }
+        let routing = std::env::var_os("LELEKA_ORIGINAL_SERVE_DUMP_ROUTING")
+            .and_then(|path| std::fs::File::create(path).ok())
+            .map(std::io::BufWriter::new);
+        Self {
+            usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
+            stats: ResidencyStats::default(),
+            routing,
+        }
+    }
+    /// Write the buffered routing records out (end of a request).
+    pub(crate) fn flush_routing(&mut self) {
+        if let Some(routing) = self.routing.as_mut() {
+            let _ = std::io::Write::flush(routing);
+        }
+    }
+    fn record_routing(&mut self, layer: usize, ids: &[i32], weights: &[f32]) {
+        let Some(routing) = self.routing.as_mut() else { return };
+        if ids.len() != weights.len() {
+            return;
+        }
+        let mut record = Vec::with_capacity(8 + 8 * TOP_K);
+        for (row, w) in ids.chunks_exact(TOP_K).zip(weights.chunks_exact(TOP_K)) {
+            record.clear();
+            record.extend_from_slice(&(layer as i32).to_le_bytes());
+            record.extend_from_slice(&(TOP_K as i32).to_le_bytes());
+            row.iter().for_each(|e| record.extend_from_slice(&e.to_le_bytes()));
+            w.iter().for_each(|x| record.extend_from_slice(&x.to_le_bytes()));
+            let _ = std::io::Write::write_all(routing, &record);
+        }
     }
 }
 
@@ -375,6 +416,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             return Err(Error::InvalidDimension);
         }
         let mut clock = super::original_serve_pool::window_trace::now();
+        self.state.record_routing(layer, rows.ids, rows.route_weights);
         if !self.state.usage.is_empty() {
             for &e in rows.ids {
                 if (0..EXPERTS as i32).contains(&e) {
@@ -727,6 +769,10 @@ mod tests {
         assert_eq!(with_profile.effective_slots(), -1);
         assert_eq!(ExpertTierConfig { slots: 2048, ..off.clone() }.effective_slots(), 2048);
         assert_eq!(ExpertTierConfig { pcie_frac: 0.55, ..off.clone() }.pcie_num(), 141);
+        // the default share needs a pinned source; an operator's share applies to a pageable bank too
+        assert_eq!(off.pcie_num_for(false), 141);
+        assert_eq!(off.pcie_num_for(true), 0);
+        assert_eq!(ExpertTierConfig { pcie_frac: 0.3, pcie_frac_set: true, ..off.clone() }.pcie_num_for(true), 77);
         assert_eq!(ExpertTierConfig { pcie_frac: 1.0, ..off.clone() }.pcie_num(), 256);
         assert!(ExpertTierConfig { slots: -2, ..off.clone() }.validate().is_err());
         assert!(ExpertTierConfig { pcie_frac: 1.5, ..off.clone() }.validate().is_err());
