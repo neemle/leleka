@@ -243,6 +243,19 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
     }
 }
 
+impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
+    /// The MTP actor drafts as many chain steps as it is configured for (`set_max_drafts`); an adaptive round's plan is
+    /// applied here (the engine has already bounded it by the request's cap). Equal values cost one comparison.
+    fn apply_draft_cap(&mut self, max_drafts: usize) -> Result<()> {
+        let want = i32::try_from(max_drafts).map_err(|_| Error::Overflow)?;
+        let actor = self.executor.mtp_actor(self.binding)?;
+        if actor.settings().max_drafts() != want {
+            actor.set_max_drafts(want);
+        }
+        Ok(())
+    }
+}
+
 impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     type TargetCheckpoint = LedgerCheckpoint;
     type DraftCheckpoint = OriginalDraftCheckpoint;
@@ -455,10 +468,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if before.next_position() != first {
             return Err(Error::IdentityMismatch);
         }
-        // The actor was configured for this request's draft cap; a different cap would draft another chain.
-        if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
-            return Err(Error::IdentityMismatch);
-        }
+        // The actor drafts the chain length it is configured with: the request's cap, or the adaptive window's plan for this round.
+        self.apply_draft_cap(max_drafts)?;
         let p = profile::span("draft.receipt");
         let receipt = OriginalCommittedMtpReceipt::for_published_window(
             self.binding,
@@ -499,10 +510,8 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         if before.next_position() != first {
             return Err(Error::IdentityMismatch);
         }
-        // The actor was configured for this request's draft cap; a different cap would draft another chain.
-        if usize::try_from(self.executor.mtp_actor(self.binding)?.settings().max_drafts()).ok() != Some(max_drafts) {
-            return Err(Error::IdentityMismatch);
-        }
+        // The actor drafts the chain length it is configured with: the request's cap, or the adaptive window's plan for this round.
+        self.apply_draft_cap(max_drafts)?;
         let launched = self.executor.launch_committing_mtp(
             self.binding,
             self.session,

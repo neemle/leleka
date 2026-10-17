@@ -10,6 +10,7 @@
 use super::contract::{Error,Result};
 use super::original_spec_controller::{OriginalSpecController,OriginalSpecEngine,SpecConfig,SpecError};
 use super::original_spec_draft::{DraftPick,OriginalDraftEngine,OriginalFirstDraftEngine};
+use super::original_spec_adaptive::AdaptiveConfig;
 use super::original_spec_policy::MAX_T;
 use std::rc::Rc;
 
@@ -93,13 +94,15 @@ enum FirstStage {Idle,Seeded{completion:DraftCompletion,next:usize,cell:i64},}
 
 pub(crate) struct OriginalServeEngine<P:OriginalServePort> {
     port:P,owner:Rc<()>,vocabulary:u32,max_t:usize,max_drafts:usize,min_p:f32,
+    /// The chain length of the NEXT draft stage (<= `max_drafts`, the cap); equal to the cap unless an adaptive plan lowers it.
+    plan_drafts:usize,
     serial:u64,live_windows:usize,commit_pending:bool,adaptive_pending:bool,
     history_staged:Option<u64>,draft:DraftStage,first:FirstStage,poisoned:bool,
 }
 impl<P:OriginalServePort> OriginalServeEngine<P> {
     pub(crate) fn new(port:P,vocabulary:u32,max_t:usize,max_drafts:usize)->Result<Self> {
         if vocabulary==0||vocabulary>262144||!(1..=MAX_T).contains(&max_t)||max_drafts>max_t-1 {return Err(Error::InvalidDimension);}
-        Ok(Self{port,owner:Rc::new(()),vocabulary,max_t,max_drafts,min_p:0.0,serial:0,live_windows:0,commit_pending:false,
+        Ok(Self{port,owner:Rc::new(()),vocabulary,max_t,max_drafts,min_p:0.0,plan_drafts:max_drafts,serial:0,live_windows:0,commit_pending:false,
             adaptive_pending:false,history_staged:None,draft:DraftStage::Idle,first:FirstStage::Idle,poisoned:false})
     }
     /// The request's draft confidence floor; the controller uses the same value
@@ -149,9 +152,9 @@ impl<P:OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Origi
             ||token!=verified.outputs[row] {return Err(Error::IdentityMismatch);}
         // A coupled draft is sampled with the staged history of THIS window.
         if coupled&&self.history_staged!=Some(verified.serial) {return Err(Error::IdentityMismatch);}
-        let max_picks=self.max_drafts.max(1);
+        let max_picks=self.plan_drafts.max(1);
         let completion=self.port.draft_committed(&verified.window,verified.position,row,&verified.outputs[..verified.t],
-            self.max_drafts,self.min_p,coupled)?;
+            self.plan_drafts,self.min_p,coupled)?;
         completion.validate(self.vocabulary,max_picks,cell,row)?;
         let pick=self.cached_pick(&completion,0);
         self.draft=DraftStage::Seeded{completion,next:1};Ok(pick)
@@ -172,6 +175,12 @@ impl<P:OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Origi
         // valid until the next verify bumps it).
         self.history_staged=Some(self.serial);Ok(())
     }
+    fn set_draft_plan(&mut self,max_drafts:usize,min_p:f32)->Result<()> {
+        self.usable()?;
+        if max_drafts==0||max_drafts>self.max_drafts||!min_p.is_finite()||min_p<0.0 {return Err(Error::InvalidDimension);}
+        if !matches!(self.draft,DraftStage::Idle) {return Err(Error::IdentityMismatch);}
+        self.plan_drafts=max_drafts;self.min_p=min_p;Ok(())
+    }
     fn drain_draft(&mut self)->Result<()> {
         // Always drain the real owner; then cross-check the controller's chain
         // length against the one-shot completion.
@@ -184,7 +193,7 @@ impl<P:OriginalServePort> OriginalDraftEngine<ServedWindow<P::Window>> for Origi
             if next<n {
                 // The controller stopped early: only legal when the literal stop
                 // rule fires (confidence below the floor or the draft cap).
-                let stopped=completion.probabilities[next-1]<self.min_p||next>=self.max_drafts.min(self.max_t-1);
+                let stopped=completion.probabilities[next-1]<self.min_p||next>=self.plan_drafts.min(self.max_t-1);
                 if !stopped {return Err(Error::IdentityMismatch);}
             }
         }
@@ -338,11 +347,33 @@ impl<P:OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEng
 pub(crate) struct OriginalServeSettings {
     pub(crate) max_t:usize,pub(crate) mtp_max_t:usize,pub(crate) max_context:i64,pub(crate) vocabulary:u32,
     pub(crate) suffix_min_match:usize,pub(crate) coupled:bool,
+    /// `LELEKA_SPEC_ADAPTIVE`: the adaptive window policy (`original_spec_adaptive.rs`).
+    pub(crate) adaptive:Option<AdaptiveConfig>,
 }
 impl OriginalServeSettings {
     pub(crate) fn mode17(max_context:i64,vocabulary:u32,coupled:bool)->Self {
         const SPEC:usize=4;const SUFFIX:usize=3;
-        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled}
+        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled,adaptive:None}
+    }
+    /// Mode17 with the operator's overrides from the environment (read once per stack):
+    /// `LELEKA_SPEC` (the Original's `--spec`: MTP window, verify windows up to `spec + 2`, at most 8),
+    /// `LELEKA_SPEC_MTP_MAX_T` (`--mtp-max-t`, 0 = spec), `LELEKA_SPEC_SUFFIX` (`--suffix-draft`, 0 = off), and
+    /// `LELEKA_SPEC_ADAPTIVE=on` (adaptive window; widest window `LELEKA_SPEC_ADAPTIVE_MAX_T`, default 8 rows, MTP chain up
+    /// to `max_t - 1` drafts). Unset = mode17 exactly.
+    pub(crate) fn from_environment(max_context:i64,vocabulary:u32,coupled:bool)->Self {
+        let num=|name:&str|std::env::var(name).ok().and_then(|v|v.trim().parse::<usize>().ok());
+        let mut s=Self::mode17(max_context,vocabulary,coupled);
+        if let Some(spec)=num("LELEKA_SPEC") {
+            let spec=spec.clamp(2,MAX_T);s.max_t=(spec+2).min(MAX_T);s.mtp_max_t=spec;
+        }
+        if let Some(m)=num("LELEKA_SPEC_MTP_MAX_T") {s.mtp_max_t=if m==0 {s.max_t.min(s.mtp_max_t)} else {m.min(s.max_t)};}
+        if let Some(n)=num("LELEKA_SPEC_SUFFIX") {s.suffix_min_match=n;}
+        if std::env::var("LELEKA_SPEC_ADAPTIVE").is_ok_and(|v|matches!(v.as_str(),"on"|"1"|"yes")) {
+            let max_t=num("LELEKA_SPEC_ADAPTIVE_MAX_T").unwrap_or(MAX_T).clamp(2,MAX_T);
+            s.max_t=max_t;s.mtp_max_t=max_t;
+            s.adaptive=Some(AdaptiveConfig::new(max_t,max_t-1).from_environment());
+        }
+        s
     }
     /// `STRATA_SPEC_COUPLED`: set, non-empty and not "0" (read once by the operator, not per request).
     pub(crate) fn coupled_from_environment()->bool {
@@ -358,7 +389,7 @@ impl OriginalServeSettings {
     /// The one production call of `OriginalSpecController::new`.
     pub(crate) fn controller(&self)->Result<OriginalSpecController> {
         OriginalSpecController::new(SpecConfig::new(self.max_t,self.mtp_max_t,self.max_context,self.vocabulary,
-            self.suffix_min_match,self.coupled)?)
+            self.suffix_min_match,self.coupled)?.with_adaptive(self.adaptive))
     }
 }
 
@@ -402,6 +433,8 @@ pub(crate) fn serve_request<E:OriginalSpecEngine>(controller:&mut OriginalSpecCo
         let _=controller.finish_request(engine);return Err(e);
     }
     controller.finish_request(engine)?;
+    if super::original_spec_controller::stats_enabled() {eprintln!("DBG spec-stats: {}",controller.take_stats().line());}
+    else {let _=controller.take_stats();}
     let stop=stop.unwrap_or(if produced>=max_new {ServeStop::Length} else {ServeStop::Context});
     Ok(ServeOutcome{stop,produced,rounds})
 }
@@ -975,7 +1008,7 @@ mod tests {
     fn serve(p:&[i32],max_new:usize,eos:&[i32],mut cancel:impl FnMut()->bool,fail_emit_after:Option<usize>)
         ->(std::result::Result<ServeOutcome,SpecError>,Vec<i32>,OriginalSpecController,OriginalServeEngine<Fake>) {
         let (f,w)=Fake::new(p);
-        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context:4096,vocabulary:VOCAB,suffix_min_match:0,coupled:false};
+        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context:4096,vocabulary:VOCAB,suffix_min_match:0,coupled:false,adaptive:None};
         let mut e=OriginalServeEngine::new(f,VOCAB,s.max_t,s.max_t-1).unwrap();
         let mut c=s.controller().unwrap();
         let mut out=Vec::new();

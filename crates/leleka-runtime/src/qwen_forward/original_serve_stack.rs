@@ -305,7 +305,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             });
         }
         let max_cells = usize::try_from(super::contract::serving_cells()).map_err(|_| failure(Error::Overflow))?;
-        let settings = OriginalServeSettings::mode17(config.max_context, VOCABULARY, config.coupled);
+        let settings = OriginalServeSettings::from_environment(config.max_context, VOCABULARY, config.coupled);
         let controller = settings.controller().map_err(at("settings.controller"))?;
         let rope = RopeConstants::from_serving_context();
         let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;

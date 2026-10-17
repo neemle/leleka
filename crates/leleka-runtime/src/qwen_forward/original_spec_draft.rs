@@ -40,6 +40,9 @@ pub(crate) trait OriginalDraftEngine<Verified> {
     /// All actual commands/events/ABI/registered resources must be drained even
     /// after callback failure. Transport uncertainty fences real owner/Context.
     fn drain_draft(&mut self)->Result<()>;
+    /// Adaptive speculative window: the chain length cap and the confidence floor of the NEXT draft stage (before
+    /// `full_target_seed`). Engines with a fixed chain keep the default (nothing to apply).
+    fn set_draft_plan(&mut self,_max_drafts:usize,_min_p:f32)->Result<()> {Ok(())}
 }
 
 pub(crate) struct DraftPreparation {max_t:usize,max_drafts:usize,vocabulary:u32}
