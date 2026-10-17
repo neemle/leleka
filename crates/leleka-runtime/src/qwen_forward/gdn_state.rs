@@ -32,6 +32,10 @@ impl GdnStateKey {
     }
 }
 impl GdnPrior {
+    /// Host bytes of the recurrent image and its history window (prefix-cache accounting).
+    pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
+        (self.0.values.len() + self.0.history.len()) * 4
+    }
     pub(super) fn mirror_key(&self) -> GdnStateKey {
         GdnStateKey(Rc::downgrade(&self.0))
     }

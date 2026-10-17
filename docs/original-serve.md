@@ -130,7 +130,9 @@ check of a checkpoint). Code: `qwen_forward/original_serve_conversation.rs` over
   (then `settle_state` reads the GDN/PLE state back). generate.cpp skips the draft of the last window on
   EOS/length and continues with that gap in the ring; this port's draft lineage does not admit the gap, so such
   a request resumes from its last turn checkpoint instead (it re-reads the reply).
-* Not bound: parking whole conversations in host RAM (`--conversation-cache-mib`, opt-in in the Original too).
+* Not bound: parking whole conversations in host RAM (`--conversation-cache-mib`, opt-in in the Original too). The port's answer for a
+  pool of agents is the content-addressed cross-session prefix cache of `docs/prefix-cache.md` (`--prefix-cache-mib`), which replaces
+  this cache when it is on.
 * Any failure of the cache drops it and the request reads its whole prompt; a failed or broken request drops it.
 * What "the same answer" means: the batched prefill's arithmetic depends on how the prompt is cut into chunks, and
   a resumed request is cut differently from a full read (it starts at the resume point; a root boundary is only

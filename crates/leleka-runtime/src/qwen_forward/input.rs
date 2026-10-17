@@ -515,6 +515,10 @@ struct PleState {
 #[derive(Clone)]
 pub(super) struct PlePrior(Rc<PleState>);
 impl PlePrior {
+    /// Host bytes of the history window (prefix-cache accounting).
+    pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
+        self.0.history.len() * 4
+    }
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn oracle_history(&self) -> &[f32] {
         &self.0.history

@@ -4,7 +4,7 @@
 pub(crate) mod original_prompt;
 #[path = "backend_original_serve.rs"]
 mod original_serve;
-pub use original_serve::{ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions};
+pub use original_serve::{ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions};
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
@@ -760,6 +760,12 @@ impl Backend for Proxy {
             supports_cancellation: true,
             supports_tool_call_streaming: false,
         }
+    }
+    fn prefix_cache_summary(&self) -> Option<String> {
+        if !self.shared.ready.load(Ordering::Acquire) || self.shared.shutdown.load(Ordering::Acquire) {
+            return None;
+        }
+        original_serve::published_prefix_summary()
     }
     fn load(
         &mut self,
@@ -3474,6 +3480,9 @@ mod singleload_proof;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_smoke.rs"]
 mod original_serve_smoke;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_prefix_smoke.rs"]
+mod original_serve_prefix_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;

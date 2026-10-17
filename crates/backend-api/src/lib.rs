@@ -257,6 +257,12 @@ pub trait Backend: Send {
     ) -> Result<GenerationStream, BackendError>;
     fn cancel(&mut self, request_id: &str) -> Result<(), BackendError>;
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError>;
+    /// JSON summary of the backend's cross-session prefix cache for a pool router (`docs/prefix-cache.md`,
+    /// "Pool protocol"): the checkpoint heads it holds as block-hash-chain values with the tokens each covers.
+    /// `None`: no such cache (the default), or nothing to report yet. Cheap and non-blocking by contract.
+    fn prefix_cache_summary(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -65,6 +65,24 @@ impl ExpertSource {
     }
 }
 
+/// The prefix cache's pool summary (JSON), published by the owner thread after every request and read by whichever thread answers
+/// a status query. One backend per process, so one cell.
+static PREFIX_SUMMARY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The last published pool summary of the prefix cache, if the cache is on.
+pub(super) fn published_prefix_summary() -> Option<String> {
+    PREFIX_SUMMARY.lock().ok().and_then(|cell| cell.clone())
+}
+
+/// `--prefix-cache-mib` / `--prefix-cache-block`: the cross-session prefix cache (`docs/prefix-cache.md`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PrefixCacheOptions {
+    /// Host-RAM budget in bytes: `None` = auto from the memory available when the stack opens, `Some(0)` = off.
+    pub budget_bytes: Option<u64>,
+    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
+    pub block_tokens: usize,
+}
+
 /// Operator choices of the Original path. Nothing here enters an RPC.
 #[derive(Clone, Debug)]
 pub struct OriginalServeOptions {
@@ -91,6 +109,9 @@ pub struct OriginalServeOptions {
     pub turn_token: Option<u32>,
     /// `--expert-source resident|mapped`: how the routed-expert bank is admitted before the stack opens.
     pub expert_source: ExpertSource,
+    /// `--prefix-cache-mib`: the cross-session prefix cache. `None` leaves the conversation cache above in charge;
+    /// `Some` replaces it (the prompt is then read on a token grid, `docs/prefix-cache.md`).
+    pub prefix_cache: Option<PrefixCacheOptions>,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
@@ -106,6 +127,7 @@ impl Default for OriginalServeOptions {
             prompt_cache_root: 2048,
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
             expert_source: ExpertSource::default(),
+            prefix_cache: None,
         }
     }
 }
@@ -114,7 +136,8 @@ impl OriginalServeOptions {
         let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
         let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
         let cache_ok = self.prompt_cache <= 64 && self.turn_token.is_none_or(|t| t < 248_320);
-        if !capacity_ok || !directory_ok || !cache_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
+        let prefix_ok = self.prefix_cache.as_ref().is_none_or(|p| p.block_tokens % 256 == 0 && p.block_tokens <= 8192);
+        if !capacity_ok || !directory_ok || !cache_ok || !prefix_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
             return Err(super::invalid("invalid Original serve options"));
         }
         Ok(())
@@ -234,7 +257,7 @@ mod runner {
         GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
         Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
     };
-    use super::{context_fits, OriginalServeOptions};
+    use super::{context_fits, OriginalServeOptions, PREFIX_SUMMARY};
     use crate::qwen_forward::{
         contract::Error as ForwardError,
         original_serve_engine::ServeStop,
@@ -278,6 +301,20 @@ mod runner {
             _ => ErrorCode::BackendUnavailable,
         };
         BackendError { code, message, retryable: false }
+    }
+
+    /// Number of checkpoint heads a pool summary carries.
+    const PREFIX_SUMMARY_HEADS: usize = 512;
+
+    /// Hand the prefix cache's summary to the threads that answer status queries (the stack stays on this thread).
+    fn publish_prefix_summary(stack: &OriginalServeStack<'_, '_>, _shared: &Shared) {
+        if let Some(summary) = stack.prefix_summary(PREFIX_SUMMARY_HEADS) {
+            if let Ok(json) = serde_json::to_string(&summary) {
+                if let Ok(mut cell) = PREFIX_SUMMARY.lock() {
+                    *cell = Some(json);
+                }
+            }
+        }
     }
 
     fn emit_event(
@@ -441,6 +478,18 @@ mod runner {
             config.kv_resident = cells;
         }
         config.conversation = options.conversation();
+        if let Some(prefix) = options.prefix_cache.as_ref() {
+            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig};
+            config.prefix = Some(PrefixConfig {
+                budget: match prefix.budget_bytes {
+                    None => PrefixBudget::Auto,
+                    Some(0) => PrefixBudget::Off,
+                    Some(bytes) => PrefixBudget::Bytes(bytes),
+                },
+                block_tokens: prefix.block_tokens,
+                ..PrefixConfig::auto()
+            });
+        }
         // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
         config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
             .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
@@ -449,6 +498,7 @@ mod runner {
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
             load_failure(LoadPhase::OriginalStack, open_error(&failure))
         })?;
+        publish_prefix_summary(&stack, shared);
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
@@ -530,6 +580,7 @@ mod runner {
                         },
                     };
                     let _ = emit_terminal(&sink, terminal);
+                    publish_prefix_summary(owner, shared);
                     if let Some(lost) = owner.health() {
                         // a lost physical owner cannot be repaired in place: stop serving, keep the process
                         // alive for an orderly unload

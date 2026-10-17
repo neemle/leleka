@@ -122,6 +122,41 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
  }
 }
 impl Drop for OriginalQsaResidentIndex<'_>{fn drop(&mut self){let _=self.close_inner();}}
+/// Prefix-cache transfer of the index image (`docs/prefix-cache.md`): the pooled key rows (512 B per 4-cell block)
+/// below the checkpoint's end are plain device bytes, and the checkpoint carries the rest (the running pooling state
+/// and the tail row). A parked prefix is therefore `rows` bytes plus `CHECKPOINT_BYTES` of tail, and importing one
+/// mints a checkpoint of THIS image's lineage (a parked one belongs to no lineage).
+impl<'ctx> OriginalQsaResidentIndex<'ctx>{
+ /// Bytes of one pooled key row (four cells).
+ pub const ROW_BYTES:usize=512;
+ /// Bytes of a checkpoint's tail (`export_tail`).
+ pub const TAIL_BYTES:usize=CHECKPOINT_BYTES;
+ /// Copy the pooled key rows `first_row..first_row + rows` (all below the current end / 4) to the host.
+ pub fn export_rows(&self,first_row:usize,rows:usize,out:&mut Vec<u8>)->Result<()>{
+  self.validate()?;if self.in_flight||self.unpublished{return Err(Error::InvalidQwenShape)}
+  if rows==0||first_row.checked_add(rows).is_none_or(|e|e>self.end/4){return Err(Error::InvalidQwenShape)}
+  out.clear();out.try_reserve_exact(rows*Self::ROW_BYTES).map_err(|_|Error::HostAllocation)?;out.resize(rows*Self::ROW_BYTES,0);
+  self.image[0].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(first_row*Self::ROW_BYTES,out)
+ }
+ /// The bytes of a checkpoint of this lineage: everything `import` needs besides the rows below its end.
+ pub fn export_tail(&self,s:&OriginalQsaIndexCheckpoint<'ctx>)->Result<Vec<u8>>{
+  self.validate()?;self.validate_checkpoint(s)?;
+  let mut out=vec![0u8;CHECKPOINT_BYTES];s.0.bytes.copy_to_range(0,&mut out)?;Ok(out)
+ }
+ /// Write the parked spans `(first_row, bytes)` and the tail `tail` (exported at position `end`), set the image's end
+ /// and return a fresh checkpoint of it. The rows below `end / 4` that no span names must already hold the prefix.
+ pub fn import(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,spans:&[(usize,&[u8])],tail:&[u8],end:usize)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
+  self.validate()?;if self.in_flight{return Err(Error::InvalidQwenShape)}
+  if tail.len()!=CHECKPOINT_BYTES||end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}
+  for(first,bytes)in spans{if bytes.is_empty()||bytes.len()%Self::ROW_BYTES!=0||first+bytes.len()/Self::ROW_BYTES>end/4{return Err(Error::InvalidQwenShape)}}
+  for(first,bytes)in spans{self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(first*Self::ROW_BYTES,bytes)?;}
+  let mut b=self.checkpoint_buffer()?;
+  if let Err(e)=b.copy_from(tail){if self.context.is_poisoned(){std::mem::forget(b)}else{let _=b.release();}return Err(e)}
+  let parked=OriginalQsaIndexCheckpoint(Rc::new(Saved{origin:self.origin.clone(),epoch:self.epoch,coverage:Rc::new(Coverage{end:Cell::new(end)}),end,bytes:b,pool:Rc::downgrade(&self.pool)}));
+  self.restore_private(ws,&parked)?;drop(parked);
+  self.save(ws)
+ }
+}
 /// Actual pending index batch. Forgetting it leaves owner in-flight/refusing new
 /// use; dropping without an explicit replay likewise refuses publication.
 pub struct OriginalQsaIndexBatch<'index,'weights,'ctx>{pub(super) owner:&'index mut OriginalQsaResidentIndex<'ctx>,pub(super) start:OriginalQsaIndexCheckpoint<'ctx>,pub(super) raw:Option<DeviceBuffer<'ctx>>,pub(super) gamma:&'weights DeviceBuffer<'ctx>,pub(super) rows:usize}

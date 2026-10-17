@@ -4,7 +4,7 @@
 use super::*;
 use super::super::{dense_weight_cache::DenseWeightCache,moe_weight_cache::{MoeWeightCache,RetainedOriginalMtpWeights}};
 use super::super::prompt_device_rows::{PromptDeviceSource,PromptDeviceRows,PromptDeviceNormedRows,PromptDeviceFinal};
-use super::super::session::original_prompt::{OriginalPromptTxn,OriginalSessionCheckpoint,OriginalPromptInput};
+use super::super::session::original_prompt::{OriginalPromptTxn,OriginalSessionCheckpoint,OriginalPromptInput,ParkedSession,ParkedBlock};
 use super::super::qsa_index::prompt_device::resident_device::{ResidentQsaLayer,ResidentQsaPrior};
 use super::super::output::OriginalPromptSample;
 use super::super::session::original_prompt::draft::{OriginalDraftSession,OriginalDraftCheckpoint};
@@ -225,6 +225,28 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
         if self.layers.iter().flatten().count()!=12{return Err(Error::IdentityMismatch);}
         session.original_checkpoint(binding)
+    }
+    /// Prefix cache: park the point the session stands at (see `ParkedSession`).
+    pub(in crate::qwen_forward) fn park_session(&mut self,binding:&ModelBinding,
+        session:&mut QwenSession<'ctx>)->Result<ParkedSession>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        if self.layers.iter().flatten().count()!=12{return Err(Error::IdentityMismatch);}
+        session.park_original(binding,&self.layers)
+    }
+    /// Prefix cache: the cells `first..first + tokens` of the twelve layers as plain bytes.
+    pub(in crate::qwen_forward) fn park_block(&self,session:&QwenSession<'ctx>,first:usize,tokens:usize)->Result<ParkedBlock>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        if self.layers.iter().flatten().count()!=12{return Err(Error::IdentityMismatch);}
+        session.park_block(&self.layers,first,tokens)
+    }
+    /// Prefix cache: make the session and the twelve layers stand at `parked`, writing `blocks`. A failure poisons
+    /// the executor, as for `restore_session`.
+    pub(in crate::qwen_forward) fn import_session(&mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,
+        session:&mut QwenSession<'ctx>,parked:&ParkedSession,blocks:&[&ParkedBlock])->Result<()>{
+        if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
+        let imported=session.import_parked(binding,dense,&mut self.layers,parked,blocks);
+        if imported.is_err(){self.failed=true;}
+        imported
     }
     /// Roll the session AND the twelve physical resident layers back to `checkpoint` (a request reset to the
     /// empty prompt, or an abandoned prompt transaction). A failure poisons the executor.

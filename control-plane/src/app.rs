@@ -43,6 +43,8 @@ pub struct AppState {
     pub mcp: Option<Arc<crate::mcp::Hub>>,
     /// The resident image encoder (`vision` in the config); `None`: this server cannot read images.
     pub vision: Option<Arc<crate::vision::Vision>>,
+    /// The engine's prefix-cache summary for a pool router (`GET /v1/status`, `POST /v1/prefix_match`).
+    pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
 }
 
 impl Default for AppState {
@@ -65,6 +67,7 @@ impl Default for AppState {
             chat_template: None,
             mcp: None,
             vision: None,
+            prefix_cache: Arc::new(Default::default()),
         }
     }
 }
@@ -95,6 +98,7 @@ pub fn router(state: AppState) -> Router {
         .route("/props", get(crate::server_api::props))
         .route("/slots", get(crate::server_api::slots))
         .route("/v1/status", get(crate::server_api::v1_status))
+        .route("/v1/prefix_match", post(crate::server_api::v1_prefix_match))
         .route("/mcp", get(crate::server_api::mcp_status))
         .route(
             "/settings",
