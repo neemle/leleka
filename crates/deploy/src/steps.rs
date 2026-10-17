@@ -248,6 +248,7 @@ pub async fn gather_fs(ctx: &Context) -> FsState {
             && ctx.facts.lib("libcublasLt.so.12").is_some(),
         secrets_present: secrets_ok(paths),
         shards_stamp_ok: stamp_current(&stamp_path(paths, "model"), &model_files),
+        kar_present: kar_size_ok && paths.kar_provenance().is_file(),
         kar_stamp_ok: kar_size_ok && stamp_current(&stamp_path(paths, "kar"), &kar_files),
         mtp_present: mtp_complete(paths),
         tokenizer_present: paths.tokenizer_dir().is_dir(),
@@ -587,21 +588,33 @@ pub async fn fetch_and_verify_model(ctx: &Context) -> Result<(), String> {
 pub async fn ensure_kar(ctx: &Context) -> Result<(), String> {
     let strata = ctx.paths.bin("strata-next");
     let log = ctx.paths.logs().join("install.log");
-    let args: Vec<String> = [
-        "model",
-        "ensure-sharded-streamed",
-        MANIFEST,
-        "--source-dir",
-        &ctx.paths.model_dir().display().to_string(),
-        "--output",
-        &ctx.paths.kar().display().to_string(),
-        "--levels",
-        "2",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    run_tool("KAR archive", &strata, &args, &log).await?;
+    let present = std::fs::metadata(ctx.paths.kar()).is_ok_and(|m| m.len() == ARCHIVE_BYTES)
+        && ctx.paths.kar_provenance().is_file();
+    if ctx.opts.trust_archive && present {
+        say("--trust-archive: the existing archive is accepted without the strict re-derivation");
+    } else {
+        let args: Vec<String> = [
+            "model",
+            "ensure-sharded-streamed",
+            MANIFEST,
+            "--source-dir",
+            &ctx.paths.model_dir().display().to_string(),
+            "--output",
+            &ctx.paths.kar().display().to_string(),
+            "--levels",
+            "2",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        run_tool("KAR archive", &strata, &args, &log).await?;
+        // The tool fetched and verified the shards before it touched the archive.
+        write_stamp(
+            &stamp_path(&ctx.paths, "model"),
+            "gguf shards verified by `ensure-sharded-streamed`",
+            &[ctx.paths.shard(0), ctx.paths.shard(1)],
+        )?;
+    }
     let size = std::fs::metadata(ctx.paths.kar())
         .map_err(|e| format!("the archive is missing after the build: {e}"))?
         .len();
@@ -973,6 +986,16 @@ fn log_tail(ctx: &Context) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // the whole plan
 
+/// Will the `kar` step run `ensure-sharded-streamed`? That tool fetches and verifies the shards itself.
+fn kar_runs_tool(ctx: &Context, steps: &[Step]) -> bool {
+    let kar_todo = steps
+        .iter()
+        .any(|s| s.id == "kar" && matches!(s.state, StepState::Todo(_)));
+    let present = std::fs::metadata(ctx.paths.kar()).is_ok_and(|m| m.len() == ARCHIVE_BYTES)
+        && ctx.paths.kar_provenance().is_file();
+    kar_todo && !(ctx.opts.trust_archive && present)
+}
+
 /// Run every `Todo` step of the plan up to (not including) the start of the service. Returns the steps as
 /// re-planned after the work, which the caller prints in `--json` mode.
 pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
@@ -989,6 +1012,10 @@ pub async fn prepare(ctx: &Context, steps: &[Step]) -> Result<(), String> {
             StepState::Todo(_) => {}
         }
         if matches!(step.id, "preflight" | "service" | "start" | "ready") {
+            continue;
+        }
+        if step.id == "model" && kar_runs_tool(ctx, steps) {
+            say("the shards are fetched and verified by the archive step below");
             continue;
         }
         say(&format!("[{}/{}] {}", index + 1, total, step.title));

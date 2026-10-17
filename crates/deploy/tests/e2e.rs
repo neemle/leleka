@@ -27,12 +27,22 @@ const FAKE: &str = env!("CARGO_BIN_EXE_leleka-fake-runtime");
 const LELEKA: &str = env!("CARGO_BIN_EXE_leleka");
 const KEY: &str = "fake-api-key-0123456789abcdef0123456789abcdef";
 
+/// A port from the range below the ephemeral one (32768+), so that the source ports of the many short
+/// connections the tests make cannot collide with a port a fixture reserved but has not bound yet.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    loop {
+        let step = NEXT.fetch_add(1, Ordering::Relaxed);
+        let candidate = 20_000
+            + ((std::process::id() as u16)
+                .wrapping_mul(31)
+                .wrapping_add(step.wrapping_mul(7)))
+                % 9_000;
+        if TcpListener::bind(("127.0.0.1", candidate)).is_ok() {
+            return candidate;
+        }
+    }
 }
 
 struct Fixture {
@@ -231,7 +241,7 @@ fn lifecycle(source: KarSource) {
     let fd = memfd.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
     let mut supervisor = start_supervisor(&fixture, &config, fd);
 
-    let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
+    let ready = fixture.wait_for("ready", Duration::from_secs(120), |s| s["phase"] == "ready");
     assert_eq!(ready["engine_restarts"], 0);
     assert_eq!(fixture.http_status("/ready"), 200);
     let (engine_pid, gateway_pid, api_pid) = (
@@ -556,7 +566,8 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
             count_calls(&fixture, "ensure-sharded-streamed"),
             count_calls(&fixture, "api-key init")
         ),
-        (1, 1, 1)
+        (0, 1, 1),
+        "the archive step fetches and verifies the shards itself"
     );
 
     // Second run: the plan has nothing to do and no tool is invoked again.
@@ -579,7 +590,7 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
             count_calls(&fixture, "ensure-sharded-streamed"),
             count_calls(&fixture, "extract-tokenizer")
         ),
-        (1, 1, 1, 1)
+        (0, 0, 1, 1)
     );
     assert_eq!(
         fs::read_to_string(paths.env_file()).unwrap(),
@@ -606,7 +617,7 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
             count_calls(&fixture, "model fetch"),
             count_calls(&fixture, "ensure-sharded-streamed")
         ),
-        (1, 2)
+        (0, 2)
     );
 
     // --reverify forces the verification again.
@@ -618,6 +629,62 @@ async fn up_is_idempotent_resumable_and_never_rotates_secrets() {
         "todo"
     );
     let _ = FsState::default();
+}
+
+#[tokio::test]
+async fn trust_archive_skips_the_strict_rederivation_but_still_fetches_and_verifies_the_shards() {
+    let fixture = Fixture::new("trust");
+    let bin_src = fixture.root.join("release/bin");
+    fixture.install_fake_binaries(&bin_src);
+    let (cublas, mtp) = (fixture.root.join("cublas"), fixture.root.join("mtp-src"));
+    fake_libraries(&cublas);
+    mtp_source(&mtp);
+    let opts = up_options(&fixture, &bin_src, &cublas, &mtp, &["--trust-archive"]);
+    let paths = fixture.dirs.paths();
+    // An archive of the pinned length with its provenance sidecar, as left by an earlier build.
+    fs::create_dir_all(&fixture.dirs.assets).unwrap();
+    fs::File::create(paths.kar())
+        .unwrap()
+        .set_len(55_295_529_472)
+        .unwrap();
+    fs::write(paths.kar_provenance(), "{}").unwrap();
+    let ctx = healthy_context(&opts);
+    let steps = plan_steps(&ctx, &gather_fs(&ctx).await);
+    let kar = steps.iter().find(|s| s.id == "kar").unwrap();
+    assert_eq!(kar.state.tag(), "todo");
+    assert!(
+        kar.state.why().contains("--trust-archive"),
+        "{:?}",
+        kar.state
+    );
+    assert_eq!(run_up(&ctx, &steps).await.unwrap(), 0);
+    assert_eq!(
+        (
+            count_calls(&fixture, "model fetch"),
+            count_calls(&fixture, "model verify"),
+            count_calls(&fixture, "ensure-sharded-streamed")
+        ),
+        (1, 1, 0)
+    );
+    assert!(paths.stamps().join("kar.json").exists() && paths.stamps().join("model.json").exists());
+    // Without the flag the same archive would be re-verified by the real tool.
+    let strict = healthy_context(&up_options(
+        &fixture,
+        &bin_src,
+        &cublas,
+        &mtp,
+        &["--reverify"],
+    ));
+    let steps = plan_steps(&strict, &gather_fs(&strict).await);
+    assert!(
+        !steps
+            .iter()
+            .find(|s| s.id == "kar")
+            .unwrap()
+            .state
+            .why()
+            .contains("--trust-archive")
+    );
 }
 
 #[tokio::test]

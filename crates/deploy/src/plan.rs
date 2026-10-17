@@ -310,6 +310,8 @@ pub struct FsState {
     pub secrets_present: bool,
     pub shards_stamp_ok: bool,
     pub kar_stamp_ok: bool,
+    /// The archive file has the pinned length and its provenance sidecar exists.
+    pub kar_present: bool,
     pub mtp_present: bool,
     pub tokenizer_present: bool,
     pub configs_current: bool,
@@ -470,6 +472,24 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         )],
     ));
 
+    let trusted = opts.trust_archive && fs.kar_present;
+    let kar_state = if fs.kar_stamp_ok && !opts.reverify {
+        StepState::Done(format!("{} bytes, verified earlier", ARCHIVE_BYTES))
+    } else if trusted {
+        StepState::Todo(
+            "accept the existing archive without the strict re-derivation (--trust-archive); the engine verifies its SHA-256 and every CRC at each load"
+                .into(),
+        )
+    } else if !opts.fetch {
+        StepState::Blocked("--no-fetch given but the archive is missing or unverified".into())
+    } else {
+        StepState::Todo(
+            "build the level-2 KAR archive (bounded memory, hours on a first run) or re-verify the existing one (strict, tens of minutes), then stamp it"
+                .into(),
+        )
+    };
+    let kar_runs_tool = matches!(kar_state, StepState::Todo(_)) && !trusted;
+
     let model_cmds = vec![
         format!(
             "{sn} model fetch {manifest_name} --output {}",
@@ -486,6 +506,11 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         if fs.shards_stamp_ok && !opts.reverify {
             StepState::Done(
                 "verified earlier; sizes and mtimes unchanged (--reverify hashes again)".into(),
+            )
+        } else if kar_runs_tool {
+            StepState::Todo(
+                "downloaded and verified inside the archive step (ensure-sharded-streamed fetches and verifies the shards first)"
+                    .into(),
             )
         } else if !opts.fetch {
             if fs.shards_stamp_ok {
@@ -510,16 +535,6 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         paths.model_dir().display(),
         paths.kar().display()
     )];
-    let kar_state = if fs.kar_stamp_ok && !opts.reverify {
-        StepState::Done(format!("{} bytes, verified earlier", ARCHIVE_BYTES))
-    } else if !opts.fetch {
-        StepState::Blocked("--no-fetch given but the archive is missing or unverified".into())
-    } else {
-        StepState::Todo(
-            "build the level-2 KAR archive (bounded memory, hours on a first run), then verify it"
-                .into(),
-        )
-    };
     steps.push(step(
         "kar",
         "KAR level-2 archive (+ provenance)",
@@ -884,7 +899,6 @@ mod tests {
                 state_of(&steps, id)
             );
         }
-        assert!(matches!(state_of(&steps, "cublas"), StepState::Done(_)) || true);
         let text = render_plan(&ctx, &steps);
         assert!(text.contains("model ensure-sharded-streamed qwen-iq3-s --source-dir /data/leleka/model --output /data/leleka/qwen-iq3-s-l2-v4.kar --levels 2"), "{text}");
         assert!(text.contains("--kar-archive-fd {FD}"), "{text}");
@@ -906,6 +920,7 @@ mod tests {
             secrets_present: true,
             shards_stamp_ok: true,
             kar_stamp_ok: true,
+            kar_present: true,
             mtp_present: true,
             tokenizer_present: true,
             configs_current: true,
@@ -949,6 +964,57 @@ mod tests {
             "{mtp:?}"
         );
         assert!(matches!(state_of(&steps, "service"), StepState::Skip(_)));
+    }
+
+    #[test]
+    fn the_archive_step_covers_the_shards_and_trust_archive_does_not() {
+        let ctx = context(
+            options(&[]),
+            Mode::Foreground,
+            "NVIDIA GeForce RTX 5090",
+            120,
+        );
+        let steps = plan_steps(
+            &ctx,
+            &FsState {
+                binaries_source_ok: true,
+                ..FsState::default()
+            },
+        );
+        assert!(
+            state_of(&steps, "model")
+                .why()
+                .contains("inside the archive step")
+        );
+        let trusted = context(
+            options(&["--trust-archive"]),
+            Mode::Foreground,
+            "NVIDIA GeForce RTX 5090",
+            120,
+        );
+        let steps = plan_steps(
+            &trusted,
+            &FsState {
+                binaries_source_ok: true,
+                kar_present: true,
+                ..FsState::default()
+            },
+        );
+        assert!(
+            !state_of(&steps, "model")
+                .why()
+                .contains("inside the archive step")
+        );
+        assert!(state_of(&steps, "kar").why().contains("--trust-archive"));
+        // Trusting needs an archive to trust.
+        let steps = plan_steps(
+            &trusted,
+            &FsState {
+                binaries_source_ok: true,
+                ..FsState::default()
+            },
+        );
+        assert!(!state_of(&steps, "kar").why().contains("--trust-archive"));
     }
 
     #[test]

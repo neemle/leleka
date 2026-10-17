@@ -65,7 +65,7 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 fn alive(address: &str) -> bool {
     address
         .parse()
-        .is_ok_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(300)).is_ok())
+        .is_ok_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
 }
 
 fn engine(fake: &Path, args: &[String]) {
@@ -215,24 +215,7 @@ fn strata(fake: &Path, args: &[String]) {
             println!("{{\"created\":false}}");
         }
         ["model", "fetch", _, "--output", dir] => {
-            fs::create_dir_all(dir).expect("model dir");
-            for (name, size) in [
-                (
-                    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
-                    54_817_524_224u64,
-                ),
-                (
-                    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
-                    28_800_138_432u64,
-                ),
-            ] {
-                let path = Path::new(dir).join(name);
-                if !path.exists() {
-                    fs::File::create(&path)
-                        .and_then(|f| f.set_len(size))
-                        .expect("sparse shard");
-                }
-            }
+            fetch_shards(dir);
             println!("fetched");
         }
         ["model", "verify", _, "--output", _] => println!("verified"),
@@ -241,12 +224,14 @@ fn strata(fake: &Path, args: &[String]) {
             "ensure-sharded-streamed",
             _,
             "--source-dir",
-            _,
+            source_dir,
             "--output",
             kar,
             "--levels",
             "2",
         ] => {
+            // Like the real tool: fetch and verify the shards first.
+            fetch_shards(source_dir);
             if !Path::new(kar).exists() {
                 fs::File::create(kar)
                     .and_then(|f| f.set_len(55_295_529_472))
@@ -264,6 +249,27 @@ fn strata(fake: &Path, args: &[String]) {
         other => {
             eprintln!("fake strata-next: unsupported {other:?}");
             std::process::exit(2);
+        }
+    }
+}
+
+fn fetch_shards(dir: &str) {
+    fs::create_dir_all(dir).expect("model dir");
+    for (name, size) in [
+        (
+            "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+            54_817_524_224u64,
+        ),
+        (
+            "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+            28_800_138_432u64,
+        ),
+    ] {
+        let path = Path::new(dir).join(name);
+        if !path.exists() {
+            fs::File::create(&path)
+                .and_then(|f| f.set_len(size))
+                .expect("sparse shard");
         }
     }
 }

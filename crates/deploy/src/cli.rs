@@ -34,6 +34,9 @@ UP / PREFLIGHT OPTIONS
   --context-tokens N        override the profile's context ceiling
   --no-fetch                never download or build; require the model files to exist
   --reverify                ignore the verification stamps and hash everything again
+  --trust-archive           accept an existing archive of the pinned length + its provenance file without the
+                            strict re-derivation (hours-scale); the engine still checks its SHA-256 and every
+                            CRC against the pinned digest at each load
   --mtp-pack PATH           import the MTP pack (directory or .tar/.tar.gz of data/mtp-rt) into the assets
   --cublas-dir DIR          use this CUDA 12 cuBLAS directory instead of searching / downloading
   --no-install-cublas       fail instead of downloading cuBLAS 12.9.1.4
@@ -69,6 +72,8 @@ pub struct UpOptions {
     pub context_tokens: Option<u32>,
     pub fetch: bool,
     pub reverify: bool,
+    /// Accept an existing archive of the pinned length without the strict F32 re-derivation.
+    pub trust_archive: bool,
     pub mtp_pack: Option<PathBuf>,
     pub cublas_dir: Option<PathBuf>,
     pub install_cublas: bool,
@@ -116,6 +121,7 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--context-tokens", true),
     ("--no-fetch", false),
     ("--reverify", false),
+    ("--trust-archive", false),
     ("--mtp-pack", true),
     ("--cublas-dir", true),
     ("--no-install-cublas", false),
@@ -308,6 +314,7 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
         kar_fd,
         fetch: !flags.contains_key("--no-fetch"),
         reverify: flags.contains_key("--reverify"),
+        trust_archive: flags.contains_key("--trust-archive"),
         mtp_pack: text(&flags, "--mtp-pack").map(PathBuf::from),
         cublas_dir,
         install_cublas: !flags.contains_key("--no-install-cublas"),
