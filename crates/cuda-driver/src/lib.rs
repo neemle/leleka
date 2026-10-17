@@ -29,7 +29,7 @@ use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
 mod ffi;
-mod compute_drain;
+pub mod compute_drain;
 #[allow(unsafe_code)]
 mod original_gpu_schedule;
 pub use original_gpu_schedule::{

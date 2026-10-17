@@ -74,6 +74,7 @@ pub(crate) fn note_alloc(what: &str, bytes: usize) {
 
 const KINDS: usize = 8;
 static SHOWN: AtomicUsize = AtomicUsize::new(0);
+static SITES: Mutex<std::collections::BTreeMap<String, (usize, usize)>> = Mutex::new(std::collections::BTreeMap::new());
 static BLOCK_NS: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 static BLOCK_N: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 /// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other stream/event sync), timing it while a chunk
@@ -87,8 +88,23 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     let took = started.elapsed();
     BLOCK_NS[kind].fetch_add(took.as_nanos() as usize, Ordering::Relaxed);
     BLOCK_N[kind].fetch_add(1, Ordering::Relaxed);
-    // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 80) with its callers
+    // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
+    // per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if matches!(kind, 2 | 3 | 4 | 6) && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1")) {
+        let trace = std::backtrace::Backtrace::force_capture().to_string();
+        let frames: Vec<&str> = trace
+            .lines()
+            .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
+            .skip(1)
+            .take(4)
+            .collect();
+        let key = format!("kind={kind} {}", frames.join(" <- "));
+        let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = sites.entry(key).or_insert((0, 0));
+        entry.0 += 1;
+        entry.1 += took.as_nanos() as usize;
+    }
     if took.as_micros() > 2000
         && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
         && SHOWN.fetch_add(1, Ordering::Relaxed) < 40
@@ -107,6 +123,12 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
 /// `alloc n/ms free n/ms h2d n/ms d2h n/ms memset n/ms drain n/ms` since the last call.
 pub(crate) fn take_blocking_report() -> String {
     SHOWN.store(0, Ordering::Relaxed);
+    let sites = std::mem::take(&mut *SITES.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut ranked: Vec<_> = sites.into_iter().collect();
+    ranked.sort_by_key(|(_, v)| std::cmp::Reverse(v.0));
+    for (site, (n, ns)) in ranked.iter().take(16) {
+        eprintln!("PREFILL-SITE n={n} ms={:.1} {site}", *ns as f64 / 1e6);
+    }
     let names = ["alloc", "free", "h2d", "d2h", "memset", "drain", "d2d", "streamsync"];
     (0..KINDS)
         .map(|k| {
@@ -116,4 +138,17 @@ pub(crate) fn take_blocking_report() -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+static ZERO_MEMSET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Harness switch (`LELEKA_PREFILL_STREAM_SEQ` bit 1) / `LELEKA_PREFILL_ZERO_MEMSET=1`.
+pub fn set_zero_memset(on: bool) {
+    ZERO_MEMSET.store(on, Ordering::Relaxed);
+}
+/// Whether all-zero host-to-device uploads become device memsets while a chunk stream is in flight.
+pub(crate) fn zero_memset() -> bool {
+    static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    background() != 0
+        && (ZERO_MEMSET.load(Ordering::Relaxed)
+            || *ENV.get_or_init(|| std::env::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_some_and(|v| v == "1")))
 }

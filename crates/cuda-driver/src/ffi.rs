@@ -1991,6 +1991,13 @@ mod enabled {
             // and the caller owns this staging allocation. It synchronizes on
             // both success/error and leaks staging on ambiguous completion, so
             // the pointer stays valid even if the call retains it after return.
+            if crate::compute_drain::zero_memset() && owned.len() <= 1 << 20 && owned.iter().all(|b| *b == 0) {
+                // EXPERIMENT (chunk stream in flight): an all-zero upload is a device memset, which does not queue
+                // behind the expert copies on the host-to-device copy engine
+                return crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
+                    (self.zero)(buffer.0, 0, owned.len())
+                }));
+            }
             crate::compute_drain::timed(2, || check("cuMemcpyHtoD_v2", unsafe {
                 (self.copy_from)(buffer.0, owned.as_ptr().cast(), owned.len())
             }))

@@ -378,7 +378,9 @@ fn original_serve_long_context_streamed_kv_smoke() {
     for pass in 0..repeat {
         if !stream_seq.is_empty() {
             let v = stream_seq[pass % stream_seq.len()];
-            crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE.store(v, std::sync::atomic::Ordering::Relaxed);
+            // bit 0: the expert stream, bit 1: all-zero uploads as memsets while it is in flight
+            crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE.store((v & 1) as i8, std::sync::atomic::Ordering::Relaxed);
+            leleka_cuda_driver::compute_drain::set_zero_memset(v & 2 != 0);
             eprintln!("long-smoke pass={pass} stream_override={v}");
         }
         let started = std::time::Instant::now();
