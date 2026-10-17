@@ -181,6 +181,7 @@ struct Inner {
     epoch: Instant,
     plan: Mutex<Option<Plan>>,
     monitor: Mutex<Monitor>,
+    policy: Mutex<Policy>,
     level: AtomicU8,
     reason: Mutex<String>,
     available: AtomicU64,
@@ -219,7 +220,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Governor {
     pub fn new(cfg: GovernorConfig, src: Arc<dyn ProcSource + Send + Sync>) -> Self {
-        let monitor = Monitor::new(cfg.policy);
+        let policy0 = cfg.policy;
+        let monitor = Monitor::new(policy0);
         Self {
             inner: Arc::new(Inner {
                 cfg,
@@ -227,6 +229,7 @@ impl Governor {
                 epoch: Instant::now(),
                 plan: Mutex::new(None),
                 monitor: Mutex::new(monitor),
+                policy: Mutex::new(policy0),
                 level: AtomicU8::new(Level::Normal as u8),
                 reason: Mutex::new("startup".into()),
                 available: AtomicU64::new(NONE),
@@ -260,11 +263,26 @@ impl Governor {
         GLOBAL.get()
     }
 
+    /// Replace the pressure floors at run time (diagnostics and the shed tests: move the thresholds next to the memory
+    /// the host has now, so the whole shed path runs without ever approaching the real limit). `hard < soft` is required.
+    pub fn set_floors(&self, soft_floor: u64, hard_floor: u64) -> Result<(), String> {
+        if hard_floor >= soft_floor {
+            return Err(format!("hard floor {hard_floor} must be below the soft floor {soft_floor}"));
+        }
+        let mut policy = lock(&self.inner.policy);
+        policy.soft_floor = soft_floor;
+        policy.hard_floor = hard_floor;
+        lock(&self.inner.monitor).set_policy(*policy);
+        drop(policy);
+        self.log(&format!("floors set to soft {} MiB / hard {} MiB", soft_floor >> 20, hard_floor >> 20));
+        Ok(())
+    }
+
     pub fn config(&self) -> &GovernorConfig {
         &self.inner.cfg
     }
     pub fn policy(&self) -> Policy {
-        self.inner.cfg.policy
+        *lock(&self.inner.policy)
     }
     pub fn inventory(&self) -> &'static Inventory {
         Inventory::global()
@@ -334,7 +352,7 @@ impl Governor {
 
     /// The device check once the device is visible (`cuMemGetInfo`): refuse or note, and keep the numbers for the report.
     pub fn check_vram(&self, vram: crate::plan::VramFacts, budget: u64, fixed_estimate: Option<u64>) -> Result<(), Refusal> {
-        match crate::plan::check_vram(&self.inner.cfg.policy, vram, budget, fixed_estimate) {
+        match crate::plan::check_vram(&self.policy(), vram, budget, fixed_estimate) {
             Ok((plan, note)) => {
                 if let Some(note) = note {
                     self.log(&format!("note: {note}"));
@@ -443,9 +461,9 @@ impl Governor {
             });
         }
         // the transient of one request (checkpoint / node state / import staging) must not take the host below the hard floor
-        let transient = self.inner.cfg.policy.reserve / 4;
+        let transient = self.policy().reserve / 4;
         if let Some(available) = self.available_now() {
-            if available.saturating_sub(transient) < self.inner.cfg.policy.hard_floor {
+            if available.saturating_sub(transient) < self.policy().hard_floor {
                 c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
                 return Admission::Refuse(Refuse {
                     status: 503,
@@ -454,7 +472,7 @@ impl Governor {
                         "{} available is within {} of the hard floor {}; retry shortly",
                         gib(available),
                         gib(transient),
-                        gib(self.inner.cfg.policy.hard_floor)
+                        gib(self.policy().hard_floor)
                     ),
                     retry_after_secs: retry,
                 });
@@ -550,7 +568,7 @@ impl Governor {
                         self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
                     }
                 }
-                let policy = self.inner.cfg.policy;
+                let policy = self.policy();
                 let swapped = self.mapping_swapped(&mapping).unwrap_or(0);
                 let src = self.inner.src.clone();
                 let outcome = mapping.lock(GIB, |n| {
@@ -599,7 +617,7 @@ impl Governor {
     /// Returns the swapped bytes found (0 when no mapping is guarded).
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     pub fn residency_tick(&self) -> u64 {
-        let policy = self.inner.cfg.policy;
+        let policy = self.policy();
         let mut slot = lock(&self.inner.guarded);
         let Some(g) = slot.as_mut() else { return 0 };
         let started = Instant::now();
@@ -661,7 +679,7 @@ impl Governor {
     pub fn report(&self) -> serde_json::Value {
         let facts = self.probe();
         let monitor = lock(&self.inner.monitor);
-        let policy = self.inner.cfg.policy;
+        let policy = self.policy();
         let level = self.level();
         let c = &self.inner.counters;
         let planned = self.inner.prefix_planned.load(Ordering::Acquire);

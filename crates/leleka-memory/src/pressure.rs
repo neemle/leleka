@@ -97,6 +97,9 @@ impl Monitor {
     pub fn policy(&self) -> &Policy {
         &self.policy
     }
+    pub fn set_policy(&mut self, policy: Policy) {
+        self.policy = policy;
+    }
 
     /// The level the sample asks for, with the margin added to every threshold when `relaxed` (stepping down).
     fn target(&mut self, s: &Sample) -> (Level, String, Level) {

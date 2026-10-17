@@ -692,6 +692,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix.as_ref().map(|prefix| prefix.describe())
     }
 
+    /// Bytes the prefix cache holds now (0 when it is off).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_bytes(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |prefix| prefix.bytes())
+    }
+
+    /// The prefix cache's current byte budget (0 when it is off or fully shed).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_budget_bytes(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |prefix| prefix.budget_bytes())
+    }
+
     /// Close every owner in dependency order; the first failure is reported after all were attempted.
     pub(crate) fn close(self) -> Result<()> {
         let Self {
