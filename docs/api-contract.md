@@ -385,6 +385,22 @@ readiness until a new positive `READY` handshake. Shutdown interrupts backoff.
 After the lifetime budget is exhausted, the runtime must be restarted by its
 operator. A real-model reload has passed; sustained soak remains open.
 
+## Date in the system prompt
+
+The gpt-oss template writes `Current date: YYYY-MM-DD` into the system message, so the date is part of the prefix on which
+a worker's KV cache is matched: with the default `prompt_date: "utc"` (or `STRATA_PROMPT_DATE=utc`) every cache misses after
+it once a day, at midnight UTC. Two other values exist:
+
+* `"YYYY-MM-DD"` pins the date for the life of the process (stable prefix; the model believes it is that day);
+* `"none"` (experimental) leaves the line out, keeping the blank line that follows it, for clients that offer the date as a
+  function tool instead. The control plane does not host tools: the client (an agent harness or its MCP server) supplies
+  something like `get_current_date()` and returns an ISO date, and the model calls it when it needs the date.
+
+The model is trained with the line. Teacher-forced on four prompts of 770-957 tokens, leaving it out moves the next-token
+distribution by mean KL 0.034-0.056 (best token unchanged at 89-90% of positions); changing only the date value moves it
+by 0.023-0.040 (92-93%); both are above the numerical noise of 0.005-0.023 (93-97%). Task quality was not measured, so
+`none` is not the default (`benchmarks/results/prompt-date-sensitivity-2026-10-17.txt`).
+
 ## Worker pool (experimental)
 
 `engine.extra_workers` (a list of `{ "executable": ..., "args": [...] }`, at most 7) starts further workers with the

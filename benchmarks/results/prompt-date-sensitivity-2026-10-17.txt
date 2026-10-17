@@ -1,0 +1,58 @@
+# sensitivity of next-token distributions to the 'Current date' line of the system message (gpt-oss-20b-MXFP4, 2026-10-17)
+model sha256 65D06D31A3977D553CB3AF137B5C26B5F1E9297A6AAA29AE7CAA98788CDE53AB; our CPU decoder (avx-vnni, 14 threads), teacher-forced on the four set2 texts of benchmarks/quality/gpt-oss-20b-teacher-forced
+arm 'date': the text as committed (Current date: 2026-10-15). arm 'nodate': the line 'Current date: 2026-10-15' removed (11 tokens fewer; ids made by deleting the same 11 tokens, checked against a real re-tokenization on two texts). arm 'otherdate': Current date: 2026-03-02 (same token count).
+compared: ours = variant arm, reference = 'date' arm, positions after the header only (nodate positions shifted by 11 to align); top-20 log-probabilities; compare_logprobs
+noise floor for reference: scalar vs SIMD kernels mean KL 0.005, our CPU vs llama.cpp 0.016-0.023, best-token agreement 93-97%
+
+## table-igpu, date line removed (positions after the header)
+positions: ours 734, reference 734, compared 734
+best token agrees at 659/734 positions (89.8%)
+|difference| of the best token's log-probability: mean 0.1105, max 1.1314
+|difference| over all shared top-20 tokens: mean 0.1772, max 4.2429 (13611 values)
+KL(reference || ours) on shared top tokens: mean 0.03367, max 1.53800
+## table-igpu, other date (positions after the header)
+positions: ours 734, reference 734, compared 734
+best token agrees at 676/734 positions (92.1%)
+|difference| of the best token's log-probability: mean 0.0859, max 1.3846
+|difference| over all shared top-20 tokens: mean 0.1422, max 3.8521 (13797 values)
+KL(reference || ours) on shared top tokens: mean 0.02296, max 1.92602
+
+## docs-cpu, date line removed (positions after the header)
+positions: ours 828, reference 828, compared 828
+best token agrees at 742/828 positions (89.6%)
+|difference| of the best token's log-probability: mean 0.1134, max 1.6757
+|difference| over all shared top-20 tokens: mean 0.1896, max 4.5280 (15326 values)
+KL(reference || ours) on shared top tokens: mean 0.04196, max 2.91592
+## docs-cpu, other date (positions after the header)
+positions: ours 828, reference 828, compared 828
+best token agrees at 767/828 positions (92.6%)
+|difference| of the best token's log-probability: mean 0.0945, max 1.0749
+|difference| over all shared top-20 tokens: mean 0.1452, max 5.3450 (15529 values)
+KL(reference || ours) on shared top tokens: mean 0.02508, max 3.69896
+
+## docs-npu, date line removed (positions after the header)
+positions: ours 768, reference 768, compared 768
+best token agrees at 686/768 positions (89.3%)
+|difference| of the best token's log-probability: mean 0.1089, max 1.1314
+|difference| over all shared top-20 tokens: mean 0.2130, max 4.8025 (14147 values)
+KL(reference || ours) on shared top tokens: mean 0.04266, max 1.94408
+## docs-npu, other date (positions after the header)
+positions: ours 768, reference 768, compared 768
+best token agrees at 697/768 positions (90.8%)
+|difference| of the best token's log-probability: mean 0.1002, max 2.4326
+|difference| over all shared top-20 tokens: mean 0.1747, max 7.2390 (14403 values)
+KL(reference || ours) on shared top tokens: mean 0.03913, max 5.41789
+
+## code-rust, date line removed (positions after the header)
+positions: ours 921, reference 921, compared 921
+best token agrees at 819/921 positions (88.9%)
+|difference| of the best token's log-probability: mean 0.1080, max 1.5870
+|difference| over all shared top-20 tokens: mean 0.2823, max 12.4793 (16989 values)
+KL(reference || ours) on shared top tokens: mean 0.05627, max 3.27503
+## code-rust, other date (positions after the header)
+positions: ours 921, reference 921, compared 921
+best token agrees at 846/921 positions (91.9%)
+|difference| of the best token's log-probability: mean 0.0899, max 1.3692
+|difference| over all shared top-20 tokens: mean 0.2304, max 10.4782 (17285 values)
+KL(reference || ours) on shared top tokens: mean 0.03988, max 2.97755
+

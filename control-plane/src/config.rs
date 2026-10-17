@@ -29,6 +29,8 @@ pub struct Config {
     pub worker: Option<WorkerConfig>,
     /// Further workers with the same timeouts, served together with `worker` through [`crate::pool`] (experimental).
     pub extra_workers: Vec<WorkerConfig>,
+    /// What the gpt-oss system message says about the date (see [`crate::responses::PromptDate`]).
+    pub prompt_date: crate::responses::PromptDate,
     pub tokenizer_dir: Option<PathBuf>,
     /// A gpt-oss GGUF file: serve the gpt-oss family, taking the tokenizer from its vocabulary.
     pub gptoss_gguf: Option<PathBuf>,
@@ -38,6 +40,8 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 struct FileConfig {
     queue_timeout_s: Option<u64>,
+    /// `utc` (default), `none` (experimental: no date line, give the date as a tool) or `YYYY-MM-DD`.
+    prompt_date: Option<String>,
     mtp_pack: Option<PathBuf>,
     response_history_dir: Option<PathBuf>,
     #[serde(default)]
@@ -112,6 +116,12 @@ impl Config {
             .or(file.max_in_flight_requests)
             .unwrap_or(crate::lifecycle::DEFAULT_MAX_IN_FLIGHT_REQUESTS);
         crate::lifecycle::validate_capacity(max_in_flight_requests)?;
+
+        let prompt_date = optional_env("STRATA_PROMPT_DATE")?
+            .or(file.prompt_date)
+            .map(|text| crate::responses::PromptDate::parse(&text))
+            .transpose()?
+            .unwrap_or(crate::responses::PromptDate::Utc);
 
         let queue_timeout_s = optional_env("STRATA_QUEUE_TIMEOUT_S")?
             .map(|value| value.parse::<u64>())
@@ -327,6 +337,7 @@ impl Config {
             model,
             worker,
             extra_workers,
+            prompt_date,
             tokenizer_dir,
             gptoss_gguf,
         })

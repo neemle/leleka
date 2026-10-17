@@ -188,3 +188,21 @@ fn sentinel_mode_marks_only_the_templates_own_markers() {
     assert!(!prompt.contains("<|start|>user"));
     assert_eq!(prompt.matches('\u{E000}').count(), 3); // system, user, assistant
 }
+
+#[test]
+fn omitting_the_date_removes_only_that_line() {
+    let messages = [Message::new(Role::User, "Hi")];
+    let with = render(&messages, &[], &RenderOptions::new("2026-10-14")).unwrap();
+    let mut options = RenderOptions::new("2026-10-14");
+    options.omit_date = true;
+    let without = render(&messages, &[], &options).unwrap();
+    assert!(
+        with.contains(
+            "Knowledge cutoff: 2024-06\nCurrent date: 2026-10-14\n\nReasoning: medium\n\n"
+        )
+    );
+    assert!(without.starts_with(
+        "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\n\nReasoning: medium\n\n# Valid channels"
+    ));
+    assert_eq!(with.replace("Current date: 2026-10-14\n", ""), without);
+}

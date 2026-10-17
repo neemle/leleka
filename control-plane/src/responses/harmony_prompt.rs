@@ -9,6 +9,7 @@
 
 use leleka_harmony::{Message, RenderOptions, Role, Tool, ToolCall};
 use serde_json::Value;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::{CreateRequest, Effort, TextFormat, reasoning_effort};
@@ -32,6 +33,66 @@ pub(super) fn civil_date(seconds: u64) -> String {
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// What the system message says about the date (`prompt_date` in the config, `STRATA_PROMPT_DATE`).
+///
+/// The gpt-oss template writes `Current date: YYYY-MM-DD`, so the date is part of the prefix that a worker's cache
+/// is matched on: with `Utc` (the default) every cache misses after it once a day, at midnight UTC. `Fixed` pins a
+/// date, and `None` leaves the line out (experimental: the model is trained with it) for clients that give the date
+/// as a tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PromptDate {
+    Utc,
+    None,
+    Fixed(String),
+}
+
+impl PromptDate {
+    /// `utc`, `none` or a date `YYYY-MM-DD`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        match text.trim() {
+            "utc" => Ok(Self::Utc),
+            "none" => Ok(Self::None),
+            date => {
+                let parts: Vec<&str> = date.split('-').collect();
+                let number = |part: &str, digits: usize| {
+                    (part.len() == digits && part.bytes().all(|b| b.is_ascii_digit()))
+                        .then(|| part.parse::<u32>().ok())
+                        .flatten()
+                };
+                if let [year, month, day] = parts[..]
+                    && let (Some(year), Some(month), Some(day)) =
+                        (number(year, 4), number(month, 2), number(day, 2))
+                    && (1..=12).contains(&month)
+                    && (1..=days_in_month(year, month)).contains(&day)
+                {
+                    return Ok(Self::Fixed(date.to_owned()));
+                }
+                Err(format!(
+                    "prompt_date must be utc, none or a date YYYY-MM-DD, not {text:?}"
+                ))
+            }
+        }
+    }
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+static PROMPT_DATE: OnceLock<PromptDate> = OnceLock::new();
+
+/// Choose the date mode for the rest of the process (once, at start; later calls are ignored).
+pub fn set_prompt_date(mode: PromptDate) {
+    let _ = PROMPT_DATE.set(mode);
 }
 
 fn today() -> String {
@@ -306,9 +367,19 @@ fn harmony_effort(effort: Effort) -> &'static str {
 }
 
 /// Render the Harmony prompt for `request` as of `date` (`YYYY-MM-DD`).
+#[cfg(test)]
 pub(super) fn render_at(
     request: &CreateRequest,
     date: &str,
+    sentinel_markers: bool,
+) -> Result<String, String> {
+    render_dated(request, Some(date), sentinel_markers)
+}
+
+/// As [`render_at`]; without a date the system message has no `Current date:` line.
+fn render_dated(
+    request: &CreateRequest,
+    date: Option<&str>,
     sentinel_markers: bool,
 ) -> Result<String, String> {
     let (mut messages, input_instructions) = conversation(request)?;
@@ -349,7 +420,8 @@ pub(super) fn render_at(
             })
             .collect::<Result<_, &'static str>>()?
     };
-    let mut options = RenderOptions::new(date);
+    let mut options = RenderOptions::new(date.unwrap_or_default());
+    options.omit_date = date.is_none();
     options.sentinel_markers = sentinel_markers;
     options.reasoning_effort =
         harmony_effort(reasoning_effort(request).map_err(|(_, message)| message.to_owned())?)
@@ -361,7 +433,11 @@ pub(super) fn render_at(
 /// sentinel characters, which the gpt-oss codec turns into the special tokens: text from the client can
 /// never forge a marker.
 pub(super) fn render(request: &CreateRequest) -> Result<String, String> {
-    render_at(request, &today(), true)
+    match PROMPT_DATE.get().unwrap_or(&PromptDate::Utc) {
+        PromptDate::Utc => render_dated(request, Some(&today()), true),
+        PromptDate::Fixed(date) => render_dated(request, Some(date), true),
+        PromptDate::None => render_dated(request, None, true),
+    }
 }
 
 #[cfg(test)]
@@ -369,7 +445,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn request(body: Value) -> CreateRequest {
+    pub(super) fn request(body: Value) -> CreateRequest {
         let mut value = json!({"model": "gpt-oss"});
         value
             .as_object_mut()
@@ -497,5 +573,49 @@ mod tests {
             let error = render_at(&request(body.clone()), "2026-10-14", false).unwrap_err();
             assert!(error.contains(reason), "{body}: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod prompt_date_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_date_mode_is_utc_none_or_a_real_date() {
+        assert_eq!(PromptDate::parse("utc"), Ok(PromptDate::Utc));
+        assert_eq!(PromptDate::parse(" none "), Ok(PromptDate::None));
+        assert_eq!(
+            PromptDate::parse("2026-10-17"),
+            Ok(PromptDate::Fixed("2026-10-17".into()))
+        );
+        assert!(PromptDate::parse("2024-02-29").is_ok());
+        for bad in [
+            "",
+            "today",
+            "2026-13-01",
+            "2026-02-29",
+            "2026-00-10",
+            "2026-4-1",
+            "26-04-01",
+            "2026-04-31",
+            "2026/04/01",
+            "2026-04-01x",
+        ] {
+            assert!(PromptDate::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_date_only_that_line_is_missing_from_the_prompt() {
+        let request = super::tests::request(json!({"input": "Hi", "instructions": "Be brief."}));
+        let with = render_at(&request, "2026-10-14", true).unwrap();
+        let without = render_dated(&request, None, true).unwrap();
+        assert!(with.contains("Current date: 2026-10-14\n\n"));
+        assert!(!without.contains("Current date"));
+        assert_eq!(with.replace("Current date: 2026-10-14\n", ""), without);
+        // two requests on different days now give the same prefix
+        let tomorrow = render_at(&request, "2026-10-15", true).unwrap();
+        assert_ne!(with, tomorrow);
     }
 }

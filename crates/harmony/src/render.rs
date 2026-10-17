@@ -8,6 +8,9 @@ use serde_json::{Map, Value};
 pub struct RenderOptions {
     /// `YYYY-MM-DD`, written into the system message.
     pub current_date: String,
+    /// EXPERIMENTAL: leave the "Current date:" line out of the system message (the model is trained with it; the
+    /// blank line that follows it stays). For clients that offer the date as a tool, and for stable prompt prefixes.
+    pub omit_date: bool,
     /// `low`, `medium` or `high`.
     pub reasoning_effort: String,
     /// Replaces "You are ChatGPT, a large language model trained by OpenAI." when set.
@@ -23,6 +26,7 @@ impl RenderOptions {
     pub fn new(current_date: impl Into<String>) -> Self {
         Self {
             current_date: current_date.into(),
+            omit_date: false,
             reasoning_effort: "medium".into(),
             model_identity: None,
             add_generation_prompt: true,
@@ -381,7 +385,11 @@ pub fn render(
             .unwrap_or("You are ChatGPT, a large language model trained by OpenAI."),
     );
     out.lit("\nKnowledge cutoff: 2024-06\n");
-    out.text(&format!("Current date: {}\n\n", options.current_date));
+    if options.omit_date {
+        out.lit("\n");
+    } else {
+        out.text(&format!("Current date: {}\n\n", options.current_date));
+    }
     out.text(&format!("Reasoning: {}\n\n", options.reasoning_effort));
     out.lit("# Valid channels: analysis, commentary, final. Channel must be included for every message.");
     if !tools.is_empty() {

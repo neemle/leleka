@@ -36,6 +36,7 @@ use crate::{
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
 
 mod harmony_prompt;
+pub use harmony_prompt::{PromptDate, set_prompt_date};
 const MAX_STORED_RESPONSES: usize = 64;
 const MAX_HISTORY_BYTES: usize = 128 * 1024 * 1024;
 

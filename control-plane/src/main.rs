@@ -841,6 +841,13 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         ));
     }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    if config.prompt_date != strata_control::responses::PromptDate::Utc {
+        eprintln!(
+            "strata-control: prompt date {:?} (the system message's Current date line; experimental unless a fixed date)",
+            config.prompt_date
+        );
+    }
+    strata_control::responses::set_prompt_date(config.prompt_date.clone());
     let extra_workers = std::mem::take(&mut config.extra_workers);
     let mut dispatcher = None;
     let worker_tasks: Vec<_> = match config.worker {
