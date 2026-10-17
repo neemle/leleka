@@ -73,6 +73,7 @@ pub(crate) fn note_alloc(what: &str, bytes: usize) {
 }
 
 const KINDS: usize = 8;
+static SHOWN: AtomicUsize = AtomicUsize::new(0);
 static BLOCK_NS: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 static BLOCK_N: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 /// Run a host-blocking driver call (0 alloc, 1 free, 2 H2D, 3 D2H, 4 memset, 5 scoped drain, 6 D2D, 7 other stream/event sync), timing it while a chunk
@@ -88,10 +89,9 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     BLOCK_N[kind].fetch_add(1, Ordering::Relaxed);
     // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 80) with its callers
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static SHOWN: AtomicUsize = AtomicUsize::new(0);
     if took.as_micros() > 2000
         && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1"))
-        && SHOWN.fetch_add(1, Ordering::Relaxed) < 80
+        && SHOWN.fetch_add(1, Ordering::Relaxed) < 40
     {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
         let frames: Vec<&str> = trace
@@ -106,6 +106,7 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
 }
 /// `alloc n/ms free n/ms h2d n/ms d2h n/ms memset n/ms drain n/ms` since the last call.
 pub(crate) fn take_blocking_report() -> String {
+    SHOWN.store(0, Ordering::Relaxed);
     let names = ["alloc", "free", "h2d", "d2h", "memset", "drain", "d2d", "streamsync"];
     (0..KINDS)
         .map(|k| {
