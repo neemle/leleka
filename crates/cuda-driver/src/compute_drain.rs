@@ -140,15 +140,28 @@ pub(crate) fn take_blocking_report() -> String {
         .join(" ")
 }
 
-static ZERO_MEMSET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Harness switch (`LELEKA_PREFILL_STREAM_SEQ` bit 1) / `LELEKA_PREFILL_ZERO_MEMSET=1`.
+static ZERO_MEMSET: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+/// Harness switch (`LELEKA_PREFILL_STREAM_SEQ` bit 1): -1 = default (on; `LELEKA_PREFILL_ZERO_MEMSET=0` disables).
 pub fn set_zero_memset(on: bool) {
-    ZERO_MEMSET.store(on, Ordering::Relaxed);
+    ZERO_MEMSET.store(i8::from(on), Ordering::Relaxed);
 }
-/// Whether all-zero host-to-device uploads become device memsets while a chunk stream is in flight.
+/// Whether all-zero host-to-device uploads become device memsets while a chunk stream is in flight (the upload is a
+/// copy-engine transfer that waits behind the expert copies; the memset is not).
 pub(crate) fn zero_memset() -> bool {
     static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     background() != 0
-        && (ZERO_MEMSET.load(Ordering::Relaxed)
-            || *ENV.get_or_init(|| std::env::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_some_and(|v| v == "1")))
+        && match ZERO_MEMSET.load(Ordering::Relaxed) {
+            0 => false,
+            1 => true,
+            _ => *ENV.get_or_init(|| std::env::var_os("LELEKA_PREFILL_ZERO_MEMSET").is_none_or(|v| v != "0")),
+        }
+}
+
+static DEPTH_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
+/// Harness switch (`LELEKA_PREFILL_STREAM_SEQ` `value:depth`): issuer-thread depth for the next chunks (0 = env).
+pub fn set_issue_depth(depth: usize) {
+    DEPTH_OVERRIDE.store(depth, Ordering::Relaxed);
+}
+pub(crate) fn issue_depth_override() -> usize {
+    DEPTH_OVERRIDE.load(Ordering::Relaxed)
 }

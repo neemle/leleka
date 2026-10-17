@@ -264,7 +264,11 @@ impl ChunkStream {
         let env_number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<usize>().ok());
         let threaded = std::env::var("LELEKA_PREFILL_ISSUER").map_or(true, |v| v != "inline");
         let depth = if threaded && targets.len() > 1 {
-            env_number("LELEKA_PREFILL_DEPTH").unwrap_or(16).clamp(1, targets.len() - 1)
+            (match crate::compute_drain::issue_depth_override() {
+                0 => env_number("LELEKA_PREFILL_DEPTH").unwrap_or(16),
+                n => n,
+            })
+            .clamp(1, targets.len() - 1)
         } else {
             0
         };
