@@ -605,6 +605,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         drop(serve_span);
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
+                        {
+                            // STRATA_VERIFY_PROFILE=1: the GPU stage stamps of this request's windows (verify.cpp profile_report)
+                            let stages = verifier.profile_report();
+                            if !stages.is_empty() {
+                                eprintln!("DBG decode GPU stages (ms/window):{stages}");
+                            }
+                        }
                         // conversation cache: the session can be continued as is only when the draft ring
                         // stands at its position (then its recurrent state is settled to match)
                         let live = conversation.is_some()
@@ -1002,9 +1009,21 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, SpecError> {
         let started = Instant::now();
+        let tier0 = self.residency.stats;
         let result = self.decode_phase(request, emit, cancel);
         self.timing.1 = started.elapsed().as_secs_f64() * 1e3;
         profile::add("decode.phase", self.timing.1);
+        if profile::enabled() {
+            let t1 = self.residency.stats;
+            let (v, p, c) = (t1.vram_entries - tier0.vram_entries, t1.pcie_entries - tier0.pcie_entries, t1.cpu_entries - tier0.cpu_entries);
+            let all = (v + p + c).max(1) as f64;
+            // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
+            eprintln!(
+                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {}",
+                100.0 * v as f64 / all, 100.0 * p as f64 / all, 100.0 * c as f64 / all,
+                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps
+            );
+        }
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts
         let (capture_ms, instantiate_ms, _) = leleka_cuda_driver::original_capture_timing::take();
         profile::add("mtp.capture", capture_ms);
