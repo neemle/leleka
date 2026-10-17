@@ -1,0 +1,24 @@
+[package]
+name = "leleka-memory"
+version = "0.1.0"
+description = "Host and device memory inventory, budget governor, pressure monitor and residency guard for the Leleka runtime (model-free, no CUDA)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+libc = "=0.2.190"
+
+# The workspace forbids unsafe code. This crate denies it and lets exactly one module (`lock`: mmap/mlock/mincore/madvise
+# over a file descriptor's pages, never dereferenced) opt in. Everything else (procfs parsing, planning, the pressure state
+# machine, the inventory) is safe Rust and runs under Miri.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

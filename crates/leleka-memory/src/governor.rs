@@ -1,0 +1,918 @@
+//! The memory governor: one object that owns the budget plan, watches the host, decides the pressure level, answers
+//! "may this request start?" and tells the cache owners how much to shed, and publishes everything as one JSON report.
+//!
+//! Threads: the engine's owner thread calls [`Governor::admit`], [`Governor::directive`] and the `note_*` methods
+//! (cheap, lock-light); one sampler thread ([`Governor::spawn_sampler`]) reads the host every `sample_interval`,
+//! updates the level and publishes the report; status queries read the published text from [`published_report`].
+
+use crate::census::Census;
+use crate::host::{HostFacts, ProcSource, RealProc};
+use crate::inventory::Inventory;
+use crate::ledger::Ledger;
+use crate::lock::{LockDecision, LockMode, LockOutcome, plan_lock, residency_from_smaps};
+use crate::plan::{GIB, MIB, Plan, Policy, Refusal, gib};
+use crate::pressure::{Level, Monitor, Sample, Transition};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+const NONE: u64 = u64::MAX;
+
+/// Operator-visible settings; every one has an environment override (`LELEKA_MEMORY_*`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GovernorConfig {
+    pub policy: Policy,
+    pub sample_interval_ms: u64,
+    pub lock_mode: LockMode,
+    /// Pull swapped memfd pages back in (`MADV_POPULATE_READ`) when the host has the memory.
+    pub heal: bool,
+    /// Bytes a heal tick may populate.
+    pub heal_bytes_per_tick: u64,
+    /// How often the memfd residency is read from smaps.
+    pub residency_every_ms: u64,
+    pub log: bool,
+}
+
+impl GovernorConfig {
+    pub fn new(policy: Policy) -> Self {
+        Self { policy, sample_interval_ms: 1000, lock_mode: LockMode::Try, heal: true, heal_bytes_per_tick: GIB, residency_every_ms: 30_000, log: true }
+    }
+
+    /// Defaults for the host, then the `LELEKA_MEMORY_*` overrides. An unparsable override is an error naming the variable
+    /// (a typo must not silently keep the default of a safety setting).
+    pub fn from_env(mem_total: u64, laptop: bool, env: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let mut cfg = Self::new(Policy::for_host(mem_total, laptop));
+        let number = |name: &str| -> Result<Option<u64>, String> {
+            match env(name) {
+                None => Ok(None),
+                Some(v) => v.trim().parse::<u64>().map(Some).map_err(|_| format!("{name}={v:?} is not a number")),
+            }
+        };
+        if let Some(v) = number("LELEKA_MEMORY_SOFT_FLOOR_MIB")? {
+            cfg.policy.soft_floor = v.saturating_mul(MIB);
+        }
+        if let Some(v) = number("LELEKA_MEMORY_HARD_FLOOR_MIB")? {
+            cfg.policy.hard_floor = v.saturating_mul(MIB);
+        }
+        if let Some(v) = number("LELEKA_MEMORY_RESERVE_MIB")? {
+            cfg.policy.reserve = v.saturating_mul(MIB);
+        }
+        if let Some(v) = number("LELEKA_MEMORY_HYSTERESIS_MIB")? {
+            cfg.policy.hysteresis = v.saturating_mul(MIB);
+        }
+        if let Some(v) = number("LELEKA_MEMORY_CACHE_SHARE_PERCENT")? {
+            if v == 0 || v > 100 {
+                return Err(format!("LELEKA_MEMORY_CACHE_SHARE_PERCENT={v} must be 1..=100"));
+            }
+            cfg.policy.cache_share_percent = v;
+        }
+        if let Some(v) = number("LELEKA_MEMORY_ENFORCE")? {
+            cfg.policy.enforce = v != 0;
+        }
+        if let Some(v) = number("LELEKA_MEMORY_SAMPLE_MS")? {
+            cfg.sample_interval_ms = v.clamp(50, 60_000);
+        }
+        if let Some(v) = number("LELEKA_MEMORY_HEAL")? {
+            cfg.heal = v != 0;
+        }
+        if let Some(v) = number("LELEKA_MEMORY_RESIDENCY_S")? {
+            cfg.residency_every_ms = v.saturating_mul(1000).max(1000);
+        }
+        if let Some(v) = env("LELEKA_MEMORY_LOCK") {
+            cfg.lock_mode = LockMode::parse(v.trim()).ok_or_else(|| format!("LELEKA_MEMORY_LOCK={v:?} must be off, try or require"))?;
+        }
+        if cfg.policy.hard_floor >= cfg.policy.soft_floor {
+            return Err(format!(
+                "hard floor {} MiB must be below the soft floor {} MiB (LELEKA_MEMORY_HARD_FLOOR_MIB / SOFT_FLOOR_MIB)",
+                cfg.policy.hard_floor >> 20,
+                cfg.policy.soft_floor >> 20
+            ));
+        }
+        Ok(cfg)
+    }
+}
+
+/// What a request needs from the governor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestShape {
+    pub prompt_tokens: u64,
+    pub max_new_tokens: u64,
+    /// The engine's context (cells of the pinned K/V image).
+    pub max_context: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Refuse {
+    /// HTTP status the control plane answers with.
+    pub status: u16,
+    /// Machine-readable error code: `memory_pressure` or `context_length_exceeded`.
+    pub code: &'static str,
+    pub message: String,
+    pub retry_after_secs: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Admit,
+    Refuse(Refuse),
+}
+
+/// What the cache owners must do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ShedDirective {
+    pub level: Level,
+    /// `Some(bytes)`: the prefix cache budget to enforce now (evict down to it); `None`: its configured budget.
+    pub prefix_budget: Option<u64>,
+    /// Drop the conversation checkpoints (keep the root).
+    pub drop_conversation: bool,
+}
+
+/// Transitions kept for the report.
+#[derive(Clone, Debug, Serialize)]
+pub struct TransitionRecord {
+    pub at_ms: u64,
+    pub from: Level,
+    pub to: Level,
+    pub reason: String,
+}
+
+#[derive(Default)]
+struct Counters {
+    admitted: AtomicU64,
+    rejected_pressure: AtomicU64,
+    rejected_context: AtomicU64,
+    shed_steps: AtomicU64,
+    evicted_bytes: AtomicU64,
+    samples: AtomicU64,
+    heal_bytes: AtomicU64,
+    heal_runs: AtomicU64,
+    level_changes: AtomicU64,
+}
+
+/// What a lock attempt on the KAR memfd did, for the report.
+#[derive(Clone, Debug, Serialize)]
+pub struct LockReport {
+    pub mode: LockMode,
+    pub decision: LockDecision,
+    pub outcome: LockOutcome,
+    pub mapping_bytes: u64,
+    pub memlock_soft: Option<u64>,
+    pub memlock_hard: Option<u64>,
+    pub millis: f64,
+}
+
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+struct Guarded {
+    mapping: crate::lock::FdMapping,
+    report: LockReport,
+    cursor: u64,
+    last_swapped: u64,
+    warned_swapped: u64,
+    last_check: Option<Instant>,
+    last: Option<crate::lock::Residency>,
+}
+
+struct Inner {
+    cfg: GovernorConfig,
+    src: Arc<dyn ProcSource + Send + Sync>,
+    epoch: Instant,
+    plan: Mutex<Option<Plan>>,
+    monitor: Mutex<Monitor>,
+    level: AtomicU8,
+    reason: Mutex<String>,
+    available: AtomicU64,
+    sampled_at_ms: AtomicU64,
+    prefix_planned: AtomicU64,
+    prefix_target: AtomicU64,
+    prefix_used: AtomicU64,
+    last_shed_ms: AtomicU64,
+    since_ms: AtomicU64,
+    transitions: Mutex<VecDeque<TransitionRecord>>,
+    counters: Counters,
+    ledger: Ledger,
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    guarded: Mutex<Option<Guarded>>,
+    stop: AtomicBool,
+}
+
+/// The governor handle (cheap to clone).
+#[derive(Clone)]
+pub struct Governor {
+    inner: Arc<Inner>,
+}
+
+static GLOBAL: OnceLock<Governor> = OnceLock::new();
+static PUBLISHED: Mutex<Option<String>> = Mutex::new(None);
+
+/// The last report the sampler published (JSON text), for the status surface.
+pub fn published_report() -> Option<String> {
+    PUBLISHED.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Governor {
+    pub fn new(cfg: GovernorConfig, src: Arc<dyn ProcSource + Send + Sync>) -> Self {
+        let monitor = Monitor::new(cfg.policy);
+        Self {
+            inner: Arc::new(Inner {
+                cfg,
+                src,
+                epoch: Instant::now(),
+                plan: Mutex::new(None),
+                monitor: Mutex::new(monitor),
+                level: AtomicU8::new(Level::Normal as u8),
+                reason: Mutex::new("startup".into()),
+                available: AtomicU64::new(NONE),
+                sampled_at_ms: AtomicU64::new(0),
+                prefix_planned: AtomicU64::new(0),
+                prefix_target: AtomicU64::new(NONE),
+                prefix_used: AtomicU64::new(0),
+                last_shed_ms: AtomicU64::new(0),
+                since_ms: AtomicU64::new(0),
+                transitions: Mutex::new(VecDeque::new()),
+                counters: Counters::default(),
+                ledger: Ledger::new(),
+                #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+                guarded: Mutex::new(None),
+                stop: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    /// A governor over the real `/proc`.
+    pub fn real(cfg: GovernorConfig) -> Self {
+        Self::new(cfg, Arc::new(RealProc))
+    }
+
+    /// Make this the process-wide governor (the first install wins; later ones are returned unchanged).
+    pub fn install(self) -> &'static Governor {
+        GLOBAL.get_or_init(|| self)
+    }
+    pub fn global() -> Option<&'static Governor> {
+        GLOBAL.get()
+    }
+
+    pub fn config(&self) -> &GovernorConfig {
+        &self.inner.cfg
+    }
+    pub fn policy(&self) -> Policy {
+        self.inner.cfg.policy
+    }
+    pub fn inventory(&self) -> &'static Inventory {
+        Inventory::global()
+    }
+    pub fn ledger(&self) -> &Ledger {
+        &self.inner.ledger
+    }
+    pub fn source(&self) -> &(dyn ProcSource + Send + Sync) {
+        &*self.inner.src
+    }
+    pub fn probe(&self) -> HostFacts {
+        HostFacts::probe(&*self.inner.src)
+    }
+    pub fn census(&self) -> Census {
+        Census::take(&*self.inner.src)
+    }
+    fn now_ms(&self) -> u64 {
+        self.inner.epoch.elapsed().as_millis() as u64
+    }
+    pub fn log(&self, text: &str) {
+        if self.inner.cfg.log {
+            eprintln!("leleka-memory: {text}");
+        }
+    }
+
+    // ---- plan -------------------------------------------------------------------------------------------------
+
+    /// Plan the budget (or refuse), log the plan, register the expected size of every fixed item in the inventory and keep
+    /// the plan for the report.
+    pub fn startup(&self, input: &crate::plan::PlanInput) -> Result<Plan, Refusal> {
+        let plan = match crate::plan::plan(input) {
+            Ok(plan) => plan,
+            Err(refusal) => {
+                self.log(&format!("REFUSING TO START: {refusal}"));
+                return Err(refusal);
+            }
+        };
+        let inv = self.inventory();
+        for item in &plan.fixed {
+            inv.set(
+                crate::inventory::Entry::new("planned", &item.name, item.space, crate::inventory::When::Startup, &item.formula)
+                    .expected(item.bytes)
+                    .swappable(false),
+            );
+        }
+        self.log(&format!(
+            "budget: available {} - fixed {} - memfd to create {} = {} after the fixed footprint; floors soft {} / hard {}; elastic {}: resident complement {}, prefix cache {}, conversation checkpoints {} ({}){}",
+            plan.available_before.map_or("unknown".into(), gib),
+            gib(plan.fixed_bytes),
+            gib(plan.kar_to_create),
+            plan.available_after_fixed.map_or("unknown".into(), gib),
+            gib(plan.soft_floor),
+            gib(plan.hard_floor),
+            gib(plan.elastic),
+            gib(plan.resident_complement_bytes),
+            gib(plan.prefix_bytes),
+            plan.conversation_checkpoints,
+            gib(plan.conversation_bytes),
+            if plan.blind { "; BLIND: no memory telemetry, caches off" } else { "" }
+        ));
+        for note in &plan.notes {
+            self.log(&format!("note: {note}"));
+        }
+        self.set_plan(plan.clone());
+        Ok(plan)
+    }
+
+    pub fn set_plan(&self, plan: Plan) {
+        self.inner.prefix_planned.store(plan.prefix_bytes, Ordering::Release);
+        *lock(&self.inner.plan) = Some(plan);
+    }
+    pub fn plan(&self) -> Option<Plan> {
+        lock(&self.inner.plan).clone()
+    }
+    /// The prefix budget decided at stack open (after the fixed items are resident); the shed target is relative to it.
+    pub fn set_prefix_budget(&self, bytes: u64) {
+        self.inner.prefix_planned.store(bytes, Ordering::Release);
+    }
+
+    // ---- level ------------------------------------------------------------------------------------------------
+
+    pub fn level(&self) -> Level {
+        Level::from_u8(self.inner.level.load(Ordering::Acquire))
+    }
+    /// A fresh reading of the effective available memory (one probe of a dozen small files).
+    pub fn available_now(&self) -> Option<u64> {
+        self.probe().effective_available()
+    }
+    /// The last sampled value (at most one sample interval old); `None` before the first sample or when unknown.
+    pub fn available_cached(&self) -> Option<u64> {
+        match self.inner.available.load(Ordering::Acquire) {
+            NONE => None,
+            v => Some(v),
+        }
+    }
+
+    /// Take a sample now and apply it. Returns the transition, if any.
+    pub fn sample_now(&self) -> Option<Transition> {
+        self.sample_at(self.now_ms())
+    }
+
+    pub fn sample_at(&self, at_ms: u64) -> Option<Transition> {
+        let facts = self.probe();
+        let sample = Sample {
+            at_ms,
+            available: facts.effective_available(),
+            psi: facts.psi,
+            events: facts.cgroup.as_ref().and_then(|c| c.events),
+            pswpout: facts.pswpout,
+        };
+        self.inner.counters.samples.fetch_add(1, Ordering::Relaxed);
+        self.inner.available.store(sample.available.unwrap_or(NONE), Ordering::Release);
+        self.inner.sampled_at_ms.store(at_ms, Ordering::Release);
+        let transition = lock(&self.inner.monitor).update(&sample);
+        if let Some(t) = &transition {
+            self.inner.level.store(t.to as u8, Ordering::Release);
+            self.inner.since_ms.store(at_ms, Ordering::Release);
+            *lock(&self.inner.reason) = t.reason.0.clone();
+            self.inner.counters.level_changes.fetch_add(1, Ordering::Relaxed);
+            let mut q = lock(&self.inner.transitions);
+            if q.len() >= 32 {
+                q.pop_front();
+            }
+            q.push_back(TransitionRecord { at_ms, from: t.from, to: t.to, reason: t.reason.0.clone() });
+            drop(q);
+            self.log(&format!("memory pressure {} -> {}: {}", t.from.as_str(), t.to.as_str(), t.reason.0));
+        }
+        transition
+    }
+
+    // ---- admission and shedding -------------------------------------------------------------------------------
+
+    /// May this request start? Context first (a request that can never fit is a 400, not a retry), then the pressure level,
+    /// then whether its own transient memory would take the host below the hard floor.
+    pub fn admit(&self, shape: &RequestShape) -> Admission {
+        let c = &self.inner.counters;
+        let needed = shape.prompt_tokens.saturating_add(shape.max_new_tokens).saturating_add(8);
+        if needed > shape.max_context {
+            c.rejected_context.fetch_add(1, Ordering::Relaxed);
+            return Admission::Refuse(Refuse {
+                status: 400,
+                code: "context_length_exceeded",
+                message: format!(
+                    "the request needs {needed} tokens (prompt {} + up to {} new + 8) but the pinned K/V image holds {} tokens",
+                    shape.prompt_tokens, shape.max_new_tokens, shape.max_context
+                ),
+                retry_after_secs: 0,
+            });
+        }
+        let level = self.level();
+        let retry = lock(&self.inner.monitor).retry_after_secs().max(1);
+        if level == Level::Reject {
+            c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
+            return Admission::Refuse(Refuse {
+                status: 503,
+                code: "memory_pressure",
+                message: format!("host memory is under pressure ({}); retry shortly", lock(&self.inner.reason)),
+                retry_after_secs: retry,
+            });
+        }
+        // the transient of one request (checkpoint / node state / import staging) must not take the host below the hard floor
+        let transient = self.inner.cfg.policy.reserve / 4;
+        if let Some(available) = self.available_now() {
+            if available.saturating_sub(transient) < self.inner.cfg.policy.hard_floor {
+                c.rejected_pressure.fetch_add(1, Ordering::Relaxed);
+                return Admission::Refuse(Refuse {
+                    status: 503,
+                    code: "memory_pressure",
+                    message: format!(
+                        "{} available is within {} of the hard floor {}; retry shortly",
+                        gib(available),
+                        gib(transient),
+                        gib(self.inner.cfg.policy.hard_floor)
+                    ),
+                    retry_after_secs: retry,
+                });
+            }
+        }
+        c.admitted.fetch_add(1, Ordering::Relaxed);
+        Admission::Admit
+    }
+
+    /// What the cache owners must do at this level. The prefix target steps down by a quarter per second while shedding.
+    pub fn directive(&self, prefix_used: u64) -> ShedDirective {
+        let level = self.level();
+        let planned = self.inner.prefix_planned.load(Ordering::Acquire);
+        self.inner.prefix_used.store(prefix_used, Ordering::Release);
+        match level {
+            Level::Normal => {
+                self.inner.prefix_target.store(NONE, Ordering::Release);
+                ShedDirective { level, prefix_budget: None, drop_conversation: false }
+            }
+            Level::Shed => {
+                let now = self.now_ms();
+                let last = self.inner.last_shed_ms.load(Ordering::Acquire);
+                let current = self.inner.prefix_target.load(Ordering::Acquire);
+                let target = if current == NONE || now.saturating_sub(last) >= 1000 {
+                    let base = if current == NONE { prefix_used.min(planned) } else { current.min(prefix_used) };
+                    let next = base / 4 * 3;
+                    self.inner.prefix_target.store(next, Ordering::Release);
+                    self.inner.last_shed_ms.store(now, Ordering::Release);
+                    self.inner.counters.shed_steps.fetch_add(1, Ordering::Relaxed);
+                    next
+                } else {
+                    current
+                };
+                ShedDirective { level, prefix_budget: Some(target), drop_conversation: true }
+            }
+            Level::Reject => {
+                self.inner.prefix_target.store(0, Ordering::Release);
+                ShedDirective { level, prefix_budget: Some(0), drop_conversation: true }
+            }
+        }
+    }
+
+    pub fn note_prefix_used(&self, bytes: u64) {
+        self.inner.prefix_used.store(bytes, Ordering::Release);
+    }
+    pub fn note_evicted(&self, bytes: u64) {
+        self.inner.counters.evicted_bytes.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    // ---- the sealed memfd ---------------------------------------------------------------------------------------
+
+    /// Map the sealed archive, lock it when the limits allow, and keep the mapping for the residency guard.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    pub fn guard_archive(&self, fd: std::os::fd::BorrowedFd<'_>, len: u64) -> Result<LockReport, Refusal> {
+        let started = Instant::now();
+        let facts = self.probe();
+        let mode = self.inner.cfg.lock_mode;
+        let decision = plan_lock(mode, len, facts.memlock, &facts.status);
+        let mut mapping = match crate::lock::FdMapping::map_readonly(fd, usize::try_from(len).unwrap_or(usize::MAX)) {
+            Ok(m) => m,
+            Err(e) => {
+                let report = LockReport {
+                    mode,
+                    decision,
+                    outcome: LockOutcome::NotAttempted { why: format!("mmap of the archive failed: {e}") },
+                    mapping_bytes: 0,
+                    memlock_soft: facts.memlock.map(|m| m.0),
+                    memlock_hard: facts.memlock.map(|m| m.1),
+                    millis: started.elapsed().as_secs_f64() * 1e3,
+                };
+                self.log(&format!("WARNING: cannot map the sealed KAR memfd for the residency guard: {e}"));
+                if mode == LockMode::Require {
+                    return Err(Refusal { code: "memlock", message: format!("mmap of the archive failed: {e}"), numbers: vec![], advice: vec![] });
+                }
+                return Ok(report);
+            }
+        };
+        let outcome = match &decision {
+            LockDecision::Off => LockOutcome::NotAttempted { why: "LELEKA_MEMORY_LOCK=off".into() },
+            LockDecision::Insufficient { need, soft, hard, advice } => {
+                let why = format!(
+                    "RLIMIT_MEMLOCK soft {} MiB / hard {} MiB cannot cover {} MiB",
+                    soft >> 20,
+                    if *hard == u64::MAX { "unlimited".into() } else { (hard >> 20).to_string() },
+                    need >> 20
+                );
+                self.log(&format!("WARNING: the sealed KAR memfd ({}) stays swappable: {why}. To keep it resident: {}", gib(len), advice.join(" | ")));
+                LockOutcome::NotAttempted { why }
+            }
+            LockDecision::Attempt { raise_soft_to } => {
+                if let Some(to) = raise_soft_to {
+                    if let Err(e) = crate::lock::raise_memlock_soft(*to) {
+                        self.log(&format!("WARNING: could not raise the soft RLIMIT_MEMLOCK to {} MiB: {e}", to >> 20));
+                    }
+                }
+                let policy = self.inner.cfg.policy;
+                let swapped = self.mapping_swapped(&mapping).unwrap_or(0);
+                let src = self.inner.src.clone();
+                let outcome = mapping.lock(GIB, |n| {
+                    // a swapped-out chunk is read back into RAM: keep the hard floor + reserve
+                    let need = if swapped > 0 { n } else { 0 };
+                    HostFacts::probe(&*src).effective_available().is_none_or(|a| a.saturating_sub(need) >= policy.hard_floor + policy.reserve)
+                });
+                match &outcome {
+                    LockOutcome::Locked { bytes } => self.log(&format!("sealed KAR memfd locked in RAM: {} (mlock, never swapped)", gib(*bytes))),
+                    LockOutcome::Partial { locked, why, .. } => self.log(&format!("WARNING: sealed KAR memfd lock stopped at {} of {}: {why}", gib(*locked), gib(len))),
+                    LockOutcome::NotAttempted { why } => self.log(&format!("sealed KAR memfd lock not attempted: {why}")),
+                }
+                outcome
+            }
+        };
+        let report = LockReport {
+            mode,
+            decision: decision.clone(),
+            outcome: outcome.clone(),
+            mapping_bytes: len,
+            memlock_soft: facts.memlock.map(|m| m.0),
+            memlock_hard: facts.memlock.map(|m| m.1),
+            millis: started.elapsed().as_secs_f64() * 1e3,
+        };
+        if mode == LockMode::Require && !matches!(outcome, LockOutcome::Locked { .. }) {
+            let (numbers, advice) = match &decision {
+                LockDecision::Insufficient { need, soft, hard, advice } => (
+                    vec![("needed to lock".to_owned(), *need), ("RLIMIT_MEMLOCK soft".to_owned(), *soft), ("RLIMIT_MEMLOCK hard".to_owned(), *hard)],
+                    advice.clone(),
+                ),
+                _ => (vec![("archive".to_owned(), len)], vec![]),
+            };
+            return Err(Refusal { code: "memlock", message: format!("LELEKA_MEMORY_LOCK=require but the sealed KAR memfd could not be locked ({outcome:?})"), numbers, advice });
+        }
+        *lock(&self.inner.guarded) = Some(Guarded { mapping, report: report.clone(), cursor: 0, last_swapped: 0, warned_swapped: 0, last_check: None, last: None });
+        Ok(report)
+    }
+
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    fn mapping_swapped(&self, mapping: &crate::lock::FdMapping) -> Option<u64> {
+        let text = self.inner.src.read("/proc/self/smaps").ok()?;
+        residency_from_smaps(&text, mapping.start(), mapping.len()).map(|r| r.swapped_bytes)
+    }
+
+    /// Read the swap state of the archive mapping; warn when pages are swapped; pull them back when allowed.
+    /// Returns the swapped bytes found (0 when no mapping is guarded).
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    pub fn residency_tick(&self) -> u64 {
+        let policy = self.inner.cfg.policy;
+        let mut slot = lock(&self.inner.guarded);
+        let Some(g) = slot.as_mut() else { return 0 };
+        let started = Instant::now();
+        let Some(text) = self.inner.src.read("/proc/self/smaps").ok() else { return 0 };
+        let Some(r) = residency_from_smaps(&text, g.mapping.start(), g.mapping.len()) else { return 0 };
+        let read_ms = started.elapsed().as_secs_f64() * 1e3;
+        g.last = Some(r);
+        g.last_check = Some(Instant::now());
+        g.last_swapped = r.swapped_bytes;
+        if r.swapped_bytes >= 64 * MIB && r.swapped_bytes.abs_diff(g.warned_swapped) >= 64 * MIB {
+            g.warned_swapped = r.swapped_bytes;
+            self.log(&format!(
+                "WARNING: {} MiB of the sealed KAR memfd are swapped out ({} of {} resident, locked {} MiB; smaps read {read_ms:.0} ms): PLE reads fault from swap until they are pulled back{}",
+                r.swapped_bytes >> 20,
+                gib(r.rss_bytes),
+                gib(r.mapping_bytes),
+                r.locked_bytes >> 20,
+                if self.inner.cfg.heal { "; healing" } else { "" }
+            ));
+        } else if r.swapped_bytes < 64 * MIB {
+            g.warned_swapped = 0;
+        }
+        if self.inner.cfg.heal && r.swapped_bytes >= 16 * MIB && self.level() == Level::Normal {
+            let budget = self.inner.cfg.heal_bytes_per_tick.min(r.swapped_bytes.max(GIB));
+            let ok = HostFacts::probe(&*self.inner.src)
+                .effective_available()
+                .is_some_and(|a| a.saturating_sub(budget.min(r.swapped_bytes)) >= policy.soft_floor + policy.reserve);
+            if ok {
+                let total = g.mapping.len();
+                let mut done = 0;
+                while done < budget && done < total {
+                    if g.cursor >= total {
+                        g.cursor = 0;
+                    }
+                    let n = (256 * MIB).min(total - g.cursor).min(budget - done) / 4096 * 4096;
+                    if n == 0 {
+                        break;
+                    }
+                    if g.mapping.populate(g.cursor, n).is_err() {
+                        break;
+                    }
+                    g.cursor += n;
+                    done += n;
+                }
+                self.inner.counters.heal_bytes.fetch_add(done, Ordering::Relaxed);
+                self.inner.counters.heal_runs.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        r.swapped_bytes
+    }
+
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+    pub fn residency_tick(&self) -> u64 {
+        0
+    }
+
+    // ---- report -----------------------------------------------------------------------------------------------
+
+    pub fn report(&self) -> serde_json::Value {
+        let facts = self.probe();
+        let monitor = lock(&self.inner.monitor);
+        let policy = self.inner.cfg.policy;
+        let level = self.level();
+        let c = &self.inner.counters;
+        let planned = self.inner.prefix_planned.load(Ordering::Acquire);
+        let target = self.inner.prefix_target.load(Ordering::Acquire);
+        #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+        let archive = lock(&self.inner.guarded).as_ref().map(|g| json!({"lock": g.report, "residency": g.last, "heal": {"cursor": g.cursor}}));
+        #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+        let archive: Option<serde_json::Value> = None;
+        json!({
+            "version": 1,
+            "uptime_ms": self.now_ms(),
+            "gate": {
+                "level": level.as_str(),
+                "since_ms": self.inner.since_ms.load(Ordering::Acquire),
+                "reason": &*lock(&self.inner.reason),
+                "retry_after_secs": if level == Level::Normal { 0 } else { monitor.retry_after_secs() },
+                "available_bytes": self.available_cached(),
+                "soft_floor_bytes": policy.soft_floor,
+                "hard_floor_bytes": policy.hard_floor,
+            },
+            "policy": policy,
+            "config": {"sample_interval_ms": self.inner.cfg.sample_interval_ms, "lock_mode": self.inner.cfg.lock_mode, "heal": self.inner.cfg.heal},
+            "plan": self.plan(),
+            "host": {
+                "mem_total": facts.meminfo.mem_total,
+                "mem_available": facts.meminfo.mem_available,
+                "effective_available": facts.effective_available(),
+                "swap_total": facts.meminfo.swap_total,
+                "swap_free": facts.meminfo.swap_free,
+                "shmem": facts.meminfo.shmem,
+                "mlocked": facts.meminfo.mlocked,
+                "cgroup": facts.cgroup,
+                "psi": facts.psi,
+                "memlock": facts.memlock,
+                "wsl": facts.wsl,
+                "kernel": facts.kernel,
+            },
+            "process": {
+                "rss": facts.status.vm_rss, "swap": facts.status.vm_swap, "pinned": facts.status.vm_pin, "locked": facts.status.vm_lck,
+                "threads": facts.status.threads, "fds": facts.open_fds,
+            },
+            "observed": monitor.observed,
+            "caches": {
+                "prefix": {"planned_bytes": planned, "shed_target_bytes": if target == NONE { serde_json::Value::Null } else { json!(target) }, "used_bytes": self.inner.prefix_used.load(Ordering::Acquire)},
+            },
+            "counters": {
+                "admitted": c.admitted.load(Ordering::Relaxed),
+                "rejected_memory_pressure": c.rejected_pressure.load(Ordering::Relaxed),
+                "rejected_context": c.rejected_context.load(Ordering::Relaxed),
+                "shed_steps": c.shed_steps.load(Ordering::Relaxed),
+                "evicted_bytes": c.evicted_bytes.load(Ordering::Relaxed),
+                "samples": c.samples.load(Ordering::Relaxed),
+                "level_changes": c.level_changes.load(Ordering::Relaxed),
+                "heal_bytes": c.heal_bytes.load(Ordering::Relaxed),
+                "heal_runs": c.heal_runs.load(Ordering::Relaxed),
+            },
+            "archive": archive,
+            "inventory": self.inventory().to_json(),
+            "ledger": self.inner.ledger.to_json(),
+            "transitions": &*lock(&self.inner.transitions),
+        })
+    }
+
+    /// Render the report into the cell [`published_report`] reads.
+    pub fn publish(&self) {
+        if let Ok(text) = serde_json::to_string(&self.report()) {
+            *PUBLISHED.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
+        }
+    }
+
+    // ---- sampler -----------------------------------------------------------------------------------------------
+
+    /// Start the sampler thread. It samples every interval, ticks the residency guard, publishes the report, and stops when
+    /// the guard is dropped.
+    pub fn spawn_sampler(&self) -> SamplerGuard {
+        let me = self.clone();
+        self.inner.stop.store(false, Ordering::Release);
+        let handle = std::thread::Builder::new()
+            .name("leleka-memory".into())
+            .spawn(move || {
+                let interval = Duration::from_millis(me.inner.cfg.sample_interval_ms);
+                let residency_every = Duration::from_millis(me.inner.cfg.residency_every_ms);
+                let mut last_residency = Instant::now().checked_sub(residency_every).unwrap_or_else(Instant::now);
+                while !me.inner.stop.load(Ordering::Acquire) {
+                    me.sample_now();
+                    if last_residency.elapsed() >= residency_every {
+                        me.residency_tick();
+                        last_residency = Instant::now();
+                    }
+                    me.publish();
+                    let mut slept = Duration::ZERO;
+                    while slept < interval && !me.inner.stop.load(Ordering::Acquire) {
+                        let step = Duration::from_millis(50).min(interval - slept);
+                        std::thread::sleep(step);
+                        slept += step;
+                    }
+                }
+            })
+            .ok();
+        SamplerGuard { inner: self.inner.clone(), handle }
+    }
+}
+
+/// Stops the sampler thread when dropped.
+pub struct SamplerGuard {
+    inner: Arc<Inner>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for SamplerGuard {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::Release);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::FakeProc;
+    use std::sync::RwLock;
+
+    /// A host whose meminfo the test can change under the governor.
+    struct Live(RwLock<FakeProc>);
+    impl ProcSource for Live {
+        fn read(&self, path: &str) -> std::io::Result<String> {
+            self.0.read().unwrap().read(path)
+        }
+        fn count_entries(&self, path: &str) -> std::io::Result<usize> {
+            self.0.read().unwrap().count_entries(path)
+        }
+    }
+    fn live(avail_gib: u64) -> Arc<Live> {
+        let mut p = FakeProc::default();
+        p.set("/proc/meminfo", &format!("MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", 121 * 1024 * 1024, avail_gib * 1024 * 1024));
+        p.set("/proc/self/status", "VmRSS: 1000 kB\nThreads: 3\n");
+        Arc::new(Live(RwLock::new(p)))
+    }
+    fn set_avail(h: &Live, avail_mib: u64) {
+        h.0.write().unwrap().set("/proc/meminfo", &format!("MemTotal: {} kB\nMemAvailable: {} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", 121 * 1024 * 1024, avail_mib * 1024));
+    }
+    fn governor(host: Arc<Live>) -> Governor {
+        let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));
+        cfg.log = false;
+        let g = Governor::new(cfg, host);
+        g.set_prefix_budget(8 * GIB);
+        g
+    }
+    const SHAPE: RequestShape = RequestShape { prompt_tokens: 1000, max_new_tokens: 100, max_context: 262_144 };
+
+    #[test]
+    fn requests_are_admitted_with_room_and_context_errors_are_400s() {
+        let h = live(20);
+        let g = governor(h);
+        assert_eq!(g.admit(&SHAPE), Admission::Admit);
+        let Admission::Refuse(r) = g.admit(&RequestShape { prompt_tokens: 262_144, ..SHAPE }) else { panic!() };
+        assert_eq!((r.status, r.code), (400, "context_length_exceeded"));
+        assert!(r.message.contains("262144"), "{}", r.message);
+        let Admission::Refuse(r) = g.admit(&RequestShape { prompt_tokens: u64::MAX, max_new_tokens: u64::MAX, ..SHAPE }) else { panic!() };
+        assert_eq!(r.status, 400, "overflow must not wrap into an admit");
+    }
+
+    #[test]
+    fn shedding_runs_in_order_prefix_cache_first_then_reject_with_retry_after() {
+        let h = live(20);
+        let g = governor(h.clone());
+        assert_eq!(g.directive(8 * GIB), ShedDirective { level: Level::Normal, prefix_budget: None, drop_conversation: false });
+        // below the 4 GiB soft floor: shed in steps of a quarter, one step per second
+        set_avail(&h, 3 * 1024);
+        let t = g.sample_at(1000).unwrap();
+        assert_eq!(t.to, Level::Shed);
+        let d = g.directive(8 * GIB);
+        assert_eq!(d.level, Level::Shed);
+        assert_eq!(d.prefix_budget, Some(6 * GIB));
+        assert!(d.drop_conversation);
+        assert_eq!(g.directive(6 * GIB).prefix_budget, Some(6 * GIB), "no second step within the same second");
+        // requests are still served while only shedding
+        assert_eq!(g.admit(&SHAPE), Admission::Admit);
+        // below the hard floor: everything goes, new requests are refused with Retry-After
+        set_avail(&h, 1024);
+        assert_eq!(g.sample_at(2000).unwrap().to, Level::Reject);
+        assert_eq!(g.directive(6 * GIB).prefix_budget, Some(0));
+        let Admission::Refuse(r) = g.admit(&SHAPE) else { panic!("must refuse") };
+        assert_eq!((r.status, r.code), (503, "memory_pressure"));
+        assert!(r.retry_after_secs >= 5);
+        // memory comes back: three calm samples per step down, then the configured budget is restored
+        set_avail(&h, 30 * 1024);
+        for i in 0..3 {
+            g.sample_at(3000 + i * 1000);
+        }
+        assert_eq!(g.level(), Level::Shed);
+        for i in 0..3 {
+            g.sample_at(7000 + i * 1000);
+        }
+        assert_eq!(g.level(), Level::Normal);
+        assert_eq!(g.directive(0).prefix_budget, None, "the configured budget is restored");
+        assert_eq!(g.admit(&SHAPE), Admission::Admit);
+    }
+
+    #[test]
+    fn a_request_whose_own_transient_would_cross_the_hard_floor_is_refused_before_it_starts() {
+        // 2.1 GiB available: above the 2 GiB hard floor, but the 256 MiB transient of a request would cross it
+        let h = live(20);
+        let g = governor(h.clone());
+        set_avail(&h, 2150);
+        let Admission::Refuse(r) = g.admit(&SHAPE) else { panic!("must refuse") };
+        assert_eq!(r.code, "memory_pressure");
+        assert!(r.message.contains("hard floor"), "{}", r.message);
+    }
+
+    #[test]
+    fn counters_and_report_json_describe_the_decisions() {
+        let h = live(20);
+        let g = governor(h.clone());
+        g.admit(&SHAPE);
+        set_avail(&h, 1024);
+        g.sample_at(1000);
+        g.admit(&SHAPE);
+        g.admit(&RequestShape { prompt_tokens: 999_999, ..SHAPE });
+        let j = g.report();
+        assert_eq!(j["version"], 1);
+        assert_eq!(j["gate"]["level"], "reject");
+        assert!(j["gate"]["retry_after_secs"].as_u64().unwrap() >= 5);
+        assert_eq!(j["counters"]["admitted"], 1);
+        assert_eq!(j["counters"]["rejected_memory_pressure"], 1);
+        assert_eq!(j["counters"]["rejected_context"], 1);
+        assert_eq!(j["transitions"].as_array().unwrap().len(), 1);
+        assert_eq!(j["policy"]["soft_floor"], 4 * GIB);
+        g.publish();
+        assert!(published_report().unwrap().contains("\"gate\""));
+    }
+
+    #[test]
+    fn env_overrides_are_validated_not_ignored() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+        let cfg = GovernorConfig::from_env(121 * GIB, false, &env(&[("LELEKA_MEMORY_SOFT_FLOOR_MIB", "19000"), ("LELEKA_MEMORY_HARD_FLOOR_MIB", "16000"), ("LELEKA_MEMORY_LOCK", "require")])).unwrap();
+        assert_eq!((cfg.policy.soft_floor, cfg.policy.hard_floor, cfg.lock_mode), (19000 * MIB, 16000 * MIB, LockMode::Require));
+        for bad in [
+            &[("LELEKA_MEMORY_SOFT_FLOOR_MIB", "lots")][..],
+            &[("LELEKA_MEMORY_LOCK", "maybe")][..],
+            &[("LELEKA_MEMORY_CACHE_SHARE_PERCENT", "0")][..],
+            &[("LELEKA_MEMORY_HARD_FLOOR_MIB", "9000"), ("LELEKA_MEMORY_SOFT_FLOOR_MIB", "8000")][..],
+        ] {
+            let pairs: &'static [(&'static str, &'static str)] = Box::leak(bad.to_vec().into_boxed_slice());
+            assert!(GovernorConfig::from_env(121 * GIB, false, &env(pairs)).is_err(), "{bad:?}");
+        }
+        assert!(GovernorConfig::from_env(121 * GIB, false, &|_| None).is_ok());
+    }
+
+    #[test]
+    fn the_sampler_thread_samples_publishes_and_stops_on_drop() {
+        let h = live(20);
+        let mut cfg = GovernorConfig::new(Policy::for_host(121 * GIB, false));
+        cfg.log = false;
+        cfg.sample_interval_ms = 50;
+        let g = Governor::new(cfg, h.clone());
+        let guard = g.spawn_sampler();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(g.report()["counters"]["samples"].as_u64().unwrap() >= 2);
+        set_avail(&h, 1024);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while g.level() != Level::Reject && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(g.level(), Level::Reject, "the sampler thread must notice the drop on its own");
+        drop(guard);
+        let n = g.report()["counters"]["samples"].as_u64().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(g.report()["counters"]["samples"].as_u64().unwrap(), n, "no sampling after drop");
+    }
+}
