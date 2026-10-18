@@ -115,7 +115,58 @@ Two views, never mixed. The **inventory** is what each owner accounts for its ow
 (cuBLAS workspaces, graphs, the CUDA context). The table is logged once at stack open (`leleka-memory: stack open; inventory ...`, `load ledger ...`) and is part of the
 JSON report: `GET /v1/status` -> `memory`, `/metrics` -> `memory`, gRPC `Snapshot.memory_json`.
 
-RESULTS_PLACEHOLDER_INVENTORY
+### 3.1 Measured on the RTX 5090 server (job 911, 2026-10-18; sealed memfd inherited from the holder, **file-mapped experts**, INT8 K/V `--kv-resident 20480`, max context 262,144, chunk 8192, VRAM expert tier 2,048 slots, `--prefix-cache-mib 4096`)
+
+Experts are file-mapped in these jobs on purpose (the operator rule: `MemAvailable` >= 15 GiB at all times; the resident bank leaves 11-17 GiB at idle, 14.5 GiB in job 927). The resident bank is
+therefore taken from the loader's own report and from earlier logs (below), not re-measured here.
+
+Allocation classes (inventory, idle; the *planned* column is the startup plan's prediction):
+
+| space | when | class | MiB | planned | swappable | size formula |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| host shmem | startup | `kar.memfd` | 52,733.9 | | yes (unless locked) | the sealed level-2 archive, 55,295,529,472 B, shared with the holder; not in `MemAvailable` |
+| host pinned | startup | `kv.host_pinned` | 3,168.0 | 3,168.0 | no | 12 QSA layers x serving cells (262,144) x 1056 B, pinned and device-mapped, the whole serving context at open (exact: the plan equals the measurement) |
+| host pinned | startup | native head / MTP / ring pins | ~322 + ~266 | (in "other") | no | `cuMemHostAlloc` of the head, the drafter and the verifier (shows as `Shmem` in the ledger) |
+| host file-mapped | startup | `expert_bank.file_mapped` | 47,962.5 | | reclaimable | routed experts of shard 0 mapped from the GGUF (page cache; the working set of every decode) |
+| host pageable | elastic | `prefix.store` | 0 -> 4,088 (budget 4,096) | | yes | blocks 14,208 B/token + node states ~127 MiB |
+| host pageable | elastic | `conversation.checkpoints` | n x 118 | | yes | only without the prefix cache |
+| host pageable | startup | dense weights host side, MoE arena, CPU pool, checkpoints | ~1,400 + ~75 + ~28 | | yes | `OTHER_FIXED_ESTIMATE` below |
+| device | startup | `expert_cache.slots` | 5,200.0 | | no | 2,048 slots/layer-mode, `--expert-cache-per-layer` |
+| device | startup | `kv.prompt_stage` | 264.3 | | no | one INT8 staging pool of the prompt path |
+| device | startup | `kv.vram_window` | 251.7 | | no | 12 layers x 5,120 resident pages x 4,244 B |
+| device | startup | dense weights / head / embedding / MoE arena / MTP | 3,890 + 497 + 322 + 818 + 882 | | no | measured by the ledger (context-accounted) |
+| device | lazy | CUDA context, cuBLAS, graphs | 1,277 at idle, 1,361 after the first 180k request | | no | `cuMemGetInfo` used minus the context's accounted bytes |
+
+Load ledger (what each opening step *measured*; deltas of `MemAvailable`, `Shmem`, the context's accounted bytes and the driver-seen used VRAM):
+
+| stage | ms | RSS MiB | shmem MiB | MemAvailable MiB | device acct MiB | device driver MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| embedding table | 102 | +16 | 0 | -346 | +322 | +324 |
+| native head + embedding | 498 | +345 | +322 | -487 | +497 | +506 |
+| KAR PLE cache | 0 | 0 | 0 | 0 | +64 | +64 |
+| dense weights | 4,461 | +1,403 | 0 | -946 | +3,890 | +4,578 |
+| MoE arena cache | 574 | +74 | 0 | -426 | +818 | +850 |
+| prompt executor + MTP drafter (incl. the 3,168 MiB K/V pin) | 1,054 | +3,456 | +3,434 | -3,061 | +882 | +920 |
+| CPU expert pool (15 workers) | 13 | +28 | 0 | -38 | 0 | 0 |
+| expert tier (VRAM slots + profile fill) | 6,953 | +4,027 | 0 | -56 | +5,200 | +5,200 |
+| **total, excluding bank and memfd** | | | | **-5,360** | **+11,663** | **+12,442** |
+
+So the fixed host footprint of the opening steps other than the bank and the K/V image is 5,360 - 3,168 = **2,192 MiB** (the plan's constant is 2.5 GiB). With the bank as a RAM copy
+(`--expert-source resident`, 50.3 GB, page-locked by `cuMemHostRegister`) the server profile's fixed footprint is 3.09 + 46.85 + 2.5 = 52.4 GiB, which is what the plan subtracts from the ~67 GiB
+available while the holder is idle.
+
+Census (process, from `/proc/self/status`, `cuMemGetInfo`):
+
+| moment | RSS | VmSwap | threads | fds | MemAvailable | device used (driver) | device accounted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| idle after open | 9.44 GiB | 0 | 23 | 47 | 61.83 GiB | 12.65 GiB | 11.40 GiB |
+| after one 179,997-token request (130 s) | 56.05 GiB | 0 | 55 | 47 | 57.35 GiB | 12.87 GiB | 11.54 GiB |
+| prefix cache full (4,088 of 4,096 MiB) | 56.45 GiB | 0 | 55 | 47 | 57.08 GiB | 12.87 GiB | 11.54 GiB |
+
+The RSS growth is file-mapped expert pages touched by the request (reclaimable, counted in `MemAvailable`); the cost of the request that is *not* reclaimable is the prefix store (+4.1 GiB at its
+budget; `MemAvailable` fell 4.5 GiB after the request and 4.75 GiB at full) and **+230 MiB of VRAM** the first long request allocated lazily (graphs, workspaces), flat afterwards. The request itself holds no host memory beyond
+the 3,168 MiB image that was allocated at open: the pinned K/V does not grow with the context, so a prompt that fits the serving context never fails mid-prefill for K/V.
+
 
 ## 4. Knobs
 
@@ -138,7 +189,51 @@ The server profile: `auto`, 4096/2048/1024 MiB, lock `try`, heal on. The laptop 
 
 ## 5. Tests
 
-RESULTS_PLACEHOLDER_TESTS
+### 5.1 Model-free (all pass; run in WSL)
+
+| suite | what it proves |
+| --- | --- |
+| `leleka-memory` unit tests (67) | parsers reject malformed/duplicated numbers; cgroup v2 tightest-ancestor headroom and the v1 controller; planner: the 5090 gets an auto cache from what is left, a host that cannot hold the footprint is refused with numbers and advice (also "a second model process beside the holder"), the memfd still to be created counts, explicit caches are clamped and the clamp reported, the laptop profile fits, WSL advice, missing telemetry is blind not zero; monitor: immediate escalation, hysteresis and three calm samples to step down, unknown holds shed, PSI only below the guard, cgroup oom/high deltas, swap-out storm; governor: admission (400 context, 503 pressure, transient), shed order and recovery, env overrides validated, sampler thread starts/publishes/stops, a dead sampler cannot leave `reject` stuck; mapping/`mlock`/`mincore`/`madvise` over a real descriptor, bounds refused before any syscall; flatness checker catches 1 thread / 1 fd / 4 KiB-per-10-requests leaks |
+| Miri (`cargo +nightly miri test -p leleka-memory --lib`) | 61 tests, no UB, no leaks (syscall and wall-clock tests skipped) |
+| `strata-control --test memory_gate_http` (4) | `reject` report -> 503 `memory_pressure` + `Retry-After` on `/v1/responses`, `/v1/chat/completions` (JSON and stream), `/v1/messages` and streaming, nothing reaches the engine; `shed` still serves; stale/garbage report never blocks; engine-side refusal text -> same 503; **600-request soak** (served, streamed, abandoned mid-stream, engine failures, pressure flips every 12 requests): 289 served, 120 refused, 96 abandoned, 95 failed; threads 4 -> 4, descriptors 14 -> 14, RSS +0.27 MB (tolerance 96 MiB) |
+| `leleka-runtime` `original_serve_stack::prefix` (13) | shed evicts to the target and restores the configured budget; 300 random requests under random shed directives: every resume is exact (digest equals a full read), the store never exceeds its budget, invariants hold |
+| `leleka-deploy` (77) | profiles carry the memory section into engine arguments and environment; invalid sections refused |
+| `cuda-driver`, `native-cpu-expert`, `model-format` suites | from the unsafe review (371 / all / 129 pass) |
+
+### 5.2 Real model, RTX 5090 (through the holder queue; experts file-mapped; `MemAvailable` never below 58 GiB, guard 15 GiB)
+
+* **Job 910 (archive probe, no model).** The holder's real 55 GB memfd: lock decision `insufficient` (`RLIMIT_MEMLOCK` soft = hard = 8 MiB, no `CAP_IPC_LOCK`) with the WARNING and the three fixes, no
+  attempt made; the smaps read of the 51.5 GiB mapping costs 0-1 ms; memfd swapped 0 MiB for 75 s next to a competing `dd` of the KAR file (40 GiB, 259 MB/s, page cache only): with 68 GiB available a page-cache reader does not
+  swap the memfd (a negative result worth stating: the incident needs real pressure). Side finding: that reader drove system-wide PSI `full` to 5.2%, which made the first monitor reject at 68 GiB available;
+  PSI now counts only below 3 x the soft floor (`psi_guard_available`).
+* **Job 911 (inventory).** Section 3.1.
+* **Job 912 (soak).** 220 requests in 3,322 s: 171 served, 29 cancelled (alternating mid-prefill and after the first decode round), 20 over-long prompts refused before any allocation (400 `context_length_exceeded`), 3 big prompts (100k, 180k,
+  100k tokens), 6 sessions growing to 60k tokens with a 2 GiB prefix cache (200 cache requests: 53 hits, 147 misses, 446 checkpoint candidates rejected by the full 2 GiB budget, 10 evictions). `MemAvailable` 62.9 GiB throughout. Flatness
+  after warm-up (39 censuses): **RSS +0.25 GB (tolerance 0.5 GB; file-mapped experts still warming), VmSwap 0 -> 0, pinned 0, threads 55 -> 55, fds 47 -> 47, VRAM used (driver) 13,821,542,400 -> 13,821,542,400, VRAM accounted 12,394,862,172 -> 12,394,862,172.**
+  No stack health event, no failed request.
+* **Job 913 (shed path).** Floors moved next to the memory the host had (soft 1,536 MiB, hard 3,072 MiB below 63,132 MiB), prefix budget 6 GiB, ballast 2 GiB: growing the prefix cache by 20k-token sessions crossed the
+  soft floor at the second request (`normal -> shed: available 61543 MiB below the soft floor 61596 MiB`); the next request found the cache evicted from **702 MiB to 351 MiB, `MemAvailable` 61,471 -> 61,885 MiB and RSS -305 MiB**
+  (the freed blocks went back to the OS: `malloc_trim` after an eviction); the ballast then crossed the hard floor (`shed -> reject`), `admit` answered `503 memory_pressure`, `retry_after=15s`, and the next request found the cache emptied.
+  The recovery phase of that smoke compared against a baseline that had drifted (file-mapped expert pages warmed up during the test) and never reached the 1 GiB hysteresis margin, so the smoke reported `failed` on its own expectation, not on the
+  governor (`reject -> shed` happened after the ballast was freed, as designed). The smoke now re-centres the floors before the recovery phase; the re-run is job 914 (section 5.5).
+* **Job 917 (reader), first attempt, not a result.** The request decoded one token (the filler prompt ends in EOS) and the reader thread only ran for ~4 s (0 GiB through the cache), so decode speed 6.9 / 7.9 / 8.0 tok/s (A/B/C) says nothing;
+  the memfd stayed at 0 swapped MiB and `pswpin/out` at 0 throughout. The scenario now decodes a fixed 64 tokens without stopping at EOS and lasts until the reader has streamed its 40 GiB; the re-run is job 914 (section 5.5).
+
+### 5.3 Swap A/B under real pressure (WSL2 laptop, cgroup v1 memory controller, 9 GiB limit; sealed memfd 6 GiB, anonymous hog 5 GiB, a reader streaming a 12 GiB file; kernel 5.15)
+
+| arm | memfd swapped out | notes |
+| --- | --- | --- |
+| A: no lock, no heal | **2,126 MiB** at t=8 s, stays 2,126-2,552 MiB for the whole run (also 50 s after the hog is gone) | the incident in miniature: the kernel chose the memfd |
+| B: heal on | 2,106 MiB peak while the hog lives (level `reject`: healing is deliberately off under pressure); after the hog exits the guard pulls it back: 2,098 -> 1,129 -> 28 -> **15 MiB** in 20 s | `MADV_POPULATE_READ`, rate limited |
+| C: `mlock` (`require`) | **0 MiB** swapped, 6,144 MiB locked | the hog is swapped instead (2.1 GiB, 45k pages/s in and out: the price of pinning when the host is genuinely oversubscribed) |
+
+Finding on the way: on kernel 5.15 `mmap(PROT_READ, MAP_SHARED)` of a write-sealed memfd opened read-write fails with `EPERM`; the guard therefore maps a read-only reopen (`/proc/self/fd/N`), which is how the engine
+holds the archive anyway.
+
+### 5.4 Real model, RTX 3080 laptop (WSL2, 39 GB, laptop profile: read-only KAR file, mapped experts, context 32,768; `scripts/memory/laptop_run.sh`)
+
+PENDING
+
 
 ## 6. How to rerun
 
