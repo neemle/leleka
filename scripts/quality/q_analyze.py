@@ -180,6 +180,7 @@ def main(argv):
         q_port.verdict(q, out, env, result)
         q_port.pooled(q, out, result, ref_run)
     q_port.long_section(q, out, result)
+    q_port.retrieval_section(q, out, result)
     open_md ="\n".join(out)
     print(open_md)
     if md_out: open(md_out, "w").write(open_md + "\n")
