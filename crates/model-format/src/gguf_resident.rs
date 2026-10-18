@@ -542,4 +542,47 @@ mod retained_lease_test {
         drop(mapped);
         std::fs::remove_file(path).unwrap();
     }
+
+    /// A shortened file must never be mapped: the mapping would extend past EOF and fault (SIGBUS) on the missing
+    /// tail. `map_resident_tensor` compares the file length with the verified size before it maps.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mapped_tensor_refuses_a_file_shortened_after_verification() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "strata-bank-map-short-{}-{nonce}.gguf",
+            std::process::id()
+        ));
+        let mut bytes = b"GGUF".to_vec();
+        bytes.extend(3u32.to_le_bytes());
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        let name = b"public.mapped.short";
+        bytes.extend((name.len() as u64).to_le_bytes());
+        bytes.extend(name);
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(16u64.to_le_bytes());
+        bytes.extend(0u32.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
+        for word in [0x80000000u32, 0x3f800000, 0xbf800000, 0x40490fdb].into_iter().cycle().take(16) {
+            bytes.extend(word.to_le_bytes());
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut source = VerifiedGgufFile::open(&path, &format!("sha256:{hex}")).unwrap();
+        assert!(source.map_resident_tensor(0).is_ok());
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len((bytes.len() - 1) as u64)
+            .unwrap();
+        assert!(source.map_resident_tensor(0).is_err());
+        drop(source);
+        std::fs::remove_file(path).unwrap();
+    }
 }
