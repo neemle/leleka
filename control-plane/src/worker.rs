@@ -82,6 +82,9 @@ pub struct WorkerStatus {
     /// runtime gRPC facade does). A default output budget never exceeds it; an explicit request above
     /// it is refused by the worker, not truncated.
     pub output_cap: Option<u32>,
+    /// The engine speaks the text-level contract (a runtime backend): per-request token-level features it cannot carry
+    /// (`reasoning_budget_tokens`, `strata_tune`, `experimental_speed_projection`) are refused with a 400 by the HTTP layer.
+    pub text_level_engine: bool,
 }
 
 impl Default for WorkerStatus {
@@ -93,6 +96,7 @@ impl Default for WorkerStatus {
             last_activity: None,
             metrics: Default::default(),
             output_cap: None,
+            text_level_engine: false,
         }
     }
 }
@@ -911,6 +915,18 @@ pub(crate) async fn finish(
     disconnected: bool,
     status: &RwLock<WorkerStatus>,
 ) -> Result<(), String> {
+    // One line per generation: the operator's only per-request record (no prompt or output text).
+    crate::elog!(
+        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        unix_ms(),
+        done.finish,
+        done.prompt_tokens,
+        done.reused.unwrap_or(0),
+        done.generated,
+        done.prompt_ms,
+        done.decode_ms,
+        disconnected
+    );
     let event = Event::Done(done.clone());
     match command.result.take() {
         GenerationResult::Buffered(sender) => {
@@ -924,6 +940,13 @@ pub(crate) async fn finish(
     }
     status.write().await.metrics.finish(&done, disconnected);
     Ok(())
+}
+
+/// Wall-clock milliseconds for log lines that are joined with client-side timestamps.
+pub(crate) fn unix_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 pub(crate) async fn send_failure(result: GenerationResult, message: String) {

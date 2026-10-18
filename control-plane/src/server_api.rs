@@ -325,7 +325,7 @@ async fn status_value(state: &AppState) -> Value {
         value["at"] = json!(now_s());
         value
     });
-    json!({
+    let mut body = json!({
         "service": "strata", "model": state.model,
         "loaded": is_loaded(&worker), "auto_load": state.control.is_some(),
         "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -342,8 +342,13 @@ async fn status_value(state: &AppState) -> Value {
                      "last_request_at": last_at},
         "last_timings": timings,
         "machine": {"at": now_s(), "gpu": null, "ram": null},
-        "prefix_cache": state.prefix_cache.status(),
-    })
+    });
+    // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
+    let prefix = json!(state.prefix_cache.status());
+    if !prefix.is_null() {
+        body["prefix_cache"] = prefix;
+    }
+    body
 }
 
 /// `GET /settings`.

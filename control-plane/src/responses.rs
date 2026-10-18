@@ -1087,6 +1087,21 @@ pub async fn count_input_tokens(
     }
 }
 
+/// Every failed generation leaves one line in the log (the message is the one the client gets: no prompt or output text).
+/// With `STRATA_DEBUG_FAILED_OUTPUT=1` the generated text of a failed streaming tool turn is logged too: operator debugging
+/// only, because it is model output.
+fn log_generation_failure(message: &str) {
+    crate::elog!("generation failed: {message}");
+}
+
+fn debug_failed_output() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("STRATA_DEBUG_FAILED_OUTPUT").is_some_and(|v| v == "1"))
+}
+
+/// The engines refuse a request unless `prompt + max_new + 8 <= context`.
+const CONTEXT_MARGIN_TOKENS: usize = 8;
+
 fn queue_error(error: crate::queue::Error) -> Response {
     match error {
         crate::queue::Error::Expired => api_error(
@@ -1153,18 +1168,59 @@ pub async fn create(
         Ok(prepared) => prepared,
         Err(error) => return *error,
     };
-    let (remaining, output_cap) = {
+    let (max_context, output_cap, text_level_engine) = {
         let worker = state.worker.read().await;
-        let remaining = worker
-            .max_context
-            .map(|context| {
-                context
-                    .saturating_sub(token_ids.len())
-                    .min(u32::MAX as usize) as u32
-            })
-            .unwrap_or(32768);
-        (remaining, worker.output_cap.unwrap_or(u32::MAX))
+        (
+            worker.max_context,
+            worker.output_cap.unwrap_or(u32::MAX),
+            worker.text_level_engine,
+        )
     };
+    // The worker refuses `prompt + max_new + 8 > context` and an output budget above the runtime's cap, but only after the
+    // request was queued, as a 502. These are client errors: answer them here, as 400, before anything is queued.
+    let prompt_tokens = token_ids.len();
+    let remaining = max_context
+        .map(|context| {
+            context
+                .saturating_sub(prompt_tokens)
+                .saturating_sub(CONTEXT_MARGIN_TOKENS)
+                .min(u32::MAX as usize) as u32
+        })
+        .unwrap_or(32768);
+    if let Some(context) = max_context
+        && (remaining == 0
+            || request
+                .max_output_tokens
+                .is_some_and(|new| u64::from(new) > u64::from(remaining)))
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "context_length_exceeded",
+            Some("input"),
+            &format!(
+                "the prompt has {prompt_tokens} tokens and the output budget is {}; the model's context is {context} tokens                  (prompt + output budget + {CONTEXT_MARGIN_TOKENS} tokens of margin must fit)",
+                request
+                    .max_output_tokens
+                    .map_or_else(|| "unset".to_owned(), |n| n.to_string()),
+            ),
+        );
+    }
+    if request
+        .max_output_tokens
+        .is_some_and(|new| new > output_cap)
+    {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "invalid_output_limit",
+            Some("max_output_tokens"),
+            &format!(
+                "max_output_tokens {} exceeds the runtime's limit of {output_cap}",
+                request.max_output_tokens.unwrap_or_default()
+            ),
+        );
+    }
     let generate = Generate {
         token_ids,
         max_new: request
@@ -1177,6 +1233,37 @@ pub async fn create(
         keep,
         reasoning: reasoning_plan(&request, &state, tokenizer),
     };
+    if text_level_engine {
+        // What the text-level engine contract cannot carry is the client's error to hear about now, not a 502 after queueing.
+        let unsupported = if generate.reasoning.is_some() {
+            Some(("reasoning_budget_tokens", "reasoning_budget_tokens needs token-level continuation, which the text-level engine contract does not provide"))
+        } else if generate.tune.is_some() {
+            Some(("strata_tune", "strata_tune is an engine-process setting and is not part of the engine contract"))
+        } else if generate.cvec.is_some() {
+            Some(("experimental_speed_projection", "experimental_speed_projection (control vectors) is not part of the engine contract"))
+        } else {
+            None
+        };
+        if let Some((param, message)) = unsupported {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "unsupported_request_field",
+                Some(param),
+                message,
+            );
+        }
+        // The text contract carries sampling as thousandths / millionths; anything finer cannot be served as asked.
+        if let Err(error) = leleka_serving_policy::fixed::to_fixed_point(&generate.sampling) {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "invalid_sampling_precision",
+                None,
+                &format!("sampling: {error}"),
+            );
+        }
+    }
     if request.stream {
         let (events, received) = mpsc::channel(16);
         if let Err(error) = crate::queue::enqueue(
@@ -1213,6 +1300,7 @@ pub async fn create(
     let events = match received.await {
         Ok(Ok(events)) => events,
         Ok(Err(message)) => {
+            log_generation_failure(&message);
             return api_error(
                 StatusCode::BAD_GATEWAY,
                 "server_error",
@@ -1301,9 +1389,20 @@ pub async fn create(
         now.as_nanos(),
         NEXT_RESPONSE_ID.fetch_add(1, Ordering::Relaxed)
     );
+    let debug_copy = debug_failed_output().then(|| {
+        format!(
+            "reasoning={:?} answer={:?}",
+            output.reasoning.as_ref().map(|(text, _)| text),
+            output.answer
+        )
+    });
     let (items, reasoning_tokens) = match decoded_items(&request, output, &id) {
         Ok(items) => items,
         Err(message) => {
+            log_generation_failure(&message);
+            if let Some(text) = &debug_copy {
+                crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+            }
             return api_error(
                 StatusCode::BAD_GATEWAY,
                 "server_error",
@@ -2138,6 +2237,7 @@ fn stream_live_text(
         }
         let message = failure
             .unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
+        log_generation_failure(&message);
         let mut failed = pending_response;
         failed["status"] = json!("failed");
         failed["error"] = json!({"code": "generation_failed", "message": message});
@@ -2322,9 +2422,11 @@ fn stream_live_buffered(
                 Err(error) => failure = Some(error),
             }
         }
+        let failure = failure.unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
+        log_generation_failure(&failure);
         let mut failed = pending;
         failed["status"] = json!("failed");
-        failed["error"] = json!({"code":"generation_failed", "message":failure.unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned())});
+        failed["error"] = json!({"code":"generation_failed", "message":failure});
         let _ = send_stream_event(
             &sender,
             &mut sequence,
@@ -2509,6 +2611,7 @@ fn stream_live_tools(
         ];
         let catalog = Catalog::new(&request.tools).expect("validated tools");
         let mut parser = Incremental::new(&catalog.flat);
+        let mut debug_text = debug_failed_output().then(String::new);
         let mut pending_bytes = Vec::new();
         let mut text_ended = false;
         let mut done = None;
@@ -2532,6 +2635,9 @@ fn stream_live_tools(
                             pending_bytes.extend_from_slice(&bytes);
                             let delta = drain_utf8(&mut pending_bytes, false);
                             if !delta.is_empty() {
+                                if let Some(text) = debug_text.as_mut() {
+                                    text.push_str(&delta);
+                                }
                                 match parser.feed(&delta) {
                                     Ok(segments) => {
                                         for segment in segments {
@@ -2645,6 +2751,10 @@ fn stream_live_tools(
         }
         let message = failure
             .unwrap_or_else(|| "the worker stopped without a supported DONE event".to_owned());
+        log_generation_failure(&message);
+        if let Some(text) = &debug_text {
+            crate::elog!("failed output (STRATA_DEBUG_FAILED_OUTPUT): {text:?}");
+        }
         let mut failed = pending_response;
         failed["status"] = json!("failed");
         failed["error"] = json!({"code":"generation_failed","message":message});

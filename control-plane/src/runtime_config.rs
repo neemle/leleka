@@ -81,7 +81,7 @@ impl std::fmt::Debug for RuntimeBackend {
 }
 
 /// The output limit of the runtime gRPC facade today (`RuntimeServer::generate`).
-pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 4096;
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = leleka_backend_api::MAX_OUTPUT_TOKENS;
 
 fn seconds(name: &str, value: Option<f64>, default: f64) -> Result<Duration, String> {
     let value = value.unwrap_or(default);

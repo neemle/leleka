@@ -31,7 +31,7 @@ use leleka_backend_api::{
     BACKEND_API_VERSION, Backend, BackendCapabilities, BackendError, BackendIdentity,
     ContractError, ErrorCode, FinishReason, GenerationEvent, GenerationRequest, GenerationSink,
     GenerationStream, GenerationTerminal, InferenceMode, LOAD_CONFIG_VERSION, LoadedModel,
-    ModelDescriptor, RuntimeConfig, SupportedModelTuple, Usage,
+    ModelDescriptor, RecentIds, RuntimeConfig, SupportedModelTuple, Usage,
 };
 use leleka_cuda_driver::Driver;
 use leleka_model_format::{gguf::VerifiedGgufFile, qwen4exp::Qwen4ExpArtifact};
@@ -41,7 +41,6 @@ pub use measurement::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -68,7 +67,7 @@ const INTEGER_WINDOWED_EXECUTION: &str =
     "experimental-native-integer-iq3-native-down-windowed256-retained-gr-native-t1";
 const PROMPT_LIMIT: usize = 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024;
-const OUTPUT_LIMIT: u32 = 4096;
+const OUTPUT_LIMIT: u32 = leleka_backend_api::MAX_OUTPUT_TOKENS;
 const QUEUE: usize = 16;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1200);
 // Explicit KAR/MTP files require private copies and complete pinned admission
@@ -620,7 +619,7 @@ fn spawn_backend_configured(
     Ok(Box::new(Proxy {
         tx,
         shared,
-        seen: HashSet::new(),
+        seen: RecentIds::default(),
         kar_configured,
         mtp_configured,
         kar_experts_configured,
@@ -648,7 +647,7 @@ struct Shared {
 struct Proxy {
     tx: SyncSender<Command>,
     shared: Arc<Shared>,
-    seen: HashSet<String>,
+    seen: RecentIds,
     kar_configured: bool,
     mtp_configured: bool,
     kar_experts_configured: bool,
@@ -797,9 +796,6 @@ impl Backend for Proxy {
         if self.seen.contains(&request.request_id) {
             return Err(invalid("generation request was already accepted"));
         }
-        if self.seen.len() == 256 {
-            return Err(exhausted("generation identity registry is full"));
-        }
         let cancel = Arc::new(AtomicBool::new(false));
         *self
             .shared
@@ -817,7 +813,7 @@ impl Backend for Proxy {
         }
         let result = self.wait(rx);
         if result.is_ok() {
-            self.seen.insert(id);
+            self.seen.insert(&id);
         } else {
             clear_active(&self.shared);
         }
@@ -3294,7 +3290,7 @@ mod tests {
     fn request_caps_are_checked_before_acceptance() {
         let mut r = request();
         assert!(validate_request(&r).is_ok());
-        r.max_output_tokens = 4097;
+        r.max_output_tokens = OUTPUT_LIMIT + 1;
         assert!(validate_request(&r).is_err());
         r.max_output_tokens = 1;
         r.temperature_milli = 2001;
@@ -3425,7 +3421,7 @@ mod tests {
         let mut proxy = Proxy {
             tx,
             shared,
-            seen: HashSet::new(),
+            seen: RecentIds::default(),
             kar_configured: false,
             mtp_configured: false,
             kar_experts_configured: false,
@@ -3483,6 +3479,9 @@ mod original_serve_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_prefix_smoke.rs"]
 mod original_serve_prefix_smoke;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_replay.rs"]
+mod original_serve_replay;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;

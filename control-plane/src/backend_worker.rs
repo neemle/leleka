@@ -287,6 +287,7 @@ pub async fn run_backend_worker(
         attached_before = true;
         update(&status, WorkerState::Ready, Some(config.max_context)).await;
         status.write().await.output_cap = Some(config.max_output_tokens);
+        status.write().await.text_level_engine = true;
         status.write().await.last_activity = Some(Instant::now());
         for reply in waiting.drain(..) {
             let _ = reply.send(Ok(()));
@@ -389,6 +390,12 @@ async fn serve_one(
     let id = request.request_id.clone();
     let counted_input = u64::try_from(command.request.token_ids.len()).unwrap_or(u64::MAX);
     status.write().await.metrics.start();
+    crate::elog!(
+        "generation start: t_unix_ms={} prompt_tokens={} max_new={}",
+        crate::worker::unix_ms(),
+        counted_input,
+        request.max_output_tokens
+    );
     let started = Instant::now();
     let start = {
         let model = loaded.clone();

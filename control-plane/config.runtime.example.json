@@ -15,6 +15,6 @@
     },
     "mode": {"type": "mtp", "profile_id": "qwen4exp-kar-ple-mtp-v1"},
     "max_context": 262144,
-    "max_output_tokens": 4096
+    "max_output_tokens": 32768
   }
 }
