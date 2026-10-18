@@ -342,7 +342,7 @@ fn original_serve_memory_smoke() {
                         next.extend(tok("<tool_call>shell {\"cmd\": \"cargo test\"}</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n"));
                         next.extend(filler(&tokenizer, &mut rng, (i % 2) as u8, grow));
                         next.extend(tok("\n</tool_response><|im_end|>\n<|im_start|>assistant\n"));
-                        if next.len() > 60_000 {
+                        if next.len() > 60_000.min(max_context.saturating_sub(6000)) {
                             // keep sessions bounded: start over with a fresh task (prefix churn)
                             next = system.clone();
                             next.extend(tok(&format!("<|im_start|>user\nTask {i}.\n")));

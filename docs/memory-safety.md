@@ -236,7 +236,16 @@ holds the archive anyway.
 
 ### 5.4 Real model, RTX 3080 laptop (WSL2, 39 GB, laptop profile: read-only KAR file, mapped experts, context 32,768; `scripts/memory/laptop_run.sh`)
 
-PENDING
+Runs (the laptop was power-capped to 30 W by another agent, so no timing here means anything; memory does):
+
+* **Inventory (12,000-token request, 3 GiB prefix cache).** Ledger and inventory as on the server except the K/V image and pins land in `Shmem` (+3,462 MiB in the executor stage, +324 MiB in the head stage): `VmPin` stays 0 on
+  this kernel, so pinned memory is read from `Shmem`. Measured fixed footprint of the opening steps: `MemAvailable` -5,096 MiB (plan: 5.5 GiB). Device: 13,367 MiB accounted, 15,373 MiB used by the driver at idle (+304 MiB after the first
+  long request, flat afterwards); the VRAM expert tier took 6,294 MiB. Census: idle RSS 12.9 GB / VmSwap 0.1 GB -> after the request RSS 33.2 GB / VmSwap 2.0 GB -> prefix cache full (2,987 of 3,072 MiB) RSS 31.8 GB / VmSwap 4.4 GB.
+  The 8 GB WSL swap fills with anonymous pages while the mapped experts (48 GB of file, 39 GB of RAM) occupy the page cache: this host has no room for a 20 GiB `auto` cache, which is what the old formula granted
+  (`prefix cache on: ... budget 19654 MiB`) and what the working-set reserve now prevents. The governor noticed: 5 `normal -> shed` episodes on swap-out rates of 26k-53k pages/s, each recovered within seconds.
+* **Soak (60 requests, 1.5 GiB cache, context 32,768):** 39 served, 6 cancelled, 5 refused (context), 2 big (8k and 12k tokens); 9 censuses after warm-up: RSS -230 MB, VmSwap -33 MB, threads 47 -> 47, descriptors 30 -> 30, VRAM used
+  15,676,735,488 -> 15,676,735,488, accounted 13,514,519,132 -> 13,514,519,132: flat. (The smoke marked the run failed because its sessions grew past the 32k context and the engine refused them with `Refused(Context)`,
+  which is the correct answer; the smoke now bounds the session length by the context, so a rerun reports a clean pass.)
 
 
 ## 6. How to rerun
