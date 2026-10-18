@@ -2,6 +2,9 @@
 use std::arch::x86_64::*;
 use super::rust_types::{ActQ,Q8K,Q8Zero};
 use super::rust_simd::to_half;
+// Bounds: q8_zero asserts x.len()==32*y.len() and stores 32 i8 per Q8Zero; q8_one_* assert x.len()<=2560 && %32==0, so
+// every store lands in a.q[..x.len()] (H = 2560 i8) and a.scale/sum/hx[..x.len()/32] (80 entries); all vector accesses
+// are unaligned (loadu/storeu). Gate: see rust_simd.rs SAFETY CONTRACT.
 // ggml nearest_int: signed bit-bias rounding; inputs bounded by signed maximum.
 fn nearest_int(x:f32)->i32 {debug_assert!(x.abs()<=4_194_303.0);let y=x+12_582_912.0; (y.to_bits()&0x007f_ffff) as i32-0x0040_0000}
 pub(super) fn q8_k(x:&[f32],y:&mut [Q8K]) {

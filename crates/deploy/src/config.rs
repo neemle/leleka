@@ -193,6 +193,7 @@ impl RunConfig {
         if let Some(value) = profile.prompt_cache {
             args.extend(["--prompt-cache".into(), value.to_string()]);
         }
+        args.extend(profile.memory.args());
         args
     }
 
@@ -205,7 +206,8 @@ impl RunConfig {
 
     /// The engine's extra environment: profile switches, then the `up`-resolved ones (which win).
     pub fn engine_environment(&self) -> BTreeMap<String, String> {
-        let mut env = self.profile.engine_env.clone();
+        let mut env = self.profile.memory.env();
+        env.extend(self.profile.engine_env.clone());
         env.extend(self.engine_env.clone());
         env
     }

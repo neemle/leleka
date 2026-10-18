@@ -1141,6 +1141,11 @@ pub async fn create(
             "the Strata worker is not ready",
         );
     }
+    // The engine's memory governor says the host is at its hard floor: refuse now, with Retry-After, instead of queueing
+    // work that would push it into swap or the OOM killer (`docs/memory-safety.md`).
+    if let Some(closed) = state.memory.closed() {
+        return crate::memory_view::refusal_response(closed.retry_after_secs, &closed.reason);
+    }
     let (Some(tokenizer), Some(generation)) = (&state.tokenizer, &state.generation) else {
         return api_error(
             StatusCode::NOT_IMPLEMENTED,
@@ -1300,6 +1305,9 @@ pub async fn create(
     let events = match received.await {
         Ok(Ok(events)) => events,
         Ok(Err(message)) => {
+            if let Some(retry_after) = crate::memory_view::parse_refusal(&message) {
+                return crate::memory_view::refusal_response(retry_after, &message);
+            }
             log_generation_failure(&message);
             return api_error(
                 StatusCode::BAD_GATEWAY,
@@ -2240,7 +2248,7 @@ fn stream_live_text(
         log_generation_failure(&message);
         let mut failed = pending_response;
         failed["status"] = json!("failed");
-        failed["error"] = json!({"code": "generation_failed", "message": message});
+        failed["error"] = json!({"code": crate::memory_view::failure_code(&message), "message": message});
         let _ = send_stream_event(
             &sender,
             &mut sequence,
@@ -2757,7 +2765,7 @@ fn stream_live_tools(
         }
         let mut failed = pending_response;
         failed["status"] = json!("failed");
-        failed["error"] = json!({"code":"generation_failed","message":message});
+        failed["error"] = json!({"code":crate::memory_view::failure_code(&message),"message":message});
         let _ = stream
             .event("response.failed", json!({"response":failed}))
             .await;

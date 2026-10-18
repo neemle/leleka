@@ -766,6 +766,12 @@ impl Backend for Proxy {
         }
         original_serve::published_prefix_summary()
     }
+    fn memory_report(&self) -> Option<String> {
+        if self.shared.shutdown.load(Ordering::Acquire) {
+            return None;
+        }
+        leleka_memory::published_report()
+    }
     fn load(
         &mut self,
         model: ModelDescriptor,
@@ -1079,6 +1085,27 @@ fn serve_load(
             exhausted("requested memory ceiling is below native owner budget"),
         ));
     }
+    // The memory budget, before a single model byte is read: refuse with numbers when the fixed footprint does not fit,
+    // otherwise size the caches from what is left and keep the sealed KAR memfd resident (`docs/memory-safety.md`).
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let memory_governor = match original {
+        Some(options) => {
+            let g = crate::memory_governor::startup(&crate::memory_governor::StartArgs {
+                kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
+                gpu_budget_bytes: config.gpu_budget_bytes,
+                kar_file_backed: config.kar_ple_inherited.as_ref().map(InheritedKarArchive::file_backed),
+                expert_source_mapped: options.expert_source == original_serve::ExpertSource::Mapped,
+                prefix: options.prefix_cache.as_ref().map(|p| p.budget_bytes),
+                prompt_cache: options.prompt_cache,
+            })
+            .map_err(|e| load_failure(LoadPhase::Config, e))?;
+            if let Some(archive) = config.kar_ple_inherited.as_ref() {
+                crate::memory_governor::guard_archive(g, archive).map_err(|e| load_failure(LoadPhase::Config, e))?;
+            }
+            Some(g)
+        }
+        None => None,
+    };
     let streamed_spill = optimized.is_some_and(|options| {
         matches!(options.policy, OptimizedOwnerPolicy::StreamedSpill | OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots)
     });
@@ -1273,6 +1300,7 @@ fn serve_load(
     // The Original serve stack reads the same bank (CPU window tier, prompt arena); without it the stack's
     // arena fails with InputRead at Load. The operator picks the RAM copy (server) or the mappings (laptop).
     if optimized.is_some() || original.is_some() {
+        let bank_stage = crate::memory_governor::begin("expert bank (resident copy or mappings)", None);
         (if streamed_spill {
             binding.adopt_resident_expert_capture(expert_capture.ok_or_else(|| {
                 load_failure(LoadPhase::SelectedBinding, invalid("streamed expert capture absent"))
@@ -1291,6 +1319,11 @@ fn serve_load(
                 },
             )
         })?;
+        crate::memory_governor::end(bank_stage, None);
+        #[cfg(target_os = "linux")]
+        if original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident) {
+            crate::memory_governor::drop_file_cache(&[config.shard0.as_path(), config.shard1.as_path()]);
+        }
         if shared.shutdown.load(Ordering::Acquire) {
             return Err(load_failure(
                 LoadPhase::Cancellation,
@@ -1313,6 +1346,10 @@ fn serve_load(
                 )
             })?,
     );
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(g) = memory_governor {
+        crate::memory_governor::check_vram(g, context.as_ref(), config.gpu_budget_bytes).map_err(|e| load_failure(LoadPhase::Context, e))?;
+    }
     if binding.kar_expert_source().is_some() {
         // Fail at Load, not at the first token, if the KAR level-decode PTX is
         // unpinned or does not load on this device.
@@ -3482,6 +3519,9 @@ mod original_serve_prefix_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_replay.rs"]
 mod original_serve_replay;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_memory_smoke.rs"]
+mod original_serve_memory_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;

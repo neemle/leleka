@@ -342,6 +342,7 @@ async fn status_value(state: &AppState) -> Value {
                      "last_request_at": last_at},
         "last_timings": timings,
         "machine": {"at": now_s(), "gpu": null, "ram": null},
+        "memory": state.memory.status(),
     });
     // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
     let prefix = json!(state.prefix_cache.status());

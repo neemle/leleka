@@ -4,6 +4,9 @@ use std::arch::x86_64::*;
 use super::rust_types::{Q8K,Q8Zero};
 use super::rust_simd::{half,hsum_ggml};
 use super::{Error,Result};
+// Bounds: every row walk is chunks_exact(block)/safe slicing with a `y[ib]` safe index; raw loads read 16 bytes of a block
+// at offset (2|4|6|8) <= block-16, 32 bytes of Q8One/Q8Zero.qs ([i8;32]) or Q8K.qs/bsums ([i8;256]/[i16;16] = 32 bytes).
+// bf16_* are `pub` safe wrappers: shape-checked with checked_mul, then avx2_ok() (AVX2+FMA) before the unsafe leaf.
 #[repr(C)]
 #[derive(Clone,Copy,Default)]
 pub(super) struct Q8One{pub d:u16,pub s:u16,pub qs:[i8;32]}
@@ -64,14 +67,14 @@ pub(super) unsafe fn small_dot(kind:i32,row:&[u8],zero:Option<&[Q8Zero]>,one:Opt
  }if matches!(kind,3|7){hsum_ggml(acc)+sums}else{hsum_ggml(acc)}
 }}
 pub fn bf16_rows(weights:&[u16],rows:usize,cols:usize,input:&[f32],out:&mut[f32])->Result<()>{
- if rows.checked_mul(cols)!=Some(weights.len())||input.len()!=cols||out.len()!=rows{return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}unsafe{bf16_single(weights,rows,cols,input,out);}Ok(())
+ if rows.checked_mul(cols)!=Some(weights.len())||input.len()!=cols||out.len()!=rows{return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}/* SAFETY: avx2_ok() proved AVX2+FMA; shapes checked above: weights.len()==rows*cols, input.len()==cols, out.len()==rows, so every c+8<=cols load is in range. */unsafe{bf16_single(weights,rows,cols,input,out);}Ok(())
 }
 #[target_feature(enable="avx2,fma")]
 unsafe fn bf16_single(w:&[u16],rows:usize,cols:usize,x:&[f32],out:&mut[f32]){unsafe{
  for r in 0..rows{let wr=&w[r*cols..(r+1)*cols];let mut acc=_mm256_setzero_ps();let mut c=0;while c+8<=cols{let h=_mm256_cvtepu16_epi32(_mm_loadu_si128(wr.as_ptr().add(c).cast()));let f=_mm256_castsi256_ps(_mm256_slli_epi32::<16>(h));acc=_mm256_fmadd_ps(f,_mm256_loadu_ps(x.as_ptr().add(c)),acc);c+=8;}let mut s=hsum_ggml(acc);while c<cols{s+=f32::from_bits((wr[c]as u32)<<16)*x[c];c+=1;}out[r]=s;}
 }}
 pub fn bf16_rows_multi(weights:&[u16],rows:usize,cols:usize,input:&[f32],nt:usize,out:&mut[f32])->Result<()>{
- if nt==0||nt>8||cols%8!=0||rows.checked_mul(cols)!=Some(weights.len())||cols.checked_mul(nt)!=Some(input.len())||rows.checked_mul(nt)!=Some(out.len()){return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}unsafe{bf16_multi(weights,rows,cols,input,nt,out);}Ok(())
+ if nt==0||nt>8||cols%8!=0||rows.checked_mul(cols)!=Some(weights.len())||cols.checked_mul(nt)!=Some(input.len())||rows.checked_mul(nt)!=Some(out.len()){return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}/* SAFETY: avx2_ok() proved AVX2+FMA; cols%8==0, nt<=8 and the checked products pin w=rows*cols, x=nt*cols, out=nt*rows. */unsafe{bf16_multi(weights,rows,cols,input,nt,out);}Ok(())
 }
 #[target_feature(enable="avx2,fma")]
 unsafe fn bf16_multi(w:&[u16],rows:usize,cols:usize,x:&[f32],nt:usize,out:&mut[f32]){unsafe{

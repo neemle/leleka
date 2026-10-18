@@ -8,12 +8,15 @@ mod enabled {
  pub(crate) struct Transfer{library:*mut c_void,copy:Copy}
  impl Transfer{
   pub(crate) fn new()->Result<Self>{
-   // SAFETY: fixed libcuda ABI; no caller resolver or host pointer conversion.
+   // SAFETY: fixed libcuda ABI; no caller resolver or host pointer conversion. The handle is owned by `Transfer`
+   // (closed in Drop, or on the missing-symbol path below).
    let library=unsafe{libc::dlopen(c"libcuda.so.1".as_ptr(),libc::RTLD_NOW|libc::RTLD_LOCAL)};
    if library.is_null(){return Err(Error::LibraryUnavailable)}
    // SAFETY: cuMemcpyAsync unified-address Linux64 signature.
    let p=unsafe{libc::dlsym(library,c"cuMemcpyAsync".as_ptr())};
+   // SAFETY: `library` is the handle just opened and not yet shared; closed once on this error path.
    if p.is_null(){unsafe{libc::dlclose(library)};return Err(Error::MissingSymbol("cuMemcpyAsync"))}
+   // SAFETY: `Copy` is the exact cuMemcpyAsync(dst, src, bytes, stream) signature.
    let copy=unsafe{std::mem::transmute::<*mut c_void,Copy>(p)};Ok(Self{library,copy})
   }
   pub(crate) fn copy<'ctx>(&self,c:&'ctx Context<'ctx>,w:&mut NativeBatchWorkspace<'ctx>,ranges:&[(u64,u64,usize)])->Result<()>{
@@ -44,7 +47,9 @@ mod enabled {
    combine(combine(op,sync),pop)
   }
  }
- impl Drop for Transfer{fn drop(&mut self){if !self.library.is_null(){unsafe{libc::dlclose(self.library)};self.library=std::ptr::null_mut();}}}
+ // SAFETY (Drop): `copy` is never called after drop; libcuda itself stays loaded (the driver holds its own reference), and
+// every `Transfer::copy*` drains its stream before returning, so no enqueued copy outlives the dlclose.
+impl Drop for Transfer{fn drop(&mut self){if !self.library.is_null(){unsafe{libc::dlclose(self.library)};self.library=std::ptr::null_mut();}}}
 }
 #[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
 mod enabled{use super::*;pub(crate) struct Transfer;impl Transfer{pub(crate) fn new()->Result<Self>{Err(Error::LibraryUnavailable)}pub(crate) fn copy<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}pub(crate) fn copy_fenced<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}}}

@@ -13,15 +13,20 @@ impl Mapping {
         let bytes=usize::try_from(file.metadata().map_err(|e|e.to_string())?.len()).map_err(|_|"GGUF file too large")?;
         if bytes==0 { return Err("empty GGUF file".into()); }
         // Actual retained FD, PROT_READ | MAP_PRIVATE. No detached data handle.
+        // SAFETY: a null hint, non-zero length and a live fd; the result is checked against MAP_FAILED before use and unmapped in Drop.
         let address=unsafe { mmap(std::ptr::null_mut(),bytes,1,2,file.as_raw_fd(),0) };
         if address as isize == -1 { return Err(std::io::Error::last_os_error().to_string()); }
         Ok(Self{file,address,bytes})
     }
+    // SAFETY: `address`/`bytes` are the live PROT_READ mapping owned by `self` (unmapped only in Drop); the slice borrows &self.
+    // Residual (benchmark-only offline loader): truncating the file underneath raises SIGBUS and a concurrent writer is visible
+    // through the shared pages; stable_length() brackets the copies in Model::expert.
     fn bytes(&self)->&[u8] { unsafe { std::slice::from_raw_parts(self.address.cast(),self.bytes) } }
     fn stable_length(&self)->Result<(),String> {
         if self.file.metadata().map_err(|e|e.to_string())?.len()!=self.bytes as u64 { return Err("GGUF mapped source length changed".into()); } Ok(())
     }
 }
+// SAFETY (Drop): `address`/`bytes` are exactly the mmap result; no slice from bytes() outlives `self`.
 impl Drop for Mapping { fn drop(&mut self) { unsafe { munmap(self.address,self.bytes); } } }
 struct Cursor<'a> { bytes:&'a[u8], at:usize }
 impl<'a> Cursor<'a> {

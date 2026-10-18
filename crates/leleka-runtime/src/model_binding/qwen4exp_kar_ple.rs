@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const PINNED_ARCHIVE_BYTES: u64 = 55_295_529_472;
+pub(crate) const PINNED_ARCHIVE_BYTES: u64 = 55_295_529_472;
 
 /// Operator-only ownership of an already irrevocably sealed KAR archive.
 /// Construction is admission of the handles, not model or GPU verification.
@@ -63,6 +63,12 @@ impl InheritedKarArchive {
     #[cfg(not(target_os = "linux"))]
     pub fn open_read_only_file(_archive: &Path, _provenance: PathBuf) -> Result<Self, &'static str> {
         Err("KAR archive file requires Linux")
+    }
+
+    /// The admitted archive handle, for the memory governor's mapping (it is never read through it: the governor maps the
+    /// descriptor only to lock it and to count its swapped pages).
+    pub(crate) fn archive_handle(&self) -> &File {
+        &self.archive
     }
 
     /// True for `open_read_only_file`.

@@ -3,6 +3,10 @@ use std::arch::x86_64::*;
 use super::rust_codebooks::*;
 use super::rust_types::{Q8K,Q8Zero};
 use super::rust_simd::{half,hsum_original,hsum_ggml,signs32,prefetch};
+// Bounds: `row` is walked with chunks_exact/checked slicing and every activation block is safe-indexed (`y[i]`), so a short
+// operand panics instead of reading past it. The raw loads are 32/64 bytes at 64*j+32*h (j<4,h<2) of a 256-byte Q8K.qs, 16
+// bytes inside a block (<= block size), and the only data-dependent address is the optional gather: idx <= 255 into
+// IQ3XXS_GRID[u32;256] and idx <= 511 into IQ3S_GRID[u32;512]. Gate: avx2_ok() / avx512_ok()+dq_ok().
 fn u16(b:&[u8],o:usize)->u16 {u16::from_le_bytes(b[o..o+2].try_into().unwrap())}
 fn u32(b:&[u8],o:usize)->u32 {u32::from_le_bytes(b[o..o+4].try_into().unwrap())}
 pub(super) fn format_bytes(t:i32)->usize {match t{16=>66,17=>74,18=>98,21=>110,22=>82,23=>136,_=>unreachable!()}}

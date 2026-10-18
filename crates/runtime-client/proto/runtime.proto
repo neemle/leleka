@@ -57,6 +57,8 @@ message Snapshot {
   string active_request_id = 10;
   // JSON pool summary of the runtime's cross-session prefix cache (docs/prefix-cache.md), empty when it has none.
   string prefix_cache_json = 11;
+  // JSON report of the runtime's memory governor (docs/memory-safety.md): pressure level, Retry-After, plan, inventory, counters. Empty when it has none.
+  string memory_json = 12;
 }
 message LoadRequest { string operation_id = 1; string expected_epoch = 2; ModelDescriptor model = 3; LoadConfig config = 4; }
 message UnloadRequest { string operation_id = 1; string expected_epoch = 2; string handle = 3; }

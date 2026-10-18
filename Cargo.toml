@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/backend-api", "crates/runtime-client", "crates/tokenizer", "crates/model-format", "crates/offline-tools", "crates/quant-core", "crates/context", "crates/cuda-driver", "crates/leleka-runtime", "crates/deploy", "crates/native-cpu-expert", "crates/sampler-ref", "crates/experimental-ref", "crates/serving-policy", "control-plane", "desktop-core"]
-default-members = ["crates/backend-api", "crates/runtime-client", "crates/tokenizer", "crates/model-format", "crates/offline-tools", "crates/quant-core", "crates/context", "crates/sampler-ref", "crates/experimental-ref", "crates/serving-policy", "crates/deploy", "control-plane", "desktop-core"]
+members = ["crates/backend-api", "crates/runtime-client", "crates/tokenizer", "crates/model-format", "crates/offline-tools", "crates/quant-core", "crates/context", "crates/cuda-driver", "crates/leleka-runtime", "crates/leleka-memory", "crates/deploy", "crates/native-cpu-expert", "crates/sampler-ref", "crates/experimental-ref", "crates/serving-policy", "control-plane", "desktop-core"]
+default-members = ["crates/backend-api", "crates/runtime-client", "crates/tokenizer", "crates/model-format", "crates/offline-tools", "crates/quant-core", "crates/context", "crates/leleka-memory", "crates/sampler-ref", "crates/experimental-ref", "crates/serving-policy", "crates/deploy", "control-plane", "desktop-core"]
 
 [workspace.package]
 edition = "2024"
