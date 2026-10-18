@@ -29,8 +29,10 @@ SYNCTYPE = {0: "?", 1: "event-sync", 2: "stream-wait-event", 3: "stream-sync", 4
 
 
 class Trace:
-    def __init__(self, path):
+    def __init__(self, path, window_ms=None):
+        """window_ms=(t0, t1): milliseconds from the trace window start; records outside are skipped while loading (big traces)."""
         self.path = path
+        self._win = window_ms
         self.meta = {}
         for line in open(os.path.join(path, "meta.txt")):
             k, _, v = line.strip().partition(" ")
@@ -50,6 +52,11 @@ class Trace:
                 t, _, n = line.rstrip("\n").partition("\t")
                 if t.isdigit():
                     self.threads[int(t)] = n
+        self._lo = self._hi = None
+        if window_ms is not None:
+            w0 = int(self.meta.get("window_start", 0))
+            self._lo = w0 + int(window_ms[0] * 1e6)
+            self._hi = w0 + int(window_ms[1] * 1e6)
         self.kernels = self._load("kernel.bin")
         self.copies = self._load("memcpy.bin")
         self.memsets = self._load("memset.bin")
@@ -58,6 +65,8 @@ class Trace:
         self.graphs = self._load("graph.bin")
         self.t0 = int(self.meta.get("window_start", 0)) or (min([r.start for r in self.kernels] or [0]))
         self.t1 = int(self.meta.get("window_stop", 0)) or (max([r.end for r in self.kernels] or [0]))
+        if self._lo is not None:
+            self.t0, self.t1 = self._lo, min(self._hi, self.t1)
         self.real_off = int(self.meta.get("realtime_ns", 0)) - int(self.meta.get("cupti_ts_ns", 0))
 
     def _demangle(self):
@@ -101,7 +110,10 @@ class Trace:
         with open(p, "rb") as f:
             data = f.read()
         data = data[: len(data) // sz * sz]
-        return [nt(*t) for t in struct.iter_unpack(fmt, data)]
+        lo, hi = self._lo, self._hi
+        if lo is None:
+            return [nt(*t) for t in struct.iter_unpack(fmt, data)]
+        return [nt(*t) for t in struct.iter_unpack(fmt, data) if t[1] >= lo and t[0] <= hi]
 
     def kname(self, r):
         return self.names.get(r.name, "?")
