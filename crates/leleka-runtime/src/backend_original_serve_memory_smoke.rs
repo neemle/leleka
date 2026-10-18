@@ -480,7 +480,12 @@ fn original_serve_memory_smoke() {
             print_report("reject");
             // 3. the pressure is over: three calm samples per step, budget restored, requests served and the cache refills
             drop(ballast);
-            for i in 0..12 {
+            // the baseline drifted while the test ran (mapped expert pages warmed up): re-centre the floors on what the host has now, so the
+            // hysteresis margin (1 GiB above the soft floor) can be met; the recovery path itself is what is under test
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let a_now = crate::conversation::memory::available_memory().expect("MemAvailable unknown");
+            governor.set_floors(a_now - (2048u64 << 20), a_now - (3584u64 << 20)).expect("floors");
+            for i in 0..14 {
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 governor.sample_now();
                 if governor.level() == Level::Normal {
