@@ -1229,9 +1229,10 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
             let all = (v + p + c).max(1) as f64;
             // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
             eprintln!(
-                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {}",
+                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {} pcie_num {}",
                 100.0 * v as f64 / all, 100.0 * p as f64 / all, 100.0 * c as f64 / all,
-                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps
+                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps,
+                self.residency.pcie_lag.as_ref().map(|l| l.pcie_num()).or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num())).unwrap_or(self.config.expert_tier.pcie_num())
             );
         }
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts

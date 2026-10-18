@@ -432,6 +432,65 @@ impl SpanCache {
     }
 }
 
+/// `LELEKA_PCIE_AUTO=lag` (claude/decode-parity): equalises the two legs of a layer's miss phase. After the CPU pool has
+/// computed its share the host looks at flag B (the PCIe copies landed?) and, when they have not, spins until they do:
+/// that wait is how much longer the PCIe leg took than the CPU leg (the host would wait for the GPU there anyway, so the
+/// measurement costs nothing). Per round the mean lag drives the share in 256ths: a PCIe leg that finishes last lowers
+/// it, a PCIe leg that finishes first (no lag at all) raises it a little, probing for the point where they meet. Only the
+/// split changes, never what an expert computes.
+#[derive(Debug)]
+pub(crate) struct PcieLag {
+    num: u32,
+    lag_us: f64,
+    groups: u32,
+    ema_us: Option<f64>,
+    rounds_since_up: u32,
+}
+impl PcieLag {
+    const MIN: u32 = 32;
+    const MAX: u32 = 176;
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(3);
+    pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
+        if !std::env::var("LELEKA_PCIE_AUTO").is_ok_and(|v| v == "lag") || start_num == 0 {
+            return None;
+        }
+        Some(Self { num: start_num.clamp(Self::MIN, Self::MAX), lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 })
+    }
+    pub(crate) fn pcie_num(&self) -> u32 {
+        self.num
+    }
+    /// One group with PCIe experts: how long after the CPU leg the copies landed (spins until then, bounded).
+    pub(crate) fn measure(&mut self, landed: impl Fn() -> bool) {
+        let started = std::time::Instant::now();
+        while !landed() {
+            if started.elapsed() > Self::WAIT {
+                break;
+            }
+            std::hint::spin_loop();
+        }
+        self.lag_us += started.elapsed().as_secs_f64() * 1e6;
+        self.groups += 1;
+    }
+    /// Round boundary: move the share by the round's mean lag per measured group.
+    pub(crate) fn round(&mut self) {
+        let (lag, groups) = (std::mem::take(&mut self.lag_us), std::mem::take(&mut self.groups));
+        if groups < 8 {
+            return;
+        }
+        let mean = lag / f64::from(groups);
+        let ema = self.ema_us.map_or(mean, |old| 0.6 * old + 0.4 * mean);
+        self.ema_us = Some(ema);
+        self.rounds_since_up += 1;
+        if ema > 25.0 {
+            self.num = self.num.saturating_sub(if ema > 120.0 { 10 } else { 5 }).max(Self::MIN);
+            self.rounds_since_up = 0;
+        } else if ema < 4.0 && self.rounds_since_up >= 3 {
+            self.num = (self.num + 3).min(Self::MAX);
+            self.rounds_since_up = 0;
+        }
+    }
+}
+
 /// `LELEKA_PCIE_AUTO=on` (claude/decode-parity): a hill-climbing controller of the PCIe share. The static share is a
 /// balance between the PCIe leg and the CPU pool of a layer, and the best value moves with the staging mode, the link and
 /// the hit rate. Rounds are timed from one `apply_pending` to the next; the cost of a round is its time per
@@ -529,6 +588,7 @@ pub(crate) struct ResidencyState {
     mark_base: [u64; 3],
     pub(crate) spans: SpanCache,
     pub(crate) pcie_auto: Option<PcieAuto>,
+    pub(crate) pcie_lag: Option<PcieLag>,
     pcie_auto_checked: bool,
 }
 impl ResidencyState {
@@ -541,6 +601,7 @@ impl ResidencyState {
             stats: ResidencyStats::default(),
             routing,
             pcie_auto: None,
+            pcie_lag: None,
             pcie_auto_checked: false,
             marks: Vec::new(),
             mark_base: [0; 3],
@@ -693,7 +754,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             TOP_K,
             sink.plan_capacity(),
             |e| cache.resident_slot(layer, e as usize),
-            self.state.pcie_auto.as_ref().map_or(self.pcie_num, PcieAuto::pcie_num),
+            self.state.pcie_lag.as_ref().map(PcieLag::pcie_num).or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num)).unwrap_or(self.pcie_num),
             sink.staging_capacity(),
         )?;
         if let Some(auto) = self.state.pcie_auto.as_mut() {
@@ -726,15 +787,25 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         let _p = super::original_serve_profile::span("pool.cpu");
-        self.cpu.run_entries(rows, sink, Some(&include))
+        let ran = self.cpu.run_entries(rows, sink, Some(&include));
+        if ran.is_ok() && !split.pcie_experts.is_empty() {
+            if let Some(lag) = self.state.pcie_lag.as_mut() {
+                lag.measure(|| sink.copies_landed().unwrap_or(true));
+            }
+        }
+        ran
     }
     fn apply_pending(&mut self) -> Result<()> {
         if !self.state.pcie_auto_checked {
             self.state.pcie_auto_checked = true;
             self.state.pcie_auto = PcieAuto::from_environment(self.pcie_num);
+            self.state.pcie_lag = PcieLag::from_environment(self.pcie_num);
         }
         if let Some(auto) = self.state.pcie_auto.as_mut() {
             auto.round();
+        }
+        if let Some(lag) = self.state.pcie_lag.as_mut() {
+            lag.round();
         }
         // The swaps issued beside the previous commit land before this window (`apply_pending(true)`): their copies
         // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
@@ -1033,6 +1104,34 @@ mod tests {
         assert_eq!(choose_swaps(&usage, resident, 1).len(), 1);
         // no resident in a layer: no swap there (a native pack's cache only changes through its profile)
         assert!(choose_swaps(&usage, |_, _| false, 96).is_empty());
+    }
+
+    #[test]
+    fn the_lag_controller_lowers_the_share_when_the_copies_land_last_and_probes_up_when_they_land_first() {
+        let mut c = PcieLag { num: 141, lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 };
+        // the PCIe leg finishes 200 us after the CPU leg on average: the share drops by 10
+        c.lag_us = 200.0 * 48.0;
+        c.groups = 48;
+        c.round();
+        assert_eq!(c.pcie_num(), 131);
+        // too few measured groups: nothing moves
+        c.lag_us = 9999.0;
+        c.groups = 3;
+        c.round();
+        assert_eq!(c.pcie_num(), 131);
+        // copies always first: after three quiet rounds the share rises by 3
+        let mut c = PcieLag { num: 100, lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 };
+        for _ in 0..3 {
+            c.groups = 20;
+            c.round();
+        }
+        assert_eq!(c.pcie_num(), 103);
+        // the share stays inside its bounds
+        let mut c = PcieLag { num: PcieLag::MIN, lag_us: 0.0, groups: 0, ema_us: None, rounds_since_up: 0 };
+        c.lag_us = 1e6;
+        c.groups = 10;
+        c.round();
+        assert_eq!(c.pcie_num(), PcieLag::MIN);
     }
 
     #[test]
