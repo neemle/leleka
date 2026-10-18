@@ -135,7 +135,8 @@ mod tests {
         let view = MemoryView::default();
         view.set(Some(report("reject", 15)));
         // age the report past the freshness window
-        *view.latest.write().unwrap() = view.latest.read().unwrap().clone().map(|(v, _)| (v, Instant::now() - FRESH_FOR - Duration::from_secs(1)));
+        let aged = view.latest.read().unwrap().clone().map(|(v, _)| (v, Instant::now() - FRESH_FOR - Duration::from_secs(1)));
+        *view.latest.write().unwrap() = aged;
         assert!(view.closed().is_none());
         assert!(view.status()["age_ms"].as_u64().unwrap() >= 30_000);
     }
