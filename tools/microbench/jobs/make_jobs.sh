@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Generates the five holder-queue jobs (905..909-roofline-*.sh) in the directory given as $1.
+#   make_jobs.sh ~/work/gpu-runs/holder2/jobs
+# Each job is model-free (no model process, no KAR memfd use) but runs inside the holder so the GPU is not shared.
+set -euo pipefail
+dir="${1:?jobs dir}"
+gen() {  # number name suite
+  cat > "$dir/$1-roofline-$2.sh" <<EOF
+# claude/schedule: model-free roofline microbenchmark "$3" (tools/microbench), not a model process. See docs/roofline.md.
+set -uo pipefail
+cd \$HOME/work/roofline-bin
+G=\$HOME/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
+nvidia-smi --query-gpu=timestamp,pstate,pcie.link.gen.current,pcie.link.width.current,clocks.sm,clocks.mem,power.draw,temperature.gpu --format=csv,noheader -lms 1000 > /tmp/roofline-$2.smi &
+S=\$!
+bash ./run_all.sh \$HOME/work/roofline-bin "\$G" $3
+kill \$S 2>/dev/null
+echo "--- nvidia-smi samples during the suite (1 s): time, pstate, pcie gen, width, sm MHz, mem MHz, W, C"
+awk 'NR%2==1' /tmp/roofline-$2.smi | head -60
+echo "max sm clock seen: \$(awk -F, '{gsub(/ MHz/,"",\$5); if (\$5+0>m) m=\$5+0} END{print m}' /tmp/roofline-$2.smi) MHz; min pcie gen seen: \$(awk -F, '{print \$3+0}' /tmp/roofline-$2.smi | sort -n | head -1)"
+rm -f /tmp/roofline-$2.smi
+EOF
+}
+gen 905 lat lat
+gen 906 gpu gpu
+gen 907 h2d h2d
+gen 908 dram dram
+gen 909 mix mix
+ls -la "$dir"/9*-roofline-*.sh
