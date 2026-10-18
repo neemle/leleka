@@ -39,7 +39,7 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
-    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, vec![eos as i32])
+    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, crate::qwen_forward::original_serve_request::original_stop_tokens(eos))
 }
 
 fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
@@ -226,7 +226,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                         eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
                     }
                     for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
-                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                         super::original_serve_arms::serve_arm(&mut stack, &arm, &corpus_request, &format!("p{index} rep{rep}"), &format!("prompt={}", ids.len()));
                     }
                 }
@@ -276,7 +276,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
                     penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
                 };
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, vec![eos as i32]);
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
                 let served = stack.serve(&corpus_request, &mut |round| {

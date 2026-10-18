@@ -1,6 +1,6 @@
 """Port sections of the quality-gate report (see q_analyze.py): port vs Original, port envelope, divergence positions, verdict."""
 import math
-from q_lib import compare, summary, valid_rows
+from q_lib import compare, summary, valid_rows, load_case
 
 EOS = 248046
 
@@ -204,20 +204,26 @@ def batched_reference(q, out, result, head, row_line):
     out.append("")
 
 
-def parse_long_port(path):
-    """{pos: Row} of the first window that carried each position in a port long-context log."""
+def parse_long_port(path, prompt):
+    """{pos: Row} of the port's rows that lie on its own path (prompt + its output) in a long-context log: a row after a draft token that
+    was rejected is conditioned on text that is not on the path and is skipped."""
     import re
-    from q_lib import parse_row
-    rows, win = {}, None
+    from q_lib import parse_row, valid_rows
+    windows, win, output = [], None, None
     for line in open(path, errors="replace"):
         m = re.match(r"DBG logprobs window position=(\d+) inputs=\[([0-9, -]*)\]", line)
         if m:
-            win = [int(m[1]), 0]
+            win = (int(m[1]), [int(x) for x in m[2].split(",") if x.strip()], [])
+            windows.append(win)
+            continue
+        m = re.match(r"long-smoke output ids \(\d+\): ([0-9,]*)", line)
+        if m and output is None:
+            output = [int(x) for x in m[1].split(",") if x]
             continue
         r = parse_row(line)
-        if r is not None and win is not None:
-            rows.setdefault(r.pos, r)
-    return rows
+        if r is not None and win is not None and len(win[2]) < len(win[1]):
+            win[2].append(r)
+    return valid_rows(windows, prompt + (output or []))
 
 
 def long_section(q, out, result):
@@ -237,7 +243,7 @@ def long_section(q, out, result):
     for c in chunks:
         p = os.path.join(q.d, "runs", f"PL-c{c}", "port.log")
         if os.path.exists(p):
-            port[c] = parse_long_port(p)
+            port[c] = parse_long_port(p, load_case(q.cases, "L16")[:16000])
     if not orig and not port:
         return
     out.append("## L. 16,000-token prompt: logits at the three generated positions, by prefill chunk\n")

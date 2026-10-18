@@ -328,8 +328,9 @@ mod runner {
             sampler.as_ref(),
             clock_seed(),
             spec_min_p,
-            vec![eos as i32],
+            crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
         );
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
         let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
         let start = Instant::now();
         let mut utf8 = Utf8Pending::default();
@@ -340,8 +341,8 @@ mod runner {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
-                    if token as u32 == eos {
-                        // the authoritative EOS counts as an output token and carries no text
+                    if stop_tokens.contains(&token) {
+                        // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
                         return Ok(());
                     }
                     let bytes = tokenizer
