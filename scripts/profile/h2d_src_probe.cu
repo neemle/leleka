@@ -61,7 +61,7 @@ static double run(uint8_t* base, size_t region_bytes, size_t entry, int pieces, 
 
 int main(int argc, char** argv) {
     const size_t ENTRY = 2046000;
-    const size_t REGION = 3ull << 30;  // 3 GiB per source kind
+    const size_t REGION = 16ull << 30;  // 16 GiB per source kind: the footprint matters (IOMMU/IOTLB), the real bank is ~50 GB
     CK(cudaSetDevice(0));
     cudaStream_t s; CK(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking));
     const int SLOTS = 64;
@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
         for (auto& sh : shapes) {
             double best = 0, sum = 0;
             for (int rep = 0; rep < 3; ++rep) {
-                double r = run(base, bytes, sh.entry, sh.pieces, sh.role_major, sh.stride, ring, SLOTS, s, 2400, 16);
+                double r = run(base, bytes, sh.entry, sh.pieces, sh.role_major, sh.stride, ring, SLOTS, s, 6000, 16);
                 if (r > best) best = r;
                 sum += r;
             }
