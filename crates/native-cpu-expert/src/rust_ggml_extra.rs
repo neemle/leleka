@@ -4,6 +4,9 @@ use std::arch::x86_64::*;
 use super::rust_types::{Q8K,Q8Zero};
 use super::rust_simd::{half,hsum_ggml};
 use super::rust_iq1_grid::GRID;
+// Bounds: row blocks come from chunks_exact(size)/checked slicing (`row[j*17..(j+1)*17]`), activation blocks are safe-indexed;
+// raw loads are 16 bytes at block offsets <= size-16 (fp4), 32 bytes of Q8Zero.qs / Q8K.qs[..256] / Q8K.bsums, and
+// GRID[..] indices are (u8 | 11 bits) < 2048 = GRID.len(). Gate: avx2_ok().
 const FP4:[i8;16]=[0,1,2,3,4,6,8,12,0,-1,-2,-3,-4,-6,-8,-12];
 #[target_feature(enable="avx2")]
 unsafe fn signed_pairs(a:__m256i,b:__m256i)->__m256i{unsafe{_mm256_maddubs_epi16(_mm256_sign_epi8(a,a),_mm256_sign_epi8(b,a))}}

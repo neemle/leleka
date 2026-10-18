@@ -726,17 +726,23 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 c.poison();
                 c.retain_driver();
             })?;
-            let zero = o.modules[0].zero(
-                o.scratch
-                    .as_ref()
-                    .ok_or(Error::ContextPoisoned)?
-                    .handle
-                    .ok_or(Error::ContextPoisoned)?
-                    .qwen_address(),
-                o.original_layout
-                    .as_ref()
-                    .map_or(o.layout.bytes, |l| l.bytes),
-            );
+            // cuMemsetD8_v2 on device memory is asynchronous with respect to the host (it only orders on the legacy
+            // default stream). Fence it inside the same guard: the non-original layout has no later synchronous copy
+            // (the original one does, `copy_from_range` below), and the first kernel of a non-blocking stream must not
+            // race the zeroing. Same pattern as `zero_state` + `synchronize` in mtp_original_ring_state.rs.
+            let zero = o.modules[0]
+                .zero(
+                    o.scratch
+                        .as_ref()
+                        .ok_or(Error::ContextPoisoned)?
+                        .handle
+                        .ok_or(Error::ContextPoisoned)?
+                        .qwen_address(),
+                    o.original_layout
+                        .as_ref()
+                        .map_or(o.layout.bytes, |l| l.bytes),
+                )
+                .and_then(|()| c.driver.api.synchronize());
             let pop = g.finish();
             if zero.is_err() || pop.is_err() {
                 c.poison();
