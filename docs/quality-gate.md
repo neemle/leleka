@@ -5,6 +5,11 @@ Status: measured on the RTX 5090 (driver 595.99.02, CUDA 13.2.86), 2026-10-17/18
 Original = `stra169-ladder/build-sm120/strata` (sha256 714deada...), the build behind jobs 809/980; the `numerics-orig` build (diagnostic dump
 patches compiled in) reproduces it bit for bit on the reads (arm R6: all 612 rows, difference exactly 0).
 
+**Pending at the time of writing (queued behind other agents' jobs, run `q_analyze.py` and `q_ladder.py` when they finish):**
+`9968-quality-orig-retrieval-read` (Original log-probabilities along its 100k/180k answers), `9969-quality-port-retrieval-fixed` (port after the stop-set
+fix, free and forced along those answers: section R of the report) and `9970-quality-ladder-p1` (layer-by-layer localisation of the one outlier row, section 9.2).
+Everything else in this document is measured.
+
 ## 1. Method
 
 **Teacher forcing, both directions.** A *path* is the prompt followed by the tokens an engine produced. Both engines are made to decode along
