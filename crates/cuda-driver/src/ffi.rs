@@ -2768,3 +2768,11 @@ pub(crate) mod original_stager;
 ))]
 #[path = "original_file_expert_source_ffi.rs"]
 pub(crate) mod original_file_source;
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+#[path = "deferred_status_ffi.rs"]
+pub(crate) mod deferred_status;

@@ -35,6 +35,13 @@ pub(crate) fn set_background(stream: usize) {
 pub(crate) fn background() -> usize {
     BACKGROUND.load(Ordering::SeqCst)
 }
+/// Every registered stream except `except` and the chunk's background copy stream, plus the legacy default stream (0): the
+/// streams whose later work must be ordered after a stream's deferred-guard run (deferred_status.rs).
+pub(crate) fn streams_except(except: usize) -> Vec<usize> {
+    let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());
+    let background = background();
+    std::iter::once(0usize).chain(all.iter().copied().filter(|&s| s != except && s != background)).collect()
+}
 /// Drain the legacy default stream and every registered stream but the background one.
 pub(crate) fn drain(sync: impl FnMut(usize) -> crate::Result<()>) -> crate::Result<()> {
     let all = STREAMS.lock().unwrap_or_else(|e| e.into_inner());

@@ -126,6 +126,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx>{
         if last.input.position().get().checked_add(1)!=Some(txn.end_position()){return Err(Error::IdentityMismatch)}
         let known_next=txn.known_prompt_next()?.ok_or(Error::IdentityMismatch)?;
         let lease_identity=self.device.lease_identity();
+        self.device.resolve_guards().map_err(micro_driver_error)?;
         phase.seal_final()?;
         Ok(PromptDeviceFinal{binding:binding.identity(),phase,token:last.input.token(),position:last.input.position(),
             product:FinalProduct::DeviceConditioning{known_next},lease_identity})
