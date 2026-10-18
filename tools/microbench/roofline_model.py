@@ -23,11 +23,15 @@ DENSE_WINDOW = L_GDN * BYTES_GDN + L_QSA * BYTES_QSA + BYTES_HEAD   # 5.23 GB re
 
 # ---------------- ceilings (5090). Measured in tools/microbench jobs 905-909 unless a source is named.
 CEIL_5090 = dict(
-    pcie_gbps=49.0,                  # decode-parity job 980-a (pinned/registered 2 MB copies, 1 stream): 48.5-51
-    pcie_contended_gbps=32.0,        # job 987-b, 15 CPU streaming workers
-    cpu_contended_gbps=42.0,         # job 987-b, same mix
-    dram_gbps=74.0,                  # sum of the two in that mix
-    hbm_gbps=1500.0, bf16_tflops=220.0, int8_tops=400.0, graph_gap_us=1.5,   # replaced by mb_gpu / mb_lat
+    pcie_gbps=46.0,                  # job 907: pinned/registered 2 MB copies, one stream 46.3 (8 MB and larger 51.3; 3 x 682 KB pieces 40.3)
+    pcie_contended_gbps=34.0,        # job 909: with 1-2 CPU readers streaming (36.1 / 33.4)
+    cpu_contended_gbps=40.0,         # job 909: the readers' rate in that mix (38.3 / 41.1)
+    dram_gbps=74.5,                  # job 909: CPU + PCIe sum, max over reader counts (74.3-74.7); job 987-b: 74 with 15 readers
+    cpu_alone_gbps=61.0,             # job 908: two readers on different CCDs; one CCD alone tops at 51-54
+    hbm_gbps=1693.0,                 # job 906 read kernel (nameplate 1792)
+    bf16_tflops=229.0,               # job 906 cuBLAS on the model's shapes at T=8192 (peak 243.5 square)
+    int8_tops=450.0,                 # A: 65% of the cuBLAS int8 peak 695 TOPS (jobs 906: 620-870 on the model's shapes) for grouped MMQ tiles
+    graph_gap_us=0.51,               # job 905 kernel_to_kernel_gap_graph_chain (timer quantum 0.26 us)
 )
 
 def prefill_table(c, T=8192):
@@ -65,8 +69,13 @@ def window(c, rows, h, chain_ms, draft_ms, tok, x=None):
     U = union_experts(rows)
     miss = U * (1 - h) * L * S_AVG
     t_miss = miss / (c['dram_gbps'] * 1e9) * 1e3
-    return dict(U=U, miss_gb=miss / 1e9, t_miss=t_miss, serial=chain_ms + t_miss + draft_ms, overlapped=max(chain_ms, t_miss) + draft_ms,
-                tok_serial=tok / (chain_ms + t_miss + draft_ms) * 1e3, tok_over=tok / (max(chain_ms, t_miss) + draft_ms) * 1e3)
+    P, C = c['pcie_contended_gbps'], c['cpu_contended_gbps']
+    # per layer: tau_g = chain share, ms = missed bytes. Prefetch starts the DMA leg tau_g earlier; the CPU leg needs the activations so it cannot.
+    tau, mb = chain_ms / L * 1e-3, miss / L
+    saving = (tau * P / (P + C) if mb >= P * 1e9 * tau else mb / ((P + C) * 1e9)) * L * 1e3
+    pre = chain_ms + t_miss + draft_ms - saving
+    return dict(U=U, miss_gb=miss / 1e9, t_miss=t_miss, serial=chain_ms + t_miss + draft_ms, overlapped=max(chain_ms, t_miss) + draft_ms, prefetch=pre,
+                tok_serial=tok / (chain_ms + t_miss + draft_ms) * 1e3, tok_over=tok / (max(chain_ms, t_miss) + draft_ms) * 1e3, tok_pre=tok / pre * 1e3)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -97,7 +106,7 @@ def main():
     print('\nHit-rate sweep (rows 2.7, tok 2.0, draft 1.2, chain 6 ms floor / 12.9 measured)')
     for h in (0.0, 0.2, 0.41, 0.6, 0.68, 0.8, 0.9):
         wf, wm = window(c, 2.7, h, 6.0, 1.2, 2.0), window(c, 2.7, h, 12.9, 1.2, 2.0)
-        print('  h=%.2f miss %.2f GB t_miss %5.1f ms | chain 12.9: serial %5.1f (%3.0f tok/s) | chain 6: serial %5.1f (%3.0f) overlapped %5.1f (%3.0f tok/s)' % (h, wf['miss_gb'], wf['t_miss'], wm['serial'], wm['tok_serial'], wf['serial'], wf['tok_serial'], wf['overlapped'], wf['tok_over']))
+        print('  h=%.2f miss %.2f GB t_miss %5.1f ms | chain 12.9: serial %5.1f (%3.0f tok/s) prefetch %5.1f (%3.0f) | chain 6: serial %5.1f (%3.0f) prefetch %5.1f (%3.0f) bound(max) %5.1f (%3.0f tok/s)' % (h, wf['miss_gb'], wf['t_miss'], wm['serial'], wm['tok_serial'], wm['prefetch'], wm['tok_pre'], wf['serial'], wf['tok_serial'], wf['prefetch'], wf['tok_pre'], wf['overlapped'], wf['tok_over']))
     P, C, D = c['pcie_contended_gbps'], c['cpu_contended_gbps'], c['dram_gbps']
     print('\nsplit: balance x* = P/(P+C) = %.3f ; DRAM-capped tie interval [%.2f, %.2f]' % (P / (P + C), max(0, 1 - C / D), min(1, P / D)))
 

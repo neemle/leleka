@@ -23,9 +23,9 @@ Two facts from the ceilings decide where the schedule matters:
 
 1. **Prefill is balanced between PCIe and the GPU** (50 GB of experts per chunk against about 0.7 s of floor GPU work at 8192 tokens), so
    a schedule that loses overlap pays the *sum*, and one that keeps both busy pays the *max*. The port pays 1.8-2.1 s, the Original
-   1.5 s, the max is 1.0 s (stream-all) or 0.7 s (routed-only, see 2.4).
-2. **Decode is bound by host DRAM bandwidth** for the experts that miss VRAM (CPU leg and DMA read the same DRAM, sum capped at about
-   74 GB/s measured in the mix, job 987-b), plus a GPU dependency chain that today is *serialized* with the miss path
+   1.5 s, the max is 1.0-1.09 s (stream-all, 51 / 46 GB/s) or 0.67-0.74 s (routed-only, see 2.4).
+2. **Decode is bound by host DRAM bandwidth** for the experts that miss VRAM (CPU leg and DMA read the same DRAM, sum capped at
+   74.5 GB/s measured in the mix, jobs 909 and 987-b), plus a GPU dependency chain that today is *serialized* with the miss path
    (12.9 ms GPU-reach wait + 17.2 ms miss phase per window in the Original). A schedule can hide part of the chain under the DRAM time,
    but not more than the chain is long, and it cannot beat bytes / DRAM bandwidth.
 
@@ -36,7 +36,7 @@ numerically inert.
 ## 1. Streams, events, threads (the vocabulary used below)
 
 * `S_c` the compute stream (everything arithmetic; one stream is enough, the GPU is full when it has work).
-* `S_x` the expert copy stream (H2D). One stream saturates the link in the microbenchmarks (`docs/roofline.md` 1.1); a second stream is
+* `S_x` the expert copy stream (H2D). One stream saturates the link in the microbenchmarks (`docs/roofline.md` 1.1: 45.2 GB/s with two or three streams against 46.3 with one); a second stream is
   kept only for small latency-sensitive uploads that must not wait behind queued expert copies.
 * `S_k` the KV / state stream (KV staging in and out for streamed KV, GDN state mirror), low priority, independent of `S_x` ordering.
 * Events: `copied[s]`, `used[s]` per ring slot (exactly the Original's); `route[L]` (router ids of layer L are in host-visible memory);
@@ -112,6 +112,14 @@ Rules:
    about 100 GB of HBM traffic per chunk (E: 2 x 2 MB x 512 x 48, about 65 ms of HBM time at the measured bandwidth plus 25 k launches
    of 3-4 us). Numerics unchanged: the same GGUF blocks end up at the same group-slot offsets (`gather_native` is a byte permutation for
    native packs; `gather_strata_q2` is not a pure copy and keeps its kernel).
+   **Copy shape (measured, roofline.md 1.3).** The DMA rate depends on the piece size and on the alignment of the source start: 3 x 682 KB
+   pieces from unaligned offsets run at 40.3 GB/s, the same size from 4 KiB-aligned offsets at 47.7, 2 MB at 46.3 / 50.0, 8 MB and more at
+   51.3. The bank is built at load from the GGUF/KAR bytes, so it can be **repacked with every expert piece starting on a 4 KiB boundary**
+   (padding under 0.2 %), which is worth +7 to +18 % of PCIe rate for free, and, because consecutive experts of one role are contiguous
+   in the bank, stream-all can issue **runs of 8-16 consecutive experts per role as one 8-15 MB DMA** (51 GB/s) if the receiving ring is
+   planar per role (or a pitched `cudaMemcpy2DAsync` into the interleaved group layout). The choice among raw / aligned / runs / pitched /
+   `cudaMemcpyBatchAsync` is the content of job 9051; the schedule only requires that the issuer works in units of one group (16
+   experts) with at most 3-6 DMA descriptors per group.
 4. **No host-to-device traffic on the compute path.** Small tables (token ids, QSA step records, slot/src/bounds) are either built on
    the device (token ids and steps: one batched upload per chunk before the copy stream starts; bounds: device counting sort, 2.3.1) or
    read by the kernels straight from mapped pinned host memory (zero-copy loads, no copy engine involved). Status words are written
@@ -145,8 +153,8 @@ ring) * s / B)`, so the copy engine never limits the layer iff
 
     ring >= E - B*M/s            (slots; bytes = slots * blob size)
 
-With the current kernels (`M` about 7 ms, `A` about 16 ms, `B` = 49 GB/s, `E` = 512): ring >= 342 slots = 0.7 GB; with floor kernels
-(`M` 5 ms, `A` 9 ms): ring >= 390 slots. The Original's 384 is therefore the right size and the port's ring must not be smaller. Because blobs
+With the current kernels (`M` about 7 ms, `A` about 16 ms, `B` = 46 GB/s, `E` = 512): ring >= 342 slots = 0.7 GB; with floor kernels
+(`M` 5 ms, `A` 9 ms): ring >= 395 slots. The Original's 384 is therefore the right size and the port's ring must not be smaller. Because blobs
 differ per layer (1.51-2.66 MB), the ring should be a byte ring of about 0.9 GB, not slots of the maximum blob (384 x 2.66 MB = 1.0 GB).
 When the link is the slower side (3080 laptop, `B` 3-6 GB/s as found, 13-26 GB/s nominal) the layer is copy-bound whatever the ring
 and a ring of 2-3 groups (100 MB) keeps the engine busy.
@@ -259,15 +267,16 @@ Items, with their bounds:
    RouterLookahead predictor but computed on the GPU, not on a host thread). The host DMAs the predicted non-resident experts into a
    prefetch area at once; when `doorbell(L+1)` rings they count as hits, and only the unpredicted misses go to the CPU leg (or to an
    on-demand DMA when cheaper). Bound: the prefetch can only use PCIe time that would otherwise be idle, about
-   `P * tau_gpu_chain` bytes per layer (32 GB/s x 0.12-0.27 ms = 4-9 MB = 2-4 experts per layer) plus whatever the CPU leg's own duration
+   `P * tau_gpu_chain` bytes per layer (34 GB/s contended x 0.10-0.27 ms = 3.5-9 MB = 2-4 experts per layer) plus whatever the CPU leg's own duration
    allows; the layer time becomes `tau = (m*s + C*tau_g) / (P + C)` instead of `tau_g + m*s / (P + C)` with `P + C` capped at the DRAM
-   bandwidth. For U = 23, h = 0.41: 0.44 ms against 0.50 ms per layer floor, 0.63 ms observed (E, roofline.md 4.3). **The speculative path
-   is worth about 3-6 ms of a 32 ms window and must not be built before the GPU chain and the handoffs are trimmed**, because it
-   shrinks as the chain shrinks.
+   bandwidth. For U = 23, h = 0.41 (m*s = 27.8 MB): with the measured chain (0.27 ms) 0.52 ms against 0.65 ms (-6 ms per window); with a 0.10 ms chain 0.43
+   against 0.48 ms (-2.3 ms); at most `P/(P+C) = 0.46` of the chain is hidden, and only as much as the DMA leg has bytes for (roofline.md 4.3). It
+   is an upper bound with perfect prediction: multiply the saving by the recall. **Worth about 2-6 ms of a 25-32 ms window; it must not be
+   built before the GPU chain and the handoffs are trimmed**, because it shrinks as the chain shrinks.
 2. **Shorten the chain (the larger lever once the mix is DRAM-bound).** GPU-reach wait is 8.0 + 1.6 per row ms (job 984/985 fit);
    the HBM floor is 3.5-4 ms per window (5.2 GB of dense weights), and 1,200 kernels at the measured graph-chain gap are 2-3 ms.
    Fusions that preserve per-kernel arithmetic (RoPE+norm, quantize+MMVQ prologues, router+top-10 are already fused) and a lower gap
-   (graph node chain: measured in roofline.md 1.2) take the chain from 12.9 to about 6-7 ms (E).
+   (graph node chain gap 0.51 us measured, roofline.md 1.2: 1,200 kernels cost 0.6 ms of gaps; the 12.9 ms is kernel time and tails, not gaps) take the chain from 12.9 to about 6-7 ms (E).
 3. **Handoff latency.** Observed layer time 0.63 ms against 0.50 ms from bytes plus chain: about 0.13 ms per layer (6 ms per window) is
    doorbell visibility, plan, submit, flag raise, flag observe (each a PCIe round trip, 1-2 us measured as the doorbell RTT, roofline.md
    1.2) plus the spin loops. Remedies that keep the semantics: write the plan from the GPU for fully resident groups (E-6 `device_plan_`
@@ -281,12 +290,17 @@ Items, with their bounds:
    variable (the sum `P(N) + C(N)` is the curve to maximize; microbenchmark `mb_dram_pcie`).
 5. **No duplicate CPU reads.** With `G = 2` the CPU leg reads an expert once per group that needs it (1.4x entries). Keep one group for
    `T <= 3` rows, and for larger windows de-duplicate experts across groups inside the pool call (one weight pass, both groups' rows).
-6. **Round level.** The draft chain is 4-5 sequential graphs, each dominated by the 675 MB head read (0.45 ms floor at the measured HBM
-   rate, 0.68 ms observed): keep the whole chain on the device (argmax token feeds the next embedding gather device-side, one sync per
-   round instead of one per step; the Original and port sync per graph); publish tokens and update the suffix drafter on a
-   separate host thread while the next window's first layers run (they depend on nothing the publisher touches); adaptive-tier swaps
-   (`begin_adaptation`) stay concurrent with the draft as today. Floor of draft + commit about 2.5 ms; observed 2.2 (port) / 1.2
-   (Original) ms.
+6. **CPU workers: few, on both CCDs, spinning only where latency matters.** DRAM sum is flat from one reader on (roofline.md 1.4), one CCD alone
+   caps the CPU leg at 51-54 GB/s, and 16 workers on one CCD take the DMA down to 31 GB/s. Use the smallest worker count that sustains 40 GB/s
+   of expert weights with the real IQ3 kernel (to be read from `cpu.compute`; I expect 4-8), spread over both CCDs; the host thread that waits
+   for the doorbell spins (`_mm_pause`, 0.6 us one way) because a futex wake costs 1.2 us one way and a blocking-sync event wait 26 us against
+   4.6 us spinning (job 905); everything not on the per-layer critical path (adaptation, publisher, status reader) may block.
+7. **Round level.** The draft chain is 4-5 sequential graphs, each dominated by the head read over the 106k-id draft vocabulary (about 0.3 GB, 0.25 ms of HBM, A) and a host sync (0.68 ms observed per graph): keep the whole chain on the device (argmax token feeds the next embedding gather device-side, one sync per
+   round instead of one per step; the Original and port sync per graph). Host bookkeeping (emit, token publish, suffix-drafter append,
+   controller, adaptation start) is under 0.05 ms per round (docs/serve-step-costs.md) and must simply run while the draft chain executes on
+   the device, never after it; the suffix proposal of the next round needs the append, so the append stays before the next window's
+   input build. Adaptive-tier swaps (`begin_adaptation`) stay concurrent with the draft as today. Floor of draft + commit about 1.5 ms
+   (A); observed 2.2 (port) / 1.2 (Original) ms.
 
 ### 3.3 Sync points in the decode round
 

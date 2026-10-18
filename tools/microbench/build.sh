@@ -8,7 +8,7 @@ nvcc="${NVCC:-$HOME/cuda-toolkits/13.2.2/bin/nvcc}"
 gen="-gencode arch=compute_86,code=sm_86 -gencode arch=compute_120,code=sm_120"
 mkdir -p "$out"
 cd "$here"
-for f in mb_h2d mb_dram_pcie mb_lat; do
+for f in mb_h2d mb_h2d2 mb_dram_pcie mb_lat; do
   "$nvcc" -O3 -std=c++17 $gen -Xcompiler -pthread -Xcompiler -Wall "$f.cu" -o "$out/$f"
 done
 "$nvcc" -O3 -std=c++17 $gen -Xcompiler -pthread mb_gpu.cu -lcublas -o "$out/mb_gpu"
