@@ -282,6 +282,14 @@ Items, with their bounds:
    1.2) plus the spin loops. Remedies that keep the semantics: write the plan from the GPU for fully resident groups (E-6 `device_plan_`
    does this already), submit the DMA batch before the CPU job setup, raise `flag B` from the stream (`cuStreamWriteValue32`, done in the port)
    so the host never wakes for it, and have the CPU leg poll rather than sleep.
+   **Staging buffers and their hazards (needed by items 1 and 3).** The PCIe leg lands experts in a staging area that the GPU reads in the
+   `PCIe grp` stage of the same layer. With a prefetch for layer L+1 in flight while layer L's staged experts are still being computed, one
+   area is not enough: use **two areas by layer parity** (each sized for the largest PCIe set of a layer, at most 24 experts x 2.66 MB = 64 MB),
+   and order the DMA into area `(L+1) & 1` after the compute stream's event "`PCIe grp` of layer L-1 done" (a device-side
+   `cuStreamWaitEvent`, 1.5 us, no host involvement). That is the entire write-after-read rule; the read-after-write rule is the
+   landing flag (`cuStreamWriteValue32` behind the batch, already in the port). With the groups of a split window (`G = 2`) the area is further
+   halved per group exactly as today (`kStagingBlobs / 2`). The Original's end-of-window `cudaStreamSynchronize(copy_)` ("no host function may
+   raise flag B in the next window") becomes an event wait at the first DMA of the next window.
 4. **Split by measured frontier, not by a fixed fraction.** The PCIe/CPU split that minimizes the miss phase is where both legs end together
    *at the contended rates* (roofline.md 4.2): `x* = P/(P + C)` with `P`, `C` the rates measured with both legs active (job 987-b: 32 and
    42 GB/s -> `x* = 0.43`); when the sum is DRAM-capped any `x` in `[1 - C/D, P/D]` ties. 0.55 is on the wrong side for DMA; 0.35 was better for

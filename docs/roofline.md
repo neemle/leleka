@@ -138,7 +138,7 @@ therefore given in both columns.
 
 ## 2. Model accounting (counted from `data/iq3_s/index.txt`, `native_experts.txt`, `include/strata/core/layout.hpp`)
 
-* 48 layers: **36 GDN** (layers not divisible by 4 - 3) and **12 QSA** (3, 7, ..., 47); hidden 2560, four hyper-connection streams (R = 10240
+* 48 layers: **36 GDN** (all layers with l mod 4 != 3) and **12 QSA** (3, 7, ..., 47); hidden 2560, four hyper-connection streams (R = 10240
   floats per token), 512 experts per layer, top-10, expert intermediate 640, 24 query / 2 KV heads of 256, indexer 4 x 128 with top-2048
   cells, GDN 16 K-heads / 48 V-heads of 128 (state 3.1 MB per layer).
 * Routed experts: 24,576 blobs, **50.29 GB** in total, mean 2.046 MB (1.51-2.66 MB by layer, gate/up IQ3_S-family, down IQ4_NL/Q2_0).
