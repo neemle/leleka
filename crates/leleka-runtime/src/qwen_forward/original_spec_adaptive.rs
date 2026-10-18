@@ -33,6 +33,9 @@ const S_CONT_OTHER: [f64; M_BUCKETS] = [0.75, 0.85, 0.90, 0.93, 0.95];
 const N0_BUCKET: f64 = 6.0;
 const N0_DEPTH: f64 = 10.0;
 const N0_SUFFIX: f64 = 4.0;
+/// Typical extra cost per verified row as a fraction of the one-row window (docs/roofline.md: chain 8 + 1.6 T ms plus the expert
+/// misses; about 0.12-0.2 with a converged tier, more with a cold one). Only the prior of the slope fit.
+const PRIOR_SLOPE: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Origin {
@@ -181,6 +184,8 @@ pub(crate) struct AdaptivePolicy {
     rounds: u64,
     since_explore: u64,
     last: Option<(Origin, usize)>,
+    /// A probe in progress: the width being measured and how many more rounds it runs (a single sample moves a decayed mean too little).
+    probe: Option<(usize, u32)>,
     hold_t: f64,
     drafts_ewma: f64,
     survive_ewma: f64,
@@ -205,6 +210,7 @@ impl AdaptivePolicy {
             rounds: 0,
             since_explore: 0,
             last: None,
+            probe: None,
             hold_t: 4.0,
             drafts_ewma: 3.0,
             survive_ewma: 0.5,
@@ -224,6 +230,7 @@ impl AdaptivePolicy {
         self.bias_mtp = 0.0;
         self.bias_suf = [0.0; 2];
         self.last = None;
+        self.probe = None;
         self.hold_t = self.hold_t.max(4.0);
     }
 
@@ -257,13 +264,13 @@ impl AdaptivePolicy {
         self.cost_n[t].min(10.0) * (-age / 24.0).exp()
     }
     /// `y = a + c x` (x = t-1) through the recent rounds (forgetting 0.97 per round) with the slope pulled toward a
-    /// typical 30 % of the level per row, so a run at one width still extrapolates sensibly.
+    /// typical 15 % of the level per row, so a run at one width still extrapolates sensibly.
     fn fit(&self) -> Option<(f64, f64)> {
         let [sw, sx, sxx, sy, sxy, sr] = self.fitstat;
         if sw <= 1e-6 {
             return None;
         }
-        let c0 = 0.3 * sr / sw;
+        let c0 = PRIOR_SLOPE * sr / sw;
         let lambda = 6.0;
         // minimise sum w (y - a - c x)^2 + lambda (c - c0)^2
         let (m11, m12, m22) = (sw, sx, sxx + lambda);
@@ -279,7 +286,7 @@ impl AdaptivePolicy {
     /// Expected ms of a t-row window (excluding the chain).
     pub(crate) fn window_ms(&self, t: usize) -> f64 {
         let t = t.clamp(1, MAX_T);
-        let fit = self.fit().map_or(40.0 * (1.0 + 0.3 * (t - 1) as f64), |(a, c)| a + c * (t - 1) as f64);
+        let fit = self.fit().map_or(40.0 * (1.0 + PRIOR_SLOPE * (t - 1) as f64), |(a, c)| a + c * (t - 1) as f64);
         let wt = self.weight(t);
         let w = wt / (wt + 4.0);
         (w * self.cost[t] + (1.0 - w) * fit).max(1.0)
@@ -332,9 +339,20 @@ impl AdaptivePolicy {
         }
         // exploration: a neighbouring width whose model says it is nearly as good, when it has not been measured lately
         let mut explored = false;
+        if let Some((t, left)) = self.probe {
+            // continue the probe while its width is still on offer
+            match cands.iter().filter(|c| c.t == t).max_by(|a, b| a.rate.total_cmp(&b.rate)) {
+                Some(c) if left > 0 => {
+                    best = *c;
+                    explored = true;
+                    self.probe = Some((t, left - 1));
+                }
+                _ => self.probe = None,
+            }
+        }
         self.since_explore += 1;
         let period = if self.rounds < 24 { (self.cfg.explore_period / 4).max(2) } else { self.cfg.explore_period };
-        if self.cfg.explore_period > 0 && self.since_explore >= period {
+        if self.cfg.explore_period > 0 && !explored && self.since_explore >= period {
             let mut pick: Option<Cand> = None;
             for c in &cands {
                 if c.t == best.t || (c.t as i64 - best.t as i64).abs() != 1 || c.rate < 0.88 * best.rate {
@@ -352,6 +370,7 @@ impl AdaptivePolicy {
                 best = p;
                 explored = true;
                 self.since_explore = 0;
+                self.probe = Some((p.t, 3));
             }
         }
         let mut probs = [0.0f32; MAX_T];
@@ -396,6 +415,10 @@ impl AdaptivePolicy {
         if round_ms.is_finite() && round_ms > 0.0 {
             let y = (round_ms - self.cfg.draft_step_ms * drafts_after as f64).max(1.0);
             let t = c.t.clamp(1, MAX_T);
+            // a probe that came out clearly cheaper than the model said: the machine is in another state, look further now
+            if c.explored && y < 0.9 * self.window_ms(t) {
+                self.since_explore = u64::MAX / 2;
+            }
             if self.cost_n[t] <= 0.0 {
                 self.cost[t] = y;
             } else {
@@ -419,7 +442,7 @@ impl AdaptivePolicy {
             for v in f.iter_mut() {
                 *v *= 0.97;
             }
-            f[0] += 1.0; f[1] += x; f[2] += x * x; f[3] += y; f[4] += x * y; f[5] += y / (1.0 + 0.3 * x);
+            f[0] += 1.0; f[1] += x; f[2] += x * x; f[3] += y; f[4] += x * y; f[5] += y / (1.0 + PRIOR_SLOPE * x);
         }
         self.drafts_ewma += 0.1 * (drafts_after as f64 - self.drafts_ewma);
         self.hold_t = (c.t as f64).max(self.hold_t * 0.92);
