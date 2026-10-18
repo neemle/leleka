@@ -73,8 +73,12 @@ fn filler(tokenizer: &Tokenizer, rng: &mut Rng, kind: u8, tokens: usize) -> Vec<
     ids
 }
 
+/// While set, a request does not stop at EOS (the reader scenario measures a fixed number of decoded tokens).
+static NO_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn serve_one(stack: &mut OriginalServeStack<'_, '_>, prompt: &[u32], max_new: usize, eos: u32, cancel_probes: Option<usize>, cancel_rounds: Option<usize>) -> Result<(Vec<i32>, f64, f64, usize), ServeError> {
-    let request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, vec![eos as i32]);
+    let stops = if NO_STOP.load(std::sync::atomic::Ordering::Relaxed) { Vec::new() } else { vec![eos as i32] };
+    let request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, 0.0, stops);
     let rounds = std::cell::Cell::new(0usize);
     let probes = std::cell::Cell::new(0usize);
     let mut tokens = Vec::new();
@@ -523,8 +527,15 @@ fn original_serve_memory_smoke() {
                 let f = governor.probe();
                 (f.pswpin.unwrap_or(0), f.pswpout.unwrap_or(0))
             };
-            let mut phase = |label: &str, stack: &mut OriginalServeStack<'_, '_>, rates: &mut Vec<f64>| {
-                for i in 0..n {
+            NO_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+            let mut phase = |label: &str, stack: &mut OriginalServeStack<'_, '_>, rates: &mut Vec<f64>, until: &dyn Fn() -> bool| {
+                for i in 0..usize::MAX {
+                    if i >= n && until() {
+                        break;
+                    }
+                    if i >= 4 * n + 400 {
+                        break;
+                    }
                     let (in0, out0) = swap_counters();
                     let mut p = prompt.clone();
                     p.extend(tok(&format!("<|im_start|>user\nvariant {label} {i}\n")));
@@ -550,7 +561,7 @@ fn original_serve_memory_smoke() {
                 }
             };
             let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
-            phase("A-no-reader", &mut stack, &mut a);
+            phase("A-no-reader", &mut stack, &mut a, &|| true);
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let read_bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
             let reader = {
@@ -569,11 +580,14 @@ fn original_serve_memory_smoke() {
                     }
                 })
             };
-            phase("B-reader", &mut stack, &mut b);
+            // B lasts until the reader has streamed its volume (or finished): a request every ~1-2 s, minutes of page-cache churn
+            let (rb, st) = (read_bytes.clone(), stop.clone());
+            phase("B-reader", &mut stack, &mut b, &move || rb.load(std::sync::atomic::Ordering::Relaxed) >= gib << 30 || st.load(std::sync::atomic::Ordering::Relaxed));
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             reader.join().expect("reader thread");
             eprintln!("MEM-READER the reader streamed {} GiB through the page cache", read_bytes.load(std::sync::atomic::Ordering::Relaxed) >> 30);
-            phase("C-after", &mut stack, &mut c);
+            phase("C-after", &mut stack, &mut c, &|| true);
+            NO_STOP.store(false, std::sync::atomic::Ordering::Relaxed);
             let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
             eprintln!("MEM-READER decode tok/s mean: A {:.2} B {:.2} C {:.2} (B/A {:.3})", mean(&a), mean(&b), mean(&c), mean(&b) / mean(&a).max(1e-9));
             print_report("reader-end");
