@@ -12,7 +12,7 @@ export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=2048 LELEKA_ORIGINAL_SERVE_EXPERT_PER_
 export LELEKA_ORIGINAL_SERVE_SEED=off LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0
 export LELEKA_ORIGINAL_SERVE_CAPACITY=${LELEKA_ORIGINAL_SERVE_CAPACITY:-8192} LELEKA_ORIGINAL_SERVE_KV_RESIDENT=20480 LELEKA_ORIGINAL_SERVE_MAX_CONTEXT=262144
 export LELEKA_MEM_SMOKE=yes LELEKA_SERVE_PROFILE=1
-BIN=${BIN:-$HOME/work/leleka-mem-bin/mem-a3}
+BIN=${BIN:-$HOME/work/leleka-mem-bin/mem-a4}
 RAWDIR=$G/mem-logs
 avail_gib() { awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo; }
 swap_used_mib() { awk '/SwapTotal/{t=$2} /SwapFree/{f=$2} END{printf "%d", (t-f)/1024}' /proc/meminfo; }

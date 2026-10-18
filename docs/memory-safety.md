@@ -142,11 +142,59 @@ RESULTS_PLACEHOLDER_TESTS
 
 ## 6. How to rerun
 
-RESULTS_PLACEHOLDER_RERUN
+Everything is built in WSL (tar/rsync of the tracked files, never on the server); the server runs only through the holder queue.
+
+```sh
+# model-free, anywhere
+cargo test -p leleka-memory                              # parsers, planner, state machine, governor, mapping/mlock, flatness (67 tests)
+cargo +nightly miri test -p leleka-memory --lib          # the same pure modules under Miri
+cargo test -p strata-control --test memory_gate_http     # gate 503 + Retry-After, engine-side refusal, 600-request soak (threads/fds/RSS flat)
+cargo test -p leleka-runtime --lib original_serve_stack::prefix   # shed/restore and the churn test under random shed directives
+cargo test -p leleka-deploy                              # profiles carry the memory section
+
+# swap A/B under real pressure, fenced into one cgroup (root; WSL2 or a test box)
+cargo build --release -p leleka-memory --example swap_ab
+sudo ARMS="A B C" HOG_RELEASE=20 SWAP_AB_BIN=target/release/examples/swap_ab scripts/memory/swap_ab.sh \
+     --memfd-mib 6144 --hog-mib 5120 --limit-mib 9216 --secs 60 --reader /path/to/a/12GiB/file
+
+# real model on the 5090, through the serial holder queue (one model process at a time)
+cargo test --release -p leleka-runtime --lib --no-run    # the binary; copy it to ~/work/leleka-mem-bin/
+cp scripts/memory/jobs/* ~/work/mem-jobs/                 # then: cp ~/work/mem-jobs/91x-*.sh ~/work/gpu-runs/holder2/jobs/
+#   910 archive probe (model-free, real 55 GB memfd + competing reader), 911 inventory (idle / 180k / prefix full), 912 soak (220 requests),
+#   913 shed path, 917 reader (decode speed and memfd residency next to a page-cache reader)
+
+# real model on the laptop (WSL2, RTX 3080): the same smoke with the laptop profile
+cargo test --release -p leleka-runtime --features sm86 --lib --no-run
+bash scripts/memory/laptop_run.sh LABEL ~/laptop/BIN LELEKA_MEM_SCENARIO=inventory LELEKA_MEM_TOKENS=24000 LELEKA_MEM_PREFIX_MIB=auto
+```
+
+The job scripts guard the server: a pre-flight needs >= 45 GiB available, experts are file-mapped by default so `MemAvailable` stays high, the test aborts below 15 GiB (in-process
+guard and an external watchdog that stops it), the shed scenario moves the floors next to the memory the host has *now* and uses a 3.5 GiB ballast instead of ever approaching
+the real limit, and the competing reader is bounded (40 GiB through the page cache, which `MemAvailable` counts as available).
+
 
 ## 7. Rust `unsafe` review
 
-UNSAFE_PLACEHOLDER
+Full review: [`memory-safety-unsafe.md`](memory-safety-unsafe.md) (method, the table of every unsafe construct reviewed, the lifetime analysis of each asynchronous
+copy site, Miri and clippy results, residual risks). Summary:
+
+* `leleka-runtime`, `deploy`, `desktop-core`, `serving-policy` and the rest contain **no `unsafe`** (workspace `unsafe_code = "forbid"`); the prefix cache itself is safe Rust. The
+  unsafe lives in `leleka-cuda-driver` (~500 blocks, private FFI modules), `leleka-native-cpu-expert` (~150), `control-plane` (36, libc), `leleka-model-format` (4, the file
+  mapping) and, new in this branch, one module of `leleka-memory` (`lock.rs`: `mmap`/`mlock`/`mincore`/`madvise` over a descriptor, with its invariants stated at the type;
+  and `heap.rs`: `malloc_trim`). 306 `SAFETY:` comment lines were added where the invariant was missing, 35 model-free tests.
+* Asynchronous copies: for every `cuMemcpy*Async`/memset/`cuLaunchHostFunc`/mapped-host site the owner of the host buffer was traced through completion, `?` returns,
+  **request cancellation**, `Drop` and field drop order, context poisoning. A cancelled request cannot free a buffer with a copy in flight: cancellation is polled between
+  chunks and every owner's `Drop` synchronizes before it releases. The prefix-cache park/import path, `PendingOwnedCopy`, the expert-cache close and the `DeviceBuffer`/`Context` drop order held up.
+* Defects found and fixed (each with a regression test where one is possible): D1 `original_expert_stager` stop/claim store-buffering race (a worker could still copy from a
+  source the caller then released; the old code failed the new test 9 of 10 runs); D2/D2b `mmq_original_host_stage` finish/work (a helper could overwrite a ring buffer whose DMA was
+  still reading it; same race pair); D3 `HostStage::wait` trusted the caller's length against uninitialised pinned memory; D4 `mtp_original_full_forward` unfenced `cuMemsetD8`
+  (needs a GPU to prove). Residual: a cross-stream race candidate in `mtp_original_full_round::stage_first_residual_direct`, `cuMemHostUnregister` without a context in
+  `HostStage::close`/`Ring::new`, and SIGBUS if a verified mapped file is truncated (the sealed memfd cannot be). All three are written up with what a GPU run would have to show.
+* Miri (nightly in WSL): the unchanged `prefix_cache/*` and `conversation/memory.rs` (31 tests) and the pure modules of `leleka-memory` (`procfs`, `host`, `plan`, `pressure`,
+  `inventory`, `ledger`, `census`, `governor`: 61 tests) run clean, no UB, no leaks; tests that call `mmap`/`mlock`/`malloc_trim` or depend on wall-clock threads are skipped under Miri.
+  `leleka-runtime` itself cannot be built under Miri (it links the CUDA driver). `cargo clippy`: the new crate and the new code are clean; the existing warnings of `cuda-driver`
+  (340), `leleka-runtime` (166) and `native-cpu-expert` (153) were not cleaned up wholesale.
+
 
 ## 8. Open
 

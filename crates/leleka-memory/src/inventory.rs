@@ -190,8 +190,13 @@ impl Inventory {
         }
         totals
     }
+    /// Host RAM the classes account for: everything except file-backed mappings (the OS file cache holds those and gives them back).
     pub fn total_host(&self) -> u64 {
-        self.lock().values().filter(|e| e.space.is_host()).map(|e| e.bytes).sum()
+        self.lock().values().filter(|e| e.space.is_host() && e.space != Space::HostMapped).map(|e| e.bytes).sum()
+    }
+    /// Bytes mapped from files (page cache, reclaimable).
+    pub fn total_mapped(&self) -> u64 {
+        self.lock().values().filter(|e| e.space == Space::HostMapped).map(|e| e.bytes).sum()
     }
     pub fn total_device(&self) -> u64 {
         self.lock().values().filter(|e| !e.space.is_host()).map(|e| e.bytes).sum()
@@ -203,6 +208,7 @@ impl Inventory {
             "entries": entries,
             "totals": totals.iter().map(|(k, v)| (k.label().to_owned(), *v)).collect::<BTreeMap<_, _>>(),
             "host_bytes": self.total_host(),
+            "mapped_bytes": self.total_mapped(),
             "device_bytes": self.total_device(),
         })
     }
@@ -230,11 +236,15 @@ impl Inventory {
             ));
         }
         out.push_str(&format!(
-            "{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n",
+            "{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n{:<15} {:<11} {:<34} {:>11}\n",
             "total",
             "",
-            "host (accounted)",
+            "host RAM (accounted)",
             mib(self.total_host()),
+            "total",
+            "",
+            "file-mapped (page cache)",
+            mib(self.total_mapped()),
             "total",
             "",
             "device (accounted)",
@@ -299,7 +309,7 @@ mod tests {
         inv.set(kv());
         inv.set(Entry::new("vram", "kv_resident", Space::Device, When::Startup, "slots x 4244 B").bytes(1 << 30));
         let t = inv.table();
-        assert!(t.contains("kv.host_pinned") && t.contains("vram.kv_resident") && t.contains("host (accounted)"), "{t}");
+        assert!(t.contains("kv.host_pinned") && t.contains("vram.kv_resident") && t.contains("host RAM (accounted)"), "{t}");
         let j = inv.to_json();
         assert_eq!(j["device_bytes"], 1u64 << 30);
         assert_eq!(j["entries"].as_array().unwrap().len(), 2);

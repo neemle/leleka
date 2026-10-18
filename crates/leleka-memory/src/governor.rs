@@ -69,6 +69,21 @@ impl GovernorConfig {
             }
             cfg.policy.cache_share_percent = v;
         }
+        if let Some(v) = number("LELEKA_MEMORY_SWAPOUT_PAGES_PER_S")? {
+            cfg.policy.swapout_pages_per_s_shed = v;
+        }
+        let float = |name: &str| -> Result<Option<f64>, String> {
+            match env(name) {
+                None => Ok(None),
+                Some(v) => v.trim().parse::<f64>().ok().filter(|f| f.is_finite() && *f >= 0.0).map(Some).ok_or_else(|| format!("{name}={v:?} is not a non-negative number")),
+            }
+        };
+        if let Some(v) = float("LELEKA_MEMORY_PSI_SOME_SHED")? {
+            cfg.policy.psi_some_shed = v;
+        }
+        if let Some(v) = float("LELEKA_MEMORY_PSI_FULL_REJECT")? {
+            cfg.policy.psi_full_reject = v;
+        }
         if let Some(v) = number("LELEKA_MEMORY_ENFORCE")? {
             cfg.policy.enforce = v != 0;
         }
