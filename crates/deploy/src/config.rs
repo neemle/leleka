@@ -243,7 +243,7 @@ impl RunConfig {
                 },
                 "mode": {"type": "mtp", "profile_id": MTP_PROFILE},
                 "max_context": self.profile.context_tokens,
-                "max_output_tokens": 4096,
+                "max_output_tokens": 32768,
             }
         })
     }

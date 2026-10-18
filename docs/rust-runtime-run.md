@@ -150,7 +150,7 @@ strata-next wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file /
 
 What a client can rely on, and what it cannot (verified with a scripted engine only; no model has run through this path):
 
-* `max_output_tokens` above `runtime.max_output_tokens` (default 4096, the runtime facade's own cap) is refused with a message;
+* `max_output_tokens` above `runtime.max_output_tokens` (default 32768, the runtime facade's own cap, `leleka_backend_api::MAX_OUTPUT_TOKENS`; it was 4096 until the Codex e2e run showed single turns that write a whole file need more) is refused with a message;
   an omitted value is clamped to that cap instead of the usual 32768.
 * The runtime keeps a bounded window (16384) of recent generation identities to refuse a replayed id; it no longer ends after 256 generations.
 * Images, `reasoning_budget_tokens`, `strata_tune` and `experimental_speed_projection` are refused: the text contract cannot carry them.

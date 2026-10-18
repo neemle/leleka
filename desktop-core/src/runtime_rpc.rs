@@ -532,7 +532,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         uuid(&command.request_id)?;
         if command.prompt.len() > 1024 * 1024
             || command.max_output_tokens == 0
-            || command.max_output_tokens > 4096
+            || command.max_output_tokens > api::MAX_OUTPUT_TOKENS
         {
             return Err(refusal(
                 tonic::Code::InvalidArgument,
@@ -1563,7 +1563,7 @@ mod tests {
             "epoch_mismatch"
         );
         let mut huge = request(&epoch, &handle, "normal");
-        huge.max_output_tokens = 4097;
+        huge.max_output_tokens = api::MAX_OUTPUT_TOKENS + 1;
         let rejected = client.generate(huge).await.err().unwrap();
         assert_eq!(
             rejected.metadata().get("x-leleka-accepted").unwrap(),

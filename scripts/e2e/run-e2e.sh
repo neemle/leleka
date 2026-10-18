@@ -80,7 +80,7 @@ cat >"$STATE/strata.json" <<EOF
  "runtime":{"address":"127.0.0.1:18766","token_env":"LELEKA_RUNTIME_TOKEN","tokenizer_dir":"$TOK/tokenizer",
   "model":{"family":"qwen4exp","architecture":"qwen4exp","weight_format":"gguf:iq3_s",
            "artifact_digest":"sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3"},
-  "mode":{"type":"mtp","profile_id":"qwen4exp-kar-ple-mtp-v1"},"max_context":262144,"max_output_tokens":4096}}
+  "mode":{"type":"mtp","profile_id":"qwen4exp-kar-ple-mtp-v1"},"max_context":262144,"max_output_tokens":32768}}
 EOF
 
 PID_INF= PID_DAE= PID_STR=

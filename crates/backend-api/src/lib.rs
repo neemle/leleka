@@ -17,6 +17,11 @@ pub mod scripted;
 pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
 pub use recent_ids::{DEFAULT_RECENT_IDS, RecentIds};
 
+/// The most output tokens one generation may ask for. A single agent turn that writes a whole source file in one tool call
+/// needs well over the 4,096 this used to be (found by the Codex run of the e2e job 943: three 4,096-token turns in a row
+/// ended the session); 32,768 is the default budget of the HTTP layer.
+pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
+
 /// Version understood by this crate and advertised in [`BackendIdentity`].
 // Version 2 replaces independent capability axes with explicit model tuples.
 // Version 1 identities must be refused rather than reinterpreted as version 2.

@@ -18,7 +18,7 @@ cat >"$OUT/strata.json" <<JSON
 {"bind":"127.0.0.1:18081","api_key_file":"$KEY","model":"qwen-iq3","shutdown_grace_s":0,
  "runtime":{"address":"$ADDR","token_env":"FAKE_RUNTIME_TOKEN","tokenizer_dir":"$TOK",
   "model":{"family":"fixture_family","architecture":"fixture_arch","weight_format":"fixture:stdio","artifact_digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
-  "mode":{"type":"native"},"max_context":262144,"max_output_tokens":4096,"attach_retry_s":0.1,"health_interval_s":0.5}}
+  "mode":{"type":"native"},"max_context":262144,"max_output_tokens":32768,"attach_retry_s":0.1,"health_interval_s":0.5}}
 JSON
 "$SN" serve --config "$OUT/strata.json" >"$OUT/strata-next.log" 2>&1 &
 SPID=$!

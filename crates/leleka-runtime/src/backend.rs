@@ -67,7 +67,7 @@ const INTEGER_WINDOWED_EXECUTION: &str =
     "experimental-native-integer-iq3-native-down-windowed256-retained-gr-native-t1";
 const PROMPT_LIMIT: usize = 1024 * 1024;
 const FRAME_LIMIT: usize = 64 * 1024;
-const OUTPUT_LIMIT: u32 = 4096;
+const OUTPUT_LIMIT: u32 = leleka_backend_api::MAX_OUTPUT_TOKENS;
 const QUEUE: usize = 16;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1200);
 // Explicit KAR/MTP files require private copies and complete pinned admission
@@ -3290,7 +3290,7 @@ mod tests {
     fn request_caps_are_checked_before_acceptance() {
         let mut r = request();
         assert!(validate_request(&r).is_ok());
-        r.max_output_tokens = 4097;
+        r.max_output_tokens = OUTPUT_LIMIT + 1;
         assert!(validate_request(&r).is_err());
         r.max_output_tokens = 1;
         r.temperature_milli = 2001;
