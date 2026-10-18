@@ -148,7 +148,9 @@ impl Monitor {
                 }
             }
         }
-        if let Some(psi) = s.psi {
+        // stalls count only while memory is not plentiful (see `Policy::psi_guard_available`); unknown available memory counts
+        let psi_counts = s.available.is_none_or(|a| a < p.psi_guard_available);
+        if let Some(psi) = s.psi.filter(|_| psi_counts) {
             self.observed.psi_some_avg10 = Some(psi.some.avg10);
             self.observed.psi_full_avg10 = Some(psi.full.avg10);
             if psi.full.avg10 >= p.psi_full_reject {
@@ -164,8 +166,8 @@ impl Monitor {
                 relaxed_level = relaxed_level.max(Level::Shed);
             }
         } else {
-            self.observed.psi_some_avg10 = None;
-            self.observed.psi_full_avg10 = None;
+            self.observed.psi_some_avg10 = s.psi.map(|p| p.some.avg10);
+            self.observed.psi_full_avg10 = s.psi.map(|p| p.full.avg10);
         }
         if let (Some(now), Some(before)) = (s.events, self.prev_events) {
             let d = |a: u64, b: u64| a.saturating_sub(b);
@@ -332,14 +334,18 @@ mod tests {
     fn psi_stalls_shed_and_reject_independent_of_available_memory() {
         let mut m = monitor();
         let psi = |some: f64, full: f64| Some(Psi { some: PsiLine { avg10: some, ..Default::default() }, full: PsiLine { avg10: full, ..Default::default() } });
-        let t = m.update(&Sample { at_ms: 0, available: Some(30 * GIB), psi: psi(30.0, 0.0), ..Sample::default() }).unwrap();
+        // above the PSI guard (3 x the soft floor) stalls are not about us: a page-cache reader on a host with 30 GiB free changes nothing
+        assert!(m.update(&Sample { at_ms: 0, available: Some(30 * GIB), psi: psi(60.0, 20.0), ..Sample::default() }).is_none());
+        assert_eq!(m.level(), Level::Normal);
+        // below it they count, independently of the floors
+        let t = m.update(&Sample { at_ms: 1000, available: Some(10 * GIB), psi: psi(30.0, 0.0), ..Sample::default() }).unwrap();
         assert_eq!(t.to, Level::Shed);
         assert!(t.reason.0.contains("PSI some"));
-        let t = m.update(&Sample { at_ms: 1000, available: Some(30 * GIB), psi: psi(40.0, 9.0), ..Sample::default() }).unwrap();
+        let t = m.update(&Sample { at_ms: 2000, available: Some(10 * GIB), psi: psi(40.0, 9.0), ..Sample::default() }).unwrap();
         assert_eq!(t.to, Level::Reject);
-        // a quiet PSI with plenty of memory recovers after the calm samples
+        // a quiet PSI recovers after the calm samples
         for i in 0..3 {
-            m.update(&Sample { at_ms: 2000 + i * 1000, available: Some(30 * GIB), psi: psi(0.0, 0.0), ..Sample::default() });
+            m.update(&Sample { at_ms: 3000 + i * 1000, available: Some(10 * GIB), psi: psi(0.0, 0.0), ..Sample::default() });
         }
         assert_eq!(m.level(), Level::Shed);
     }

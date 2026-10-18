@@ -39,6 +39,9 @@ pub struct Policy {
     pub prefix_cap: u64,
     /// An `auto` cache smaller than this is off.
     pub min_useful_cache: u64,
+    /// PSI is system wide and is raised by any reader streaming a file through the page cache (job 910: a `dd` of the KAR file drove `full` to
+    /// 5.2% with 68 GiB available), so it only counts while available memory is below this; above it the stalls are not about us.
+    pub psi_guard_available: u64,
     /// PSI `some avg10` (percent of time stalled) that starts shedding.
     pub psi_some_shed: f64,
     /// PSI `full avg10` that starts refusing requests.
@@ -62,6 +65,7 @@ impl Policy {
             cache_share_percent: 75,
             prefix_cap: if laptop { 24 * GIB } else { 96 * GIB },
             min_useful_cache: GIB,
+            psi_guard_available: 3 * (4 * GIB).max(mem_total / 32 / MIB * MIB),
             psi_some_shed: 20.0,
             psi_full_reject: 5.0,
             swapout_pages_per_s_shed: 25_000,

@@ -78,6 +78,9 @@ impl GovernorConfig {
                 Some(v) => v.trim().parse::<f64>().ok().filter(|f| f.is_finite() && *f >= 0.0).map(Some).ok_or_else(|| format!("{name}={v:?} is not a non-negative number")),
             }
         };
+        if let Some(v) = number("LELEKA_MEMORY_PSI_GUARD_MIB")? {
+            cfg.policy.psi_guard_available = v.saturating_mul(MIB);
+        }
         if let Some(v) = float("LELEKA_MEMORY_PSI_SOME_SHED")? {
             cfg.policy.psi_some_shed = v;
         }
