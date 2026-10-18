@@ -158,6 +158,15 @@ impl Context<'_> {
         }
     }
 }
+const PAGE: usize = 4096;
+/// Extra bytes a ring slot needs to hold three page-aligned supersets next to each other: the pieces start up to one page
+/// early and end up to one page late.
+pub(crate) const ALIGNED_COPY_SLACK: usize = 3 * 2 * PAGE;
+/// `LELEKA_PREFILL_ALIGNED_COPY=0` turns the page-aligned expert copies off (the A/B switch; default on).
+pub(crate) fn aligned_copy_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_ALIGNED_COPY").map_or(true, |v| v != "0"))
+}
 impl<'ctx> MappedExpertBank<'ctx> {
     pub(crate) fn cache_context_matches(&self, context: &Context<'_>) -> bool {
         !self.closed && std::ptr::eq(self.context, context)
@@ -190,6 +199,37 @@ impl<'ctx> MappedExpertBank<'ctx> {
             .bytes()
             .get(span.offset()..end)
             .ok_or(Error::InvalidSize)
+    }
+    /// The 4 KiB-aligned superset of `cache_source(span)` inside the same registered tensor and the offset of the span in it
+    /// (claude/ledger): the DMA engine reads host memory ~15 % faster from page-aligned runs (the expert pieces start at
+    /// `expert * piece_bytes`, i.e. at arbitrary offsets; job 907/9051 and the CUPTI ledger: 36-40 GB/s unaligned, 47-50 aligned).
+    /// The superset is clamped to the tensor (a registered range), so it never reads outside the bank.
+    pub(crate) fn cache_source_aligned(&self, span: &ResidentExpertBankSpan) -> Result<(&[u8], usize)> {
+        let exact = self.cache_source(span)?;
+        let layer = match span.role() {
+            TensorRole::Layer { layer, .. } => layer,
+            _ => return Err(Error::InvalidSize),
+        };
+        let role = match span.role() {
+            TensorRole::Layer { role, .. } => role,
+            _ => return Err(Error::InvalidSize),
+        };
+        let n = usize::from(layer) * 3
+            + match role {
+                LayerRole::FfnGateExperts => 0,
+                LayerRole::FfnUpExperts => 1,
+                LayerRole::FfnDownExperts => 2,
+                _ => return Err(Error::InvalidSize),
+            };
+        let member = self.banks.get(n).ok_or(Error::InvalidSize)?.member.bytes();
+        let base = member.as_ptr() as usize;
+        let (start, end) = (exact.as_ptr() as usize, exact.as_ptr() as usize + exact.len());
+        let a = (start & !(PAGE - 1)).max(base);
+        let b = ((end + PAGE - 1) & !(PAGE - 1)).min(base + member.len());
+        if a > start || b < end {
+            return Err(Error::InvalidSize);
+        }
+        Ok((&member[a - base..b - base], start - a))
     }
     pub(crate) fn retained_span_handle(
         &self,

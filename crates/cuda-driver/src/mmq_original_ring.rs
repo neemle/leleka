@@ -425,6 +425,8 @@ struct Source<'read> {
     job: Option<usize>,
     /// the chunk stream entry of an expert the issuer copies (`begin_prompt_stream`)
     entry: Option<usize>,
+    /// slot offsets of gate, up and down after a page-aligned copy (claude/ledger); `None`: the literal blob layout 0, gu, 2*gu
+    dest: Option<[usize; 3]>,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
 /// The actual source Rc prevents unregister/free during H2D or gathered use.
@@ -590,6 +592,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     slot: None,
                     job: None,
                     entry: None,
+                    dest: None,
                 });
             }
             // With an active chunk stream for this layer, every non-resident expert is the stream's entry.
@@ -756,6 +759,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let api = self.schedule.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
+        let mut new_dest: Option<[usize; 3]> = None;
         if skip_expert_dma() {
             // EXPERIMENTAL diagnostic only (wrong outputs): no expert bytes move; the slot keeps whatever blob it
             // held, so the ring's compute runs alone. Measures the grouped MMQ cost without the PCIe stream.
@@ -779,6 +783,30 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             copy.with_enqueue(|stream| api.copy_registered(destination, staged, stream))?;
             host_events[j % ring].record(copy)?;
             host.issued(j);
+        } else {
+        // page-aligned supersets, side by side in the slot at page offsets (registered banks; falls back when they do not fit)
+        let aligned = if !bank.pageable() && crate::mapped_expert_bank::aligned_copy_enabled() {
+            let mut parts: [(&[u8], usize, usize); 3] = [(&[], 0, 0); 3];
+            let mut off = 0usize;
+            for (i, part) in parts.iter_mut().enumerate() {
+                let (superset, lead) = bank.cache_source_aligned(&source.spans[i])?;
+                *part = (superset, lead, off);
+                off += superset.len().div_ceil(4096) * 4096;
+            }
+            (off <= slot.bytes).then_some(parts)
+        } else {
+            None
+        };
+        if let Some(parts) = aligned {
+            self.submitted = true;
+            self.drained = false;
+            copy.with_enqueue(|stream| {
+                for (superset, _, off) in parts {
+                    api.copy_registered(slot.span.checked_subspan(slot.bytes, off, superset.len())?, superset, stream)?;
+                }
+                Ok(())
+            })?;
+            new_dest = Some([parts[0].2 + parts[0].1, parts[1].2 + parts[1].1, parts[2].2 + parts[2].1]);
         } else {
         let sources = [
             bank.cache_source(&source.spans[0])?,
@@ -808,6 +836,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             Ok(())
         })?;
         }
+        }
         events
             .copied
             .as_mut()
@@ -816,6 +845,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         slot.live = true;
         slot.gathered = false;
         self.sources[index].slot = Some(sl);
+        self.sources[index].dest = new_dest;
         self.stage_next = next;
         Ok(())
     }
@@ -835,6 +865,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let down = formats[2].layout(1)?.raw_weight;
         let sl = source.slot;
         let entry = source.entry;
+        let dest = source.dest;
         let raw = if let Some(raw) = source.resident {
             raw
         } else if let Some(k) = entry {
@@ -868,10 +899,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         .as_ref()
                         .ok_or(Error::ContextPoisoned)?,
                 )?;
+            let at = dest.unwrap_or([0, gu, gu * 2]);
             [
-                slot.span.checked_subspan(slot.bytes, 0, gu)?,
-                slot.span.checked_subspan(slot.bytes, gu, gu)?,
-                slot.span.checked_subspan(slot.bytes, gu * 2, down)?,
+                slot.span.checked_subspan(slot.bytes, at[0], gu)?,
+                slot.span.checked_subspan(slot.bytes, at[1], gu)?,
+                slot.span.checked_subspan(slot.bytes, at[2], down)?,
             ]
         };
         // Destination checks are closed to actual group-bank ranges. All source

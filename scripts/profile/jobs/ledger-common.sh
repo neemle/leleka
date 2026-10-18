@@ -51,7 +51,7 @@ port_long() {
     LELEKA_ORIGINAL_SERVE_KV_RESIDENT=20480 "$@" \
     $BIN --ignored --exact --test-threads=1 --nocapture $T_LONG 2>&1 | stamp | tee $OUT/$label.full | while IFS= read -r line; do
       case "$line" in *"$re"*) n=$((n+1)); [ "$after" -gt 0 ] && [ $n -eq "$after" ] && trig "$label" "$win" "$label";; esac
-      case "$line" in *PREFILL-PROFILE*|*long-smoke*|*"test result"*|*panicked*|*"[lct]"*|*TRIGGER*) printf '%s\n' "${line:0:420}";; esac
+      case "$line" in *PREFILL-PROFILE*|*PREFILL-R*|*long-smoke*|*"test result"*|*panicked*|*"[lct]"*|*TRIGGER*) printf '%s\n' "${line:0:420}";; esac
     done
   echo "rc=${PIPESTATUS[0]} port=$label"; date -u +%FT%TZ
 }
