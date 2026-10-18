@@ -470,11 +470,19 @@ fn original_serve_long_context_streamed_kv_smoke() {
         }
         continue;
     }
+    // LELEKA_SPEC_ARMS: pass p of the prompt is served by arm p % arms (the window policy A/B inside one load);
+    // LELEKA_SMOKE_MIN_P: the request's draft floor (default 0).
+    let spec_arms = stack.spec_arms();
+    let spec_min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     for pass in 0..repeat {
+        if !spec_arms.is_empty() {
+            assert!(stack.select_spec_arm(&spec_arms[pass % spec_arms.len()]));
+        }
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();
+        let long_request = ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, None, 7, spec_min_p, vec![eos as i32]);
         let outcome = stack
-            .serve(&request(prompt, max_new, None, eos), &mut |round| {
+            .serve(&long_request, &mut |round| {
                 tokens.extend_from_slice(round);
                 Ok(())
             }, &mut || false)
@@ -484,7 +492,8 @@ fn original_serve_long_context_streamed_kv_smoke() {
         assert_eq!(stack.health(), None);
         let (prompt_ms, decode_ms) = stack.last_timing();
         eprintln!(
-            "long-smoke prefill pass={pass} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} decode_ms={decode_ms:.1}",
+            "long-smoke prefill pass={pass} arm={} prompt={} prompt_ms={prompt_ms:.1} prefill_tok_s={:.1} decode_ms={decode_ms:.1}",
+            stack.spec_arm(),
             prompt.len(),
             (prompt.len() - 1) as f64 / (prompt_ms / 1e3).max(1e-9)
         );
