@@ -178,6 +178,7 @@ def main(argv):
         q_port.divergence(q, out, ref_run)
         q_port.eos_section(q, out, ref_run)
         q_port.verdict(q, out, env, result)
+        q_port.pooled(q, out, result, ref_run)
     q_port.long_section(q, out, result)
     open_md ="\n".join(out)
     print(open_md)

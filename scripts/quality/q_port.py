@@ -276,3 +276,48 @@ def long_section(q, out, result):
         if vals:
             out.append(f"{name}: lp(198) - lp(271) at 16001 by chunk: " + ", ".join(f"{c}: {v:+.3f}" for c, v in sorted(vals.items()))
                        + f" (spread {max(vals.values()) - min(vals.values()):.3f} nats)\n")
+
+
+def pooled(q, out, result, ref_run="R1-static"):
+    """Pooled comparison: all non-identical Original envelope arms vs all port arms (same reference rows, same positions)."""
+    from q_lib import compare
+    cases = [f"O{i}" for i in range(6)]
+    env_arms = [("R1-static", ["pcie_frac=0"], 0), ("R2-nearcpu", [], 0), ("R3-spec2", [], 0),
+                ("R4-adaptive", ["pcie_frac=0.55"], 0), ("R4-adaptive", ["pcie_frac=0.55"], 1)]
+    env_rows, port_rows, pp_rows = [], [], []
+    for run, keys, k in env_arms:
+        for c in cases:
+            ref, oth = q.path_rows(ref_run, c, []), q.path_rows(run, c, keys, k)
+            if ref and oth:
+                lo, hi = q.meta[c]["n_prompt"] - 1, len(q.paths[c]) - 2
+                env_rows += [dict(r, case=c) for r in compare(ref, oth, lo, hi)]
+    base = "P1-static" if "P1-static" in q.ports else None
+    for run in q.ports:
+        for i in range(6):
+            fr, _ = forced_rows(q, run, i)
+            ref = q.path_rows(ref_run, f"O{i}", [])
+            if fr is None or ref is None:
+                continue
+            lo, hi = gen_rng(q, f"O{i}")
+            port_rows += [dict(r, case=f"O{i}") for r in compare(ref, fr, lo, hi)]
+            if base and run != base:
+                a, _ = forced_rows(q, base, i)
+                if a is not None:
+                    pp_rows += [dict(r, case=f"O{i}") for r in compare(a, fr, lo, hi)]
+    if not env_rows or not port_rows:
+        return
+    out.append("## V2. Pooled over arms\n")
+    out.append("| pool | rows | d_top1 median | d_top1 p99 | d_top1 max | dmax16 p99 | flip rate | largest Original margin at a flip |\n|---|---|---|---|---|---|---|---|")
+    def line(label, rows):
+        s = summary(rows)
+        out.append(f"| {label} | {s['n']} | {fmt(s['d_top1']['median'])} | {fmt(s['d_top1']['p99'])} | {fmt(s['d_top1']['max'])} | {fmt(s['dmax']['p99'])} | "
+                   f"{s['flips'] / s['n'] * 100:.2f}% | {fmt(max(s['flip_margins'], default=0.0))} |")
+        return s
+    result["pool_original"] = line("Original arms vs R1 (pcie 0, near-CPU tier, --spec 2, adaptive repeats 1-2)", env_rows)
+    result["pool_port"] = line(f"port arms vs R1 ({', '.join(q.ports)})", port_rows)
+    worst = max(port_rows, key=lambda r: r["d_top1"])
+    rest = [r for r in port_rows if not (r["case"] == worst["case"] and r["pos"] == worst["pos"])]
+    result["pool_port_wo_worst"] = line(f"same without the worst row ({worst['case']} position {worst['pos']}, d_top1 {worst['d_top1']:.2f}) in every arm", rest)
+    if pp_rows:
+        result["pool_port_port"] = line(f"port arms vs {base} (port's own envelope)", pp_rows)
+    out.append("")
