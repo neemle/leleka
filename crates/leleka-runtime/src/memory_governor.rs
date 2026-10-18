@@ -19,8 +19,9 @@ pub(crate) const CHECKPOINT_BYTES: u64 = 118 << 20;
 /// Replaced by the loader's own report once it has run (`ResidentExpertSourceReport::charged_bytes`).
 pub(crate) const RESIDENT_BANK_BYTES: u64 = 50_300_000_000;
 /// Pinned staging rings, the MTP pack staging, the CPU pool scratch and the empty-prompt checkpoints taken at open.
-/// Provisional until the measured table of `docs/memory-safety.md` (job 91x-mem-inventory) replaces it.
-pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 3 << 30;
+/// Measured on the 5090 (job 911, `docs/memory-safety.md` section 3): the opening steps other than the bank and the K/V image took 2,192 MiB of
+/// `MemAvailable` (dense weights 946, MTP/executor pins 3,061 minus the 3,168 K/V already counted, native head 487, MoE arena 426, pool 38, ...). 2.5 GiB keeps a margin.
+pub(crate) const OTHER_FIXED_ESTIMATE: u64 = 2560 << 20;
 
 /// How the stack was asked to run, as far as memory is concerned.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +37,16 @@ pub(crate) struct StartArgs {
 }
 
 static SAMPLER: Mutex<Option<SamplerGuard>> = Mutex::new(None);
+/// RAM kept for the hot part of a file-mapped expert bank (set by `startup`, read when the prefix budget is resolved at open).
+static MAPPED_WORKING_SET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The pages of a file-mapped expert bank are reclaimable, so `MemAvailable` counts them as free, but they are the working set of every
+/// decode and prefill: a cache sized into them makes the kernel evict experts and swap anonymous memory instead (laptop, WSL2: VmSwap grew
+/// to 4.4 GiB and the swap-out monitor shed repeatedly with a 20 GiB `auto` cache). Half of the host RAM, at most the bank, stays out of
+/// the elastic budget.
+pub(crate) fn mapped_working_set(mem_total: u64, bank_bytes: u64) -> u64 {
+    (mem_total / 2).min(bank_bytes)
+}
 
 fn refusal_error(text: String) -> BackendError {
     BackendError { code: leleka_backend_api::ErrorCode::ResourceExhausted, message: text, retryable: false }
@@ -72,14 +83,20 @@ pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendErro
             &format!("12 QSA layers x {} cells x 1056 B (the pinned host image of the whole serving context)", f.cells),
         ));
     }
-    if !args.expert_source_mapped {
+    if args.expert_source_mapped {
+        let total = g.probe().effective_total().unwrap_or(0);
+        let reserve = mapped_working_set(total, RESIDENT_BANK_BYTES);
+        MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
+        fixed.push(FixedItem::new("expert_bank_working_set", reserve, Space::HostMapped, "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched"));
+    } else {
+        MAPPED_WORKING_SET.store(0, std::sync::atomic::Ordering::Release);
         fixed.push(FixedItem::new("expert_bank_resident", RESIDENT_BANK_BYTES, Space::HostPinned, "routed experts of shard 0 as a RAM copy (--expert-source resident)"));
     }
     fixed.push(FixedItem::new(
         "rings_staging_pool_checkpoints",
         OTHER_FIXED_ESTIMATE,
         Space::HostPinned,
-        "pinned staging rings + MTP staging + CPU pool scratch + empty-prompt checkpoints (provisional, see docs/memory-safety.md)",
+        "dense weights host side, native head, MoE arena, MTP pins, CPU pool, empty-prompt checkpoints (measured, docs/memory-safety.md section 3)",
     ));
     let kar = match args.kar_file_backed {
         Some(true) => KarForm::File { bytes: crate::model_binding::qwen4exp_kar_ple::PINNED_ARCHIVE_BYTES },
@@ -195,6 +212,7 @@ pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_
     use crate::qwen_forward::original_serve_stack::PrefixBudget as View;
     let g = Governor::global()?;
     let policy = g.policy();
+    let complement_pending = complement_pending.saturating_add(MAPPED_WORKING_SET.load(std::sync::atomic::Ordering::Acquire));
     let bytes = match budget {
         View::Off => 0,
         View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
