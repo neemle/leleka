@@ -56,6 +56,9 @@ change: free host memory ...; change: use `--expert-source mapped` ...; change: 
 Missing telemetry (no `MemAvailable`) does not refuse: the plan is *blind*, caches are off and the monitor holds `shed` (fail closed).
 `LELEKA_MEMORY_ENFORCE=0` turns a refusal into a logged note (an emergency override, never a default).
 
+With a **file-mapped expert bank** (`--expert-source mapped`, the laptop form) the hot part of the bank (half of the host RAM, at most the bank) is a fixed item: its pages are reclaimable,
+so `MemAvailable` counts them as free, but every decode touches them; a cache sized into them made the kernel evict experts and swap anonymous memory instead (WSL2 laptop: VmSwap 0.1 -> 4.4 GiB and repeated swap-out sheds with a 20 GiB `auto` cache).
+
 The `auto` prefix budget is decided twice: in the plan from predicted numbers (to refuse early), and again when the stack opens from the memory that
 is really available then (`resolve_prefix_budget`), after the bank is resident. The second one is the one in force.
 
@@ -69,7 +72,7 @@ One sampler thread reads the host every second and feeds a three-level state mac
 | level | entered when (any) | cache owners | requests |
 | --- | --- | --- | --- |
 | `normal` | | caches grow under their budgets | served |
-| `shed` | available < soft floor; PSI `some` avg10 >= 20%; cgroup `memory.high`/`memory.max` events grew; swap-out >= 25,000 pages/s; telemetry unknown | the prefix cache evicts to 3/4 of its size per second (lowest expected-tokens-saved-per-byte first), insertions stop (guard floor = soft floor), conversation checkpoints dropped | served |
+| `shed` | available < soft floor; PSI `some` avg10 >= 20% (PSI counts only while available < 3 x soft floor: it is system wide, and a page-cache reader alone drove `full` to 5.2% with 68 GiB free in job 910); cgroup `memory.high`/`memory.max` events grew; swap-out >= 25,000 pages/s; telemetry unknown | the prefix cache evicts to 3/4 of its size per second (lowest expected-tokens-saved-per-byte first), insertions stop (guard floor = soft floor), conversation checkpoints dropped | served |
 | `reject` | available < hard floor; PSI `full` avg10 >= 5%; cgroup `oom`/`oom_kill` events | the prefix cache is emptied (budget 0), conversation dropped | refused: **503 `memory_pressure`** with `Retry-After` (5/15 s) |
 
 Escalation is immediate; stepping down needs three calm samples and the hysteresis margin, one level at a time. The owner thread applies the directive at
@@ -181,6 +184,7 @@ the 3,168 MiB image that was allocated at open: the pinned K/V does not grow wit
 | `LELEKA_MEMORY_LOCK` | `try` | `off` / `try` / `require` for the sealed memfd |
 | `LELEKA_MEMORY_HEAL` | 1 | pull swapped memfd pages back when the host has room |
 | `LELEKA_MEMORY_SAMPLE_MS`, `_RESIDENCY_S` | 1000, 30 | sampler and residency-guard cadence |
+| `LELEKA_MEMORY_SWAPOUT_PAGES_PER_S`, `_PSI_SOME_SHED`, `_PSI_FULL_REJECT`, `_PSI_GUARD_MIB` | 25000, 20, 5, 3 x soft floor | the other pressure signals (system-wide swap-out rate, PSI limits, and the available memory above which PSI is ignored) |
 | `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB` | 0 | GiB of the mapped expert source page-locked (`--resident-budget-gib`); now clamped to available - soft floor - reserve |
 
 An unparsable override is an error naming the variable (a typo must not silently keep the default of a safety setting). The profiles (`deploy/rust-runtime/profiles/*.json`)
