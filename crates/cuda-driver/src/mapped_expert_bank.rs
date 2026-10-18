@@ -268,6 +268,21 @@ impl<'ctx> MappedExpertBank<'ctx> {
         }
         Ok(pieces)
     }
+    /// `expert_pieces` as 4 KiB-aligned supersets clamped to the member: (address, length, lead) where `lead` is the offset of the
+    /// exact piece inside the superset (claude/ledger; the stream issuer copies the superset and reads the piece at `lead`).
+    pub(crate) fn expert_pieces_aligned(&self, layer: u8, expert: u32) -> Result<[(usize, usize, usize); 3]> {
+        let exact = self.expert_pieces(layer, expert)?;
+        let mut out = [(0usize, 0usize, 0usize); 3];
+        for (role, piece) in out.iter_mut().enumerate() {
+            let member = self.banks[usize::from(layer) * 3 + role].member.bytes();
+            let base = member.as_ptr() as usize;
+            let (start, end) = (exact[role].0, exact[role].0 + exact[role].1);
+            let a = (start & !(PAGE - 1)).max(base);
+            let b = ((end + PAGE - 1) & !(PAGE - 1)).min(base + member.len());
+            *piece = (a, b - a, start - a);
+        }
+        Ok(out)
+    }
     /// True for the low-RAM source: pageable file-mapped banks, no device aliases (see the field).
     pub fn pageable(&self) -> bool {
         self.pageable
