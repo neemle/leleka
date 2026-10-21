@@ -2,7 +2,7 @@
 
 Status 2026-10-21: usable and tested on the reference laptop (Core Ultra 7 265U, 32 GB, one DDR5-5600 module); the
 iGPU and NPU paths and speculation are experimental switches, the CPU path is the baseline. Pure Rust; production
-serving needs no Python and no CUDA. Linux x64 has not been built or run.
+serving needs no Python and no CUDA. Linux x64 builds and passes its unit tests (see Limits) but has not been run with a model.
 
 ## What it is
 
@@ -76,6 +76,6 @@ every number above is out of reach. Do not run it next to large virtual machines
   `docs/cpu-runtime.md`); 20+ tok/s needs dual-channel memory.
 * Custom (non-function) tools are not supported for this model family; tool-call arguments arrive in one piece.
 * The iGPU prefill refuses (and uses the CPU) when free memory is below its estimate; the NPU path does the same.
-* Linux x64 not built; the cross-build uses mingw, so the iGPU worker's wgpu path was exercised on that build only
+* Linux x64: `deploy/Dockerfile.linux-check` builds the workers and the control plane and runs the unit tests of the runtime crates (45 test binaries, all passing, 2026-10-21); no model was loaded and the Linux runtime was not run end to end. The cross-build uses mingw, so the iGPU worker's wgpu path was exercised on that build only
   for startup and a short prompt (the long-prompt GPU path was skipped for lack of memory in the smoke run and
   was tested on the native build earlier).
