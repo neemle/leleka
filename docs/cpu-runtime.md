@@ -73,8 +73,8 @@ Tool-call arguments arrive in one piece when the call ends (the stream decoder b
   teacher-forced logit comparison that would explain it is still to be done. Greedy tokens agreed on the
   prompts tried, but near-ties can flip.
 * The KV cache holds half-precision keys and values (about 49 KB per token, as llama.cpp's default): the worker's default context is 32,768 tokens (1.6 GB). A 131,072-token context would take 6.4 GB; RAM planning for it with the 12 GB model (STRA-204/205/210) and cold-expert streaming (KAR) are not done.
-* One request at a time (by decision); sampling is temperature and top-p over the 1,024 best logits.
-* iGPU/NPU helpers for prefill (STRA-207) are a spike: the NPU driver is present on the reference laptop, OpenVINO is not installed yet.
+* One decode at a time per worker (several conversations can share it through `--cache-slots`); sampling is temperature and top-p over the 1,024 best logits.
+* iGPU and NPU prefill helpers exist as opt-in workers (`docs/igpu-prefill.md`, `docs/npu-service.md`); the packaged Windows runtime is described in `docs/windows-runtime.md`.
 
 ## Decode speed limit on the reference laptop (2026-10-15)
 

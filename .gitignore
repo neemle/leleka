@@ -38,3 +38,4 @@ logs/
 *.kar2
 *.safetensors
 *.bin
+dist/

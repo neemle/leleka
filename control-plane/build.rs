@@ -15,8 +15,9 @@ fn main() {
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
         .warnings(false);
-    // The MSVC linker keeps the quantizer object and needs ggml.c's four helpers; see the file.
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+    // The Windows linkers (MSVC and the mingw one used by the Docker cross-build) keep the quantizer object and
+    // need ggml.c's four helpers; see the file.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         build.file("src/ggml_msvc_stubs.c");
     }
     build.compile("strata_ggml_quants");

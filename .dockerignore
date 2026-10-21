@@ -10,3 +10,7 @@ engine/strata/*
 !engine/strata/LICENSE
 benchmarks/
 docs/
+target/
+dist/
+**/target/
+benchmarks/results/
