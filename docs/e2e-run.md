@@ -222,6 +222,26 @@ behaves as in the live session). Job `947-e2e-replay.sh` (template `scripts/e2e/
 ledger job (9003, running more than three hours), so there is no replay number in this report; the live numbers above are the baseline to compare it with. The adaptive-spec and decode-parity agents were told
 where the corpora and the harness are.
 
+### 7b. Reference-equivalent reruns (943c, 945c) and replay arms (948): queued, not run when this was written
+
+The sessions above ran the **shipped** options, which are not the configuration of the reference runs (115.7 / ~150 tok/s: the Original with `--spec 4 --spec-min-p 0.5`, INT8 K+V with 32,768
+resident cells, the automatic per-layer expert cache of about 9,971 slots). Differences found:
+
+| setting | jobs 943b / 945 (shipped) | reference / reruns 943c, 945c |
+| --- | --- | --- |
+| expert cache | `LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=2048` (run-e2e default, 43-49 % of entries from VRAM) | `auto`, per layer, profile of the 98x/990 jobs, `--gpu-budget` 30 GiB (as the 98x auto-cache jobs) |
+| `--spec-min-p` | not passed (engine default 0 = full window) | 0.5 |
+| MTP draft vocabulary | **not bound**: `leleka-inference` was started without `--mtp-rt-dir`, so `rt_directory` was None and the MTP chain step drafted over the full 248k-row head (about +0.18 ms per step, 3-4 steps per round; ledger agent) | bound: `--mtp-rt-dir ~/leleka-gates/assets/data/mtp-rt` (`draft_vocab.bin`, 106,299 rows, the Original's) |
+| MTP depth / seed / tier adaptation | depth 4 (Original default), seed and adaptive tier at the head defaults | same |
+
+Confirmed from the command lines in `run-e2e.sh` at the time: 943b and 945 had no `--mtp-rt-dir`. Changes made: `run-e2e.sh` now always passes `--mtp-rt-dir $A/data/mtp-rt` (`E2E_NO_RT_DIR=1` reproduces the old
+behaviour); `leleka-deploy` generates `--mtp-rt-dir <mtp pack>` in the engine command (test `server_engine_command_matches_the_documented_one` updated) so `leleka up` binds the draft vocabulary; the replay test honours
+`LELEKA_ORIGINAL_SERVE_RT_DIR`. Jobs (all in `jobs/PRIORITY` below the adaptive-spec and ledger jobs): `943c-e2e-codex-ttt` (conversation cache) and `945c-e2e-codex-crm` (`--prefix-cache-mib auto`), both with
+auto slots, `--spec-min-p 0.5`, the draft vocabulary, the head build, CUPTI off; `948-e2e-replay-arms` (first 30 requests of the 943b capture, four arms: 2048 / auto slots x spec_min_p 0 / 0.5, plus auto + 0.5 without the
+draft vocabulary, each with weighted decode tok/s, tokens per round and tier shares); `947-e2e-replay` is the baseline replay of the full 943b and 945 captures with the shipped options. Results go to
+`rnr5090:~/work/leleka-e2e/runs/{943c-codex-ttt,945c-codex-crm,947-replay,948-replay-arms}/`; if the sessions reach 115+ tok/s the production profile
+(`deploy/rust-runtime/profiles/rtx5090-32g.json`) should carry: expert slots `auto` per layer with the shipped profile file, `--spec-min-p 0.5`, `--gpu-budget` as the 98x auto-cache jobs (30 GiB), and the draft vocabulary (done).
+
 ## 8. Job template
 
 ```sh
