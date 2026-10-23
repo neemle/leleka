@@ -136,8 +136,7 @@ and the drafts differ, so aggregate rates are indicative, n = 1 per arm):
 | aggregate | 52.7 | 68.5 | 67.2 | 69.4 | 65.6 | 65.4 |
 
 At static residency the port is **not** behind the Original on this corpus (+30 % with the default profile; on par, +3 %, when the Original also gets the corpus-own profile, where it
-gains 28 %). The port seeds its tier from the prompt's routing (`prefill.seed`), which the Original does not, so the profile matters little to it. (The earlier gap in docs/decode-parity.md is the
-adaptive regime and the first prompts.)
+gains 28 %). The port seeds its tier from the prompt's routing (`prefill.seed`), which the Original does not, so the profile matters little to it. (docs/decode-parity.md measured the adaptive tier, a different regime; this ledger did not repeat it.)
 
 One round of corpus prompt 1 pass 0 (default profile), traced:
 
@@ -163,7 +162,7 @@ Findings:
    is the ~40 `mtp_original_finite`/`q8_guard` kernels (0.75 us each) of the port's chain. With `LELEKA_ORIGINAL_SERVE_RT_DIR=<mtp pack>` the port's chain step is 0.466 ms (Original 0.421),
    but the draft quality changes: tokens per window and decode tok/s become prompt-dependent (prompt 0 +19 %, prompt 3 -22..-25 %, aggregate -4 %, last two columns), which is why the Original itself
    is at 43-44 tok/s on prompt 3. The default stays the full-vocabulary head; this is a configuration property to decide (e2e bound the subset in `run-e2e.sh`/deploy).
-3. Extra draft + commit work per round: +1.5 ms (5.64 vs 4.10 ms between graphs: more chain launches per window, 1.9 vs 1.9 small graphs but each 100-200 us of launch call and ~0.1 ms of sampling/commit host work).
+3. Extra draft + commit work per round: +1.5 ms (5.64 vs 4.10 ms between graphs: 3.9 small graphs per window against 3.8, each with a 100-200 us launch call (Original 55-125 us) and longer chain steps).
    The per-round overhead matters more as the tier hit rate rises (the PCIe leg shrinks), but at the measured hit rates the port's higher tokens per window pays for it.
 4. Not found: any decode kernel that is slower in the port than the same step in the Original (GR, MoE, GDN, QSA, head per-window sums are within a few percent).
 
