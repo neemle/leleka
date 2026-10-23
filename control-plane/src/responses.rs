@@ -900,6 +900,8 @@ fn parse_request(
 /// pictures, the embeddings file `GENI` takes.
 struct Prepared {
     token_ids: Vec<u32>,
+    /// What `token_ids` is the encoding of (absent once pictures were expanded into the ids).
+    prompt_text: Option<Arc<str>>,
     embeddings: Option<String>,
     keep: crate::vision::Keep,
 }
@@ -992,6 +994,7 @@ async fn expand_images(
     let (path, keep) = vision.combine(&encoded).await.map_err(vision_error)?;
     Ok(Prepared {
         token_ids,
+        prompt_text: None,
         embeddings: Some(path.to_string_lossy().into_owned()),
         keep,
     })
@@ -1035,14 +1038,15 @@ async fn prepare_input_tokens(
     };
     let tokenizer_for_encode = tokenizer.clone();
     let tokenize_span = crate::stage_trace::span("tokenize");
-    let token_ids = match tokio::task::spawn_blocking(move || {
+    let (token_ids, prompt) = match tokio::task::spawn_blocking(move || {
         tokenizer_for_encode
             .encode(&prompt, true)
+            .map(|ids| (ids, prompt))
             .map_err(|error| error.to_string())
     })
     .await
     {
-        Ok(Ok(ids)) => ids,
+        Ok(Ok(encoded)) => encoded,
         Ok(Err(message)) => {
             return Err(Box::new(api_error(
                 StatusCode::BAD_REQUEST,
@@ -1066,6 +1070,7 @@ async fn prepare_input_tokens(
     if images.is_empty() || !encode_images {
         return Ok(Prepared {
             token_ids,
+            prompt_text: Some(Arc::from(prompt)),
             embeddings: None,
             keep: Default::default(),
         });
@@ -1196,6 +1201,7 @@ pub async fn create(
     request.apply_defaults(&state.settings);
     let Prepared {
         token_ids,
+        prompt_text,
         embeddings,
         keep,
     } = match prepare_input_tokens(&state, &mut request, tokenizer.clone(), true).await {
@@ -1266,6 +1272,7 @@ pub async fn create(
         embeddings,
         keep,
         reasoning: reasoning_plan(&request, &state, tokenizer),
+        prompt_text,
     };
     if text_level_engine {
         // What the text-level engine contract cannot carry is the client's error to hear about now, not a 502 after queueing.

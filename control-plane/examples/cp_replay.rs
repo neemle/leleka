@@ -55,19 +55,23 @@ use tokio::{
 };
 
 /// Nanoseconds since the process epoch, shared by the engine thread and the client.
-fn now_ns() -> u64 {
+pub fn now_ns() -> u64 {
     static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
 #[derive(Default)]
-struct EngineMarks {
-    received: AtomicU64,
-    first_delta: AtomicU64,
-    terminal: AtomicU64,
-    prompt_bytes: AtomicU64,
-    prompt_hash: AtomicU64,
+pub struct EngineMarks {
+    pub received: AtomicU64,
+    pub first_delta: AtomicU64,
+    pub terminal: AtomicU64,
+    pub prompt_bytes: AtomicU64,
+    pub prompt_hash: AtomicU64,
 }
+
+/// How long the instant engine waits after taking the prompt before its first token (a real engine needs far longer; the
+/// wait lets the response's opening events leave first, as they do in production).
+static ENGINE_DELAY_MS: AtomicU64 = AtomicU64::new(20);
 
 fn fnv(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
@@ -90,7 +94,7 @@ router or in the error mapping. Let me inspect both with one command and then de
 }
 
 /// An engine with no latency: it records when it got the prompt and answers at once.
-struct InstantBackend {
+pub struct InstantBackend {
     descriptor: leleka_backend_api::ModelDescriptor,
     marks: Arc<EngineMarks>,
     ready: bool,
@@ -98,7 +102,7 @@ struct InstantBackend {
 }
 
 impl InstantBackend {
-    fn new(marks: Arc<EngineMarks>) -> Self {
+    pub fn new(marks: Arc<EngineMarks>) -> Self {
         let text = reply_text();
         let mut pieces = Vec::new();
         let mut current = String::new();
@@ -177,7 +181,9 @@ impl Backend for InstantBackend {
         let reply = self.reply.clone();
         let marks = Arc::clone(&self.marks);
         let input = (request.prompt.len() / 4) as u64;
+        let delay = ENGINE_DELAY_MS.load(Ordering::Relaxed);
         std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(delay));
             for (at, piece) in reply.into_iter().enumerate() {
                 if at == 0 {
                     marks.first_delta.store(now_ns(), Ordering::SeqCst);
@@ -216,10 +222,13 @@ struct Stack {
     server: tokio::task::JoinHandle<()>,
 }
 
-async fn start_stack(tokenizer_dir: &Path) -> Stack {
+async fn start_stack<F>(tokenizer_dir: &Path, make: &F) -> Stack
+where
+    F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
+{
     let tokenizer = Arc::new(Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets"));
     let marks = Arc::new(EngineMarks::default());
-    let backend = InstantBackend::new(marks.clone());
+    let backend = make(marks.clone()).await;
     let config = BackendWorkerConfig {
         tokenizer: tokenizer.clone(),
         model: leleka_backend_api::scripted::ScriptedEngine::fixture_descriptor(),
@@ -244,7 +253,7 @@ async fn start_stack(tokenizer_dir: &Path) -> Stack {
     let (requests, requests_rx) = mpsc::channel(8);
     let (control, control_rx) = mpsc::channel(8);
     let worker = tokio::spawn(run_backend_worker(
-        Box::new(backend),
+        backend,
         config,
         status.clone(),
         stop_rx,
@@ -497,9 +506,21 @@ fn arg(args: &[String], name: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
+#[allow(dead_code)]
 #[tokio::main]
 async fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    run(std::env::args().collect(), async |marks| {
+        Box::new(InstantBackend::new(marks)) as Box<dyn Backend>
+    })
+    .await;
+}
+
+/// The replay with the engine `make` builds: the instant engine in process, or (desktop-core's `cp_replay_grpc`) the same engine
+/// behind the real gRPC runtime server and `GrpcBackend`.
+pub async fn run<F>(args: Vec<String>, make: F)
+where
+    F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
+{
     if args.len() < 3 {
         eprintln!("usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]");
         std::process::exit(2);
@@ -515,9 +536,12 @@ async fn main() {
     let turns: usize = arg(&args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
     let stream = !args.iter().any(|a| a == "--json-response");
     let label = arg(&args, "--label").unwrap_or_else(|| "run".into());
+    if let Some(delay) = arg(&args, "--engine-delay-ms").and_then(|v| v.parse().ok()) {
+        ENGINE_DELAY_MS.store(delay, Ordering::Relaxed);
+    }
     let mut results = Vec::new();
     for &size in &sizes {
-        let stack = start_stack(&tokenizer_dir).await;
+        let stack = start_stack(&tokenizer_dir, &make).await;
         let mut conn = TcpStream::connect(stack.addr).await.unwrap();
         conn.set_nodelay(true).unwrap();
         // pick the round whose prompt is closest to `size` tokens (counted by the server itself)
@@ -534,7 +558,7 @@ async fn main() {
         let _ = stage_trace::drain();
         // a new stack (cold caches) for the measured sequence
         stack.stop().await;
-        let stack = start_stack(&tokenizer_dir).await;
+        let stack = start_stack(&tokenizer_dir, &make).await;
         let mut conn = TcpStream::connect(stack.addr).await.unwrap();
         conn.set_nodelay(true).unwrap();
         let mut rows: Vec<Value> = Vec::new();

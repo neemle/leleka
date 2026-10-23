@@ -188,10 +188,15 @@ async fn prepare(
         .map_err(|error| format!("sampling: {error}"))?;
     let tokenizer = Arc::clone(&config.tokenizer);
     let ids = request.token_ids.clone();
+    let known = request.prompt_text.clone();
     let prompt_span = crate::stage_trace::span("worker_prompt_text");
-    let prompt = tokio::task::spawn_blocking(move || prompt_text(&tokenizer, &ids))
-        .await
-        .map_err(|error| error.to_string())??;
+    let prompt = tokio::task::spawn_blocking(move || match known {
+        // The HTTP layer produced `ids` from this very text; the engine is given the text if the ids still decode to it.
+        Some(text) if tokenizer.decodes_to(&ids, text.as_bytes()) => Ok(text.to_string()),
+        _ => prompt_text(&tokenizer, &ids),
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     drop(prompt_span);
     Ok(api::GenerationRequest {
         request_id: request_id(),
