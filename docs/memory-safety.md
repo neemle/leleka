@@ -233,6 +233,19 @@ The server profile: `auto`, 4096/2048/1024 MiB, lock `try`, heal on. The laptop 
   from the page cache and they were read back once; that is the mapped bank, not the memfd). `memfd_swapped_mib` = 0 on every request, `pswpin/out` 0 (one page of swap-in in B), `MemAvailable` 62.0-62.3 GiB throughout. Same conclusion as job 910: with the host not short of memory a
   page-cache reader does not move the memfd; the conditions that do are in 5.3.
 
+### 5.6 Does the daemon RSS leak? The long soak (queued: jobs 919, 920, 921, 922; NOT YET RUN)
+
+What exists: the `leak` scenario of the memory smoke (time-bounded mixed workload: shared growing sessions, unshared 8k-30k sessions, 100k/180k prompts every 120 requests, 8% cancels, 4% over-long refusals, prefix cache `auto` under constant churn),
+sampled every 30 s: `VmRSS` split into `RssAnon` / `RssFile` / `RssShmem`, `VmSwap`, `MemAvailable`, `Cached`, `Shmem`, active/inactive file, VRAM used and accounted, the prefix store, `mallinfo2` (arena, in use, free, mmapped), threads, fds; a TSV per run
+(`~/work/gpu-runs/mem-logs/*.tsv`, outside Git); at the end it prints, per series, the slope in MiB per 1000 requests after a 25% warm-up with its 95% interval and the Theil-Sen slope (`MEM-LEAK-FIT` lines);
+`scripts/memory/leak_fit.py RUN.tsv` re-fits any run offline and `--compare` lines up arms. Jobs: `919` 7-minute check of the scenario, `920` the 3 h 03 min run (default allocator, `malloc_trim` after every eviction), `921` 45 min with `MALLOC_ARENA_MAX=2`,
+`922` 45 min with `LELEKA_MEMORY_NO_TRIM=1` (what the trim buys); compare 921 and 922 with the first 45 min of 920 (`leak_fit.py --compare 920.tsv:default 921.tsv:arena2 922.tsv:notrim --tmax 2700`). File-mapped experts, so `MemAvailable` stays ~58 GiB (the 15 GiB rule);
+an anonymous or shmem leak shows the same as with the resident bank.
+
+They were submitted at 14:20 and sit behind twelve other agents' jobs (holder FIFO; 9b1 running at 17:40, the 3 h run could start many hours later). Nothing in this section is measured. **What the evidence says today** is only the CRM session of section 8:
+RSS growth = prefix-store growth (6,647 vs 6,748 MiB), then a plateau (+23 MiB in the last 200 s, 8 requests), shmem constant; that is consistent with no leak and does not prove it. The bisect (prefix cache off, CPU pool lookahead off, seed off, K/V imports) is
+prepared as environment switches of the smoke (`LELEKA_MEM_PREFIX_MIB=0`, `LELEKA_ORIGINAL_SERVE_SEED=off`) and has to wait for a slope to bisect.
+
 ### 5.3 Swap A/B under real pressure (WSL2 laptop, cgroup v1 memory controller, 9 GiB limit; sealed memfd 6 GiB, anonymous hog 5 GiB, a reader streaming a 12 GiB file; kernel 5.15)
 
 | arm | memfd swapped out | notes |
