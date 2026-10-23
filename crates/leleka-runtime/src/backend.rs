@@ -4,7 +4,7 @@
 pub(crate) mod original_prompt;
 #[path = "backend_original_serve.rs"]
 mod original_serve;
-pub use original_serve::{ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions};
+pub use original_serve::{ExpertSource, OriginalServeChoice, OriginalServeMode, OriginalServeOptions, PrefixCacheOptions, PrefixTail};
 use crate::experimental::{self as experimental_modes, ExperimentalConfig};
 use crate::model_binding::kar_expert_source::KarExpertSource;
 pub use crate::model_binding::kar_expert_source::{
@@ -3519,6 +3519,9 @@ mod original_serve_prefix_smoke;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_replay.rs"]
 mod original_serve_replay;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[path = "backend_original_serve_ttft.rs"]
+mod original_serve_ttft;
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 #[path = "backend_original_serve_memory_smoke.rs"]
 mod original_serve_memory_smoke;

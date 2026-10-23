@@ -68,9 +68,35 @@ use conversation::{ResumeDevice, ServeConversation};
 
 #[path = "original_serve_prefix.rs"]
 mod prefix;
-pub(crate) use prefix::{PrefixBudget, PrefixConfig};
+pub(crate) use prefix::{PrefixBudget, PrefixConfig, TailMode};
 use prefix::{ChunkOutcome, PrefixDevice, PrefixServe};
 use crate::prefix_cache::{ByteSize, PrefixMatch, PrefixSummary};
+
+/// Stage marks of one request's time to first token (milliseconds since `serve` was entered).
+#[derive(Clone, Copy, Debug)]
+struct TtftMarks {
+    started: Option<Instant>,
+    resumed: f64,
+    prefilled: f64,
+    assembled: f64,
+    first_round: f64,
+}
+impl Default for TtftMarks {
+    fn default() -> Self {
+        Self { started: None, resumed: f64::NAN, prefilled: f64::NAN, assembled: f64::NAN, first_round: f64::NAN }
+    }
+}
+impl TtftMarks {
+    fn start() -> Self {
+        Self { started: Some(Instant::now()), ..Self::default() }
+    }
+    fn since(&self) -> f64 {
+        self.started.map_or(f64::NAN, |at| at.elapsed().as_secs_f64() * 1e3)
+    }
+    fn as_array(&self) -> [f64; 4] {
+        [self.resumed, self.prefilled, self.assembled, self.first_round]
+    }
+}
 
 /// The digest of the pinned model's first shard: part of the prefix cache's namespace.
 const PINNED_MODEL: &str = "sha256:4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3";
@@ -224,6 +250,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     conversation: Option<ServeConversation<StackPoint<'ctx>>>,
     /// The prefix cache (`StackConfig::prefix`); replaces `conversation` when set.
     prefix: Option<PrefixServe<StackState, StackBlock>>,
+    /// The tokens the session holds at the end of a decode that left it settled with the draft ring in step (`TailMode::Reply`).
+    tail_consumed: Option<Vec<i32>>,
     /// Prompt tokens the last request did not read again.
     reused: usize,
     /// Where the conversation cache placed the last request (`reused`, or the re-read checkpoint's length).
@@ -254,6 +282,8 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     refill_due: bool,
     /// Wall-clock milliseconds of the last request's prompt and decode phases (operator measurements).
     timing: (f64, f64),
+    /// Milliseconds since the request entered `serve` at which each stage of the time to first token ended (`ttft_marks`).
+    marks: TtftMarks,
     executor: OriginalPromptExecutor<'ctx>,
     draft: super::session::original_prompt::draft::OriginalDraftSession<'ctx>,
     session: QwenSession<'ctx>,
@@ -433,6 +463,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             context,
             conversation,
             prefix,
+            tail_consumed: None,
             reused: 0,
             resume_point: 0,
             full_policy: mtp_full_policy(&rope),
@@ -461,6 +492,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             refill_pending: false,
             refill_due: false,
             timing: (0.0, 0.0),
+            marks: TtftMarks::default(),
             executor,
             draft,
             session,
@@ -496,6 +528,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, ServeError> {
         self.apply_memory_directive();
+        self.marks = TtftMarks::start();
         let max_context = self.config.max_context;
         let result = run_request(self, request, max_context, emit, cancel);
         self.note_memory();
@@ -598,6 +631,15 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn last_timing(&self) -> (f64, f64) {
         self.timing
+    }
+
+    /// Where the last request's time to first token went: `(resumed, prefilled, assembled, first_round)`, each the
+    /// milliseconds since `serve` was entered when that stage ended (`resumed`: the cache lookup, import and any reset;
+    /// `prefilled`: the prompt chunks, the lent-slot refill and the seed; `assembled`: the verifier (graphs, canonical
+    /// state upload); `first_round`: the first verified round was emitted). NaN for a stage the request did not reach.
+    #[allow(dead_code)]
+    pub(crate) fn ttft_marks(&self) -> [f64; 4] {
+        self.marks.as_array()
     }
 
     /// The VRAM expert tier's counters (`None` when the tier is off).
@@ -776,6 +818,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             residency,
             refill_pending,
             refill_due,
+            marks,
+            prefix,
+            tail_consumed,
             ..
         } = self;
         let binding: &ModelBinding = *binding;
@@ -830,6 +875,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             pcie_mode, &mut queue_refill,
         );
         drop(p);
+        marks.assembled = marks.since();
         // the lent slots' refill copies (queued at the end of the prompt phase) have run behind the assembly: wait for them
         // before a window or the tier's own bookkeeping touches the cache
         if std::mem::take(refill_pending) {
@@ -896,6 +942,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             ple_history,
             policy: &*full_policy,
         };
+        let want_tail = config.prefix.as_ref().is_some_and(|p| p.tail == TailMode::Reply) && prefix.is_some();
+        controller.set_final_draft(want_tail);
+        *tail_consumed = None;
         let host = OriginalServeHost::new(owners, committed, config.max_context as u64, sampling);
         let (served, verifier, outcome) = match host {
             Err(error) => (Err(SpecError::Forward(error)), verifier, None),
@@ -921,7 +970,12 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                                 request.max_new,
                                 request.spec_min_p,
                                 &request.eos,
-                                |tokens| emit(tokens),
+                                |tokens| {
+                                    if marks.first_round.is_nan() {
+                                        marks.first_round = marks.since();
+                                    }
+                                    emit(tokens)
+                                },
                                 &mut *cancel,
                                 || started.elapsed().as_secs_f64() * 1e3,
                             )
@@ -939,13 +993,19 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                         let live = conversation.is_some()
                             && matches!(result, Ok(_) | Err(SpecError::Cancelled))
                             && host.draft_in_step();
-                        if (result.is_ok() && config.settle_state) || live {
+                        // prefix cache, TailMode::Reply: the session settled and the ring in step (the final window was drafted)
+                        let tail = want_tail && result.is_ok() && prefix.is_some() && host.draft_in_step();
+                        if want_tail && result.is_ok() && !tail {
+                            operator_text("prefix tail: the draft ring is not at the session's position; no checkpoint at the end of this decode");
+                        }
+                        if (result.is_ok() && config.settle_state) || live || tail {
                             match host.settle_state(&mut verifier) {
                                 Ok(()) if live => {
                                     if let Some(conversation) = conversation.as_mut() {
                                         conversation.note_live(host.committed().to_vec());
                                     }
                                 }
+                                Ok(()) if tail => *tail_consumed = Some(host.committed().to_vec()),
                                 Ok(()) => {}
                                 Err(error) => {
                                     broken.get_or_insert(error);
@@ -1148,7 +1208,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         let (options, reread_to) = match (&self.prefix, &self.conversation) {
             // the prefix cache reads on its grid and has no turn/root cuts: every checkpoint is a pure function of its tokens
-            (Some(prefix), _) => (PromptOptions { grid: prefix.block_tokens(), ..options }, None),
+            // (a request that resumes between two grid points, from a request-end checkpoint, reads its suffix in as few chunks as the
+            // capacity allows: its states are not grid-canonical anyway)
+            (Some(prefix), _) => (PromptOptions { grid: if resume % prefix.block_tokens() == 0 { prefix.block_tokens() } else { 0 }, ..options }, None),
             (None, Some(conversation)) => (conversation.config().plan_options(options), conversation.reread_to()),
             (None, None) => (options, None),
         };
@@ -1181,6 +1243,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         if self.session.target_origin()?.next_position() != (n as u64 - 1) {
             return Err(Error::IdentityMismatch.into());
         }
+        self.prefix_after_prefill(&request.prompt);
         Ok(())
     }
 
@@ -1226,6 +1289,38 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             super::prefill_profile::end_chunk(first, count);
         }
         ran
+    }
+
+    /// The prefix cache at the end of the prefill: with `TailMode::Prompt` or `Reply` a checkpoint at `n - 1`, where the next turn of
+    /// the session resumes (its prompt starts with this one). A checkpoint that cannot be taken costs only itself.
+    fn prefix_after_prefill(&mut self, prompt: &[i32]) {
+        let Some(mut prefix) = self.prefix.take() else { return };
+        let _span = profile::span("prefix.after_prefill");
+        match prefix.after_prefill(self, prompt) {
+            Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
+                if std::env::var_os("LELEKA_PREFIX_TRACE").is_some() {
+                    operator_text(&format!("prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
+                }
+            }
+            Ok(_) => {}
+            Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the prefill; skipped")),
+        }
+        self.prefix = Some(prefix);
+    }
+
+    /// The end of the decode (`TailMode::Reply`): a checkpoint at the end of the prompt and the committed reply. The session is settled and the
+    /// draft ring stands at its position (`decode_phase` made sure); the cells past the prompt were produced by the decode.
+    fn prefix_after_decode(&mut self, consumed: &[i32]) {
+        let Some(mut prefix) = self.prefix.take() else { return };
+        let _span = profile::span("prefix.after_decode");
+        match prefix.after_decode(self, consumed) {
+            Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
+                operator_text(&format!("prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
+            }
+            Ok(other) => operator_text(&format!("prefix tail (decode end) not taken: {other:?}")),
+            Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the decode; skipped")),
+        }
+        self.prefix = Some(prefix);
     }
 
     /// The prefix cache after a published chunk: a checkpoint at the grid point if the policy wants one. A checkpoint
@@ -1460,6 +1555,13 @@ impl<'a, 'ctx> PrefixDevice for OriginalServeStack<'a, 'ctx> {
         let _p = profile::span("prefix.park_block");
         self.executor.park_block(&self.session, first, tokens).map(StackBlock)
     }
+    fn park_tail(&mut self, first: usize, tokens: usize) -> Result<StackBlock> {
+        if let Some(error) = self.broken {
+            return Err(error);
+        }
+        let _p = profile::span("prefix.park_tail");
+        self.executor.park_block(&self.session, first, tokens).map(StackBlock)
+    }
     fn import(&mut self, state: &StackState, blocks: &[(usize, &StackBlock)]) -> Result<()> {
         if let Some(error) = self.broken {
             return Err(error);
@@ -1546,7 +1648,9 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
     fn prefill(&mut self, request: &ServeRequest, resume: usize, cancel: &mut dyn FnMut() -> bool) -> std::result::Result<(), SpecError> {
         let started = Instant::now();
         self.timing = (0.0, 0.0);
+        self.marks.resumed = self.marks.since();
         let result = self.prefill_phase(request, resume, cancel);
+        self.marks.prefilled = self.marks.since();
         self.timing.0 = started.elapsed().as_secs_f64() * 1e3;
         result
     }
@@ -1559,6 +1663,10 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         let started = Instant::now();
         let tier0 = self.residency.stats;
         let result = self.decode_phase(request, emit, cancel);
+        match (result.is_ok(), self.tail_consumed.take()) {
+            (true, Some(consumed)) if self.broken.is_none() => self.prefix_after_decode(&consumed),
+            _ => {}
+        }
         // an exit before the decode phase queued the refill still refills now; one before it waited still waits
         if std::mem::take(&mut self.refill_due) {
             if let Some(cache) = self.expert_cache.as_mut() {

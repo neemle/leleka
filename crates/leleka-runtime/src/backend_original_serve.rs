@@ -74,9 +74,33 @@ pub(super) fn published_prefix_summary() -> Option<String> {
     PREFIX_SUMMARY.lock().ok().and_then(|cell| cell.clone())
 }
 
+/// `--prefix-cache-tail`: checkpoints at the end of a request, where the agent's next turn resumes (`docs/prefix-cache.md`).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PrefixTail {
+    /// Grid checkpoints only: a hit equals a full read on the chunk grid (the default).
+    #[default]
+    Off,
+    /// Also one at the end of the prompt's prefill (an extra chunk boundary, a prefill state).
+    Prompt,
+    /// Also one at the end of the decode (the model's own decode state, like the Original's live continuation; EXPERIMENTAL).
+    Reply,
+}
+impl PrefixTail {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "off" => Some(Self::Off),
+            "prompt" => Some(Self::Prompt),
+            "reply" => Some(Self::Reply),
+            _ => None,
+        }
+    }
+}
+
 /// `--prefix-cache-mib` / `--prefix-cache-block`: the cross-session prefix cache (`docs/prefix-cache.md`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PrefixCacheOptions {
+    /// Checkpoints at the end of a request (`--prefix-cache-tail`).
+    pub tail: PrefixTail,
     /// Host-RAM budget in bytes: `None` = auto from the memory available when the stack opens, `Some(0)` = off.
     pub budget_bytes: Option<u64>,
     /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
@@ -257,7 +281,7 @@ mod runner {
         GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
         Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
     };
-    use super::{context_fits, OriginalServeOptions, PREFIX_SUMMARY};
+    use super::{context_fits, OriginalServeOptions, PrefixTail, PREFIX_SUMMARY};
     use crate::qwen_forward::{
         contract::Error as ForwardError,
         original_serve_engine::ServeStop,
@@ -547,8 +571,13 @@ mod runner {
         }
         config.conversation = options.conversation();
         if let Some(prefix) = options.prefix_cache.as_ref() {
-            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig};
+            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
             config.prefix = Some(PrefixConfig {
+                tail: match prefix.tail {
+                    PrefixTail::Off => TailMode::Off,
+                    PrefixTail::Prompt => TailMode::Prompt,
+                    PrefixTail::Reply => TailMode::Reply,
+                },
                 budget: match prefix.budget_bytes {
                     None => PrefixBudget::Auto,
                     Some(0) => PrefixBudget::Off,
