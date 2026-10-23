@@ -81,7 +81,7 @@ pub(crate) struct ExpertTierConfig {
     /// Port: the per-request verifier (bank, canonical GDN image, eight window graphs and the commit graph)
     /// is assembled for every decode phase, after the cache; auto sizing keeps this much more free for it.
     pub(crate) decode_reserve_mib: usize,
-    /// `--pcie-frac` (0.55, generate.cpp's default): the share of a group's missed experts staged over PCIe (by the
+    /// `--pcie-frac` (0.45 here; generate.cpp's default is 0.55): the share of a group's missed experts staged over PCIe (by the
     /// copy kernel or DMA, `pcie_mode`). Only used while the tier is on.
     pub(crate) pcie_frac: f64,
     /// `pcie_frac` was set by the operator. Unset, a pageable (low-RAM, file-mapped) bank stages nothing over PCIe:
@@ -117,8 +117,12 @@ impl ExpertTierConfig {
             per_layer: false,
             profile: None,
             reserve_mib: 700,
-            decode_reserve_mib: 1024,
-            pcie_frac: 0.55,
+            // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle (180k smoke
+            // included); 300 gives the auto-sized cache ~+330 slots
+            decode_reserve_mib: 300,
+            // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
+            // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at 2048 slots)
+            pcie_frac: 0.45,
             pcie_frac_set: false,
             pcie_mode: PcieMode::Auto,
             adapt_every: 4,
@@ -1150,7 +1154,7 @@ mod tests {
     #[test]
     fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
         let off = ExpertTierConfig::off();
-        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
+        assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 115);
         // the prompt-routing seed is an opt-in experiment
         assert_eq!((off.seed_swaps, off.seed_keep, off.seed_usage, off.seed_decay), (0, 0.0, 0.0, 1.0));
         assert!(ExpertTierConfig { seed_keep: -1.0, ..off.clone() }.validate().is_err());
@@ -1160,7 +1164,7 @@ mod tests {
         assert_eq!(ExpertTierConfig { slots: 2048, ..off.clone() }.effective_slots(), 2048);
         assert_eq!(ExpertTierConfig { pcie_frac: 0.55, ..off.clone() }.pcie_num(), 141);
         // the default share needs a pinned source; an operator's share applies to a pageable bank too
-        assert_eq!(off.pcie_num_for(false), 141);
+        assert_eq!(off.pcie_num_for(false), 115);
         assert_eq!(off.pcie_num_for(true), 0);
         assert_eq!(ExpertTierConfig { pcie_frac: 0.3, pcie_frac_set: true, ..off.clone() }.pcie_num_for(true), 77);
         assert_eq!(ExpertTierConfig { pcie_frac: 1.0, ..off.clone() }.pcie_num(), 256);
