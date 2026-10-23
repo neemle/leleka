@@ -825,6 +825,21 @@ impl CreateRequest {
     }
 }
 
+/// `Json<Value>` with the body read and parse timed as the stage `http_body_json`; same rejections.
+pub struct TracedJson(pub Json<Value>);
+
+impl<S: Send + Sync> axum::extract::FromRequest<S> for TracedJson {
+    type Rejection = JsonRejection;
+
+    async fn from_request(
+        request: axum::extract::Request,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let _span = crate::stage_trace::span("http_body_json");
+        Json::<Value>::from_request(request, state).await.map(Self)
+    }
+}
+
 fn parse_request(
     state: &AppState,
     body: Result<Json<Value>, JsonRejection>,
@@ -841,6 +856,7 @@ fn parse_request(
             )));
         }
     };
+    let decode = crate::stage_trace::span("request_decode");
     let request: CreateRequest = match serde_json::from_value(body) {
         Ok(request) => request,
         Err(error) => {
@@ -853,7 +869,9 @@ fn parse_request(
             )));
         }
     };
-    if let Err((param, message)) = request.validate() {
+    drop(decode);
+    let validated = crate::stage_trace::time("request_validate", || request.validate());
+    if let Err((param, message)) = validated {
         return Err(Box::new(api_error(
             StatusCode::BAD_REQUEST,
             "invalid_request_error",
@@ -1002,7 +1020,8 @@ async fn prepare_input_tokens(
         append_input(&mut transcript, &request.input);
         request.input = Value::Array(transcript);
     }
-    let (prompt, images) = match render_request(request) {
+    let rendered = crate::stage_trace::time("render", || render_request(request));
+    let (prompt, images) = match rendered {
         Ok(rendered) => rendered,
         Err(message) => {
             return Err(Box::new(api_error(
@@ -1015,6 +1034,7 @@ async fn prepare_input_tokens(
         }
     };
     let tokenizer_for_encode = tokenizer.clone();
+    let tokenize_span = crate::stage_trace::span("tokenize");
     let token_ids = match tokio::task::spawn_blocking(move || {
         tokenizer_for_encode
             .encode(&prompt, true)
@@ -1042,6 +1062,7 @@ async fn prepare_input_tokens(
             )));
         }
     };
+    drop(tokenize_span);
     if images.is_empty() || !encode_images {
         return Ok(Prepared {
             token_ids,
@@ -1119,6 +1140,14 @@ fn queue_error(error: crate::queue::Error) -> Response {
             "the Strata worker command queue closed before request claim",
         ),
     }
+}
+
+/// The `/v1/responses` route: [`create`] with the body read and parse timed.
+pub async fn create_route(
+    state: State<AppState>,
+    body: Result<TracedJson, JsonRejection>,
+) -> Response {
+    create(state, body.map(|traced| traced.0)).await
 }
 
 pub async fn create(
@@ -1271,7 +1300,8 @@ pub async fn create(
     }
     if request.stream {
         let (events, received) = mpsc::channel(16);
-        if let Err(error) = crate::queue::enqueue(
+        let enqueue_span = crate::stage_trace::span("enqueue");
+        let enqueued = crate::queue::enqueue(
             generation,
             GenerationCommand {
                 queue: None,
@@ -1281,8 +1311,9 @@ pub async fn create(
             },
             state.queue_timeout,
         )
-        .await
-        {
+        .await;
+        drop(enqueue_span);
+        if let Err(error) = enqueued {
             return queue_error(error);
         }
         return stream_live_text(
@@ -2370,12 +2401,15 @@ fn stream_live_buffered(
                 let delta = reasoning_stream.finish();
                 if !delta.is_empty() && !send_stream_event(&sender, &mut sequence, "response.reasoning_text.delta", json!({"response_id":id,"item_id":reasoning_id,"output_index":0,"content_index":0,"delta":delta})).await { return; }
             }
+            let post_decode = crate::stage_trace::span("post_decode");
             let decoded = tokio::task::spawn_blocking(move || {
                 decode_generation(&tokenizer, &tokens, thinking, done.finish)
             })
             .await
             .map_err(|e| e.to_string())
             .and_then(|result| result);
+            drop(post_decode);
+            let post_assemble = crate::stage_trace::span("post_assemble");
             let assembled = decoded
                 .and_then(|output| decoded_items(&request, output, &id))
                 .and_then(|(items, reasoning_tokens)| {
@@ -2397,8 +2431,10 @@ fn stream_live_buffered(
                         done.finish == Finish::Length,
                     )
                 });
+            drop(post_assemble);
             match assembled {
                 Ok(trace) => {
+                    let _post_store = crate::stage_trace::span("post_store");
                     if request.store != Some(false)
                         && let Some(history) = &history
                         && let Err(error) = store_response(

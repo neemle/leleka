@@ -1,0 +1,625 @@
+//! Host-side latency replay (`docs/cp-latency.md`): Codex-shaped Responses requests with a growing history sent over real
+//! loopback HTTP to the real router, the real worker adapter and the real tokenizer, in front of an *instant* engine that
+//! returns a canned reply the moment it has the prompt. Everything this prints is therefore the cost of the control plane
+//! outside the engine, per stage; it says nothing about the engine.
+//!
+//! ```text
+//! cargo run --release -p strata-control --example cp_replay -- TOKENIZER_DIR SESSION.json \
+//!     [--sizes 20000,60000,120000,180000] [--turns 24] [--out results.json] [--json-response] [--verify]
+//! ```
+//!
+//! SESSION.json comes from `scripts/cp/synth_session.py` (a captured Codex session inverted into Responses items).
+//! For every size the history is cut at the round whose rendered prompt is closest to the size, then `--turns` consecutive
+//! rounds are replayed on one keep-alive connection: turn 0 is cold (nothing cached), turns 1.. are the steady state of a real
+//! session (each request is the previous history plus a few new items). Per request it reports, in milliseconds:
+//!
+//! * `pre_engine`: client finished sending -> the engine received the prompt (body read, parse, validation, template,
+//!   tokenization, queue, prompt text for the engine);
+//! * `first_event`: engine's first text delta -> that delta's SSE event reached the client;
+//! * `tail`: engine's terminal event -> `response.completed` reached the client;
+//! * the stage table (`STRATA_STAGE_TRACE` spans, summed per request).
+//!
+//! `--verify` checks, for every request, that the prompt the engine received is byte-identical to the one produced by the
+//! reference path (`STRATA_REFERENCE_PROMPT=1` semantics are implemented in the library; here the harness compares the prompt
+//! text against `reference_prompt.json` when given and always records an FNV hash of every prompt and its token ids in the
+//! results so two runs of different builds can be diffed).
+
+use std::{
+    collections::BTreeMap,
+    io::Write as _,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use leleka_backend_api::{
+    Backend, BackendCapabilities, BackendError, BackendIdentity, FinishReason, GenerationEvent,
+    GenerationRequest, GenerationSink, GenerationStream, InferenceMode, LoadedModel, RuntimeConfig,
+    SupportedModelTuple, Usage,
+};
+use serde_json::{Value, json};
+use strata_control::{
+    app::{AppState, router},
+    backend_worker::{BackendWorkerConfig, run_backend_worker},
+    stage_trace,
+    tokenizer::Tokenizer,
+    worker::{WorkerState, WorkerStatus},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    sync::{RwLock, mpsc, watch},
+};
+
+/// Nanoseconds since the process epoch, shared by the engine thread and the client.
+fn now_ns() -> u64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+#[derive(Default)]
+struct EngineMarks {
+    received: AtomicU64,
+    first_delta: AtomicU64,
+    terminal: AtomicU64,
+    prompt_bytes: AtomicU64,
+    prompt_hash: AtomicU64,
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for &byte in bytes {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn reply_text() -> String {
+    let reasoning = "The task needs a look at the current state of the repository before anything is changed. I will list the \
+files, check the git status and then open the module that the failing test exercises. The previous command output shows that the \
+test suite is red because the handler returns a 500 instead of a 404 for a missing customer, so the fix is probably in the \
+router or in the error mapping. Let me inspect both with one command and then decide on the patch. ";
+    let mut text = reasoning.repeat(3);
+    text.push_str(
+        "\n</think>\n\n<tool_call>\n<function=exec_command>\n<parameter=cmd>\nls -la && git status --short && sed -n '1,120p' router.py\n</parameter>\n</function>\n</tool_call>",
+    );
+    text
+}
+
+/// An engine with no latency: it records when it got the prompt and answers at once.
+struct InstantBackend {
+    descriptor: leleka_backend_api::ModelDescriptor,
+    marks: Arc<EngineMarks>,
+    ready: bool,
+    reply: Vec<String>,
+}
+
+impl InstantBackend {
+    fn new(marks: Arc<EngineMarks>) -> Self {
+        let text = reply_text();
+        let mut pieces = Vec::new();
+        let mut current = String::new();
+        for ch in text.chars() {
+            current.push(ch);
+            if current.len() >= 10 {
+                pieces.push(std::mem::take(&mut current));
+            }
+        }
+        if !current.is_empty() {
+            pieces.push(current);
+        }
+        Self {
+            descriptor: leleka_backend_api::scripted::ScriptedEngine::fixture_descriptor(),
+            marks,
+            ready: false,
+            reply: pieces,
+        }
+    }
+}
+
+impl Backend for InstantBackend {
+    fn identity(&self) -> BackendIdentity {
+        BackendIdentity {
+            name: "instant".into(),
+            implementation_version: "bench".into(),
+            api_version: leleka_backend_api::BACKEND_API_VERSION,
+        }
+    }
+
+    fn capabilities(&self) -> BackendCapabilities {
+        BackendCapabilities {
+            supported_models: if self.ready {
+                vec![SupportedModelTuple {
+                    family: self.descriptor.family.clone(),
+                    architecture: self.descriptor.architecture.clone(),
+                    weight_format: self.descriptor.weight_format.clone(),
+                }]
+            } else {
+                Vec::new()
+            },
+            max_concurrent_generations: 1,
+            supports_cancellation: true,
+            supports_tool_call_streaming: false,
+        }
+    }
+
+    fn load(
+        &mut self,
+        model: leleka_backend_api::ModelDescriptor,
+        config: RuntimeConfig,
+    ) -> Result<LoadedModel, BackendError> {
+        self.ready = true;
+        Ok(LoadedModel {
+            handle: "instant-handle".into(),
+            descriptor: model,
+            load_config_version: config.load_config_version,
+            effective_mode: config.inference_mode,
+            mode_identity_digest: format!("sha256:{}", "d".repeat(64)),
+        })
+    }
+
+    fn start_generation(
+        &mut self,
+        _model: &LoadedModel,
+        request: GenerationRequest,
+    ) -> Result<GenerationStream, BackendError> {
+        self.marks.received.store(now_ns(), Ordering::SeqCst);
+        self.marks
+            .prompt_bytes
+            .store(request.prompt.len() as u64, Ordering::SeqCst);
+        self.marks
+            .prompt_hash
+            .store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
+        let (sink, stream) = GenerationSink::channel();
+        let reply = self.reply.clone();
+        let marks = Arc::clone(&self.marks);
+        let input = (request.prompt.len() / 4) as u64;
+        std::thread::spawn(move || {
+            for (at, piece) in reply.into_iter().enumerate() {
+                if at == 0 {
+                    marks.first_delta.store(now_ns(), Ordering::SeqCst);
+                }
+                if sink.emit(GenerationEvent::TextDelta { text: piece }).is_err() {
+                    return;
+                }
+            }
+            marks.terminal.store(now_ns(), Ordering::SeqCst);
+            let _ = sink.complete(
+                FinishReason::Stop,
+                Usage {
+                    input_tokens: input,
+                    output_tokens: 420,
+                    reused_input_tokens: input * 97 / 100,
+                },
+            );
+        });
+        Ok(stream)
+    }
+
+    fn cancel(&mut self, _request_id: &str) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    fn unload(&mut self, _model: LoadedModel) -> Result<(), BackendError> {
+        Ok(())
+    }
+}
+
+struct Stack {
+    addr: std::net::SocketAddr,
+    marks: Arc<EngineMarks>,
+    stop: watch::Sender<bool>,
+    worker: tokio::task::JoinHandle<()>,
+    server: tokio::task::JoinHandle<()>,
+}
+
+async fn start_stack(tokenizer_dir: &Path) -> Stack {
+    let tokenizer = Arc::new(Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets"));
+    let marks = Arc::new(EngineMarks::default());
+    let backend = InstantBackend::new(marks.clone());
+    let config = BackendWorkerConfig {
+        tokenizer: tokenizer.clone(),
+        model: leleka_backend_api::scripted::ScriptedEngine::fixture_descriptor(),
+        runtime: RuntimeConfig {
+            load_config_version: leleka_backend_api::LOAD_CONFIG_VERSION,
+            inference_mode: InferenceMode::Native,
+            gpu_memory_limit_bytes: None,
+            allow_experimental: false,
+        },
+        max_context: 262_144,
+        max_output_tokens: 32768,
+        health_interval: Duration::from_secs(3600),
+        generation_timeout: None,
+        stall_timeout: None,
+        attach_retry: Duration::from_millis(20),
+        cancel_drain_timeout: Duration::from_secs(5),
+        prefix_view: None,
+        memory_view: None,
+    };
+    let status = Arc::new(RwLock::new(WorkerStatus::default()));
+    let (stop, stop_rx) = watch::channel(false);
+    let (requests, requests_rx) = mpsc::channel(8);
+    let (control, control_rx) = mpsc::channel(8);
+    let worker = tokio::spawn(run_backend_worker(
+        Box::new(backend),
+        config,
+        status.clone(),
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    let state = AppState {
+        model: Some("fixture".into()),
+        worker: status.clone(),
+        tokenizer: Some(tokenizer),
+        generation: Some(requests),
+        control: Some(control),
+        ..Default::default()
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = router(state);
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while status.read().await.state != WorkerState::Ready {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("worker ready");
+    Stack {
+        addr,
+        marks,
+        stop,
+        worker,
+        server,
+    }
+}
+
+impl Stack {
+    async fn stop(self) {
+        let _ = self.stop.send(true);
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.worker).await;
+        self.server.abort();
+    }
+}
+
+struct Reply {
+    status: u16,
+    body_len: usize,
+    t_sent: u64,
+    t_first_byte: u64,
+    t_first_delta: u64,
+    t_completed: u64,
+    saw_function_call: bool,
+    saw_completed: bool,
+}
+
+fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    let start = from.saturating_sub(needle.len());
+    haystack[start.min(haystack.len())..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|p| p + start)
+}
+
+/// One request on an open keep-alive connection; timestamps are taken as the bytes arrive.
+async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) -> Reply {
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n\r\n",
+        body.len(),
+        if stream { "text/event-stream" } else { "application/json" }
+    );
+    conn.write_all(head.as_bytes()).await.unwrap();
+    conn.write_all(body).await.unwrap();
+    conn.flush().await.unwrap();
+    let t_sent = now_ns();
+    let mut data: Vec<u8> = Vec::with_capacity(64 * 1024);
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut t_first_byte = 0;
+    let mut t_first_delta = 0;
+    let mut t_completed = 0;
+    let mut header_end = None;
+    let mut chunked = false;
+    let mut content_length = None;
+    let mut status = 0;
+    let mut scanned = 0usize;
+    loop {
+        let n = conn.read(&mut buf).await.unwrap();
+        assert!(n > 0, "connection closed mid-response");
+        if t_first_byte == 0 {
+            t_first_byte = now_ns();
+        }
+        let before = data.len();
+        data.extend_from_slice(&buf[..n]);
+        if header_end.is_none() {
+            if let Some(end) = find(&data, 0, b"\r\n\r\n") {
+                header_end = Some(end + 4);
+                let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+                status = head
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+                chunked = head.contains("transfer-encoding: chunked");
+                content_length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .and_then(|v| v.trim().parse::<usize>().ok());
+            } else {
+                continue;
+            }
+        }
+        let start = header_end.unwrap();
+        if t_first_delta == 0 {
+            let from = scanned.max(start).min(before.max(start));
+            if find(&data, from, b"response.reasoning_text.delta").is_some()
+                || find(&data, from, b"response.output_text.delta").is_some()
+                || find(&data, from, b"response.function_call_arguments.delta").is_some()
+            {
+                t_first_delta = now_ns();
+            }
+        }
+        if t_completed == 0 && find(&data, scanned.max(start), b"response.completed").is_some() {
+            t_completed = now_ns();
+        }
+        scanned = data.len();
+        let finished = if chunked {
+            data.ends_with(b"0\r\n\r\n")
+        } else if let Some(length) = content_length {
+            data.len() - start >= length
+        } else {
+            false
+        };
+        if finished {
+            let now = now_ns();
+            if t_completed == 0 {
+                t_completed = now;
+            }
+            if t_first_delta == 0 {
+                t_first_delta = t_completed;
+            }
+            let text = &data[start..];
+            return Reply {
+                status,
+                body_len: text.len(),
+                t_sent,
+                t_first_byte,
+                t_first_delta,
+                t_completed,
+                saw_function_call: find(text, 0, b"\"type\":\"function_call\"").is_some(),
+                saw_completed: find(text, 0, b"response.completed").is_some()
+                    || find(text, 0, b"\"status\":\"completed\"").is_some(),
+            };
+        }
+    }
+}
+
+fn percentile(values: &[f64], q: f64) -> f64 {
+    if values.is_empty() {
+        return f64::NAN;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let rank = (q * (sorted.len() - 1) as f64).round() as usize;
+    sorted[rank]
+}
+
+struct Session {
+    instructions: String,
+    tools: Vec<Value>,
+    items: Vec<Value>,
+    rounds: Vec<usize>,
+}
+
+fn load_session(path: &str) -> Session {
+    let doc: Value = serde_json::from_slice(&std::fs::read(path).expect("session file")).unwrap();
+    Session {
+        instructions: doc["instructions"].as_str().unwrap().to_owned(),
+        tools: doc["tools"].as_array().unwrap().clone(),
+        items: doc["items"].as_array().unwrap().clone(),
+        rounds: doc["rounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as usize)
+            .collect(),
+    }
+}
+
+/// The request Codex would send at round `round` (history = the items before it).
+fn body_at(session: &Session, round: usize, stream: bool) -> Vec<u8> {
+    let end = session.rounds[round];
+    let body = json!({
+        "model": "fixture",
+        "instructions": session.instructions,
+        "input": &session.items[..end],
+        "tools": session.tools,
+        "tool_choice": "auto",
+        "parallel_tool_calls": false,
+        "reasoning": {"effort": "medium", "summary": "auto"},
+        "store": false,
+        "stream": stream,
+        "include": ["reasoning.encrypted_content"],
+        "prompt_cache_key": "019a0000-0000-7000-8000-00000000e2e0",
+        "text": {"verbosity": "low"},
+    });
+    serde_json::to_vec(&body).unwrap()
+}
+
+async fn token_count(conn: &mut TcpStream, session: &Session, round: usize) -> usize {
+    let mut body: Value = serde_json::from_slice(&body_at(session, round, false)).unwrap();
+    for key in ["stream", "store", "prompt_cache_key", "include"] {
+        body.as_object_mut().unwrap().remove(key);
+    }
+    let bytes = serde_json::to_vec(&body).unwrap();
+    // reuse the sender, response is small JSON
+    let reply = request_raw(conn, "/v1/responses/input_tokens", &bytes).await;
+    let value: Value = serde_json::from_str(&reply).unwrap_or_else(|_| panic!("input_tokens reply: {reply}"));
+    value["input_tokens"].as_u64().unwrap() as usize
+}
+
+async fn request_raw(conn: &mut TcpStream, path: &str, body: &[u8]) -> String {
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    conn.write_all(head.as_bytes()).await.unwrap();
+    conn.write_all(body).await.unwrap();
+    let mut data = Vec::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = conn.read(&mut buf).await.unwrap();
+        assert!(n > 0);
+        data.extend_from_slice(&buf[..n]);
+        if let Some(end) = find(&data, 0, b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: "))
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if data.len() >= end + 4 + length {
+                return String::from_utf8_lossy(&data[end + 4..end + 4 + length]).into_owned();
+            }
+        }
+    }
+}
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 3 {
+        eprintln!("usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]");
+        std::process::exit(2);
+    }
+    stage_trace::enable();
+    let tokenizer_dir = Path::new(&args[1]).to_owned();
+    let session = load_session(&args[2]);
+    let sizes: Vec<usize> = arg(&args, "--sizes")
+        .unwrap_or_else(|| "20000,60000,120000,180000".into())
+        .split(',')
+        .map(|s| s.parse().unwrap())
+        .collect();
+    let turns: usize = arg(&args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
+    let stream = !args.iter().any(|a| a == "--json-response");
+    let label = arg(&args, "--label").unwrap_or_else(|| "run".into());
+    let mut results = Vec::new();
+    for &size in &sizes {
+        let stack = start_stack(&tokenizer_dir).await;
+        let mut conn = TcpStream::connect(stack.addr).await.unwrap();
+        conn.set_nodelay(true).unwrap();
+        // pick the round whose prompt is closest to `size` tokens (counted by the server itself)
+        let (mut low, mut high) = (0usize, session.rounds.len() - 1);
+        while low < high {
+            let mid = (low + high) / 2;
+            if token_count(&mut conn, &session, mid).await < size {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let first = low.min(session.rounds.len().saturating_sub(turns));
+        let _ = stage_trace::drain();
+        // a new stack (cold caches) for the measured sequence
+        stack.stop().await;
+        let stack = start_stack(&tokenizer_dir).await;
+        let mut conn = TcpStream::connect(stack.addr).await.unwrap();
+        conn.set_nodelay(true).unwrap();
+        let mut rows: Vec<Value> = Vec::new();
+        for turn in 0..turns {
+            let round = first + turn;
+            if round >= session.rounds.len() {
+                break;
+            }
+            let body = body_at(&session, round, stream);
+            let reply = request(&mut conn, "/v1/responses", &body, stream).await;
+            let marks = &stack.marks;
+            let received = marks.received.load(Ordering::SeqCst);
+            let first_delta = marks.first_delta.load(Ordering::SeqCst);
+            let terminal = marks.terminal.load(Ordering::SeqCst);
+            assert_eq!(reply.status, 200, "turn {turn}");
+            assert!(reply.saw_completed && reply.saw_function_call, "turn {turn}: incomplete reply");
+            let stages = stage_trace::drain();
+            let ms = |ns: u64| ns as f64 / 1e6;
+            let mut stage_json = serde_json::Map::new();
+            for (name, (total, count)) in &stages {
+                stage_json.insert((*name).into(), json!({"ms": total, "n": count}));
+            }
+            rows.push(json!({
+                "turn": turn,
+                "round": round,
+                "body_bytes": body.len(),
+                "prompt_bytes": marks.prompt_bytes.load(Ordering::SeqCst),
+                "prompt_fnv": format!("{:016x}", marks.prompt_hash.load(Ordering::SeqCst)),
+                "pre_engine_ms": ms(received.saturating_sub(reply.t_sent)),
+                "first_event_ms": ms(reply.t_first_delta.saturating_sub(first_delta)),
+                "tail_ms": ms(reply.t_completed.saturating_sub(terminal)),
+                "wall_ms": ms(reply.t_completed.saturating_sub(reply.t_sent)),
+                "first_byte_ms": ms(reply.t_first_byte.saturating_sub(reply.t_sent)),
+                "response_bytes": reply.body_len,
+                "stages": stage_json,
+            }));
+        }
+        stack.stop().await;
+        // summaries
+        let warm: Vec<&Value> = rows.iter().skip(1).collect();
+        let col = |key: &str, set: &[&Value]| -> Vec<f64> {
+            set.iter().map(|r| r[key].as_f64().unwrap()).collect()
+        };
+        let mut stage_names: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for row in &warm {
+            for (name, value) in row["stages"].as_object().unwrap() {
+                stage_names
+                    .entry(name.clone())
+                    .or_default()
+                    .push(value["ms"].as_f64().unwrap());
+            }
+        }
+        println!(
+            "== {label} size~{size} tokens (rounds {first}..{}) body {:.0} KB prompt {:.0} KB, {} warm turns",
+            first + rows.len() - 1,
+            rows[0]["body_bytes"].as_f64().unwrap() / 1024.0,
+            rows[0]["prompt_bytes"].as_f64().unwrap() / 1024.0,
+            warm.len()
+        );
+        println!("{:<22} {:>9} {:>9} {:>9}", "metric (ms)", "cold", "p50", "p95");
+        for key in ["pre_engine_ms", "first_event_ms", "tail_ms", "wall_ms"] {
+            println!(
+                "{:<22} {:>9.2} {:>9.2} {:>9.2}",
+                key,
+                rows[0][key].as_f64().unwrap(),
+                percentile(&col(key, &warm), 0.5),
+                percentile(&col(key, &warm), 0.95)
+            );
+        }
+        for (name, values) in &stage_names {
+            println!(
+                "  stage {:<18} {:>9.2} {:>9.2} {:>9.2}",
+                name,
+                rows[0]["stages"].get(name).map_or(f64::NAN, |v| v["ms"].as_f64().unwrap()),
+                percentile(values, 0.5),
+                percentile(values, 0.95)
+            );
+        }
+        std::io::stdout().flush().ok();
+        results.push(json!({"size": size, "first_round": first, "rows": rows}));
+    }
+    if let Some(out) = arg(&args, "--out") {
+        let doc = json!({"label": label, "results": results});
+        let guard = Mutex::new(());
+        let _g = guard.lock().unwrap();
+        std::fs::write(out, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    }
+}

@@ -87,6 +87,8 @@ pub mod sampling;
 
 pub mod server_api;
 
+pub mod stage_trace;
+
 pub mod settings;
 
 pub mod mcp;

@@ -188,9 +188,11 @@ async fn prepare(
         .map_err(|error| format!("sampling: {error}"))?;
     let tokenizer = Arc::clone(&config.tokenizer);
     let ids = request.token_ids.clone();
+    let prompt_span = crate::stage_trace::span("worker_prompt_text");
     let prompt = tokio::task::spawn_blocking(move || prompt_text(&tokenizer, &ids))
         .await
         .map_err(|error| error.to_string())??;
+    drop(prompt_span);
     Ok(api::GenerationRequest {
         request_id: request_id(),
         prompt,
@@ -404,6 +406,7 @@ async fn serve_one(
     );
     let started = Instant::now();
     let start = {
+        let _span = crate::stage_trace::span("engine_start");
         let model = loaded.clone();
         on_engine(engine, move |backend| {
             backend.start_generation(&model, request)
@@ -532,7 +535,10 @@ async fn serve_one(
                 first_delta.get_or_insert_with(Instant::now);
                 let piece = stops.push(&text);
                 if !piece.emit.is_empty() {
-                    match text_tokens(&config.tokenizer, &piece.emit) {
+                    let retokenize = crate::stage_trace::time("delta_retokenize", || {
+                        text_tokens(&config.tokenizer, &piece.emit)
+                    });
+                    match retokenize {
                         Ok(ids) => {
                             for id in ids {
                                 delivered += 1;
