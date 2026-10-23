@@ -11,6 +11,8 @@ USAGE
   leleka run --config FILE       the foreground supervisor that systemd starts (engine + gateway + API)
   leleka status [OPTIONS]        service state and readiness
   leleka down [OPTIONS]          stop the systemd service
+  leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
+                                 verification stamps that let a restart skip the hashing (needs a prepared state)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
   leleka version
 
@@ -95,6 +97,7 @@ pub enum Command {
     ExecInherit(Vec<String>),
     Status(UpOptions),
     Down(UpOptions),
+    Verify(UpOptions),
     Profiles(Option<String>),
     Version,
     Help,
@@ -339,6 +342,7 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
         "preflight" => up_options(rest, env).map(Command::Preflight),
         "status" => up_options(rest, env).map(Command::Status),
         "down" => up_options(rest, env).map(Command::Down),
+        "verify" => up_options(rest, env).map(Command::Verify),
         "profiles" => match rest {
             [] => Ok(Command::Profiles(None)),
             [show, name] if show == "show" => Ok(Command::Profiles(Some(name.clone()))),

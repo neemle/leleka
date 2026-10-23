@@ -190,17 +190,27 @@ impl VerifiedGgufFile {
             return Err("GGUF source must be a regular file".into());
         }
         let size = metadata.len();
-        let mut digest = Sha256::new();
-        stream_file_span(&mut file, 0, size, |chunk| {
-            digest.update(chunk);
-            Ok(())
-        })?;
-        let actual: [u8; 32] = digest.finalize().into();
+        let identity = crate::verify_stamp::FileIdentity::of(&metadata);
+        let stamps = crate::verify_stamp::global();
+        // A stamp skips the hash only for this very file in this very state, keyed by the pinned digest.
+        let trusted = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("gguf", &expected, id));
+        let actual: [u8; 32] = if trusted {
+            expected
+        } else {
+            sha256_pipelined(&file, size)?
+        };
         if actual != expected {
             return Err("GGUF artifact SHA256 mismatch".into());
         }
         if file.metadata()?.len() != size {
             return Err("GGUF source size changed during verification".into());
+        }
+        if !trusted
+            && let (Some(stamps), Some(before)) = (stamps, identity)
+            && crate::verify_stamp::FileIdentity::of(&file.metadata()?) == Some(before)
+        {
+            // Only a file that did not change while it was hashed can vouch for itself next time.
+            let _ = stamps.record("gguf", &expected, &before);
         }
         let index = read_index_file(&mut file, size, true)?;
         if file.metadata()?.len() != size {
@@ -405,6 +415,24 @@ fn parse_artifact_digest(value: &str) -> Result<[u8; 32]> {
         *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)?;
     }
     Ok(digest)
+}
+
+/// SHA-256 of the first `size` bytes, hashing while a reader thread keeps the next chunks coming.
+fn sha256_pipelined(file: &File, size: u64) -> Result<[u8; 32]> {
+    crate::readahead::with_read_ahead(file, 0, size, 1, |mut receivers| -> Result<[u8; 32]> {
+        let receiver = receivers.remove(0);
+        let mut digest = Sha256::new();
+        let mut total = 0u64;
+        for item in receiver {
+            let chunk = item?;
+            digest.update(&chunk[..]);
+            total += chunk.len() as u64;
+        }
+        if total != size {
+            return Err("GGUF source ended early during verification".into());
+        }
+        Ok(digest.finalize().into())
+    })
 }
 
 fn stream_file_span(

@@ -274,23 +274,77 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
         }),
     })
 }
+/// What the three source verifications returned. Errors are reduced to text because the verifying threads hand
+/// them over; the callers map each to the same fixed refusal as before.
+struct VerifiedSources {
+    shard0: Result<VerifiedGgufFile, String>,
+    shard1: Result<VerifiedGgufFile, String>,
+    /// `None` when no inherited archive is configured.
+    kar: Option<InputResultKar>,
+}
+
+type InputResultKar = Result<leleka_model_format::kar::VerifiedKarPleArtifact, InputBindingError>;
+
+/// Verify shard 0, shard 1 and the inherited KAR archive at the same time. They are independent files; the
+/// SHA-256 of each is sequential, so the wall time is the slowest one instead of their sum. Each verification
+/// is the very function the sequential load used (full hash, strict index, pinned profile), and the results are
+/// consumed in the original order, so every refusal is the same as before.
+fn verify_sources_parallel(config: &NativeBackendConfig, want_kar: bool) -> VerifiedSources {
+    use std::time::Instant;
+    let begun = Instant::now();
+    let result = std::thread::scope(|scope| {
+        let shard1 = scope.spawn(|| {
+            let started = Instant::now();
+            let result = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|e| e.to_string());
+            crate::load_clock::span("shard1_sha256_and_index", started);
+            result
+        });
+        let kar = config.kar_ple_inherited.as_ref().filter(|_| want_kar).map(|archive| {
+            scope.spawn(move || {
+                let started = Instant::now();
+                let result = crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive);
+                crate::load_clock::span("kar_inspect_verify", started);
+                result
+            })
+        });
+        let started = Instant::now();
+        let shard0 = VerifiedGgufFile::open(&config.shard0, SHARD0).map_err(|e| e.to_string());
+        crate::load_clock::span("shard0_sha256_and_index", started);
+        VerifiedSources {
+            shard0,
+            shard1: shard1.join().unwrap_or_else(|_| Err("verification thread failed".into())),
+            kar: kar.map(|handle| handle.join().unwrap_or(Err(InputBindingError::Busy))),
+        }
+    });
+    crate::load_clock::span("sources_verified_in_parallel_wall", begun);
+    result
+}
+
 /// `leleka-inference --verify-only`: the load-time verification of the sources (both shards, the KAR archive)
 /// and nothing else: no CUDA, no GPU, no model state. Prints the `leleka-load-time` lines and returns.
 /// It uses exactly the functions of `serve_load`, so what it measures is what a start spends.
 pub fn verify_sources_only(config: NativeBackendConfig) -> Result<(), BackendError> {
     crate::load_clock::begin();
-    VerifiedGgufFile::open(&config.shard0, SHARD0)
-        .map_err(|_| invalid("pinned shard 0 verification failed"))?;
-    crate::load_clock::lap("shard0_sha256_and_index");
-    VerifiedGgufFile::open(&config.shard1, SHARD1)
-        .map_err(|_| invalid("pinned shard 1 verification failed"))?;
-    crate::load_clock::lap("shard1_sha256_and_index");
-    if let Some(archive) = config.kar_ple_inherited.as_ref() {
-        crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive)
-            .map_err(|_| invalid("pinned KAR archive verification failed"))?;
-        crate::load_clock::lap("kar_inspect_verify");
+    let sources = verify_sources_parallel(&config, true);
+    sources.shard0.map_err(|_| invalid("pinned shard 0 verification failed"))?;
+    sources.shard1.map_err(|_| invalid("pinned shard 1 verification failed"))?;
+    if let Some(kar) = sources.kar {
+        kar.map_err(|_| invalid("pinned KAR archive verification failed"))?;
     }
+    crate::load_clock::lap("all_sources_verified");
     Ok(())
+}
+
+/// `leleka-inference --kar-attested-by-stamp`: the parent copied the sealed archive from a file whose verification
+/// stamp matched and was unchanged while it was copied; skip hashing the memfd again. Never implied.
+pub fn set_archive_attested() {
+    leleka_model_format::verify_stamp::set_attested_archive();
+}
+
+/// Operator switch of `leleka-inference --verify-stamps DIR [--verify-rehash]`: a file that matched its pinned
+/// digest before and is unchanged (device, inode, size, mtime, ctime) is not hashed again. Set once, before Load.
+pub fn set_verify_stamps(directory: PathBuf, rehash: bool) -> bool {
+    leleka_model_format::verify_stamp::set_global(leleka_model_format::verify_stamp::VerifyStamps::new(directory, rehash))
 }
 
 /// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): pure over the
@@ -1132,11 +1186,22 @@ fn serve_load(
     let retained_scratch = optimized.is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::RetainedScratch | OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
     let adaptive_slots = optimized.is_some_and(|options| options.policy == OptimizedOwnerPolicy::AdaptiveSlots);
     let resident_owners = optimized.is_some_and(|options| matches!(options.policy, OptimizedOwnerPolicy::ResidentOwners | OptimizedOwnerPolicy::AdaptiveSlots));
-    let (shard0, expert_capture) = (if resident_owners {
+    // The Original path (no capture variants) verifies shard 0, shard 1 and the inherited archive at once;
+    // the capture variants of the optimized modes read shard 0 incrementally and keep the sequential order.
+    let parallel_sources = !resident_owners && !streamed_spill;
+    let archive_wanted = matches!(&requested.inference_mode, InferenceMode::ExperimentalMtp { profile_id } if profile_id == KAR_MTP_PROFILE);
+    let mut prefetched = if parallel_sources {
+        Some(verify_sources_parallel(&config, archive_wanted))
+    } else {
+        None
+    };
+    let (shard0, expert_capture) = (if let Some(sources) = prefetched.as_mut() {
+        std::mem::replace(&mut sources.shard0, Err(String::new())).map(|shard| (shard, None)).map_err(|_| ())
+    } else if resident_owners {
         Qwen4ExpArtifact::open_shard0_with_expert_capture_incremental(
             &config.shard0, SHARD0,
             config.kar_ple_inherited.as_ref().map(InheritedKarArchive::expert_capture_observation),
-        ).map(|(shard, capture)| (shard, Some(capture)))
+        ).map(|(shard, capture)| (shard, Some(capture))).map_err(|_| ())
     } else if streamed_spill {
         // Borrow metadata only from the operator's actual owned sealed archive.
         // Capture's provisional errors remain deferred to the old bank boundary;
@@ -1144,18 +1209,23 @@ fn serve_load(
         Qwen4ExpArtifact::open_shard0_with_expert_capture(
             &config.shard0, SHARD0,
             config.kar_ple_inherited.as_ref().map(InheritedKarArchive::expert_capture_observation),
-        ).map(|(shard, capture)| (shard, Some(capture)))
+        ).map(|(shard, capture)| (shard, Some(capture))).map_err(|_| ())
     } else {
-        VerifiedGgufFile::open(&config.shard0, SHARD0).map(|shard| (shard, None))
+        VerifiedGgufFile::open(&config.shard0, SHARD0).map(|shard| (shard, None)).map_err(|_| ())
     }).map_err(|_| load_failure(LoadPhase::Shard0, invalid("pinned shard 0 verification failed")))?;
-    crate::load_clock::lap("shard0_sha256_and_index");
-    let shard1 = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| {
+    crate::load_clock::lap("shard0_result");
+    let shard1 = (if let Some(sources) = prefetched.as_mut() {
+        std::mem::replace(&mut sources.shard1, Err(String::new())).map_err(|_| ())
+    } else {
+        VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| ())
+    }).map_err(|_| {
         load_failure(
             LoadPhase::Shard1,
             invalid("pinned shard 1 verification failed"),
         )
     })?;
-    crate::load_clock::lap("shard1_sha256_and_index");
+    crate::load_clock::lap("shard1_result");
+    let mut prefetched_kar = prefetched.and_then(|sources| sources.kar);
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
         .map_err(|_| load_failure(LoadPhase::Artifact, invalid("pinned model binding failed")))?;
     let metadata = artifact.tokenizer();
@@ -1207,9 +1277,16 @@ fn serve_load(
                 .ok_or_else(|| unsupported("MTP operator source is absent"))?;
             if profile_id == KAR_MTP_PROFILE {
                 if let Some(kar) = config.kar_ple_inherited.as_ref() {
-                    ModelBinding::from_artifact_with_inherited_kar_mtp(
-                        artifact, kar, source, staging,
-                    )
+                    match prefetched_kar.take() {
+                        Some(verified) => verified.and_then(|verified| {
+                            ModelBinding::from_artifact_with_verified_kar_mtp(
+                                artifact, verified, source, staging,
+                            )
+                        }),
+                        None => ModelBinding::from_artifact_with_inherited_kar_mtp(
+                            artifact, kar, source, staging,
+                        ),
+                    }
                 } else {
                     let (kar, kar_staging) = config
                         .kar_ple_source

@@ -609,6 +609,37 @@ fn fused_integrity_scan_preserves_crc_bits_boundaries_and_sha_precedence() {
             KarError::Integrity("KAR full archive SHA-256 mismatch")
         ));
     }
+    // The file-backed (read-ahead) scan agrees with the stream scan on every verdict: a changed payload byte
+    // is a SHA mismatch even though the section CRC fails too, and a longer or shorter file is refused.
+    for at in [800usize, 1100] {
+        let mut changed = bytes.clone();
+        changed[at] ^= 1;
+        let changed_fixture = Fixture::new(&changed);
+        let mut changed_inspection = changed_fixture.inspect();
+        let error = changed_inspection
+            .verify_integrity(bytes.len() as u64, &pin)
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            KarError::Integrity("KAR full archive SHA-256 mismatch")
+        ));
+    }
+    let mut short_inspection = Fixture::new(&bytes).inspect();
+    let error = short_inspection
+        .verify_integrity(bytes.len() as u64 + 1, &pin)
+        .unwrap_err();
+    assert!(
+        matches!(error, KarError::Io(_) | KarError::Range(_)),
+        "{error:?}"
+    );
+    let mut bad_crc_inspection = bad_fixture.inspect();
+    let error = bad_crc_inspection
+        .verify_integrity(bad_crc.len() as u64, &bad_pin)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        KarError::Integrity("KAR payload CRC-32 mismatch")
+    ));
     // The public verifier still goes through the combined scan before mapping;
     // no successful serving capability can be minted from this miniature file.
     let error = VerifiedKarPleArtifact::verify(

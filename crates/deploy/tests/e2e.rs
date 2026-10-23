@@ -287,6 +287,27 @@ fn lifecycle(source: KarSource) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
     assert_eq!(calls.matches("leleka-inference ").count(), 2, "{calls}");
     assert_eq!(calls.matches("load-mtp").count(), 2, "{calls}");
+    // The first engine hashed the sealed archive; the restarted one is told the same memfd was verified already
+    // (stamps are on by default), and both get the stamp directory.
+    let starts: Vec<&str> = calls
+        .lines()
+        .filter(|l| l.starts_with("leleka-inference "))
+        .collect();
+    assert!(
+        starts.iter().all(|l| l.contains("--verify-stamps")),
+        "{calls}"
+    );
+    assert!(
+        !starts[0].contains("--kar-attested-by-stamp"),
+        "{}",
+        starts[0]
+    );
+    assert_eq!(
+        starts[1].contains("--kar-attested-by-stamp"),
+        source == KarSource::Memfd,
+        "{}",
+        starts[1]
+    );
     // The sealed descriptor was reused, not copied again (one process held it the whole time).
     assert!(!supervisor.try_wait().unwrap().is_some());
 

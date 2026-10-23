@@ -10,9 +10,10 @@ use crate::{
     facts::parse_env_file,
     http,
     layout::{MTP_PROFILE, Paths},
-    profile::{ARCHIVE_BYTES, KarSource},
+    profile::{ARCHIVE_BYTES, KarSource, archive_sha256},
     sealed,
 };
+use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -255,6 +256,12 @@ struct Supervisor {
     status_path: PathBuf,
     shutdown: watch::Receiver<bool>,
     archive: Option<File>,
+    /// Identity of the file the sealed archive was copied from (device, inode, size, mtime, ctime), when stable.
+    source_identity: Option<FileIdentity>,
+    /// The sealed archive is known to match its pinned digest (stamp of its source file, or a previous engine of
+    /// this supervisor verified this very memfd): the engine is told not to hash it again.
+    archive_attested: bool,
+    stamps: VerifyStamps,
     api_addr: SocketAddr,
     engine_addr: SocketAddr,
     daemon_addr: SocketAddr,
@@ -277,7 +284,13 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     let config =
         RunConfig::read(&options.config).map_err(|message| Failure { code: 2, message })?;
     let paths = config.paths();
-    for dir in [paths.logs(), paths.run_dir(), paths.mtp_staging()] {
+    let stamps_dir = paths.engine_stamps();
+    for dir in [
+        paths.logs(),
+        paths.run_dir(),
+        paths.mtp_staging(),
+        stamps_dir.clone(),
+    ] {
         std::fs::create_dir_all(&dir).map_err(|e| Failure {
             code: 2,
             message: format!("cannot create {}: {e}", dir.display()),
@@ -286,8 +299,9 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ =
-            std::fs::set_permissions(paths.mtp_staging(), std::fs::Permissions::from_mode(0o700));
+        for private in [paths.mtp_staging(), stamps_dir.clone()] {
+            let _ = std::fs::set_permissions(private, std::fs::Permissions::from_mode(0o700));
+        }
     }
     let env_text = std::fs::read_to_string(paths.env_file()).map_err(|e| Failure {
         code: 2,
@@ -363,6 +377,9 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
         },
         shutdown: stop_rx,
         archive: None,
+        source_identity: None,
+        archive_attested: false,
+        stamps: VerifyStamps::new(stamps_dir, false),
         api_addr,
         engine_addr,
         daemon_addr,
@@ -520,20 +537,39 @@ impl Supervisor {
                     kar.display()
                 ));
                 let started = Instant::now();
+                // A stamp of the archive file (written after a start whose engine hashed the copy) lets the engine
+                // skip the hash of the memfd; it applies only if the file is still in the stamped state before
+                // AND after the copy.
+                let before = std::fs::File::open(&kar)
+                    .and_then(|f| f.metadata())
+                    .ok()
+                    .and_then(|m| FileIdentity::of(&m));
+                let stamped = self.config.verify_stamps
+                    && before
+                        .is_some_and(|id| self.stamps.trusts("kar-source", &archive_sha256(), &id));
                 let log = &self.log;
-                let sealed = sealed::seal_file(&kar, Some(ARCHIVE_BYTES), &mut |done, total| {
-                    log.line(&format!(
-                        "sealing archive: {:.1} of {:.1} GiB",
-                        done as f64 / 1073741824.0,
-                        total as f64 / 1073741824.0
-                    ));
-                });
+                let sealed = sealed::seal_file_with_identity(
+                    &kar,
+                    Some(ARCHIVE_BYTES),
+                    &mut |done, total| {
+                        log.line(&format!(
+                            "sealing archive: {:.1} of {:.1} GiB",
+                            done as f64 / 1073741824.0,
+                            total as f64 / 1073741824.0
+                        ));
+                    },
+                );
                 match sealed {
-                    Ok(file) => {
+                    Ok((file, identity)) => {
                         self.log.line(&format!(
                             "sealed memfd ready in {:.1}s",
                             started.elapsed().as_secs_f32()
                         ));
+                        self.source_identity = identity;
+                        self.archive_attested = stamped && identity == before;
+                        if self.archive_attested {
+                            self.log.line("the archive file matches its verification stamp: the engine will not hash the copy again");
+                        }
                         Some(file)
                     }
                     Err(message) => return fail(1, format!("cannot seal the archive: {message}")),
@@ -689,7 +725,10 @@ impl Supervisor {
             ),
             None => (KarArg::File, None),
         };
-        let engine_args = self.config.engine_args(kar_arg);
+        let mut engine_args = self.config.engine_args(kar_arg);
+        if self.archive_attested && stdin.is_some() {
+            engine_args.push("--kar-attested-by-stamp".into());
+        }
         let mut engine = if stdin.is_some() {
             let mut args = vec![
                 "exec-inherit".to_owned(),
@@ -712,6 +751,27 @@ impl Supervisor {
             self.kill_children(&mut [Some(&mut engine)]).await;
             self.pids[0] = None;
             return Err(flow);
+        }
+        // The engine hashed the sealed copy (or was told it matched). Either way this memfd is known good for the
+        // life of this supervisor, so a restarted engine need not hash it again; and when the copy came from a file
+        // in a stable state, record that state so the next start of the service can skip the hash too.
+        if self.config.verify_stamps && self.archive.is_some() {
+            if !self.archive_attested
+                && let Some(identity) = self.source_identity
+            {
+                match self
+                    .stamps
+                    .record("kar-source", &archive_sha256(), &identity)
+                {
+                    Ok(()) => self
+                        .log
+                        .line("recorded the verification stamp of the archive file"),
+                    Err(error) => self
+                        .log
+                        .line(&format!("could not record the archive stamp: {error}")),
+                }
+            }
+            self.archive_attested = true;
         }
         Ok(engine)
     }

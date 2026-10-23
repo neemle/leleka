@@ -112,6 +112,11 @@ impl Paths {
     pub fn stamps(&self) -> PathBuf {
         self.dirs.state.join("stamps")
     }
+    /// Verification stamps of the engine (`leleka-inference --verify-stamps`) and of the archive file
+    /// (`kar-source`, written by the supervisor). Private to the service account.
+    pub fn engine_stamps(&self) -> PathBuf {
+        self.stamps().join("engine")
+    }
     pub fn mtp_staging(&self) -> PathBuf {
         self.dirs.state.join("mtp-staging")
     }

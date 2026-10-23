@@ -113,6 +113,16 @@ fn the_cublas_pin_matches_the_tool_and_the_documentation() {
     }
 }
 
+#[test]
+fn the_pinned_archive_digest_of_the_stamps_is_the_one_the_engine_pins() {
+    let engine = read("crates/leleka-runtime/src/model_binding/qwen4exp_kar_ple.rs");
+    assert!(
+        engine.contains(leleka_deploy::profile::ARCHIVE_SHA256_HEX),
+        "the archive digest the supervisor stamps differs from the engine's pin"
+    );
+    assert_eq!(leleka_deploy::profile::archive_sha256().len(), 32);
+}
+
 #[cfg(unix)]
 #[test]
 fn install_script_is_valid_sh_and_verifies_before_it_runs() {
