@@ -37,10 +37,11 @@ def load_orig_logpos(run_dir):
     for line in open(os.path.join(run_dir, "logpos"), errors="replace"):
         row = parse_row(line)
         if row is None: continue
-        if prev is None or row.pos <= prev: segments.append({})
+        if prev is None or row.pos != prev + 1: segments.append({})
         prev = row.pos
         segments[-1][row.pos] = row
-    names = [n for n in open(os.path.join(run_dir, "reqs.txt.names")).read().split("\n") if n]
+    nf = os.path.join(run_dir, "reqs.txt.names")
+    names = [n for n in open(nf).read().split(chr(10)) if n] if os.path.exists(nf) else []
     return segments, names
 
 def load_case(cases_dir, name):

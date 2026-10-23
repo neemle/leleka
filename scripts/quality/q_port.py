@@ -358,7 +358,7 @@ def retrieval_section(q, out, result):
     from q_lib import orig_reads
     run = "RET-orig-read"
     pf = os.path.join(q.d, "runs", "RET-port-forced", "port.log")
-    if run not in q.reads or not os.path.exists(pf):
+    if not os.path.exists(os.path.join(q.d, "runs", run, "logpos")) or not os.path.exists(pf):
         return
     import re
     reqs = [n for n in open(os.path.join(q.d, "runs", run, "reqs.txt")).read().split("\n") if n and n != "QUIT"]
@@ -380,7 +380,7 @@ def retrieval_section(q, out, result):
         line = [l for l in open(os.path.join(q.d, "runs", run, "reqs.txt")).read().split("\n") if l.startswith("GEN 1 ")][1 if n == 100000 else 3]
         path = [int(x) for x in line[len("GEN 1 "):].split(",")]
         rows = valid_rows(p["windows"], path)
-        lo, hi = n - 1, len(path) - 2
+        lo, hi = n, len(path) - 2          # the resumed Original request logs from the first answer row's input (position n)
         cmp_ = compare(o, rows, lo, hi)
         if not cmp_:
             continue
