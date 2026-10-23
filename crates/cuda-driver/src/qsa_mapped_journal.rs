@@ -297,7 +297,8 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  /// Copy the pages `first_page..first_page + pages` of the reachable prefix out of the host image.
  pub fn export_pages(&self,first_page:usize,pages:usize,out:&mut Vec<u8>)->Result<()>{
   self.validate_context(self.owner.context)?;
-  if pages==0||first_page.checked_add(pages).is_none_or(|e|e>self.end/4){return Err(Error::InvalidQwenShape)}
+  // whole pages up to the one holding the last reachable cell (a request-end checkpoint ends inside a page)
+  if pages==0||first_page.checked_add(pages).is_none_or(|e|e>self.end.div_ceil(4)){return Err(Error::InvalidQwenShape)}
   // the GPU wrote these cells through the mapped alias; every public writer drains, this keeps the read ordered after it
   self.owner.context.synchronize()?;
   out.clear();out.try_reserve_exact(pages*Self::HOST_PAGE_BYTES).map_err(|_|Error::HostAllocation)?;out.resize(pages*Self::HOST_PAGE_BYTES,0);

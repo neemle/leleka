@@ -122,10 +122,13 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
  /// Bytes of the cells `first..first + tokens` of this layer as a prefix-cache span (host K/V pages and pooled index
  /// rows). `first` and `tokens` are multiples of four and lie below the layer's end.
  pub(in crate::qwen_forward) fn export_span(&self,first:usize,tokens:usize)->Result<ParkedLayerSpan>{
-  if first%4!=0||tokens%4!=0||tokens==0||first+tokens>self.current.next_position() as usize{return Err(Error::InvalidPosition)}
+  // `tokens` is a multiple of four for a grid block; a request-end checkpoint ends anywhere: whole pages cover its cells, and only the
+  // complete 4-cell rows of the index image are copied (the checkpoint's tail carries the partial one)
+  if first%4!=0||tokens==0||first+tokens>self.current.next_position() as usize{return Err(Error::InvalidPosition)}
   let(mut kv,mut index)=(Vec::new(),Vec::new());
-  {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_kv");self.kv.export_pages(first/4,tokens/4,&mut kv).map_err(device_error)?;}
-  {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_index");self.index.export_rows(first/4,tokens/4,&mut index).map_err(device_error)?;}
+  {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_kv");self.kv.export_pages(first/4,(first+tokens).div_ceil(4)-first/4,&mut kv).map_err(device_error)?;}
+  let rows=(first+tokens)/4-first/4;
+  if rows>0 {let _p=crate::qwen_forward::original_serve_profile::span("prefix.export_index");self.index.export_rows(first/4,rows,&mut index).map_err(device_error)?;}
   Ok(ParkedLayerSpan{first_token:first,tokens,kv,index})
  }
  /// The tail of the layer's index checkpoint at its current end (what `import` needs besides the spans).
@@ -139,7 +142,7 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
   tail:&[u8],spans:&[&ParkedLayerSpan],end:usize,ws:&mut NativeBatchWorkspace<'ctx>)->Result<ResidentQsaPrior<'ctx>>{
   cache.validate(binding)?;let origin=session.target_origin()?;let context=cache.retained_context(binding,session.mtp_context()?)?;
   if !std::ptr::eq(context,self.context)||!self.current.0.binding.matches(&binding.identity()){return Err(Error::IdentityMismatch)}
-  let index_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.index[..])).collect();
+  let index_spans:Vec<(usize,&[u8])>=spans.iter().filter(|s|!s.index.is_empty()).map(|s|(s.first_token/4,&s.index[..])).collect();
   let kv_spans:Vec<(usize,&[u8])>=spans.iter().map(|s|(s.first_token/4,&s.kv[..])).collect();
   let index={let _p=crate::qwen_forward::original_serve_profile::span("prefix.layer_index");self.index.import(ws,&index_spans,tail,end).map_err(device_error)};
   let kv={let _p=crate::qwen_forward::original_serve_profile::span("prefix.layer_kv");self.kv.import_pages(ws,&kv_spans,end).map_err(device_error)};

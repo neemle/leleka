@@ -63,6 +63,9 @@ struct Request {
 }
 pub(crate) struct OriginalSpecController {
     config:SpecConfig,policy:DraftPolicy,suffix:SuffixDrafter,request:Option<Request>,rounds:u64,failed:bool,owner:Rc<()>,
+    /// Draft the window after the LAST round too (generate.cpp skips it on EOS/length), so the draft ring stands at the session's
+    /// position when the request ends and a checkpoint of both can be taken there. Off unless the caller asks, per request.
+    final_draft:bool,
 }
 /// Holds the authentic complete verification receipt until MTP catch-up has
 /// consumed all T residuals. It cannot be cloned or used as a state checkpoint.
@@ -99,8 +102,10 @@ impl OriginalSpecController {
         let cap=(config.max_context as usize).checked_add(4096).ok_or(Error::Overflow)?;
         let suffix=SuffixDrafter::new(config.suffix_min_match.max(1),64,cap)?;
         let policy=DraftPolicy::new(config.max_t,0.03)?;
-        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(())})
+        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false})
     }
+    /// See `final_draft`; set before `begin_request`.
+    pub(crate) fn set_final_draft(&mut self,on:bool) {self.final_draft=on;}
     /// Policy and adaptive round cadence survive requests, exactly like serve.
     /// Prompt suffix/history is reset for each request, including resumed ones.
     /// Root reads the prompt only through n-2; row n-1 is first verify input.
@@ -236,7 +241,7 @@ impl OriginalSpecController {
             Ok(())=> {
                 let r=self.request.as_ref().ok_or(Error::IdentityMismatch)?;
                 if let Some(e)=round.bookkeeping_error {Err(e.into())}
-                else if r.finished {Ok(None)}
+                else if r.finished&&!self.final_draft {Ok(None)}
                 else {
                     let preparation=DraftPreparation::new(self.config.max_t,self.config.mtp_t-1,self.config.vocabulary);
                     match preparation {

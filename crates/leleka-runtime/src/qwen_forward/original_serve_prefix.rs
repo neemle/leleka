@@ -32,9 +32,29 @@ pub(crate) enum PrefixBudget {
     Bytes(u64),
 }
 
+/// Checkpoints between two grid points (`--prefix-cache-tail`): the position where the NEXT turn of an agent resumes.
+///
+/// An agent resends its whole history, and the next prompt is the previous prompt, the model's reply (token for token) and
+/// about a hundred new tokens. A grid node alone makes the next turn re-read the part of the last block, the whole reply and
+/// the new tokens; a checkpoint at the exact end of the previous request makes it read only the new tokens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TailMode {
+    /// Grid nodes only: every checkpoint is a pure function of its tokens and a hit equals a full read on the grid.
+    Off,
+    /// A checkpoint at the end of the PROMPT's prefill (position `n - 1`): the cut is an extra chunk boundary, the state is a
+    /// prefill state. The next turn re-reads the reply and the new tokens.
+    Prompt,
+    /// Also a checkpoint at the end of the DECODE (the prompt and the committed reply): the state is the one the model
+    /// generated from (the Original's live continuation), the cut and the arithmetic differ from a full read at rounding level.
+    /// The next turn re-reads only the new tokens.
+    Reply,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct PrefixConfig {
     pub(crate) budget: PrefixBudget,
+    /// Checkpoints at request ends (default off).
+    pub(crate) tail: TailMode,
     /// Tokens per block and per chunk-grid step; 0 = the prefill capacity (a grid step is then one full chunk, so the prefill runs
     /// at the speed of the chunk size the operator chose).
     pub(crate) block_tokens: usize,
@@ -49,6 +69,7 @@ impl PrefixConfig {
     pub(crate) fn auto() -> Self {
         Self {
             budget: PrefixBudget::Auto,
+            tail: TailMode::Off,
             block_tokens: 0,
             max_nodes: 1024,
             memory_floor: 3 << 30,
@@ -89,6 +110,9 @@ pub(super) trait PrefixDevice {
     fn park_state(&mut self) -> Result<Self::State, Error>;
     /// Park the cells `first .. first + tokens`.
     fn park_block(&mut self, first: usize, tokens: usize) -> Result<Self::Block, Error>;
+    /// Park the cells `first .. first + tokens` where `tokens` need not be a multiple of the 4-cell page (a request-end checkpoint's
+    /// partial block: whole pages, the cells past the end are never read).
+    fn park_tail(&mut self, first: usize, tokens: usize) -> Result<Self::Block, Error>;
     /// Install `state` and write `blocks` (`(block index, payload)`, each `block_tokens` cells from
     /// `index * block_tokens`); the cells below the state's position that no block names already hold the prefix.
     fn import(&mut self, state: &Self::State, blocks: &[(usize, &Self::Block)]) -> Result<(), Error>;
@@ -328,15 +352,22 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let common = common_full.min(hit.tokens);
         let copy = common < hit.tokens;
         let started = Instant::now();
-        let first_block = common / g;
-        let blocks = if copy { self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)? } else { Vec::new() };
+        let full = hit.tokens / g;
+        let first_block = (common / g).min(full);
+        let mut blocks = if copy { self.store.blocks_from(hit.key, first_block).ok_or(Error::IdentityMismatch)? } else { Vec::new() };
+        if copy {
+            // a request-end checkpoint also carries the cells after its last full block
+            if let Some((tail, _, _)) = self.store.tail_of(hit.key) {
+                blocks.push((full, tail));
+            }
+        }
         let state = self.store.node_payload(hit.key).ok_or(Error::IdentityMismatch)?;
         // the import overwrites every cell from the first named block on
         self.live.truncate(if blocks.is_empty() { common } else { first_block * g });
         device.import(state, &blocks)?;
         let imported_ms = started.elapsed().as_secs_f64() * 1e3;
         device.restore_draft(state, hit.tokens)?;
-        let copied_tokens = blocks.len() * g;
+        let copied_tokens: usize = blocks.iter().map(|(j, _)| if *j < full { g } else { hit.tokens - full * g }).sum();
         let import_ms = started.elapsed().as_secs_f64() * 1e3;
         self.last_import_split = (imported_ms, import_ms - imported_ms);
         self.live.clear();
@@ -410,6 +441,74 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.park_ms_request += park_ms;
         self.admitted_request += 1;
         Ok(ChunkOutcome::Admitted { tokens: end, new_blocks, bytes, park_ms })
+    }
+
+    /// The end of the prompt's prefill: the session stands at `prompt.len() - 1`. With `TailMode::Prompt` or `Reply`, checkpoint
+    /// there (a request-end checkpoint), unless that is a grid point.
+    pub(super) fn after_prefill<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, prompt: &[i32]) -> Result<ChunkOutcome, Error> {
+        if self.cfg.tail == TailMode::Off || self.bypass || self.req.is_none() {
+            return Ok(ChunkOutcome::Nothing);
+        }
+        let end = prompt.len().saturating_sub(1);
+        self.admit_tail(device, &prompt[..end])
+    }
+
+    /// The end of the decode: the session stands at `consumed.len()` (the prompt and the committed reply), settled, with the draft
+    /// ring in step. With `TailMode::Reply`, checkpoint there; the cells past the prompt are decode-produced.
+    pub(super) fn after_decode<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, consumed: &[i32]) -> Result<ChunkOutcome, Error> {
+        if self.cfg.tail != TailMode::Reply || self.bypass || self.req.is_none() {
+            return Ok(ChunkOutcome::Nothing);
+        }
+        let outcome = self.admit_tail(device, consumed)?;
+        if matches!(outcome, ChunkOutcome::Admitted { .. } | ChunkOutcome::Exists) {
+            // the buffer holds exactly these cells, and the node has a copy of them
+            self.live.clear();
+            self.live.extend_from_slice(consumed);
+        }
+        Ok(outcome)
+    }
+
+    fn admit_tail<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, tokens: &[i32]) -> Result<ChunkOutcome, Error> {
+        let g = self.block_tokens;
+        // a grid point is a pure checkpoint of its own (and a node below one block has no blocks to hang on)
+        if tokens.len() <= g || tokens.len() % g == 0 || device.position()? != tokens.len() as u64 {
+            return Ok(ChunkOutcome::Nothing);
+        }
+        let (est_state, est_block) = device.estimate(g);
+        let est_state = self.seen_state_bytes.unwrap_or(est_state);
+        let est_block = self.seen_block_bytes.unwrap_or(est_block);
+        let considering = Instant::now();
+        let verdict = self.store.consider_tail(tokens, true, est_state, est_block);
+        self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
+        let candidate = match verdict {
+            Consider::Exists => return Ok(ChunkOutcome::Exists),
+            Consider::Rejected(why) => return Ok(ChunkOutcome::Rejected(why)),
+            Consider::Admit(candidate) => candidate,
+        };
+        let additional = (est_state + candidate.missing.len() * est_block + est_block) as u64;
+        if !budget::admit_growth(device.available_memory(), additional, self.cfg.memory_floor) {
+            self.store.abort(candidate);
+            return Ok(ChunkOutcome::LowMemory);
+        }
+        let started = Instant::now();
+        let state = device.park_state()?;
+        if device.position()? != tokens.len() as u64 {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut blocks = Vec::with_capacity(candidate.missing.len());
+        for &j in &candidate.missing {
+            blocks.push((j, device.park_block(j * g, g)?));
+        }
+        let full = tokens.len() / g;
+        let tail = device.park_tail(full * g, tokens.len() - full * g)?;
+        self.seen_state_bytes = Some(state.byte_size());
+        let new_blocks = blocks.len();
+        let bytes = state.byte_size() + tail.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
+        let park_ms = started.elapsed().as_secs_f64() * 1e3;
+        self.store.commit_tail(candidate, tokens, state, blocks, tail).map_err(|_| Error::IdentityMismatch)?;
+        self.park_ms_request += park_ms;
+        self.admitted_request += 1;
+        Ok(ChunkOutcome::Admitted { tokens: tokens.len(), new_blocks, bytes, park_ms })
     }
 
     /// The request is over. `completed` is false when the owners are lost (the checkpoints and the live claim go);
@@ -522,6 +621,10 @@ mod tests {
             assert!((first + tokens) as u64 <= self.position, "only cells the session has read");
             Ok(Block { cells: self.cells[first..first + tokens].to_vec() })
         }
+        fn park_tail(&mut self, first: usize, tokens: usize) -> Result<Block, Error> {
+            assert!((first + tokens) as u64 <= self.position, "only cells the session has read");
+            Ok(Block { cells: self.cells[first..first + tokens].to_vec() })
+        }
         fn import(&mut self, state: &State, blocks: &[(usize, &Block)]) -> Result<(), Error> {
             if self.fail_import {
                 return Err(Error::CudaExecution);
@@ -564,7 +667,9 @@ mod tests {
             }
         };
         let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
-        let options = PromptOptions { grid: s.block_tokens(), prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
+        // like the stack: a request that resumed between two grid points reads the way a full read of its own would
+        let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
+        let options = PromptOptions { grid, prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
         let mut chunks = 0;
         for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
             if action.path == PromptPath::FinalSeed {
@@ -584,8 +689,44 @@ mod tests {
         assert_eq!(d.position as usize, prompt.len() - 1);
         // the invariant that matters: the cells the session reads are this prompt's
         assert_eq!(&d.cells[..prompt.len() - 1], &prompt[..prompt.len() - 1]);
+        s.after_prefill(d, prompt).unwrap();
         s.finish(true);
         (start, d.digest)
+    }
+
+    /// An agent turn: `request`, then the decode of `reply` (the session consumes the last prompt token and every reply token but the
+    /// last, which is the pending input) and the request-end checkpoint of `TailMode::Reply`. Returns (start, digest after the
+    /// prefill, the consumed tokens).
+    fn turn(s: &mut PrefixServe<State, Block>, d: &mut Fake, prompt: &[i32], reply: &[i32]) -> (Option<Start>, u64, Vec<i32>) {
+        let start = s.begin(d, prompt).unwrap();
+        let resume = match &start {
+            Some(st) => st.resume,
+            None => {
+                d.position = 0;
+                d.digest = 0;
+                0
+            }
+        };
+        let tokens: Vec<u32> = prompt.iter().map(|&t| t as u32).collect();
+        let grid = if resume % s.block_tokens() == 0 { s.block_tokens() } else { 0 };
+        let options = PromptOptions { grid, prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(1 << 16) };
+        for action in PromptPlan::new(&tokens, resume, None, None, options, 1024).unwrap() {
+            if action.path == PromptPath::FinalSeed {
+                break;
+            }
+            s.before_chunk(action.first);
+            d.read(&prompt[action.first..action.first + action.count], action.first);
+            s.after_chunk(d, prompt, action.first + action.count).unwrap();
+        }
+        s.after_prefill(d, prompt).unwrap();
+        let digest = d.digest;
+        let mut consumed = prompt[..prompt.len() - 1].to_vec();
+        let decoded: Vec<i32> = std::iter::once(prompt[prompt.len() - 1]).chain(reply[..reply.len() - 1].iter().copied()).collect();
+        d.read(&decoded, consumed.len());
+        consumed.extend_from_slice(&decoded);
+        s.after_decode(d, &consumed).unwrap();
+        s.finish(true);
+        (start, digest, consumed)
     }
 
     /// A token that depends on the stream `seed` and the position `i` (ids stay inside the vocabulary).
@@ -678,6 +819,106 @@ mod tests {
         let start = start.unwrap();
         assert_eq!((start.resume, start.copied_tokens), (4 * G, 4 * G));
         assert_eq!(digest, full_digest(&a));
+    }
+
+    fn tail_serve(mode: TailMode) -> PrefixServe<State, Block> {
+        PrefixServe::new(PrefixConfig { tail: mode, ..cfg() }, 1024, 1 << 30, "test")
+    }
+
+    #[test]
+    fn a_checkpoint_at_the_end_of_the_prefill_lets_the_next_turn_resume_at_the_exact_position() {
+        let mut grid_only = tail_serve(TailMode::Off);
+        let mut tail = tail_serve(TailMode::Prompt);
+        let (mut dg, mut dt) = (Fake::new(), Fake::new());
+        let first = session(1, 0, 4, 10);
+        request(&mut grid_only, &mut dg, &first, None);
+        request(&mut tail, &mut dt, &first, None);
+        // the next turn: the same history, a reply of 300 tokens and the new ones
+        let mut second = first.clone();
+        second.extend(doc(77, 1, 44));
+        let (g_start, g_digest) = request(&mut grid_only, &mut dg, &second, None);
+        let (t_start, t_digest) = request(&mut tail, &mut dt, &second, None);
+        let (g_start, t_start) = (g_start.unwrap(), t_start.unwrap());
+        assert_eq!(g_start.resume, 4 * G, "grid only: the last grid point");
+        assert_eq!(t_start.resume, first.len() - 1, "the tail node: exactly where the previous prefill ended");
+        assert_eq!(t_start.copied_tokens, 0, "the same session: its cells are in the buffer");
+        assert_eq!(g_digest, full_digest(&second));
+        assert_eq!(t_digest, full_digest(&second), "the state at the cut continues like a full read");
+        // a third turn resumes from the newest tail, and the one before is superseded
+        let mut third = second.clone();
+        third.extend(doc(78, 0, 90));
+        let (start, digest) = request(&mut tail, &mut dt, &third, None);
+        assert_eq!(start.unwrap().resume, second.len() - 1);
+        assert_eq!(digest, full_digest(&third));
+    }
+
+    #[test]
+    fn a_request_end_checkpoint_survives_another_session_and_is_written_back_with_its_tail() {
+        let mut s = tail_serve(TailMode::Prompt);
+        let mut d = Fake::new();
+        let a = session(1, 1, 5, 17);
+        let b = session(2, 1, 5, 40);
+        request(&mut s, &mut d, &a, None);
+        request(&mut s, &mut d, &b, None);
+        // A comes back extended: the buffer holds B; the node's last full blocks and its tail (16 tokens) are written back
+        let mut a2 = a.clone();
+        a2.extend(doc(5, 0, 120));
+        let (start, digest) = request(&mut s, &mut d, &a2, None);
+        let start = start.unwrap();
+        assert_eq!(start.resume, a.len() - 1);
+        assert!(start.switched);
+        assert_eq!(start.copied_tokens, 4 * G + 16, "four full blocks after the shared one, and the 16 cells of the tail");
+        assert_eq!(digest, full_digest(&a2));
+    }
+
+    #[test]
+    fn a_checkpoint_at_the_end_of_the_decode_makes_the_next_turn_read_only_the_new_tokens() {
+        let mut s = tail_serve(TailMode::Reply);
+        let mut d = Fake::new();
+        let first = session(1, 0, 4, 12);
+        let reply = doc(33, 0, 300);
+        let (start, _, consumed) = turn(&mut s, &mut d, &first, &reply);
+        assert!(start.is_none());
+        assert_eq!(consumed.len(), first.len() + reply.len() - 1);
+        // the next prompt: the history, the reply token for token, then 60 new tokens
+        let mut second = first.clone();
+        second.extend(reply.iter().copied());
+        second.extend(doc(34, 0, 60));
+        let (start, digest, consumed2) = turn(&mut s, &mut d, &second, &doc(35, 0, 100));
+        let start = start.unwrap();
+        assert_eq!(start.resume, consumed.len(), "the end of the previous decode");
+        assert_eq!(start.copied_tokens, 0);
+        assert_eq!(digest, full_digest(&second));
+        // another session comes in between; the first returns and the decode-end node is written back from host memory
+        let other = session(2, 0, 3, 5);
+        turn(&mut s, &mut d, &other, &doc(36, 0, 50));
+        let mut third = second.clone();
+        third.extend(doc(35, 0, 100));
+        third.extend(doc(37, 0, 20));
+        let (start, digest, _) = turn(&mut s, &mut d, &third, &doc(38, 0, 30));
+        let start = start.unwrap();
+        assert_eq!(start.resume, consumed2.len());
+        assert!(start.switched && start.copied_tokens > 0);
+        assert_eq!(digest, full_digest(&third));
+    }
+
+    #[test]
+    fn tail_checkpoints_are_off_by_default_and_never_taken_at_a_grid_point_or_below_one_block() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let a = session(1, 0, 4, 10);
+        request(&mut s, &mut d, &a, None);
+        assert_eq!(s.node_count(), 4, "grid nodes only");
+        let mut p = tail_serve(TailMode::Prompt);
+        let mut d = Fake::new();
+        // n - 1 is a multiple of the block: the grid node is the checkpoint
+        let aligned = session(1, 0, 4, 1);
+        request(&mut p, &mut d, &aligned, None);
+        assert_eq!(p.node_count(), 4);
+        // less than one block: nothing to hang a tail on
+        let short = session(3, 0, 0, 100);
+        request(&mut p, &mut d, &short, None);
+        assert_eq!(p.node_count(), 4);
     }
 
     #[test]

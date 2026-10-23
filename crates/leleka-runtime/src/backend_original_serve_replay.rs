@@ -7,6 +7,10 @@
 //! * `LELEKA_ORIGINAL_SERVE_REPLAY=yes`   explicit opt-in, plus the model inputs of `backend_original_serve_smoke.rs`;
 //! * `LELEKA_REPLAY_DIR`                  capture directory (`req-NNNNNN.json`, replayed in file-name order);
 //! * optional `LELEKA_REPLAY_FIRST` / `LELEKA_REPLAY_COUNT`  window of requests (default all);
+//! * optional `LELEKA_REPLAY_PREFIX_TAIL` (`off` | `prompt` | `reply`: checkpoints at the end of a request) and `LELEKA_REPLAY_OUT`
+//!   (a file that receives one `REPLAY-OUT #n ids` line per request, to compare arms token for token);
+//! * optional `LELEKA_REPLAY_MAX_NEW`    cap on the decode budget of every request (a time-to-first-token study does not need the
+//!   whole recorded reply; with a cap the next prompt no longer extends this one's reply, which is fine for a grid-only cache);
 //! * optional `LELEKA_REPLAY_SPEC_MIN_P` (0 = the shipped default), `LELEKA_REPLAY_CAPACITY` (2048),
 //!   `LELEKA_REPLAY_MAX_CONTEXT` (262144), `LELEKA_REPLAY_PREFIX_MIB` (`auto` | MiB: the prefix cache instead of the
 //!   conversation cache), `LELEKA_ORIGINAL_SERVE_BUDGET_GIB` (24) and the VRAM expert tier environment of the smoke.
@@ -61,14 +65,34 @@ fn original_serve_replay_smoke() {
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30).expect("bounded Context unavailable"));
+    // arms: `label=mode,...` with mode conv (the conversation cache) | off | prompt | reply (the prefix cache with that tail mode); each arm is a
+    // fresh stack over the same loaded model. Default: one arm, the tail mode of `LELEKA_REPLAY_PREFIX_TAIL`.
+    let arms: Vec<(String, String)> = match env::var("LELEKA_REPLAY_ARMS") {
+        Ok(spec) => spec
+            .split(',')
+            .map(|a| {
+                let (label, mode) = a.split_once('=').expect("LELEKA_REPLAY_ARMS: label=mode,...");
+                (label.to_owned(), mode.to_owned())
+            })
+            .collect(),
+        Err(_) => vec![("replay".to_owned(), env::var("LELEKA_REPLAY_PREFIX_TAIL").unwrap_or_else(|_| "off".to_owned()))],
+    };
+    for (label, arm) in arms.iter() {
+    eprintln!("REPLAY-ARM start label={label} mode={arm}");
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
     // the Original's draft vocabulary (the MTP pack directory); unset = the full head, as the daemon did without --mtp-rt-dir
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
-    if let Ok(mib) = env::var("LELEKA_REPLAY_PREFIX_MIB") {
+    if let (Ok(mib), true) = (env::var("LELEKA_REPLAY_PREFIX_MIB"), arm != "conv") {
         config.prefix = Some(PrefixConfig {
+            tail: match Ok::<&str, ()>(arm.as_str()) {
+                Ok("prompt") => crate::qwen_forward::original_serve_stack::TailMode::Prompt,
+                Ok("reply") => crate::qwen_forward::original_serve_stack::TailMode::Reply,
+                Ok("off") | Err(_) => crate::qwen_forward::original_serve_stack::TailMode::Off,
+                Ok(other) => panic!("replay arm mode: conv | off | prompt | reply, not {other}"),
+            },
             budget: if mib == "auto" { PrefixBudget::Auto } else { PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20) },
             ..PrefixConfig::auto()
         });
@@ -87,7 +111,7 @@ fn original_serve_replay_smoke() {
         let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(file).expect("capture unreadable")).expect("capture is not JSON");
         let ids = |key: &str| -> Vec<i32> { doc[key].as_array().expect("ids").iter().map(|v| v.as_i64().expect("id") as i32).collect() };
         let (prompt, recorded) = (ids("prompt_ids"), ids("generated_ids"));
-        let max_new = recorded.len().clamp(1, doc["max_new"].as_u64().unwrap_or(4096) as usize);
+        let max_new = recorded.len().clamp(1, doc["max_new"].as_u64().unwrap_or(4096) as usize).min(number("LELEKA_REPLAY_MAX_NEW", usize::MAX));
         let greedy = doc["temperature_milli"].as_u64() == Some(0)
             && doc["repetition_penalty_micro"].as_u64().is_none_or(|v| v == 1_000_000 || v == 0);
         if !greedy {
@@ -113,8 +137,18 @@ fn original_serve_replay_smoke() {
                 let ttft = first.unwrap_or(total);
                 let decode = (total - ttft).as_secs_f64() * 1e3;
                 let agree = out.iter().zip(&recorded).take_while(|(a, b)| a == b).count();
+                if let Some(path) = env::var_os("LELEKA_REPLAY_OUT") {
+                    use std::io::Write;
+                    let line = format!("REPLAY-OUT arm={label} #{n} {}\n", out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
                 let reused = stack.reused_tokens();
                 let (p_ms, d_ms) = stack.last_timing();
+                let m = stack.ttft_marks();
+                eprintln!(
+                    "REPLAY-MARKS #{n} prompt={} reprefill={} ttft_ms={:.1} resumed={:.1} prefilled={:.1} assembled={:.1} first_round={:.1} (stages: resume {:.1}, prefill {:.1}, assemble {:.1}, first round {:.1})",
+                    prompt.len(), prompt.len().saturating_sub(reused), ttft.as_secs_f64() * 1e3, m[0], m[1], m[2], m[3], m[0], m[1] - m[0], m[2] - m[1], m[3] - m[2]
+                );
                 eprintln!(
                     "REPLAY #{n} file={} prompt={} reused={reused} reprefill={} ttft_ms={:.1} produced={} rounds={} tok_per_round={:.2} decode_ms={decode:.1} decode_tok_s={:.1} engine_prompt_ms={p_ms:.1} engine_decode_ms={d_ms:.1} agree={agree}/{}",
                     file.file_name().and_then(|f| f.to_str()).unwrap_or("?"),
@@ -147,5 +181,6 @@ fn original_serve_replay_smoke() {
         prefill_ms / 1e3
     );
     stack.close().expect("stack cleanup failed");
+    }
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }

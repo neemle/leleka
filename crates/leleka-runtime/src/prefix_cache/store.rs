@@ -84,9 +84,18 @@ struct Block<B> {
     refs: u32,
 }
 
-struct Node<N> {
-    /// Chain values of blocks `0..k`; the last one is the node's key.
+/// The part of a request-end checkpoint that is not a whole block: the tokens after the last full block of its path and
+/// their cells (rounded up to whole 4-cell pages by the device side).
+struct Tail<B> {
+    tokens: Box<[i32]>,
+    payload: B,
+}
+
+struct Node<N, B> {
+    /// Chain values of blocks `0..k`. For a grid node the last one is the node's key; a TAIL node (a checkpoint at the end of a
+    /// request, between two grid points) has the key `chain_step(path[k - 1], tail tokens)` and covers `k` blocks plus its tail.
     path: Box<[u64]>,
+    tail: Option<Tail<B>>,
     payload: N,
     bytes: usize,
     touched: u64,
@@ -133,6 +142,8 @@ pub enum Consider {
 pub struct Candidate {
     key: u64,
     path: Vec<u64>,
+    /// Tokens after the last full block (0 for a grid node).
+    tail_len: usize,
     /// Block indices (0-based) whose payload the store does not hold yet.
     pub missing: Vec<usize>,
     frontier: bool,
@@ -159,7 +170,9 @@ struct Scored {
 pub struct PrefixStore<N, B> {
     cfg: StoreConfig,
     blocks: HashMap<u64, Block<B>>,
-    nodes: HashMap<u64, Node<N>>,
+    nodes: HashMap<u64, Node<N, B>>,
+    /// Tail nodes by the chain value of the last full block they extend.
+    tails: HashMap<u64, Vec<u64>>,
     clock: u64,
     node_bytes: usize,
     block_bytes: usize,
@@ -172,7 +185,7 @@ pub struct PrefixStore<N, B> {
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn new(cfg: StoreConfig) -> Self {
         assert!(cfg.block_tokens > 0 && cfg.block_tokens % 4 == 0, "block_tokens must be a positive multiple of the 4-cell page");
-        Self { cfg, blocks: HashMap::new(), nodes: HashMap::new(), clock: 0, node_bytes: 0, block_bytes: 0, stats: Stats::default(), orphans: HashSet::new() }
+        Self { cfg, blocks: HashMap::new(), nodes: HashMap::new(), tails: HashMap::new(), clock: 0, node_bytes: 0, block_bytes: 0, stats: Stats::default(), orphans: HashSet::new() }
     }
     pub fn config(&self) -> &StoreConfig {
         &self.cfg
@@ -214,7 +227,16 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     }
     /// Tokens the node covers.
     pub fn node_tokens(&self, key: u64) -> Option<usize> {
-        self.nodes.get(&key).map(|n| n.path.len() * self.cfg.block_tokens)
+        self.nodes.get(&key).map(|n| self.tokens_of(n))
+    }
+    fn tokens_of(&self, node: &Node<N, B>) -> usize {
+        node.path.len() * self.cfg.block_tokens + node.tail.as_ref().map_or(0, |t| t.tokens.len())
+    }
+    /// The tail of a request-end node: its cells, where they start and how many tokens they cover.
+    pub fn tail_of(&self, key: u64) -> Option<(&B, usize, usize)> {
+        let node = self.nodes.get(&key)?;
+        let tail = node.tail.as_ref()?;
+        Some((&tail.payload, node.path.len() * self.cfg.block_tokens, tail.tokens.len()))
     }
     /// The payloads of the node's blocks from block `from_block` on, with their block indices.
     pub fn blocks_from(&self, key: u64, from_block: usize) -> Option<Vec<(usize, &B)>> {
@@ -246,6 +268,16 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             if self.nodes.contains_key(&h) {
                 best = Some(Match { key: h, tokens: end });
             }
+            // request-end checkpoints that extend this block (the longest whose tokens are the prompt's next ones)
+            if let Some(keys) = self.tails.get(&h) {
+                for key in keys {
+                    let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else { continue };
+                    let upto = end + tail.tokens.len();
+                    if upto <= limit && best.is_none_or(|b| upto > b.tokens) && tokens.get(end..upto).is_some_and(|t| t == &*tail.tokens) {
+                        best = Some(Match { key: *key, tokens: upto });
+                    }
+                }
+            }
         }
         best
     }
@@ -258,7 +290,8 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
 
     /// Every node as `(key, tokens)`, deepest first.
     pub fn heads(&self) -> Vec<(u64, usize)> {
-        let mut heads: Vec<(u64, usize)> = self.nodes.iter().map(|(k, n)| (*k, n.path.len() * self.cfg.block_tokens)).collect();
+        let mut heads: Vec<(u64, usize)> =
+            self.nodes.iter().filter(|(_, n)| n.tail.is_none()).map(|(k, n)| (*k, n.path.len() * self.cfg.block_tokens)).collect();
         heads.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         heads
     }
@@ -267,7 +300,11 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn heads_by_value(&self) -> Vec<(u64, usize)> {
         let mut scored = self.scores(&HashSet::new(), &HashSet::new());
         scored.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
-        scored.iter().map(|s| (s.key, self.nodes[&s.key].path.len() * self.cfg.block_tokens)).collect()
+        scored
+            .iter()
+            .filter(|s| self.nodes[&s.key].tail.is_none())
+            .map(|s| (s.key, self.nodes[&s.key].path.len() * self.cfg.block_tokens))
+            .collect()
     }
 
     pub fn record_miss(&mut self) {
@@ -278,6 +315,9 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// sessions, or a rewritten history. (A session's own frontier has none.)
     pub fn is_branch_point(&self, key: u64) -> bool {
         let Some(node) = self.nodes.get(&key) else { return false };
+        if node.tail.is_some() {
+            return false;
+        }
         let at = node.path.len() - 1;
         self.nodes.values().any(|other| other.path.len() > node.path.len() && other.path[at] == key)
     }
@@ -306,7 +346,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         }
     }
 
-    fn probability(&self, node: &Node<N>, children: u32) -> f64 {
+    fn probability(&self, node: &Node<N, B>, children: u32) -> f64 {
         let p = &self.cfg.policy;
         let prior = if children == 0 && node.frontier { p.frontier_prior } else { 1.0 - (1.0 - p.interior_prior).powi(1 + children as i32) };
         let base = prior * decayed(1.0, self.clock - node.touched, p.half_life);
@@ -334,7 +374,9 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                 continue;
             }
             let mut depth = 0;
-            for i in (0..node.path.len() - 1).rev() {
+            // a tail node's nearest ancestor may be the grid node at the end of its own path
+            let upto = if node.tail.is_some() { node.path.len() } else { node.path.len() - 1 };
+            for i in (0..upto).rev() {
                 let h = node.path[i];
                 if self.nodes.contains_key(&h) && !removed.contains(&h) {
                     depth = (i + 1) * g;
@@ -354,7 +396,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                     freed += block.bytes;
                 }
             }
-            let marginal = (node.path.len() * g - anc) as f64;
+            let marginal = (self.tokens_of(node) - anc) as f64;
             let p = self.probability(node, children.get(key).copied().unwrap_or(0));
             out.push(Scored { key: *key, score: p * marginal / freed.max(1) as f64, value: p * marginal, freed });
         }
@@ -367,6 +409,20 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn consider(&mut self, tokens: &[i32], frontier: bool, est_state: usize, est_block: usize) -> Consider {
         let g = self.cfg.block_tokens;
         assert!(!tokens.is_empty() && tokens.len() % g == 0, "a node covers whole blocks");
+        self.consider_at(tokens, frontier, est_state, est_block)
+    }
+
+    /// `consider` for a checkpoint at the END OF A REQUEST: `tokens` is a whole number of blocks (at least one) plus a tail of
+    /// 1..block_tokens tokens. The tail's cells are charged as the same share of a block.
+    pub fn consider_tail(&mut self, tokens: &[i32], frontier: bool, est_state: usize, est_block: usize) -> Consider {
+        let g = self.cfg.block_tokens;
+        assert!(tokens.len() > g && tokens.len() % g != 0, "a tail node extends at least one whole block by a partial one");
+        self.consider_at(tokens, frontier, est_state, est_block)
+    }
+
+    fn consider_at(&mut self, tokens: &[i32], frontier: bool, est_state: usize, est_block: usize) -> Consider {
+        let g = self.cfg.block_tokens;
+        let tail_len = tokens.len() % g;
         self.release_orphans();
         let mut path = Vec::with_capacity(tokens.len() / g);
         let mut missing = Vec::new();
@@ -384,13 +440,13 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             path.push(h);
             prev = h;
         }
-        let key = prev;
+        let key = if tail_len == 0 { prev } else { chain_step(prev, &tokens[tokens.len() - tail_len..]) };
         if let Some(node) = self.nodes.get_mut(&key) {
             node.touched = self.clock;
             self.stats.already_cached += 1;
             return Consider::Exists;
         }
-        let need = est_state + missing.len() * est_block;
+        let need = est_state + missing.len() * est_block + (est_block as u128 * tail_len as u128 / g as u128) as usize;
         if need > self.cfg.budget_bytes {
             self.stats.rejected += 1;
             return Consider::Rejected(Reject::TooLarge);
@@ -415,7 +471,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             // saving) against everything given up so far: take victims while the sacrifice stays smaller than the gain.
             let mut after = removed_set.clone();
             after.insert(victim.key);
-            if lost + victim.value >= self.candidate_value(&path, frontier, &after) {
+            if lost + victim.value >= self.candidate_value(&path, tail_len, frontier, &after) {
                 self.stats.rejected += 1;
                 return Consider::Rejected(Reject::NotWorth);
             }
@@ -428,17 +484,18 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         for key in removed {
             self.evict_keeping(key, &protect);
         }
-        Consider::Admit(Candidate { key, path, missing, frontier })
+        Consider::Admit(Candidate { key, path, tail_len, missing, frontier })
     }
 
     /// Expected tokens saved by a node at the end of `path` (against its nearest surviving ancestor).
-    fn candidate_value(&self, path: &[u64], frontier: bool, removed: &HashSet<u64>) -> f64 {
+    fn candidate_value(&self, path: &[u64], tail_len: usize, frontier: bool, removed: &HashSet<u64>) -> f64 {
         let g = self.cfg.block_tokens;
-        let anc = (0..path.len() - 1)
+        let upto = if tail_len > 0 { path.len() } else { path.len() - 1 };
+        let anc = (0..upto)
             .rev()
             .find(|&i| self.nodes.contains_key(&path[i]) && !removed.contains(&path[i]))
             .map_or(0, |i| (i + 1) * g);
-        let marginal = (path.len() * g - anc) as f64;
+        let marginal = (path.len() * g + tail_len - anc) as f64;
         let p = if frontier { self.cfg.policy.frontier_prior } else { self.cfg.policy.interior_prior };
         p * marginal
     }
@@ -447,8 +504,24 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     /// candidate's missing blocks. The real sizes may differ from the estimates: the budget is enforced again and the
     /// new node may be the entry that goes.
     pub fn commit(&mut self, candidate: Candidate, tokens: &[i32], state: N, blocks: Vec<(usize, B)>) -> Result<(), Reject> {
+        if candidate.tail_len != 0 {
+            return Err(Reject::Mismatch);
+        }
+        self.insert(candidate, tokens, state, blocks, None)
+    }
+
+    /// `commit` of a tail node: `tail` holds the cells of the tokens after the last full block. Tail nodes of the same history that
+    /// end earlier (a token-wise prefix of this one) are superseded: the next request of the session starts from this one.
+    pub fn commit_tail(&mut self, candidate: Candidate, tokens: &[i32], state: N, blocks: Vec<(usize, B)>, tail: B) -> Result<(), Reject> {
+        if candidate.tail_len == 0 {
+            return Err(Reject::Mismatch);
+        }
+        self.insert(candidate, tokens, state, blocks, Some(tail))
+    }
+
+    fn insert(&mut self, candidate: Candidate, tokens: &[i32], state: N, blocks: Vec<(usize, B)>, tail: Option<B>) -> Result<(), Reject> {
         let g = self.cfg.block_tokens;
-        if tokens.len() != candidate.path.len() * g
+        if tokens.len() != candidate.path.len() * g + candidate.tail_len
             || blocks.len() != candidate.missing.len()
             || blocks.iter().zip(&candidate.missing).any(|((j, _), m)| j != m)
             || candidate.missing.iter().any(|j| self.blocks.contains_key(&candidate.path[*j]))
@@ -469,12 +542,18 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                 None => return Err(Reject::Mismatch),
             }
         }
-        let bytes = state.byte_size();
+        let superseded = if candidate.tail_len > 0 { self.superseded_tails(&candidate.path, tokens) } else { Vec::new() };
+        let tail = tail.map(|payload| Tail { tokens: tokens[tokens.len() - candidate.tail_len..].into(), payload });
+        let bytes = state.byte_size() + tail.as_ref().map_or(0, |t| t.payload.byte_size());
         self.node_bytes += bytes;
+        if tail.is_some() {
+            self.tails.entry(*candidate.path.last().expect("a tail extends a block")).or_default().push(candidate.key);
+        }
         self.nodes.insert(
             candidate.key,
             Node {
                 path: candidate.path.into_boxed_slice(),
+                tail,
                 payload: state,
                 bytes,
                 touched: self.clock,
@@ -486,8 +565,28 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             },
         );
         self.stats.admitted += 1;
+        for old in superseded {
+            self.evict(old);
+        }
         self.enforce_budget(candidate.key);
         Ok(())
+    }
+
+    /// Tail nodes whose tokens are a strict prefix of `tokens` (the history this tail node continues).
+    fn superseded_tails(&self, path: &[u64], tokens: &[i32]) -> Vec<u64> {
+        let g = self.cfg.block_tokens;
+        let mut out = Vec::new();
+        for (j, parent) in path.iter().enumerate() {
+            let start = (j + 1) * g;
+            for key in self.tails.get(parent).into_iter().flatten() {
+                let Some(tail) = self.nodes.get(key).and_then(|n| n.tail.as_ref()) else { continue };
+                let end = start + tail.tokens.len();
+                if end < tokens.len() && tokens[start..end] == *tail.tokens {
+                    out.push(*key);
+                }
+            }
+        }
+        out
     }
 
     fn enforce_budget(&mut self, fresh: u64) {
@@ -530,6 +629,16 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let Some(node) = self.nodes.remove(&key) else { return };
         self.node_bytes -= node.bytes;
         self.stats.evicted += 1;
+        if node.tail.is_some() {
+            if let Some(parent) = node.path.last() {
+                if let Some(list) = self.tails.get_mut(parent) {
+                    list.retain(|k| *k != key);
+                    if list.is_empty() {
+                        self.tails.remove(parent);
+                    }
+                }
+            }
+        }
         for h in node.path.iter() {
             let gone = match self.blocks.get_mut(h) {
                 Some(block) => {
@@ -553,6 +662,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.orphans.clear();
         self.blocks.clear();
         self.nodes.clear();
+        self.tails.clear();
         self.node_bytes = 0;
         self.block_bytes = 0;
     }
@@ -696,6 +806,87 @@ mod tests {
         put(&mut s, &b, 5, true);
         assert!(s.is_branch_point(shared.key));
         assert!(!s.is_branch_point(0xdead));
+    }
+
+    /// Insert a tail node (a checkpoint between two grid points) the way the serving code does.
+    fn put_tail(s: &mut PrefixStore<Payload, Payload>, t: &[i32], len: usize) -> Consider {
+        let prefix = &t[..len];
+        match s.consider_tail(prefix, true, STATE, BLOCK) {
+            Consider::Admit(c) => {
+                let blocks_in: Vec<(usize, Payload)> = c.missing.iter().map(|j| (*j, Payload(BLOCK))).collect();
+                s.commit_tail(c, prefix, Payload(STATE), blocks_in, Payload(BLOCK / 2)).unwrap();
+                s.check_invariants();
+                Consider::Exists
+            }
+            other => other,
+        }
+    }
+
+    #[test]
+    fn a_checkpoint_between_two_grid_points_is_matched_exactly_and_supersedes_the_one_before_it() {
+        let mut s = store(100_000);
+        let a = tokens(1, 2, 8);
+        put(&mut s, &a, 3, true);
+        // the request ended 5 tokens after the third grid point
+        assert_eq!(put_tail(&mut s, &a, 3 * G + 5), Consider::Exists);
+        let m = s.longest_match(&a, a.len()).unwrap();
+        assert_eq!(m.tokens, 3 * G + 5, "the tail node is deeper than the grid node under it");
+        assert_eq!(s.node_tokens(m.key), Some(3 * G + 5));
+        let (_, first, len) = s.tail_of(m.key).unwrap();
+        assert_eq!((first, len), (3 * G, 5));
+        assert_eq!(s.blocks_from(m.key, 2).unwrap().len(), 1, "its full blocks are the grid node's");
+        // the limit keeps it out when the prompt is too short to resume from it
+        assert_eq!(s.longest_match(&a, 3 * G + 4).unwrap().tokens, 3 * G);
+        // tokens that differ inside the tail do not match
+        let mut other = a.clone();
+        other[3 * G + 2] += 1;
+        assert_eq!(s.longest_match(&other, other.len()).unwrap().tokens, 3 * G);
+        // the next request of the session ends later: its node supersedes the first one
+        let nodes = s.node_count();
+        assert_eq!(put_tail(&mut s, &a, 3 * G + 7), Consider::Exists);
+        assert_eq!(s.node_count(), nodes, "one added, one superseded");
+        assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 3 * G + 7);
+        // a tail that starts a new block after a later grid point supersedes it too
+        put(&mut s, &a, 4, true);
+        assert_eq!(put_tail(&mut s, &a, 4 * G + 3), Consider::Exists);
+        assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 4 * G + 3);
+        assert_eq!(s.longest_match(&a, 4 * G + 2).unwrap().tokens, 4 * G, "the older tails are gone, the grid nodes remain");
+        // summaries and router queries only know grid nodes
+        assert!(s.heads().iter().all(|h| h.1 % G == 0));
+        assert_eq!(s.heads_by_value().len(), s.heads().len());
+        assert_eq!(s.prefix_match(&crate::prefix_cache::hash::chain(&a, G)), 4 * G);
+        s.check_invariants();
+    }
+
+    #[test]
+    fn evicting_a_tail_node_removes_it_from_the_index_and_frees_its_tail() {
+        let mut s = store(100_000);
+        let a = tokens(1, 0, 6);
+        put(&mut s, &a, 2, false);
+        put_tail(&mut s, &a, 2 * G + 6);
+        let m = s.longest_match(&a, a.len()).unwrap();
+        assert_eq!(m.tokens, 2 * G + 6);
+        let before = s.bytes();
+        s.evict(m.key);
+        s.check_invariants();
+        assert_eq!(s.bytes(), before - STATE - BLOCK / 2);
+        assert_eq!(s.longest_match(&a, a.len()).unwrap().tokens, 2 * G);
+        assert!(s.tail_of(m.key).is_none());
+    }
+
+    #[test]
+    fn a_tail_node_competes_by_value_like_any_other_and_a_budget_squeeze_keeps_the_newest_frontier() {
+        // room for about three single-block nodes
+        let mut s = store(3 * (STATE + BLOCK) + 10);
+        for session in 1..=6 {
+            s.tick(10);
+            let t = tokens(session, 0, 2);
+            put_tail(&mut s, &t, G + 3);
+            assert!(s.bytes() <= s.config().budget_bytes);
+            s.check_invariants();
+        }
+        let newest = tokens(6, 0, 2);
+        assert_eq!(s.longest_match(&newest, newest.len()).unwrap().tokens, G + 3);
     }
 
     #[test]
