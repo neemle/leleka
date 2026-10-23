@@ -117,4 +117,56 @@ The guard grid takes the QSA prompt/output guards from 33.9 to 13.4 ms per chunk
 Next copy-path steps (open, owners prefill-overlap / schedule): one copy per role per run of consecutive experts (50-51 GB/s in the probe, also fewer copies), `cuMemcpyBatchAsync` of the group's pieces (48.9 GB/s of
 3 x 16 raw pieces), and the deferral of the per-stage status readbacks.
 
-DECODE_SECTION
+## 5. Decode round (6-prompt corpus x 2 passes x 128 greedy tokens, spec 4 + suffix 3, min_p 0.5, 2048 slots/layer, STATIC residency, `--adapt-every 0`)
+
+Jobs 905/906 (default profile) and 9062 (a static tier ranked by the corpus's own routing: the Original served the corpus once with `--dump-routing`, `make_profile.py --no-base`),
+windows re-aligned in job 9004 so that both engines are traced over the same request (corpus prompt 1, pass 0: 65 prompt tokens, 128 generated). Each round is a few CUDA graph launches;
+kernels carry the launch's correlation id, so `lct_decode.py` gives the GPU span of each graph exactly.
+
+Decode tok/s of the whole corpus (jobs 905, 906, 9062, 9004; decode phase only; prompts 0-4, 12 requests per column; tokens differ a little between arms because the placement
+and the drafts differ, so aggregate rates are indicative, n = 1 per arm):
+
+| prompt / pass | Original std | port std | Original corpus-profile | port corpus-profile | port std + draft vocabulary | port hit + draft vocabulary |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 / 0, 1 | 47.3, 47.9 | 52.9, 58.3 | 68.3, 70.8 | 54.7, 60.0 | 63.1, 70.0 | 62.0, 69.2 |
+| 1 / 0, 1 | 61.0, 62.9 | 69.6, 81.7 | 73.7, 77.1 | 71.8, 83.6 | 68.4, 76.1 | 65.2, 76.5 |
+| 2 / 0, 1 | 53.1, 53.6 | 56.7, 65.2 | 59.8, 60.2 | 61.6, 64.8 | 58.5, 61.9 | 58.6, 61.7 |
+| 3 / 0, 1 | 42.9, 44.4 | 75.3, 79.0 | 56.8, 57.8 | 77.7, 81.7 | 57.0, 59.1 | 56.6, 59.0 |
+| 4 / 0, 1 | 63.0, 62.6 | 76.0, 77.4 | 76.1, 78.5 | 73.7, 77.5 | 73.3, 75.4 | 72.7, 77.9 |
+| aggregate | 52.7 | 68.5 | 67.2 | 69.4 | 65.6 | 65.4 |
+
+At static residency the port is **not** behind the Original on this corpus (+30 % with the default profile; on par, +3 %, when the Original also gets the corpus-own profile, where it
+gains 28 %). The port seeds its tier from the prompt's routing (`prefill.seed`), which the Original does not, so the profile matters little to it. (The earlier gap in docs/decode-parity.md is the
+adaptive regime and the first prompts.)
+
+One round of corpus prompt 1 pass 0 (default profile), traced:
+
+| per round | port | Original |
+| --- | ---: | ---: |
+| verify windows for 128 tokens (tokens per window) | 36 (3.56) | 41 (3.12) |
+| graph start to start (verify graph + draft + commit + host) | 51.1 ms | 51.2 ms (own timer 51.18) |
+| verify-window graph GPU span | 44.2 ms | 47.8 ms |
+| idle between verify graphs (draft chain, commit, sampling, host) | 5.64 ms | 4.10 ms |
+| PCIe/CPU stage inside the window | 31.4 ms of `verify_wait_flag_ge` (DMA of 33.5 GB total, 1,724 `cuMemcpyBatchAsync`, busy 1,016 ms, **33.0 GB/s**) | 36.0 ms of `fetch_blobs` copy-kernel time in a parallel graph branch (`wait_flag_ge` only 0.55 ms) |
+| everything else in the window graph (GR 3.4, head 2.9, MoE 2.8, GDN 0.65, QSA 0.8, dense 0.6) | ~11 ms | ~10 ms |
+| MTP chain-step graph | 112 kernels, **0.683 ms** (launch call 108 us) | 61 kernels, **0.421 ms** (launch call 55 us) |
+| MTP extension step / commit graph | 172 kernels 0.818 ms / 158 kernels 0.463 ms | 95 kernels 0.620 ms / 158 kernels 0.605 ms |
+| `cuGraphLaunch` host time | 100.4 ms in 177 launches | 86.4 ms in 197 |
+
+Findings:
+
+1. The window is bounded by the PCIe/CPU leg in both engines (31-36 ms of 44-48 ms); the port's DMA runs at 33 GB/s because its expert pieces (3 per expert, unaligned) share
+   the host memory bus with the CPU pool; the decode copies have the same unaligned shape as the prefill ring and could use the aligned-superset trick (`expert_pieces_aligned`), which is for
+   decode-parity/schedule to try (it costs 1.2 % more bytes).
+2. The draft chain step is 0.26 ms longer in the port: 0.18 ms is the **vocabulary of the draft head**. The smokes (and the daemon default, `--mtp-rt-dir` unset) bind no `draft_vocab.bin`, so the MTP head
+   is the main model's full 248,320-row Q6_K head (`head_n14_s0`, 309 us, sampler 38 us, `row_top_prob` 36 us) while the Original drafts over 106,299 rows (`native_q6_k_mmvq` 133 us, 28 us, 16 us); about 0.03 ms
+   is the ~40 `mtp_original_finite`/`q8_guard` kernels (0.75 us each) of the port's chain. With `LELEKA_ORIGINAL_SERVE_RT_DIR=<mtp pack>` the port's chain step is 0.466 ms (Original 0.421),
+   but the draft quality changes: tokens per window and decode tok/s become prompt-dependent (prompt 0 +19 %, prompt 3 -22..-25 %, aggregate -4 %, last two columns), which is why the Original itself
+   is at 43-44 tok/s on prompt 3. The default stays the full-vocabulary head; this is a configuration property to decide (e2e bound the subset in `run-e2e.sh`/deploy).
+3. Extra draft + commit work per round: +1.5 ms (5.64 vs 4.10 ms between graphs: more chain launches per window, 1.9 vs 1.9 small graphs but each 100-200 us of launch call and ~0.1 ms of sampling/commit host work).
+   The per-round overhead matters more as the tier hit rate rises (the PCIe leg shrinks), but at the measured hit rates the port's higher tokens per window pays for it.
+4. Not found: any decode kernel that is slower in the port than the same step in the Original (GR, MoE, GDN, QSA, head per-window sums are within a few percent).
+
+Live Codex windows: the CRM job (945) ran with the tracer armed (`[lct] tracer armed` in `inference.log`, decode 78-83 tok/s during the session, so armed-idle costs nothing visible) but no
+window was requested (`~/work/codex-e2e/cupti/` is empty); a future run needs `scripts/e2e/cupti_trigger.sh SECONDS LABEL` calls at a late-context prefill, a decode-heavy turn and a tool-call turn.
+The expected differences from the synthetic runs (many short suffix prefills after cache hits, import/restore of K/V windows) are in `prefix.*` spans of the engine's own profile, not in this ledger.
