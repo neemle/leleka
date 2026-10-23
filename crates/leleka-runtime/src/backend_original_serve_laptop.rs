@@ -15,6 +15,11 @@
 //!   `LELEKA_ORIGINAL_SERVE_BUDGET_GIB` (15), `LELEKA_ORIGINAL_SERVE_KV_RESIDENT` (default window),
 //!   `LELEKA_ORIGINAL_SERVE_RT_DIR`, and the VRAM expert tier's `LELEKA_ORIGINAL_SERVE_EXPERT_*` switches.
 //!
+//! * laptop-opt additions: `LELEKA_LAPTOP_PREFIX_MIB` (`auto` | MiB: the cross-session prefix cache replaces the conversation
+//!   cache), `LELEKA_LAPTOP_SEQUENCE` (comma-separated prompt indices served in this order, `repeat` times, instead of file
+//!   order) and `LELEKA_LAPTOP_SOAK_S` (keep serving the sequence until this many seconds have passed, then stop at a request
+//!   boundary), `LELEKA_LAPTOP_SKIP_FAILED=1` (log a failed request and stop instead of panicking, for soaks).
+//!
 //! Prints one `LAPTOP request` line per request (prompt tokens, TTFT, prompt and decode phase wall time, prefill
 //! and decode tok/s) and the output IDs of the first pass. Greedy, no penalties, EOS stops.
 //!
@@ -39,8 +44,15 @@ fn number(name: &str, default: usize) -> usize {
 fn memory_line() -> String {
     let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let mut out = Vec::new();
-    for key in ["VmRSS:", "VmHWM:", "RssAnon:", "RssFile:", "RssShmem:", "VmLck:", "VmPin:"] {
+    for key in ["VmRSS:", "VmHWM:", "RssAnon:", "RssFile:", "RssShmem:", "VmLck:", "VmPin:", "VmSwap:"] {
         if let Some(line) = text.lines().find(|l| l.starts_with(key)) {
+            let kib: u64 = line.split_ascii_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+            out.push(format!("{}={}MiB", key.trim_end_matches(':'), kib / 1024));
+        }
+    }
+    let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    for key in ["MemAvailable:", "SwapFree:"] {
+        if let Some(line) = meminfo.lines().find(|l| l.starts_with(key)) {
             let kib: u64 = line.split_ascii_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
             out.push(format!("{}={}MiB", key.trim_end_matches(':'), kib / 1024));
         }
@@ -110,6 +122,14 @@ fn original_serve_laptop_bench() {
     }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
+    if let Ok(v) = env::var("LELEKA_LAPTOP_PREFIX_MIB") {
+        use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig};
+        let budget = match v.as_str() {
+            "auto" => PrefixBudget::Auto,
+            other => PrefixBudget::Bytes(other.parse::<u64>().expect("LELEKA_LAPTOP_PREFIX_MIB: auto or MiB") << 20),
+        };
+        config.prefix = Some(PrefixConfig { budget, block_tokens: number("LELEKA_LAPTOP_PREFIX_BLOCK", 0), laptop: true, ..PrefixConfig::auto() });
+    }
     eprintln!("LAPTOP config: capacity {} cpu_workers {} max_context {} kv_resident {} budget {budget_gib} GiB tier {:?}",
         config.capacity, config.cpu_workers, config.max_context, config.kv_resident, config.expert_tier);
     let mut stack = match OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config) {
@@ -147,8 +167,23 @@ fn original_serve_laptop_bench() {
         Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
         return;
     }
-    for pass in 0..repeat {
-        for (index, ids) in prompts.iter().enumerate() {
+    let sequence: Vec<usize> = env::var("LELEKA_LAPTOP_SEQUENCE")
+        .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_LAPTOP_SEQUENCE: indices")).collect())
+        .unwrap_or_else(|_| (0..prompts.len()).collect());
+    assert!(sequence.iter().all(|&i| i < prompts.len()), "LELEKA_LAPTOP_SEQUENCE index out of range");
+    let soak_s: f64 = env::var("LELEKA_LAPTOP_SOAK_S").ok().map(|v| v.parse().expect("LELEKA_LAPTOP_SOAK_S")).unwrap_or(0.0);
+    let skip_failed = env::var("LELEKA_LAPTOP_SKIP_FAILED").is_ok_and(|v| v == "1");
+    let served_from = std::time::Instant::now();
+    let mut done_requests = 0usize;
+    'passes: for pass in 0.. {
+        if pass >= repeat && (soak_s <= 0.0 || served_from.elapsed().as_secs_f64() >= soak_s) {
+            break;
+        }
+        for &index in &sequence {
+            if pass >= repeat && served_from.elapsed().as_secs_f64() >= soak_s {
+                break 'passes;
+            }
+            let ids = &prompts[index];
             let request = ServeRequest::new(ids.clone(), max_new, None, 7, spec_min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
             let mut out = Vec::new();
             let begun = std::time::Instant::now();
@@ -165,11 +200,11 @@ fn original_serve_laptop_bench() {
             let (prompt_ms, decode_ms) = stack.last_timing();
             match served {
                 Ok(outcome) => {
+                    done_requests += 1;
                     let prefill = if prompt_ms > 0.0 { ids.len() as f64 * 1e3 / prompt_ms } else { 0.0 };
                     let decode = if decode_ms > 0.0 { out.len() as f64 * 1e3 / decode_ms } else { 0.0 };
-                    eprintln!("LAPTOP request p{} pass={pass} prompt={} produced={} rounds={} ttft_ms={ttft:.1} prompt_ms={prompt_ms:.1} \
-                        decode_ms={decode_ms:.1} total_ms={total:.1} prefill_tok_s={prefill:.1} decode_tok_s={decode:.2}; {}",
-                        index + 1, ids.len(), out.len(), outcome.rounds, memory_line());
+                    eprintln!("LAPTOP request p{} pass={pass} prompt={} produced={} rounds={} ttft_ms={ttft:.1} prompt_ms={prompt_ms:.1}                         decode_ms={decode_ms:.1} total_ms={total:.1} prefill_tok_s={prefill:.1} decode_tok_s={decode:.2} t={:.1}; {}",
+                        index + 1, ids.len(), out.len(), outcome.rounds, served_from.elapsed().as_secs_f64(), memory_line());
                     if let Some(stats) = stack.expert_tier_stats() {
                         eprintln!("LAPTOP tier p{} pass={pass}: {}", index + 1, stats.describe());
                     }
@@ -177,10 +212,15 @@ fn original_serve_laptop_bench() {
                         eprintln!("LAPTOP output p{}: {}", index + 1, out.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
                     }
                 }
+                Err(e) if skip_failed => {
+                    eprintln!("LAPTOP failed p{} pass={pass} after {done_requests} requests: {e:?} health={:?}; {}", index + 1, stack.health(), memory_line());
+                    break 'passes;
+                }
                 Err(e) => panic!("request p{} pass {pass} failed: {e:?} health={:?}", index + 1, stack.health()),
             }
         }
     }
+    eprintln!("LAPTOP done: {done_requests} requests in {:.1} s; {}", served_from.elapsed().as_secs_f64(), memory_line());
     stack.close().expect("stack cleanup failed");
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
 }
