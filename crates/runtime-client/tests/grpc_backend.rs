@@ -115,6 +115,8 @@ impl Fake {
                 tool_call_streaming: false,
             }),
             active_request_id: String::new(),
+            prefix_cache_json: String::new(),
+            memory_json: String::new(),
         }
     }
 

@@ -42,6 +42,7 @@ pub(crate) struct Api {
 }
 impl Drop for Api {
     fn drop(&mut self) {
+        // SAFETY: `library` is the single dlopen reference taken by `load`; workers hold `Arc<Api>` clones, so this runs after the last user of any function pointer.
         unsafe {
             libc::dlclose(self.library as Handle);
         }
@@ -49,11 +50,13 @@ impl Drop for Api {
 }
 impl Api {
     pub(crate) fn record(&self, event: usize, stream: usize) -> Result<()> {
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
         check("cuEventRecord", unsafe {
             (self.event_record)(event as Handle, stream as Handle)
         })
     }
     pub(crate) fn wait(&self, stream: usize, event: usize) -> Result<()> {
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
         check("cuStreamWaitEvent", unsafe {
             (self.stream_wait)(stream as Handle, event as Handle, 0)
         })
@@ -69,6 +72,8 @@ impl Api {
         if bytes == 0 || bytes > source.bytes || source.address == 0 {
             return Err(Error::InvalidSize);
         }
+        // SAFETY: destination extent validated, `0 < bytes <= source.bytes`, `source.address != 0`: a slot buffer the stager keeps
+        // (pinned: cuMemFreeHost'd, pageable: Vec dropped) only after the slot's recorded event was synchronized (`close_inner`).
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(
                 destination.0,
@@ -81,6 +86,7 @@ impl Api {
 
     pub(crate) fn load() -> Result<Self> {
         let l =
+            // SAFETY: fixed NUL-terminated library name and flags.
             unsafe { libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
         if l.is_null() {
             return Err(Error::LibraryUnavailable);
@@ -88,6 +94,7 @@ impl Api {
         struct Opening(Handle);
         impl Drop for Opening {
             fn drop(&mut self) {
+                // SAFETY: `self.0` is the live handle `dlopen` returned above; closed once, only on the early-return paths of `load`.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -95,6 +102,7 @@ impl Api {
         }
         let opening = Opening(l);
         fn symbol(l: Handle, n: &'static CStr) -> Result<Handle> {
+            // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
             let p = unsafe { libc::dlsym(l, n.as_ptr()) };
             if p.is_null() {
                 Err(Error::MissingSymbol(n.to_str().unwrap_or("Stager symbol")))
@@ -104,6 +112,7 @@ impl Api {
         }
         macro_rules! sym {
             ($n:literal,$t:ty) => {
+                // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C signature.
                 unsafe { std::mem::transmute::<Handle, $t>(symbol(l, $n)?) }
             };
         }
@@ -130,6 +139,7 @@ impl Api {
             return Err(Error::InvalidSize);
         }
         let mut p = std::ptr::null_mut();
+        // SAFETY: valid out pointer and non-zero size; flags 0. A zero code with a null pointer is rejected right after.
         let code = unsafe { (self.host_alloc)(&mut p, bytes, 0) };
         if code == 0 {
             if p.is_null() {
@@ -161,6 +171,8 @@ impl Api {
             return Ok(());
         }
         if buffer.pinned {
+            // SAFETY: `address` is the base `cuMemHostAlloc` returned for this (`pinned`) buffer and is freed once (zeroed after).
+            // Callers free only after every DMA from it completed (events synchronized) and the Context is entered.
             check("cuMemFreeHost", unsafe {
                 (self.host_free)(buffer.address as Handle)
             })?;
@@ -171,6 +183,7 @@ impl Api {
     }
     pub(crate) fn event_create(&self) -> Result<usize> {
         let mut p = std::ptr::null_mut();
+        // SAFETY: valid out pointer; flags DISABLE_TIMING.
         check("cuEventCreate", unsafe { (self.event_create)(&mut p, 2) })?;
         if p.is_null() {
             Err(Error::InvalidDriverValue("cuEventCreate"))
@@ -191,17 +204,20 @@ impl Api {
         Ok(ms)
     }
     pub(crate) fn event_destroy(&self, event: usize) -> Result<()> {
+        // SAFETY: event created by `event_create`, destroyed once by the owner after it was synchronized.
         check("cuEventDestroy_v2", unsafe {
             (self.event_destroy)(event as Handle)
         })
     }
     pub(crate) fn event_sync(&self, event: usize) -> Result<()> {
+        // SAFETY: live event handle owned by the caller.
         check("cuEventSynchronize", unsafe {
             (self.event_sync)(event as Handle)
         })
     }
     /// `cuEventQuery`: `Ok(true)` once complete, `Ok(false)` while pending (CUDA_ERROR_NOT_READY = 600).
     pub(crate) fn event_query(&self, event: usize) -> Result<bool> {
+        // SAFETY: live event handle owned by the caller.
         match unsafe { (self.event_query)(event as Handle) } {
             0 => Ok(true),
             600 => Ok(false),
@@ -221,6 +237,8 @@ impl Api {
         if bytes == 0 || source == 0 {
             return Err(Error::InvalidSize);
         }
+        // SAFETY: destination extent validated, `source` is a page-locked bank range the caller keeps registered and alive
+        // (bank `Rc` retained) until the stream that carries this copy is drained.
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(destination.0, source as *const c_void, bytes, stream as Handle)
         })
@@ -229,12 +247,14 @@ impl Api {
         handle.0
     }
     pub(crate) fn worker_enter(&self, context: usize) -> Result<()> {
+        // SAFETY: `context` is the live CUcontext token of the actor's Context; popped again by `worker_leave` on the same thread.
         check("cuCtxPushCurrent_v2", unsafe {
             (self.push)(context as Handle)
         })
     }
     pub(crate) fn worker_leave(&self, context: usize) -> Result<()> {
         let mut p = std::ptr::null_mut();
+        // SAFETY: valid out pointer.
         check("cuCtxPopCurrent_v2", unsafe { (self.pop)(&mut p) })?;
         if p as usize == context {
             Ok(())
@@ -254,6 +274,7 @@ impl Api {
         if bytes == 0 || bytes > source.bytes || source.address == 0 {
             return Err(Error::InvalidSize);
         }
+        // SAFETY: as `copy_slot`: validated destination extent; `source` is a slot buffer owned by the stager until its event (recorded below) completed.
         check("cuMemcpyHtoDAsync_v2", unsafe {
             (self.copy)(
                 destination.0,
@@ -262,6 +283,7 @@ impl Api {
                 stream as Handle,
             )
         })?;
+        // SAFETY: C ABI call with plain handle values; the event/stream are live handles owned by the caller (never dereferenced here).
         check("cuEventRecord", unsafe {
             (self.event_record)(event as Handle, stream as Handle)
         })
@@ -302,6 +324,9 @@ pub(crate) struct CopyJob {
     bytes: usize,
 }
 impl CopyJob {
+    // Audit: the slices' lifetimes are erased into raw addresses here, and `copy_to` (a safe fn) dereferences
+    // them later on a worker thread. Crate-private; sound only because every caller (`Source::job`/`raw_at`)
+    // borrows them from owners the stager retains until its workers are joined.
     pub(crate) fn from_slices(parts: [&[u8]; 3], slot_capacity: usize) -> Result<Self> {
         let mut bytes = 0usize;
         let mut source = [(0, 0); 3];
@@ -336,6 +361,10 @@ impl CopyJob {
             // slices; actor holds them until active==0. The claimed ring slot cannot
             // be overwritten until its recorded DMA event completes, and every active
             // claim is generation-fenced. Buffers outlive all joined workers.
+            // Audit: after `Shared::stop` (abort/drain) the `issued` wait is released, so a late
+            // worker may write a slot whose earlier job is still being copied by another worker or
+            // whose DMA was never issued; that batch is being abandoned (never read), and the slot
+            // buffers are freed only after every worker joined, so this stays confined to dead bytes.
             unsafe {
                 std::ptr::copy_nonoverlapping(source as *const u8, destination as *mut u8, bytes);
             }
@@ -361,6 +390,8 @@ impl ExpertFileMap {
         }
         // SAFETY: actual admitted regular-file FD/extent, retained by Source through
         // all workers and DMA. Published stable-source contract forbids in-place writes.
+        // Audit RISK: a file truncated after the `validate_current` checks faults (SIGBUS) on the
+        // missing pages; this is the same contract as `VerifiedGgufFile`, not detectable here.
         let ptr = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
@@ -375,6 +406,7 @@ impl ExpertFileMap {
             return Err(Error::HostAllocation);
         }
         if ptr.is_null() {
+            // SAFETY: `ptr` is the mapping (at address 0) that `mmap` just returned, `bytes` the length mapped; nothing references it yet.
             unsafe {
                 libc::munmap(ptr, bytes);
             }
@@ -398,6 +430,8 @@ impl ExpertFileMap {
 }
 impl Drop for ExpertFileMap {
     fn drop(&mut self) {
+        // SAFETY: exact base/length `mmap` returned. Every `&[u8]` from `part` borrows `&self`; the raw addresses copied into worker `CopyJob`s
+        // are only dereferenced until the stager has joined its workers (`close_inner`), which happens before the `Source` holding this map drops.
         unsafe {
             libc::munmap(self.address as *mut c_void, self.bytes);
         }
@@ -418,5 +452,58 @@ impl CopyJob {
             event: 0,
         })?;
         Ok(data.into_boxed_slice())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `CopyJob` keeps only raw addresses; its own checks are what bound the worker's `copy_nonoverlapping`.
+    #[test]
+    fn copy_job_is_bounded_by_the_slot_and_refuses_empty_or_overlapping_parts() {
+        let (a, b, c) = ([1u8; 4], [2u8; 6], [3u8; 2]);
+        assert!(CopyJob::from_slices([&a, &b, &c], 11).is_err(), "12 bytes into an 11-byte slot");
+        assert!(CopyJob::from_slices([&a, &[], &c], 64).is_err(), "empty part");
+        let job = CopyJob::from_slices([&a, &b, &c], 12).unwrap();
+        assert_eq!(job.bytes(), 12);
+        let mut slot = vec![0u8; 12];
+        let at = |bytes| WorkerSlot { address: slot.as_ptr() as usize, bytes, event: 0 };
+        assert!(job.copy_to(at(11)).is_err(), "slot smaller than the job");
+        assert!(slot.iter().all(|b| *b == 0), "nothing written on refusal");
+        assert!(job.copy_to(WorkerSlot { address: 0, bytes: 12, event: 0 }).is_err());
+        job.copy_to(WorkerSlot { address: slot.as_mut_ptr() as usize, bytes: 12, event: 0 }).unwrap();
+        assert_eq!(slot, [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3]);
+        // a destination that overlaps a source is refused before any byte moves
+        let mut shared = vec![9u8; 16];
+        let overlapping = CopyJob::from_slices([&shared[0..4], &shared[4..10], &shared[10..12]], 12).unwrap();
+        let base = shared.as_mut_ptr() as usize;
+        assert!(overlapping.copy_to(WorkerSlot { address: base + 2, bytes: 12, event: 0 }).is_err());
+        assert!(shared.iter().all(|b| *b == 9));
+    }
+
+    /// `part` is the only way a worker source slice is made from the mapping.
+    #[test]
+    fn expert_file_map_part_is_bounded_by_the_mapping() {
+        // SAFETY: anonymous private mapping; unmapped by the map's own Drop.
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                8192,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(ptr, libc::MAP_FAILED);
+        let map = ExpertFileMap { address: ptr as usize, bytes: 8192 };
+        assert_eq!(map.part(0, 8192).unwrap().len(), 8192);
+        assert_eq!(map.part(8191, 1).unwrap().len(), 1);
+        assert!(map.part(0, 8193).is_err());
+        assert!(map.part(8192, 1).is_err());
+        assert!(map.part(8191, 2).is_err());
+        assert!(map.part(u64::MAX, 1).is_err());
+        assert!(map.part(1, usize::MAX).is_err());
     }
 }

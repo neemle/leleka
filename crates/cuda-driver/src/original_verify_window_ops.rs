@@ -507,11 +507,15 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let source = self.plan_word(rows.group, layout.ptr2)?;
         let count = self.plan_word(rows.group, layout.counts + 2)?;
         let words = |bytes: usize| A::I64((bytes / 16) as i64);
+        let (spec, entry, grid, block) = match moe::pcie_fast_kernel() {
+            Some((entry, grid, block)) => (&moe::PCIE_FAST, entry, grid, block),
+            None => (&moe::PCIE, "verify_fetch_spans_kernel", [48 * 8, 1, 1], [256, 1, 1]),
+        };
         self.launch(vec![Launch::new(
-            &moe::PCIE,
-            "verify_fetch_spans_kernel",
-            [48 * 8, 1, 1],
-            [256, 1, 1],
+            spec,
+            entry,
+            grid,
+            block,
             0,
             vec![A::P(source), A::P(count), A::P(stage), words(gate), words(up), words(down)],
         )?])?;

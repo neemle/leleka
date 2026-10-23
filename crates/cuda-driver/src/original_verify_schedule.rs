@@ -6,6 +6,8 @@ use crate::{OriginalGpuStream,OriginalGpuEvent,OriginalGpuGraph,OriginalCaptureP
 use crate::OriginalNativeHeadGraphResources;
 use std::time::{Duration,Instant};
 use std::io::Write;
+/// `STRATA_COMMIT_SYNC`, read once (it sat on the per-round commit path).
+fn commit_sync_forced()->bool{static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();*ON.get_or_init(||std::env::var_os("STRATA_COMMIT_SYNC").is_some())}
 /// CPU source callback receives borrowed actual mapped layer rows. No tensor or
 /// source certificate is minted; Root keeps descriptor/cache owners through it.
 pub struct OriginalVerifyCpuRows<'a>{pub layer:usize,pub group:usize,pub first_row:usize,pub activation:&'a [f32],pub ids:&'a [i32],pub route_weights:&'a [f32]}
@@ -43,6 +45,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   if resources.native_head_rows()?.rows()!=t||resources.native_head_rows()?.completed_logits()?.len()!=t*self.bank()?.geometry().vocabulary*4{return Err(Error::InvalidQwenShape)}
   let groups=window_plan::window_groups(t,self.split);let stream=self.compute.as_mut().ok_or(Error::ContextPoisoned)?;
   let graph=stream.capture_owned(OriginalCapturePolicy::VerifierWindow,resources,|capture,r|{r.verifier_journal().capture_inputs(capture,t)?;record(capture,r,groups)})?;
+  if crate::host_profile::enabled(){eprintln!("DBG graph window t={t} groups={groups} nodes={:?}",graph.nodes());}
   self.window[t-1]=Some(graph);self.groups[t-1]=groups;Ok(())
  }
  pub fn record_commit(&mut self,resources:R,mut record_extra:impl FnMut(&mut OriginalCapture<'_, 'ctx>,&mut R,usize)->Result<()>)->Result<()>{
@@ -52,7 +55,7 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
    r.verifier_journal().capture_commit_begin(capture)?;let mut gi=0;let mut qi=0;
    for layer in 0..48{if layer%4==3{r.verifier_qsa().capture_commit_layer(r.verifier_journal(),capture,qi)?;record_extra(capture,r,layer)?;qi+=1}else{r.verifier_journal().capture_commit_layer(capture,gi)?;gi+=1}}
    if r.verifier_journal().ple.is_some(){r.verifier_journal().capture_ple_commit(capture)?;}Ok(())
-  })?);Ok(())
+  })?);if crate::host_profile::enabled(){eprintln!("DBG graph commit nodes={:?}",self.commit.as_ref().and_then(|g|g.nodes()));}Ok(())
  }
  /// Cached real all-T graph; CPU/GPU split and mapped flag rings match Original.
  /// Callback must finish actual expert/source work before returning. An error
@@ -65,18 +68,28 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
   if wants_ple!=ple.is_some(){return Err(Error::InvalidQwenShape)}
   // The preceding asynchronous commit has the same compute stream. Its actual
   // mapped records are overwritten only after that completed receipt/window.
+  let span_wait=crate::host_profile::span("drv.run_wait_commit");
   self.wait_commit()?;
+  drop(span_wait);
+  let span_stage=crate::host_profile::span("drv.stage");
   let generation=self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage(tokens,position)?;
   if let Some(ple)=ple{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_ple(ple)?}
+  drop(span_stage);
+  let span_begin=crate::host_profile::span("drv.begin_window");
   self.window[t-1].as_ref().ok_or(Error::ContextPoisoned)?.verifier_begin_window(self.bank()?)?;
+  drop(span_begin);
   self.active=true;if let Some(r)=&self.registration{r.begin_window(t,position as u64)}
   let operation=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<NativeHeadSelection>{
+   let span_launch=crate::host_profile::span("drv.launch");
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;
    let _=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;
+   drop(span_launch);
    let groups=self.groups[t-1];for k in 0..window_plan::window_rings(groups){
     let layer=k/groups;let group=k%groups;let want=window_plan::ring(layer,groups,group);let start=Instant::now();let mut last_flush=start;let mut spins=0u32;
     if let Some(r)=&self.registration{r.layer_step(want)}
+    let span_bell=crate::host_profile::span("drv.doorbell_wait");
     loop{if self.bank()?.doorbell_sequence()?>=want{break}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue}let now=Instant::now();if self.registration.as_ref().is_some_and(diag::Registration::is_released){return Err(Error::InvalidDriverValue("Verifier window released while waiting for a layer (#267)"))}if now.duration_since(last_flush)>Duration::from_micros(2000){last_flush=now;let q=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.query()?;if q&&self.bank()?.doorbell_sequence()?<want{return Err(Error::InvalidDriverValue("Verifier layer never rang"))}}if now.duration_since(start)>Duration::from_secs(20){return Err(Error::InvalidDriverValue("Verifier layer doorbell timeout"))}}
+    drop(span_bell);
     let (begin,end)=window_plan::group_rows(t,groups,group);let rows=end-begin;let g=self.bank()?.geometry();let physical=self.bank()?.physical.clone();
     let x=physical.mapped[6].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
     let ids=physical.mapped[7].try_borrow().map_err(|_|Error::InvalidQwenShape)?;
@@ -85,19 +98,26 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
     drop((x,ids,w));
     // A pool with no GPU plan publishes the literal empty plan; actual DMA
     // producers publish A and raise B only from completed host callbacks.
+    let span_flag=crate::host_profile::span("drv.group_publish");
     let flag=self.bank()?.physical.mapped[11].try_borrow().map_err(|_|Error::InvalidQwenShape)?.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)?;
     if flag!=want{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.publish_empty_plan(group,want)?}
     let stalled=self.test_stall>0&&self.windows+1==self.test_stall&&k+1==window_plan::window_rings(groups);
     if !stalled{self.bank.as_mut().ok_or(Error::ContextPoisoned)?.physical.mapped[10].try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::ContextPoisoned)?.publish_u32(0,want)?;}
+    drop(span_flag);
    }
    // Original order: compute fence, then copy-stream fence (no late flag B),
    // then request sampling with Philox counter tied to actual position.
+   let span_sync=crate::host_profile::span("drv.sync_compute");
    let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;
+   drop(span_sync);
+   let span_copy=crate::host_profile::span("drv.sync_copy");
    self.copy.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;
+   drop(span_copy);
    // Every PCIe copy of the window has landed: the registered sources it read may go.
    self.bank.as_mut().ok_or(Error::ContextPoisoned)?.release_pcie_sources();
    // The window's GPU stage stamps (single-group windows only, as in Original).
    if groups==1&&self.bank()?.profile_enabled(){let stamps=self.bank()?.read_profile()?;self.profile.add_window(&stamps,48,|l|l%4==3);}
+   let _span_head=crate::host_profile::span("drv.head");
    self.window[t-1].as_mut().ok_or(Error::ContextPoisoned)?.verifier_head_after_drain(self.compute.as_mut().ok_or(Error::ContextPoisoned)?,&receipt,sampling)
   }));
   if let Some(r)=&self.registration{r.end_window()}
@@ -107,17 +127,17 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  /// Root prepares all genuine accepted-prefix publication permits AFTER this
  /// commit completion; this controller does not forge session capabilities.
  pub fn commit(&mut self,n_keep:usize,async_commit:bool)->Result<()>{
-  if self.failed||self.active||!self.window_ready{return Err(Error::InvalidQwenShape)}self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_commit(n_keep)?;
+  if self.failed||self.active||!self.window_ready{return Err(Error::InvalidQwenShape)}let span_commit=crate::host_profile::span("drv.commit_enqueue");self.bank.as_mut().ok_or(Error::ContextPoisoned)?.stage_commit(n_keep)?;
   let operation=(||{self.commit.as_mut().ok_or(Error::ContextPoisoned)?.enqueue(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;self.window_ready=false;
-   let forced=std::env::var_os("STRATA_COMMIT_SYNC").is_some();
+   let forced=commit_sync_forced();
    if async_commit&&!forced{self.event.as_mut().ok_or(Error::ContextPoisoned)?.record(self.compute.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit_pending=true;Ok(())}
    else{let receipt=self.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize_with_receipt()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_stream_drain(&receipt)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())}
-  })();if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())
+  })();drop(span_commit);if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())
  }
  /// The pending asynchronous commit's completion event (generate.cpp: what the next work on the commit's stream
  /// follows), for another stream to wait on the device. `None` when no commit is outstanding.
  pub fn pending_commit_event(&mut self)->Option<&mut OriginalGpuEvent<'ctx>>{if !self.commit_pending||self.failed{return None}self.event.as_mut()}
- pub fn wait_commit(&mut self)->Result<()>{if !self.commit_pending{return Ok(())}let operation=(||{self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())})();self.commit_pending=false;if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())}
+ pub fn wait_commit(&mut self)->Result<()>{if !self.commit_pending{return Ok(())}let _span_wait=crate::host_profile::span("drv.commit_event_wait");let operation=(||{self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())})();self.commit_pending=false;if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())}
  /// Original final_R row, minted only after a genuine completed window.
  pub fn final_row(&self,row:usize)->Result<OriginalVerifyRow<'ctx>>{self.require_completed_window()?;self.bank()?.completed_row(row)}
  fn require_completed_window(&self)->Result<()>{if self.failed||self.active||self.completed_generation!=Some(self.bank()?.generation){return Err(Error::InvalidQwenShape)}self.bank()?.staged_window()?;Ok(())}

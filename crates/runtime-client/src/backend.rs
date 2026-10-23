@@ -34,6 +34,10 @@ pub struct GrpcBackend {
     attached: Option<Attached>,
     /// Shared with the pump task so `cancel` can address the running request.
     active: Arc<Mutex<Option<ActiveRequest>>>,
+    /// The prefix-cache summary of the last snapshot a `capabilities` probe read (no extra connection per query).
+    prefix_summary: Mutex<Option<String>>,
+    /// The runtime's memory-governor report from the last probe (`Backend::memory_report`).
+    memory_report: Mutex<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -90,6 +94,8 @@ impl GrpcBackend {
             client: None,
             attached: None,
             active: Arc::new(Mutex::new(None)),
+            prefix_summary: Mutex::new(None),
+            memory_report: Mutex::new(None),
         }
     }
 
@@ -138,6 +144,21 @@ impl api::Backend for GrpcBackend {
             };
             client.snapshot().await.ok()
         });
+        // the probe is one snapshot read per health tick: keep its prefix-cache summary for `prefix_cache_summary`
+        if let Ok(mut cell) = self.memory_report.lock() {
+            // memory pressure matters before and without a loaded model: no epoch/ready condition, only a non-empty report
+            *cell = probe.as_ref().filter(|snapshot| !snapshot.memory_json.is_empty()).map(|snapshot| snapshot.memory_json.clone());
+        }
+        if let Ok(mut cell) = self.prefix_summary.lock() {
+            *cell = probe
+                .as_ref()
+                .filter(|snapshot| {
+                    snapshot.model_ready
+                        && !snapshot.prefix_cache_json.is_empty()
+                        && attached.as_ref().is_some_and(|a| a.epoch == snapshot.epoch)
+                })
+                .map(|snapshot| snapshot.prefix_cache_json.clone());
+        }
         match (probe, attached) {
             (Some(snapshot), Some(attached))
                 if snapshot.model_ready
@@ -155,6 +176,17 @@ impl api::Backend for GrpcBackend {
             }
             _ => api::BackendCapabilities::default(),
         }
+    }
+
+    /// The runtime's prefix-cache summary as of the last `capabilities` probe (one health tick old at most); `None` when the
+    /// runtime is unreachable, restarted since the attach, or has no such cache.
+    fn prefix_cache_summary(&self) -> Option<String> {
+        self.prefix_summary.lock().ok().and_then(|cell| cell.clone())
+    }
+
+    /// The runtime's memory-governor report as of the last `capabilities` probe; `None` when unreachable or it has none.
+    fn memory_report(&self) -> Option<String> {
+        self.memory_report.lock().ok().and_then(|cell| cell.clone())
     }
 
     fn load(

@@ -11,9 +11,16 @@ use std::sync::{
 };
 
 mod load_mode;
+mod recent_ids;
 #[cfg(feature = "scripted")]
 pub mod scripted;
 pub use load_mode::{InferenceMode, KarExpertLoad, KarPrefillMode, LOAD_CONFIG_VERSION};
+pub use recent_ids::{DEFAULT_RECENT_IDS, RecentIds};
+
+/// The most output tokens one generation may ask for. A single agent turn that writes a whole source file in one tool call
+/// needs well over the 4,096 this used to be (found by the Codex run of the e2e job 943: three 4,096-token turns in a row
+/// ended the session); 32,768 is the default budget of the HTTP layer.
+pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
 
 /// Version understood by this crate and advertised in [`BackendIdentity`].
 // Version 2 replaces independent capability axes with explicit model tuples.
@@ -257,6 +264,18 @@ pub trait Backend: Send {
     ) -> Result<GenerationStream, BackendError>;
     fn cancel(&mut self, request_id: &str) -> Result<(), BackendError>;
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError>;
+    /// JSON summary of the backend's cross-session prefix cache for a pool router (`docs/prefix-cache.md`,
+    /// "Pool protocol"): the checkpoint heads it holds as block-hash-chain values with the tokens each covers.
+    /// `None`: no such cache (the default), or nothing to report yet. Cheap and non-blocking by contract.
+    fn prefix_cache_summary(&self) -> Option<String> {
+        None
+    }
+    /// JSON report of the backend's memory governor (`docs/memory-safety.md`): the pressure level and Retry-After the front end gates
+    /// requests with, the plan, the allocation inventory and the counters. `None`: this backend has no governor (the default).
+    /// Cheap and non-blocking by contract (the text was rendered by the governor's own thread).
+    fn memory_report(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

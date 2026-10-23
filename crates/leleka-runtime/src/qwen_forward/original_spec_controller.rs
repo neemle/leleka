@@ -185,6 +185,9 @@ impl OriginalSpecController {
         let mut outputs=[0;MAX_T];outputs[..t].copy_from_slice(engine.outputs(&verified));
         let mut accepted=0;while accepted<t-1&&inputs[accepted+1]==outputs[accepted] {accepted+=1;}
         let next=p.checked_add(accepted as i64+1).ok_or(Error::Overflow)?;
+        super::original_serve_profile::add("round.T",t as f64);
+        super::original_serve_profile::add("round.acc",accepted as f64);
+        if lookup {super::original_serve_profile::add("round.lookupT",t as f64);}
         let work=match engine.begin_adaptation(next_round) {
             Ok(v)=>v,Err(e)=>{let _=engine.drain_verified(verified);return Err(self.abort(engine,&target,&draft,e.into()));}
         };

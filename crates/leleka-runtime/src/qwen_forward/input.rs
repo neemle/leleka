@@ -243,7 +243,7 @@ impl InputStage {
                 return Err(Error::InvalidToken);
             }
             let rows = hash::rows(token as u32, before, binding.input_constants())?;
-            if std::env::var_os("LELEKA_TRACE_PLE").is_some() {
+            if trace_ple() {
                 eprintln!("DBG ple token={token} before={before:?} rows={rows:?}");
             }
             let gathered = match (binding.kar_ple_binding(), kar.as_deref_mut()) {
@@ -299,6 +299,11 @@ impl InputStage {
             deferred: false,
         })
     }
+}
+/// `LELEKA_TRACE_PLE`, read once (it sat on the per-token path of every window).
+fn trace_ple() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LELEKA_TRACE_PLE").is_some())
 }
 fn validate_ids(
     constants: &crate::model_binding::qwen4exp_input::InputConstants,
@@ -510,6 +515,10 @@ struct PleState {
 #[derive(Clone)]
 pub(super) struct PlePrior(Rc<PleState>);
 impl PlePrior {
+    /// Host bytes of the history window (prefix-cache accounting).
+    pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
+        self.0.history.len() * 4
+    }
     #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn oracle_history(&self) -> &[f32] {
         &self.0.history

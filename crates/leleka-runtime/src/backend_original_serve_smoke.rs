@@ -39,7 +39,7 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
-    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, vec![eos as i32])
+    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, crate::qwen_forward::original_serve_request::original_stop_tokens(eos))
 }
 
 fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
@@ -89,9 +89,13 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(budget_gib << 30).expect("bounded Context unavailable"));
 
-    let mut config = StackConfig::new(4096);
+    let mut config = StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    // LELEKA_SMOKE_PROMPT_CACHE=0: every request reads its whole prompt (the first-request experiments)
+    if env::var("LELEKA_SMOKE_PROMPT_CACHE").is_ok_and(|v| v == "0") {
+        config.conversation = None;
+    }
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     eprintln!("DBG smoke: expert tier {:?}", config.expert_tier);
@@ -192,13 +196,87 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
         let text = std::fs::read_to_string(path).expect("prompt corpus unreadable");
         // LELEKA_SMOKE_REPEAT serves every prompt N times (default 1) so warm timings are visible next to the first request.
         let repeat: usize = env::var("LELEKA_SMOKE_REPEAT").ok().and_then(|v| v.parse().ok()).unwrap_or(1).max(1);
+        // LELEKA_SMOKE_ARMS (see backend_original_serve_arms.rs): first-request A/B of the expert tier's policies; each
+        // prompt of LELEKA_SMOKE_ORDER (default: file order) is served once per arm from a first-request tier state,
+        // LELEKA_SMOKE_REPEAT times over the whole order. Replaces the plain corpus loop.
+        if let Ok(arms) = env::var("LELEKA_SMOKE_ARMS") {
+            let arms = super::original_serve_arms::parse_arms(&arms);
+            // LELEKA_SMOKE_PROMPT_IDS: a file of comma-separated token IDs, one prompt per line, instead of the text lines
+            let prompts: Vec<Vec<u32>> = match env::var_os("LELEKA_SMOKE_PROMPT_IDS") {
+                Some(ids) => std::fs::read_to_string(ids)
+                    .expect("prompt id file unreadable")
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| l.split(',').map(|t| t.trim().parse().expect("token id")).collect())
+                    .collect(),
+                None => text
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| tokenizer.encode(l, true).expect("corpus tokenization failed"))
+                    .collect(),
+            };
+            let order: Vec<usize> = env::var("LELEKA_SMOKE_ORDER")
+                .map(|v| v.split(',').map(|t| t.trim().parse().expect("LELEKA_SMOKE_ORDER: indices")).collect())
+                .unwrap_or_else(|_| (0..prompts.len()).collect());
+            let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            for rep in 0..repeat {
+                for (k, &index) in order.iter().enumerate() {
+                    let ids = &prompts[index];
+                    if rep == 0 {
+                        eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+                    }
+                    for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
+                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
+                        super::original_serve_arms::serve_arm(&mut stack, &arm, &corpus_request, &format!("p{index} rep{rep}"), &format!("prompt={}", ids.len()));
+                    }
+                }
+            }
+            stack.close().expect("stack cleanup failed");
+            Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");
+            return;
+        }
         for (index, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-            let ids = tokenizer.encode(line, true).expect("corpus tokenization failed");
+            // LELEKA_SMOKE_CHAT=1: each line is one user turn of a Qwen chat (thinking off), the shape an agent request has
+            // (a turn checkpoint at the last <|im_start|>, a resume on the repeated pass).
+            let chat = env::var("LELEKA_SMOKE_CHAT").is_ok_and(|v| v == "1");
+            let turn = if chat {
+                format!("<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", line.trim())
+            } else {
+                line.to_owned()
+            };
+            let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            // LELEKA_SMOKE_FORCE_DIR=dir (quality gate, docs/quality-gate.md): `dir/c<index>.truth` is the comma-separated
+            // token list of this prompt followed by the tokens another engine produced for it. The first
+            // LELEKA_SMOKE_FORCE_PASSES (default 1) passes of this prompt decode along that text (teacher forcing: the
+            // picks are replaced by the text's tokens, the logits and the `LELEKA_TRACE_LOGPROBS` rows are the port's own);
+            // later passes are free. A forced pass produces exactly the forced tokens.
+            let truth: Option<Vec<i32>> = env::var_os("LELEKA_SMOKE_FORCE_DIR").and_then(|dir| {
+                let file = std::path::Path::new(&dir).join(format!("c{index}.truth"));
+                let text = std::fs::read_to_string(&file).ok()?;
+                let sequence: Vec<i32> = text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect();
+                assert!(
+                    sequence.len() > ids.len() && sequence[..ids.len()].iter().zip(&ids).all(|(a, &b)| *a == b as i32),
+                    "{}: the forced sequence must start with the tokenized prompt and extend it", file.display()
+                );
+                Some(sequence)
+            });
+            let forced_passes: usize = env::var("LELEKA_SMOKE_FORCE_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
             for pass in 0..repeat {
+                let forced = truth.as_ref().filter(|_| pass < forced_passes);
+                crate::qwen_forward::quality_force::set(forced.cloned());
+                eprintln!("DBG corpus {index} pass={pass} begin forced={}", forced.is_some());
+                let max_new = forced.map_or(max_new, |t| t.len() - ids.len());
                 let mut out = Vec::new();
                 let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
+                // request: temperature 0.7, top-k 20, top-p 0.95, repeat penalty 1.1 over 64, fixed seed) instead of greedy.
+                let sampled = env::var("LELEKA_SMOKE_SAMPLED").is_ok_and(|v| v == "1");
+                let sampler = leleka_sampler_ref::SamplerParams {
+                    top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
+                    penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
+                };
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
                 let served = stack.serve(&corpus_request, &mut |round| {
@@ -207,6 +285,11 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     Ok(())
                 }, &mut || false);
                 let total = started.elapsed();
+                crate::qwen_forward::quality_force::set(None);
+                if let (Some(t), Ok(_)) = (forced, &served) {
+                    eprintln!("DBG corpus {index} pass={pass} forced: produced {} of {} forced tokens, stopped as forced: {}", out.len(), t.len() - ids.len(),
+                        out.iter().zip(&t[ids.len()..]).all(|(a, b)| a == b));
+                }
                 match served {
                     Ok(outcome) => {
                         if pass == 0 {
@@ -314,10 +397,24 @@ fn original_serve_long_context_streamed_kv_smoke() {
     let question = tokenizer
         .encode("\n\nEnd of the notes. Question: what is the secret passcode given at the very beginning? Answer: the secret passcode is", false)
         .expect("tokenization failed");
+    // LELEKA_ORIGINAL_SERVE_LONG_TEXT_FILE: a natural document (e.g. source code) as the filler instead of the notes, and
+    // LELEKA_ORIGINAL_SERVE_LONG_QUESTION: the closing question for it
+    let question = match env::var("LELEKA_ORIGINAL_SERVE_LONG_QUESTION") {
+        Ok(q) => tokenizer.encode(&q, false).expect("tokenization failed"),
+        Err(_) => question,
+    };
     let budget = target.saturating_sub(head.len() + question.len());
     let mut filler: Vec<u32> = Vec::with_capacity(budget + 64);
     let mut state = 0x2545_f491u64;
     let mut note = 0usize;
+    if let Some(path) = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_TEXT_FILE") {
+        let text = std::fs::read_to_string(path).expect("long text file unreadable");
+        let ids = tokenizer.encode(&text, false).expect("tokenization failed");
+        assert!(!ids.is_empty(), "empty long text file");
+        while filler.len() < budget {
+            filler.extend_from_slice(&ids);
+        }
+    }
     while filler.len() < budget {
         let mut sentences = String::new();
         for _ in 0..64 {
@@ -372,6 +469,25 @@ fn original_serve_long_context_streamed_kv_smoke() {
         std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
         eprintln!("long-smoke prompt ids -> {}", path.display());
     }
+    // LELEKA_ORIGINAL_SERVE_LONG_ARMS (see backend_original_serve_arms.rs): the prompt once per arm from a first-request
+    // tier state, the order reversed on odd passes (`repeat` passes); replaces the plain passes below.
+    if let Ok(arms) = env::var("LELEKA_ORIGINAL_SERVE_LONG_ARMS") {
+        let arms = super::original_serve_arms::parse_arms(&arms);
+        for pass in 0..repeat {
+            for arm in super::original_serve_arms::arms_for(&arms, pass) {
+                super::original_serve_arms::serve_arm(&mut stack, &arm, &request(prompt, max_new, None, eos), &format!("long pass{pass}"), &format!("prompt={}", prompt.len()));
+            }
+        }
+        continue;
+    }
+    // LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated) holds the tokens
+    // another engine answered to the N-token prompt; the request then decodes along that text (teacher forcing, see
+    // `quality_force`) for exactly that many tokens, with the port's own logits and `LELEKA_TRACE_LOGPROBS` rows.
+    let forced_answer: Option<Vec<i32>> = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR").and_then(|dir| {
+        let text = std::fs::read_to_string(PathBuf::from(dir).join(format!("answer{}.ids", prompt.len()))).ok()?;
+        Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
+    });
+    let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
     // LELEKA_PREFILL_STREAM_SEQ=1,0,1,0: the expert stream per pass (paired A/B inside one process)
     let stream_seq: Vec<(i8, usize)> = env::var("LELEKA_PREFILL_STREAM_SEQ")
         .map(|v| v.split(',').filter_map(|t| {
@@ -379,6 +495,9 @@ fn original_serve_long_context_streamed_kv_smoke() {
             Some((parts.next()?.parse().ok()?, parts.next().and_then(|d| d.parse().ok()).unwrap_or(0)))
         }).collect()).unwrap_or_default();
     for pass in 0..repeat {
+        crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
+            prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
+        }));
         if !stream_seq.is_empty() {
             let (v, depth) = stream_seq[pass % stream_seq.len()];
             leleka_cuda_driver::compute_drain::set_issue_depth(depth);
@@ -395,6 +514,7 @@ fn original_serve_long_context_streamed_kv_smoke() {
                 Ok(())
             }, &mut || false)
             .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+        crate::qwen_forward::quality_force::set(None);
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
         assert_eq!(stack.health(), None);

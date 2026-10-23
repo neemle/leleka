@@ -38,3 +38,6 @@ logs/
 *.kar2
 *.safetensors
 *.bin
+
+# Release tarballs made by scripts/package-release.py
+/dist/

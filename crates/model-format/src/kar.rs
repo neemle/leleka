@@ -1113,14 +1113,7 @@ impl VerifiedKarPleArtifact {
                         .ok_or(KarError::Range("KAR PLE scale overflow"))?,
                 )
                 .ok_or(KarError::Range("KAR PLE scale overflow"))?;
-            self.reader
-                .file
-                .seek(SeekFrom::Start(scale))
-                .map_err(KarError::Io)?;
-            self.reader
-                .file
-                .read_exact(&mut packet.payload[..10])
-                .map_err(KarError::Io)?;
+            read_at(&mut self.reader.file, scale, &mut packet.payload[..10])?;
             for plane in 0..2usize {
                 let at = p
                     .planes
@@ -1131,14 +1124,7 @@ impl VerifiedKarPleArtifact {
                     )
                     .and_then(|at| local.checked_mul(20).and_then(|n| at.checked_add(n)))
                     .ok_or(KarError::Range("KAR PLE plane overflow"))?;
-                self.reader
-                    .file
-                    .seek(SeekFrom::Start(at))
-                    .map_err(KarError::Io)?;
-                self.reader
-                    .file
-                    .read_exact(&mut packet.payload[10 + plane * 20..30 + plane * 20])
-                    .map_err(KarError::Io)?;
+                read_at(&mut self.reader.file, at, &mut packet.payload[10 + plane * 20..30 + plane * 20])?;
             }
             if packet.payload[..10]
                 .as_chunks::<2>()

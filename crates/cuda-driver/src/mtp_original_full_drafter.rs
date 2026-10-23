@@ -294,6 +294,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let scalar = self.scalar.as_ref().ok_or(Error::ContextPoisoned)?;
         let graphs = self.graphs.as_mut().ok_or(Error::ContextPoisoned)?;
         let stream = self.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+        let span_record = crate::host_profile::span("mtp.launch_record");
         let first_capture = graphs.find_mut(key)?.is_none();
         let graph = graphs.record(
             key,
@@ -314,12 +315,14 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             },
             |c, r| r.capture(c),
         )?;
+        drop(span_record);
         if first_capture {
             self.graph_metadata = self
                 .graph_metadata
                 .checked_add(graph.mtp_resource_metadata()?)
                 .ok_or(Error::BudgetExceeded)?;
         }
+        let _span_stage = crate::host_profile::span("mtp.launch_stage_enqueue");
         // generate.cpp enqueues the draft on the commit's stream: here the draft stream waits the verifier's
         // commit event before its first command, so the GPU orders them without a host wait.
         if let Some(event) = after {
@@ -388,7 +391,9 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let mut ids = [0i32; 8];
         let mut probabilities = [0f32; 8];
         let mut count;
+        let span_first = crate::host_profile::span("mtp.finish_first_step");
         let first_result = graph.mtp_finish_step(stream);
+        drop(span_first);
         let output = match first_result {
             Ok(o) => o,
             Err(error) => {
@@ -404,6 +409,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let limit = (self.max_t as i32 - 1).min(max_drafts);
         let mut j = 1usize;
         while (j as i32) < limit && probabilities[j - 1] >= min_p {
+            let _span_chain = crate::host_profile::span("mtp.chain_step");
             let key = OriginalGraphKey::MtpStep {
                 step: j as u8,
                 coupled: cp,
@@ -423,9 +429,34 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                     .ok_or(Error::BudgetExceeded)?;
             }
             graph.mtp_stage_chain()?;
+            // LELEKA_SERVE_PROFILE: the GPU time of the step's graph (events around the launch), next to its wall time
+            let mut timing = if crate::host_profile::enabled() {
+                match (
+                    self.context.original_gpu_event(crate::OriginalEventKind::Timing),
+                    self.context.original_gpu_event(crate::OriginalEventKind::Timing),
+                ) {
+                    (Ok(a), Ok(b)) => Some((a, b)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some((a, _)) = timing.as_mut() {
+                let _ = a.record(stream);
+            }
             let step_result = graph
                 .enqueue(stream)
-                .and_then(|_| graph.mtp_finish_step(stream));
+                .and_then(|_| {
+                    if let Some((_, b)) = timing.as_mut() {
+                        let _ = b.record(stream);
+                    }
+                    graph.mtp_finish_step(stream)
+                });
+            if let Some((a, b)) = timing.as_ref() {
+                if let Ok(ms) = a.elapsed_ms(b) {
+                    crate::host_profile::add("gpu.mtp_chain_step", f64::from(ms));
+                }
+            }
             let output = match step_result {
                 Ok(o) => o,
                 Err(error) => {
@@ -444,6 +475,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         let end = first
             .checked_add(rows.max(a + count))
             .ok_or(Error::InvalidSize)?;
+        let _span_ring = crate::host_profile::span("mtp.finish_ring");
         let snapshot = ring.finish_original_graph_mutation(prior, first, end, generation)?;
         Ok(CompletedOriginalMtpDraft {
             snapshot,

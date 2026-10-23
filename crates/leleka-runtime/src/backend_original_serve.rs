@@ -39,6 +39,50 @@ impl OriginalServeMode {
     }
 }
 
+/// Where the routed experts come from for the Original path. The window CPU tier and the prompt arena read the
+/// bank of the selected binding, so exactly one form must be admitted before the stack opens.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ExpertSource {
+    /// A RAM copy of the routed experts of shard 0 (about 50 GB, page-locked): the server form, as the serve smoke does.
+    #[default]
+    Resident,
+    /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form, `docs/laptop-profile.md`.
+    Mapped,
+}
+impl ExpertSource {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "resident" => Some(Self::Resident),
+            "mapped" => Some(Self::Mapped),
+            _ => None,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Resident => "resident",
+            Self::Mapped => "mapped",
+        }
+    }
+}
+
+/// The prefix cache's pool summary (JSON), published by the owner thread after every request and read by whichever thread answers
+/// a status query. One backend per process, so one cell.
+static PREFIX_SUMMARY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The last published pool summary of the prefix cache, if the cache is on.
+pub(super) fn published_prefix_summary() -> Option<String> {
+    PREFIX_SUMMARY.lock().ok().and_then(|cell| cell.clone())
+}
+
+/// `--prefix-cache-mib` / `--prefix-cache-block`: the cross-session prefix cache (`docs/prefix-cache.md`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PrefixCacheOptions {
+    /// Host-RAM budget in bytes: `None` = auto from the memory available when the stack opens, `Some(0)` = off.
+    pub budget_bytes: Option<u64>,
+    /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
+    pub block_tokens: usize,
+}
+
 /// Operator choices of the Original path. Nothing here enters an RPC.
 #[derive(Clone, Debug)]
 pub struct OriginalServeOptions {
@@ -63,6 +107,11 @@ pub struct OriginalServeOptions {
     pub prompt_cache_root: usize,
     /// `--turn-token ID`: the token that opens a chat turn (`<|im_start|>`); `None` = no turn checkpoints.
     pub turn_token: Option<u32>,
+    /// `--expert-source resident|mapped`: how the routed-expert bank is admitted before the stack opens.
+    pub expert_source: ExpertSource,
+    /// `--prefix-cache-mib`: the cross-session prefix cache. `None` leaves the conversation cache above in charge;
+    /// `Some` replaces it (the prompt is then read on a token grid, `docs/prefix-cache.md`).
+    pub prefix_cache: Option<PrefixCacheOptions>,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
@@ -77,6 +126,8 @@ impl Default for OriginalServeOptions {
             prompt_cache_every: 16_384,
             prompt_cache_root: 2048,
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
+            expert_source: ExpertSource::default(),
+            prefix_cache: None,
         }
     }
 }
@@ -85,7 +136,8 @@ impl OriginalServeOptions {
         let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
         let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
         let cache_ok = self.prompt_cache <= 64 && self.turn_token.is_none_or(|t| t < 248_320);
-        if !capacity_ok || !directory_ok || !cache_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
+        let prefix_ok = self.prefix_cache.as_ref().is_none_or(|p| p.block_tokens % 256 == 0 && p.block_tokens <= 8192);
+        if !capacity_ok || !directory_ok || !cache_ok || !prefix_ok || !self.spec_min_p.is_finite() || !(0.0..=1.0).contains(&self.spec_min_p) {
             return Err(super::invalid("invalid Original serve options"));
         }
         Ok(())
@@ -205,7 +257,7 @@ mod runner {
         GenerationFailure, GenerationSink, GenerationTerminal, LoadPhase, LoadedModel, ModelBinding, Reply, Shared,
         Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
     };
-    use super::{context_fits, OriginalServeOptions};
+    use super::{context_fits, OriginalServeOptions, PREFIX_SUMMARY};
     use crate::qwen_forward::{
         contract::Error as ForwardError,
         original_serve_engine::ServeStop,
@@ -251,6 +303,20 @@ mod runner {
         BackendError { code, message, retryable: false }
     }
 
+    /// Number of checkpoint heads a pool summary carries.
+    const PREFIX_SUMMARY_HEADS: usize = 512;
+
+    /// Hand the prefix cache's summary to the threads that answer status queries (the stack stays on this thread).
+    fn publish_prefix_summary(stack: &OriginalServeStack<'_, '_>, _shared: &Shared) {
+        if let Some(summary) = stack.prefix_summary(PREFIX_SUMMARY_HEADS) {
+            if let Ok(json) = serde_json::to_string(&summary) {
+                if let Ok(mut cell) = PREFIX_SUMMARY.lock() {
+                    *cell = Some(json);
+                }
+            }
+        }
+    }
+
     fn emit_event(
         sink: &GenerationSink,
         cancelled: &dyn Fn() -> bool,
@@ -279,6 +345,68 @@ mod runner {
         }
     }
 
+    /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
+    /// (`original_serve_replay_smoke`). PRIVATE data (the prompt is the user's conversation): never in Git. One
+    /// `req-NNNNNN.json` per request plus `prompts.ids` / `generated.ids`, one comma-separated line per request.
+    fn capture_request(dir: &std::path::Path, prompt: &[u32], generated: &[i32], request: &GenerationRequest, rounds: u64, reused: u64) {
+        use std::io::Write;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let index = NEXT.fetch_add(1, Ordering::Relaxed);
+        let join = |ids: &mut dyn Iterator<Item = i64>| ids.map(|t| t.to_string()).collect::<Vec<_>>().join(",");
+        let prompt_line = join(&mut prompt.iter().map(|&t| i64::from(t)));
+        let generated_line = join(&mut generated.iter().map(|&t| i64::from(t)));
+        let s = &request.sampling;
+        fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
+            v.map_or_else(|| "null".to_owned(), |v| v.to_string())
+        }
+        let json = format!(
+            "{{\"index\":{index},\"max_new\":{},\"temperature_milli\":{},\"top_p_micro\":{},\"top_k\":{},\"min_p_micro\":{},\"repetition_penalty_micro\":{},\"frequency_penalty_micro\":{},\"presence_penalty_micro\":{},\"penalty_last_n\":{},\"seed\":{},\"prompt_tokens\":{},\"reused\":{reused},\"rounds\":{rounds},\"produced\":{},\"prompt_ids\":[{prompt_line}],\"generated_ids\":[{generated_line}]}}
+",
+            request.max_output_tokens, request.temperature_milli, opt(s.top_p_micro), opt(s.top_k), opt(s.min_p_micro), opt(s.repetition_penalty_micro),
+            opt(s.frequency_penalty_micro), opt(s.presence_penalty_micro), opt(s.penalty_last_n), opt(s.seed), prompt.len(), generated.len()
+        );
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let _ = std::fs::write(dir.join(format!("req-{index:06}.json")), json);
+        for (name, line) in [("prompts.ids", &prompt_line), ("generated.ids", &generated_line)] {
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(name)) {
+                let _ = writeln!(file, "{line}");
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod capture_tests {
+        use super::*;
+
+        #[test]
+        fn a_captured_request_is_json_with_the_ids_and_one_line_per_request_in_the_id_files() {
+            let dir = std::env::temp_dir().join(format!("leleka-capture-test-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let request = GenerationRequest {
+                request_id: "r".into(),
+                prompt: String::new(),
+                max_output_tokens: 64,
+                temperature_milli: 0,
+                sampling: Default::default(),
+            };
+            capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
+            capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
+            let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(&first)).unwrap()).unwrap();
+            assert_eq!(doc["prompt_ids"], serde_json::json!([1, 2, 3]));
+            assert_eq!(doc["generated_ids"], serde_json::json!([7, 8]));
+            assert_eq!(doc["max_new"], 64);
+            assert!(doc["top_k"].is_null());
+            let prompts = std::fs::read_to_string(dir.join("prompts.ids")).unwrap();
+            assert_eq!(prompts.lines().count(), 2);
+            assert!(prompts.lines().any(|l| l == "1,2,3,7,8,9"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// One request over the stack; the caller owns the stream/terminal bookkeeping.
     #[allow(clippy::too_many_arguments)]
     fn generate(
@@ -299,20 +427,23 @@ mod runner {
             sampler.as_ref(),
             clock_seed(),
             spec_min_p,
-            vec![eos as i32],
+            crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
         );
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
         let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
         let start = Instant::now();
         let mut utf8 = Utf8Pending::default();
         let mut count: u64 = 0;
         let mut captured: Option<GenerationFailure> = None;
         let mut timed_out = false;
+        let mut generated_ids: Vec<i32> = Vec::new();
         let result = {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
+                generated_ids.extend_from_slice(tokens);
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
-                    if token as u32 == eos {
-                        // the authoritative EOS counts as an output token and carries no text
+                    if stop_tokens.contains(&token) {
+                        // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
                         return Ok(());
                     }
                     let bytes = tokenizer
@@ -361,6 +492,9 @@ mod runner {
                 return Err(unavailable("Original serve stack lost a physical owner").into());
             }
         };
+        if let Some(directory) = std::env::var_os("LELEKA_CAPTURE_DIR") {
+            capture_request(std::path::Path::new(&directory), prompt, &generated_ids, request, outcome.rounds as u64, stack.reused_tokens() as u64);
+        }
         let reason = match outcome.stop {
             ServeStop::Eos => FinishReason::Stop,
             ServeStop::Length | ServeStop::Context => FinishReason::Length,
@@ -412,6 +546,18 @@ mod runner {
             config.kv_resident = cells;
         }
         config.conversation = options.conversation();
+        if let Some(prefix) = options.prefix_cache.as_ref() {
+            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig};
+            config.prefix = Some(PrefixConfig {
+                budget: match prefix.budget_bytes {
+                    None => PrefixBudget::Auto,
+                    Some(0) => PrefixBudget::Off,
+                    Some(bytes) => PrefixBudget::Bytes(bytes),
+                },
+                block_tokens: prefix.block_tokens,
+                ..PrefixConfig::auto()
+            });
+        }
         // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
         config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
             .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
@@ -420,6 +566,7 @@ mod runner {
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
             load_failure(LoadPhase::OriginalStack, open_error(&failure))
         })?;
+        publish_prefix_summary(&stack, shared);
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
@@ -474,6 +621,23 @@ mod runner {
                         let _ = reply.send(Err(exhausted("prompt and output exceed configured context")));
                         continue;
                     }
+                    // memory admission: refuse before the first byte of work when the host is under pressure (the front end
+                    // answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
+                    if let Some(governor) = leleka_memory::Governor::global() {
+                        let shape = leleka_memory::RequestShape {
+                            prompt_tokens: prompt.len() as u64,
+                            max_new_tokens: u64::from(request.max_output_tokens),
+                            max_context: u64::from(context_tokens),
+                        };
+                        if let leleka_memory::Admission::Refuse(refusal) = governor.admit(&shape) {
+                            let _ = reply.send(Err(BackendError {
+                                code: ErrorCode::ResourceExhausted,
+                                message: format!("{}: retry_after={}: {}", refusal.code, refusal.retry_after_secs, refusal.message),
+                                retryable: refusal.status == 503,
+                            }));
+                            continue;
+                        }
+                    }
                     let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                         .map_err(|_| unavailable("generation queue unavailable"))?;
                     if reply.send(Ok(stream)).is_err() {
@@ -501,6 +665,7 @@ mod runner {
                         },
                     };
                     let _ = emit_terminal(&sink, terminal);
+                    publish_prefix_summary(owner, shared);
                     if let Some(lost) = owner.health() {
                         // a lost physical owner cannot be repaired in place: stop serving, keep the process
                         // alive for an orderly unload

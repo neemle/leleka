@@ -104,6 +104,16 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
     }
 }
 
+/// The two bring-up window traces, read once (they sat on the per-window path).
+fn trace_logprobs()->Option<usize> {
+    static TOPK:std::sync::OnceLock<Option<usize>>=std::sync::OnceLock::new();
+    *TOPK.get_or_init(||std::env::var("LELEKA_TRACE_LOGPROBS").ok().and_then(|v|v.parse::<usize>().ok()).filter(|k|*k>0))
+}
+fn trace_residual()->Option<&'static std::ffi::OsString> {
+    static DIR:std::sync::OnceLock<Option<std::ffi::OsString>>=std::sync::OnceLock::new();
+    DIR.get_or_init(||std::env::var_os("LELEKA_TRACE_RESIDUAL")).as_ref()
+}
+
 /// `LELEKA_SERVE_OVERLAP=off`: settle the commit (wait + publish) before the draft launches (the earlier, serialized
 /// order; A/B control). Default: generate.cpp's order, the draft enqueued behind the commit event.
 fn overlap()->bool {
@@ -144,9 +154,13 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         let ok=result.rows==t&&result.first_position==first&&result.selection.ids().len()==t
             &&result.selection.position()==position as u64;
         if !ok {self.failed=true;return Err(Error::IdentityMismatch);}
-        let ids=result.selection.ids().to_vec();
+        let mut ids=result.selection.ids().to_vec();
+        // Quality gate only (an installed `quality_force` sequence; nothing installs one in production): the picks
+        // the controller verifies drafts against and commits next are the forced text's tokens.
+        let forced_differ=super::quality_force::apply(position,&mut ids);
+        if forced_differ>0 {crate::bringup_trace!("DBG forced window position={position} picks_replaced={forced_differ}");}
         // Bring-up diagnostic (LELEKA_TRACE_LOGPROBS=<topk>): top-k head logprobs of every row of the completed window.
-        if let Some(k)=std::env::var("LELEKA_TRACE_LOGPROBS").ok().and_then(|v|v.parse::<usize>().ok()).filter(|k|*k>0) {
+        if let Some(k)=trace_logprobs() {
             let mut line:Vec<u8>=Vec::new();
             crate::bringup_trace!("DBG logprobs window position={position} inputs={inputs:?} argmax_ids={ids:?}");
             match self.verifier.window_logprobs_topk(&ids,-1,k,&mut line) {
@@ -156,7 +170,7 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         }
         // Bring-up diagnostic (LELEKA_TRACE_RESIDUAL=<dir>): the final residual R of every row of the completed window,
         // raw little-endian f32 (rows, hc*n_embd), file `r_win<seq>_pos<first position>.f32`.
-        if let Some(dir)=std::env::var_os("LELEKA_TRACE_RESIDUAL") {
+        if let Some(dir)=trace_residual() {
             match self.verifier.window_residual_rows() {
                 Ok((rows,start,values))=>{
                     let bytes:Vec<u8>=values.iter().flat_map(|v|v.to_le_bytes()).collect();

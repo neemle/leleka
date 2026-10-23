@@ -286,20 +286,67 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
                     // stays retained by the verifier until the window's copy-stream fence.
                     self.bank.retain_pcie_source(Rc::clone(source.bank))?;
                 }
-                for (q, s) in spans.iter().enumerate() {
-                    let mut offset = staging + (q * stride) as u64;
-                    for part in s {
-                        let bytes = source.bank.cache_source(part)?;
-                        for (at, n) in source.bank.copy_pieces(bytes) {
-                            copy.enqueue_copy_h2d(offset + at as u64, &bytes[at..at + n])?;
+                let (many, batch, write) = dma_options();
+                if many {
+                    let mut pieces: Vec<(u64, &[u8])> = Vec::new();
+                    for (q, s) in spans.iter().enumerate() {
+                        let mut offset = staging + (q * stride) as u64;
+                        for part in s {
+                            let bytes = source.bank.cache_source(part)?;
+                            for (at, n) in source.bank.copy_pieces(bytes) {
+                                pieces.push((offset + at as u64, &bytes[at..at + n]));
+                            }
+                            offset += bytes.len() as u64;
                         }
-                        offset += bytes.len() as u64;
                     }
+                    if !pieces.is_empty() {
+                        copy.enqueue_copy_h2d_many(&pieces, batch)?;
+                    }
+                } else {
+                    for (q, s) in spans.iter().enumerate() {
+                        let mut offset = staging + (q * stride) as u64;
+                        for part in s {
+                            let bytes = source.bank.cache_source(part)?;
+                            for (at, n) in source.bank.copy_pieces(bytes) {
+                                copy.enqueue_copy_h2d(offset + at as u64, &bytes[at..at + n])?;
+                            }
+                            offset += bytes.len() as u64;
+                        }
+                    }
+                }
+                if write {
+                    let device_b = self.bank.physical.mapped[12]
+                        .try_borrow()
+                        .map_err(|_| Error::InvalidQwenShape)?
+                        .as_ref()
+                        .ok_or(Error::ContextPoisoned)?
+                        .address(0, 4)?;
+                    return copy.enqueue_raise_flag(flag_b, device_b, self.ring);
                 }
                 copy.enqueue_raise_u32(flag_b, self.ring)
             }
         }
     }
+}
+
+/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default except on WSL (job 981: +6 % over the per-piece path):
+/// `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece, `LELEKA_PCIE_DMA_BATCH=off` to one
+/// `cuMemcpyBatchAsync`-free loop inside the entry, `LELEKA_PCIE_FLAGB=host` raises flag B with a host callback instead of
+/// `cuStreamWriteValue32`. A driver without the batch / write calls takes the loop / host callback by itself.
+fn dma_options() -> (bool, bool, bool) {
+    static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
+    *OPTIONS.get_or_init(|| {
+        let env = |name: &str| std::env::var(name).unwrap_or_default();
+        // WSL2's GPU paravirtualisation: the batch copy faulted in a microbenchmark on the RTX 3080 laptop (illegal memory
+        // access at the next synchronize), so there both advanced calls are opt-in
+        let wsl = std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
+        let default = |name: &str| match env(name).as_str() {
+            "on" | "write" => true,
+            "off" | "host" => false,
+            _ => !wsl,
+        };
+        (env("LELEKA_PCIE_DMA_MANY") != "off", default("LELEKA_PCIE_DMA_BATCH"), env("LELEKA_PCIE_FLAGB") != "host" && (!wsl || env("LELEKA_PCIE_FLAGB") == "write"))
+    })
 }
 
 #[cfg(test)]

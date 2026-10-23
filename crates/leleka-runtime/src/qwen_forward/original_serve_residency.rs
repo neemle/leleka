@@ -29,6 +29,7 @@ use super::{
     original_serve_verifier::driver_error,
 };
 use crate::model_binding::qwen4exp_input::ModelBinding;
+use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
     OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGpuPlan, OriginalVerifyPcieSource,
@@ -44,8 +45,9 @@ const MAX_WINDOW_ENTRIES: usize = 128;
 const LOAN_FLOOR: usize = 128;
 
 /// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
-/// PCIe share. `Auto` is the copy kernel wherever the expert source has device aliases (a registered resident
-/// bank), DMA for the pageable low-RAM bank.
+/// PCIe share. `Auto` is DMA on the copy stream (job 981/982, RTX 5090, 6 prompts x 2 passes: +16 % static and +12-15 %
+/// adaptive over the copy kernel, which generate.cpp makes its default); `kernel` is the in-graph copy kernel, available
+/// wherever the expert source has device aliases (a registered resident bank).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PcieMode {
     Auto,
@@ -60,7 +62,7 @@ impl PcieMode {
         match self {
             PcieMode::Dma => Some(0),
             PcieMode::Kernel => kernel_ok.then_some(2),
-            PcieMode::Auto => Some(if kernel_ok { 2 } else { 0 }),
+            PcieMode::Auto => Some(0),
         }
     }
 }
@@ -94,6 +96,19 @@ pub(crate) struct ExpertTierConfig {
     pub(crate) prefill_borrow: bool,
     /// `--resident-budget-gib` over the low-RAM file-mapped bank (0: off): see `pin_resident_complement`.
     pub(crate) resident_budget_gib: f64,
+    /// EXPERIMENTAL, port-only (`LELEKA_ORIGINAL_SERVE_SEED`): at the end of each request's prompt phase the experts the
+    /// prompt's own prefill routed to replace the least-routed resident ones, in one batch of at most this many swaps
+    /// (0: off). Default when the configuration comes from the environment: `DEFAULT_SEED_SWAPS` (on); `ExpertTierConfig::off()` keeps 0. See `original_serve_seed`.
+    pub(crate) seed_swaps: usize,
+    /// `_SEED_KEEP`: routed-row credit given to every resident expert when ranking the seed's swaps (the blend with the
+    /// starting profile; 0 = the prompt's counts alone).
+    pub(crate) seed_keep: f32,
+    /// `_SEED_USAGE`: the prompt's counts, times this, are added to the adaptive tier's routed counts after the seed
+    /// (0 = the adaptive counts start empty, as without the seed).
+    pub(crate) seed_usage: f32,
+    /// `_SEED_DECAY`: at each prompt chunk the earlier chunks' counts are multiplied by this (1 = a plain sum over the
+    /// prompt, 0 = the last chunk alone): the end of a long prompt predicts the answer better than its beginning.
+    pub(crate) seed_decay: f32,
 }
 impl ExpertTierConfig {
     pub(crate) fn off() -> Self {
@@ -110,6 +125,10 @@ impl ExpertTierConfig {
             adapt_swaps: 96,
             prefill_borrow: true,
             resident_budget_gib: 0.0,
+            seed_swaps: 0,
+            seed_keep: 0.0,
+            seed_usage: 0.0,
+            seed_decay: 1.0,
         }
     }
     /// The tier is on with a slot count or a profile.
@@ -123,6 +142,8 @@ impl ExpertTierConfig {
     pub(crate) fn validate(&self) -> Result<()> {
         if self.slots < -1 || !self.pcie_frac.is_finite() || !(0.0..=1.0).contains(&self.pcie_frac) || self.adapt_swaps > 4096
             || !self.resident_budget_gib.is_finite() || self.resident_budget_gib < 0.0
+            || !self.seed_keep.is_finite() || self.seed_keep < 0.0 || !self.seed_usage.is_finite() || self.seed_usage < 0.0
+            || !(0.0..=1.0).contains(&self.seed_decay) || self.seed_swaps > LAYERS * EXPERTS
         {
             return Err(Error::InvalidDimension);
         }
@@ -185,6 +206,25 @@ impl ExpertTierConfig {
         }
         if let Some(v) = var("RESIDENT_BUDGET_GIB") {
             config.resident_budget_gib = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        // Default ON (operator decision: long-running agent sessions; a fresh process starts from the prompt's own
+        // routing). `LELEKA_ORIGINAL_SERVE_SEED=off` restores the plain profile start.
+        config.seed_swaps = super::original_serve_seed::DEFAULT_SEED_SWAPS;
+        if let Some(v) = var("SEED") {
+            config.seed_swaps = match v.as_str() {
+                "off" | "no" | "0" => 0,
+                "on" | "yes" => super::original_serve_seed::DEFAULT_SEED_SWAPS,
+                n => n.parse().map_err(|_| Error::InvalidDimension)?,
+            };
+        }
+        if let Some(v) = var("SEED_KEEP") {
+            config.seed_keep = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_USAGE") {
+            config.seed_usage = v.parse().map_err(|_| Error::InvalidDimension)?;
+        }
+        if let Some(v) = var("SEED_DECAY") {
+            config.seed_decay = v.parse().map_err(|_| Error::InvalidDimension)?;
         }
         config.validate()?;
         Ok(config)
@@ -281,11 +321,23 @@ pub(in crate::qwen_forward) struct Swap {
     pub(in crate::qwen_forward) outgoing: usize,
 }
 
+/// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
+/// `LELEKA_ADAPT_MIN_COUNT` (2.0: the least routed count a missing expert needs to be swapped in),
+/// `LELEKA_ADAPT_MARGIN` (1.5: the count lead over the victim), `LELEKA_ADAPT_DECAY` (0.7: counts decay per adaptation).
+fn adapt_tuning() -> (f32, f32, f32) {
+    static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
+    *TUNING.get_or_init(|| {
+        let var = |name: &str, default: f32| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(default);
+        (var("LELEKA_ADAPT_MIN_COUNT", 2.0), var("LELEKA_ADAPT_MARGIN", 1.5), var("LELEKA_ADAPT_DECAY", 0.7))
+    })
+}
+
 /// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
 /// least twice (most first) against the resident ones (least first), pairwise while
 /// `cand >= vict + 1.5`; all layers' swaps by gain, the best `max_swaps`. Ties keep ascending expert / layer
 /// order (`std::sort` leaves tie order unspecified).
 pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usize, usize) -> bool, max_swaps: usize) -> Vec<Swap> {
+    let (min_count, margin, _) = adapt_tuning();
     let mut swaps = Vec::new();
     if usage.len() != LAYERS * EXPERTS {
         return swaps;
@@ -296,7 +348,7 @@ pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usi
         let mut vict: Vec<(f32, usize)> = Vec::new();
         for (e, &value) in u.iter().enumerate() {
             if !resident(layer, e) {
-                if value >= 2.0 {
+                if value >= min_count {
                     cand.push((value, e));
                 }
             } else {
@@ -309,7 +361,7 @@ pub(in crate::qwen_forward) fn choose_swaps(usage: &[f32], resident: impl Fn(usi
         cand.sort_by(|a, b| b.0.total_cmp(&a.0));
         vict.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (c, v) in cand.iter().zip(&vict) {
-            if c.0 < v.0 + 1.5 {
+            if c.0 < v.0 + margin {
                 break;
             }
             swaps.push(Swap { gain: c.0 - v.0, layer, incoming: c.1, outgoing: v.1 });
@@ -348,6 +400,120 @@ impl ResidencyStats {
     }
 }
 
+/// The registered source spans (gate, up, down) of routed experts by (layer, expert), kept for the life of the stack:
+/// the mapped bank never moves, so a span set found once (the per-call scan through the binding costs 30-70 us) is
+/// the span set of every later PCIe stage, adaptive swap and lent-slot refill of that expert.
+/// `LELEKA_SPAN_CACHE=off` looks every set up again (A/B control).
+#[derive(Default)]
+pub(crate) struct SpanCache {
+    sets: std::collections::HashMap<u32, [ResidentExpertBankSpan; 3]>,
+}
+impl std::fmt::Debug for SpanCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SpanCache({} sets)", self.sets.len())
+    }
+}
+fn span_cache_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_SPAN_CACHE").is_ok_and(|v| v == "off" || v == "0"))
+}
+impl SpanCache {
+    fn key(layer: usize, expert: u32) -> u32 {
+        (layer * EXPERTS) as u32 + expert
+    }
+    fn get(&self, layer: usize, expert: u32) -> Option<[ResidentExpertBankSpan; 3]> {
+        self.sets.get(&Self::key(layer, expert)).cloned()
+    }
+    fn contains(&self, layer: usize, expert: u32) -> bool {
+        self.sets.contains_key(&Self::key(layer, expert))
+    }
+    fn insert(&mut self, layer: usize, expert: u32, spans: [ResidentExpertBankSpan; 3]) {
+        self.sets.insert(Self::key(layer, expert), spans);
+    }
+}
+
+/// `LELEKA_PCIE_AUTO=on` (claude/decode-parity): a hill-climbing controller of the PCIe share. The static share is a
+/// balance between the PCIe leg and the CPU pool of a layer, and the best value moves with the staging mode, the link and
+/// the hit rate. Rounds are timed from one `apply_pending` to the next; the cost of a round is its time per
+/// (misses + 40) entries (the entries the PCIe/CPU legs carry, plus a floor for the fixed work). Levels are shares in 256ths;
+/// every `EXPLORE_EVERY` rounds the neighbours of the incumbent are tried for `TRIAL` rounds each and the cheaper one (by
+/// EMA) becomes the incumbent. Only the split changes, never what an expert computes.
+#[derive(Debug)]
+pub(crate) struct PcieAuto {
+    levels: Vec<u32>,
+    ema: Vec<Option<f64>>,
+    incumbent: usize,
+    trying: usize,
+    left: u32,
+    since_explore: u32,
+    next_probe_up: bool,
+    last: Option<std::time::Instant>,
+    misses: u64,
+}
+impl PcieAuto {
+    const TRIAL: u32 = 6;
+    const EXPLORE_EVERY: u32 = 30;
+    pub(crate) fn from_environment(start_num: u32) -> Option<Self> {
+        if !std::env::var("LELEKA_PCIE_AUTO").is_ok_and(|v| v == "on") || start_num == 0 {
+            return None;
+        }
+        let levels: Vec<u32> = (2..=10).map(|i| i * 16).collect(); // 0.125 .. 0.625
+        let incumbent = levels.iter().enumerate().min_by_key(|(_, l)| l.abs_diff(start_num)).map_or(0, |(i, _)| i);
+        Some(Self {
+            ema: vec![None; levels.len()],
+            levels,
+            incumbent,
+            trying: incumbent,
+            left: Self::TRIAL,
+            since_explore: 0,
+            next_probe_up: false,
+            last: None,
+            misses: 0,
+        })
+    }
+    pub(crate) fn pcie_num(&self) -> u32 {
+        self.levels[self.trying]
+    }
+    pub(crate) fn add_misses(&mut self, n: usize) {
+        self.misses += n as u64;
+    }
+    /// Round boundary: score the round that just ended under `trying`, then pick the level of the next one.
+    pub(crate) fn round(&mut self) {
+        let now = std::time::Instant::now();
+        let ended = self.last.replace(now);
+        let misses = std::mem::take(&mut self.misses);
+        let Some(then) = ended else { return };
+        if misses == 0 {
+            return;
+        }
+        let cost = now.duration_since(then).as_secs_f64() * 1e3 / (misses as f64 + 40.0 * 48.0);
+        let slot = &mut self.ema[self.trying];
+        *slot = Some(slot.map_or(cost, |old| 0.7 * old + 0.3 * cost));
+        self.left = self.left.saturating_sub(1);
+        self.since_explore += 1;
+        if self.trying != self.incumbent {
+            if self.left == 0 {
+                // the trial ended: keep the cheaper of the two
+                let (a, b) = (self.ema[self.trying].unwrap_or(f64::MAX), self.ema[self.incumbent].unwrap_or(f64::MAX));
+                if a < b {
+                    self.incumbent = self.trying;
+                }
+                self.trying = self.incumbent;
+                self.left = 0;
+            }
+        } else if self.since_explore >= Self::EXPLORE_EVERY {
+            self.since_explore = 0;
+            let target = if self.next_probe_up { self.incumbent + 1 } else { self.incumbent.wrapping_sub(1) };
+            self.next_probe_up = !self.next_probe_up;
+            if target < self.levels.len() {
+                self.ema[target] = None;
+                self.trying = target;
+                self.left = Self::TRIAL;
+            }
+        }
+    }
+}
+
 /// What survives requests: the routed counts of the adaptive tier (`drive.d.usage`) and the counters.
 #[derive(Debug, Default)]
 pub(crate) struct ResidencyState {
@@ -356,6 +522,14 @@ pub(crate) struct ResidencyState {
     /// generate.cpp `--dump-routing FILE` (`LELEKA_ORIGINAL_SERVE_DUMP_ROUTING`): every decode window row's routed
     /// experts, as `tools/make_profile.py` reads them (layer i32, k i32, k ids i32, k weights f32).
     routing: Option<std::io::BufWriter<std::fs::File>>,
+    /// Cumulative (vram, pcie, cpu) window entries after each verified round of the current request (for the first-rounds
+    /// hit rates; recorded where the adaptive tier is asked for its round).
+    marks: Vec<[u64; 3]>,
+    /// The counters when the current request began.
+    mark_base: [u64; 3],
+    pub(crate) spans: SpanCache,
+    pub(crate) pcie_auto: Option<PcieAuto>,
+    pcie_auto_checked: bool,
 }
 impl ResidencyState {
     pub(crate) fn new(config: &ExpertTierConfig) -> Self {
@@ -366,6 +540,36 @@ impl ResidencyState {
             usage: if config.adaptive() { vec![0.0; LAYERS * EXPERTS] } else { Vec::new() },
             stats: ResidencyStats::default(),
             routing,
+            pcie_auto: None,
+            pcie_auto_checked: false,
+            marks: Vec::new(),
+            mark_base: [0; 3],
+            spans: SpanCache::default(),
+        }
+    }
+    /// A new request: the per-round marks start over (the counters and the adaptive counts survive).
+    pub(crate) fn begin_request(&mut self) {
+        self.marks.clear();
+        self.mark_base = [self.stats.vram_entries, self.stats.pcie_entries, self.stats.cpu_entries];
+    }
+    /// Cumulative (vram, pcie, cpu) entries after each round of the last request, from the request's own start.
+    pub(crate) fn round_marks(&self) -> Vec<[u64; 3]> {
+        self.marks.iter().map(|m| [m[0] - self.mark_base[0], m[1] - self.mark_base[1], m[2] - self.mark_base[2]]).collect()
+    }
+    /// The adaptive tier's routed counts (`layer * 512 + expert`; empty when the tier is off).
+    pub(crate) fn usage(&self) -> &[f32] {
+        &self.usage
+    }
+    /// A fresh adaptive history: the routed counts start empty (the experiments' first-request state).
+    pub(crate) fn clear_usage(&mut self) {
+        self.usage.iter_mut().for_each(|v| *v = 0.0);
+    }
+    /// Add `scale * counts` (`layer * 512 + expert`) to the adaptive tier's routed counts (no-op when it is off).
+    pub(crate) fn add_usage(&mut self, counts: &[f32], scale: f32) {
+        if self.usage.len() == counts.len() && scale > 0.0 {
+            for (u, &c) in self.usage.iter_mut().zip(counts) {
+                *u += scale * c;
+            }
         }
     }
     /// Write the buffered routing records out (end of a request).
@@ -404,6 +608,64 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) adapt_every: u32,
     pub(in crate::qwen_forward) adapt_swaps: usize,
 }
+impl GpuExpertPool<'_, '_, '_> {
+    fn source_spans(&mut self, layer: usize, experts: &[u32]) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
+        source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, experts)
+    }
+}
+/// The source spans of `experts` of `layer`, in order: from the cache when seen before, else through the CPU
+/// tier's admission (or the binding's own scan on the legacy path) and remembered.
+pub(super) fn source_spans(
+    cpu: &mut CpuExpertPool<'_>,
+    bank: &MappedExpertBank<'_>,
+    moe: &MoeWeightCache<'_>,
+    binding: &ModelBinding,
+    known: &mut SpanCache,
+    layer: usize,
+    experts: &[u32],
+) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
+    {
+        let cached = span_cache_enabled();
+        let fetch: Vec<u32> = if cached {
+            experts.iter().copied().filter(|&e| !known.contains(layer, e)).collect()
+        } else {
+            experts.to_vec()
+        };
+        let mut fetched: Vec<[ResidentExpertBankSpan; 3]> = Vec::new();
+        fetched.try_reserve_exact(fetch.len()).map_err(|_| Error::InputAllocation)?;
+        if !fetch.is_empty() {
+            // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
+            // PCIe sources too; the legacy path keeps the per-expert full scan.
+            match cpu.admitted_spans(layer as u32, &fetch) {
+                Some(admitted) => {
+                    for spans_of in admitted? {
+                        if !bank.eligible(&spans_of) {
+                            return Err(Error::IdentityMismatch);
+                        }
+                        fetched.push(spans_of);
+                    }
+                }
+                None => {
+                    for &e in &fetch {
+                        fetched.push(moe.original_expert_spans(binding, layer as u32, e)?);
+                    }
+                }
+            }
+        }
+        if !cached {
+            return Ok(fetched);
+        }
+        for (&e, spans_of) in fetch.iter().zip(fetched) {
+            known.insert(layer, e, spans_of);
+        }
+        let mut spans = Vec::new();
+        spans.try_reserve_exact(experts.len()).map_err(|_| Error::InputAllocation)?;
+        for &e in experts {
+            spans.push(known.get(layer, e).ok_or(Error::IdentityMismatch)?);
+        }
+        Ok(spans)
+    }
+}
 impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
     fn run_group(
         &mut self,
@@ -431,31 +693,16 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             TOP_K,
             sink.plan_capacity(),
             |e| cache.resident_slot(layer, e as usize),
-            self.pcie_num,
+            self.state.pcie_auto.as_ref().map_or(self.pcie_num, PcieAuto::pcie_num),
             sink.staging_capacity(),
         )?;
+        if let Some(auto) = self.state.pcie_auto.as_mut() {
+            auto.add_misses(split.kinds.iter().filter(|&&k| k != 0).count());
+        }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         drop(profile_split);
         let profile_spans = super::original_serve_profile::span("pool.spans");
-        let mut spans = Vec::new();
-        spans.try_reserve_exact(split.pcie_experts.len()).map_err(|_| Error::InputAllocation)?;
-        // The direct CPU tier's admission (one fence per group, rows scanned once per expert) serves the
-        // PCIe sources too; the legacy path keeps the per-expert full scan.
-        match self.cpu.admitted_spans(layer as u32, &split.pcie_experts) {
-            Some(admitted) => {
-                for spans_of in admitted? {
-                    if !self.bank.eligible(&spans_of) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    spans.push(spans_of);
-                }
-            }
-            None => {
-                for &e in &split.pcie_experts {
-                    spans.push(self.moe.original_expert_spans(self.binding, layer as u32, e)?);
-                }
-            }
-        }
+        let spans = source_spans(&mut *self.cpu, &self.bank, self.moe, self.binding, &mut self.state.spans, layer, &split.pcie_experts)?;
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::PCIE_SPANS, &mut clock);
         super::original_serve_pool::window_trace::add(super::original_serve_pool::window_trace::PCIE_EXPERTS, split.pcie_experts.len() as f64);
         drop(profile_spans);
@@ -482,6 +729,13 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.cpu.run_entries(rows, sink, Some(&include))
     }
     fn apply_pending(&mut self) -> Result<()> {
+        if !self.state.pcie_auto_checked {
+            self.state.pcie_auto_checked = true;
+            self.state.pcie_auto = PcieAuto::from_environment(self.pcie_num);
+        }
+        if let Some(auto) = self.state.pcie_auto.as_mut() {
+            auto.round();
+        }
         // The swaps issued beside the previous commit land before this window (`apply_pending(true)`): their copies
         // would otherwise read host memory while the CPU pool streams its experts (job 803: the overlap costs the CPU
         // share more than the wait), and the resident set no longer depends on when the copies finished.
@@ -492,6 +746,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         self.cache.poll_swaps().map(|_| ()).map_err(|e| driver_error(&e))
     }
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
+        let stats = self.state.stats;
+        self.state.marks.push([stats.vram_entries, stats.pcie_entries, stats.cpu_entries]);
         if self.state.usage.is_empty() || self.adapt_every == 0 || next_round % u64::from(self.adapt_every) != 0 {
             return Ok(());
         }
@@ -503,21 +759,13 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
-            let spans = match self.cpu.admitted_spans(swap.layer as u32, &[swap.incoming as u32]) {
-                Some(admitted) => {
-                    let admitted = admitted?.pop().ok_or(Error::IdentityMismatch)?;
-                    if !self.bank.eligible(&admitted) {
-                        return Err(Error::IdentityMismatch);
-                    }
-                    admitted
-                }
-                None => self.moe.original_expert_spans(self.binding, swap.layer as u32, swap.incoming as u32)?,
-            };
+            let spans = self.source_spans(swap.layer, &[swap.incoming as u32])?.pop().ok_or(Error::IdentityMismatch)?;
             self.cache.swap_slot_queued(slot, Rc::clone(&self.bank), spans).map_err(|e| driver_error(&e))?;
         }
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
+        let decay = adapt_tuning().2;
         for value in &mut self.state.usage {
-            *value *= 0.7;
+            *value *= decay;
         }
         self.state.stats.adaptations += 1;
         self.state.stats.swaps += swaps.len() as u64;
@@ -609,7 +857,8 @@ fn pin_resident_complement(
                 .and_then(|l| l.split_ascii_whitespace().nth(1)?.parse::<u64>().ok())
         })
         .map_or(0, |kib| kib * 1024);
-    let room = available.saturating_sub(4 << 30).saturating_sub(256 << 20);
+    // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
+    let room = crate::memory_governor::complement_room(available);
     let budget = ((budget_gib * GIB) as u64).min(room);
     let ranked: Vec<(u8, u32)> = profile
         .pairs()
@@ -647,17 +896,56 @@ pub(in crate::qwen_forward) fn refill_lent<'ctx>(
     binding: &ModelBinding,
     moe: &MoeWeightCache<'ctx>,
     cache: &mut OriginalExpertCache<'ctx>,
+    known: &mut SpanCache,
+    defer_wait: bool,
 ) -> Result<usize> {
+    let cached = span_cache_enabled();
     let bank = moe.original_expert_bank().ok_or(Error::IdentityMismatch)?;
     let mut refilled = 0usize;
     for slot in 0..cache.slots() {
         let Some((layer, expert)) = cache.needs_refill(slot).map_err(|e| driver_error(&e))? else { continue };
-        let spans = moe.original_expert_spans(binding, layer as u32, expert as u32)?;
-        cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        let span_spans = super::original_serve_profile::span("refill.spans");
+        let spans = match if cached { known.get(layer, expert as u32) } else { None } {
+            Some(spans) => spans,
+            None => {
+                let spans = moe.original_expert_spans(binding, layer as u32, expert as u32)?;
+                if cached {
+                    known.insert(layer, expert as u32, spans.clone());
+                }
+                spans
+            }
+        };
+        drop(span_spans);
+        let _span_queue = super::original_serve_profile::span("refill.queue");
+        if defer_wait {
+            cache.fill_slot_queued_async(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        } else {
+            cache.fill_slot_queued(slot, Rc::clone(&bank), spans).map_err(|e| driver_error(&e))?;
+        }
         refilled += 1;
     }
-    cache.sync_queued().map_err(|e| driver_error(&e))?;
+    if defer_wait {
+        // the copies run behind the host's assembly of the decode phase; `settle_refill` waits for them before any
+        // window reads the cache
+        return Ok(refilled);
+    }
+    settle_refill(cache)?;
     Ok(refilled)
+}
+
+/// Wait for the refill copies queued by `refill_lent(.., defer_wait = true)` (a no-op when none are queued).
+pub(in crate::qwen_forward) fn settle_refill(cache: &mut OriginalExpertCache<'_>) -> Result<()> {
+    let _span_sync = super::original_serve_profile::span("refill.sync");
+    cache.sync_queued().map_err(|e| driver_error(&e))
+}
+
+/// `LELEKA_REFILL_DEFER=on` (EXPERIMENTAL, off by default): queue the lent-slot refill inside the decode phase's assembly, after
+/// its intake uploads and before the graph capture, instead of waiting for it at the end of the prompt phase. Job 902 measured
+/// the earlier variant (queued at the end of the prompt phase, waited later) as no gain: the PLE seed upload waited for the same
+/// DMA. The current variant has no GPU result yet (job 904), so it stays opt-in.
+pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_REFILL_DEFER").is_ok_and(|v| v == "on" || v == "1"))
 }
 
 #[cfg(test)]
@@ -749,9 +1037,9 @@ mod tests {
     }
 
     #[test]
-    fn the_pcie_mode_is_the_copy_kernel_wherever_the_source_has_device_aliases() {
-        // auto: generate.cpp's default copy kernel, DMA for the pageable low-RAM bank or spans that do not tile
-        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(2));
+    fn the_pcie_mode_auto_is_dma_and_the_kernel_needs_device_aliases() {
+        // auto: DMA staging (this port's default; generate.cpp's is the copy kernel), the kernel only on request
+        assert_eq!(PcieMode::Auto.graph_mode(false, true), Some(0));
         assert_eq!(PcieMode::Auto.graph_mode(true, true), Some(0));
         assert_eq!(PcieMode::Auto.graph_mode(false, false), Some(0));
         assert_eq!(PcieMode::Kernel.graph_mode(false, true), Some(2));
@@ -764,6 +1052,9 @@ mod tests {
     fn the_configuration_is_off_by_default_and_refuses_what_it_cannot_honour() {
         let off = ExpertTierConfig::off();
         assert!(!off.enabled() && off.validate().is_ok() && off.pcie_num() == 141);
+        // the prompt-routing seed is an opt-in experiment
+        assert_eq!((off.seed_swaps, off.seed_keep, off.seed_usage, off.seed_decay), (0, 0.0, 0.0, 1.0));
+        assert!(ExpertTierConfig { seed_keep: -1.0, ..off.clone() }.validate().is_err());
         let with_profile = ExpertTierConfig { profile: Some("p.bin".into()), ..off.clone() };
         assert!(with_profile.enabled());
         assert_eq!(with_profile.effective_slots(), -1);

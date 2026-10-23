@@ -97,6 +97,32 @@ impl Drop for FileSpan {
         }
     }
 }
+
+/// `LELEKA_BANK_THP=on` (claude/decode-parity): ask for transparent huge pages over the 2 MiB-aligned part of a
+/// resident tensor's buffer before it is first touched. The expert banks are read by the CPU pool and by the GPU
+/// (PCIe copy kernel / DMA) at random; 4 KiB pages make both walk a page table per page. Advice only.
+#[allow(unsafe_code)]
+fn advise_huge_pages(bytes: &mut Vec<u8>) {
+    #[cfg(target_os = "linux")]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("LELEKA_BANK_THP").is_ok_and(|v| v == "on")) {
+            return;
+        }
+        const HUGE: usize = 2 << 20;
+        let start = bytes.as_mut_ptr() as usize;
+        let end = start + bytes.capacity();
+        let (first, last) = ((start + HUGE - 1) & !(HUGE - 1), end & !(HUGE - 1));
+        if last > first {
+            // SAFETY: the range lies inside the Vec's own allocation; MADV_HUGEPAGE changes no contents.
+            unsafe {
+                let _ = rustix::mm::madvise(first as *mut std::ffi::c_void, last - first, rustix::mm::Advice::LinuxHugepage);
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = bytes;
+}
 impl VerifiedGgufFile {
     /// Constructor is source-owned: arbitrary caller bytes cannot become a bank.
     pub(crate) fn load_resident_tensor(
@@ -126,6 +152,7 @@ impl VerifiedGgufFile {
         if charged_bytes > capacity_ceiling {
             return Err(ResidentLoadError::Budget);
         }
+        advise_huge_pages(&mut bytes);
         bytes.resize(length, 0);
         let bytes = self
             .read_tensor_owned(tensor_number, 0, bytes.into_boxed_slice())
@@ -513,6 +540,49 @@ mod retained_lease_test {
         // the mapping is its own owner, like the owned copy
         assert_eq!(mapped.retained_bytes(), expected);
         drop(mapped);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// A shortened file must never be mapped: the mapping would extend past EOF and fault (SIGBUS) on the missing
+    /// tail. `map_resident_tensor` compares the file length with the verified size before it maps.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mapped_tensor_refuses_a_file_shortened_after_verification() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "strata-bank-map-short-{}-{nonce}.gguf",
+            std::process::id()
+        ));
+        let mut bytes = b"GGUF".to_vec();
+        bytes.extend(3u32.to_le_bytes());
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        let name = b"public.mapped.short";
+        bytes.extend((name.len() as u64).to_le_bytes());
+        bytes.extend(name);
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(16u64.to_le_bytes());
+        bytes.extend(0u32.to_le_bytes());
+        bytes.extend(0u64.to_le_bytes());
+        bytes.resize(bytes.len().div_ceil(32) * 32, 0);
+        for word in [0x80000000u32, 0x3f800000, 0xbf800000, 0x40490fdb].into_iter().cycle().take(16) {
+            bytes.extend(word.to_le_bytes());
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        let hex = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut source = VerifiedGgufFile::open(&path, &format!("sha256:{hex}")).unwrap();
+        assert!(source.map_resident_tensor(0).is_ok());
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len((bytes.len() - 1) as u64)
+            .unwrap();
+        assert!(source.map_resident_tensor(0).is_err());
+        drop(source);
         std::fs::remove_file(path).unwrap();
     }
 }

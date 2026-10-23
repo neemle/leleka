@@ -1,0 +1,427 @@
+//! Command implementations behind `main`: `up`, `preflight`, `status`, `down`, `profiles`.
+use crate::{
+    cli::{Command, Environment, USAGE, UpOptions, parse},
+    plan::{Context, Mode, Step, StepState, UnitScopeTag, gather, plan_steps, render_plan},
+    preflight::Report,
+    profile::{BUILTIN, Profile},
+    steps::{self, gather_fs, say},
+    supervisor,
+};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+pub fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+fn is_root() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        rustix::process::geteuid().is_root()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+pub async fn main_with(args: Vec<String>) -> i32 {
+    let var = env_var;
+    let environment = Environment {
+        root: is_root(),
+        home: std::env::var_os("HOME").map(PathBuf::from),
+        var: &var,
+    };
+    let command = match parse(&args, &environment) {
+        Ok(command) => command,
+        Err(message) => {
+            eprintln!("leleka: {message}");
+            return 2;
+        }
+    };
+    match command {
+        Command::Help => {
+            print!("{USAGE}");
+            0
+        }
+        Command::Version => {
+            println!("leleka {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        Command::Profiles(None) => {
+            for (name, _) in BUILTIN {
+                let profile = Profile::builtin(name).expect("built-in");
+                println!("{name}\n  {}", profile.description);
+            }
+            0
+        }
+        Command::Profiles(Some(name)) => match Profile::builtin(&name) {
+            Some(profile) => {
+                print!("{}", crate::config::to_file_text(&profile));
+                0
+            }
+            None => {
+                eprintln!("leleka: unknown profile {name:?}");
+                2
+            }
+        },
+        Command::Preflight(opts) => preflight(opts).await,
+        Command::Up(opts) => up(opts).await,
+        Command::Status(opts) => status(opts).await,
+        Command::Down(opts) => down(opts).await,
+        Command::Run { config, kar_fd } => {
+            supervisor::run(supervisor::Options { config, kar_fd }).await
+        }
+        Command::ExecInherit(rest) => match crate::sealed::exec_inherit(&rest) {
+            Ok(never) => match never {},
+            Err(message) => {
+                eprintln!("leleka exec-inherit: {message}");
+                2
+            }
+        },
+    }
+}
+
+fn print_report(report: &Report) {
+    eprint!("{}", report.render());
+}
+
+fn json_plan(ctx: &Context, steps: &[Step]) -> Value {
+    json!({
+        "mode": ctx.mode,
+        "profile": ctx.config.as_ref().map(|c| c.profile.name.clone()),
+        "preflight": ctx.report,
+        "steps": steps,
+        "engine_command": ctx.config.as_ref().map(|c| {
+            let mut args = vec![ctx.paths.bin("leleka-inference").display().to_string()];
+            args.extend(c.engine_args(c.kar_arg()));
+            args
+        }),
+    })
+}
+
+async fn preflight(opts: UpOptions) -> i32 {
+    let ctx = gather(&opts, &env_var);
+    match (&ctx.profile, &ctx.report) {
+        (Err(message), _) => {
+            eprintln!("leleka: {message}");
+            1
+        }
+        (Ok(_), Some(report)) => {
+            if opts.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(report).expect("serializable")
+                );
+            } else {
+                print_report(report);
+            }
+            i32::from(report.failed())
+        }
+        _ => 1,
+    }
+}
+
+pub async fn up(opts: UpOptions) -> i32 {
+    let ctx = gather(&opts, &env_var);
+    if let Err(message) = &ctx.profile {
+        eprintln!("leleka: {message}");
+        return 1;
+    }
+    let report = ctx
+        .report
+        .as_ref()
+        .expect("report exists when the profile does");
+    print_report(report);
+    let fs = gather_fs(&ctx).await;
+    let steps = plan_steps(&ctx, &fs);
+    let blocked = steps
+        .iter()
+        .any(|s| matches!(s.state, StepState::Blocked(_)) && s.id != "preflight");
+    if opts.dry_run {
+        if opts.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json_plan(&ctx, &steps)).expect("serializable")
+            );
+        } else {
+            print!("{}", render_plan(&ctx, &steps));
+            println!(
+                "mode: {}; nothing was changed (--dry-run)",
+                ctx.mode.label()
+            );
+        }
+        return i32::from(report.failed() || blocked);
+    }
+    if report.failed() {
+        eprintln!(
+            "leleka: preflight failed; nothing was changed. Fix the FAIL lines above and rerun the same command."
+        );
+        return 1;
+    }
+    eprint!("{}", render_plan(&ctx, &steps));
+    match run_up(&ctx, &steps).await {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("leleka: {message}");
+            eprintln!(
+                "leleka: the run is resumable: fix the cause and rerun the same command (finished steps are skipped)."
+            );
+            1
+        }
+    }
+}
+
+pub async fn run_up(ctx: &Context, steps: &[Step]) -> Result<i32, String> {
+    let changes = steps::prepare(ctx, steps).await?;
+    let config = steps::config_of(ctx)?;
+    match ctx.mode {
+        Mode::None => {
+            say(&format!(
+                "prepared. Start it with: {} run --config {}",
+                ctx.paths.bin("leleka").display(),
+                ctx.paths.run_config().display()
+            ));
+            Ok(0)
+        }
+        Mode::Systemd(scope) => {
+            #[cfg(unix)]
+            if scope == UnitScopeTag::System {
+                steps::ensure_service_user(ctx).await?;
+                steps::hand_over_to_service_user(ctx)?;
+            }
+            let changed = steps::install_unit(ctx, scope).await?;
+            steps::start_unit(ctx, scope, changed || changes.needs_restart()).await?;
+            steps::wait_ready(ctx, Some(scope)).await?;
+            summary(ctx, config);
+            Ok(0)
+        }
+        Mode::Foreground => {
+            if let Some(fd) = ctx.opts.kar_fd {
+                crate::sealed::check_inherited_archive(fd, crate::profile::ARCHIVE_BYTES)?;
+            }
+            if steps::probe_ready(ctx).await {
+                say("a supervisor for this state directory is already ready");
+                summary(ctx, config);
+                return Ok(0);
+            }
+            if crate::plan::service_running(&ctx.paths) {
+                return Err(format!(
+                    "another supervisor is running for {} (not ready yet); wait for it or stop it first",
+                    ctx.opts.dirs.state.display()
+                ));
+            }
+            let options = supervisor::Options {
+                config: ctx.paths.run_config(),
+                kar_fd: ctx.opts.kar_fd,
+            };
+            let run = supervisor::run(options);
+            tokio::pin!(run);
+            let mut printed = false;
+            loop {
+                tokio::select! {
+                    code = &mut run => return Ok(code),
+                    ready = steps::wait_ready(ctx, None), if !printed => {
+                        printed = true;
+                        match ready {
+                            Ok(()) => summary(ctx, config),
+                            Err(message) => say(&message),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn summary_json(ctx: &Context, config: &crate::config::RunConfig) -> Value {
+    let gpu = ctx.facts.gpus.iter().find(|g| g.index == ctx.opts.gpu);
+    json!({
+        "ready": true,
+        "endpoint": format!("http://{}", ctx.opts.ports.api),
+        "model": config.model_id,
+        "model_digest": config.model_digest,
+        "api_key_file": ctx.paths.api_key().display().to_string(),
+        "gpu": gpu.map(|g| json!({"index": g.index, "name": g.name, "sm": g.sm, "vram_total_mib": g.vram_total_mib, "driver": g.driver})),
+        "profile": config.profile.name,
+        "gpu_budget_bytes": config.profile.gpu_budget_bytes,
+        "context_tokens": config.profile.context_tokens,
+        "kar_source": config.profile.kar_source.as_str(),
+        "ram_total_bytes": ctx.facts.memory.total,
+        "ram_available_at_start_bytes": ctx.facts.memory.available,
+        "service": ctx.mode.label(),
+        "logs": ctx.paths.logs().display().to_string(),
+        "state": ctx.opts.dirs.state.display().to_string(),
+        "assets": ctx.opts.dirs.assets.display().to_string(),
+    })
+}
+
+pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
+    let gib = |bytes: u64| format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64);
+    if ctx.opts.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&summary_json(ctx, config)).expect("serializable")
+        );
+        return;
+    }
+    let gpu = ctx.facts.gpus.iter().find(|g| g.index == ctx.opts.gpu);
+    let key_file = ctx.paths.api_key().display().to_string();
+    let mut text = String::from("\nLeleka is ready.\n");
+    text.push_str(&format!(
+        "  endpoint   http://{}   (loopback only; reach it from elsewhere through an SSH tunnel)\n",
+        ctx.opts.ports.api
+    ));
+    text.push_str(&format!(
+        "  model      {}  {}\n",
+        config.model_id, config.model_digest
+    ));
+    text.push_str(&format!(
+        "  api key    in {key_file}  (send it as `Authorization: Bearer ...`)\n"
+    ));
+    if let Some(gpu) = gpu {
+        text.push_str(&format!(
+            "  gpu        {} (GPU {}, sm_{}, {} MiB, driver {})\n",
+            gpu.name,
+            gpu.index,
+            gpu.sm.map_or("?".into(), |s| s.to_string()),
+            gpu.vram_total_mib,
+            gpu.driver
+        ));
+    }
+    text.push_str(&format!(
+        "  profile    {}: VRAM budget {}, context {} tokens, KAR archive as {}\n",
+        config.profile.name,
+        gib(config.profile.gpu_budget_bytes),
+        config.profile.context_tokens,
+        match config.profile.kar_source {
+            crate::profile::KarSource::Memfd => format!(
+                "a sealed memfd ({} of RAM held for the life of the service)",
+                gib(crate::profile::ARCHIVE_BYTES)
+            ),
+            crate::profile::KarSource::File => "a read-only file (page cache only)".to_owned(),
+        }
+    ));
+    text.push_str(&format!(
+        "  host RAM   {} total, {} available before start\n",
+        gib(ctx.facts.memory.total),
+        gib(ctx.facts.memory.available)
+    ));
+    text.push_str(&format!("  service    {}\n", ctx.mode.label()));
+    if ctx.mode == Mode::Systemd(UnitScopeTag::User) {
+        text.push_str("             a user unit runs while you have a session; `loginctl enable-linger $USER` starts it at boot
+");
+    }
+    text.push_str(&format!(
+        "  logs       {}  (leleka.log, engine.log, gateway.log, api.log)\n",
+        ctx.paths.logs().display()
+    ));
+    text.push_str(&format!(
+        "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" -H 'content-type: application/json' \\\n               -d '{{\"model\":\"{}\",\"input\":\"hello\",\"max_output_tokens\":32}}' http://{}/v1/responses\n",
+        config.model_id, ctx.opts.ports.api
+    ));
+    eprintln!("{text}");
+}
+
+/// Which systemd unit of this deployment exists (system first), judged by the unit file.
+fn installed_scope(paths: &crate::layout::Paths) -> Option<UnitScopeTag> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    [UnitScopeTag::System, UnitScopeTag::User]
+        .into_iter()
+        .find(|scope| {
+            crate::units::unit_path(scope.scope(), home.as_deref(), paths.unit_name())
+                .is_ok_and(|path| path.is_file())
+        })
+}
+
+/// Cheap by design (the container health check runs it every 30 s): no GPU probe, no hashing.
+async fn status(opts: UpOptions) -> i32 {
+    let paths = opts.dirs.paths();
+    let api = crate::config::RunConfig::read(&paths.run_config())
+        .map(|config| config.ports.api)
+        .unwrap_or_else(|_| opts.ports.api.clone());
+    let status: Option<Value> = std::fs::read_to_string(paths.status_file())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
+    let ready = steps::probe_ready_at(&paths, &api).await;
+    let unit = match installed_scope(&paths) {
+        Some(scope) => {
+            let mut command = tokio::process::Command::new("systemctl");
+            if scope == UnitScopeTag::User {
+                command.arg("--user");
+            }
+            command.args(["is-active", paths.unit_name()]);
+            command
+                .output()
+                .await
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        }
+        None => None,
+    };
+    if opts.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &json!({"ready": ready, "unit": unit, "supervisor": status})
+            )
+            .expect("serializable")
+        );
+    } else {
+        println!("ready: {ready}");
+        if let Some(unit) = unit {
+            println!("systemd unit {}: {unit}", paths.unit_name());
+        }
+        match status {
+            Some(s) => println!(
+                "supervisor: phase {} (pid {}), engine restarts {}, updated {}
+  {}",
+                s["phase"].as_str().unwrap_or("?"),
+                s["supervisor_pid"],
+                s["engine_restarts"],
+                s["updated_unix"]
+                    .as_u64()
+                    .map(supervisor::format_utc)
+                    .unwrap_or_default(),
+                s["message"].as_str().unwrap_or("")
+            ),
+            None => println!(
+                "supervisor: no status file in {} (never started?)",
+                paths.run_dir().display()
+            ),
+        }
+    }
+    i32::from(!ready)
+}
+
+async fn down(opts: UpOptions) -> i32 {
+    let paths = opts.dirs.paths();
+    match installed_scope(&paths) {
+        Some(scope) => {
+            let mut command = tokio::process::Command::new("systemctl");
+            if scope == UnitScopeTag::User {
+                command.arg("--user");
+            }
+            match command.args(["stop", paths.unit_name()]).status().await {
+                Ok(status) if status.success() => {
+                    eprintln!("leleka: stopped {}", paths.unit_name());
+                    0
+                }
+                Ok(status) => {
+                    eprintln!("leleka: systemctl stop failed ({status})");
+                    1
+                }
+                Err(error) => {
+                    eprintln!("leleka: cannot run systemctl: {error}");
+                    1
+                }
+            }
+        }
+        None => {
+            eprintln!(
+                "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
+            );
+            0
+        }
+    }
+}

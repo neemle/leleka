@@ -239,6 +239,10 @@ impl<P> ServeConversation<P> {
     pub(super) fn note_live(&mut self, consumed: Vec<i32>) {
         self.live = Some(consumed);
     }
+    /// How many checkpoints the policy currently keeps (the memory inventory's conversation class).
+    pub(super) fn checkpoint_count(&self) -> usize {
+        self.manager.checkpoints().len()
+    }
     /// Checkpoints the policy currently keeps, by length (tests).
     #[cfg(test)]
     pub(super) fn checkpoint_lengths(&self) -> Vec<usize> {

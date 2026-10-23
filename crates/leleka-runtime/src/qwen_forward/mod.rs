@@ -91,6 +91,9 @@ mod original_mtp_full_owner;
 mod original_mtp_verified_adapter;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 mod original_serve_native;
+// Teacher forcing for the quality gate (docs/quality-gate.md): nothing installs a sequence outside the smoke.
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod quality_force;
 
 // The routed-expert tier of the Original verifier window (all-CPU pool over the pinned mapped weights).
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
@@ -100,6 +103,8 @@ pub(crate) mod original_serve_lookahead;
 // The VRAM expert tier of that window (R4 residency, PCIe share, adaptive swaps, prompt-path slot loan).
 #[cfg(all(target_os="linux",target_arch="x86_64"))]
 pub(crate) mod original_serve_residency;
+#[cfg(all(target_os="linux",target_arch="x86_64"))]
+pub(crate) mod original_serve_seed;
 #[cfg(all(test,target_os="linux",target_arch="x86_64"))]
 mod original_serve_residency_gpu;
 #[cfg(all(target_os="linux",target_arch="x86_64"))]

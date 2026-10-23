@@ -313,20 +313,32 @@ impl Shared {
             if j >= n {
                 return None;
             }
+            // SeqCst on the success path: see `enter_claim`.
             match self
                 .head
-                .compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange_weak(cur, cur + 1, Ordering::SeqCst, Ordering::Acquire)
             {
                 Ok(_) => return Some(j),
                 Err(next) => cur = next,
             }
         }
     }
+    /// A worker's claim prologue: `active` is raised BEFORE `head` is read (Original finish's fence). Together with
+    /// `stop` this is a store-buffering (Dekker) pair -- `stop`: store `head`, load `active`; worker: increment
+    /// `active`, claim from `head` -- so all four accesses must be SeqCst. With Release/Acquire a worker can claim from
+    /// the pre-`stop` `head` while `stop` still reads `active == 0`, and then copy from sources (mapped file, retained
+    /// banks) that the caller releases as soon as `stop` returns.
+    fn enter_claim(&self, generation: u32) -> Option<(Active<'_>, usize)> {
+        self.active.fetch_add(1, Ordering::SeqCst);
+        let active = Active(self);
+        let j = self.claim(generation)?; // no claim: `active` drops here
+        Some((active, j))
+    }
     fn stop(&self, generation: u32) {
         self.head
-            .store(u64::from(generation) << 32, Ordering::Release);
+            .store(u64::from(generation) << 32, Ordering::SeqCst);
         self.issued.store(1 << 30, Ordering::Release);
-        while self.active.load(Ordering::Acquire) != 0 {
+        while self.active.load(Ordering::SeqCst) != 0 {
             thread::yield_now();
         }
     }
@@ -361,10 +373,7 @@ fn worker(api: Arc<abi::Api>, shared: Arc<Shared>, context: usize) {
             }
             loop {
                 // Active precedes the generation CAS, exactly Original finish's fence.
-                shared.active.fetch_add(1, Ordering::AcqRel);
-                let active = Active(&shared);
-                let Some(j) = shared.claim(seen) else {
-                    drop(active);
+                let Some((active, j)) = shared.enter_claim(seen) else {
                     break;
                 };
                 if shared.failed.load(Ordering::Acquire) {
@@ -1170,5 +1179,75 @@ impl OriginalExpertStager<'_> {
             spans: None,
             file: Some((layer, expert)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `stop` is the fence after which the caller releases the sources the workers copy from. A worker that claimed
+    /// before it must have left (`active == 0`) when it returns; a claim that completes AFTER it returned would copy
+    /// from released memory. The window is a few nanoseconds (store-buffering on `head`/`active`), so this is a
+    /// statistical guard: helpers run the real claim prologue and, once `stop` returned, a flag marks the source released.
+    #[test]
+    fn stop_leaves_no_worker_claiming_after_it_returns() {
+        let shared = Arc::new(Shared {
+            work: Mutex::new(Work { generation: 0, quit: false, jobs: Vec::new() }),
+            cv: Condvar::new(),
+            head: AtomicU64::new(0),
+            issued: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            ready: Vec::new(),
+            started: AtomicUsize::new(0),
+            failed: AtomicBool::new(false),
+            error: Mutex::new(None),
+            slots: Vec::new(),
+        });
+        let released = Arc::new(AtomicBool::new(false));
+        let late = Arc::new(AtomicUsize::new(0));
+        let quit = Arc::new(AtomicBool::new(false));
+        let round = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let helpers: Vec<_> = (0..6)
+            .map(|_| {
+                let (shared, released, late, quit, round) =
+                    (shared.clone(), released.clone(), late.clone(), quit.clone(), round.clone());
+                thread::spawn(move || {
+                    while !quit.load(Ordering::Acquire) {
+                        let generation = round.load(Ordering::Acquire);
+                        if let Some((active, _job)) = shared.enter_claim(generation) {
+                            // the "copy from the source", then a check that the source was not released meanwhile
+                            for _ in 0..200 {
+                                std::hint::spin_loop();
+                            }
+                            if released.load(Ordering::SeqCst) {
+                                late.fetch_add(1, Ordering::SeqCst);
+                            }
+                            drop(active);
+                        } else {
+                            std::hint::spin_loop();
+                        }
+                    }
+                })
+            })
+            .collect();
+        for generation in 1..=100_000u32 {
+            round.store(generation, Ordering::Release);
+            shared.head.store((u64::from(generation) << 32) | (4000 << 16), Ordering::Release);
+            for _ in 0..20 {
+                std::hint::spin_loop();
+            }
+            shared.stop(generation);
+            released.store(true, Ordering::SeqCst);
+            for _ in 0..400 {
+                std::hint::spin_loop();
+            }
+            released.store(false, Ordering::SeqCst);
+        }
+        quit.store(true, Ordering::Release);
+        for helper in helpers {
+            helper.join().unwrap();
+        }
+        assert_eq!(late.load(Ordering::SeqCst), 0, "a worker claimed after stop returned");
     }
 }

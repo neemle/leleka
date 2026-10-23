@@ -1,6 +1,12 @@
 //! x86 instruction leaves: copied arithmetic trees, no portable numerical fallback.
 use std::arch::x86_64::*;
 use std::sync::OnceLock;
+// SAFETY CONTRACT of every `#[target_feature]` leaf in this crate (rust_simd/quant/iq/q2/kq/k_blocks/ggml*/legacy):
+// a call requires the matching CPU gate to have succeeded first: avx2_ok() (AVX2+FMA+F16C+AVX+OSXSAVE+XCR0 and the
+// compiled GGML branch) for `avx2,fma,f16c` leaves; avx512_ok() && dq_ok() (or legacy_supported()) additionally for
+// `avx512*` leaves. Every entry point checks its gate before reaching a leaf (NativePool::new, ExpertPool::new,
+// PlanarActivation::*, rust_native_general::*_rows, Activation::{quantize,dot}). Slice extents are either asserted in
+// the leaf or established by the safe caller; each leaf's header states the bound it relies on.
 #[link(name="m")]
 unsafe extern "C" { fn expf(x:f32)->f32; }
 pub(super) fn silu(g:f32,u:f32)->f32 {
@@ -38,7 +44,7 @@ fn probe_avx512()->bool {
  if _xgetbv(0)&0xe6!=0xe6{return false;}let c=__cpuid_count(7,0);
  [16,30,31].iter().all(|b|c.ebx&(1<<b)!=0)&&c.ecx&(1<<11)!=0&&c.ecx&(1<<1)!=0}
 }
-pub(super) fn dq_ok()->bool {unsafe {__cpuid_count(7,0).ebx&(1<<17)!=0}}
+pub(super) fn dq_ok()->bool {/* SAFETY: CPUID exists on x86_64; callers query it only after avx2_ok()/avx512_ok() confirmed max leaf >= 7. */unsafe {__cpuid_count(7,0).ebx&(1<<17)!=0}}
 #[target_feature(enable="avx2,f16c")]
 pub(super) unsafe fn half(h:u16)->f32 { unsafe {_mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(h as i32)))} }
 #[target_feature(enable="avx2,f16c")]
@@ -57,4 +63,6 @@ pub(super) unsafe fn signs32(m:u32)->__m256i {unsafe {
  _mm256_or_si256(_mm256_cmpeq_epi8(_mm256_and_si256(bits,sel),sel),_mm256_set1_epi8(1))
 }}
 #[target_feature(enable="avx2")]
+/// # Safety
+/// Only the target feature: PREFETCH never faults and reads nothing, so `p` may be any address (wrapping_add, no deref).
 pub(super) unsafe fn prefetch(p:*const u8) {let n=dispatch().prefetch;if n>0 {unsafe {_mm_prefetch::<_MM_HINT_T0>(p.wrapping_add(n as usize).cast());_mm_prefetch::<_MM_HINT_T0>(p.wrapping_add(n as usize+64).cast());}}}
