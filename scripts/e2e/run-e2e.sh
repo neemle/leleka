@@ -83,6 +83,9 @@ cat >"$STATE/strata.json" <<EOF
   "mode":{"type":"mtp","profile_id":"qwen4exp-kar-ple-mtp-v1"},"max_context":262144,"max_output_tokens":32768}}
 EOF
 
+# The Original drafts over the 106k-row draft vocabulary of the MTP pack (draft_vocab.bin); without --mtp-rt-dir the engine drafts over the
+# full 248k-row head (found by the ledger agent; jobs 943b / 945 ran without it). E2E_NO_RT_DIR=1 reproduces the old behaviour.
+RT_ARG="--mtp-rt-dir $A/data/mtp-rt"; [ "${E2E_NO_RT_DIR:-}" = 1 ] && RT_ARG=""
 PID_INF= PID_DAE= PID_STR=
 alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 stop_one() { # name pid grace
@@ -129,7 +132,7 @@ eval "\"$BIN/leleka-inference\" --listen 127.0.0.1:18766 --token-env LELEKA_RUNT
   --gpu 0 --gpu-budget ${E2E_GPU_BUDGET:-25769803776} --context-tokens 262144 \
   --kar-archive-fd $FD --kar-provenance \"$A/qwen-iq3-s-l2-v4.kar.provenance.json\" \
   --mtp-pack \"$A/data/mtp-rt\" --mtp-staging \"$G/mtp-staging-own\" \
-  --backend-mode original ${E2E_ENGINE_ARGS:-} >\"$OUT/inference.log\" 2>&1 &"
+  --backend-mode original $RT_ARG ${E2E_ENGINE_ARGS:-} >\"$OUT/inference.log\" 2>&1 &"
 PID_INF=$!
 unset CUDA_INJECTION64_PATH
 sleep 3
