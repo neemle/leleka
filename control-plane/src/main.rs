@@ -1032,6 +1032,11 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     let state_vision = state.vision.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
+    // TCP_NODELAY: SSE events and small responses must not wait for the peer's delayed ACK (Nagle's algorithm).
+    use axum::serve::ListenerExt as _;
+    let listener = listener.tap_io(|tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     let result = axum::serve(listener, app::router(state))
         .with_graceful_shutdown(async move {
             shutdown_signal().await;

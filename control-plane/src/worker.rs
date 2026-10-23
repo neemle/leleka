@@ -915,18 +915,9 @@ pub(crate) async fn finish(
     disconnected: bool,
     status: &RwLock<WorkerStatus>,
 ) -> Result<(), String> {
-    // One line per generation: the operator's only per-request record (no prompt or output text).
-    crate::elog!(
-        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
-        unix_ms(),
-        done.finish,
-        done.prompt_tokens,
-        done.reused.unwrap_or(0),
-        done.generated,
-        done.prompt_ms,
-        done.decode_ms,
-        disconnected
-    );
+    // One line per generation: the operator's only per-request record (no prompt or output text). The time is taken now; the
+    // line is written after the client side has the terminal event, so a slow log sink never delays a response.
+    let finished_ms = unix_ms();
     let event = Event::Done(done.clone());
     match command.result.take() {
         GenerationResult::Buffered(sender) => {
@@ -938,6 +929,17 @@ pub(crate) async fn finish(
         }
         GenerationResult::Finished => {}
     }
+    crate::elog!(
+        "generation done: t_unix_ms={} finish={:?} prompt_tokens={} reused={} generated={} prompt_ms={:.1} decode_ms={:.1} disconnected={}",
+        finished_ms,
+        done.finish,
+        done.prompt_tokens,
+        done.reused.unwrap_or(0),
+        done.generated,
+        done.prompt_ms,
+        done.decode_ms,
+        disconnected
+    );
     status.write().await.metrics.finish(&done, disconnected);
     Ok(())
 }

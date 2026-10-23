@@ -326,6 +326,7 @@ mod tests {
                 embeddings: case["embeddings"].as_str().map(str::to_owned),
                 keep: Default::default(),
                 reasoning: None,
+                prompt_text: None,
             };
             assert_eq!(
                 request.line().unwrap(),

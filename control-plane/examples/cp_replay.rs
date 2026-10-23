@@ -67,11 +67,18 @@ pub struct EngineMarks {
     pub terminal: AtomicU64,
     pub prompt_bytes: AtomicU64,
     pub prompt_hash: AtomicU64,
+    /// The last prompt text, kept only when `--verify` asks for it.
+    pub last_prompt: Mutex<Option<String>>,
 }
+
+static KEEP_PROMPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How long the instant engine waits after taking the prompt before its first token (a real engine needs far longer; the
 /// wait lets the response's opening events leave first, as they do in production).
 static ENGINE_DELAY_MS: AtomicU64 = AtomicU64::new(20);
+/// Pause between two text deltas (a real engine delivers a few tokens per round, tens of ms apart; with no pause the host
+/// pipeline would be measured while it drains a backlog).
+static DELTA_GAP_US: AtomicU64 = AtomicU64::new(1000);
 
 fn fnv(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
@@ -108,7 +115,7 @@ impl InstantBackend {
         let mut current = String::new();
         for ch in text.chars() {
             current.push(ch);
-            if current.len() >= 10 {
+            if current.len() >= 24 {
                 pieces.push(std::mem::take(&mut current));
             }
         }
@@ -177,16 +184,22 @@ impl Backend for InstantBackend {
         self.marks
             .prompt_hash
             .store(fnv(request.prompt.as_bytes()), Ordering::SeqCst);
+        if KEEP_PROMPT.load(Ordering::Relaxed) {
+            *self.marks.last_prompt.lock().unwrap() = Some(request.prompt.clone());
+        }
         let (sink, stream) = GenerationSink::channel();
         let reply = self.reply.clone();
         let marks = Arc::clone(&self.marks);
         let input = (request.prompt.len() / 4) as u64;
         let delay = ENGINE_DELAY_MS.load(Ordering::Relaxed);
+        let gap = DELTA_GAP_US.load(Ordering::Relaxed);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(delay));
             for (at, piece) in reply.into_iter().enumerate() {
                 if at == 0 {
                     marks.first_delta.store(now_ns(), Ordering::SeqCst);
+                } else if gap > 0 {
+                    std::thread::sleep(Duration::from_micros(gap));
                 }
                 if sink.emit(GenerationEvent::TextDelta { text: piece }).is_err() {
                     return;
@@ -272,6 +285,10 @@ where
     let addr = listener.local_addr().unwrap();
     let app = router(state);
     let server = tokio::spawn(async move {
+        use axum::serve::ListenerExt as _;
+        let listener = listener.tap_io(|tcp| {
+            let _ = tcp.set_nodelay(true);
+        });
         let _ = axum::serve(listener, app).await;
     });
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -424,6 +441,8 @@ struct Session {
     tools: Vec<Value>,
     items: Vec<Value>,
     rounds: Vec<usize>,
+    capture_items: usize,
+    capture_ids: Vec<u32>,
 }
 
 fn load_session(path: &str) -> Session {
@@ -438,6 +457,11 @@ fn load_session(path: &str) -> Session {
             .iter()
             .map(|v| v.as_u64().unwrap() as usize)
             .collect(),
+        capture_items: doc["capture_items"].as_u64().unwrap_or(0) as usize,
+        capture_ids: doc["capture_prompt_ids"]
+            .as_array()
+            .map(|ids| ids.iter().map(|v| v.as_u64().unwrap() as u32).collect())
+            .unwrap_or_default(),
     }
 }
 
@@ -450,7 +474,7 @@ fn body_at(session: &Session, round: usize, stream: bool) -> Vec<u8> {
         "input": &session.items[..end],
         "tools": session.tools,
         "tool_choice": "auto",
-        "parallel_tool_calls": false,
+        "parallel_tool_calls": true,
         "reasoning": {"effort": "medium", "summary": "auto"},
         "store": false,
         "stream": stream,
@@ -500,6 +524,72 @@ async fn request_raw(conn: &mut TcpStream, path: &str, body: &[u8]) -> String {
     }
 }
 
+/// Equivalence on real data. For every round of the session (`--verify-step n` takes every n-th) the prompt the engine received is
+/// tokenized by the production path and by the original implementation (`encode_reference`) and must give the same ids, the ids
+/// must decode back to the text, `/v1/responses/input_tokens` must count them, and the round whose history is exactly what the
+/// captured Codex request held must reproduce the captured prompt ids (the ids the real engine prefilled). Prints one
+/// `PROMPT round fnv ids_fnv` line per round so two builds can be diffed.
+async fn verify<F>(tokenizer_dir: &Path, session: &Session, make: &F, args: &[String])
+where
+    F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
+{
+    KEEP_PROMPT.store(true, Ordering::Relaxed);
+    let reference = Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets");
+    let step: usize = arg(args, "--verify-step").and_then(|v| v.parse().ok()).unwrap_or(1);
+    let stack = start_stack(tokenizer_dir, make).await;
+    let mut conn = TcpStream::connect(stack.addr).await.unwrap();
+    conn.set_nodelay(true).unwrap();
+    let mut checked = 0;
+    let mut captured = false;
+    for round in 0..session.rounds.len() {
+        if round % step != 0 && session.rounds[round] != session.capture_items {
+            continue;
+        }
+        let counted = token_count(&mut conn, session, round).await;
+        let body = body_at(session, round, false);
+        let reply = request(&mut conn, "/v1/responses", &body, false).await;
+        assert_eq!(reply.status, 200, "round {round}");
+        let prompt = stack.marks.last_prompt.lock().unwrap().take().expect("prompt");
+        let fast = reference.encode(&prompt, true).unwrap();
+        let slow = reference.encode_reference(&prompt, true).unwrap();
+        assert_eq!(fast, slow, "round {round}: fast path ids differ from the reference");
+        assert_eq!(fast.len(), counted, "round {round}: input_tokens differs from the ids");
+        assert!(reference.decodes_to(&fast, prompt.as_bytes()), "round {round}: ids do not decode to the prompt");
+        let mut hash = 0xcbf29ce484222325u64;
+        for id in &fast {
+            hash = (hash ^ u64::from(*id)).wrapping_mul(0x100000001b3);
+        }
+        println!("PROMPT round={round} tokens={} prompt_fnv={:016x} ids_fnv={hash:016x}", fast.len(), fnv(prompt.as_bytes()));
+        if session.rounds[round] == session.capture_items && !session.capture_ids.is_empty() {
+            if fast != session.capture_ids {
+                let at = fast
+                    .iter()
+                    .zip(&session.capture_ids)
+                    .position(|(a, b)| a != b)
+                    .unwrap_or(fast.len().min(session.capture_ids.len()));
+                let window = |ids: &[u32]| {
+                    let (from, to) = (at.saturating_sub(12), (at + 12).min(ids.len()));
+                    reference.decode(&ids[from..to]).unwrap_or_default()
+                };
+                panic!(
+                    "round {round}: differs from the captured engine prompt at token {at} (mine {} tokens, capture {}):
+  mine:    {:?}
+  capture: {:?}",
+                    fast.len(),
+                    session.capture_ids.len(),
+                    window(&fast),
+                    window(&session.capture_ids)
+                );
+            }
+            captured = true;
+            println!("CAPTURE round={round} tokens={} identical to the captured prompt ids", fast.len());
+        }
+        checked += 1;
+    }
+    stack.stop().await;
+    println!("VERIFY ok rounds={checked} capture_checked={captured}");
+}
+
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter()
         .position(|a| a == name)
@@ -538,6 +628,13 @@ where
     let label = arg(&args, "--label").unwrap_or_else(|| "run".into());
     if let Some(delay) = arg(&args, "--engine-delay-ms").and_then(|v| v.parse().ok()) {
         ENGINE_DELAY_MS.store(delay, Ordering::Relaxed);
+    }
+    if let Some(gap) = arg(&args, "--delta-gap-us").and_then(|v| v.parse().ok()) {
+        DELTA_GAP_US.store(gap, Ordering::Relaxed);
+    }
+    if args.iter().any(|a| a == "--verify") {
+        verify(&tokenizer_dir, &session, &make, &args).await;
+        return;
     }
     let mut results = Vec::new();
     for &size in &sizes {

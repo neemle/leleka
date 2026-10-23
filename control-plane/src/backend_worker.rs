@@ -186,17 +186,21 @@ async fn prepare(
     }
     let fixed = leleka_serving_policy::fixed::to_fixed_point(&request.sampling)
         .map_err(|error| format!("sampling: {error}"))?;
-    let tokenizer = Arc::clone(&config.tokenizer);
-    let ids = request.token_ids.clone();
-    let known = request.prompt_text.clone();
     let prompt_span = crate::stage_trace::span("worker_prompt_text");
-    let prompt = tokio::task::spawn_blocking(move || match known {
-        // The HTTP layer produced `ids` from this very text; the engine is given the text if the ids still decode to it.
-        Some(text) if tokenizer.decodes_to(&ids, text.as_bytes()) => Ok(text.to_string()),
-        _ => prompt_text(&tokenizer, &ids),
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let prompt = match &request.prompt_text {
+        // The HTTP layer produced the ids from this very text; the engine is given the text if the ids still decode to it
+        // (a table walk over the ids, well under a millisecond for a whole conversation).
+        Some(text) if config.tokenizer.decodes_to(&request.token_ids, text.as_bytes()) => {
+            text.to_string()
+        }
+        _ => {
+            let tokenizer = Arc::clone(&config.tokenizer);
+            let ids = request.token_ids.clone();
+            tokio::task::spawn_blocking(move || prompt_text(&tokenizer, &ids))
+                .await
+                .map_err(|error| error.to_string())??
+        }
+    };
     drop(prompt_span);
     Ok(api::GenerationRequest {
         request_id: request_id(),
@@ -403,12 +407,9 @@ async fn serve_one(
     let id = request.request_id.clone();
     let counted_input = u64::try_from(command.request.token_ids.len()).unwrap_or(u64::MAX);
     status.write().await.metrics.start();
-    crate::elog!(
-        "generation start: t_unix_ms={} prompt_tokens={} max_new={}",
-        crate::worker::unix_ms(),
-        counted_input,
-        request.max_output_tokens
-    );
+    // The line is written once the engine has the request (its time is taken now), so a slow log sink cannot delay the start.
+    let start_ms = crate::worker::unix_ms();
+    let max_new = request.max_output_tokens;
     let started = Instant::now();
     let start = {
         let _span = crate::stage_trace::span("engine_start");
@@ -418,6 +419,9 @@ async fn serve_one(
         })
         .await
     };
+    crate::elog!(
+        "generation start: t_unix_ms={start_ms} prompt_tokens={counted_input} max_new={max_new}"
+    );
     let stream = match start {
         Ok(Ok(stream)) => stream,
         Ok(Err(error)) => {

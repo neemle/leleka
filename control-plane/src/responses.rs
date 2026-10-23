@@ -2120,6 +2120,7 @@ fn render_request(request: &CreateRequest) -> Result<(String, Vec<String>), Stri
         })
         .collect::<Vec<_>>();
     let catalog = Catalog::new(&request.tools)?;
+    let _template = crate::stage_trace::span("render_template");
     prompt::render_with_images(
         &messages,
         reasoning_effort(request).map_err(|(_, message)| message.to_owned())?,
