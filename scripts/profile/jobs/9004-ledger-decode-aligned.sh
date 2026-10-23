@@ -8,3 +8,8 @@ CP=$LD/corpus-profile.bin
 port_corpus port-corpus-b 7 10
 [ -e $CP ] && port_corpus port-corpus-hit-b 7 10 LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$CP
 date -u +%FT%TZ
+# the port with the Original's draft vocabulary: LELEKA_ORIGINAL_SERVE_RT_DIR = the MTP pack (dense.bin, experts.bin, draft_vocab.bin). Without it the smokes
+# bind no draft_vocab subset and the MTP head is the full 248,320-row Q6_K head (309 us per chain step) instead of the Original's 106,299-row head (133 us).
+port_corpus port-corpus-rt 7 10 LELEKA_ORIGINAL_SERVE_RT_DIR=$A/data/mtp-rt
+[ -e $CP ] && port_corpus port-corpus-hit-rt 7 10 LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$CP LELEKA_ORIGINAL_SERVE_RT_DIR=$A/data/mtp-rt
+date -u +%FT%TZ
