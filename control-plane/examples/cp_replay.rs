@@ -339,6 +339,8 @@ struct Reply {
 static AUTH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static MAX_OUTPUT: AtomicU64 = AtomicU64::new(0);
+/// `--store`: send `store: true` (Codex sends false; the Responses API default is true).
+static STORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn unix_ms() -> u128 {
     std::time::SystemTime::now()
@@ -542,7 +544,7 @@ fn body_at(session: &Session, round: usize, stream: bool) -> Vec<u8> {
         "tool_choice": "auto",
         "parallel_tool_calls": true,
         "reasoning": {"effort": "medium", "summary": "auto"},
-        "store": false,
+        "store": STORE.load(Ordering::Relaxed),
         "stream": stream,
         "include": ["reasoning.encrypted_content"],
         "prompt_cache_key": "019a0000-0000-7000-8000-00000000e2e0",
@@ -807,6 +809,9 @@ where
         .unwrap_or(24);
     let stream = !args.iter().any(|a| a == "--json-response");
     let label = arg(&args, "--label").unwrap_or_else(|| "run".into());
+    if args.iter().any(|a| a == "--store") {
+        STORE.store(true, Ordering::Relaxed);
+    }
     if let Some(delay) = arg(&args, "--engine-delay-ms").and_then(|v| v.parse().ok()) {
         ENGINE_DELAY_MS.store(delay, Ordering::Relaxed);
     }
