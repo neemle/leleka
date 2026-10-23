@@ -24,6 +24,7 @@
 use super::*;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
 use super::kernels::{A, AssetSpec, Launch};
+use super::chain;
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
@@ -211,6 +212,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if self.moe.is_some() {
             assets.extend(moe::assets());
         }
+        assets.extend(chain::assets());
         assets
     }
     /// Pre-capture work: load the sealed modules, read the card's fused-GR decisions, raise the dynamic
@@ -472,6 +474,21 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.quantize_expert_input(rows))
     }
     fn wait_plan(&mut self, ring: u32, rows: Rows) -> Result<()> {
+        if chain::flags().glue {
+            // wait flag A and the plan block copy in one launch (chain_window.cu)
+            let layout = self.plan();
+            let flag = self.mapped_flag(11)?;
+            let device = self.journal().address("plan", self.plan_group_offset(rows.group), layout.words * 4)?;
+            let mapped = self.journal().physical.mapped_address(14, rows.group * layout.mapped_stride() * 4, layout.words * 4)?;
+            return self.launch(vec![Launch::new(
+                &chain::CHAIN,
+                chain::E_WAIT_COPY_I32,
+                [1, 1, 1],
+                [704, 1, 1],
+                0,
+                vec![A::P(flag), A::I32(ring as i32), A::P(device), A::P(mapped), A::I32(layout.words as i32)],
+            )?]);
+        }
         self.wait_flag(11, ring)?;
         // The pool's GPU plan, copied from mapped host memory into this group's device block.
         let layout = self.plan();
@@ -536,6 +553,19 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         let bytes = n * g.k * g.n * 4;
         let parts = self.journal().address("parts", first, bytes)?;
         let mapped = self.journal().physical.mapped_address(13, first, bytes)?;
+        if only_cpu_hits && chain::flags().glue {
+            let layout = self.plan();
+            let hit_rows = self.plan_word(rows.group, layout.dst)?;
+            let count = self.plan_word(rows.group, layout.counts + 1)?;
+            return self.launch(vec![Launch::new(
+                &chain::CHAIN,
+                chain::E_COPY_ROWS,
+                [(n * g.k) as u32, 1, 1],
+                [128, 1, 1],
+                0,
+                vec![A::P(parts), A::P(mapped), A::I64((g.n / 4) as i64), A::P(hit_rows), A::P(count)],
+            )?]);
+        }
         let command = if only_cpu_hits {
             let layout = self.plan();
             command(

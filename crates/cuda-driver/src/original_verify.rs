@@ -14,6 +14,7 @@
 #[path="original_verify_window_gr.rs"] pub(crate) mod gr;
 #[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
 #[path="original_verify_window_moe.rs"] pub(crate) mod moe;
+#[path="original_verify_window_chain.rs"] pub(crate) mod chain;
 #[path="original_verify_window_planner.rs"] pub(crate) mod planner;
 #[cfg(test)] #[path="original_verify_window_gpu.rs"] mod window_gpu;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
@@ -296,6 +297,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
  /// Real group doorbell after the original router. The host may borrow only
  /// this completed group's mapped rows, while the captured GPU waits for M/A/B.
  pub fn capture_doorbell(&self,capture:&mut OriginalCapture<'_, 'ctx>,begin:usize,end:usize)->Result<()>{let g=self.geometry();if begin>=end||end>g.max_t{return Err(Error::InvalidQwenShape)}let n=end-begin;
+  if chain::flags().glue{
+   let a=|name:&str,off:usize,bytes:usize|self.physical.span(name,off,bytes);
+   return self.submit_launches(capture,vec![kernels::Launch::new(&chain::CHAIN,chain::E_DOORBELL,[1,1,1],[1024,1,1],0,vec![kernels::A::P(a("mixed",begin*g.n*4,n*g.n*4)?),kernels::A::P(a("ids",begin*g.k*4,n*g.k*4)?),kernels::A::P(a("w",begin*g.k*4,n*g.k*4)?),kernels::A::I32((n*g.n)as i32),kernels::A::I32((n*g.k)as i32),kernels::A::P(self.physical.mapped_address(6,begin*g.n*4,n*g.n*4)?),kernels::A::P(self.physical.mapped_address(7,begin*g.k*4,n*g.k*4)?),kernels::A::P(self.physical.mapped_address(8,begin*g.k*4,n*g.k*4)?),kernels::A::P(self.physical.mapped_address(9,0,4)?)])?]);
+  }
   self.submit(capture,vec![command("verify_doorbell_publish_kernel",[1,1,1],[1024,1,1],vec![Arg::Address(self.physical.span("mixed",begin*g.n*4,n*g.n*4)?),Arg::Address(self.physical.span("ids",begin*g.k*4,n*g.k*4)?),Arg::Address(self.physical.span("w",begin*g.k*4,n*g.k*4)?),Arg::I32((n*g.n)as i32),Arg::I32((n*g.k)as i32),Arg::Address(self.physical.mapped_address(6,begin*g.n*4,n*g.n*4)?),Arg::Address(self.physical.mapped_address(7,begin*g.k*4,n*g.k*4)?),Arg::Address(self.physical.mapped_address(8,begin*g.k*4,n*g.k*4)?),Arg::Address(self.physical.mapped_address(9,0,4)?)])?])
  }
  /// Exact batch convolution, BF16 MMVF alpha/beta, and recurrence. Canonical
@@ -310,6 +315,10 @@ impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
   commands.push(command("verify_gdn_conv_l2_multi_kernel",[80,n as u32,1],[128,1,1],vec![Arg::Address(self.canonical.span(layer,true)?),Arg::Address(qkv),Arg::Address(admit(c,w.conv,10240*4*4)?),Arg::Address(h),Arg::I32(10240),Arg::I32(32),Arg::F32(EPS),Arg::I32(begin as i32)])?);
   commands.push(command("verify_gdn_ab_multi_kernel",[12,1,1],[256,1,1],vec![Arg::Address(self.physical.span("mixed",begin*g.n*4,n*g.n*4)?),Arg::Address(admit(c,w.alpha,48*2560*2)?),Arg::Address(admit(c,w.beta,48*2560*2)?),Arg::Address(admit(c,w.dt,48*4)?),Arg::Address(admit(c,w.a,48*4)?),Arg::Address(gate+(begin*48*4) as u64),Arg::Address(beta+(begin*48*4) as u64),Arg::I32(2560),Arg::I32(48),Arg::I32(n as i32)])?);
   commands.push(command("verify_gdn_step_norm_multi_kernel",[48,1,1],[128,4,1],vec![Arg::Address(self.canonical.span(layer,false)?),Arg::Address(h),Arg::I32(10240),Arg::Address(gate),Arg::Address(beta),Arg::Address(self.physical.span("z",0,g.max_t*6144*4)?),Arg::Address(admit(c,w.norm,128*4)?),Arg::F32(EPS),Arg::Address(self.physical.span("y",0,g.max_t*6144*4)?),Arg::I32(16),Arg::I32(48),Arg::I32(end as i32),Arg::Address(0),Arg::I32(begin as i32)])?);
+  if chain::flags().ab&&matches!(stage,OriginalVerifyGdnStage::AlphaBeta){
+   let x=self.physical.span("mixed",begin*g.n*4,n*g.n*4)?;
+   return self.submit_launches(capture,vec![kernels::Launch::new(&chain::CHAIN,chain::E_GDN_AB,[96,1,1],[32,1,1],0,vec![kernels::A::P(x),kernels::A::P(admit(c,w.alpha,48*2560*2)?),kernels::A::P(admit(c,w.beta,48*2560*2)?),kernels::A::P(admit(c,w.dt,48*4)?),kernels::A::P(admit(c,w.a,48*4)?),kernels::A::P(gate+(begin*48*4) as u64),kernels::A::P(beta+(begin*48*4) as u64),kernels::A::I32(2560),kernels::A::I32(48),kernels::A::I32(n as i32)])?]);
+  }
   let mut selected=Vec::new();selected.try_reserve_exact(1).map_err(|_|Error::HostAllocation)?;selected.push(commands.swap_remove(stage as usize));self.submit(capture,selected)
  }
  /// First node of the literal commit graph: accepted count/row/positions.

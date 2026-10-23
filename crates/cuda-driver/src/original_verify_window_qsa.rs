@@ -707,9 +707,14 @@ impl<'a> QsaWindow<'a> {
         // 1.0f / sqrtf(256.0f)
         let scale = 1.0f32 / (hd as f32).sqrt();
         let r = &w.kv.resident;
+        let (chunk_asset, chunk_entry) = if super::chain::flags().qsa {
+            (&super::chain::CHAIN, super::chain::E_QSA_CHUNK)
+        } else {
+            (&ATTENTION, "leleka_qsa_decode_chunk")
+        };
         let chunk = Launch::new(
-            &ATTENTION,
-            "leleka_qsa_decode_chunk",
+            chunk_asset,
+            chunk_entry,
             [grid_u32(chunks)?, grid_u32(nkv)?, grid_u32(s.n)?],
             [256, 1, 1],
             0,

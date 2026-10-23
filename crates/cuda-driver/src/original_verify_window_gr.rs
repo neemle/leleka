@@ -478,7 +478,10 @@ pub(crate) fn plan_hc_read(
     let full = multi_words(&per_row, w, apply, xn);
 
     // norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
-    let norm = if cfg.variant == GrVariant::Plain {
+    let chain_gr = super::chain::flags().gr && cfg.variant == GrVariant::Staged;
+    let norm = if chain_gr {
+        Launch::new(&super::chain::CHAIN, super::chain::E_GR_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+    } else if cfg.variant == GrVariant::Plain {
         Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
     } else {
         Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
@@ -511,7 +514,13 @@ pub(crate) fn plan_hc_read(
         c0 += ct;
     }
 
-    let up = Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?;
+    let up = if chain_gr {
+        // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks) is the alternative shape
+        let (entry, blocks) = if super::chain::up8() { (super::chain::E_GR_UP8, UP_BLOCKS * 2) } else { (super::chain::E_GR_UP16, UP_BLOCKS) };
+        Launch::new(&super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    } else {
+        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    };
     Ok(HcReadPlan { norm, down, up })
 }
 

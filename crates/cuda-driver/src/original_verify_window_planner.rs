@@ -513,6 +513,26 @@ mod tests {
     }
 
     #[test]
+    fn chain_switches_swap_in_the_hoisted_kernels_and_the_default_keeps_the_originals() {
+        use super::super::chain::{self, ChainFlags};
+        let base = record(4, 1, false);
+        assert!(base.iter().any(|s| s == "mtp_scalar_gr_split") && base.iter().any(|s| s == "mtp_scalar_gr_up"));
+        assert!(!base.iter().any(|s| s.starts_with("chain_")));
+        let on = chain::with_flags(ChainFlags { glue: true, ab: true, gr: true, qsa: true }, || record(4, 1, false));
+        // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
+        assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
+        assert_eq!(on.iter().filter(|s| *s == "chain_gr_up16").count(), 96);
+        assert_eq!(on.iter().filter(|s| *s == "mtp_scalar_gr_staged").count(), 96, "the down projection keeps the staged kernel");
+        assert!(!on.iter().any(|s| s == "mtp_scalar_gr_split" || s == "mtp_scalar_gr_up"));
+        assert_eq!(on.iter().filter(|s| *s == "chain_qsa_decode_chunk").count(), 12);
+        assert!(!on.iter().any(|s| s == "leleka_qsa_decode_chunk"));
+        assert!(on.iter().any(|s| s == "leleka_qsa_decode_merge"), "merge is unchanged");
+        // the groups are independent
+        let only_gr = chain::with_flags(ChainFlags { gr: true, ..ChainFlags::default() }, || record(4, 1, false));
+        assert!(only_gr.iter().any(|s| s == "chain_gr_split") && only_gr.iter().any(|s| s == "leleka_qsa_decode_chunk"));
+    }
+
+    #[test]
     fn the_head_mixes_every_row_then_the_head_owner_finishes() {
         let log = record(3, 1, false);
         let tail = section(&log, "stamp 48.0", "stamp 48.1");
