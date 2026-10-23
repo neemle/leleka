@@ -331,9 +331,27 @@ impl ModelBinding {
         mtp_root: &std::path::Path,
     ) -> InputResult<Self> {
         let mut binding = Self::from_artifact_with_inherited_kar_ple(artifact, source)?;
+        crate::load_clock::lap("kar_inspect_verify_and_bind");
         let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
         weights.validate_binding(&binding)?;
         binding.mtp = Some(weights);
+        crate::load_clock::lap("mtp_pack_verify_and_bind");
+        Ok(binding)
+    }
+    /// As `from_artifact_with_inherited_kar_mtp`, for an archive that was verified earlier (on another thread,
+    /// at the same time as the shards): the archive is still fully verified, only not here.
+    pub(crate) fn from_artifact_with_verified_kar_mtp(
+        artifact: Qwen4ExpArtifact,
+        kar: leleka_model_format::kar::VerifiedKarPleArtifact,
+        mtp_source: &std::path::Path,
+        mtp_root: &std::path::Path,
+    ) -> InputResult<Self> {
+        let mut binding = Self::from_artifact_with_kar_ple(artifact, kar)?;
+        crate::load_clock::lap("kar_bind");
+        let weights = MtpWeights::load_pinned(&binding, mtp_source, mtp_root)?;
+        weights.validate_binding(&binding)?;
+        binding.mtp = Some(weights);
+        crate::load_clock::lap("mtp_pack_verify_and_bind");
         Ok(binding)
     }
     pub(crate) fn expert_used_count(&self) -> u32 {

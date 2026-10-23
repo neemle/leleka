@@ -287,6 +287,27 @@ fn lifecycle(source: KarSource) {
     let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
     assert_eq!(calls.matches("leleka-inference ").count(), 2, "{calls}");
     assert_eq!(calls.matches("load-mtp").count(), 2, "{calls}");
+    // The first engine hashed the sealed archive; the restarted one is told the same memfd was verified already
+    // (stamps are on by default), and both get the stamp directory.
+    let starts: Vec<&str> = calls
+        .lines()
+        .filter(|l| l.starts_with("leleka-inference "))
+        .collect();
+    assert!(
+        starts.iter().all(|l| l.contains("--verify-stamps")),
+        "{calls}"
+    );
+    assert!(
+        !starts[0].contains("--kar-attested-by-stamp"),
+        "{}",
+        starts[0]
+    );
+    assert_eq!(
+        starts[1].contains("--kar-attested-by-stamp"),
+        source == KarSource::Memfd,
+        "{}",
+        starts[1]
+    );
     // The sealed descriptor was reused, not copied again (one process held it the whole time).
     assert!(!supervisor.try_wait().unwrap().is_some());
 
@@ -385,6 +406,54 @@ fn a_refused_load_fails_fast_and_shows_the_engine_log() {
         .parse()
         .unwrap();
     assert!(!pid_alive(engine_pid));
+}
+
+#[test]
+fn verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure() {
+    let fixture = Fixture::new("verify");
+    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
+    let mut profile = Profile::builtin("rtx3080-16g").unwrap();
+    profile.kar_source = KarSource::File;
+    fixture.write_state(profile);
+    let run = |fixture: &Fixture| {
+        Process::new(LELEKA)
+            .arg("verify")
+            .arg("--state-dir")
+            .arg(&fixture.dirs.state)
+            .arg("--prefix")
+            .arg(&fixture.dirs.prefix)
+            .arg("--assets")
+            .arg(&fixture.dirs.assets)
+            .output()
+            .unwrap()
+    };
+    let output = run(&fixture);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
+    let line = calls
+        .lines()
+        .find(|l| l.starts_with("leleka-inference "))
+        .unwrap();
+    assert!(
+        line.contains("--verify-only")
+            && line.contains("--verify-rehash")
+            && line.contains("--verify-stamps"),
+        "{line}"
+    );
+    // The file profile hands the archive to the engine (which stamps it itself) and no serving switches.
+    assert!(
+        line.contains("--kar-archive-file") && !line.contains("--backend-mode"),
+        "{line}"
+    );
+    assert!(fixture.dirs.paths().engine_stamps().is_dir());
+    fs::write(fixture.fake_dir().join("fail-verify"), "").unwrap();
+    let output = run(&fixture);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("verification FAILED"));
 }
 
 #[test]

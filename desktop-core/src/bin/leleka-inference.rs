@@ -2,6 +2,7 @@
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode,
     OriginalServeOptions, RankedExpertProfileSource, original_serve_choice, spawn_backend,
+    set_archive_attested, set_verify_stamps, verify_sources_only,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256,
     spawn_backend_experimental_optimized_windowed256_adaptive_slots,
@@ -51,10 +52,32 @@ const EXECUTION_FLAGS: [&str; 7] = [
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--verify-only`: run the load-time source verification (shards, KAR archive) and exit; no CUDA is touched.
+    let verify_only = args.iter().any(|arg| arg == "--verify-only");
+    args.retain(|arg| arg != "--verify-only");
+    // `--verify-stamps DIR [--verify-rehash]`: a file that already matched its pinned digest and is unchanged
+    // (device, inode, size, mtime, ctime) is not hashed again; `--verify-rehash` hashes everything and renews
+    // the stamps. Without `--verify-stamps` every start verifies in full.
+    let verify_rehash = args.iter().any(|arg| arg == "--verify-rehash");
+    args.retain(|arg| arg != "--verify-rehash");
+    if args.iter().any(|arg| arg == "--kar-attested-by-stamp") {
+        // Only `leleka run` passes this, after matching the stamp of the archive file it copied the memfd from.
+        args.retain(|arg| arg != "--kar-attested-by-stamp");
+        set_archive_attested();
+    }
+    let verify_stamps = take_option(&mut args, "--verify-stamps")?;
+    if let Some(directory) = verify_stamps {
+        if directory.is_empty() {
+            return Err("invalid_verify_stamps".into());
+        }
+        set_verify_stamps(PathBuf::from(directory), verify_rehash);
+    } else if verify_rehash {
+        return Err("verify_rehash_requires_verify_stamps".into());
+    }
     if args.as_slice() == ["--help"] {
         println!(
-            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--prefix-cache-mib auto|N|0 (cross-session prefix cache in host RAM, replaces the conversation cache; auto = a share of the memory available at start; default off)] [--prefix-cache-tail off|prompt|reply (also checkpoint where the next turn resumes: the end of the prompt, or of the reply too (experimental); default off)] [--prefix-cache-block TOKENS (block and chunk-grid size, a multiple of 256; default the prefill capacity)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
+            "leleka-inference --listen IP:PORT --token-env NAME --shard0 PATH --shard1 PATH --gpu ORDINAL --gpu-budget BYTES --context-tokens COUNT [--kar-archive PATH --kar-staging PATH | --kar-archive-fd N --kar-provenance PATH | --kar-archive-file PATH --kar-provenance PATH (read-only regular file, no write bits, owned by the caller: the low-RAM form of the pinned archive)] [--mtp-pack PATH --mtp-staging PATH] [--experimental-native-integer-iq3-windowed256-retained-gr | --experimental-optimized-windowed256-mtp [--ranked-expert-profile PATH --expert-profile-sha256 DIGEST] | --experimental-optimized-windowed256-mtp-queued-owners --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-streamed-spill --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-retained-scratch --ranked-expert-profile PATH --expert-profile-sha256 DIGEST | --experimental-optimized-windowed256-mtp-strata-adaptive-slots --ranked-expert-profile PATH --expert-profile-sha256 DIGEST] [--public-evaluation-output /PRIVATE/measurements.jsonl (adaptive slots only; LELEKA_PUBLIC_EVALUATION=yes and LELEKA_EVALUATION_NONCE required)] [--backend-mode auto|original|preview (default auto; an --experimental-* flag selects preview unless the mode is given)] [--original-prefill-capacity 256..8192] [--mtp-rt-dir PATH] [--spec-min-p 0..1] [--kv int8 (fp16|q4_0|k8v4 are refused)] [--kv-resident CELLS (default 32768, min 20480, 0 = all in VRAM)] [--prompt-cache N (conversation checkpoints, default 6 as in the Original, 0 = off)] [--prompt-cache-every N] [--prompt-cache-root N] [--turn-token ID (negative = none)] [--prefix-cache-mib auto|N|0 (cross-session prefix cache in host RAM, replaces the conversation cache; auto = a share of the memory available at start; default off)] [--prefix-cache-tail off|prompt|reply (also checkpoint where the next turn resumes: the end of the prompt, or of the reply too (experimental); default off)] [--prefix-cache-block TOKENS (block and chunk-grid size, a multiple of 256; default the prefill capacity)] [--verify-only (verify shards and archive, print timings, exit)] [--kar-attested-by-stamp (the parent verified the archive file's stamp; the sealed memfd is not hashed again)] [--verify-stamps DIR [--verify-rehash] (skip the hash of a file that is unchanged since it last matched its pin)] [--expert-source resident|mapped (default resident: a ~50 GB RAM copy of the routed experts; mapped: read-only mappings of shard 0, the low-RAM laptop form)]"
         );
         return Ok(());
     }
@@ -141,6 +164,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         kar_expert_source: None,
         experimental: Default::default(),
     };
+    if verify_only {
+        return verify_sources_only(config).map_err(|error| {
+            eprintln!("leleka-inference: {}", error.message);
+            "source_verification_failed".into()
+        });
+    }
     let observer = public_evaluation_output
         .map(evaluation_measurement::observer_adaptive_slots)
         .transpose()?;
@@ -225,6 +254,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
     Ok(())
+}
+
+/// Remove `--name VALUE` from `args` and return the value (`None` if absent, an error if it is repeated or has none).
+fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, &'static str> {
+    let Some(position) = args.iter().position(|arg| arg == name) else {
+        return Ok(None);
+    };
+    let value = args.get(position + 1).cloned().ok_or("option_value_required")?;
+    args.drain(position..position + 2);
+    if args.iter().any(|arg| arg == name) {
+        return Err("duplicate_option");
+    }
+    Ok(Some(value))
 }
 
 /// Closed adapter reuses the existing optimized profile parser. Only an actual
@@ -516,6 +558,18 @@ mod queued_owner_operator_tests {
 #[cfg(test)]
 mod inherited_source_tests {
     use super::*;
+
+    #[test]
+    fn take_option_removes_one_value_and_refuses_repeats_and_missing_values() {
+        let mut args: Vec<String> = ["--a", "1", "--verify-stamps", "/s", "--b"].map(String::from).to_vec();
+        assert_eq!(take_option(&mut args, "--verify-stamps").unwrap().as_deref(), Some("/s"));
+        assert_eq!(args, ["--a", "1", "--b"].map(String::from));
+        assert_eq!(take_option(&mut args, "--verify-stamps").unwrap(), None);
+        let mut repeated: Vec<String> = ["--verify-stamps", "/a", "--verify-stamps", "/b"].map(String::from).to_vec();
+        assert!(take_option(&mut repeated, "--verify-stamps").is_err());
+        let mut missing: Vec<String> = ["--verify-stamps"].map(String::from).to_vec();
+        assert!(take_option(&mut missing, "--verify-stamps").is_err());
+    }
 
     #[test]
     fn read_only_file_form_is_exclusive_with_the_fd_and_the_staged_forms() {

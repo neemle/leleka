@@ -10,6 +10,23 @@ use std::{collections::BTreeMap, path::Path};
 
 /// Bytes of the pinned level-2 KAR archive (`InheritedKarArchive` admits exactly this length).
 pub const ARCHIVE_BYTES: u64 = 55_295_529_472;
+/// SHA-256 of the pinned level-2 archive (`qwen4exp_kar_ple.rs` `ARCHIVE_DIGEST`): what the verification stamp of the
+/// archive file is keyed by.
+pub const ARCHIVE_SHA256_HEX: &str =
+    "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5";
+
+/// SHA-256 of the two pinned IQ3_S shards (`backend.rs` `SHARD0`, `SHARD1`).
+pub const SHARD_SHA256_HEX: [&str; 2] = [
+    "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
+    "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+];
+
+/// [`ARCHIVE_SHA256_HEX`] as bytes.
+pub fn archive_sha256() -> [u8; 32] {
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(ARCHIVE_SHA256_HEX, &mut out).expect("the pinned digest is 64 hex digits");
+    out
+}
 /// Bytes of the two pinned IQ3_S GGUF shards.
 pub const SHARD_BYTES: [u64; 2] = [54_817_524_224, 28_800_138_432];
 
@@ -138,13 +155,31 @@ impl MemoryBudget {
                 env.insert(key.to_owned(), value);
             }
         };
-        put("LELEKA_MEMORY_SOFT_FLOOR_MIB", self.soft_floor_mib.map(|v| v.to_string()));
-        put("LELEKA_MEMORY_HARD_FLOOR_MIB", self.hard_floor_mib.map(|v| v.to_string()));
-        put("LELEKA_MEMORY_RESERVE_MIB", self.reserve_mib.map(|v| v.to_string()));
-        put("LELEKA_MEMORY_CACHE_SHARE_PERCENT", self.cache_share_percent.map(|v| v.to_string()));
+        put(
+            "LELEKA_MEMORY_SOFT_FLOOR_MIB",
+            self.soft_floor_mib.map(|v| v.to_string()),
+        );
+        put(
+            "LELEKA_MEMORY_HARD_FLOOR_MIB",
+            self.hard_floor_mib.map(|v| v.to_string()),
+        );
+        put(
+            "LELEKA_MEMORY_RESERVE_MIB",
+            self.reserve_mib.map(|v| v.to_string()),
+        );
+        put(
+            "LELEKA_MEMORY_CACHE_SHARE_PERCENT",
+            self.cache_share_percent.map(|v| v.to_string()),
+        );
         put("LELEKA_MEMORY_LOCK", self.lock.clone());
-        put("LELEKA_MEMORY_HEAL", self.heal.map(|v| if v { "1" } else { "0" }.to_owned()));
-        put("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB", self.resident_budget_gib.map(|v| v.to_string()));
+        put(
+            "LELEKA_MEMORY_HEAL",
+            self.heal.map(|v| if v { "1" } else { "0" }.to_owned()),
+        );
+        put(
+            "LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB",
+            self.resident_budget_gib.map(|v| v.to_string()),
+        );
         env
     }
 }
@@ -426,13 +461,20 @@ mod tests {
     #[test]
     fn the_builtin_profiles_carry_the_memory_budget_into_engine_arguments_and_environment() {
         let server = Profile::builtin("rtx5090-32g").unwrap();
-        assert_eq!(server.memory.args(), vec!["--prefix-cache-mib".to_owned(), "auto".to_owned()]);
+        assert_eq!(
+            server.memory.args(),
+            vec!["--prefix-cache-mib".to_owned(), "auto".to_owned()]
+        );
         let env = server.memory.env();
         assert_eq!(env["LELEKA_MEMORY_SOFT_FLOOR_MIB"], "4096");
         assert_eq!(env["LELEKA_MEMORY_HARD_FLOOR_MIB"], "2048");
         assert_eq!(env["LELEKA_MEMORY_LOCK"], "try");
         let laptop = Profile::builtin("rtx3080-16g").unwrap();
-        assert_eq!(laptop.memory.env()["LELEKA_MEMORY_LOCK"], "off", "the laptop archive is a file, not a memfd");
+        assert_eq!(
+            laptop.memory.env()["LELEKA_MEMORY_LOCK"],
+            "off",
+            "the laptop archive is a file, not a memfd"
+        );
         for profile in Profile::builtins() {
             profile.validate().unwrap();
         }

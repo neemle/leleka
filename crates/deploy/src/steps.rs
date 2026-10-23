@@ -354,6 +354,7 @@ pub fn make_dirs(ctx: &Context) -> Result<(), String> {
         paths.logs(),
         paths.run_dir(),
         paths.stamps(),
+        paths.engine_stamps(),
         paths.mtp_staging(),
     ];
     for dir in private.iter().chain(

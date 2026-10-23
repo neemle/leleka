@@ -50,6 +50,14 @@ pub struct RunConfig {
     pub load_timeout_s: u64,
     pub shutdown_grace_s: u64,
     pub restart: RestartPolicy,
+    /// Do not hash a shard or the archive again when it is unchanged since it last matched its pinned digest
+    /// (`docs/deploy.md`, "Fast restarts"). `leleka verify` hashes everything and renews the stamps.
+    #[serde(default = "default_true")]
+    pub verify_stamps: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// How the engine receives the archive on its command line.
@@ -87,6 +95,7 @@ impl RunConfig {
                 max_engine_restarts: 2,
                 stable_after_s: 600,
             },
+            verify_stamps: true,
         }
     }
 
@@ -198,6 +207,39 @@ impl RunConfig {
             args.extend(["--prompt-cache".into(), value.to_string()]);
         }
         args.extend(profile.memory.args());
+        if self.verify_stamps {
+            args.extend([
+                "--verify-stamps".into(),
+                paths.engine_stamps().display().to_string(),
+            ]);
+        }
+        args
+    }
+
+    /// Arguments of `leleka-inference --verify-only --verify-rehash`: both shards hashed in full and the stamps renewed.
+    /// A file-backed archive is verified by the engine too; a sealed-memfd profile has no archive here (the
+    /// supervisor-side hash of the archive file is `leleka verify`'s other half).
+    pub fn verify_args(&self, rehash: bool) -> Vec<String> {
+        let paths = self.paths();
+        let mut args = self.engine_args(KarArg::File);
+        // Keep the seven fixed pairs, drop the archive, pack and backend switches the verification does not use.
+        args.truncate(14);
+        if self.profile.kar_source == KarSource::File {
+            args.extend([
+                "--kar-archive-file".into(),
+                paths.kar().display().to_string(),
+                "--kar-provenance".into(),
+                paths.kar_provenance().display().to_string(),
+            ]);
+        }
+        args.push("--verify-only".into());
+        if rehash {
+            args.push("--verify-rehash".into());
+        }
+        args.extend([
+            "--verify-stamps".into(),
+            paths.engine_stamps().display().to_string(),
+        ]);
         args
     }
 
@@ -349,6 +391,49 @@ mod tests {
         // The engine parser reads the first 14 arguments positionally.
         assert_eq!(args[..14].len(), 14);
         assert_eq!(args[12], "--context-tokens");
+    }
+
+    #[test]
+    fn verify_arguments_keep_the_seven_pairs_and_choose_the_archive_by_profile() {
+        let server = config("rtx5090-32g");
+        let args = server.verify_args(false);
+        assert_eq!(&args[..14], &server.engine_args(KarArg::Fd)[..14]);
+        let text = args.join(" ");
+        assert!(
+            text.ends_with("--verify-only --verify-stamps /var/lib/leleka/state/stamps/engine"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("--kar-archive") && !text.contains("--backend-mode"),
+            "{text}"
+        );
+        assert!(
+            server
+                .verify_args(true)
+                .contains(&"--verify-rehash".to_owned())
+        );
+        let laptop = config("rtx3080-16g").verify_args(true).join(" ");
+        assert!(
+            laptop
+                .contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar --kar-provenance"),
+            "{laptop}"
+        );
+    }
+
+    #[test]
+    fn stamps_are_in_the_engine_command_unless_switched_off() {
+        let mut c = config("rtx5090-32g");
+        assert!(
+            c.engine_args(KarArg::Fd)
+                .join(" ")
+                .contains("--verify-stamps /var/lib/leleka/state/stamps/engine")
+        );
+        c.verify_stamps = false;
+        assert!(
+            !c.engine_args(KarArg::Fd)
+                .join(" ")
+                .contains("--verify-stamps")
+        );
     }
 
     #[test]

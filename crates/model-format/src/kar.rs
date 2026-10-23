@@ -272,13 +272,7 @@ impl KarInspection {
         Ok(())
     }
     fn verify_integrity(&mut self, bytes: u64, pin: &[u8; 32]) -> Result<(), KarError> {
-        let mut buffer = Vec::new();
-        buffer
-            .try_reserve_exact(8 * 1024 * 1024)
-            .map_err(|_| KarError::Allocation)?;
-        buffer.resize(8 * 1024 * 1024, 0);
-        self.file.seek(SeekFrom::Start(0)).map_err(KarError::Io)?;
-        verify_integrity_stream(&mut self.file, &self.sections, bytes, pin, &mut buffer)
+        verify_integrity_pipelined(&self.file, &self.sections, bytes, pin)
     }
     pub fn decode_range(
         &mut self,
@@ -835,6 +829,79 @@ fn integrity_sections(sections: &[Section], bytes: u64) -> Result<(), KarError> 
     Ok(())
 }
 
+/// The production form of [`verify_integrity_stream`]: one reader thread keeps chunks coming, SHA-256 of the
+/// whole archive runs on the calling thread and the per-section CRC-32 on a second one, so the pass costs the
+/// slower of the two instead of the read plus both. Same verdicts, same precedence: a SHA mismatch (or a short
+/// archive) is reported before a CRC failure, and a CRC failure never shortcuts the full hash.
+fn verify_integrity_pipelined(
+    file: &File,
+    sections: &[Section],
+    bytes: u64,
+    pin: &[u8; 32],
+) -> Result<(), KarError> {
+    integrity_sections(sections, bytes)?;
+    let (digest, total, crc) = crate::readahead::with_read_ahead(file, 0, bytes, 2, |mut receivers| {
+        let crc_rx = receivers.pop().expect("two receivers");
+        let sha_rx = receivers.pop().expect("two receivers");
+        std::thread::scope(|scope| {
+            let crc_thread = scope.spawn(move || -> std::io::Result<(bool, usize)> {
+                let (mut index, mut total, mut crc, mut failed) = (0usize, 0u64, !0u32, false);
+                for item in crc_rx {
+                    let chunk = item?;
+                    let end = total + chunk.len() as u64;
+                    while let Some(section) = sections.get(index) {
+                        if section.offset >= end {
+                            break;
+                        }
+                        let section_end = section.offset + section.bytes; // Checked by integrity_sections.
+                        let start = total.max(section.offset);
+                        let stop = end.min(section_end);
+                        crc = crc32_step(crc, &chunk[(start - total) as usize..(stop - total) as usize]);
+                        if stop != section_end {
+                            break;
+                        }
+                        failed |= !crc != section.crc32;
+                        crc = !0u32;
+                        index += 1;
+                    }
+                    total = end;
+                }
+                Ok((failed, index))
+            });
+            let mut digest = Sha256::new();
+            let mut total = 0u64;
+            let mut read_error = None;
+            for item in sha_rx {
+                match item {
+                    Ok(chunk) => {
+                        digest.update(&chunk[..]);
+                        total += chunk.len() as u64;
+                    }
+                    Err(error) => {
+                        read_error = Some(error);
+                        break;
+                    }
+                }
+            }
+            let crc = crc_thread.join().expect("the CRC thread does not panic");
+            match read_error {
+                Some(error) => Err(KarError::Io(error)),
+                None => crc.map(|c| (digest, total, c)).map_err(KarError::Io),
+            }
+        })
+    })?;
+    let (crc_failed, index) = crc;
+    if total != bytes || digest.finalize().as_slice() != pin {
+        return Err(KarError::Integrity("KAR full archive SHA-256 mismatch"));
+    }
+    if crc_failed || index != sections.len() {
+        return Err(KarError::Integrity("KAR payload CRC-32 mismatch"));
+    }
+    Ok(())
+}
+
+/// The reference scan (kept for the tests that pin its verdicts; production uses the pipelined form above).
+#[cfg_attr(not(test), allow(dead_code))]
 fn verify_integrity_stream(
     file: &mut impl Read,
     sections: &[Section],
@@ -985,6 +1052,17 @@ struct VerifiedPart {
     planes: u64,
     stride: u64,
 }
+#[cfg(unix)]
+fn is_unlinked(file: &File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    file.metadata().is_ok_and(|m| m.is_file() && m.nlink() == 0)
+}
+
+#[cfg(not(unix))]
+fn is_unlinked(_file: &File) -> bool {
+    false
+}
+
 pub struct VerifiedKarPleArtifact {
     reader: KarInspection,
     profile: KarPleProfile,
@@ -1003,7 +1081,31 @@ impl VerifiedKarPleArtifact {
                 "KAR archive/provenance identity mismatch",
             ));
         }
-        reader.verify_integrity(profile.spec.archive_bytes, &profile.spec.archive_sha256)?;
+        // A stamp for exactly this file in exactly this state (see verify_stamp.rs) stands in for the full
+        // SHA-256 + CRC pass; a sealed memfd has no stable identity and always takes the full pass.
+        let identity = reader
+            .file
+            .metadata()
+            .ok()
+            .and_then(|m| crate::verify_stamp::FileIdentity::of(&m));
+        let stamps = crate::verify_stamp::global();
+        // An unlinked sealed memfd: only if the parent attested the copy (see `set_attested_archive`).
+        let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
+        let trusted = attested_memfd
+            || matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
+        if !trusted {
+            reader.verify_integrity(profile.spec.archive_bytes, &profile.spec.archive_sha256)?;
+            if let (Some(stamps), Some(before)) = (stamps, identity)
+                && reader
+                    .file
+                    .metadata()
+                    .ok()
+                    .and_then(|m| crate::verify_stamp::FileIdentity::of(&m))
+                    == Some(before)
+            {
+                let _ = stamps.record("kar", &profile.spec.archive_sha256, &before);
+            }
+        }
         let mut parts = Vec::new();
         let mut books = Vec::new();
         parts

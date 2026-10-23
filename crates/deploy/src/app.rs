@@ -69,6 +69,7 @@ pub async fn main_with(args: Vec<String>) -> i32 {
         Command::Up(opts) => up(opts).await,
         Command::Status(opts) => status(opts).await,
         Command::Down(opts) => down(opts).await,
+        Command::Verify(opts) => verify(opts).await,
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
         }
@@ -392,6 +393,120 @@ async fn status(opts: UpOptions) -> i32 {
         }
     }
     i32::from(!ready)
+}
+
+/// `leleka verify`: full hashing of both shards and the archive, in parallel, against the pinned digests; renews the
+/// stamps (`STATE/stamps/engine`) that let the next start skip the hashing. Nothing is loaded and no GPU is touched.
+async fn verify(opts: UpOptions) -> i32 {
+    use crate::{config::RUNTIME_TOKEN_ENV, facts::parse_env_file, profile::KarSource};
+    use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps, sha256_of_file};
+    let paths = opts.dirs.paths();
+    let config = match crate::config::RunConfig::read(&paths.run_config()) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("leleka: {message}");
+            return 2;
+        }
+    };
+    let stamp_dir = paths.engine_stamps();
+    if let Err(error) = std::fs::create_dir_all(&stamp_dir) {
+        eprintln!("leleka: cannot create {}: {error}", stamp_dir.display());
+        return 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&stamp_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let env = std::fs::read_to_string(paths.env_file())
+        .map(|text| parse_env_file(&text))
+        .unwrap_or_default();
+    let Some(token) = env.get(RUNTIME_TOKEN_ENV).cloned() else {
+        eprintln!(
+            "leleka: {} has no {RUNTIME_TOKEN_ENV}; run `leleka up`",
+            paths.env_file().display()
+        );
+        return 2;
+    };
+    let started = std::time::Instant::now();
+    say(
+        "hashing both shards (and the archive, when it is a file) in full, in parallel; this renews the stamps",
+    );
+    let engine = tokio::process::Command::new(paths.bin("leleka-inference"))
+        .args(config.verify_args(true))
+        .env(RUNTIME_TOKEN_ENV, token)
+        .env_remove("HF_TOKEN")
+        .stdin(std::process::Stdio::null())
+        .status();
+    // A sealed-memfd profile cannot hand the engine the file (it must be read-only and owned); the archive file is
+    // hashed here instead, against the pinned digest, and stamped for the supervisor (kind `kar-source`).
+    let archive = tokio::task::spawn_blocking({
+        let kar = paths.kar();
+        let memfd = config.profile.kar_source == KarSource::Memfd;
+        let stamps = VerifyStamps::new(stamp_dir.clone(), true);
+        move || -> Result<Option<f64>, String> {
+            if !memfd {
+                return Ok(None);
+            }
+            let begun = std::time::Instant::now();
+            let file = std::fs::File::open(&kar)
+                .map_err(|e| format!("cannot open {}: {e}", kar.display()))?;
+            let before = file.metadata().ok().and_then(|m| FileIdentity::of(&m));
+            let digest =
+                sha256_of_file(&file).map_err(|e| format!("cannot read {}: {e}", kar.display()))?;
+            if digest != crate::profile::archive_sha256() {
+                return Err(format!(
+                    "{} does not match the pinned archive digest",
+                    kar.display()
+                ));
+            }
+            let after = file.metadata().ok().and_then(|m| FileIdentity::of(&m));
+            if let (Some(before), true) = (before, before == after) {
+                stamps
+                    .record("kar-source", &crate::profile::archive_sha256(), &before)
+                    .map_err(|e| format!("cannot record the archive stamp: {e}"))?;
+            }
+            Ok(Some(begun.elapsed().as_secs_f64()))
+        }
+    });
+    let (engine, archive) = tokio::join!(engine, archive);
+    let mut code = 0;
+    match engine {
+        Ok(status) if status.success() => {}
+        Ok(status) => {
+            eprintln!(
+                "leleka: the engine's verification failed ({status}); a file does not match its pinned digest"
+            );
+            code = 1;
+        }
+        Err(error) => {
+            eprintln!(
+                "leleka: cannot run {}: {error}",
+                paths.bin("leleka-inference").display()
+            );
+            code = 1;
+        }
+    }
+    match archive {
+        Ok(Ok(Some(seconds))) => say(&format!(
+            "archive file matches the pinned SHA-256 ({seconds:.1}s); stamped"
+        )),
+        Ok(Ok(None)) => {}
+        Ok(Err(message)) => {
+            eprintln!("leleka: {message}");
+            code = 1;
+        }
+        Err(error) => {
+            eprintln!("leleka: archive verification failed to run: {error}");
+            code = 1;
+        }
+    }
+    say(&format!(
+        "verification {} in {:.1}s",
+        if code == 0 { "passed" } else { "FAILED" },
+        started.elapsed().as_secs_f32()
+    ));
+    code
 }
 
 async fn down(opts: UpOptions) -> i32 {
