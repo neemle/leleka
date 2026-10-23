@@ -19,6 +19,7 @@ leleka-quant-core = { path = "../quant-core" }
 leleka-experimental-ref = { path = "../experimental-ref" }
 leleka-sampler-ref = { path = "../sampler-ref" }
 leleka-context = { path = "../context" }
+leleka-memory = { path = "../leleka-memory" }
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

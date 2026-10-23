@@ -142,9 +142,10 @@ The ten scripts are the ones whose assertions do not depend on `strata-next` own
 * **Output budget.** `RuntimeServer::generate` refuses `max_output_tokens > 4096`; the worker carries that cap
   (`runtime.max_output_tokens`), clamps default budgets to it and refuses larger explicit ones. Codex's 32768 default is therefore
   not reachable until the runtime's cap is raised (its value belongs to the engine owner).
-* **256 generations per runtime epoch.** `RuntimeServer` (`MAX_IDS`) and the engine backend (`seen`) remember every accepted
-  request id and refuse new work after 256; `api_over_runtime::documents_the_256_generations_per_runtime_epoch_limit` records it.
-  An agent session exhausts that quickly; the runtime needs eviction or an epoch rollover before this stack can serve for hours.
+* **Generation identity ledger.** Found by the e2e run: `RuntimeServer` (`MAX_IDS`) and the engine backend (`seen`) used to remember
+  every accepted request id for the whole epoch and refused new work after 256 (`generation_capacity`). Both now hold a bounded
+  window (`leleka_backend_api::RecentIds`, 16384 most recent ids, oldest forgotten first), so an agent session no longer ends the
+  runtime; a repeat of a recent id is still refused (`api_over_runtime::serves_more_than_256_generations_in_one_runtime_epoch`).
 * **Token ids.** `usage.output_tokens` is the engine's; `reasoning_tokens` is derived from re-tokenized text, approximate, and clamped
   to the engine total. Reasoning-budget wrap-up, images, `strata_tune` and control vectors are refused (fail closed).
 * **No prefix reuse and no prefill progress.** The runtime resets to position 0 per request (`original-serve.md`), and the text

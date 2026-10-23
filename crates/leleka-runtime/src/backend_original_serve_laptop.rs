@@ -138,7 +138,7 @@ fn original_serve_laptop_bench() {
         for rep in 0..repeat {
             for (k, &index) in order.iter().enumerate() {
                 for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
-                    let request = ServeRequest::new(prompts[index].clone(), max_new, None, 7, spec_min_p, vec![eos as i32]);
+                    let request = ServeRequest::new(prompts[index].clone(), max_new, None, 7, spec_min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                     super::original_serve_arms::serve_arm(&mut stack, &arm, &request, &format!("p{} rep{rep}", index + 1), &format!("prompt={}", prompts[index].len()));
                 }
             }
@@ -149,7 +149,7 @@ fn original_serve_laptop_bench() {
     }
     for pass in 0..repeat {
         for (index, ids) in prompts.iter().enumerate() {
-            let request = ServeRequest::new(ids.clone(), max_new, None, 7, spec_min_p, vec![eos as i32]);
+            let request = ServeRequest::new(ids.clone(), max_new, None, 7, spec_min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
             let mut out = Vec::new();
             let begun = std::time::Instant::now();
             let mut first = None;

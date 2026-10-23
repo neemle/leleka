@@ -37,7 +37,7 @@ fn native_fmt(g:i32,d:i32)->std::result::Result<NativeFormat,String>{
 fn dot<const B:usize>(kind:Kind,row:&[u8],a:&NativeActivation<B>,width:usize)->Result<f32>{
     a.check(kind,width)?;
     if !cpu::cpu_avx2_ok()||row.len()!=kind.row_bytes(width)?||a.encoded_bytes()? > B{return Err(Error::Shape);}
-    // Actual aligned initialized NativeActivation; no externally cast byte owner.
+    // SAFETY: actual aligned initialized NativeActivation (check() + encoded_bytes() <= B above); no externally cast byte owner.
     Ok(unsafe { crate::rust_ggml::dot_raw(kind,row,width,a.raw()) })
 }
 fn ggml_rows<const B:usize>(kind:Kind,weights:&[u8],width:usize,acts:&[NativeActivation<B>],out:&mut[f32])->Result<()> {
@@ -48,7 +48,9 @@ fn ggml_rows<const B:usize>(kind:Kind,weights:&[u8],width:usize,acts:&[NativeAct
 fn iq4nl_hq(weights:&[u8],acts:&[NativeActivation<1024>],out:&mut[f32])->Result<()> {
     if !cpu::cpu_avx2_ok()||acts.len()!=NT||weights.len()!=H*Kind::Iq4Nl.row_bytes(FF)?||out.len()!=NT*H{return Err(Error::Shape);}
     for a in acts{a.check(Kind::Iq4Nl,FF)?;}
+    // SAFETY (this view): check(Iq4Nl,FF) pinned n == FF == 640, so 20 Q8Zero = 680 B <= the 1024-byte, 64-aligned owner.
     let aa:[&[crate::rust_types::Q8Zero];NT]=std::array::from_fn(|i|unsafe{std::slice::from_raw_parts(acts[i].raw().as_ptr().cast(),FF/32)});
+    // SAFETY (iq4nl): cpu_avx2_ok() checked above; each row slice is row_bytes(FF) = 360 B = 20 blocks = aa[t].len().
     for r in 0..H{let mut values=[0.0;NT];unsafe{crate::rust_iq::iq4nl(&weights[r*Kind::Iq4Nl.row_bytes(FF)?..(r+1)*Kind::Iq4Nl.row_bytes(FF)?],&aa,&mut values,false);}for t in 0..NT{out[t*H+r]=values[t];}}Ok(())
 }
 fn elapsed(start:Instant,iterations:usize)->f64{start.elapsed().as_secs_f64()*1e6/iterations as f64}
@@ -164,6 +166,7 @@ fn check_blob<G:ParityGpu>(f:&NativeFormat,blob:&[u8],seed:u32,label:&str,gpu:&m
             // std::max(old, value) preserves old on NaN (not f64::max policy).
             let e=rel(&dq,want)?;if dqerr<e{dqerr=e;}differ+=bits(&dq,want)?;
             if !cpu::cpu_avx2_ok(){return Err("CPU FP16 conversion unsupported".into());}
+            // SAFETY (to_half below): cpu_avx2_ok() (F16C) checked on the previous line.
             for(v,h)in dq.iter().zip(dh){hdiffer+=usize::from(h!=unsafe{crate::rust_simd::to_half(*v)});}
         }
         let tk:Vec<i32>=(0..FF).map(|r|(FF-1-r) as i32).collect();let emb=gpu.embed_expert_gate(&expert,&tk)?;
@@ -189,6 +192,7 @@ fn check_q5_one<G:ParityGpu>(gpu:&mut G)->std::result::Result<usize,String>{
     if !cpu::cpu_avx2_ok(){return Err("Q5_1 CPU unsupported".into());}
     let mut stored=Q81Owner([0;720]);stored.0.copy_from_slice(&raw);let mut summed=Q81Owner(stored.0);
     let mut shift=0.0f64;
+    // SAFETY (the half/to_half calls in this loop): cpu_avx2_ok() (F16C) was checked at the top of this function.
     for b in summed.0.chunks_exact_mut(36){
         let d=u16::from_le_bytes([b[0],b[1]]);let s=u16::from_le_bytes([b[2],b[3]]);
         let sum=b[4..].iter().map(|v|*v as i8 as i32).sum::<i32>();
@@ -198,6 +202,7 @@ fn check_q5_one<G:ParityGpu>(gpu:&mut G)->std::result::Result<usize,String>{
     }
     let mut want=numerical(zeros::<f32>(64))?;let mut original=numerical(zeros::<f32>(64))?;
     let stride=numerical(Kind::Q5One.row_bytes(640))?;
+    // SAFETY (dot_raw): `row` is one Q5_1 row (stride = row_bytes(640)); `summed.0`/`stored.0` are 720-byte, 64-aligned Q81Owner = 20 Q8One blocks.
     for r in 0..64{let row=&case.weights[r*stride..(r+1)*stride];unsafe{
         want[r]=crate::rust_ggml::dot_raw(Kind::Q5One,row,640,&summed.0);
         original[r]=crate::rust_ggml::dot_raw(Kind::Q5One,row,640,&stored.0);
@@ -224,8 +229,11 @@ const USAGE:&str="usage: native_expert_parity <shard.gguf> [layer ...]\n       n
 /// Original's absent-only setenv occurs here, before the actual stream factory.
 /// `create_gpu` must create an actual stream and bind the declared owned methods.
 pub unsafe fn run<G:ParityGpu>(args:&[String],create_gpu:impl FnOnce()->std::result::Result<G,String>)->i32{
+    // SAFETY: `stdout` is glibc's FILE* global, read by value; unbuffering it before any output is the documented single-threaded entry.
     unsafe{setvbuf(stdout,std::ptr::null_mut(),2,0);}
     if args.len()<2{eprint!("{USAGE}");return 2;}
+    // SAFETY: NUL-terminated literals; setenv races with other threads' getenv, so this relies on this fn's contract (process entry);
+    // rust_bench_cuda::main sets the variable first, so the branch is dead there (see its SAFETY note).
     if std::env::var_os("STRATA_IQ_MT_MIN").is_none(){if unsafe{setenv(c"STRATA_IQ_MT_MIN".as_ptr(),c"1".as_ptr(),1)}!=0{eprintln!("native_expert_parity: setenv failed");return 1;}}
     let mut gpu=match create_gpu(){Ok(g)=>g,Err(e)=>{eprintln!("native_expert_parity: {e}");return 1;}};
     let result=run_modes(args,&mut gpu);let close=gpu.close();

@@ -183,6 +183,7 @@ impl Stack {
             health_interval: Duration::from_millis(50),
             cancel_drain_timeout: Duration::from_secs(5),
             prefix_view: Some(prefix_view.clone()),
+            memory_view: None,
         };
         let backend = leleka_runtime_client::backend::GrpcBackend::new(
             tokio::runtime::Handle::current(),
@@ -542,13 +543,11 @@ async fn a_restarted_runtime_flips_readiness_and_is_reattached_after_the_operato
     reborn.stop().await;
 }
 
-/// Known limit of the runtime today, recorded so it cannot be forgotten: `RuntimeServer` keeps every
-/// request identity it has accepted (anti-replay) and refuses new work after 256 per epoch, and the
-/// engine's own registry holds 256 as well. A long agent session therefore ends with
-/// `generation_capacity` until the runtime restarts. When the runtime evicts old identities this
-/// test must be turned around.
+/// The runtime used to remember every accepted request identity for the life of an epoch and refuse new work
+/// after 256, so a long agent session ended with `generation_capacity` (found by the e2e run on the 5090 design
+/// review). The ledger is now a bounded window (`RecentIds`): the 257th and every later generation is served.
 #[tokio::test(flavor = "multi_thread")]
-async fn documents_the_256_generations_per_runtime_epoch_limit() {
+async fn serves_more_than_256_generations_in_one_runtime_epoch() {
     let runtime = Runtime::start(None).await;
     runtime.operator_loads_the_model().await;
     runtime
@@ -556,13 +555,10 @@ async fn documents_the_256_generations_per_runtime_epoch_limit() {
         .respond_with(|_| Script::stop_with(&["x"], usage(1, 1)));
     let stack = Stack::start("chain-limit", runtime.address).await;
     stack.wait_state(WorkerState::Ready).await;
-    for index in 0..256 {
+    for index in 0..300 {
         let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
         assert_eq!(status, 200, "request {index}: {text}");
     }
-    let (status, text) = stack.post("/v1/responses", &body(json!({}))).await;
-    assert_eq!(status, 502, "{text}");
-    assert!(text.contains("generation_capacity"), "{text}");
     stack.finish().await;
     runtime.stop().await;
 }

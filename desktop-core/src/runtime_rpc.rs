@@ -4,7 +4,7 @@ use leleka_backend_api as api;
 use prost::Message;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
@@ -49,12 +49,14 @@ struct State {
     loaded: Option<api::LoadedModel>,
     capabilities: api::BackendCapabilities,
     operations: HashMap<String, Operation>,
-    requests: HashSet<String>,
+    requests: api::RecentIds,
     lifecycle_busy: bool,
     active: Option<String>,
     stopping: bool,
     /// The backend's prefix-cache summary as of the last observation (`Backend::prefix_cache_summary`).
     prefix_cache_json: String,
+    /// The backend's memory-governor report as of the last observation (`Backend::memory_report`).
+    memory_json: String,
 }
 struct Operation {
     digest: [u8; 32],
@@ -134,6 +136,7 @@ fn snapshot(state: &State) -> proto::Snapshot {
         }),
         active_request_id: state.active.clone().unwrap_or_default(),
         prefix_cache_json: if state.stopping { String::new() } else { state.prefix_cache_json.clone() },
+        memory_json: if state.stopping { String::new() } else { state.memory_json.clone() },
     }
 }
 fn publish(inner: &Inner, state: &mut State) {
@@ -166,11 +169,12 @@ impl RuntimeServer {
                     loaded: None,
                     capabilities: api::BackendCapabilities::default(),
                     operations: HashMap::new(),
-                    requests: HashSet::new(),
+                    requests: api::RecentIds::default(),
                     lifecycle_busy: false,
                     active: None,
                     stopping: false,
                     prefix_cache_json: String::new(),
+                    memory_json: String::new(),
                 }),
                 changes,
                 controls: Arc::new(Semaphore::new(16)),
@@ -532,7 +536,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         uuid(&command.request_id)?;
         if command.prompt.len() > 1024 * 1024
             || command.max_output_tokens == 0
-            || command.max_output_tokens > 4096
+            || command.max_output_tokens > api::MAX_OUTPUT_TOKENS
         {
             return Err(refusal(
                 tonic::Code::InvalidArgument,
@@ -558,7 +562,6 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             }
             if state.active.is_some()
                 || state.lifecycle_busy
-                || state.requests.len() >= MAX_IDS
                 || state.stopping
                 || state.sequence == u64::MAX
             {
@@ -576,7 +579,7 @@ impl proto::runtime_server::Runtime for RuntimeServer {
             if !state.capabilities.supports(&loaded.descriptor) {
                 return Err(refusal(tonic::Code::FailedPrecondition, "model_not_ready"));
             }
-            state.requests.insert(command.request_id.clone());
+            state.requests.insert(&command.request_id);
             state.active = Some(command.request_id.clone());
             publish(&self.inner, &mut state);
             loaded
@@ -740,14 +743,15 @@ fn close_admission(inner: &Inner) {
 }
 fn refresh_capabilities(inner: &Inner) {
     // Observations must not wait behind a load/acceptance acknowledgement.
-    let (capabilities, summary) = match inner.backend.try_lock() {
-        Ok(backend) => (backend.capabilities(), backend.prefix_cache_summary()),
+    let (capabilities, summary, memory) = match inner.backend.try_lock() {
+        Ok(backend) => (backend.capabilities(), backend.prefix_cache_summary(), backend.memory_report()),
         Err(std::sync::TryLockError::WouldBlock) => return,
-        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None),
+        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None, None),
     };
     if let Ok(mut state) = inner.state.lock() {
         // the summary changes with every request; watchers are told about it only through a snapshot they ask for
         state.prefix_cache_json = summary.unwrap_or_default();
+        state.memory_json = memory.unwrap_or_default();
         let capabilities = if state.loaded.is_some() {
             capabilities
         } else {
@@ -1434,36 +1438,41 @@ mod tests {
         task.await.unwrap();
     }
     #[tokio::test(flavor = "current_thread")]
-    async fn runtime_rpc_accepted_identity_never_authorizes_retry_when_capacity_is_full() {
+    async fn runtime_rpc_accepted_identity_stays_fenced_while_a_full_ledger_rolls_over() {
         let (mut client, server, stop, task, _, _, _) = fixture().await;
         let (epoch, handle) = load_fixture(&mut client).await;
         let accepted = request(&epoch, &handle, "A");
         let other_active = Uuid::new_v4().to_string();
         {
             let mut state = server.inner.state.lock().unwrap();
-            state.requests.insert(accepted.request_id.clone());
-            for _ in state.requests.len()..MAX_IDS {
-                state.requests.insert(Uuid::new_v4().to_string());
+            let capacity = state.requests.capacity();
+            // The accepted identity is the newest of a full ledger.
+            for _ in 1..capacity {
+                state.requests.insert(&Uuid::new_v4().to_string());
             }
+            state.requests.insert(&accepted.request_id);
+            assert_eq!(state.requests.len(), capacity);
         }
-        // A full ledger and a busy slot must both retain the accepted fence.
+        // A busy slot or a repeated identity is refused, whatever the ledger holds.
         for active in [None, Some(accepted.request_id.clone()), Some(other_active)] {
             server.inner.state.lock().unwrap().active = active.clone();
             let duplicate = client.generate(accepted.clone()).await.err().unwrap();
             assert_eq!(duplicate.code(), tonic::Code::AlreadyExists);
             assert_eq!(duplicate.message(), "generation_not_replayed");
             assert!(duplicate.metadata().get("x-leleka-accepted").is_none());
-            // A new identity still receives the proven unaccepted refusal.
-            let fresh = client
-                .generate(request(&epoch, &handle, "A"))
-                .await
-                .err()
-                .unwrap();
-            assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
-            assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
+            if active.is_some() {
+                // A new identity meets the busy slot, not a full ledger, and is proven unaccepted.
+                let fresh = client
+                    .generate(request(&epoch, &handle, "A"))
+                    .await
+                    .err()
+                    .unwrap();
+                assert_eq!(fresh.code(), tonic::Code::ResourceExhausted);
+                assert_eq!(fresh.metadata().get("x-leleka-accepted").unwrap(), "false");
+            }
             let state = server.inner.state.lock().unwrap();
             assert_eq!(state.active, active);
-            assert_eq!(state.requests.len(), MAX_IDS);
+            assert_eq!(state.requests.len(), state.requests.capacity());
             assert!(state.requests.contains(&accepted.request_id));
         }
         drop(client);
@@ -1559,7 +1568,7 @@ mod tests {
             "epoch_mismatch"
         );
         let mut huge = request(&epoch, &handle, "normal");
-        huge.max_output_tokens = 4097;
+        huge.max_output_tokens = api::MAX_OUTPUT_TOKENS + 1;
         let rejected = client.generate(huge).await.err().unwrap();
         assert_eq!(
             rejected.metadata().get("x-leleka-accepted").unwrap(),
