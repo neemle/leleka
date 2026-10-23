@@ -45,3 +45,16 @@ End of the source files. Task: reprint the file leleka-runtime/src/qwen_forward/
     $BIN --ignored --test-threads=1 --nocapture original_serve_long_context_streamed_kv_smoke 2>&1 | grep -E "$LONGFILTER"
   echo "rc=${PIPESTATUS[0]} spec-long=$label"; date -u +%FT%TZ
 }
+REPLAYFILTER='^REPLAY|^DBG spec-(stats|trace)|^DBG tier request|test result|panicked|FAILED|leleka-serve expert cache'
+# run_replay LABEL DIR ARMS REPS FIRST COUNT [ENV=V ...]: replay of a captured agent session (teacher forced: every arm decodes the recorded text),
+# one warm-up pass then REPS x |ARMS| passes (arm labels may pin the request floor: fixed4@0). Tier from the caller's environment.
+run_replay() {
+  local label=$1 dir=$2 arms=$3 reps=$4 first=$5 count=$6; shift 6
+  mem_check || { echo "abort $label: memory"; return; }
+  echo "=== spec-replay $label: dir=$dir arms=$arms reps=$reps first=$first count=$count $*"; date -u +%FT%TZ
+  env LELEKA_ORIGINAL_SERVE_REPLAY=yes LELEKA_REPLAY_DIR=$dir LELEKA_REPLAY_FIRST=$first LELEKA_REPLAY_COUNT=$count LELEKA_REPLAY_REPS=$reps LELEKA_REPLAY_FORCE=1 \
+    LELEKA_REPLAY_SPEC_MIN_P=0 LELEKA_SPEC_ARMS=$arms LELEKA_SPEC_STATS=1 LELEKA_SPEC_TRACE=${TRACE:-0} LELEKA_SERVE_PROFILE=0 \
+    LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=${PROFILE:-$PH} "$@" \
+    $BIN --ignored --test-threads=1 --nocapture original_serve_replay_smoke 2>&1 | grep -E "$REPLAYFILTER"
+  echo "rc=${PIPESTATUS[0]} spec-replay=$label"; date -u +%FT%TZ
+}

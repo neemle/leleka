@@ -340,6 +340,9 @@ impl<P:OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEng
 }
 
 
+/// Whether the adaptive speculative window is the default of the serve stack (docs/adaptive-spec.md).
+pub(crate) const ADAPTIVE_DEFAULT:bool=false;
+
 /// Original `generate` serve settings for mode17: `--spec 4` verify width, prompt lookup on
 /// (`--suffix-draft 3`), which makes the MTP keep 4-wide windows (`mtp_max_t = spec`) and the
 /// verifier take windows up to `spec + 2` (`kVerifyMaxT` 8), coupled draft sampling per env.
@@ -370,12 +373,22 @@ impl OriginalServeSettings {
         }
         if let Some(m)=num("LELEKA_SPEC_MTP_MAX_T") {s.mtp_max_t=if m==0 {s.max_t.min(s.mtp_max_t)} else {m.min(s.max_t)};}
         if let Some(n)=num("LELEKA_SPEC_SUFFIX") {s.suffix_min_match=n;}
-        if std::env::var("LELEKA_SPEC_ADAPTIVE").is_ok_and(|v|matches!(v.as_str(),"on"|"1"|"yes")) {
+        let explicit=std::env::var("LELEKA_SPEC_ADAPTIVE").ok();
+        if Self::adaptive_wanted(explicit.as_deref(),std::env::var_os("LELEKA_SPEC").is_some()) {
             let max_t=num("LELEKA_SPEC_ADAPTIVE_MAX_T").unwrap_or(MAX_T).clamp(2,MAX_T);
             s.max_t=max_t;s.mtp_max_t=max_t;
             s.adaptive=Some(AdaptiveConfig::new(max_t,max_t-1).from_environment());
         }
         s
+    }
+    /// Adaptive window or the fixed mode17 window: an explicit `LELEKA_SPEC_ADAPTIVE` (`on`/`1`/`yes` or `off`/`0`/`no`) decides; otherwise
+    /// a fixed `LELEKA_SPEC=N` means the fixed window and nothing set means [`ADAPTIVE_DEFAULT`].
+    pub(crate) fn adaptive_wanted(explicit:Option<&str>,fixed_spec_set:bool)->bool {
+        match explicit {
+            Some("on"|"1"|"yes")=>true,
+            Some("off"|"0"|"no")=>false,
+            _=>!fixed_spec_set&&ADAPTIVE_DEFAULT,
+        }
     }
     /// `STRATA_SPEC_COUPLED`: set, non-empty and not "0" (read once by the operator, not per request).
     pub(crate) fn coupled_from_environment()->bool {
@@ -1013,6 +1026,15 @@ mod tests {
         assert_eq!(batch.produced(),3);
         assert_eq!(batch.ids()[0],model(outs[0]));
         e.drain_verified(v).unwrap();
+    }
+
+    #[test]
+    fn the_adaptive_window_is_selected_by_the_explicit_switch_then_by_a_fixed_spec_then_by_the_default() {
+        let w=OriginalServeSettings::adaptive_wanted;
+        assert!(w(Some("on"),false)&&w(Some("1"),true)&&w(Some("yes"),true));
+        assert!(!w(Some("off"),false)&&!w(Some("0"),false)&&!w(Some("no"),false));
+        assert_eq!(w(None,false),ADAPTIVE_DEFAULT);
+        assert!(!w(None,true),"a fixed LELEKA_SPEC keeps the fixed window");
     }
 
     #[test]
