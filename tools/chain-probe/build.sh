@@ -12,7 +12,7 @@ cd "$here"
 "$nvcc" -O2 -std=c++17 chain_probe.cpp -lcuda -o "$out/chain_probe"
 # the sealed PTX the probe compares against, and the new one compiled with the recipe of its sources (precise math)
 cd "$root"
-for f in original_verify mtp_original_full_fused_gr mtp_original_full_attention chain_window; do
+for f in original_verify mtp_original_full_fused_gr mtp_original_full_attention mtp_original_full_head_iq mtp_original_full_shared native_head_sampler mtp_original_full_verify chain_window; do
   if [ "$f" = chain_window ]; then
     "$nvcc" -ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false -Iengine/strata/include crates/cuda-driver/src/$f.cu -o "$out/ptx/$f.ptx"
   else

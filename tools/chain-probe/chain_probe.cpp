@@ -88,7 +88,7 @@ static void launch(CUfunction f, unsigned gx, unsigned gy, unsigned bx, unsigned
     CU(cuLaunchKernel(f, gx, gy, 1, bx, 1, 1, shared, g_s, params, nullptr));
 }
 
-static CUmodule mVerify, mGr, mChain, mAttn;
+static CUmodule mVerify, mGr, mChain, mAttn, mIq, mShared, mSampler, mMtpVerify;
 
 // ---------------------------------------------------------------------------------------------------------------
 static void test_copy_i32() {
@@ -275,6 +275,53 @@ static void test_gr() {
             printf("RESULT gr_exact T=%d apply=%d ok=%d\n", T, apply, ok);
         }
     }
+
+    // ---- the new down projection shapes: exactness against the Original's staged kernel, then timing
+    struct DV { const char* name; int W, NB; CUfunction f; };
+    std::vector<DV> dvs = {{"w1_nb3", 1, 3, 0}, {"w1_nb4", 1, 4, 0}, {"w2_nb2", 2, 2, 0}, {"w2_nb3", 2, 3, 0}, {"w2_nb4", 2, 4, 0}, {"w4_nb2", 4, 2, 0}, {"w4_nb3", 4, 3, 0}, {"w4_nb4", 4, 4, 0},
+                           {"w8_nb2", 8, 2, 0}, {"w8_nb3", 8, 3, 0}, {"w8_nb4", 8, 4, 0}};
+    for (auto& v : dvs) {
+        char nm[64]; snprintf(nm, sizeof nm, "chain_gr_down_%s", v.name);
+        v.f = get_fn(mChain, nm);
+        CU(cuFuncSetAttribute(v.f, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
+    }
+    auto dshared = [](int T, int NB) { return (unsigned)(NB * T * 5120); };
+    for (int T : {1, 4, 6, 8}) {
+        for (int apply = 0; apply < 2; ++apply) {
+            GrState base, a; gr_alloc(base, T); gr_alloc(a, T);
+            std::vector<float> rh((size_t)T * 10240), bh((size_t)T * 2560), ih((size_t)T * 4);
+            for (auto& v : rh) v = rndf() * 3; for (auto& v : bh) v = rndf(); for (auto& v : ih) v = rndf() * 2;
+            base.R.put(rh.data(), rh.size() * 4); base.bo.put(bh.data(), bh.size() * 4); base.inj.put(ih.data(), ih.size() * 4);
+            gr_copy_in(a, base);
+            auto wa = multi_words(a, W[0], apply); void* pa[] = {wa.data()};
+            launch(fSplit, T, 4, 256, 0, pa); launch(fStaged, 41, 1, 256, T * 2 * 1280 * 4, pa); launch(fUp, 160, 1, 256, 0, pa);
+            for (auto& v : dvs) {
+                if (dshared(T, v.NB) > 99 * 1024) continue;
+                GrState d; gr_alloc(d, T); gr_copy_in(d, base);
+                auto wd = multi_words(d, W[0], apply); void* pd[] = {wd.data()};
+                launch(fSplit, T, 4, 256, 0, pd);
+                launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), pd);
+                launch(fUp, 160, 1, 256, 0, pd);
+                CU(cuStreamSynchronize(g_s));
+                char tag[96]; snprintf(tag, sizeof tag, "gr_down %s T=%d apply=%d", v.name, T, apply);
+                bool ok = gr_compare(tag, a, d);
+                printf("RESULT gr_down_exact %s T=%d apply=%d ok=%d\n", v.name, T, apply, ok);
+            }
+        }
+    }
+    for (int T : {4, 6, 8}) {
+        GrState s; gr_alloc(s, T);
+        std::vector<float> rh((size_t)T * 10240); for (auto& v : rh) v = rndf() * 3; s.R.put(rh.data(), rh.size() * 4);
+        std::vector<std::vector<uint64_t>> ws(NS);
+        for (int i = 0; i < NS; ++i) ws[i] = multi_words(s, W[i], false);
+        double t0 = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(fStaged, 41, 1, 256, T * 2 * 1280 * 4, p); }, 96);
+        printf("RESULT gr_down_time T=%d old_staged us=%.3f\n", T, t0);
+        for (auto& v : dvs) {
+            if (dshared(T, v.NB) > 99 * 1024) continue;
+            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), p); }, 96);
+            printf("RESULT gr_down_time T=%d %s us=%.3f\n", T, v.name, t);
+        }
+    }
     // timing (T=4): cold weights rotating over NS sets
     for (int T : {4, 6}) {
         GrState s; gr_alloc(s, T);
@@ -345,12 +392,112 @@ static void test_qsa() {
     }
 }
 
+static void test_tiny() {
+    const char* eSwi = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_kernelEPKfS3_Pfx";
+    const char* eQ = "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_kernelEPKfP10block_q8_1x";
+    const char* eSig = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f34native_scalar_sigmoid_multi_kernelEPf";
+    const char* eScale = "_ZN6strata7kernels60_GLOBAL__N__f559df67_27_mtp_original_full_shared_cu_0708558f17scale_rows_kernelEPfPKfi";
+    CUfunction fSwi = get_fn(mIq, eSwi), fQ = get_fn(mIq, eQ), fSig = get_fn(mShared, eSig), fScale = get_fn(mShared, eScale);
+    CUfunction nSQ = get_fn(mChain, "chain_swiglu_quant_kernel"), nSS = get_fn(mChain, "chain_scale_rows_sigmoid_kernel");
+    for (int cap : {10, 40, 80}) {
+        long long nh = (long long)cap * 640;
+        std::vector<float> gh(nh), uh(nh); for (auto& v : gh) v = rndf() * 8; for (auto& v : uh) v = rndf() * 3;
+        // include exact zeros and tiny values to hit the amax == 0 branch
+        for (int i = 0; i < 64 && i < nh; ++i) { gh[i] = 0.0f; uh[i] = 0.0f; }
+        Dev g, u, h0, h1, q0, q1; g.alloc(nh * 4); u.alloc(nh * 4); h0.alloc(nh * 4); h1.alloc(nh * 4); q0.alloc(nh / 32 * 36); q1.alloc(nh / 32 * 36);
+        g.put(gh.data(), nh * 4); u.put(uh.data(), nh * 4);
+        unsigned grid = (unsigned)((nh + 255) / 256);
+        { void* a[] = {&g.p, &u.p, &h0.p, &nh}; launch(fSwi, grid, 1, 256, 0, a); }
+        { void* a[] = {&h0.p, &q0.p, &nh}; launch(fQ, grid, 1, 256, 0, a); }
+        { void* a[] = {&g.p, &u.p, &h1.p, &q1.p, &nh}; launch(nSQ, grid, 1, 256, 0, a); }
+        CU(cuStreamSynchronize(g_s));
+        bool ok = same("swiglu_quant h", h0.get(), h1.get()) & same("swiglu_quant q", q0.get(), q1.get());
+        double to = time_graph([&](int) { void* a[] = {&g.p, &u.p, &h0.p, &nh}; launch(fSwi, grid, 1, 256, 0, a); void* b[] = {&h0.p, &q0.p, &nh}; launch(fQ, grid, 1, 256, 0, b); }, 200);
+        double tn = time_graph([&](int) { void* a[] = {&g.p, &u.p, &h1.p, &q1.p, &nh}; launch(nSQ, grid, 1, 256, 0, a); }, 200);
+        printf("RESULT swiglu_quant cap=%d ok=%d old_us=%.3f new_us=%.3f\n", cap, ok, to, tn);
+    }
+    for (int T : {1, 2, 4, 6, 8}) {
+        const int n = 2560;
+        std::vector<float> oh((size_t)T * n), gh(T); for (auto& v : oh) v = rndf(); for (auto& v : gh) v = rndf() * 6;
+        Dev o0, o1, g0, g1; o0.alloc(4 * T * n); o1.alloc(4 * T * n); g0.alloc(4 * 16); g1.alloc(4 * 16);
+        o0.put(oh.data(), 4 * T * n); o1.put(oh.data(), 4 * T * n); g0.put(gh.data(), 4 * T); g1.put(gh.data(), 4 * T);
+        int nn = n;
+        { void* a[] = {&g0.p}; launch(fSig, 1, 1, T, 0, a); void* b[] = {&o0.p, &g0.p, &nn}; launch(fScale, (n + 127) / 128, T, 128, 0, b); }
+        { void* a[] = {&o1.p, &g1.p, &nn}; launch(nSS, (n + 127) / 128, T, 128, 0, a); }
+        CU(cuStreamSynchronize(g_s));
+        bool ok = same("scale_sigmoid out", o0.get(), o1.get());
+        double to = time_graph([&](int) { void* a[] = {&g0.p}; launch(fSig, 1, 1, T, 0, a); void* b[] = {&o0.p, &g0.p, &nn}; launch(fScale, (n + 127) / 128, T, 128, 0, b); }, 200);
+        double tn = time_graph([&](int) { void* a[] = {&o1.p, &g1.p, &nn}; launch(nSS, (n + 127) / 128, T, 128, 0, a); }, 200);
+        printf("RESULT scale_sigmoid T=%d ok=%d old_us=%.3f new_us=%.3f\n", T, ok, to, tn);
+    }
+}
+
+struct SamplerParamsH {  // strata::kernels::SamplerParams (64 bytes)
+    int top_k = 20; float top_p = 0.95f, min_p = 0.0f, temperature = 1.0f; int min_keep = 1, penalty_last_n = 0;
+    float penalty_repeat = 1.0f, penalty_freq = 0.0f, penalty_present = 0.0f; uint64_t seed = 0, counter = 0; bool greedy = false;
+};
+static_assert(sizeof(SamplerParamsH) == 64, "SamplerParams ABI");
+
+static void test_sampler() {
+    CUfunction fo = get_fn(mSampler, "sampler_greedy_kernel"), fn = get_fn(mChain, "chain_sampler_greedy_kernel");
+    CUfunction po = get_fn(mMtpVerify, "mtp_full_row_top_prob_kernel"), pn = get_fn(mChain, "chain_row_top_prob_kernel");
+    for (int V : {248320, 106299}) {
+        for (int T : {1, 4, 8}) {
+            for (int variant = 0; variant < 3; ++variant) {  // 0: random, 1: heavy ties, 2: with a penalty history
+                std::vector<float> lh((size_t)T * V);
+                for (auto& v : lh) v = rndf() * 10;
+                if (variant == 1) for (auto& v : lh) v = floorf(v * 2.0f) / 2.0f;  // many equal maxima
+                Dev l, o0, o1, hist; l.alloc(lh.size() * 4); o0.alloc(64); o1.alloc(64); hist.alloc((size_t)T * 64 * 4);
+                l.put(lh.data(), lh.size() * 4);
+                std::vector<int32_t> hh((size_t)T * 64, -1);
+                SamplerParamsH p; p.greedy = true; p.temperature = 0.0f;
+                int hlen = 0, last_n = 0;
+                if (variant == 2) {
+                    hlen = 64; last_n = 64; p.penalty_last_n = 64; p.penalty_repeat = 1.3f; p.penalty_freq = 0.1f; p.penalty_present = 0.2f;
+                    for (int t = 0; t < T; ++t) {  // history = the top few candidates of the row so the penalty changes the pick
+                        std::vector<int> idx(V); for (int i = 0; i < V; ++i) idx[i] = i;
+                        std::partial_sort(idx.begin(), idx.begin() + 40, idx.end(), [&](int a, int b) { return lh[(size_t)t * V + a] > lh[(size_t)t * V + b]; });
+                        for (int j = 0; j < 40; ++j) hh[(size_t)t * 64 + j] = idx[j];
+                        for (int j = 40; j < 64; ++j) hh[(size_t)t * 64 + j] = (int)(rnd() % V);
+                    }
+                    hist.put(hh.data(), hh.size() * 4);
+                }
+                CUdeviceptr hp = variant == 2 ? hist.p : 0;
+                unsigned shared = variant == 2 ? (unsigned)(((V + 31) / 32) * 4) : 0;
+                int pm = last_n, pl = last_n, vv = V, hl = hlen;
+                void* a0[] = {&l.p, &vv, &hp, &hl, &p, &pm, &pl, &o0.p};
+                void* a1[] = {&l.p, &vv, &hp, &hl, &p, &pm, &pl, &o1.p};
+                launch(fo, T, 1, 1024, shared, a0); launch(fn, T, 1, 1024, shared, a1);
+                CU(cuStreamSynchronize(g_s));
+                char tag[64]; snprintf(tag, sizeof tag, "sampler V=%d T=%d variant=%d", V, T, variant);
+                bool ok = same(tag, o0.get(), o1.get());
+                double to = time_graph([&](int) { launch(fo, T, 1, 1024, shared, a0); }, 50);
+                double tn = time_graph([&](int) { launch(fn, T, 1, 1024, shared, a1); }, 50);
+                printf("RESULT sampler_greedy V=%d T=%d variant=%d ok=%d old_us=%.3f new_us=%.3f\n", V, T, variant, ok, to, tn);
+                if (variant == 0) {
+                    Dev ids, pr0, pr1; ids.alloc(64); pr0.alloc(64); pr1.alloc(64);
+                    std::vector<int32_t> idh(16); for (int t = 0; t < T; ++t) idh[t] = (int)(rnd() % V);
+                    ids.put(idh.data(), 64);
+                    void* b0[] = {&l.p, &vv, &ids.p, &pr0.p}; void* b1[] = {&l.p, &vv, &ids.p, &pr1.p};
+                    launch(po, T, 1, 1024, 0, b0); launch(pn, T, 1, 1024, 0, b1);
+                    CU(cuStreamSynchronize(g_s));
+                    snprintf(tag, sizeof tag, "row_top_prob V=%d T=%d", V, T);
+                    bool ok2 = same(tag, pr0.get(), pr1.get());
+                    double t0 = time_graph([&](int) { launch(po, T, 1, 1024, 0, b0); }, 50);
+                    double t1 = time_graph([&](int) { launch(pn, T, 1, 1024, 0, b1); }, 50);
+                    printf("RESULT row_top_prob V=%d T=%d ok=%d old_us=%.3f new_us=%.3f\n", V, T, ok2, t0, t1);
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: chain_probe PTXDIR [tests...]\n"); return 2; }
     std::string dir = argv[1];
     std::vector<std::string> tests;
     for (int i = 2; i < argc; ++i) tests.push_back(argv[i]);
-    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa"};
+    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa", "tiny", "sampler"};
     CU(cuInit(0)); CUdevice dev; CU(cuDeviceGet(&dev, 0)); CUcontext ctx; CU(cuDevicePrimaryCtxRetain(&ctx, dev)); CU(cuCtxSetCurrent(ctx));
     char name[256]; cuDeviceGetName(name, sizeof name, dev);
     int maj, min; cuDeviceGetAttribute(&maj, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev); cuDeviceGetAttribute(&min, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
@@ -360,6 +507,10 @@ int main(int argc, char** argv) {
     mGr = load_module(dir + "/mtp_original_full_fused_gr.ptx");
     mChain = load_module(dir + "/chain_window.ptx");
     mAttn = load_module(dir + "/mtp_original_full_attention.ptx");
+    mIq = load_module(dir + "/mtp_original_full_head_iq.ptx");
+    mShared = load_module(dir + "/mtp_original_full_shared.ptx");
+    mSampler = load_module(dir + "/native_head_sampler.ptx");
+    mMtpVerify = load_module(dir + "/mtp_original_full_verify.ptx");
     for (auto& t : tests) {
         if (t == "copy_i32") test_copy_i32();
         else if (t == "copy_rows") test_copy_rows();
@@ -367,6 +518,8 @@ int main(int argc, char** argv) {
         else if (t == "ab") test_ab();
         else if (t == "gr") test_gr();
         else if (t == "qsa") test_qsa();
+        else if (t == "tiny") test_tiny();
+        else if (t == "sampler") test_sampler();
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

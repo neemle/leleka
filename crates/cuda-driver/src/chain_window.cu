@@ -10,6 +10,7 @@
 #include <cuda_fp16.h>
 #include <cfloat>
 #include "strata/kernels/fused_gr.hpp"
+#include "strata/kernels/sampler.hpp"
 
 using strata::kernels::FusedGrArgs;
 constexpr int kFusedGrMaxT = strata::kernels::kFusedGrMaxT;
@@ -482,4 +483,279 @@ extern "C" __global__ void __launch_bounds__(Q_THREADS) chain_qsa_decode_chunk(
     }
 #pragma unroll
     for (int h = 0; h < Q_G; ++h) part_acc[((size_t) slot * Q_G + h) * Q_HD + t] = acc[h];
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// hyper-connection DOWN projection (`gr_down_staged_kernel`): the same arithmetic (lane l accumulates chunks l + 32 q of
+// every token in ascending order with dot8v, then the xor warp reduction), different shape: W warps per block (one row
+// per warp, ceil(324 / W) blocks instead of 41), the warp's whole weight row (40 chunks) loaded into registers in the
+// prologue, and NB activation tile buffers in flight instead of 2.
+// ------------------------------------------------------------------------------------------------------------------
+namespace {
+constexpr int H_TILE = 1280;
+constexpr int N_HTILES = D / H_TILE;  // 8
+constexpr int HQ = H_TILE / 8 / 32;   // 5 chunks per lane per tile
+constexpr int DOWN_ROWS = LR + HC;    // 320 down rows + 4 inject rows
+
+__device__ __forceinline__ void cp_async16(void* smem, const void* gmem) {
+    const unsigned sa = (unsigned) __cvta_generic_to_shared(smem);
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"(sa), "l"(gmem) : "memory");
+}
+__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::: "memory"); }
+template <int N>
+__device__ __forceinline__ void cp_async_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N) : "memory"); }
+
+__device__ __forceinline__ float dot8v(const uint4 w, const float4 x0, const float4 x1) {
+    float acc = 0.0f;
+    acc = fmaf(__uint_as_float(w.x << 16), x0.x, acc);
+    acc = fmaf(__uint_as_float(w.x & 0xffff0000u), x0.y, acc);
+    acc = fmaf(__uint_as_float(w.y << 16), x0.z, acc);
+    acc = fmaf(__uint_as_float(w.y & 0xffff0000u), x0.w, acc);
+    acc = fmaf(__uint_as_float(w.z << 16), x1.x, acc);
+    acc = fmaf(__uint_as_float(w.z & 0xffff0000u), x1.y, acc);
+    acc = fmaf(__uint_as_float(w.w << 16), x1.z, acc);
+    acc = fmaf(__uint_as_float(w.w & 0xffff0000u), x1.w, acc);
+    return acc;
+}
+
+template <int W>
+__device__ __forceinline__ void stage_tile(const GrMulti& m, int T, int h, float4* buf, int t) {
+    for (int i = t; i < T * (H_TILE / 4); i += W * 32) {
+        const int k = i / (H_TILE / 4), s4 = i - k * (H_TILE / 4);
+        const float* src = m.xn + (size_t) k * D + (size_t) h * H_TILE + (size_t) s4 * 4;
+        cp_async16(buf + (size_t) k * (H_TILE / 4) + (s4 & 1) * (H_TILE / 8) + (s4 >> 1), src);
+    }
+}
+
+template <int W, int NB>
+__device__ __forceinline__ void gr_down_body(const GrMulti& m) {
+    extern __shared__ __align__(16) float4 hbuf[];  // NB x [T][2][160] float4
+    const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const int T = m.T;
+    const int row = blockIdx.x * W + warp;  // 0..319 down rows, 320..323 inject rows
+    const bool inject = row >= LR;
+    const bool active = row < DOWN_ROWS && !(inject && m.a[0].w_inject == nullptr);
+    const uint16_t* wrow = (inject ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (active ? (inject ? row - LR : row) : 0) * D;
+    const uint4* w4 = reinterpret_cast<const uint4*>(wrow);
+    const size_t buf_f4 = (size_t) T * (H_TILE / 4);
+    float acc[kFusedGrMaxT];
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) acc[k] = 0.0f;
+    uint4 wv[N_HTILES][HQ];
+    if (active) {
+#pragma unroll
+        for (int h = 0; h < N_HTILES; ++h)
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) wv[h][q] = __ldg(w4 + h * (H_TILE / 8) + lane + 32 * q);
+    }
+#pragma unroll
+    for (int b = 0; b < NB - 1; ++b) {
+        stage_tile<W>(m, T, b, hbuf + b * buf_f4, t);
+        cp_async_commit();
+    }
+#pragma unroll
+    for (int h = 0; h < N_HTILES; ++h) {
+        cp_async_wait<NB - 2>();
+        __syncthreads();
+        const float4* cur = hbuf + (h % NB) * buf_f4;
+        if (active) {
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) {
+                const int j = lane + 32 * q;
+#pragma unroll
+                for (int k = 0; k < kFusedGrMaxT; ++k) {
+                    if (k < T) {
+                        const float4* pk = cur + (size_t) k * (H_TILE / 4);
+                        acc[k] += dot8v(wv[h][q], pk[j], pk[H_TILE / 8 + j]);
+                    }
+                }
+            }
+        }
+        __syncthreads();
+        if (h + NB - 1 < N_HTILES) stage_tile<W>(m, T, h + NB - 1, hbuf + ((h + NB - 1) % NB) * buf_f4, t);
+        cp_async_commit();
+    }
+    if (!active) return;
+    float s[kFusedGrMaxT];
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) s[k] = k < T ? warp_sum(acc[k]) : 0.0f;
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) {
+        if (k >= T || lane != k) continue;
+        if (inject) {
+            m.a[k].inject_out[row - LR] = s[k];
+        } else {
+            const float x = s[k] / (float) HC;
+            m.a[k].lo[row] = x / (1.0f + __expf(-x));
+        }
+    }
+}
+}  // namespace
+
+#define CHAIN_GR_DOWN(W, NB) \
+    extern "C" __global__ void __launch_bounds__((W) * 32) chain_gr_down_w##W##_nb##NB(GrMulti m) { gr_down_body<W, NB>(m); }
+CHAIN_GR_DOWN(1, 3) CHAIN_GR_DOWN(1, 4)
+CHAIN_GR_DOWN(2, 2) CHAIN_GR_DOWN(2, 3) CHAIN_GR_DOWN(2, 4)
+CHAIN_GR_DOWN(4, 2) CHAIN_GR_DOWN(4, 3) CHAIN_GR_DOWN(4, 4)
+CHAIN_GR_DOWN(8, 2) CHAIN_GR_DOWN(8, 3) CHAIN_GR_DOWN(8, 4)
+
+// ------------------------------------------------------------------------------------------------------------------
+// small fusions (group `tiny`)
+// ------------------------------------------------------------------------------------------------------------------
+namespace {
+struct Q81Block {
+    __half2 ds;
+    int8_t qs[32];
+};
+static_assert(sizeof(Q81Block) == 36, "block_q8_1 layout");
+}  // namespace
+
+// `swiglu_entries_kernel` + `quantize_q8_1_kernel` of the routed experts (iq_kernels.cu): h = silu(gate) * up, stored as the
+// first kernel stored it, and quantized from the register instead of from memory (the same float, the same operations).
+extern "C" __global__ void chain_swiglu_quant_kernel(const float* __restrict__ gate, const float* __restrict__ up, float* __restrict__ h,
+                                                      Q81Block* __restrict__ y, long long n) {
+    const long long i = (long long) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float g = gate[i];
+    const float xi = (g / (1.0f + __expf(-g))) * up[i];
+    h[i] = xi;
+    float amax = fabsf(xi), sum = xi;
+#pragma unroll
+    for (int o = 16; o > 0; o >>= 1) {
+        amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, o));
+        sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    }
+    const float d = amax / 127.0f;
+    const int8_t q = amax == 0.0f ? 0 : roundf(xi / d);
+    const long long ib = i / 32, iqs = i % 32;
+    y[ib].qs[iqs] = q;
+    if (iqs == 0) y[ib].ds = make_half2(d, sum);
+}
+
+// `native_scalar_sigmoid(_multi)_kernel` + `scale_rows_kernel` of the shared expert: the gate scalar's sigmoid is evaluated
+// by every block that scales a row (the same intrinsics on the same raw gate), the gate buffer itself is left raw.
+extern "C" __global__ void chain_scale_rows_sigmoid_kernel(float* __restrict__ out, const float* __restrict__ g, int n) {
+    const int t = blockIdx.y;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const float gate = __fdividef(1.0f, 1.0f + __expf(-g[t]));
+    if (i < n) out[(size_t) t * n + i] *= gate;
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// sampler (group `head`): the Original's one-block-per-token scans issue one dependent global load per element round; here a
+// round of 8 loads is in flight before the first compare / add.  Every thread still visits its elements in ascending order,
+// so the picks (total order: larger value, lower index) and the sums are bit-identical.
+// ------------------------------------------------------------------------------------------------------------------
+extern "C" __global__ void chain_row_top_prob_kernel(const float* __restrict__ logits, int n_vocab, const int32_t* __restrict__ ids,
+                                                      float* __restrict__ probs) {
+    __shared__ float part[32];
+    const int t = blockIdx.x;
+    const float* l = logits + (size_t) t * n_vocab;
+    const float m = l[ids[t]];
+    float s = 0.0f;
+    for (int base = 0; base < n_vocab; base += 8 * blockDim.x) {
+        float x[8];
+#pragma unroll
+        for (int u = 0; u < 8; ++u) {
+            const int i = base + u * blockDim.x + threadIdx.x;
+            if (i < n_vocab) x[u] = l[i];
+        }
+#pragma unroll
+        for (int u = 0; u < 8; ++u) {
+            const int i = base + u * blockDim.x + threadIdx.x;
+            if (i < n_vocab) s += __expf(x[u] - m);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
+    if ((threadIdx.x & 31) == 0) part[threadIdx.x >> 5] = s;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float tot = 0.0f;
+        for (int w = 0; w < (int) (blockDim.x >> 5); ++w) tot += part[w];
+        probs[t] = 1.0f / tot;
+    }
+}
+
+namespace {
+__device__ __forceinline__ int history_count(const int* __restrict__ h, int n, int v) {
+    int c = 0;
+    for (int i = 0; i < n; ++i) if (h[i] == v) ++c;
+    return c;
+}
+__device__ __forceinline__ float apply_penalties(float logit, int count, const strata::kernels::SamplerParams& p) {
+    if (count <= 0) return logit;
+    if (logit <= 0.0f) logit *= p.penalty_repeat;
+    else               logit /= p.penalty_repeat;
+    logit -= (float) count * p.penalty_freq + (count > 0 ? 1.0f : 0.0f) * p.penalty_present;
+    return logit;
+}
+}  // namespace
+
+extern "C" __global__ void chain_sampler_greedy_kernel(const float* __restrict__ logits, int n_vocab, const int* __restrict__ history,
+                                                        int history_len, const strata::kernels::SamplerParams p, int pmin, int plen,
+                                                        int* __restrict__ out) {
+    const int t = blockIdx.x;
+    const float* l = logits + (size_t) t * n_vocab;
+    (void) pmin;
+    const int* hrow = history ? history + (size_t) t * history_len : nullptr;
+    int hlen = 0;
+    if (hrow) {
+        hlen = plen < history_len ? plen : history_len;
+        if (hlen < 0) hlen = 0;
+        hrow += history_len - hlen;
+    }
+    extern __shared__ unsigned int penal_bits[];
+    const int bits_words = (int) ((n_vocab + 31) / 32);
+    const bool use_bits = hrow != nullptr && hlen > 0 && bits_words > 0;
+    if (use_bits) {
+        for (int w = threadIdx.x; w < bits_words; w += blockDim.x) penal_bits[w] = 0u;
+        __syncthreads();
+        for (int i = threadIdx.x; i < hlen; i += blockDim.x)
+            if (hrow[i] >= 0 && hrow[i] < n_vocab)
+                atomicOr(&penal_bits[hrow[i] >> 5], 1u << (hrow[i] & 31));
+        __syncthreads();
+    }
+    auto hit_count = [&](int v) -> int {
+        if (!use_bits || !(penal_bits[v >> 5] & (1u << (v & 31)))) return 0;
+        return history_count(hrow, hlen, v);
+    };
+    float bv = __int_as_float(0xff800000);
+    int best = n_vocab;
+    for (int base = 0; base < n_vocab; base += 8 * blockDim.x) {
+        float x[8];
+#pragma unroll
+        for (int u = 0; u < 8; ++u) {
+            const int v = base + u * blockDim.x + threadIdx.x;
+            if (v < n_vocab) x[u] = l[v];
+        }
+#pragma unroll
+        for (int u = 0; u < 8; ++u) {
+            const int v = base + u * blockDim.x + threadIdx.x;
+            if (v < n_vocab) {
+                const float s = apply_penalties(x[u], hit_count(v), p);
+                if (s > bv) { bv = s; best = v; }
+            }
+        }
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+        const float ov = __shfl_down_sync(0xFFFFFFFFu, bv, off);
+        const int oi = __shfl_down_sync(0xFFFFFFFFu, best, off);
+        if (ov > bv || (ov == bv && oi < best)) { bv = ov; best = oi; }
+    }
+    __shared__ float sv[32];
+    __shared__ int si[32];
+    const int warp = (int) (threadIdx.x >> 5), lane = (int) (threadIdx.x & 31);
+    if (lane == 0) { sv[warp] = bv; si[warp] = best; }
+    __syncthreads();
+    if (warp == 0) {
+        const int nw = (int) ((blockDim.x + 31) >> 5);
+        float wv = lane < nw ? sv[lane] : __int_as_float(0xff800000);
+        int wi = lane < nw ? si[lane] : n_vocab;
+        for (int off = 16; off > 0; off >>= 1) {
+            const float ov = __shfl_down_sync(0xFFFFFFFFu, wv, off);
+            const int oi = __shfl_down_sync(0xFFFFFFFFu, wi, off);
+            if (ov > wv || (ov == wv && oi < wi)) { wv = ov; wi = oi; }
+        }
+        if (lane == 0) out[t] = (wi < n_vocab) ? wi : 0;
+    }
 }

@@ -184,6 +184,10 @@ fn disjoint(a: &DeviceBuffer<'_>, b: &DeviceBuffer<'_>) -> Result<()> {
         Ok(())
     }
 }
+/// The greedy argmax entry: the Original's, or the load-hoisted chain variant (bit-identical picks) when `LELEKA_CHAIN=head`.
+fn greedy_entry() -> &'static str {
+    if crate::original_verify::chain::flags().head { crate::original_verify::chain::E_SAMPLER_GREEDY } else { "sampler_greedy_kernel" }
+}
 fn cmd(name: &'static str, grid: [u32; 3], block: [u32; 3], args: Vec<Arg>) -> Result<Command> {
     Command::new(name, grid, block, 0, args)
 }
@@ -191,6 +195,8 @@ struct Kernels {
     native: Option<Module>,
     iq: Option<Module>,
     sampler: Option<Module>,
+    /// `chain_window.ptx` (claude/chain-kernels), loaded only when a chain group that launches from the head module set is on.
+    chain: Option<Module>,
 }
 impl Kernels {
     fn load() -> Result<Self> {
@@ -201,11 +207,16 @@ impl Kernels {
             native: None,
             iq: None,
             sampler: None,
+            chain: None,
         };
         let op = (|| {
             owner.native = Some(Module::load(n, NATIVE_ENTRIES)?);
             owner.iq = Some(Module::load(i, IQ_ENTRIES)?);
             owner.sampler = Some(Module::load(s, SAMPLER_ENTRIES)?);
+            if crate::original_verify::chain::flags().head {
+                let chain = &crate::original_verify::chain::CHAIN;
+                owner.chain = Some(Module::load(chain.sealed()?, chain.entries)?);
+            }
             Ok(())
         })();
         if let Err(primary) = op {
@@ -214,7 +225,9 @@ impl Kernels {
         Ok(owner)
     }
     fn module(&self, name: &str) -> Result<&Module> {
-        let m = if name.starts_with("head_n") || name == "head_quant" {
+        let m = if name.starts_with("chain_") {
+            &self.chain
+        } else if name.starts_with("head_n") || name == "head_quant" {
             &self.native
         } else if name.starts_with("head_i") || name.starts_with("head_embed") {
             &self.iq
@@ -224,10 +237,11 @@ impl Kernels {
         m.as_ref().ok_or(Error::ContextPoisoned)
     }
     fn close(mut self) -> Result<()> {
+        let c = self.chain.take().map_or(Ok(()), Module::close);
         let s = self.sampler.take().map_or(Ok(()), Module::close);
         let i = self.iq.take().map_or(Ok(()), Module::close);
         let n = self.native.take().map_or(Ok(()), Module::close);
-        combine(combine(s, i), n)
+        combine(combine(combine(s, i), n), c)
     }
 }
 struct SamplingScratch<'ctx> {
@@ -639,7 +653,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         p.greedy = true;
         p.temperature = 0.0;
         Command::new(
-            "sampler_greedy_kernel",
+            greedy_entry(),
             [self.t as u32, 1, 1],
             [1024, 1, 1],
             0,
@@ -816,7 +830,7 @@ impl<'ctx> OriginalNativeHeadRows<'ctx> {
         c.try_reserve_exact(2).map_err(|_| Error::HostAllocation)?;
         if p.greedy || p.temperature <= 0.0 {
             c.push(Command::new(
-                "sampler_greedy_kernel",
+                greedy_entry(),
                 [self.t as u32, 1, 1],
                 [1024, 1, 1],
                 shared.try_into().map_err(|_| Error::InvalidSize)?,
