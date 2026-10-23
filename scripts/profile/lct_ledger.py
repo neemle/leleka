@@ -165,8 +165,11 @@ def main():
     ap.add_argument("--chunk", type=int, default=None, help="with --p-marker/--o-marker: which chunk (0-based) to compare")
     a = ap.parse_args()
     rules = load_map(a.map)
-    P = L.Trace(a.port)
-    O = L.Trace(a.orig)
+    # explicit windows are applied while loading (a 180k trace has millions of records)
+    pw = (a.p_t0 or 0, a.p_t1) if a.chunk is None and a.p_t1 is not None else None
+    ow = (a.o_t0 or 0, a.o_t1) if a.chunk is None and a.o_t1 is not None else None
+    P = L.Trace(a.port, window_ms=pw)
+    O = L.Trace(a.orig, window_ms=ow)
     if a.chunk is not None:
         if a.p_marker:
             a.p_t0, a.p_t1 = marker_window(P, a.p_marker, a.chunk)
@@ -174,8 +177,8 @@ def main():
             a.o_t0, a.o_t1 = marker_window(O, a.o_marker, a.chunk)
         print("chunk %d: port window %.1f..%.1f ms (%.1f ms), original window %.1f..%.1f ms (%.1f ms)\n" % (
             a.chunk, a.p_t0, a.p_t1, a.p_t1 - a.p_t0, a.o_t0, a.o_t1, a.o_t1 - a.o_t0))
-    for tr, t0, t1 in ((P, a.p_t0, a.p_t1), (O, a.o_t0, a.o_t1)):
-        if t0 is not None or t1 is not None:
+    for tr, t0, t1, pre in ((P, a.p_t0, a.p_t1, pw), (O, a.o_t0, a.o_t1, ow)):
+        if pre is None and (t0 is not None or t1 is not None):
             lo = tr.t0 + int((t0 or 0) * 1e6)
             hi = tr.t0 + int(t1 * 1e6) if t1 is not None else tr.t1
             tr.clip(lo, hi)

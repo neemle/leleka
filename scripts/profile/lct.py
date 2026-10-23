@@ -34,9 +34,14 @@ class Trace:
         self.path = path
         self._win = window_ms
         self.meta = {}
-        for line in open(os.path.join(path, "meta.txt")):
+        text = open(os.path.join(path, "meta.txt"), errors="replace").read()
+        for line in text.split("\n"):
             k, _, v = line.strip().partition(" ")
             self.meta[k] = v
+        for key in ("window_start", "window_stop"):  # tolerate a meta.txt damaged by a window cut at exit (old tracer)
+            m = re.search(key + r" (\d+)", text)
+            if m:
+                self.meta[key] = m.group(1)
         self.names = {}
         p = os.path.join(path, "strings.tsv")
         if os.path.exists(p):
@@ -230,6 +235,11 @@ def chunk_windows(full_log, trace_dir):
         if os.path.exists(cand):
             done = json.load(open(cand))
             break
+    if done is None:  # a window that was cut at process exit (old tracer): recover the bounds from meta.txt
+        text = open(os.path.join(trace_dir, "meta.txt"), errors="replace").read()
+        m0 = re.search(r'"unix_ms_start":(\d+)', text)
+        m1 = re.search(r'"unix_ms_stop":(\d+)', text)
+        done = {"unix_ms_start": int(m0.group(1)) if m0 else 0, "unix_ms_stop": int(m1.group(1)) if m1 else 1 << 62}
     t0 = done["unix_ms_start"] / 1000.0
     t1 = done["unix_ms_stop"] / 1000.0
     out = []
