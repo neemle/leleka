@@ -69,6 +69,15 @@ fn alive(address: &str) -> bool {
 }
 
 fn engine(fake: &Path, args: &[String]) {
+    if args.iter().any(|a| a == "--verify-only") {
+        // `--verify-only`: the load-time source verification, no listener, no model.
+        if fake.join("fail-verify").exists() {
+            eprintln!("fake engine: a file does not match its pinned digest");
+            std::process::exit(1);
+        }
+        eprintln!("leleka-load-time phase=all_sources_verified seconds=0.01 total=0.01");
+        return;
+    }
     if fake.join("fail-engine").exists() {
         eprintln!("fake engine: failing on request");
         std::process::exit(7);

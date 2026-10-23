@@ -409,6 +409,54 @@ fn a_refused_load_fails_fast_and_shows_the_engine_log() {
 }
 
 #[test]
+fn verify_runs_the_engine_in_full_rehash_mode_and_reports_a_failure() {
+    let fixture = Fixture::new("verify");
+    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
+    let mut profile = Profile::builtin("rtx3080-16g").unwrap();
+    profile.kar_source = KarSource::File;
+    fixture.write_state(profile);
+    let run = |fixture: &Fixture| {
+        Process::new(LELEKA)
+            .arg("verify")
+            .arg("--state-dir")
+            .arg(&fixture.dirs.state)
+            .arg("--prefix")
+            .arg(&fixture.dirs.prefix)
+            .arg("--assets")
+            .arg(&fixture.dirs.assets)
+            .output()
+            .unwrap()
+    };
+    let output = run(&fixture);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let calls = fs::read_to_string(fixture.fake_dir().join("calls.log")).unwrap();
+    let line = calls
+        .lines()
+        .find(|l| l.starts_with("leleka-inference "))
+        .unwrap();
+    assert!(
+        line.contains("--verify-only")
+            && line.contains("--verify-rehash")
+            && line.contains("--verify-stamps"),
+        "{line}"
+    );
+    // The file profile hands the archive to the engine (which stamps it itself) and no serving switches.
+    assert!(
+        line.contains("--kar-archive-file") && !line.contains("--backend-mode"),
+        "{line}"
+    );
+    assert!(fixture.dirs.paths().engine_stamps().is_dir());
+    fs::write(fixture.fake_dir().join("fail-verify"), "").unwrap();
+    let output = run(&fixture);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("verification FAILED"));
+}
+
+#[test]
 fn a_broken_configuration_is_exit_code_two_with_a_clear_message() {
     let fixture = Fixture::new("badconfig");
     fs::create_dir_all(&fixture.root).unwrap();
