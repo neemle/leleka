@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Sample one process's memory and the GPU once a second until it exits (laptop profile benches), and enforce the laptop
 # safeguards: the monitored process is killed (TERM, then KILL after 20 s) and ABORT is written to OUT.tsv.abort when
-#   * the GPU performance state is P5 under load (utilisation >= 20 % or draw > 40 W), or the power limit is below 100 W,
+#   * the GPU is in P5 with the memory clock below 2 GHz AND the SW power cap / SW thermal slowdown reasons (0x4 | 0x20) active: the OEM
+#     profile (a plain P5 with reason 0x1 "idle" while the model is being loaded into VRAM is a clock ramp, seen in T1_short, and is not
+#     aborted), or the power limit is below 100 W,
 #     or the GPU temperature exceeds 90 C (the OEM silent profile and the thermal state that preceded the BSODs of 2026-10-16/23);
 #   * two consecutive samples are more than 10 s apart (the machine stalled): STALL is written, all GPU work must stop.
 #   monitor.sh PID OUT.tsv
@@ -34,7 +36,8 @@ while kill -0 "$pid" 2>/dev/null; do
     if [ $((now - prev)) -gt 10 ]; then abort "STALL: $((now - prev)) s between samples"; aborted=1
     elif awk -v l="${lim:-0}" 'BEGIN {exit !(l+0 > 0 && l+0 < 100)}'; then abort "power limit ${lim} W"; aborted=1
     elif [ "${temp:-0}" -gt 90 ] 2>/dev/null; then abort "temperature ${temp} C"; aborted=1
-    elif [ "${ps:-}" = P5 ] && { [ "${util:-0}" -ge 20 ] 2>/dev/null || awk -v p="${pw:-0}" 'BEGIN {exit !(p+0 > 40)}'; }; then abort "P5 under load (util ${util} %, ${pw} W)"; aborted=1
+    elif [ "${ps:-}" = P5 ] && [ "${memc:-0}" -lt 2000 ] 2>/dev/null && [ $(( ${thr:-0x0} & 0x24 )) -ne 0 ] 2>/dev/null; then
+      abort "P5, memory ${memc} MHz, SW power cap / thermal slowdown active (reasons ${thr}): the OEM profile"; aborted=1
     fi
   fi
   prev=$now
