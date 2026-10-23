@@ -16,23 +16,26 @@ leleka-cli load-mtp (through leleka-daemon 127.0.0.1:18080) loads the model; str
 ## 1. Binaries (built in WSL, never on the server)
 
 `cargo build --release --locked -p strata-desktop-core --bin leleka-inference --bin leleka-daemon --bin leleka-cli -p strata-control --bin strata-next -p leleka-deploy --bin leleka`
-from tree `da187a9` (the later commits only touch the client scripts; rustc 1.99.0, WSL2 Ubuntu 24.04, `CARGO_TARGET_DIR` outside the tree). Only the first four were copied to
-`rnr5090:~/work/leleka-e2e/bin-sm120/` (`scp`, mode 0755). The sm86 binaries were built, run with `--help` in WSL (RTX 3080 Laptop, cc 8.6,
-`ldd`: libc, libm, libgcc_s) and not run against a model here.
+(rustc 1.99.0, WSL2 Ubuntu 24.04, `CARGO_TARGET_DIR` outside the tree), sm_120 default and `--features strata-desktop-core/sm86`. Only the first four were copied to
+`rnr5090:~/work/leleka-e2e/bin-sm120/` (`scp`, mode 0755). The sm86 binaries were built and started with `--help` in WSL (RTX 3080 Laptop, cc 8.6, `ldd`: libc, libm, libgcc_s), not run against a model here.
 
-| binary | sm_120 (default) bytes | sm_120 sha256 | `--features sm86` bytes | sm86 sha256 |
+Final build, tree `73e77f8` (= `claude/port-gpu-bringup` head `4f7c461`-era merge + this branch; the Codex jobs 943b / 945 ran the earlier build listed second):
+
+| binary | sm_120 bytes | sm_120 sha256 | sm86 bytes | sm86 sha256 |
 | --- | ---: | --- | ---: | --- |
-| leleka-inference | 68,432,360 | `2506b49ca2576a7c24220481cfb96a9d51224da8230a1b803114e83b38cae059` | 119,298,624 | `02cbbce483977e43abd22e8610b14757dda25b9c9221ffa995a2ef7233273d52` |
-| leleka-daemon | 23,295,656 | `5d113eb8404fbe06f9a0f53ee9ce7fd01fe03f39d5d1e08e3bf0a0799833ba9b` | 23,295,240 | `0162f9088265b6cd3385c6fc263468a2dd0c9daa26910b5293500374ef9e8ae0` |
-| leleka-cli | 10,431,080 | `f465280ed9c730cd313b481cc62efbeb6d049d90f805e69a09f3f12d814f2ba0` | 10,431,040 | `bdaa1ca5f9eec1178345e09be8c03f84fb67f38f6466e3fb40e4b2a5596e4c7c` |
-| strata-next | 28,747,720 | `5eb6238e72b416f0deb945c32d9de5939b75cb6cb97b3ade3c35a97425363a4c` | 28,747,816 | `23ce07613392014dbed90bcddf166f7a41f17a065d3d0536b0b09765255178a9` |
-| leleka (deploy, not copied) | 2,892,048 | `db4ce35308bdf427b062c161ebd0049e01c358a0bab6ec8252c465e775aaf6c8` | 2,892,048 | same |
+| leleka-inference | 69,249,120 | `0eb83374e9782ded5c2d8d62d2552b4efd8c37142ea62d3d2309f9fcfe40eb26` | 120,106,704 | `30e08783873e7dc952020a8f93cf9232ef7ccb4c7f07ed5a18fbb8b81e6f0a2d` |
+| leleka-daemon | 23,340,736 | `f7908fc6f4d5924bb9b3ebbd1ef7e7158fcc8bdde72d5efe515a896973b17cbb` | 23,340,024 | `a73a1c0e8ecc7241436a81c2da85fa9b8ce6369712a7fbc1ad87a75e2ed1a63d` |
+| leleka-cli | 10,462,568 | `19bf908a56e900677b46488a11c1860cc7e524a1d9615b72a1effa712b5f2d3b` | 10,462,472 | `8c44891388e859e8c1525bfa0fc8b8df10e3d24b73950470b0620f3bdb7b7f2c` |
+| strata-next | 28,834,064 | `ce98d23fd4e9efcbd3c46ca322641c1cbec8b3af142762866467143b3533b9b7` | 28,834,048 | `2fa5573f1c2062e50e6e9e8c6e0a4af704906222ba3ef6f92efacc6f9721d0f2` |
+| leleka (deploy supervisor, not copied) | 2,938,592 | `b2be6e21e19975387141f314ecc92c681bb8a91e48338b102ca432d96a87d053` | 2,938,592 | same |
+| leleka-runtime-tests (replay smoke, server: `leleka-runtime-tests-73e77f8`) | 79,533,344 | `4d0b400d951f0f485a5b31c66c8952669b11a64323dc46896b937b4a1a49a321` | | |
 
-(The `strata-next` sm_120 file differs from the sm86 one although the feature does not touch it: Cargo unifies features per build, byte
-identity across the two builds is not expected.) The `leleka` supervisor (native sealed memfd) is not used by these jobs: inside a holder
-job a second 55 GB memfd would not fit, so `scripts/e2e/run-e2e.sh` starts the same processes with the holder's descriptor
-(`--kar-archive-fd $LELEKA_STRA169_KAR_FD`), the flags of `deploy/rust-runtime/profiles/rtx5090-32g.json` (`--gpu-budget 25769803776`,
-`--context-tokens 262144`, resident expert source) and the bring-up expert-tier environment of the 98x jobs.
+Binaries of the Codex jobs 943b / 945 and the replay job 947 (the server copies in `bin-sm120/`): `leleka-inference` `484b7622274ec80cab5357dd304de41c5a311163161a5daf7e4771fe8f1c4eae`,
+`leleka-daemon` `8d681a3a3a88d5b354481766998fc5a72780e8d0e942c57e3280baaecdd8d0bd`, `leleka-cli` `8615325793196b3740a584916e70b09bedaa5c16a3e1d03ba955cae5749bbd0c`,
+`strata-next` `ac0bfa40215844148785680697c693c01616c7ec0bcb34f65e3623af849c0768`, `leleka-runtime-tests` `a4dfb8530b76a19e7114c64ee0ebf1062d9a52d533cb46310fd31a4d73bbfc2e`.
+Cargo unifies features per build, so byte identity of `strata-next` / `leleka-daemon` between the sm_120 and sm86 builds is not expected. The `leleka` supervisor (native sealed memfd) is not used by these
+jobs: inside a holder job a second 55 GB memfd would not fit, so `scripts/e2e/run-e2e.sh` starts the same processes with the holder's descriptor (`--kar-archive-fd $LELEKA_STRA169_KAR_FD`), the flags of
+`deploy/rust-runtime/profiles/rtx5090-32g.json` (`--gpu-budget 25769803776`, `--context-tokens 262144`, resident expert source) and the bring-up expert-tier environment of the 98x jobs.
 
 ## 2. How to rerun
 
@@ -147,32 +150,72 @@ need the quality gate of `AGENTS.md`): schema-driven constrained decoding for to
 | no leaked processes | `pgrep`, `nvidia-smi --query-compute-apps` after every job | none |
 | memory stable over 40+ requests | `env.tsv`, soak samples | +0 MiB RSS, +0 MiB VRAM |
 
-## 7. Not done: the real Codex CLI runs (three.js tic-tac-toe, CRM)
+## 7. The real Codex CLI (0.163.0) against the stack
 
-The coordinator asked for two long Codex CLI sessions (Three.js tic-tac-toe, then a CRM) against this stack. They were **not run**: both need files
-to be downloaded (the Codex release binary, the pinned three.js build and a Playwright chromium for the browser checks; the CRM needs only the Codex binary,
-it is specified as Python-stdlib + SQLite so the agent needs nothing else offline), and a download needs the user's explicit confirmation in chat, which
-a relayed message does not replace. Nothing was fetched. Neither the server nor the laptop (Windows or WSL) has `codex`, `node` or a browser.
+Operator-approved downloads, made by the coordinator and verified: Codex CLI `rust-v0.163.0` `codex-x86_64-unknown-linux-musl` (unpacked binary sha256
+`399ff69c431c066e40de318fba45c2b07f45a76b19939d247ee4828fc70c4215`, `codex --version` = codex-cli 0.163.0), three.js 0.170.0 (`three.module.min.js`, sha256
+`08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7`), and on the laptop Node 22.16 + Playwright 1.49.1 + Chromium 131 (the server has no node or browser: the
+agent verifies with Python only, and the six browser checks run afterwards on the laptop). Config: isolated `CODEX_HOME`, `wire_api = "responses"`, `approval_policy = "never"`,
+`sandbox_mode = "workspace-write"` (no network), effort medium, `model_context_window = 262144`, `web_search = "disabled"`, key from a freshly generated test key in `E2E_API_KEY`.
+The engine ran with the shipped options (KAR PLE level 2, `--backend-mode original`, spec_min_p 0, expert tier 2048 slots adaptive, INT8 K+V 32768 resident cells), **greedy**
+(Codex sends no sampling and the config has no `sampling` block: the Original server's default too), profiling on (`LELEKA_SERVE_PROFILE=1`, `LELEKA_BRINGUP_TRACE=1`), engine capture on.
+Prompts: tic-tac-toe `scripts/e2e/codex/prompt-threejs.txt` sha256 `f57248412f69b4a6a76aab00c2ff33ee3ce676849768f847d412c7e9e9d8a074` (own equivalent of the old private prompt, without the
+LeaseVibe part); CRM `prompt-crm.txt` sha256 `2ab4d92db393334f1ac953086116cefb9744b522b98bfd4ea6efd7e02e319af9` (phase 1 build, phase 2 seven-item refactor-and-extend to make the agent read and edit many files).
 
-What is ready (`scripts/e2e/codex/`, committed; the job templates are `jobs/943-e2e-codex-ttt.sh` and `jobs/945-e2e-codex-crm.sh`):
+What Codex needed from the stack, found before spending GPU time (a mock `/v1/responses` server, `scripts/e2e/codex/mock_responses.py`): its default request carries the hosted tool
+`{"type":"web_search"}` (refused with 400 by design, so `web_search = "disabled"` is part of the config, as `scripts/install-qwen-native.py` already does), a `namespace` tool
+`multi_agent_v1` (10 KB, accepted), `exec_command` (a string `cmd` parameter, **not** the array `command` of the older `shell` tool: the "shell.command as a string" failure of section 5 cannot occur with
+this Codex), `write_stdin`, `view_image`, goal tools, `parallel_tool_calls: true`, a 17 KB developer message, `include: [reasoning.encrypted_content]`; about 9.3k tokens before the first user word.
+`apply_patch` is a shell command (`apply_patch <<EOF`), not a Lark custom tool. Nothing else had to be added to the Responses surface.
 
-* `config.toml.tmpl`: isolated `CODEX_HOME`, custom provider (`wire_api = "responses"`, `base_url` of strata-next, `env_key = E2E_API_KEY` filled from the job's freshly
-  generated test key), `approval_policy = "never"`, `sandbox_mode = "workspace-write"`, no network in the sandbox. The flags of `codex exec` (`--json --skip-git-repo-check -C`) must be checked against
-  `codex --help` of the downloaded version.
-* fixed prompts: `prompt-threejs.txt` (sha256 `f57248412f69b4a6a76aab00c2ff33ee3ce676849768f847d412c7e9e9d8a074`; same shape as the 2026-10-03 A/B prompt, without the LeaseVibe part) and
-  `prompt-crm.txt` (sha256 `7def656ae6a717105cd1eb26cb7f19b9adbc6ca5c26b44935a26514b879894a8`; fixed REST API, stages, `python3 server.py`, `python3 -m unittest discover -s tests`).
-* `check_ttt.mjs` (the six shared browser checks with real clicks, Playwright) and `crm_acceptance.py` (starts the server with a fresh SQLite file, drives create/list/search/update/filter/notes/pipeline/delete, runs the app's own tests).
-* `run-codex.sh` (renders the config, runs the agent with a bounded timeout, runs the acceptance, writes the report) and `codex_report.py` (Codex events: tokens, command exits, errors; `strata-next.log`: per request
-  TTFT / decode tok/s median and sum-weighted, prompt / reused / re-prefilled tokens per request and per 10 % bucket of the session, failure causes; `env.tsv`: RSS / VRAM / MemAvailable first-max-last). Verified on the fake-engine run; untested with Codex's JSON events (the event names are read defensively).
+| | tic-tac-toe 943b (default conversation cache) | CRM 945 (prefix cache `--prefix-cache-mib auto`) |
+| --- | --- | --- |
+| first attempt | job 943 ended after 4 min: defect 7 below | none |
+| outcome | Codex exit 0 after **918 s**, 51 requests, `index.html` 10,778 bytes sha256 `8f3e24b0a3fc6018607b93b584cf8d1b2e29df4a330121fd5d65dbffea76aaff` | Codex exit 0 after **1,526 s**, 84 requests, 2,391 lines of Python in 8 modules, 139 tests (green), README, CODE_REVIEW.md |
+| functional verdict | **6/6** shared browser checks (laptop, real mouse clicks, software GL): loads without page error, visible WebGL canvas, row win, moves blocked after the win, restart to empty board, draw; the agent's own `check_game.py` passed 64 checks | acceptance script `crm_acceptance.py` **21/21** (server and laptop): CRUD, search, stage filter, notes, pipeline, 400/404, SET NULL on delete, its own `unittest` suite |
+| Codex tokens (events) | input 2,474,932 / cached 2,392,367 (96.7 %) / output 56,553 (reasoning 32,835) | input 6,016,105 / cached 5,801,984 (96.4 %) / output 96,081 |
+| context reached | 82,315 tokens | **123,239 tokens** (not the typical 180k) |
+| **weighted decode tok/s** (tokens after the first / decode time) | **71.7** (56,502 tokens / 788 s); per-request median 68.5 | **74.8** (95,997 tokens / 1,283 s); median 73.6 |
+| reference (earlier vanilla Strata, same host and task shape) | native 115.7, KAR PLE 150.1-150.3 | same |
+| wall-time shares | time to first text 12.1 % (111 s), decode 85.9 %, agent+tools between requests 2.0 % (18 s, of which commands 12 s), queue 0 | 14.9 % (228 s), 84.1 %, 1.0 % (15 s), 0 |
+| tokens per verify round (accepted drafts + 1) | 2.92 (median 2.96) | 3.36 (median 3.50) |
+| expert entries per request: VRAM / PCIe / CPU | 49 % / 23 % / 28 % (median) | 43 % / 27 % / 30 % |
+| decode tok/s by context (median) | 66 (4-16k), 71 (16-48k), 67 (48-96k) | 65 (4-16k), 79 (16-48k), 74 (48-96k), 68 (96k+) |
+| re-prefilled tokens (total / per request) | 82,565 of 2,474,932 / median about 1.1k | 214,121 of 6,016,105 / median about 2.2k |
+| ideal (only the new suffix re-read) | 26.4k tokens: prefill about 24 s instead of 75 s | 28.4k tokens: about 27 s instead of 202 s |
+| engine prefill rate | 388 (64-512 tokens) / 873 (512-2k) / 1,158 (2k-8k) tok/s | 995 / 1,038 / 1,140 tok/s |
+| memory | engine RSS 53.6 -> 55.0 GB, VRAM 13.2 -> 13.6 GB, MemAvailable 14.4 -> 12.8 GB | RSS 53.7 -> **60.4 GB**, VRAM 13.3 -> 13.7 GB, MemAvailable 14.0 -> **7.4 GB** (flat from about minute 10) |
+| tool-call failures | none at the API (0 `generation failed`); 5 of 53 commands exited non-zero (missing `node`, a malformed `apply_patch` heredoc, grep, a probe, `git status`), all handled by the agent | none at the API; 2 of 60 commands exited 1: a malformed `apply_patch` ("must end with *** End Patch") that Codex returned to the model, which re-sent it correctly |
 
-To run them, the operator must approve and provide (each into its own new empty directory, out of Git, checksums recorded here):
+Reading: a real agent session is dominated by **decode (84-86 % of wall time)**. The engine reuses 96.5 % of the prompt, close to the 98-99 % of the vanilla runs, yet both sessions decode at
+72-75 tok/s against 116-150 for the vanilla runs on the same host. Decode speed is flat from 4k to 123k of context, so the gap is not a context effect; what differs is the engine
+configuration (shipped spec_min_p 0, tier hits 43-49 % from VRAM) and the accepted drafts per round (2.9-3.4 tokens per verify round); suffix-draft share is not logged. The prefix cache
+(CRM) served 83 of 84 prompts from a stored checkpoint (`hits=83 misses=1`, 7.3 of a 7.5 GiB budget used, 23 evictions) but resumes at a 2048-token grid node, so every turn re-reads
+the partial block (about 2.2k tokens per turn against a roughly 340-token real suffix); the conversation cache of the tic-tac-toe run re-read about 1.1k per turn.
 
-1. the Codex CLI Linux x86_64 musl release binary from `github.com/openai/codex/releases` -> `rnr5090:~/work/codex-e2e/bin/codex` (record file name, URL, size, sha256 and the published checksum);
-2. for the game: a pinned `three.module.min.js` -> `~/work/codex-e2e/vendor/`, and Node + `playwright` + chromium -> `~/work/codex-e2e/node` (`CODEX_NODE_DIR`).
+MemAvailable dips: the CRM session's 7.4 GB minimum is the prefix cache filling its auto budget (75 % of available minus 4 GiB at open = 7,476 MiB, used 7,330 MiB) plus 6.7 GB of engine RSS
+growth over the session; it stayed above the cache's 3 GiB insertion floor (4.4 GiB headroom at the minimum), the cache evicted inside its budget, nothing was shed and nothing failed.
+The memory-safety agent was given these numbers.
 
-Then `cp scripts/e2e/codex/jobs/943-e2e-codex-ttt.sh ~/work/gpu-runs/holder2/jobs/` (and 945 for the CRM). If Codex cannot talk to the stack, the first things to look at are the Responses features
-it sends beyond what the simple scenario already exercises (all of `reasoning`, `include`, `parallel_tool_calls`, `prompt_cache_key`, `text.verbosity`, `service_tier`, reasoning-item replay and `function_call_output` replay were accepted), custom/freeform
-tools (a Lark `apply_patch` is rejected with 400, `delivery-gap-audit.md` section 4) and `local_shell`/hosted tools (rejected).
+**Defect 7 (fixed: output cap 4096 -> 32768).** Job 943: at 14.3k context the model wrote the whole `index.html` in one tool call; the runtime facade cut every generation at 4,096 tokens
+(the Original server has no such cap: `max_tokens` 0 = the rest of the context). Codex saw `response.failed` ("tool parameter is incomplete"), reconnected twice with the identical request
+(greedy, same cut) and then `turn.failed` ("incomplete: max_output_tokens"), exit 1. The decoded captured tokens show a coherent design monologue followed by an unfinished HTML file, not a
+repetition loop. `leleka_backend_api::MAX_OUTPUT_TOKENS = 32768` is now the single cap of `RuntimeServer`, the engine request check, `strata-next`'s runtime default and the `leleka-deploy`
+generated config. Also fixed on the way: `/v1/status` always carried `prefix_cache: null`, which broke the `http_surface` golden after the prefix-cache merge.
+
+**Does Codex recover by itself?** Tool-level errors: yes (a rejected `apply_patch` came back as a tool result and the model corrected it; failed commands were retried or worked around). A
+truncated generation: no (Codex re-sends the identical request twice, which is deterministic under greedy decoding, then fails the turn). The model-side `shell.command`-as-string failure of
+section 5 did not occur because this Codex has no such tool.
+
+**CUPTI hook.** The tracer of `claude/ledger` (`~/work/cupti-trace/libleleka_cupti_trace.so`, trigger file `~/work/codex-e2e/cupti/cupti.trigger`, helper `scripts/e2e/cupti_trigger.sh`) was injected
+into the engine of job 945 and stayed armed and idle (nobody fired a window during the 25-minute session); the 943b run had it off. Armed-idle overhead is therefore not measured separately.
+
+**Per-request data.** `docs/e2e-data/{943b,945}-trace.csv` (one row per generation: prompt / reused / re-prefilled tokens, TTFT, decode tokens and tok/s, rounds, tokens per round, tier
+shares, prefix-cache resume, gap before the request and the command time inside it, RSS / VRAM / MemAvailable), `*-analysis.txt` (the session report of `scripts/e2e/analyze_session.py`: time shares,
+context growth, prefill cost against context, slowest requests with causes, ideal against actual) and `*-env.tsv` (10 s samples). Captures of the prompt and generated token ids for offline
+replay are private: `rnr5090:~/work/codex-e2e/capture/{943b-codex-ttt,945-codex-crm}/`.
+
+**Replay.** REPLAY_PLACEHOLDER
 
 ## 8. Job template
 
