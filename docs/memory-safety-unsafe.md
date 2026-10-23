@@ -258,12 +258,15 @@ size, 17 complex types, 10 `unnecessary unsafe block` in `rust_simd.rs` and neig
 1. **D4 (scratch zero fence)** compiles and is logically right under the documented CUDA semantics (a memset to device memory is
    asynchronous with respect to the host and only ordered on the legacy default stream). It needs a GPU run of the
    `original = false` full-forward construction to be observed; its cost is one context synchronize at construction.
-2. **Probable cross-stream race, not fixed:** `mtp_original_full_round.rs::stage_first_residual_direct` fills rows 1..T of the
+2. **Cross-stream race, FIXED in claude/memory-safety (needs a GPU run to observe; model-free test of the ordering):** the issue was `mtp_original_full_round.rs::stage_first_residual_direct` fills rows 1..T of the
    verifier's R bank with `copy_sync` (`cuMemcpy`, device to device) on the legacy default stream, and the draft graph then runs
    on a **non-blocking** stream. A device-to-device `cuMemcpy` does not block the host and the legacy stream does not order against
    non-blocking streams, so the graph could read a row before it is copied. The copy is 40 KB per row, issued before graph
    capture and launch, so the window is microseconds against milliseconds; it never showed in parity runs. A `cuCtxSynchronize` after
    the copies would close it but would also wait for a pending verifier commit, which needs a paired A/B before landing.
+   Fix: `copy_rows_then_fence` issues the copies and then `cuStreamSynchronize(0)` (`Module::fence_legacy_stream`), which waits for the legacy-stream
+   copies only and not for work on non-blocking streams, so a pending verifier commit is not waited for; tests `stage_fence_tests` pin copy-then-fence order, no fence after a failed copy,
+   and that a failed fence is an error.
 3. **`HostStage::close` and `Ring::new`'s `old.close()?` call `cuMemHostUnregister` with no context entered**
    (`mmq_original_ring.rs`). If the driver answers `CUDA_ERROR_INVALID_CONTEXT`, the pinned ring leaks (deliberately: the allocation
    is not returned to the allocator) and `close` returns an error. A fix would wrap those calls in `context.enter()`. Not changed

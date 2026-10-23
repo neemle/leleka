@@ -197,6 +197,40 @@ impl<'ctx> OriginalMtpFullForward<'ctx>{
  }
 }
 
+/// Bytes of one verifier residual row (10240 f32).
+const RESIDUAL_ROW_BYTES:usize=40960;
+
+/// The copies of `stage_first_residual_direct`, then the fence. `cuMemcpy` between device addresses is ordered only on the legacy default
+/// stream and does not block the host; the draft graph that reads the rows runs on a NON-blocking stream, which the legacy stream does not
+/// order against, so without the fence the graph could read a row before its copy finished (cross-stream race, docs/memory-safety-unsafe.md
+/// section 6.2). The fence is `cuStreamSynchronize(0)`: it waits for these copies only, not for a verifier commit queued on another stream.
+/// A failed copy skips the fence (the caller poisons the context); a failed fence is an error.
+fn copy_rows_then_fence(rows:usize,dst:u64,src:u64,copy:&mut dyn FnMut(u64,u64,usize)->Result<()>,fence:&mut dyn FnMut()->Result<()>)->Result<()>{
+ for row in 0..rows{copy(dst+(row*RESIDUAL_ROW_BYTES)as u64,src,RESIDUAL_ROW_BYTES)?;}
+ fence()
+}
+
+#[cfg(test)]
+mod stage_fence_tests{
+ use super::*;
+ #[test]
+ fn the_fence_comes_after_the_last_copy_and_only_once(){
+  let log=std::cell::RefCell::new(Vec::<String>::new());
+  copy_rows_then_fence(3,0x1000,0x2000,&mut |d,s,n|{log.borrow_mut().push(format!("copy {d:#x}<-{s:#x} {n}"));Ok(())},&mut ||{log.borrow_mut().push("fence".into());Ok(())}).unwrap();
+  assert_eq!(*log.borrow(),vec!["copy 0x1000<-0x2000 40960","copy 0xb000<-0x2000 40960","copy 0x15000<-0x2000 40960","fence"]);
+ }
+ #[test]
+ fn a_failed_copy_skips_the_fence_and_a_failed_fence_is_an_error(){
+  let fenced=std::cell::Cell::new(0);
+  let r=copy_rows_then_fence(4,1,2,&mut |d,_,_|if d>1+40960{Err(Error::InvalidSize)}else{Ok(())},&mut ||{fenced.set(fenced.get()+1);Ok(())});
+  assert!(r.is_err()&&fenced.get()==0,"no fence after a failed copy");
+  let r=copy_rows_then_fence(1,1,2,&mut |_,_,_|Ok(()),&mut ||Err(Error::InvalidProjectionShape));
+  assert!(matches!(r,Err(Error::InvalidProjectionShape)),"a failed fence must not read as success");
+  let r=copy_rows_then_fence(0,1,2,&mut |_,_,_|panic!("no rows, no copies"),&mut ||Ok(()));
+  assert!(r.is_ok());
+ }
+}
+
 impl<'ctx> OriginalMtpFullForward<'ctx>{
  /// Literal mtp.cpp834: actual synchronous D2D into Verifier's OWN R bank,
  /// before capture. Repeated scratch rows do not become verification results.
@@ -209,7 +243,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx>{
   let staged=StagedSource{window,selection,accepted_row:0,next_j:0,ready:false,rows,first_repeat:true};staged.validate(o.context)?;
   *o.source.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?=Some(staged);
   let g=o.context.enter().inspect_err(|_|{o.failed.set(true);o.context.poison();o.context.retain_driver();})?;
-  let copies=(||{for row in 0..rows{o.modules[13].copy_sync(dst+(row*40960)as u64,src,40960)?;}Ok(())})();let pop=g.finish();
+  let copies=copy_rows_then_fence(rows,dst,src,&mut |d,s,n|o.modules[13].copy_sync(d,s,n),&mut ||o.modules[13].fence_legacy_stream());let pop=g.finish();
   if copies.is_err()||pop.is_err(){o.failed.set(true);o.context.poison();o.context.retain_driver();}combine(copies,pop)?;
   o.source.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.as_mut().ok_or(Error::InvalidQwenShape)?.ready=true;Ok(())
  }

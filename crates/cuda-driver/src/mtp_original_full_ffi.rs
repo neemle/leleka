@@ -57,6 +57,7 @@ mod enabled {
     type FunctionAttr = unsafe extern "C" fn(*mut c_void,i32,i32)->i32;
     type Unload = unsafe extern "C" fn(*mut c_void) -> i32;
     type CopySync = unsafe extern "C" fn(u64,u64,usize)->i32;
+    type StreamSync = unsafe extern "C" fn(*mut c_void)->i32;
     type Copy = unsafe extern "C" fn(u64,u64,usize,*mut c_void)->i32;
     type C2D = unsafe extern "C" fn(*const Copy2D,*mut c_void)->i32;
     type Memset = unsafe extern "C" fn(u64,u8,usize)->i32;
@@ -117,6 +118,7 @@ mod enabled {
         unload: Unload,
         copy: Copy,
         copy_sync:CopySync,
+        stream_sync:StreamSync,
         h2d: H2D,
         memset:Memset,
         c2d:C2D,
@@ -163,6 +165,7 @@ mod enabled {
                 unload: sym!(l, c"cuModuleUnload", Unload),
                 copy: sym!(l,c"cuMemcpyAsync",Copy),
                 copy_sync:sym!(l,c"cuMemcpy",CopySync),
+                stream_sync:sym!(l,c"cuStreamSynchronize",StreamSync),
                 h2d: sym!(l,c"cuMemcpyHtoDAsync_v2",H2D),
                 memset:sym!(l,c"cuMemsetD8_v2",Memset),
                 c2d:sym!(l,c"cuMemcpy2DAsync_v2",C2D),
@@ -294,6 +297,10 @@ mod enabled {
         // SAFETY: same address provenance as `copy`; n > 0. cuMemcpy returns after completion only for device->host destinations;
         // a device->device copy is merely ordered on the legacy default stream (callers: mtp_original_full_round.rs).
         pub(crate) fn copy_sync(&self,dst:u64,src:u64,n:usize)->Result<()>{if dst==0||src==0||n==0{return Err(Error::InvalidSize);}check("cuMemcpy",unsafe{(self.copy_sync)(dst,src,n)})}
+        // SAFETY: stream handle 0 is the legacy default stream, which `copy_sync` (cuMemcpy) uses; synchronizing it returns once every earlier
+        // legacy-stream operation (the D2D copies) has completed, and it does NOT wait for work queued on non-blocking streams (a pending
+        // verifier commit), unlike cuCtxSynchronize. After it returns, a launch on a non-blocking stream is ordered after the copies by the host.
+        pub(crate) fn fence_legacy_stream(&self)->Result<()>{check("cuStreamSynchronize",unsafe{(self.stream_sync)(std::ptr::null_mut())})}
         // SAFETY: dst/n describe a device range the caller validated against a whole owner. cuMemsetD8_v2 is ordered on the legacy
         // default stream but asynchronous with respect to the host; its only caller (FullOwned::new_internal) fences it.
         pub(crate) fn zero(&self,dst:u64,n:usize)->Result<()>{if dst==0||n==0{return Err(Error::InvalidSize);}check("cuMemsetD8_v2",unsafe{(self.memset)(dst,0,n)})}
@@ -368,6 +375,7 @@ impl Module {
     }
     pub(crate) fn copy(&self,_:u64,_:u64,_:usize,_:usize)->Result<()> { Err(Error::UnsupportedPlatform) }
     pub(crate) fn copy_sync(&self,_:u64,_:u64,_:usize)->Result<()>{Err(Error::UnsupportedPlatform)}
+    pub(crate) fn fence_legacy_stream(&self)->Result<()>{Err(Error::UnsupportedPlatform)}
     pub(crate) fn zero(&self,_:u64,_:usize)->Result<()>{Err(Error::UnsupportedPlatform)}
     pub(crate) fn copy2d(&self,_:&Copy2D,_:usize)->Result<()>{Err(Error::UnsupportedPlatform)}
     pub(crate) fn copy_host(&self,_dst:u64,_source:&[u8],_stream:usize)->Result<()> {Err(Error::UnsupportedPlatform)}

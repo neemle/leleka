@@ -13,6 +13,7 @@
 //! * soak: `LELEKA_MEM_REQUESTS` (220), `LELEKA_MEM_BIG` (comma list of big prompt sizes, default 100000,180000),
 //!   `LELEKA_MEM_BIG_EVERY` (55), `LELEKA_MEM_SESSIONS` (6), `LELEKA_MEM_WARMUP` (30);
 //! * reader: `LELEKA_MEM_READER_FILE` (a big file, e.g. the KAR archive), `_GIB` (40), `_REQS` (6), `_NEW` (96 tokens);
+//! * leak: `LELEKA_MEM_LEAK_SECS` (10800), `_SAMPLE_S` (30), `_WARMUP_PCT` (25), `_TSV` (file), `LELEKA_MEM_SESSIONS` (8), `_SESSION_CAP` (40000), `_BIG`, `_BIG_EVERY` (120);
 //! * shed: `LELEKA_MEM_SOFT_BELOW_MIB` / `_HARD_BELOW_MIB` (floors this far below the MemAvailable at start, 1536 / 3072),
 //!   `LELEKA_MEM_BALLAST_MIB` (3584).
 //!
@@ -511,6 +512,215 @@ fn original_serve_memory_smoke() {
             }
             print_report("recovered");
         }
+        "leak" => {
+            // Time-bounded mixed workload for the RSS-slope question: sample every `LELEKA_MEM_LEAK_SAMPLE_S` seconds RSS split into
+            // anon / file / shmem, swap, meminfo (Cached, Shmem, file LRU), VRAM, the prefix store and the glibc heap, then fit the slope
+            // of each series against the request count after the warm-up and print it with its confidence interval.
+            let seconds = number("LELEKA_MEM_LEAK_SECS", 10_800) as u64;
+            let sample_every = number("LELEKA_MEM_LEAK_SAMPLE_S", 30) as u64;
+            let warm_frac = number("LELEKA_MEM_LEAK_WARMUP_PCT", 25) as f64 / 100.0;
+            let sessions_n = number("LELEKA_MEM_SESSIONS", 8);
+            let session_cap = number("LELEKA_MEM_SESSION_CAP", 40_000).min(max_context.saturating_sub(6000));
+            let big = list("LELEKA_MEM_BIG", "100000,180000");
+            let big_every = number("LELEKA_MEM_BIG_EVERY", 120);
+            let tsv_path = env::var_os("LELEKA_MEM_LEAK_TSV").map(PathBuf::from);
+            let mut tsv = String::from("t_s\treq\trss\trss_anon\trss_file\trss_shmem\tswap\tavail\tcached\tshmem_sys\tactive_file\tinactive_file\tvram_used\tvram_acct\tprefix_store\tmalloc_arena\tmalloc_in_use\tmalloc_free\tmalloc_mmapped\tthreads\tfds\n");
+            let mut sessions: Vec<Vec<u32>> = (0..sessions_n)
+                .map(|s| {
+                    let mut p = system.clone();
+                    p.extend(tok(&format!("<|im_start|>user\nTask {s}: fix the failing tests.\n")));
+                    p.extend(filler(&tokenizer, &mut rng, 1, 1500));
+                    p
+                })
+                .collect();
+            let started = std::time::Instant::now();
+            let mut next_sample = 0u64;
+            let (mut req, mut served, mut cancelled, mut refused, mut bigs, mut fresh) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+            // req, rss, anon, file, shmem, swap, vram, vram_acct, prefix, malloc_in_use, malloc_free, avail
+            let mut series: Vec<[f64; 12]> = Vec::new();
+            while started.elapsed().as_secs() < seconds {
+                let s = (rng.next() as usize) % sessions_n;
+                let roll = rng.next() % 100;
+                let kind = if req > 0 && req % big_every == 0 {
+                    "big"
+                } else if roll < 4 {
+                    "overlong"
+                } else if roll < 12 {
+                    "cancel"
+                } else if roll < 18 {
+                    "fresh"
+                } else {
+                    "normal"
+                };
+                match kind {
+                    "overlong" => {
+                        let prompt_len = max_context + 16;
+                        let shape = RequestShape { prompt_tokens: prompt_len as u64, max_new_tokens: 16, max_context: max_context as u64 };
+                        match governor.admit(&shape) {
+                            Admission::Refuse(r) if r.status == 400 => refused += 1,
+                            other => failed.push(format!("overlong {req} not refused with 400: {other:?}")),
+                        }
+                    }
+                    "big" => {
+                        let target = big[bigs % big.len()].min(max_context.saturating_sub(64));
+                        bigs += 1;
+                        let mut prompt = system.clone();
+                        prompt.extend(tok(&format!("<|im_start|>user\nBig {req}.\n")));
+                        prompt.extend(filler(&tokenizer, &mut rng, 1, target.saturating_sub(prompt.len() + 8)));
+                        prompt.extend(tok("<|im_end|>\n<|im_start|>assistant\n"));
+                        match serve_one(&mut stack, &prompt, 8, eos, None, None) {
+                            Ok(_) => served += 1,
+                            Err(e) => failed.push(format!("big {req}: {e:?}")),
+                        }
+                    }
+                    "fresh" => {
+                        // an unshared session: its own task text, 8k..30k tokens, never seen again
+                        fresh += 1;
+                        let size = 8000 + (rng.next() as usize % 22_000);
+                        let mut prompt = tok(&format!("<|im_start|>system\nIndependent agent {req}.<|im_end|>\n<|im_start|>user\nUnshared task {req}.\n"));
+                        prompt.extend(filler(&tokenizer, &mut rng, (req % 2) as u8, size.min(max_context.saturating_sub(2000))));
+                        prompt.extend(tok("<|im_end|>\n<|im_start|>assistant\n"));
+                        match serve_one(&mut stack, &prompt, 12, eos, None, None) {
+                            Ok(_) => served += 1,
+                            Err(e) => failed.push(format!("fresh {req}: {e:?}")),
+                        }
+                    }
+                    _ => {
+                        let grow = 300 + (rng.unit().powi(3) * 9000.0) as usize;
+                        let mut next = std::mem::take(&mut sessions[s]);
+                        next.extend(tok("<tool_call>shell {\"cmd\": \"cargo test\"}</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n"));
+                        next.extend(filler(&tokenizer, &mut rng, (req % 2) as u8, grow));
+                        next.extend(tok("\n</tool_response><|im_end|>\n<|im_start|>assistant\n"));
+                        if next.len() > session_cap {
+                            next = system.clone();
+                            next.extend(tok(&format!("<|im_start|>user\nTask {req}.\n")));
+                            next.extend(filler(&tokenizer, &mut rng, 1, 1500));
+                        }
+                        let result = if kind == "cancel" {
+                            let r = if req % 2 == 0 { serve_one(&mut stack, &next, 32, eos, Some(3), None) } else { serve_one(&mut stack, &next, 64, eos, None, Some(1)) };
+                            match r {
+                                Err(ServeError::Cancelled) => {
+                                    cancelled += 1;
+                                    Ok(())
+                                }
+                                Ok(_) => Ok(()),
+                                Err(e) => Err(e),
+                            }
+                        } else {
+                            serve_one(&mut stack, &next, 12, eos, None, None).map(|_| served += 1)
+                        };
+                        if let Err(e) = result {
+                            failed.push(format!("{kind} {req}: {e:?}"));
+                        }
+                        sessions[s] = next;
+                    }
+                }
+                req += 1;
+                if stack.health().is_some() {
+                    failed.push(format!("stack lost an owner at request {req}"));
+                    break;
+                }
+                guard(abort_gib, "leak soak");
+                let t = started.elapsed().as_secs();
+                if t >= next_sample {
+                    next_sample = t + sample_every;
+                    governor.sample_now();
+                    let c = census(context.as_ref());
+                    let facts = governor.probe();
+                    let heap = leleka_memory::heap::stats().unwrap_or_default();
+                    let mi = &facts.meminfo;
+                    let prefix = stack.prefix_bytes() as u64;
+                    tsv.push_str(&format!(
+                        "{t}\t{req}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{prefix}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                        c.rss,
+                        c.rss_anon,
+                        c.rss_file,
+                        c.rss_shmem,
+                        c.swap,
+                        c.available,
+                        mi.cached.unwrap_or(0),
+                        mi.shmem.unwrap_or(0),
+                        mi.active_file.unwrap_or(0),
+                        mi.inactive_file.unwrap_or(0),
+                        c.device_used.unwrap_or(0),
+                        c.device_accounted.unwrap_or(0),
+                        heap.arena,
+                        heap.in_use,
+                        heap.free,
+                        heap.mmapped,
+                        c.threads,
+                        c.fds
+                    ));
+                    series.push([
+                        req as f64,
+                        c.rss as f64,
+                        c.rss_anon as f64,
+                        c.rss_file as f64,
+                        c.rss_shmem as f64,
+                        c.swap as f64,
+                        c.device_used.unwrap_or(0) as f64,
+                        c.device_accounted.unwrap_or(0) as f64,
+                        prefix as f64,
+                        heap.in_use as f64,
+                        heap.free as f64,
+                        c.available as f64,
+                    ]);
+                    eprintln!(
+                        "MEM-LEAK t={t} req={req} served={served} cancelled={cancelled} refused={refused} fresh={fresh} big={bigs} rss={} anon={} file={} shmem={} swap={} avail={} vram={} prefix={} malloc_in_use={} malloc_free={} malloc_arena={} mmapped={} threads={} fds={}",
+                        c.rss >> 20,
+                        c.rss_anon >> 20,
+                        c.rss_file >> 20,
+                        c.rss_shmem >> 20,
+                        c.swap >> 20,
+                        c.available >> 20,
+                        c.device_used.unwrap_or(0) >> 20,
+                        prefix >> 20,
+                        heap.in_use >> 20,
+                        heap.free >> 20,
+                        heap.arena >> 20,
+                        heap.mmapped >> 20,
+                        c.threads,
+                        c.fds
+                    );
+                    if let Some(path) = &tsv_path {
+                        let _ = std::fs::write(path, &tsv);
+                    }
+                }
+            }
+            if let Some(path) = &tsv_path {
+                let _ = std::fs::write(path, &tsv);
+            }
+            // slope after the warm-up, in MiB per 1000 requests, for every series
+            let skip = (series.len() as f64 * warm_frac) as usize;
+            let tail = &series[skip.min(series.len())..];
+            let names = ["rss", "rss_anon", "rss_file", "rss_shmem", "swap", "vram_used", "vram_accounted", "prefix_store", "malloc_in_use", "malloc_free", "mem_available"];
+            eprintln!(
+                "MEM-LEAK-FIT requests={req} samples={} used_for_fit={} (after {:.0}% warm-up); slope in MiB per 1000 requests with its 95% interval (OLS) and the Theil-Sen slope",
+                series.len(),
+                tail.len(),
+                warm_frac * 100.0
+            );
+            for (k, name) in names.iter().enumerate() {
+                let pts: Vec<(f64, f64)> = tail.iter().map(|r| (r[0], r[k + 1])).collect();
+                match leleka_memory::census::fit_slope(&pts) {
+                    Some(f) => eprintln!(
+                        "MEM-LEAK-FIT {name:<15} slope {:+9.3} MiB/1000req  [{:+9.3}, {:+9.3}]  theil-sen {:+9.3}  r2 {:.3}  n={}  first {:.0} MiB last {:.0} MiB{}",
+                        f.slope * 1000.0 / 1_048_576.0,
+                        f.ci95_low * 1000.0 / 1_048_576.0,
+                        f.ci95_high * 1000.0 / 1_048_576.0,
+                        f.theil_sen * 1000.0 / 1_048_576.0,
+                        f.r2,
+                        f.n,
+                        pts.first().map_or(0.0, |p| p.1) / 1_048_576.0,
+                        pts.last().map_or(0.0, |p| p.1) / 1_048_576.0,
+                        if f.includes_zero() { "  (zero inside)" } else { "" }
+                    ),
+                    None => eprintln!("MEM-LEAK-FIT {name}: too few samples"),
+                }
+            }
+            eprintln!("MEM-LEAK-RESULT requests={req} served={served} cancelled={cancelled} refused={refused} fresh={fresh} big={bigs}");
+            print_report("leak-end");
+        }
         "reader" => {
             // decode speed and the memfd's residency while a competing reader streams a big file through the page cache (what the
             // Original did when it read the KAR file next to the memfd): phase A without the reader, B with it, C after
@@ -592,7 +802,7 @@ fn original_serve_memory_smoke() {
             eprintln!("MEM-READER decode tok/s mean: A {:.2} B {:.2} C {:.2} (B/A {:.3})", mean(&a), mean(&b), mean(&c), mean(&b) / mean(&a).max(1e-9));
             print_report("reader-end");
         }
-        other => panic!("LELEKA_MEM_SCENARIO: inventory | soak | shed | reader, not {other}"),
+        other => panic!("LELEKA_MEM_SCENARIO: inventory | soak | shed | reader | leak, not {other}"),
     }
     guard(abort_gib, "end");
     eprintln!("MEM-CENSUS end {}", serde_json::to_string(&census(context.as_ref())).unwrap());

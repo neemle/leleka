@@ -11,6 +11,10 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Census {
     pub rss: u64,
+    /// `RssAnon` / `RssFile` / `RssShmem` of `/proc/self/status`: a leak is an anonymous or shmem slope; file pages are reclaimable.
+    pub rss_anon: u64,
+    pub rss_file: u64,
+    pub rss_shmem: u64,
     pub swap: u64,
     pub pinned: u64,
     pub locked: u64,
@@ -29,6 +33,9 @@ impl Census {
         let f = HostFacts::probe(src);
         Self {
             rss: f.status.vm_rss.unwrap_or(0),
+            rss_anon: f.status.rss_anon.unwrap_or(0),
+            rss_file: f.status.rss_file.unwrap_or(0),
+            rss_shmem: f.status.rss_shmem.unwrap_or(0),
             swap: f.status.vm_swap.unwrap_or(0),
             pinned: f.status.vm_pin.unwrap_or(0),
             locked: f.status.vm_lck.unwrap_or(0),
@@ -140,6 +147,60 @@ pub fn check_flat(series: &[Census], warmup: usize, tol: &Tolerances) -> FlatRep
     FlatReport { samples: series.len(), warmup, drifts, ok }
 }
 
+/// An ordinary-least-squares line through `(x, y)` with its 95% confidence interval, and the Theil-Sen slope (the median of the
+/// pairwise slopes: robust against the steps a cache filling or a request in flight puts into a memory series).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SlopeFit {
+    pub n: usize,
+    pub slope: f64,
+    pub ci95_low: f64,
+    pub ci95_high: f64,
+    pub theil_sen: f64,
+    /// R squared of the OLS line.
+    pub r2: f64,
+}
+
+impl SlopeFit {
+    /// The interval contains zero: no growth is distinguishable from none.
+    pub fn includes_zero(&self) -> bool {
+        self.ci95_low <= 0.0 && self.ci95_high >= 0.0
+    }
+}
+
+/// Fit `y` against `x`; `None` with fewer than 8 points or no spread in `x`. The interval uses the normal quantile 1.96 (n is in the
+/// hundreds) and treats samples as independent, which a slowly drifting series is not: read it as a lower bound of the uncertainty and
+/// look at `theil_sen` next to it.
+pub fn fit_slope(points: &[(f64, f64)]) -> Option<SlopeFit> {
+    let n = points.len();
+    if n < 8 {
+        return None;
+    }
+    let nf = n as f64;
+    let (mx, my) = (points.iter().map(|p| p.0).sum::<f64>() / nf, points.iter().map(|p| p.1).sum::<f64>() / nf);
+    let sxx: f64 = points.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    if sxx <= 0.0 {
+        return None;
+    }
+    let sxy: f64 = points.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    let slope = sxy / sxx;
+    let intercept = my - slope * mx;
+    let sse: f64 = points.iter().map(|p| (p.1 - intercept - slope * p.0).powi(2)).sum();
+    let syy: f64 = points.iter().map(|p| (p.1 - my).powi(2)).sum();
+    let se = (sse / (nf - 2.0) / sxx).sqrt();
+    let mut slopes = Vec::with_capacity(n * (n - 1) / 2);
+    for i in 0..n {
+        for j in i + 1..n {
+            let dx = points[j].0 - points[i].0;
+            if dx != 0.0 {
+                slopes.push((points[j].1 - points[i].1) / dx);
+            }
+        }
+    }
+    slopes.sort_by(f64::total_cmp);
+    let theil_sen = slopes.get(slopes.len() / 2).copied().unwrap_or(0.0);
+    Some(SlopeFit { n, slope, ci95_low: slope - 1.96 * se, ci95_high: slope + 1.96 * se, theil_sen, r2: if syy > 0.0 { 1.0 - sse / syy } else { 0.0 } })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +254,22 @@ mod tests {
         assert!(check_flat(&g, 10, &Tolerances::default()).ok);
         let l = series(60, |i| base().with_device((20 << 30) + (i as u64) * (16 << 20), 18 << 30));
         assert!(!check_flat(&l, 10, &Tolerances::default()).ok);
+    }
+
+    #[test]
+    fn the_slope_fit_finds_a_leak_and_a_plateau() {
+        // 4 KiB per request leaking, with deterministic noise
+        let leak: Vec<(f64, f64)> = (0..400).map(|i| (i as f64, 1e9 + 4096.0 * i as f64 + ((i * 7919) % 2000) as f64 * 1024.0)).collect();
+        let fit = fit_slope(&leak).unwrap();
+        assert!((fit.slope - 4096.0).abs() < 4096.0 * 0.2, "{fit:?}");
+        assert!(!fit.includes_zero() || fit.ci95_low < 4096.0, "{fit:?}");
+        assert!((fit.theil_sen - 4096.0).abs() < 4096.0 * 0.2, "{fit:?}");
+        let flat: Vec<(f64, f64)> = (0..400).map(|i| (i as f64, 1e9 + ((i * 7919) % 2000) as f64 * 1024.0)).collect();
+        let fit = fit_slope(&flat).unwrap();
+        assert!(fit.includes_zero() || fit.slope.abs() < 300.0, "{fit:?}");
+        assert!(fit.theil_sen.abs() < 300.0, "{fit:?}");
+        assert!(fit_slope(&flat[..5]).is_none());
+        assert!(fit_slope(&vec![(1.0, 2.0); 20]).is_none(), "no spread in x");
     }
 
     #[test]

@@ -369,7 +369,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     .unwrap_or_else(|| prefix_config.resolve_budget(available));
                 let mut prefix_config = prefix_config.clone();
                 if let Some(g) = leleka_memory::Governor::global() {
-                    prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().soft_floor);
+                    // stop admitting before anything has to be shed: soft floor + reserve (the real CRM session sat 4.4 GiB above a 3 GiB floor)
+                    prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().admit_floor());
                 }
                 let prefix_config = &prefix_config;
                 if bytes == 0 {
@@ -471,6 +472,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             embedding,
         };
         this.register_memory_classes();
+        crate::memory_governor::post_open();
         if let Some(governor) = leleka_memory::Governor::global() {
             governor.log(&format!("stack open; inventory of allocation classes (accounted by their owners):
 {}", governor.inventory().table()));
