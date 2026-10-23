@@ -233,7 +233,7 @@ The server profile: `auto`, 4096/2048/1024 MiB, lock `try`, heal on. The laptop 
   from the page cache and they were read back once; that is the mapped bank, not the memfd). `memfd_swapped_mib` = 0 on every request, `pswpin/out` 0 (one page of swap-in in B), `MemAvailable` 62.0-62.3 GiB throughout. Same conclusion as job 910: with the host not short of memory a
   page-cache reader does not move the memfd; the conditions that do are in 5.3.
 
-### 5.6 Does the daemon RSS leak? The long soak (queued: jobs 919, 920, 921, 922; NOT YET RUN)
+### 5.6 Does the daemon RSS leak? Evidence from the e2e sessions, and the long soak (NOT YET RUN)
 
 What exists: the `leak` scenario of the memory smoke (time-bounded mixed workload: shared growing sessions, unshared 8k-30k sessions, 100k/180k prompts every 120 requests, 8% cancels, 4% over-long refusals, prefix cache `auto` under constant churn),
 sampled every 30 s: `VmRSS` split into `RssAnon` / `RssFile` / `RssShmem`, `VmSwap`, `MemAvailable`, `Cached`, `Shmem`, active/inactive file, VRAM used and accounted, the prefix store, `mallinfo2` (arena, in use, free, mmapped), threads, fds; a TSV per run
@@ -242,8 +242,15 @@ sampled every 30 s: `VmRSS` split into `RssAnon` / `RssFile` / `RssShmem`, `VmSw
 `922` 45 min with `LELEKA_MEMORY_NO_TRIM=1` (what the trim buys); compare 921 and 922 with the first 45 min of 920 (`leak_fit.py --compare 920.tsv:default 921.tsv:arena2 922.tsv:notrim --tmax 2700`). File-mapped experts, so `MemAvailable` stays ~58 GiB (the 15 GiB rule);
 an anonymous or shmem leak shows the same as with the resident bank.
 
-They were submitted at 14:20 and sit behind twelve other agents' jobs (holder FIFO; 9b1 running at 17:40, the 3 h run could start many hours later). Nothing in this section is measured. **What the evidence says today** is only the CRM session of section 8:
-RSS growth = prefix-store growth (6,647 vs 6,748 MiB), then a plateau (+23 MiB in the last 200 s, 8 requests), shmem constant; that is consistent with no leak and does not prove it. The bisect (prefix cache off, CPU pool lookahead off, seed off, K/V imports) is
+Queue state: 919 was a duplicate of 920 and is skipped; 920, 921 and 922 were moved to `holder2/jobs-deferred/` by the coordinator so that they do not block the speed jobs for hours; 920 will run in a quiet window (overnight), 921/922 only if 920 shows a slope. **The soak below is therefore not measured.** **What the evidence says today** (fits of the committed e2e data with `scripts/memory/fit_e2e_env.py`, RSS against request count; `docs/e2e-data/945-*`, `943b-*`):
+
+| session | span | series | slope (MiB / 1000 requests) | note |
+| --- | --- | --- | --- | --- |
+| 945 CRM (resident bank, 84 requests, ctx to 123k) | whole run | RssAnon | +70,029 [+66,617, +73,441] | the prefix store filling: +6,647 MiB RssAnon vs +6,748 MiB store |
+| 945 | requests >= 70 (store full; 23 samples, 13 requests, 6 min) | RssAnon / VmRSS | **0.0** (56,337 / 60,383 MiB at every sample) | too short to bound a small slope: 13 requests |
+| 943b tic-tac-toe (conversation cache, 51 requests, ctx to 82k) | last 40% of requests (37 samples) | RssAnon | +464 [-587, +1,515], Theil-Sen 0.0 | first 50,894 -> last 50,879 MiB |
+
+RssShmem is constant in both (3,836 MiB), RssFile is 0, so there is no anonymous or shmem growth after the cache fills and no file growth at all. That is consistent with no leak; the intervals (hundreds of MiB per 1000 requests) are far too wide to exclude a slow one, which is what the soak is for. The bisect (prefix cache off, CPU pool lookahead off, seed off, K/V imports) is
 prepared as environment switches of the smoke (`LELEKA_MEM_PREFIX_MIB=0`, `LELEKA_ORIGINAL_SERVE_SEED=off`) and has to wait for a slope to bisect.
 
 ### 5.3 Swap A/B under real pressure (WSL2 laptop, cgroup v1 memory controller, 9 GiB limit; sealed memfd 6 GiB, anonymous hog 5 GiB, a reader streaming a 12 GiB file; kernel 5.15)
