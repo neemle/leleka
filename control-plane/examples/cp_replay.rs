@@ -320,10 +320,38 @@ struct Reply {
     body_len: usize,
     t_sent: u64,
     t_first_byte: u64,
+    t_created: u64,
     t_first_delta: u64,
     t_completed: u64,
     saw_function_call: bool,
     saw_completed: bool,
+    sent_unix_ms: u128,
+    done_unix_ms: u128,
+    /// `input_tokens` / `cached_tokens` of the terminal event's usage, when present.
+    usage: (u64, u64),
+    terminal: String,
+}
+
+/// `Authorization` value for `--live` runs (the key is read from a file and never printed).
+static AUTH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static MAX_OUTPUT: AtomicU64 = AtomicU64::new(0);
+
+fn unix_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+}
+
+fn number_after(text: &[u8], key: &[u8]) -> u64 {
+    find(text, 0, key)
+        .map(|at| {
+            text[at + key.len()..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .fold(0u64, |n, b| n * 10 + u64::from(b - b'0'))
+        })
+        .unwrap_or(0)
 }
 
 fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -336,8 +364,12 @@ fn find(haystack: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
 
 /// One request on an open keep-alive connection; timestamps are taken as the bytes arrive.
 async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) -> Reply {
+    let auth = AUTH
+        .get()
+        .map(|value| format!("Authorization: Bearer {value}\r\n"))
+        .unwrap_or_default();
     let head = format!(
-        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
         body.len(),
         if stream { "text/event-stream" } else { "application/json" }
     );
@@ -345,6 +377,8 @@ async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) ->
     conn.write_all(body).await.unwrap();
     conn.flush().await.unwrap();
     let t_sent = now_ns();
+    let sent_unix_ms = unix_ms();
+    let mut t_created = 0;
     let mut data: Vec<u8> = Vec::with_capacity(64 * 1024);
     let mut buf = vec![0u8; 256 * 1024];
     let mut t_first_byte = 0;
@@ -391,7 +425,14 @@ async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) ->
                 t_first_delta = now_ns();
             }
         }
-        if t_completed == 0 && find(&data, scanned.max(start), b"response.completed").is_some() {
+        if t_created == 0 && find(&data, scanned.max(start), b"response.created").is_some() {
+            t_created = now_ns();
+        }
+        if t_completed == 0
+            && (find(&data, scanned.max(start), b"response.completed").is_some()
+                || find(&data, scanned.max(start), b"response.incomplete").is_some()
+                || find(&data, scanned.max(start), b"response.failed").is_some())
+        {
             t_completed = now_ns();
         }
         scanned = data.len();
@@ -411,16 +452,30 @@ async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) ->
                 t_first_delta = t_completed;
             }
             let text = &data[start..];
+            let terminal = ["response.completed", "response.incomplete", "response.failed"]
+                .into_iter()
+                .find(|name| find(text, 0, name.as_bytes()).is_some())
+                .unwrap_or("")
+                .to_owned();
+            let tail = &text[text.len().saturating_sub(4096)..];
             return Reply {
                 status,
                 body_len: text.len(),
                 t_sent,
                 t_first_byte,
+                t_created,
                 t_first_delta,
                 t_completed,
                 saw_function_call: find(text, 0, b"\"type\":\"function_call\"").is_some(),
-                saw_completed: find(text, 0, b"response.completed").is_some()
+                saw_completed: terminal == "response.completed"
                     || find(text, 0, b"\"status\":\"completed\"").is_some(),
+                sent_unix_ms,
+                done_unix_ms: unix_ms(),
+                usage: (
+                    number_after(tail, b"\"input_tokens\":"),
+                    number_after(tail, b"\"cached_tokens\":"),
+                ),
+                terminal,
             };
         }
     }
@@ -468,8 +523,8 @@ fn load_session(path: &str) -> Session {
 /// The request Codex would send at round `round` (history = the items before it).
 fn body_at(session: &Session, round: usize, stream: bool) -> Vec<u8> {
     let end = session.rounds[round];
-    let body = json!({
-        "model": "fixture",
+    let mut body = json!({
+        "model": MODEL.get().map_or("fixture", String::as_str),
         "instructions": session.instructions,
         "input": &session.items[..end],
         "tools": session.tools,
@@ -482,6 +537,10 @@ fn body_at(session: &Session, round: usize, stream: bool) -> Vec<u8> {
         "prompt_cache_key": "019a0000-0000-7000-8000-00000000e2e0",
         "text": {"verbosity": "low"},
     });
+    let limit = MAX_OUTPUT.load(Ordering::Relaxed);
+    if limit > 0 {
+        body["max_output_tokens"] = json!(limit);
+    }
     serde_json::to_vec(&body).unwrap()
 }
 
@@ -498,8 +557,12 @@ async fn token_count(conn: &mut TcpStream, session: &Session, round: usize) -> u
 }
 
 async fn request_raw(conn: &mut TcpStream, path: &str, body: &[u8]) -> String {
+    let auth = AUTH
+        .get()
+        .map(|value| format!("Authorization: Bearer {value}\r\n"))
+        .unwrap_or_default();
     let head = format!(
-        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{auth}\r\n",
         body.len()
     );
     conn.write_all(head.as_bytes()).await.unwrap();
@@ -521,6 +584,79 @@ async fn request_raw(conn: &mut TcpStream, path: &str, body: &[u8]) -> String {
                 return String::from_utf8_lossy(&data[end + 4..end + 4 + length]).into_owned();
             }
         }
+    }
+}
+
+/// `--live URL[,URL2]`: the same requests against servers that are already running (a real engine behind them), alternating between
+/// the URLs turn by turn so that both see the same conversation and the engine the same sequence of prompts. One JSON line per turn on
+/// stdout (`LIVE {...}`); the join with the servers' `STRATA_STAGE_TRACE=log` lines is done by scripts/cp/live_report.py.
+///
+/// `--key-file F --model M --size N | --first-round R --turns T --max-output-tokens K --names a,b`
+async fn live(targets: &str, session: Session, args: &[String]) {
+    let key = std::fs::read_to_string(arg(args, "--key-file").expect("--key-file"))
+        .expect("key file")
+        .trim()
+        .to_owned();
+    AUTH.set(key).ok();
+    MODEL
+        .set(arg(args, "--model").unwrap_or_else(|| "qwen-iq3".into()))
+        .ok();
+    MAX_OUTPUT.store(
+        arg(args, "--max-output-tokens")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(48),
+        Ordering::Relaxed,
+    );
+    let urls: Vec<String> = targets.split(',').map(str::to_owned).collect();
+    let names: Vec<String> = arg(args, "--names")
+        .map(|v| v.split(',').map(str::to_owned).collect())
+        .unwrap_or_else(|| (0..urls.len()).map(|i| format!("arm{i}")).collect());
+    let turns: usize = arg(args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
+    let mut conns = Vec::new();
+    for url in &urls {
+        let address = url.trim_start_matches("http://").trim_end_matches('/');
+        let conn = TcpStream::connect(address).await.expect("connect");
+        conn.set_nodelay(true).unwrap();
+        conns.push(conn);
+    }
+    let first = match arg(args, "--first-round").and_then(|v| v.parse::<usize>().ok()) {
+        Some(round) => round,
+        None => {
+            let size: usize = arg(args, "--size").and_then(|v| v.parse().ok()).unwrap_or(60000);
+            let (mut low, mut high) = (0usize, session.rounds.len() - 1);
+            while low < high {
+                let mid = (low + high) / 2;
+                if token_count(&mut conns[0], &session, mid).await < size {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            low
+        }
+    };
+    let first = first.min(session.rounds.len().saturating_sub(turns));
+    eprintln!("live: {turns} turns from round {first}, arms {names:?}");
+    for turn in 0..turns {
+        let round = first + turn;
+        if round >= session.rounds.len() {
+            break;
+        }
+        let arm = turn % urls.len();
+        let body = body_at(&session, round, true);
+        let reply = request(&mut conns[arm], "/v1/responses", &body, true).await;
+        let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 / 1e6;
+        println!(
+            "LIVE {}",
+            json!({
+                "turn": turn, "round": round, "arm": names[arm], "status": reply.status, "terminal": reply.terminal,
+                "body_bytes": body.len(), "sent_unix_ms": reply.sent_unix_ms as u64, "done_unix_ms": reply.done_unix_ms as u64,
+                "first_byte_ms": ms(reply.t_sent, reply.t_first_byte), "created_ms": ms(reply.t_sent, reply.t_created),
+                "ttft_ms": ms(reply.t_sent, reply.t_first_delta), "total_ms": ms(reply.t_sent, reply.t_completed),
+                "input_tokens": reply.usage.0, "cached_tokens": reply.usage.1,
+            })
+        );
+        std::io::stdout().flush().ok();
     }
 }
 
@@ -631,6 +767,10 @@ where
     }
     if let Some(gap) = arg(&args, "--delta-gap-us").and_then(|v| v.parse().ok()) {
         DELTA_GAP_US.store(gap, Ordering::Relaxed);
+    }
+    if let Some(targets) = arg(&args, "--live") {
+        live(&targets, session, &args).await;
+        return;
     }
     if args.iter().any(|a| a == "--verify") {
         verify(&tokenizer_dir, &session, &make, &args).await;

@@ -811,9 +811,7 @@ impl CreateRequest {
                 ));
             }
             if let Some(parameters) = tool.get("parameters")
-                && (parameters.get("type").and_then(Value::as_str) != Some("object")
-                    || reject_remote_refs(parameters).is_err()
-                    || jsonschema::validator_for(parameters).is_err())
+                && !tool_schema_accepted(parameters)
             {
                 return Err((
                     "tools",
@@ -3247,6 +3245,29 @@ fn validate_text_format(request: &CreateRequest, text: &str) -> Result<(), Strin
                 .map_err(|error| format!("text.format output violates schema: {error}"))
         }
     }
+}
+
+/// Whether a tool's `parameters` is a local, valid object schema. The answer depends on the schema alone, and a coding agent
+/// sends the same dozen tool schemas with every request (validated three times per request), so it is remembered by the
+/// schema's compact text instead of compiling a validator each time.
+fn tool_schema_accepted(parameters: &Value) -> bool {
+    use std::sync::{Mutex, OnceLock};
+    static MEMO: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let key = parameters.to_string();
+    let memo = MEMO.get_or_init(Default::default);
+    if let Some(known) = memo.lock().ok().and_then(|memo| memo.get(&key).copied()) {
+        return known;
+    }
+    let accepted = parameters.get("type").and_then(Value::as_str) == Some("object")
+        && reject_remote_refs(parameters).is_ok()
+        && jsonschema::validator_for(parameters).is_ok();
+    if let Ok(mut memo) = memo.lock() {
+        if memo.len() >= 512 {
+            memo.clear();
+        }
+        memo.insert(key, accepted);
+    }
+    accepted
 }
 
 fn reject_remote_refs(value: &Value) -> Result<(), String> {

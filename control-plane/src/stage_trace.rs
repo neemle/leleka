@@ -4,7 +4,7 @@
 //! template, tokenization, prompt text for the engine, event pump, response assembly). With the variable unset a span is
 //! one relaxed atomic load and no clock read; with `STRATA_STAGE_TRACE=1` every span adds its monotonic duration to a
 //! per-stage accumulator that [`drain`] hands out (the replay harness `examples/cp_replay.rs` reads it after each request),
-//! and with `STRATA_STAGE_TRACE=log` each span also writes one `stage <name> <ms>` line to stderr. Spans never carry request
+//! and with `STRATA_STAGE_TRACE=log` each span also writes one `stage <name> <ms> t_unix_ms=<end>` line to stderr. Spans never carry request
 //! content, only names and durations.
 use std::{
     collections::BTreeMap,
@@ -63,7 +63,13 @@ pub fn record(name: &'static str, elapsed: Duration) {
         entry.1 += 1;
     }
     if current == LOG {
-        crate::elog!("stage {name} {:.3}", elapsed.as_secs_f64() * 1000.0);
+        let unix_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        crate::elog!(
+            "stage {name} {:.3} t_unix_ms={unix_ms}",
+            elapsed.as_secs_f64() * 1000.0
+        );
     }
 }
 
