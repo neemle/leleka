@@ -9,24 +9,27 @@ use leleka_cuda_driver::{GdnNativeFormat, NativeBatchWorkspace,
 use leleka_model_format::qwen4exp::ResidentExpertBankSpan;
 use crate::qwen_forward::prefill_profile::{self as prof, Stage as PStage};
 
-/// EXPERIMENTAL, off by default: prefill.cpp `stream_all` order (`begin_prompt_stream`) with next-MoE copies
-/// queued under the GDN kernel batches, for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows (1024) over a
-/// registered bank, with `LELEKA_PREFILL_STREAM=1`. Measured (job 0708): the copies moved out of the ring into
-/// the GDN windows instead of overlapping them (8192-token chunks 2,676 vs 2,730 ms, 2048-token chunks 1,755 vs
-/// 1,410 ms), so the per-layer copy ring stays the default.
-/// `LELEKA_PREFILL_PCIE_GBPS` (default 45) sizes the copies queued under a GDN layer's kernels.
+/// prefill.cpp `stream_all` order (`begin_prompt_stream`): for chunks of at least `STRATA_PREFILL_STREAM_MIN` rows
+/// (default 4096: it copies every expert of every layer, while the per-layer ring copies only the routed ones, about
+/// 60% of them at 2048 rows, so a 2048-row chunk is DMA-bound and 20% slower with the stream; ~100% at 8192) over a registered bank every layer's experts are copied by an issuer thread with a bounded copy queue,
+/// overlapped with the mixers; the compute path's drains are stream-scoped meanwhile. `LELEKA_PREFILL_STREAM=0`
+/// keeps the per-layer copy ring. Measured (docs/prefill-throughput.md, jobs 956-965): 16,000 tokens at chunk 8192
+/// +13..27% prefill tok/s over the per-layer ring, identical greedy ids.
 fn prompt_stream_settings() -> Option<(usize, f64)> {
-    static SETTINGS: std::sync::OnceLock<Option<(usize, f64)>> = std::sync::OnceLock::new();
-    *SETTINGS.get_or_init(|| {
-        if !std::env::var("LELEKA_PREFILL_STREAM").is_ok_and(|v| v == "1") {
-            return None;
-        }
-        let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
-        let gbps = std::env::var("LELEKA_PREFILL_PCIE_GBPS").ok().and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|g| g.is_finite() && *g > 1.0).unwrap_or(45.0);
-        Some((number("STRATA_PREFILL_STREAM_MIN", 1024), gbps * 1e9))
-    })
+    use std::sync::atomic::Ordering;
+    let on = match PREFILL_STREAM_OVERRIDE.load(Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => std::env::var("LELEKA_PREFILL_STREAM").map_or(true, |v| v != "0"),
+    };
+    if !on {
+        return None;
+    }
+    let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default);
+    Some((number("STRATA_PREFILL_STREAM_MIN", 4096), 45e9))
 }
+/// Test harness switch for in-process paired A/B (`LELEKA_PREFILL_STREAM_SEQ`): -1 = the environment, 0 off, 1 on.
+pub static PREFILL_STREAM_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 
 fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     match key.raw_kind {

@@ -602,6 +602,7 @@ mod enabled {
     type ContextPushCurrentV2 = unsafe extern "C" fn(CuContext) -> CuResult;
     type ContextPopCurrentV2 = unsafe extern "C" fn(*mut CuContext) -> CuResult;
     type ContextSynchronize = unsafe extern "C" fn() -> CuResult;
+    type StreamSynchronizeRaw = unsafe extern "C" fn(*mut c_void) -> CuResult;
     type MemAllocV2 = unsafe extern "C" fn(*mut CuDevicePtr, usize) -> CuResult;
     type MemFreeV2 = unsafe extern "C" fn(CuDevicePtr) -> CuResult;
     type MemGetInfoV2 = unsafe extern "C" fn(*mut usize, *mut usize) -> CuResult;
@@ -655,6 +656,7 @@ mod enabled {
         push: ContextPushCurrentV2,
         pop: ContextPopCurrentV2,
         synchronize: ContextSynchronize,
+        stream_synchronize: StreamSynchronizeRaw,
         allocate: MemAllocV2,
         free: MemFreeV2,
         copy_from: MemcpyHtoDV2,
@@ -1473,6 +1475,7 @@ mod enabled {
                 push: symbol!(library, c"cuCtxPushCurrent_v2", ContextPushCurrentV2),
                 pop: symbol!(library, c"cuCtxPopCurrent_v2", ContextPopCurrentV2),
                 synchronize: symbol!(library, c"cuCtxSynchronize", ContextSynchronize),
+                stream_synchronize: symbol!(library, c"cuStreamSynchronize", StreamSynchronizeRaw),
                 allocate: symbol!(library, c"cuMemAlloc_v2", MemAllocV2),
                 free: symbol!(library, c"cuMemFree_v2", MemFreeV2),
                 copy_from: symbol!(library, c"cuMemcpyHtoD_v2", MemcpyHtoDV2),
@@ -1954,40 +1957,58 @@ mod enabled {
             Ok(ContextHandle(context as usize))
         }
         pub(crate) fn synchronize(&self) -> Result<()> {
+            if crate::compute_drain::background() != 0 {
+                // a chunk expert stream is in flight: queue a few more of its copies behind the work being
+                // drained, then wait for the compute streams only (never for the copy stream)
+                crate::prefetch_point();
+                // SAFETY: caller guard makes its live owned context current; registered live streams.
+                return crate::compute_drain::timed(5, || crate::compute_drain::drain(|s| {
+                    check("cuStreamSynchronize", unsafe { (self.stream_synchronize)(s as *mut c_void) })
+                }));
+            }
             // SAFETY: caller guard makes its live owned context current.
             check("cuCtxSynchronize", unsafe { (self.synchronize)() })
         }
         pub(crate) fn allocate(&self, bytes: usize) -> Result<BufferHandle> {
+            crate::compute_drain::note_alloc("cuMemAlloc", bytes);
             let mut ptr = 0;
             // SAFETY: current-context guard; nonzero, bounded size validated
             // before mutation; valid u64 CUdeviceptr output on Linux64.
-            check("cuMemAlloc_v2", unsafe { (self.allocate)(&mut ptr, bytes) })?;
+            crate::compute_drain::timed(0, || check("cuMemAlloc_v2", unsafe { (self.allocate)(&mut ptr, bytes) }))?;
             if ptr == 0 {
                 return Err(Error::InvalidDriverValue("cuMemAlloc_v2"));
             }
             Ok(BufferHandle(ptr))
         }
         pub(crate) fn free(&self, buffer: BufferHandle) -> Result<()> {
+            crate::compute_drain::note_alloc("cuMemFree", 0);
             // SAFETY: uniquely owned allocation, owner context is current.
             // Poisoned/uncertain contexts never enter this operation.
-            check("cuMemFree_v2", unsafe { (self.free)(buffer.0) })
+            crate::compute_drain::timed(1, || check("cuMemFree_v2", unsafe { (self.free)(buffer.0) }))
         }
         pub(crate) fn copy_from(&self, buffer: BufferHandle, owned: &[u8]) -> Result<()> {
             // SAFETY: buffer owner is current, exact allocation size checked,
             // and the caller owns this staging allocation. It synchronizes on
             // both success/error and leaks staging on ambiguous completion, so
             // the pointer stays valid even if the call retains it after return.
-            check("cuMemcpyHtoD_v2", unsafe {
+            if crate::compute_drain::zero_memset() && owned.len() <= 1 << 20 && owned.iter().all(|b| *b == 0) {
+                // EXPERIMENT (chunk stream in flight): an all-zero upload is a device memset, which does not queue
+                // behind the expert copies on the host-to-device copy engine
+                return crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
+                    (self.zero)(buffer.0, 0, owned.len())
+                }));
+            }
+            crate::compute_drain::timed(2, || check("cuMemcpyHtoD_v2", unsafe {
                 (self.copy_from)(buffer.0, owned.as_ptr().cast(), owned.len())
-            })
+            }))
         }
         pub(crate) fn copy_to(&self, buffer: BufferHandle, owned: &mut [u8]) -> Result<()> {
             // SAFETY: valid owned writable staging of exactly the allocation
             // size; current owner context; caller synchronizes or leaks as
             // above. No borrowed output is passed directly to the driver.
-            check("cuMemcpyDtoH_v2", unsafe {
+            crate::compute_drain::timed(3, || check("cuMemcpyDtoH_v2", unsafe {
                 (self.copy_to)(owned.as_mut_ptr().cast(), buffer.0, owned.len())
-            })
+            }))
         }
         pub(crate) fn zero(&self, destination: u64, bytes: usize) -> Result<()> {
             if destination == 0 || bytes == 0 {
@@ -1995,9 +2016,9 @@ mod enabled {
             }
             // SAFETY: caller owns the current-context allocation and has
             // validated this exact nonzero extent before dispatch.
-            check("cuMemsetD8_v2", unsafe {
+            crate::compute_drain::timed(4, || check("cuMemsetD8_v2", unsafe {
                 (self.zero)(destination, 0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_mmq_weight(
             &self,
@@ -2011,9 +2032,9 @@ mod enabled {
             // SAFETY: the closed MMQ facade validates actual same-context,
             // disjoint whole raw source and padded destination allocations.
             // Owners stay borrowed until synchronize/pop, with poison on uncertainty.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_moe_down(
             &self,
@@ -2024,9 +2045,9 @@ mod enabled {
             // a checked ten-slot destination address and exactly10240 bytes.
             // Both allocations remain borrowed until sync and context restore;
             // ambiguous completion poisons their context before any later free.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, 10_240)
-            })
+            }))
         }
         pub(crate) fn copy_original_down_group(
             &self,
@@ -2039,9 +2060,9 @@ mod enabled {
             }
             // SAFETY: actual affine grouped Down producer and prompt arena
             // supply disjoint checked extents; both survive sync and pop.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, bytes)
-            })
+            }))
         }
         pub(crate) fn copy_moe_group_column(
             &self,
@@ -2052,9 +2073,9 @@ mod enabled {
             // a checked 64-column destination address and exactly2560 bytes.
             // Both allocations remain borrowed until sync and context restore;
             // ambiguous completion poisons their context before any later free.
-            check("cuMemcpyDtoD_v2", unsafe {
+            crate::compute_drain::timed(6, || check("cuMemcpyDtoD_v2", unsafe {
                 (self.copy_moe_down)(destination.0, source.0, 2560)
-            })
+            }))
         }
     }
 }
@@ -2747,3 +2768,11 @@ pub(crate) mod original_stager;
 ))]
 #[path = "original_file_expert_source_ffi.rs"]
 pub(crate) mod original_file_source;
+
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+))]
+#[path = "deferred_status_ffi.rs"]
+pub(crate) mod deferred_status;

@@ -488,10 +488,24 @@ fn original_serve_long_context_streamed_kv_smoke() {
         Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
     });
     let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
+    // LELEKA_PREFILL_STREAM_SEQ=1,0,1,0: the expert stream per pass (paired A/B inside one process)
+    let stream_seq: Vec<(i8, usize)> = env::var("LELEKA_PREFILL_STREAM_SEQ")
+        .map(|v| v.split(',').filter_map(|t| {
+            let mut parts = t.trim().splitn(2, ':');
+            Some((parts.next()?.parse().ok()?, parts.next().and_then(|d| d.parse().ok()).unwrap_or(0)))
+        }).collect()).unwrap_or_default();
     for pass in 0..repeat {
         crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
             prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
         }));
+        if !stream_seq.is_empty() {
+            let (v, depth) = stream_seq[pass % stream_seq.len()];
+            leleka_cuda_driver::compute_drain::set_issue_depth(depth);
+            // bit 0: the expert stream, bit 1: all-zero uploads as memsets while it is in flight
+            crate::qwen_forward::moe_weight_cache::PREFILL_STREAM_OVERRIDE.store((v & 1) as i8, std::sync::atomic::Ordering::Relaxed);
+            leleka_cuda_driver::compute_drain::set_zero_memset(v & 2 != 0);
+            eprintln!("long-smoke pass={pass} stream_override={v} depth={depth}");
+        }
         let started = std::time::Instant::now();
         let mut tokens = Vec::new();
         let outcome = stack

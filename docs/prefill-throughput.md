@@ -248,3 +248,101 @@ equal job 0708's reference of the same chunking:
 EXPERIMENTAL and off. Defaults of the other four switches are on. What remains: the expert DMA (claude/prefill-overlap), the GDN
 recurrence (155 ms, a 128-step FMA chain per token that cannot be reordered without changing bits), cuBLAS GEMMs at the tensor-core
 limit, per-layer host drains.
+
+## Expert stream overlap (branch `claude/prefill-overlap`, jobs 950-968, RTX 5090)
+
+Goal: hide the expert DMA of an 8192-token chunk (24,576 experts = 50.3 GB, i.e. every expert of all 48 layers at
+2.05 MB; a 16,000-token prompt moves it twice) under the mixers. The per-layer ring paid it layer by layer (moe.ring
+~1,110 ms of a 2,140 ms chunk after the prefill-kernels merge, 3,780 tok/s on 16,000 tokens).
+
+### What blocked the overlap (and what was removed)
+
+1. Every compute producer drained with `cuCtxSynchronize`, which also waits for the copy stream. All of them go through
+   `ffi::Api::synchronize`; while a chunk's expert stream runs (`compute_drain`, background stream registered by
+   `begin_prompt_stream`) it now waits for the legacy default stream and every registered compute stream except the
+   copy stream (all four stream creators register: Blas, Original schedule, owned copy, swap). Outside a chunk stream
+   it is the unchanged context-wide drain. The ring's own layer drain no longer syncs the copy stream either.
+2. `cuMemFree` synchronizes the whole device (per-layer GDN/QSA/PLE scratch, 6 MB per GDN layer): frees are queued
+   on the `Context` while the stream runs and executed when it ends (or past `LELEKA_PREFILL_DEFER_FREE_MIB`, 512);
+   the ring's per-layer status buffer is pooled.
+3. **The host-to-device copy engine is a FIFO.** Any other transfer of the compute path (synchronous H2D uploads,
+   D2H status readbacks) waits for all expert copies queued before it: model-free probe, job 955
+   (`scripts/h2d_copy_engine_probe.cu`): a 327 KB `cudaMemcpy` waits 0.13 ms behind 2 queued experts, 0.42 ms behind 8,
+   1.6 ms behind 32, 5.7 ms behind 128+ (= outstanding bytes / 36 GB/s); memsets, kernels and D2D copies do not queue.
+   With a deep queue the waits only moved from the ring into `moe.finish` (372 ms) and `inject` (650 ms) (job 953:
+   `PREFILL-SITE`/`PREFILL-STALL` call-site histograms). Fixes: an issuer thread (the Original's D-5) keeps only
+   `LELEKA_PREFILL_DEPTH` (default 2) entries outstanding on the copy stream, event-query paced, the compute thread
+   only waits until an entry is enqueued before ordering its stream after it; all-zero uploads become device memsets
+   while the stream runs (`LELEKA_PREFILL_ZERO_MEMSET=0` disables); the routed slot table (327 KB, non-zero) is
+   uploaded before the ring instead of after it.
+4. Not done (open, see below): ~1,100 small blocking H2D/D2H calls per chunk remain (status readbacks, shared-layer
+   weight uploads, GDN state staging, QSA tables); each costs up to the queue depth in latency and keeps the depth at 2.
+
+The stream copies *every* expert of every layer (prefill.cpp `stream_all`), while the per-layer ring copies only the
+routed ones: at 2,048 rows only ~60% of the experts are routed, so the stream is 20% slower there (jobs 961/962:
+1,330 vs 1,670 tok/s) and nearly free at 8,192 (~100% routed). It therefore starts at 4,096 rows
+(`STRATA_PREFILL_STREAM_MIN`); `LELEKA_PREFILL_STREAM=0` restores the per-layer ring everywhere.
+
+### Results (paired passes alternating inside one process, same binary and prompts, greedy 16 tokens)
+
+| config | prompt | per-layer ring | expert stream | notes |
+| --- | --- | --- | --- | --- |
+| chunk 8192, tier off, depth 16 (job 960) | 8,000 | 3,764-3,784 | 4,367-4,406 | +16% |
+| chunk 8192, tier off, depth 16 (job 960) | 16,000 | 3,780 | 4,275-4,358 | +13% |
+| chunk 8192, tier off, depth sweep (job 958) | 16,000 | 3,795-3,799 | 2: 4,805-4,811; 4: 4,163-4,181; 8: 4,227-4,293; 16: 4,300-4,350; 32: 4,199 | depth 2 best |
+| chunk 8192, tier off, depth 2, 12 passes (job 963) | 16,000 | - | 4,789-4,851 | +27% |
+| chunk 8192, tier on (job 962, depth 16) | 8,000 / 16,000 | 3,573 / 3,625-3,686 | 4,499-4,528 / 4,631-4,654 | +26% |
+| chunk 2048 (jobs 961/962, stream forced) | 8,000 / 16,000 | 1,670-1,718 / 1,659-1,711 | 1,325-1,380 / 1,324-1,384 | -20%: off below 4096 rows |
+
+Greedy ids: identical between the two modes on every paired pass (8000 and 16000, chunk 8192 and 2048, tier off and
+on) and equal to job 0708's ids for the same chunking. With the tier on the 16000-token answer at chunk 8192 is a
+near-tie that the unmodified head already flips between passes (one OFF pass of job 962 answered `271,248069` instead
+of `198`); the stream's passes all gave `198`. Race hunt (job 963): 36 consecutive full 16,000-token prefills
+(12 plain, 12 with pseudo-random host delays between the copy enqueues `LELEKA_PREFILL_STREAM_JITTER`, 12 with the
+same jitter at depth 1): identical ids, no `CudaExecution`. `compute-sanitizer` racecheck/synccheck only see
+shared-memory hazards inside a kernel, which this change does not touch; the cross-stream ordering is by events
+(`copied`/`used` per ring slot), and the repeated runs under jitter are the evidence.
+
+### Copy rate, bytes per chunk, tier
+
+Every 8192-row chunk streams 24,576 entries x 3 copies of 682 KB = 50.3 GB (job 950+ `PREFILL-COPY`: per-entry event
+timing 35.5-36.5 GB/s, independent of queue depth and of concurrent kernels; `cudaHostAlloc` memory in the model-free
+probe 40.3-40.9 GB/s for 3x682 KB, 1x2 MB, depth 4-64, 1-2 streams; the registered bank is ~12% slower). With the stream
+the DMA is busy ~77% of the chunk (stream window 1.6-1.8 s for a 1.42 s copy floor at 35.5 GB/s). The VRAM expert tier
+(2048 slots per layer, 1891 lent) removes only ~0.6% of the entries at chunk 8192 (24,419 vs 24,576) and 4.7% at 2048
+(23,415): prefill with the tier streams essentially the same bytes. Chunk sizes above 8192 are not possible: the prompt
+arena, GEMM and MMQ shape checks are capped at 8192 rows (30+ sites, 81920-row MMQ layouts); bytes per token fall 4x
+from 2048 to 8192 as the per-chunk traffic is constant.
+
+### Late chunks (180,000-token prompt, job 915/957)
+
+Per-chunk time grows from 2,120 ms (position 0) to 2,480 ms (position 172k) on the unmodified head, of which QSA
+250 -> 537 ms and moe.ring 1,117 -> 1,200 ms; GDN is flat. Per-command profile (job 957, 8 -> 90k -> 164k):
+`qsa index+norm+rope run` 49 -> 167 -> 269 ms (the indexer scores every earlier block: ~1.4 ms per 1k positions per
+chunk), `kv append` 15 -> 36 -> 54 ms, `attend` flat 124 ms, proj Q/out flat. The indexer is the stage that grows with
+position; its kernels were not touched here.
+
+### Final defaults and the 180k prompt (jobs 965-968)
+
+- Queue depth (job 965, 16,000 tokens @8192, same process): depth 1 3,343; **2 4,805-4,821**; 3 4,238-4,310 tok/s
+  (per-layer ring 3,790); depth 2 is the default. The stream runs one expert (2 MB) ahead of its consumer, so the
+  copy engine is never idle for long but any other transfer waits at most ~2 MB / 36 GB/s.
+- Shipped defaults vs `LELEKA_PREFILL_STREAM=0`, separate processes (job 966, second and third pass): chunk 8192
+  8,000 tokens 4,851 / 4,844 vs 3,760 / 3,766 tok/s, 16,000 tokens 4,820 / 4,816 vs 3,796 / 3,778; chunk 2048
+  identical (1,670 vs 1,671 / 1,656 vs 1,655: the stream is off below 4096 rows). All greedy ids equal.
+- Chunk 4096 (job 967): stream = ring (2,598-2,601 vs 2,583-2,584 for 8,000 tokens; 2,593-2,598 vs 2,598 for 16,000),
+  ids equal: copying every expert costs what the overlap saves.
+- 180,000 tokens, tier on, chunk 8192 (job 968, passes alternating in one process): stream 40.9 s / 39.9 s
+  (4,397 / 4,508 tok/s) vs ring 51.0 s (3,532 tok/s) = +25..28%; identical ids. Per chunk (position 8k / 82k / 164k):
+  stream 1,680 / 1,773 / 1,905 ms (qsa 272 / 398 / 530, moe.ring 539 / 582 / 581, gdn 464, inject 85) vs ring
+  2,080 / 2,320 / 2,473 ms (moe.ring 1,057 / 1,169 / 1,186). The unmodified Original needs 39.4 s for the same prompt.
+  What still grows with position is the QSA indexer (above) and, slightly, the ring.
+
+### Merged copy path
+
+`claude/ledger`'s page-aligned expert supersets (+12% on the ring: DMA 36 -> 47 GB/s) are merged into the stream:
+stream entries carry the 4 KiB-aligned supersets, their slot offsets and the offsets of the exact pieces, and the
+gather reads the exact pieces there (`LELEKA_PREFILL_ALIGNED_COPY=0` turns both paths off). The schedule agent's
+deferred guard status (`LELEKA_PREFILL_DEFER_GUARDS=1`, experimental, default off; +1.6% in its A/B) is merged.
+Open: runs of consecutive experts per role in one copy / `cuMemcpyBatchAsync` (50-51 GB/s in the roofline probes), the
+~1,100 remaining blocking small copies per chunk, QSA indexer growth with position.

@@ -29,7 +29,8 @@ pub struct Policy {
     /// Below this new requests are refused with 503 `memory_pressure`.
     pub hard_floor: u64,
     /// Slack kept on top of `soft_floor` after the fixed footprint for the transients of one request
-    /// (a conversation checkpoint is ~118 MB, a prefix node state ~127 MB, import staging).
+    /// (a conversation checkpoint is ~118 MB, a prefix node state ~127 MB, import staging) and for lazy growth the plan does not model.
+    /// It is also the margin above the soft floor at which the caches stop admitting (see `Policy::admit_floor`).
     pub reserve: u64,
     /// Leaving a level needs this much margin above its threshold.
     pub hysteresis: u64,
@@ -55,12 +56,17 @@ pub struct Policy {
 }
 
 impl Policy {
+    /// Below this much available memory a cache stops admitting new entries (before anything has to be shed): `soft_floor + reserve`.
+    pub fn admit_floor(&self) -> u64 {
+        self.soft_floor.saturating_add(self.reserve)
+    }
     /// 4 GiB soft / 2 GiB hard floors (more on very large hosts), 75% of the elastic memory to an auto cache.
     pub fn for_host(mem_total: u64, laptop: bool) -> Self {
         Self {
             soft_floor: (4 * GIB).max(mem_total / 32 / MIB * MIB),
             hard_floor: (2 * GIB).max(mem_total / 64 / MIB * MIB),
-            reserve: GIB,
+            // 2 GiB: the first long request and the cache's own overhead grew the process by ~1 GiB beyond the plan in the real Codex CRM session (job 945)
+            reserve: 2 * GIB,
             hysteresis: GIB,
             cache_share_percent: 75,
             prefix_cap: if laptop { 24 * GIB } else { 96 * GIB },
@@ -559,8 +565,13 @@ mod tests {
         assert_eq!(auto_prefix_budget(Some(g(5)), &p, 0), 0);
         // job 922: 22 GiB available at open
         let b = auto_prefix_budget(Some(g(22)), &p, 0);
-        assert!(b > g(12) && b < g(13), "{b}");
+        assert!(b >= g(12) && b < g(13), "{b}"); // (22 - 4 - 2) x 75%
         assert!(auto_prefix_budget(Some(g(22)), &p, g(8)) < b);
+        // the real Codex CRM session (e2e job 945): 14,064 MiB available at open. The old rule granted 7,476 MiB and the host sat at 7.4 GiB
+        // available once the cache was full; the governor keeps soft floor + reserve (6 GiB) out and takes 75% of the rest
+        let crm = auto_prefix_budget(Some(14_064 * MIB), &p, 0);
+        assert!(crm > 5 * GIB + 800 * MIB && crm < 6 * GIB + 100 * MIB, "{crm}");
+        assert!(14_064 * MIB - crm > 7 * GIB + 900 * MIB, "at least ~8 GiB stays available with the cache full");
         assert_eq!(auto_prefix_budget(Some(g(1000)), &p, 0), g(96));
     }
 

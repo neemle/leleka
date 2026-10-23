@@ -213,6 +213,8 @@ struct Inner {
     counters: Counters,
     ledger: Ledger,
     vram: Mutex<Option<crate::plan::VramPlan>>,
+    /// (predicted available after the fixed footprint, available measured after the stack opened)
+    post_load: Mutex<Option<(u64, u64)>>,
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     guarded: Mutex<Option<Guarded>>,
     stop: AtomicBool,
@@ -261,6 +263,7 @@ impl Governor {
                 counters: Counters::default(),
                 ledger: Ledger::new(),
                 vram: Mutex::new(None),
+                post_load: Mutex::new(None),
                 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
                 guarded: Mutex::new(None),
                 stop: AtomicBool::new(false),
@@ -383,6 +386,25 @@ impl Governor {
                 Err(refusal)
             }
         }
+    }
+
+    /// Compare the plan's prediction with what the host really has after the stack opened, log the error when it matters and keep it for the
+    /// report (`plan_check`). Returns `actual - predicted` in bytes (negative: the footprint was bigger than planned).
+    pub fn note_post_load(&self, actual_available: Option<u64>) -> Option<i64> {
+        let predicted = lock(&self.inner.plan).as_ref().and_then(|p| p.available_after_fixed)?;
+        let actual = actual_available?;
+        *lock(&self.inner.post_load) = Some((predicted, actual));
+        let error = i128::from(actual) - i128::from(predicted);
+        let error = i64::try_from(error).unwrap_or(if error < 0 { i64::MIN } else { i64::MAX });
+        if error.unsigned_abs() > 512 * MIB {
+            self.log(&format!(
+                "WARNING: the startup plan predicted {} available after the fixed footprint, the host has {} after the stack opened ({:+} MiB): the footprint constants are off, caches are sized from the measured value",
+                gib(predicted),
+                gib(actual),
+                error >> 20
+            ));
+        }
+        Some(error)
     }
 
     pub fn set_plan(&self, plan: Plan) {
@@ -783,6 +805,7 @@ impl Governor {
             "inventory": self.inventory().to_json(),
             "ledger": self.inner.ledger.to_json(),
             "vram": &*lock(&self.inner.vram),
+            "plan_check": lock(&self.inner.post_load).map(|(p, a)| json!({"predicted_available_after_fixed": p, "actual_available_after_open": a, "error_bytes": i128::from(a) - i128::from(p) as i128})),
             "transitions": &*lock(&self.inner.transitions),
         })
     }

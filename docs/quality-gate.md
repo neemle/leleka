@@ -1,14 +1,9 @@
 # Model quality gate: the Rust/CUDA port (Original mode17 serve path) against the unmodified Original
 
 Status: measured on the RTX 5090 (driver 595.99.02, CUDA 13.2.86), 2026-10-17/18. Branch `claude/quality-gate` (port = `claude/port-gpu-bringup`
-6b94e7c, seed on by default, + the stop-set fix below). Model: Qwen3.8-Flash-Next IQ3_S, KAR level-2 PLE, MTP pack `data/mtp-rt`.
+6b94e7c, seed on by default, + the stop-set fix below; merged with the bring-up head 4f7c461 afterwards). Model: Qwen3.8-Flash-Next IQ3_S, KAR level-2 PLE, MTP pack `data/mtp-rt`.
 Original = `stra169-ladder/build-sm120/strata` (sha256 714deada...), the build behind jobs 809/980; the `numerics-orig` build (diagnostic dump
 patches compiled in) reproduces it bit for bit on the reads (arm R6: all 612 rows, difference exactly 0).
-
-**Pending at the time of writing (queued behind other agents' jobs, run `q_analyze.py` and `q_ladder.py` when they finish):**
-`9968-quality-orig-retrieval-read` (Original log-probabilities along its 100k/180k answers), `9969-quality-port-retrieval-fixed` (port after the stop-set
-fix, free and forced along those answers: section R of the report) and `9970-quality-ladder-p1` (layer-by-layer localisation of the one outlier row, section 9.2).
-Everything else in this document is measured.
 
 ## 1. Method
 
@@ -93,11 +88,11 @@ The port's own envelope (arms against P1) is the same size as the Original's: p9
 input token is `<think>` (248068). Original (windows read, batched-prompt read, near-CPU, GGUF, all configurations): 198 at -0.51..-0.74 over
 271 at -0.65..-0.92, except two configurations that put 271 first (R3 by 0.03, R4 repeat 1 by 0.45); port: 271 at -0.21..-0.35, 198 at
 -1.23..-1.66 in all six arms, including the all-CPU-experts arm. So the port's value lies 0.3-0.7 nats beyond the Original's most extreme
-configuration (d_top1 up to 1.36 against the R1 value). All other 3671 pooled port rows are inside the envelope. Localisation: section 8.
+configuration (d_top1 up to 1.36 against the R1 value). All other 3671 pooled port rows are inside the envelope. Localisation (section 9.2): the residual stream of that row is ordinary, so it is a high-gain row, not a fault.
 
 **Verdict of section 3:** the port's deviation distribution equals the Original's self-deviation (pooled medians, p99 within +6 %, flip rate 2.15 % vs 2.22 %,
 flip margins <= 0.41 except one 0.56 whose port margin is 0.02, i.e. a coin flip in both engines); one row (above) is outside and not yet explained
-at layer level. No evidence of a systematic numerical error in the dense path, the KAR PLE source, the expert paths (CPU, VRAM static, adaptive, PCIe 0)
+at the logit level but localised in section 9.2 as a normal-sized residual difference on a high-gain row. No evidence of a systematic numerical error in the dense path, the KAR PLE source, the expert paths (CPU, VRAM static, adaptive, PCIe 0)
 or the speculative window shapes.
 
 ## 4. Open question 1: corpus prompt 2 (diverges at token 4; the Original stops at 90, the port runs to 128)
@@ -176,39 +171,57 @@ themselves (P5 against P1 is smaller than P2/P3/P4 against P1), and it adds no r
    backend, the smokes and the laptop probe used the GGUF `tokenizer.ggml.eos_token_id` alone = 248046. Evidence from the 100k/180k retrieval run (job 9966,
    before): after the answer `...**4817-QX**.` the model emits `<|endoftext|>`; the Original stops (83 and 63 tokens), the port went on emitting
    `<|im_start|>` until `max_new` (87 tokens at 100k, where it later hit `<|im_end|>`; **600 tokens at 180k**). After: `original_stop_tokens()` returns
-   {eos, 248044} for the request and the text sink; unit test `the_stop_set_is_the_originals_endoftext_and_im_end`. After-evidence (job 9969)
-   is in section 10 if the queue has run it.
-2. **Outlier row `<think>` at position 66 of prompt 1 (open).** A 1.1-nat disagreement on a 0.4-nat near tie, in all configurations of the port and
-   outside every configuration of the Original; the other special-token row (`</think>` input, position 68) agrees to 0.000 but is a 0.99-confidence row,
-   so it does not test the hypothesis. Hypothesis: the input handling of special token ids (embedding / PLE hash row of 248068). Job 9970
-   (`9970-quality-ladder-p1.sh`, `q_ladder.py`) dumps the residual after every layer half in both engines for that path and reports the first frame at which the row departs.
+   {eos, 248044} for the request and the text sink; unit test `the_stop_set_is_the_originals_endoftext_and_im_end`. After (job 9969, same prompts, same 600-token allowance): the free run stops on `<|endoftext|>` after **83** tokens at 100k (the Original's length) and
+   **68** at 180k (was 600); the forced run produces exactly the Original's 83 and 63 tokens and stops there. Re-confirmed.
+2. **Outlier row `<think>` at position 66 of prompt 1: localised, not a defect.** Job 9970 dumped the residual after every layer half in both engines (port
+   teacher-forced, `numerics-orig` Original through the windows, same path: prompt 1 + its first 22 tokens, 25 common rows). Relative L2 of port against Original
+   at position 66, frame by frame: **0 at frame 0** (embedding / PLE of the `<think>` input identical, which rules out the special-token input hypothesis),
+   1.2e-3 at frame 1 and then within 0.8-2.3x of the median over the other 24 rows at every frame (rank 4-17 of 25), 0.134 at the last frame against a median of 0.099
+   (rank 8/25). Rows 88, 77 and 81 differ more (mean 0.42 / 0.34 / 0.25 over frames 8-95) without any argmax flip. There is no frame where the row departs from the
+   others, so there is no layer-level fault to fix: the 0.13 residual difference is the usual size (earlier port-vs-Original ladders: 0.055-0.09 median at the last
+   frames), and this row is a high-gain row for the 198/271 pair (a 0.4-nat tie in the Original, whose own configurations already move it by 0.9 nats of margin).
+   The port's six arms agree with each other because they share one dense path whose offset from the Original is fixed, while the Original's envelope arms share the Original's.
+   Residual risk: one row of 612 per arm lies outside the Original's envelope; the evidence is that it is rounding on a sensitive row. A second sample of rows
+   whose input is a decode-time special token (thinking-mode traffic) would tighten this; not done.
 
 ## 10. Long-context retrieval at 100k and 180k tokens (same ids as jobs 915/916: `long-180k/prompt{100000,180000}.ids`, needle `4817-QX`)
 
-Port (job 9966, integrated defaults: adaptive tier + seed, chunk 8192, int8 KV streamed, 600 new tokens) against the Original (job 9964, static tier,
-`--prefill 8192`, same KV streaming, `GEN 600`):
+Port (jobs 9966 before / 9969 after the stop-set fix; integrated defaults: adaptive tier + seed, chunk 8192, int8 KV streamed, up to 600 new tokens) against the
+Original (job 9964: static tier, `--prefill 8192`, same KV streaming, `GEN 600`).
 
-| prompt | engine | answer | tokens | first differing token |
-| --- | --- | --- | --- | --- |
-| 100k | Original | "...<think>...Remember this: the secret passcode is 4817-QX...</think> The secret passcode is **4817-QX**." then stop | 83 | |
-| 100k | port | same wording until token 61 (one word differs), same final answer, then `<|endoftext|><|im_start|>x3<|im_end|>` | 87 | 61 |
-| 180k | Original | same structure, passcode **4817-QX**, stop | 63 | |
-| 180k | port | passcode **4817-QX**, then `<|endoftext|>` and 500+ junk tokens (the stop-set defect) | 600 | 30 |
+| prompt | engine | answer | tokens |
+| --- | --- | --- | --- |
+| 100k | Original | `<think>` ... "Remember this: the secret passcode is 4817-QX" ... `</think>` "The secret passcode is **4817-QX**." then `<|endoftext|>` | 83 |
+| 100k | port, before fix | same, then `<|endoftext|><|im_start|>` x3 `<|im_end|>` | 87 |
+| 100k | port, after fix | same, stops on `<|endoftext|>` | 83 |
+| 180k | Original | same structure, **4817-QX**, stop | 63 |
+| 180k | port, before fix | **4817-QX**, then `<|endoftext|>` and junk to the limit | 600 |
+| 180k | port, after fix | **4817-QX**, stops on `<|endoftext|>` | 68 |
 
-Both engines retrieve the passcode at 100k and 180k; the wording diverges at token 61 / 30 (a different word choice inside the same sentence). The first 5 tokens are
-identical, as are all tokens before the divergence. The teacher-forced comparison at the divergence (the Original reading its own 83/63-token answers
-behind the batched prompt: job 9968; the port forced along them: job 9969) is queued; its table is `q_analyze.py` section R once the data exist.
+**Retrieval verdict: both engines retrieve the passcode at 100k and 180k.** The free answers first differ at token 61 (100k) and 30 (180k): at those rows
+the Original has 1151 at -0.717 over 6941 at -0.778 (100k; port -0.756 / -0.763) and 430 at -1.086 over 506 at -1.142 (180k; port 506 -1.112 over 430 -1.145),
+i.e. margins of 0.06 and 0.06 in the Original and 0.01 and 0.03 in the port: coin flips, not a long-context error.
+
+Teacher-forced along the Original's whole answers (Original: batched prompt, the answer through the verify windows, job 9968; port: forced pass, job 9969), top-16 per row:
+
+| prompt | rows | d_top1 med / p99 / max | dmax16 p99 / max | flips | stop token lp / rank (Original; port) |
+| --- | --- | --- | --- | --- | --- |
+| 100k | 82 | 0.000 / 0.230 / 0.328 | 2.77 / 3.30 | 0 | -0.003 / 1 ; -0.005 / 1 |
+| 180k | 62 | 0.000 / 0.100 / 0.137 | 1.46 / 1.55 | 1 (Original margin 0.124) | -0.003 / 1 ; -0.003 / 1 |
+
+Against the short-context tolerances: 180k is inside; at 100k the p99 (0.23, the largest or second largest of 82 values) is 0.01 over the 0.22 line, the maximum 0.33 is inside 0.43, no flips.
+The forced runs produced exactly 83 and 63 tokens and stopped on the stop token. The Original's row at position 99999 (first answer row) is not logged by its resumed request.
 
 ## 11. Rerun
 
 ```
 # data and requests (server): scripts/quality/q_prep.py builds cases/ and force/ from the job-809 Original log and the port logs
-# Original: holder jobs scripts/quality/jobs/991..995, 9964, 9967, 9968 (orig_run in q-common.sh); port: 9216-9218, 9966, 9969, 9970, 9973
+# Original: holder jobs scripts/quality/jobs/991..995, 9964, 9967, 9968, 9970 (orig_run in q-common.sh); port: 9216-9218, 9966, 9969, 9970, 9973
 python3 scripts/quality/q_analyze.py ~/work/gpu-runs/quality --md report.md     # envelope, port arms, divergences, EOS, verdict, long prompt
 python3 scripts/quality/q_ladder.py ~/work/gpu-runs/quality/ladder 66            # layer-level localisation of one row
 ```
 
-Binaries: port test exe built in WSL from `claude/quality-gate` (`q-4`, sha256 8618cc61...). Everything under `scripts/quality/` is offline analysis or holder
+Binaries: port test exe built in WSL from `claude/quality-gate` (`q-4`, sha256 8618cc61..., built from 97227d8). Everything under `scripts/quality/` is offline analysis or holder
 jobs; nothing there runs in production serving.
 
 ## 12. Caveats

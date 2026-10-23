@@ -180,6 +180,10 @@ impl RunConfig {
             "original".into(),
             "--expert-source".into(),
             profile.expert_source.as_str().into(),
+            // The Original drafts over the MTP pack's draft vocabulary (draft_vocab.bin, 106k rows); without this the engine
+            // drafts over the full 248k-row head, about 0.2 ms more per draft step.
+            "--mtp-rt-dir".into(),
+            paths.mtp_pack().display().to_string(),
         ]);
         if let Some(value) = profile.prefill_capacity {
             args.extend(["--original-prefill-capacity".into(), value.to_string()]);
@@ -341,7 +345,7 @@ mod tests {
         assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
         assert!(text.contains("--gpu 0 --gpu-budget 25769803776 --context-tokens 262144"));
         assert!(text.contains("--kar-archive-fd {FD} --kar-provenance /data/leleka/qwen-iq3-s-l2-v4.kar.provenance.json"));
-        assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident"));
+        assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident --mtp-rt-dir /data/leleka/data/mtp-rt"));
         // The engine parser reads the first 14 arguments positionally.
         assert_eq!(args[..14].len(), 14);
         assert_eq!(args[12], "--context-tokens");

@@ -136,6 +136,37 @@ The laptop ceilings above are what the current machine state delivers; the opera
 and re-run `tools/microbench/run_laptop.sh` (about 6 minutes) before laptop targets are fixed. Everything laptop-related in sections 5-6 is
 therefore given in both columns.
 
+### 1.6 RTX 3080 laptop, Turbo mode (re-run 2026-10-24, branch `claude/laptop-opt`)
+
+The 2026-10-23 re-run (same binaries) was made twice: first in the OEM profile again (power limit 30 W, P5, memory 810 MHz, SW power cap + SW thermal
+slowdown active even at idle: every number identical to 1.5 within 5 %, i.e. 1.5 is that profile's property, not a measurement error), then, after the
+operator set Turbo mode, with the guarded runner `scripts/laptop/lap_run.sh` (preflight: P0, limit 130-140 W, no throttle reason; 1 Hz watchdog; logs
+`~/lopt/results/MB{1,2,3}_*`, joined as `roofline-laptop-turbo-2026-10-24.log`). Mean clocks during the GPU suite: SM 1,839 MHz, memory 7,151 MHz, 118 W,
+max 77 C. PCIe link gen 4 x8 (the card is wired x8 here).
+
+| quantity | OEM 30 W profile (1.5) | **Turbo (measured 2026-10-24)** | nameplate (A) |
+| --- | --- | --- | --- |
+| H2D pinned (hostalloc), 2 MB / 8 MB, 1 stream | 3.1 GB/s | **11.8 / 12.0 GB/s** (2 and 3 streams: same) | gen4 x8 about 13-14 GB/s |
+| H2D registered file mapping (`cuMemHostRegister` of the page cache) | 3.0-3.1 | **12.0 / 11.0** | |
+| H2D registered anonymous 4 KiB pages | 3.1 | **9.8 / 11.3** | |
+| H2D pageable (driver stages through its own pinned buffer), 2 MB / 8 MB | 3.1 | **7.4 / 7.8 GB/s** (host 275 us / 1,070 us per call, the calling thread is blocked) | |
+| D2H pinned / both directions | 3.2-3.3 / 3.2 | **12.4-12.7 / 12.1** (sum, not 2x) | |
+| 3 pieces per expert, 16 experts per call, pinned | 3.1 | **11.6-11.9** (1 expert per call: 11.2, 160 us host per expert) | |
+| VRAM read / write / copy | 40 / 41 / 36 | **445 / 437 / 426 GB/s** | 448 |
+| bf16 GEMM T = 8192 (gdn_qkv, qsa_q, 8192^3) | 5-8 TFLOP/s | **44.2 / 44.3 / 44.1 TFLOP/s**; fp16 43; int8 128-153 TOPS | 38-42 (A) |
+| bf16 GEMV T = 1 gdn_qkv (52 MB) / expert_down T = 10 | 38 GB/s | **390 GB/s** / 252 GB/s | |
+| host DRAM read, 1 / 2 / 4 / 8 / 16 threads (stream) | 14.8 / 21.9 / 24.6 / 26.5 / 26.3 | **13.8 / 18.2 / 20.4 / 20.1 / 23.8 GB/s** (2 MB random blobs: 8.7 / 14.0 / 19.9 / 20.6 / 24.3) | DDR4-3200 dual channel 51 peak |
+| PCIe pinned copy while N CPU readers stream blobs (PCIe + CPU = sum) | 3.0 + 9.8..21.5 = 12.8..24.2 | N=0: 9.1; **N=1: 7.7 + 9.0 = 16.6; N=4: 5.8 + 13.7 = 19.5; N=8: 5.8 + 16.0 = 21.8; N=16: 3.5 + 17.1 = 20.6** | |
+| kernel launch / graph chain gap / doorbell round trip | 3.5 / 2.05 / 4.2 us | 3.5 / **1.0** / **3.0 us** | WDDM-virtualised |
+| graph of 1000 empty nodes | 1.3 ms | 0.73 ms | |
+| thread ping-pong spin / futex | 0.15 / 1.85 us | 0.16 / 2.4 us | |
+
+Reading for the engine: with Turbo the GPU side becomes 11x faster (VRAM, compute) and the link 3.8x faster, but **host DRAM (about 24 GB/s mixed,
+not the 51 GB/s nameplate) and the link share it: while the CPU leg streams blobs the PCIe copy drops from 9-12 to 5.8 GB/s and the sum saturates at
+about 20-22 GB/s.** The 7-worker CPU expert pool and PCIe misses therefore compete for the same DRAM bandwidth, and the optimum worker count is the smallest
+one that reaches the sum (4-8 readers), as on the server. The pageable path (the mapped bank without registered pages) tops out at 7.4-7.8 GB/s with a
+blocked host thread; registering the file pages (`cuMemHostRegister`, 0.06 s for 2 GiB, file mapping read-only) gets the pinned 12 GB/s.
+
 ## 2. Model accounting (counted from `data/iq3_s/index.txt`, `native_experts.txt`, `include/strata/core/layout.hpp`)
 
 * 48 layers: **36 GDN** (all layers with l mod 4 != 3) and **12 QSA** (3, 7, ..., 47); hidden 2560, four hyper-connection streams (R = 10240
@@ -297,6 +328,16 @@ its floor. Chain of 4 steps + seed: 1.5 ms floor, 2.2 ms port, 1.2 ms Original.
 | decode, VRAM 2x larger (hit 0.80) | 189 | 0.46 GB of misses | |
 
 ### 5.2 RTX 3080 laptop
+
+**Turbo ideals (section 1.6 numbers, added 2026-10-24).** Dense chain 5.5 GB at 445 GB/s = **12.4 ms** per window (plus launch gaps, about 1.0 us per graph
+node). Misses at 3,133-4,400 VRAM slots (hit rate 0.50-0.55, about 1.0-1.2 GB per window) over the PCIe + CPU sum of 20-22 GB/s: **50-60 ms**; the serial
+window is therefore about 65-70 ms, and with 2.0-2.5 accepted tokens per window the decode ideal is **29-38 tok/s** (3 tokens per round: 43-46 tok/s; with
+perfect overlap of chain and misses 40-50). Prefill is bound by streaming the bank (50.3 GB per chunk) over the link: pinned/registered 11.8 GB/s = 4.3 s per
+chunk (**480 tok/s at 2048, 1,900 tok/s at 8192**); through the pageable path 7.5 GB/s = 6.7 s (305 / 1,220 tok/s). The bf16 GEMM floor is 2.3 s per 8192 chunk
+(3,500 tok/s) so it is link-bound at every chunk size; the page cache holds only about 30-34 of the 50 GB, so a chunk also pays NVMe reads for the rest unless the
+bank is read ahead.
+
+The two columns below are the OEM 30 W profile (section 1.5) and nameplate.
 
 Two columns, because the machine is power-capped (1.5). Laptop VRAM is 16 GB: dense weights 5.2 GB + KV + workspace leaves about 9 GB, i.e. about
 4,400 expert slots (18 % of the bank), hit rate about 0.55 **A** (between 0.41 at 2048 and 0.68 at 9,971 slots). The experts are file-mapped

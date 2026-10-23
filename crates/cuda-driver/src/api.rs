@@ -112,6 +112,7 @@ mod enabled {
             if handle.is_null() {
                 return Err(Error::InvalidDriverValue("cuStreamCreate"));
             }
+            crate::compute_drain::register(handle as usize);
             Ok(Stream(handle as usize))
         }
         pub(crate) fn create_event(&self) -> Result<Event> {
@@ -193,6 +194,7 @@ mod enabled {
             })
         }
         pub(crate) fn destroy_stream(&self, stream: Stream) -> Result<()> {
+            crate::compute_drain::unregister(stream.0);
             // SAFETY: only called before enqueue or after proven completion.
             check("cuStreamDestroy_v2", unsafe {
                 (self.stream_destroy)(stream.0 as *mut c_void)
