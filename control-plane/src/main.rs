@@ -982,6 +982,8 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
                 attach_retry: runtime.attach_retry,
                 health_interval: runtime.health_interval,
                 cancel_drain_timeout: Duration::from_secs(20),
+                prefix_view: Some(state.prefix_cache.clone()),
+                memory_view: Some(state.memory.clone()),
             };
             Some(tokio::spawn(
                 strata_control::backend_worker::run_backend_worker(

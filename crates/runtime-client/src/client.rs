@@ -346,6 +346,8 @@ mod tests {
             loaded: Some(convert::loaded_to_proto(&loaded)),
             capabilities: Some(proto::Capabilities::default()),
             active_request_id: String::new(),
+            prefix_cache_json: String::new(),
+            memory_json: String::new(),
         };
         assert!(validate_snapshot(&snapshot).is_ok());
         snapshot
@@ -383,6 +385,8 @@ mod tests {
                 loaded: None,
                 capabilities: Some(proto::Capabilities::default()),
                 active_request_id: String::new(),
+            prefix_cache_json: String::new(),
+            memory_json: String::new(),
             }
         }
     }

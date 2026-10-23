@@ -27,9 +27,14 @@ mod platform{
   let args:Vec<String>=std::env::args().collect();
   if args.len()<2{return rust_bench_frontend::unbound_main();}
   // This is the process-entry leaf, before CUDA/native pool can start threads.
+  // SAFETY: set_var is sound only while no other thread touches the environment: this is the first action of the process-entry
+  // leaf (src/bin/native_expert_parity.rs `fn main`), before Driver::load/create_context (CUDA starts threads) or any native pool
+  // thread exists. `pub fn main` must therefore never be called from a multithreaded host.
   if std::env::var_os("STRATA_IQ_MT_MIN").is_none(){unsafe{std::env::set_var("STRATA_IQ_MT_MIN","1");}}
   let acquired:Result<i32,String>=(||{let driver=Driver::load().map_err(|e|e.to_string())?;let device=driver.device(0).map_err(|e|e.to_string())?;let context=device.create_context(isize::MAX as usize).map_err(|e|e.to_string())?;
    // All expert owners die inside run; actual Context is closed afterwards.
+   // SAFETY: `run`'s contract asks for process entry before any thread; the CUDA context above violates that, which is benign only
+   // because STRATA_IQ_MT_MIN was set above, so run()'s absent-only setenv branch is never taken.
    let code=unsafe{rust_bench_frontend::run(&args,||NativeGpu::new(&context))};
    let close=context.close().map_err(|e|e.to_string());if code!=0{return Ok(code);}close?;Ok(0)
   })();match acquired{Ok(code)=>code,Err(e)=>{eprintln!("{e}");1}}

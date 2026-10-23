@@ -74,6 +74,7 @@ struct Library(Handle);
 impl Drop for Library {
     fn drop(&mut self) {
         if !self.0.is_null() {
+            // SAFETY: self.0 is the non-null handle returned by this type's own dlopen; it is closed exactly once, here.
             unsafe {
                 libc::dlclose(self.0);
             }
@@ -102,6 +103,7 @@ impl Module {
         if ptx.last() != Some(&0) || entries.is_empty() {
             return Err(Error::InvalidDriverValue("NativeHead sealed PTX"));
         }
+        // SAFETY: NUL-terminated literal name; the returned handle is owned by `Library` (dlclose on Drop) and null-checked next.
         let library = Library(unsafe {
             libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
         });
@@ -109,6 +111,7 @@ impl Module {
             return Err(Error::LibraryUnavailable);
         }
         fn sym(l: &Library, n: &'static CStr) -> Result<Handle> {
+            // SAFETY: the handle is a live dlopen handle and the symbol name is a NUL-terminated literal; null is rejected right below.
             let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
             if p.is_null() {
                 Err(Error::MissingSymbol(n.to_str().unwrap_or("NativeHead ABI")))
@@ -118,6 +121,8 @@ impl Module {
         }
         macro_rules! symbol {
             ($n:literal,$t:ty) => {
+                // SAFETY: p is the non-null address of the named libcuda export and the target type is that export's C signature
+                // (a plain pointer-sized fn pointer on 64-bit Linux, the only target this module is compiled for).
                 unsafe { std::mem::transmute::<Handle, $t>(sym(&library, $n)?) }
             };
         }
@@ -136,6 +141,8 @@ impl Module {
             .map_err(|_| Error::HostAllocation)?;
         let operation = (|| {
             let mut h = std::ptr::null_mut();
+            // SAFETY: arch_ptx::image yields the 'static, NUL-terminated PTX (NUL checked at entry; sm86 companions come from
+            // sealed_ptx::pinned which re-checks it); `m` is a valid out-pointer and the driver is done with the image on return.
             check("cuModuleLoadData", unsafe {
                 load(&mut h, crate::arch_ptx::image(ptx).as_ptr().cast())
             })?;
@@ -146,6 +153,8 @@ impl Module {
             for &name in entries {
                 let c = std::ffi::CString::new(name).map_err(|_| Error::InvalidSize)?;
                 let mut f = std::ptr::null_mut();
+                // SAFETY: the module handle was loaded just above and is still owned by `owner`; the entry name is a 'static
+                // NUL-terminated literal; the function out-pointer is valid.
                 check("cuModuleGetFunction", unsafe {
                     function(&mut f, h, c.as_ptr())
                 })?;
@@ -183,6 +192,11 @@ impl Module {
         for arg in c.args.iter_mut() {
             c.pointers.push(arg.pointer());
         }
+        // SAFETY: the function belongs to the module this owner still holds (unloaded only by close_inner/Drop); `stream` is a
+        // handle of a live stream owner that is synchronized before it is destroyed; every pointer in `pointers` was rebuilt
+        // just above to point into the boxed, never-resized argument storage with the size/type the kernel's .param declares;
+        // the driver copies the parameter bytes during this call (also under stream capture), so the storage need not
+        // outlive it. Argument/PTX parameter agreement is a producer contract checked by the GPU parity tests, not here.
         check("cuLaunchKernel", unsafe {
             (self.launch)(
                 f as Handle,
@@ -204,6 +218,8 @@ impl Module {
     }
     fn close_inner(&mut self) -> Result<()> {
         if let Some(h) = self.handle.take() {
+            // SAFETY: the handle was loaded by this owner and is taken (Option::take) so it is unloaded at most once; on failure the
+            // library is forgotten so the stored fn pointers stay valid. Callers drain the stream first; unload is not a fence.
             let result = check("cuModuleUnload", unsafe { (self.unload)(h as Handle) });
             if result.is_err() {
                 if let Some(l) = self.library.take() {

@@ -268,6 +268,29 @@ pub async fn slots(State(state): State<AppState>) -> Response {
     )
 }
 
+/// `POST /v1/prefix_match`: how many tokens of a prompt this runtime's prefix cache holds, for a pool router.
+/// Body `{"block_hashes": ["<16 hex>", ...], "namespace": "<16 hex>"}`: the chain values of the prompt's full blocks in order
+/// (see `docs/prefix-cache.md`); `namespace` is optional. The answer comes from the engine's last summary.
+pub async fn v1_prefix_match(State(state): State<AppState>, body: Bytes) -> Response {
+    let parsed: Result<Value, _> = serde_json::from_slice(&body);
+    let Ok(request) = parsed else {
+        return reply(StatusCode::BAD_REQUEST, json!({"error": {"message": "the body must be a JSON object", "type": "invalid_request"}}));
+    };
+    let hashes: Option<Vec<String>> = request["block_hashes"]
+        .as_array()
+        .and_then(|list| list.iter().map(|h| h.as_str().map(str::to_owned)).collect());
+    let Some(hashes) = hashes else {
+        return reply(StatusCode::BAD_REQUEST, json!({"error": {"message": "block_hashes must be an array of hex strings", "type": "invalid_request"}}));
+    };
+    match state.prefix_cache.prefix_match(request["namespace"].as_str(), &hashes) {
+        Ok(answer) => reply(StatusCode::OK, answer),
+        Err(error) => reply(
+            StatusCode::BAD_REQUEST,
+            json!({"error": {"message": format!("{error:?}: at most {} lowercase-hex 16-digit chain values", crate::prefix_view::MAX_HASHES), "type": "invalid_request"}}),
+        ),
+    }
+}
+
 /// `GET /v1/status`: what this server is and does, for a client that would rather ask than guess.
 pub async fn v1_status(State(state): State<AppState>) -> Response {
     reply(StatusCode::OK, status_value(&state).await)
@@ -302,7 +325,7 @@ async fn status_value(state: &AppState) -> Value {
         value["at"] = json!(now_s());
         value
     });
-    json!({
+    let mut body = json!({
         "service": "strata", "model": state.model,
         "loaded": is_loaded(&worker), "auto_load": state.control.is_some(),
         "structured_output": {"formats": ["json_object", "json_schema"], "method": "prompt_and_validate",
@@ -319,7 +342,14 @@ async fn status_value(state: &AppState) -> Value {
                      "last_request_at": last_at},
         "last_timings": timings,
         "machine": {"at": now_s(), "gpu": null, "ram": null},
-    })
+        "memory": state.memory.status(),
+    });
+    // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
+    let prefix = json!(state.prefix_cache.status());
+    if !prefix.is_null() {
+        body["prefix_cache"] = prefix;
+    }
+    body
 }
 
 /// `GET /settings`.

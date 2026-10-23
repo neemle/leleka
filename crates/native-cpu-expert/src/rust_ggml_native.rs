@@ -185,6 +185,8 @@ unsafe fn f16_ph_dot(row: &[u8], y: &[u16]) -> f32 { unsafe {
 }}
 
 pub(super) unsafe fn convert_bf16(x: &[f32], y: &mut [u16]) -> bool {
+    // bf16_convert stores 32 u16 per step through a raw pointer; keep the destination at least as long as the source.
+    assert_eq!(x.len(), y.len());
     if !BF { return false; }
     // Actual caller owns initialized length-matched destination and admitted CPU.
     unsafe { bf16_convert(x, y); }
@@ -226,4 +228,22 @@ pub(super) unsafe fn signed_pairs(x: __m256i,y: __m256i) -> Option<__m256> { uns
 #[target_feature(enable = "avxvnniint8,avx2")]
 unsafe fn signed_native(x: __m256i,y: __m256i) -> __m256 {
     _mm256_cvtepi32_ps(_mm256_dpbssd_epi32(_mm256_setzero_si256(),x,y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // bf16_convert stores 32 u16 per step through a raw pointer: a destination shorter than the source must be refused first
+    // (independent of whether this build compiles the AVX512-BF16 branch).
+    #[test]
+    fn convert_bf16_refuses_a_destination_shorter_than_the_source() {
+        let x = [1.0f32; 40];
+        let mut y = [0u16; 39];
+        // SAFETY: the length assert is the first statement; no vector store happens for a mismatched pair.
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { convert_bf16(&x, &mut y) }));
+        assert!(refused.is_err());
+        let mut z = [0u16; 40];
+        // SAFETY: equal lengths; without the compiled BF16 branch this returns false without touching `z`.
+        let _ = unsafe { convert_bf16(&x, &mut z) };
+    }
 }

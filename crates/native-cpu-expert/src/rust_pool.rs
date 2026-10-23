@@ -32,6 +32,10 @@ struct Shared {
 // epoch-tagged CAS claims a disjoint global row interval. No row is accessed by
 // another claim. Host mutates batch/activation storage only after done AND parked.
 // Both waits are required: a delayed sleeper carries its OLD epoch into claim.
+// `batch.jobs` holds raw pointers into CALLER memory that dangle between calls; they are dereferenced only after a
+// successful claim of the epoch that published them, and `done == tasks` then `parked == n` precede every return.
+// A panicking host is caught by ffi::NativePool, which drops (stops + joins) this pool before the borrows end; a
+// panicking worker never reaches `done`, so the host aborts after 60 s instead of returning to the caller.
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
 fn allocated<T:Default>(n:usize)->Result<Vec<T>>{let mut v=Vec::new();v.try_reserve_exact(n).map_err(|_|Error::Allocation)?;v.resize_with(n,T::default);Ok(v)}
@@ -43,6 +47,10 @@ impl Shared {
   // uniquely owns [g0,g1); batch remains alive through done+parked barriers.
   unsafe {self.execute(i);}self.done.0.fetch_add(1,Ordering::Release);
  }}
+ /// # Safety
+ /// The caller holds a successful epoch-tagged claim of task `i` (so `batch` is published and immutable, and every
+ /// gate/up/down/activation/output pointer in `batch.jobs[..count]` is live until the done+parked barriers). Task `i` owns
+ /// the row interval `[rows*i/tasks, rows*(i+1)/tasks)`; `rows == count*per` so `at/per < count` for every row.
  unsafe fn execute(&self,i:usize){unsafe {
   let b=&*self.batch.get();let per=match b.mode{5=>FF,6=>H,_=>2*FF+H};let mut at=b.rows*i/b.tasks;let end=b.rows*(i+1)/b.tasks;
   while at<end{let e=at/per;debug_assert!(e<b.count);let r0=at%per;let r1=per.min(r0+end-at);let j=b.jobs[e];let nr=j.rows as usize;let f=b.format;let gate=std::slice::from_raw_parts(j.gate,f.up_off);let up=std::slice::from_raw_parts(j.up,f.up_off);let down=std::slice::from_raw_parts(j.down,f.bytes-f.down_off);
@@ -84,7 +92,7 @@ impl NativePool {
   let mut out=Self{shared,workers:Vec::new()};out.workers.try_reserve_exact(n).map_err(|_|Error::Allocation)?;for i in 0..n{let shared=Arc::clone(&out.shared);let core=cores.get(i).copied().unwrap_or(-1);out.workers.push(thread::Builder::new().name(format!("strata-expert-{i}")).stack_size(stack).spawn(move||shared.worker(core)).map_err(|_|Error::Allocation)?);}Ok(out)
  }
  pub fn workers(&self)->Result<usize>{Ok(self.workers.len())}
- fn phase(&mut self,mode:u32,rows:usize){self.shared.wait_parked();let tasks=3*(self.shared.n+1);unsafe {let b=&mut*self.shared.batch.get();b.mode=mode;b.rows=rows;b.tasks=tasks;}self.shared.done.0.store(0,Ordering::Relaxed);let e=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((e as u64)<<32)|((tasks as u64)<<16),Ordering::Release);self.shared.publish();self.shared.drain(e);self.shared.wait_done(tasks);self.shared.wait_parked();}
+ fn phase(&mut self,mode:u32,rows:usize){self.shared.wait_parked();let tasks=3*(self.shared.n+1);/* SAFETY: wait_parked() above proves every worker finished its previous drain and holds no claim, so the host is the only accessor of `batch` until the Release store of `head` below publishes it. */unsafe {let b=&mut*self.shared.batch.get();b.mode=mode;b.rows=rows;b.tasks=tasks;}self.shared.done.0.store(0,Ordering::Relaxed);let e=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((e as u64)<<32)|((tasks as u64)<<16),Ordering::Release);self.shared.publish();self.shared.drain(e);self.shared.wait_done(tasks);self.shared.wait_parked();}
  pub fn compute_batch(&mut self,jobs:&mut [PreparedJob])->Result<()> {
   if !(1..=MAX_JOBS).contains(&jobs.len()){return Err(Error::Shape);}let gu=jobs[0].gu;let down=jobs[0].down;if jobs.iter().any(|j|j.gu!=gu||j.down!=down){return Err(Error::Shape);}let f=NativeFmt::new(gu.kind(),down.kind())?;
   // Validate the ENTIRE batch before touching quantized operands or publication.

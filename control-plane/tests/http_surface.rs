@@ -195,6 +195,9 @@ fn normalized(path: &str, mut value: Value) -> Value {
                     "machine",
                     "dialects",
                     "last_timings",
+                    // Rust-only extensions (docs/prefix-cache.md, docs/memory-safety.md)
+                    "prefix_cache",
+                    "memory",
                 ],
             );
             if let Some(activity) = value.get_mut("activity") {

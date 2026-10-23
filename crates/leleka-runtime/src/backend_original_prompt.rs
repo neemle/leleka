@@ -19,6 +19,10 @@ pub(crate) struct PromptOptions {
     pub force_batched: bool,
     pub verify_width: usize,
     pub auto_max: usize,
+    /// Prefix cache: every batched chunk ends on a multiple of `grid` (0 = off, the Original's cuts). The state
+    /// after such a chunk is a pure function of the tokens before it, whichever request read them, so it can be
+    /// shared between sessions and a request resumed from it reads exactly the chunks a full read would.
+    pub grid: usize,
 }
 impl PromptOptions {
     pub(crate) const fn original_mode17(context_tokens: usize) -> Self {
@@ -31,6 +35,7 @@ impl PromptOptions {
             force_batched: false,
             verify_width: 4,
             auto_max: 8192,
+            grid: 0,
         }
     }
 }
@@ -130,6 +135,7 @@ impl<'a> PromptPlan<'a> {
             || !(1..=4).contains(&options.verify_width)
             || embedding_rows.is_some_and(|rows| rows.len() != prompt.len())
             || reread_to.is_some_and(|end| end == 0 || end > resume)
+            || (options.grid != 0 && (options.grid % 256 != 0 || options.grid > admitted_capacity))
         {
             return Err(PlanError::InvalidInput);
         }
@@ -193,7 +199,10 @@ impl Iterator for PromptPlan<'_> {
                 PromptPath::Verify => self.options.verify_width,
                 PromptPath::FinalSeed => unreachable!("seed is outside conditioning segments"),
             };
-            let count = width.min(self.end - self.position);
+            let mut count = width.min(self.end - self.position);
+            if self.options.grid != 0 && matches!(path, PromptPath::Batched { .. }) {
+                count = count.min(self.options.grid - self.position % self.options.grid);
+            }
             let first = self.position;
             self.position += count;
             return Some(PromptAction {
@@ -459,5 +468,62 @@ mod tests {
         assert_eq!(drive(PromptPlan::new(&tokens, 0, None, None, o, 8192).unwrap(), 4096, &mut r),
                    Err(DriveError::Contract("batched chunk exceeds the admitted capacity")));
         assert!(r.log.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    fn cuts(tokens: &[u32], resume: usize, o: PromptOptions, capacity: usize) -> Vec<(usize, usize)> {
+        PromptPlan::new(tokens, resume, None, None, o, capacity)
+            .unwrap()
+            .filter(|a| a.path != PromptPath::FinalSeed)
+            .map(|a| (a.first, a.count))
+            .collect()
+    }
+
+    #[test]
+    fn a_grid_puts_every_chunk_end_but_the_last_on_a_multiple_and_a_resume_on_the_grid_reads_the_same_chunks() {
+        let o = PromptOptions { grid: 512, prompt_cache: false, turn_token: None, root_min: 0, force_batched: true, ..PromptOptions::original_mode17(262144) };
+        let mut tokens = vec![7u32; 5000];
+        // turn tokens must not add cuts (the prefix cache has no turn/root cuts)
+        tokens[300] = 248_045;
+        tokens[3000] = 248_045;
+        for capacity in [512, 1024, 2048, 8192] {
+            let full = cuts(&tokens, 0, o, capacity);
+            let (last, rest) = full.split_last().unwrap();
+            assert!(rest.iter().all(|(first, count)| (first + count) % 512 == 0), "{capacity}: {full:?}");
+            assert_eq!(last.0 + last.1, 4999);
+            assert!(full.iter().all(|(_, count)| *count <= capacity.min(512)));
+            // contiguous
+            assert!(full.windows(2).all(|w| w[0].0 + w[0].1 == w[1].0));
+            // resuming on any grid point reads exactly the remaining chunks of the full read
+            for resume in [512usize, 1024, 2560, 4608] {
+                let read = cuts(&tokens, resume, o, capacity);
+                let expected: Vec<_> = full.iter().copied().filter(|(first, _)| *first >= resume).collect();
+                assert_eq!(read, expected, "capacity {capacity} resume {resume}");
+            }
+        }
+        // a prompt that ends inside a block has a short last chunk, and a short prompt a single one
+        assert_eq!(cuts(&tokens[..700], 0, o, 2048), vec![(0, 512), (512, 187)]);
+        assert_eq!(cuts(&tokens[..100], 0, o, 2048), vec![(0, 99)]);
+    }
+
+    #[test]
+    fn a_grid_must_be_a_multiple_of_256_within_the_admitted_capacity() {
+        let tokens = vec![1u32; 3000];
+        for (grid, capacity, ok) in [(0, 1024, true), (256, 1024, true), (1024, 1024, true), (2048, 1024, false), (300, 2048, false), (512, 256, false)] {
+            let o = PromptOptions { grid, force_batched: true, ..PromptOptions::original_mode17(262144) };
+            assert_eq!(PromptPlan::new(&tokens, 0, None, None, o, capacity).is_ok(), ok, "grid {grid} capacity {capacity}");
+        }
+    }
+
+    #[test]
+    fn grid_zero_is_the_originals_plan() {
+        let o = PromptOptions { force_batched: true, ..PromptOptions::original_mode17(262144) };
+        let tokens = vec![3u32; 5000];
+        assert_eq!(cuts(&tokens, 0, o, 2048), vec![(0, 2048), (2048, 2048), (4096, 903)]);
+        assert_eq!(cuts(&tokens, 1000, o, 2048), vec![(1000, 2048), (3048, 1951)]);
     }
 }

@@ -18,7 +18,7 @@ pub(super) fn half(bytes:&[u8])->f32{
  let bits=if e==0{if m==0{sign}else{e=113;while m&1024==0{m<<=1;e-=1;}sign|(e<<23)|((m&1023)<<13)}}else if e==31{sign|0x7f800000|(m<<13)}else{sign|((e+112)<<23)|(m<<13)};
  f32::from_bits(bits)
 }
-pub(super) fn legacy_supported()->bool{unsafe{
+pub(super) fn legacy_supported()->bool{/* SAFETY: CPUID is architectural on x86_64; XGETBV is only executed after the OSXSAVE bit (ecx bit 27) was verified. */unsafe{
  if __cpuid(0).eax<7||__cpuid(1).ecx&(1<<27)==0{return false;}
  let c=__cpuid_count(7,0);_xgetbv(0)&0xe6==0xe6&&[16,17,30,31].iter().all(|b|c.ebx&(1<<b)!=0)&&c.ecx&(1<<11)!=0&&c.ecx&(1<<1)!=0
 }}
@@ -29,15 +29,15 @@ impl PlanarActivation{
   if x.is_empty()||x.len()>H||x.len()%32!=0{return Err(Error::Shape);}
   if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}
   if oracle_q8_zero_enabled(){
-   let mut q=[super::rust_types::Q8Zero::default();80];unsafe{super::rust_quant::q8_zero(x,&mut q[..x.len()/32]);}
+   let mut q=[super::rust_types::Q8Zero::default();80];/* SAFETY: avx2_ok() above (AVX2+FMA+F16C); x.len() <= H and % 32 == 0 so x.len()/32 <= 80 = q.len(). */unsafe{super::rust_quant::q8_zero(x,&mut q[..x.len()/32]);}
    self.0.nchunks=(x.len()/32)as i32;
    for (k,q) in q[..x.len()/32].iter().enumerate(){self.0.q[k*32..k*32+32].copy_from_slice(&q.qs);let d=half(&q.d.to_le_bytes());let s=q.qs.iter().map(|&v|v as i32).sum::<i32>();self.0.scale[k]=d;self.0.sum[k]=s;self.0.hx[k]=d*s as f32;}
   }else{
    if !legacy_supported(){return Err(Error::Unsupported);}
-   unsafe{super::rust_quant::q8_one_avx512(x,&mut self.0);}
+   /* SAFETY: legacy_supported() above proved AVX-512 F/DQ/BW/VL (+VNNI/VBMI, XCR0); x.len() <= H, % 32 == 0 (asserted by the leaf). */unsafe{super::rust_quant::q8_one_avx512(x,&mut self.0);}
   }Ok(())
  }
- pub fn quantize_native(&mut self,x:&[f32])->Result<()>{if x.is_empty()||x.len()>H||x.len()%32!=0{return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}unsafe{if super::rust_simd::dispatch().avx512{if !super::rust_simd::dq_ok(){return Err(Error::Unsupported);}super::rust_quant::q8_one_avx512(x,&mut self.0);}else{super::rust_quant::q8_one_avx2(x,&mut self.0);}}Ok(())}
+ pub fn quantize_native(&mut self,x:&[f32])->Result<()>{if x.is_empty()||x.len()>H||x.len()%32!=0{return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}/* SAFETY: avx2_ok() above; the avx512 arm additionally checks dq_ok() before its leaf. */unsafe{if super::rust_simd::dispatch().avx512{if !super::rust_simd::dq_ok(){return Err(Error::Unsupported);}super::rust_quant::q8_one_avx512(x,&mut self.0);}else{super::rust_quant::q8_one_avx2(x,&mut self.0);}}Ok(())}
 
 }
 #[repr(C,align(64))]
@@ -55,6 +55,7 @@ unsafe fn dot32(p:*const u8,q:*const i8)->__m256i{unsafe{
 #[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 unsafe fn row256(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32]){unsafe{
  let mut acc=[_mm256_setzero_ps();MAX_ROWS];let mut corr=[0.0f32;MAX_ROWS];
+ assert!(scales.len()/2<=40&&codes.len()>=scales.len()/2*16&&a.len()<=MAX_ROWS);
  for b in 0..scales.len()/2{let d=half(&scales[b*2..]);let lo=unpack32(codes.as_ptr().add(b*16));let hi=unpack32(codes.as_ptr().add(b*16+8));
   for t in 0..a.len(){let x=a[t];let sl=_mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(),lo,_mm256_loadu_si256(x.q.as_ptr().add(b*64).cast())));let sh=_mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(),hi,_mm256_loadu_si256(x.q.as_ptr().add(b*64+32).cast())));
    acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2]),sl,acc[t]);acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2+1]),sh,acc[t]);corr[t]+=d*(x.hx[b*2]+x.hx[b*2+1]);
@@ -63,7 +64,7 @@ unsafe fn row256(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32]){unsafe{
 }}
 #[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 unsafe fn row512(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32]){unsafe{
- let mut acc=[_mm512_setzero_ps();MAX_ROWS];let mut corr=[_mm512_setzero_ps();MAX_ROWS];let nb=scales.len()/2;
+ let mut acc=[_mm512_setzero_ps();MAX_ROWS];let mut corr=[_mm512_setzero_ps();MAX_ROWS];let nb=scales.len()/2;assert!(nb<=40&&codes.len()>=nb*16&&a.len()<=MAX_ROWS);
  let dup=_mm512_setr_epi32(0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7);let base=_mm512_setr_epi32(0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1);
  for b0 in (0..nb).step_by(8){let n=(nb-b0).min(8);let m8=if n==8{255}else{(1u16<<n)-1}as u8;let m16=if n==8{65535}else{(1u32<<(2*n))-1}as u16;
   let hs=_mm_maskz_loadu_epi16(m8,scales.as_ptr().add(b0*2).cast());let ds=_mm512_castps256_ps512(_mm256_cvtph_ps(hs));let dd=_mm512_maskz_mov_ps(m16,_mm512_permutexvar_ps(dup,ds));
@@ -75,9 +76,9 @@ unsafe fn row512(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32]){unsafe{
 }}
 #[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 unsafe fn row_oracle(codes:&[u8],scales:&[u8],a:&ActQ)->f32{unsafe{
- let mut result=0.0;for b in 0..scales.len()/2{let mut block=0.0;for h in 0..2{let chunk=b*2+h;let x=dot32(codes.as_ptr().add(b*16+h*8),a.q.as_ptr().add(chunk*32));let v=_mm_add_epi32(_mm256_castsi256_si128(x),_mm256_extracti128_si256::<1>(x));let v=_mm_hadd_epi32(v,v);let dot=_mm_cvtsi128_si32(_mm_hadd_epi32(v,v))-a.sum[chunk];block+=a.scale[chunk]*dot as f32;}result+=half(&scales[b*2..])*block;}result
+ assert!(scales.len()/2<=40&&codes.len()>=scales.len()/2*16);let mut result=0.0;for b in 0..scales.len()/2{let mut block=0.0;for h in 0..2{let chunk=b*2+h;let x=dot32(codes.as_ptr().add(b*16+h*8),a.q.as_ptr().add(chunk*32));let v=_mm_add_epi32(_mm256_castsi256_si128(x),_mm256_extracti128_si256::<1>(x));let v=_mm_hadd_epi32(v,v);let dot=_mm_cvtsi128_si32(_mm_hadd_epi32(v,v))-a.sum[chunk];block+=a.scale[chunk]*dot as f32;}result+=half(&scales[b*2..])*block;}result
 }}
-fn row(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32],oracle:bool){unsafe{
+fn row(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32],oracle:bool){/* SAFETY: private; every caller (gate_up_rows, down_rows, expert_quantized, whole_single, gate_each, down_each) first passed legacy_supported() -- directly or via ExpertPool::run, run_split and run_split_multi -- and hands 640 B/80 B (gate/up) or 160 B/20 B (down) code/scale slices, i.e. nb <= 40 (asserted in the leaves). */unsafe{
  if oracle{for t in 0..a.len(){out[t]=row_oracle(codes,scales,a[t]);}}
  else{static ZMM:OnceLock<bool>=OnceLock::new();if *ZMM.get_or_init(||std::env::var_os("STRATA_CPU_YMM").is_none()){row512(codes,scales,a,out);}else{row256(codes,scales,a,out);}}
 }}
@@ -131,3 +132,21 @@ pub(super) fn down_each(blob:&[u8],a:&[&PlanarActivation],r0:usize,r1:usize,mut 
 pub(super) struct SingleScratch{_a1:ActQ,a2:PlanarActivation,ff:[f32;FF]}
 impl Default for SingleScratch{fn default()->Self{Self{_a1:ActQ::default(),a2:PlanarActivation::default(),ff:[0.0;FF]}}}
 pub(super) fn whole_single(blob:&[u8],a:&PlanarActivation,out:&mut[f32],s:&mut SingleScratch){let oracle=oracle_q8_zero_enabled();let mut g=[0.0];let mut u=[0.0];for r in 0..FF{row(&blob[(2*r)*640..(2*r+1)*640],&blob[GU_SCALES+2*r*80..GU_SCALES+(2*r+1)*80],&[&a.0],&mut g,oracle);row(&blob[(2*r+1)*640..(2*r+2)*640],&blob[GU_SCALES+(2*r+1)*80..GU_SCALES+(2*r+2)*80],&[&a.0],&mut u,oracle);s.ff[r]=silu(g[0],u[0]);}s.a2.quantize(&s.ff).expect("admitted legacy whole geometry");for (r,o) in out.iter_mut().enumerate(){row(&blob[D_CODES+r*160..D_CODES+(r+1)*160],&blob[D_SCALES+r*20..D_SCALES+(r+1)*20],&[&s.a2.0],&mut g,oracle);*o=g[0];}}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use std::panic::{catch_unwind,AssertUnwindSafe};
+ // The AVX-512 row leaves load a.q / a.scale / a.hx for every 8-byte-code block pair of the row: more than 40 blocks would read
+ // past the ActQ, so the leaves refuse it before the first load (the exact-fit 640 B / 80 B row still runs).
+ #[test]
+ fn leaf_rows_longer_than_the_activation_are_refused() {
+  if !legacy_supported(){eprintln!("SKIP: Original AVX-512 capability required");return;}
+  let a=ActQ::default();let mut out=[0.0f32];
+  let (codes,scales)=(vec![0u8;41*16],vec![0u8;41*2]);
+  for oracle in [false,true]{
+   assert!(catch_unwind(AssertUnwindSafe(||row(&codes,&scales,&[&a],&mut out,oracle))).is_err(),"41 blocks, oracle={oracle}");
+   assert!(catch_unwind(AssertUnwindSafe(||row(&codes[..40*16],&scales[..40*2],&[&a],&mut out,oracle))).is_ok(),"40 blocks, oracle={oracle}");
+  }
+ }
+}
