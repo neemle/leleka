@@ -16,6 +16,8 @@ unsafe extern "C" {
 }
 pub(super) fn stack_size()->Result<usize> {
  #[cfg(not(target_env="gnu"))] {return Err(Error::Unsupported);}
+ // SAFETY: `limit`/`attr`/`size` are live, writable locals of the exact glibc layouts (struct rlimit = 2*u64,
+ // pthread_attr_t = 56 bytes, align 8); the attr is destroyed exactly once, only after a successful getattr.
  #[cfg(target_env="gnu")] unsafe {
   let mut limit=Limit{current:0,max:0};if getrlimit(3,&mut limit)!=0||limit.current==0||limit.current==u64::MAX||limit.current>8*1024*1024{return Err(Error::Unsupported);}
   let mut attr=Attr{words:[0;7]};if pthread_getattr_default_np(&mut attr)!=0{return Err(Error::Unsupported);}
@@ -62,5 +64,6 @@ pub(super) fn restore_affinity(set:&[usize;16]) {
 pub(super) fn pin(core:i32) {
  if core<0{return;}let mut set=[0usize;16];if core as usize>=1024{return;}set[core as usize/64]|=1usize<<(core as usize%64);
  // Original intentionally ignores OS affinity refusal; it does not change math.
+ // SAFETY: `set` is a live 128-byte cpu_set_t-sized mask for the calling thread; no pointer is retained.
  unsafe {let _=pthread_setaffinity_np(pthread_self(),std::mem::size_of_val(&set),set.as_ptr());}
 }

@@ -14,6 +14,16 @@ use super::{
 };
 use leleka_cuda_driver::{SamplerParams, SamplerPath};
 
+/// `<|endoftext|>`: the Original's `--eos-ids` default is {248044, 248046}; the GGUF's `tokenizer.ggml.eos_token_id` is only 248046
+/// (`<|im_end|>`), so a request that stops on the metadata id alone runs on past an `<|endoftext|>` (quality gate, docs/quality-gate.md).
+pub(crate) const ENDOFTEXT_TOKEN: i32 = 248_044;
+
+/// The stop set of a request on the Original serve path: generate.cpp's `eos_ids` ({248044, 248046}) plus the model's own EOS id.
+pub(crate) fn original_stop_tokens(eos: u32) -> Vec<i32> {
+    let eos = eos as i32;
+    if eos == ENDOFTEXT_TOKEN { vec![eos] } else { vec![eos, ENDOFTEXT_TOKEN] }
+}
+
 /// Cells a request keeps free beyond `n + max_new`: the last verify window may overshoot by up to this.
 pub(in crate::qwen_forward) const CONTEXT_SLACK: usize = 8;
 
@@ -185,6 +195,13 @@ mod tests {
             spec_min_p: 0.0,
             eos: vec![7],
         }
+    }
+
+    #[test]
+    fn the_stop_set_is_the_originals_endoftext_and_im_end() {
+        assert_eq!(original_stop_tokens(248_046), vec![248_046, 248_044]);
+        assert_eq!(original_stop_tokens(248_044), vec![248_044]);
+        assert!(original_stop_tokens(248_046).contains(&ENDOFTEXT_TOKEN), "generate.cpp stops on <|endoftext|> as well");
     }
 
     #[derive(Default)]

@@ -273,3 +273,58 @@ impl Records {
             .ok_or(Error::InvalidSize)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Records` is the ONLY bound the scalar view's raw `write` consults: a view holds no allocation of its own.
+    #[test]
+    fn records_borrow_rejects_null_and_unaligned_addresses() {
+        assert!(Records::borrowed(0, 4096, 64).is_err());
+        assert!(Records::borrowed(4096, 0, 64).is_err());
+        assert!(Records::borrowed(4096 + 8, 4096, 64).is_err());
+        assert!(Records::borrowed(4096, 4096 + 8, 64).is_err());
+        assert!(Records::borrowed(4096, 8192, 64).is_ok());
+    }
+
+    #[test]
+    fn records_range_is_exact_and_overflow_safe() {
+        let r = Records::borrowed(4096, 8192, 1024).unwrap();
+        assert_eq!(r.range(0, 1024), Ok(4096));
+        assert_eq!(r.range(1023, 1), Ok(4096 + 1023));
+        assert_eq!(r.range(0, 0), Err(Error::InvalidSize));
+        assert_eq!(r.range(0, 1025), Err(Error::InvalidSize));
+        assert_eq!(r.range(1024, 1), Err(Error::InvalidSize));
+        assert_eq!(r.range(usize::MAX, 2), Err(Error::InvalidSize));
+        assert_eq!(r.range(2, usize::MAX), Err(Error::InvalidSize));
+        assert_eq!(r.address(512, 8), Ok(8192 + 512));
+        assert_eq!(r.address(512, 513), Err(Error::InvalidSize));
+    }
+
+    #[test]
+    fn records_address_arithmetic_never_wraps() {
+        let host_top = usize::MAX & !(ALIGN - 1);
+        let alias_top = !(ALIGN as u64 - 1);
+        let r = Records::borrowed(host_top, alias_top, 1024).unwrap();
+        assert_eq!(r.range(0, 8), Ok(host_top));
+        assert_eq!(r.range(512, 8), Err(Error::InvalidSize));
+        assert_eq!(r.address(0, 8), Ok(alias_top));
+        assert_eq!(r.address(512, 8), Err(Error::InvalidSize));
+    }
+
+    #[test]
+    fn planned_bytes_matches_the_mapped_owner_formula() {
+        for t in 1..=MAX_T {
+            for coupled in [false, true] {
+                let records = t * 236 + 384 + if coupled { 64 + 4096 * 4 } else { 0 };
+                assert_eq!(
+                    Records::planned_bytes(t, coupled),
+                    Ok(((records + 255) & !255) + t * 40960)
+                );
+            }
+        }
+        assert!(Records::planned_bytes(0, false).is_err());
+        assert!(Records::planned_bytes(MAX_T + 1, true).is_err());
+    }
+}

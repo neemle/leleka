@@ -427,8 +427,9 @@ mod runner {
             sampler.as_ref(),
             clock_seed(),
             spec_min_p,
-            vec![eos as i32],
+            crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
         );
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
         let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
         let start = Instant::now();
         let mut utf8 = Utf8Pending::default();
@@ -441,8 +442,8 @@ mod runner {
                 generated_ids.extend_from_slice(tokens);
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
-                    if token as u32 == eos {
-                        // the authoritative EOS counts as an output token and carries no text
+                    if stop_tokens.contains(&token) {
+                        // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
                         return Ok(());
                     }
                     let bytes = tokenizer
@@ -619,6 +620,23 @@ mod runner {
                     if !context_fits(prompt.len(), request.max_output_tokens as usize, context_tokens) {
                         let _ = reply.send(Err(exhausted("prompt and output exceed configured context")));
                         continue;
+                    }
+                    // memory admission: refuse before the first byte of work when the host is under pressure (the front end
+                    // answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
+                    if let Some(governor) = leleka_memory::Governor::global() {
+                        let shape = leleka_memory::RequestShape {
+                            prompt_tokens: prompt.len() as u64,
+                            max_new_tokens: u64::from(request.max_output_tokens),
+                            max_context: u64::from(context_tokens),
+                        };
+                        if let leleka_memory::Admission::Refuse(refusal) = governor.admit(&shape) {
+                            let _ = reply.send(Err(BackendError {
+                                code: ErrorCode::ResourceExhausted,
+                                message: format!("{}: retry_after={}: {}", refusal.code, refusal.retry_after_secs, refusal.message),
+                                retryable: refusal.status == 503,
+                            }));
+                            continue;
+                        }
                     }
                     let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                         .map_err(|_| unavailable("generation queue unavailable"))?;

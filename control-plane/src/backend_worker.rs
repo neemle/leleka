@@ -74,6 +74,8 @@ pub struct BackendWorkerConfig {
     pub cancel_drain_timeout: Duration,
     /// Where the engine's prefix-cache summary is copied (health tick and after every request); `None` = not shown.
     pub prefix_view: Option<Arc<crate::prefix_view::PrefixView>>,
+    /// Where the engine's memory-governor report is copied (health tick and after every request); `None` = not shown, no gate.
+    pub memory_view: Option<Arc<crate::memory_view::MemoryView>>,
 }
 
 type Engine = Arc<Mutex<Box<dyn api::Backend>>>;
@@ -362,6 +364,10 @@ async fn refresh_prefix_view(engine: &Engine, config: &BackendWorkerConfig) {
     if let Some(view) = &config.prefix_view {
         let summary = on_engine(engine, |backend| backend.prefix_cache_summary()).await.ok().flatten();
         view.set(summary);
+    }
+    if let Some(view) = &config.memory_view {
+        let report = on_engine(engine, |backend| backend.memory_report()).await.ok().flatten();
+        view.set(report);
     }
 }
 

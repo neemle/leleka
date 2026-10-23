@@ -183,6 +183,7 @@ impl Stack {
             health_interval: Duration::from_millis(50),
             cancel_drain_timeout: Duration::from_secs(5),
             prefix_view: Some(prefix_view.clone()),
+            memory_view: None,
         };
         let backend = leleka_runtime_client::backend::GrpcBackend::new(
             tokio::runtime::Handle::current(),

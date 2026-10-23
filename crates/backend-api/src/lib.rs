@@ -270,6 +270,12 @@ pub trait Backend: Send {
     fn prefix_cache_summary(&self) -> Option<String> {
         None
     }
+    /// JSON report of the backend's memory governor (`docs/memory-safety.md`): the pressure level and Retry-After the front end gates
+    /// requests with, the plan, the allocation inventory and the counters. `None`: this backend has no governor (the default).
+    /// Cheap and non-blocking by contract (the text was rendered by the governor's own thread).
+    fn memory_report(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

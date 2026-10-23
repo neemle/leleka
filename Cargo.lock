@@ -1045,6 +1045,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-memory"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
@@ -1085,6 +1094,7 @@ dependencies = [
  "leleka-context",
  "leleka-cuda-driver",
  "leleka-experimental-ref",
+ "leleka-memory",
  "leleka-model-format",
  "leleka-native-cpu-expert",
  "leleka-quant-core",
@@ -2155,6 +2165,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "leleka-backend-api",
+ "leleka-memory",
  "leleka-model-format",
  "leleka-offline-tools",
  "leleka-quant-core",

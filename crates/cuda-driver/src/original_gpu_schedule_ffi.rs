@@ -13,6 +13,7 @@ mod platform {
     impl Drop for Library {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: `self.0` is the live, non-null dlopen handle; closed once when the table (or a failed `load`) drops.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -105,6 +106,7 @@ mod platform {
     }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
+            // SAFETY: fixed NUL-terminated library name and flags.
             let l = Library(unsafe {
                 libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
             });
@@ -112,6 +114,7 @@ mod platform {
                 return Err(Error::LibraryUnavailable);
             }
             fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
+                // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
                 let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
                 if p.is_null() {
                     Err(Error::MissingSymbol(
@@ -123,6 +126,7 @@ mod platform {
             }
             macro_rules! sym {
                 ($n:literal,$t:ty) => {
+                    // SAFETY: non-null address of the named CUDA Driver symbol; every `$t` is that symbol's exact Linux64 C signature.
                     unsafe { std::mem::transmute::<Handle, $t>(symbol(&l, $n)?) }
                 };
             }
@@ -150,11 +154,15 @@ mod platform {
                 copy_h2d: sym!(c"cuMemcpyHtoDAsync_v2", CopyH2d),
                 host_fn: sym!(c"cuLaunchHostFunc", LaunchHostFn),
                 copy_batch: {
+                    // SAFETY: optional symbol; a null address is mapped to `None` below.
                     let p = unsafe { libc::dlsym(l.0, c"cuMemcpyBatchAsync_v2".as_ptr()) };
+                    // SAFETY: non-null `cuMemcpyBatchAsync_v2` (CUDA 13 signature without `failIdx`); `CopyBatch` is that exact C signature.
                     (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, CopyBatch>(p) })
                 },
                 write_value: {
+                    // SAFETY: optional symbol; a null address is mapped to `None` below.
                     let p = unsafe { libc::dlsym(l.0, c"cuStreamWriteValue32_v2".as_ptr()) };
+                    // SAFETY: non-null `cuStreamWriteValue32_v2`; `WriteValue` is its exact C signature.
                     (!p.is_null()).then(|| unsafe { std::mem::transmute::<Handle, WriteValue>(p) })
                 },
                 batch_refused: std::sync::atomic::AtomicBool::new(false),
@@ -164,6 +172,7 @@ mod platform {
         }
         pub(crate) fn stream_create(&self, nonblocking: bool) -> Result<usize> {
             let mut s = std::ptr::null_mut();
+            // SAFETY: valid out pointer; the caller's Context is entered.
             check("cuStreamCreate", unsafe {
                 (self.create)(&mut s, u32::from(nonblocking))
             })?;
@@ -173,12 +182,15 @@ mod platform {
             Ok(s as usize)
         }
         pub(crate) fn stream_destroy(&self, s: usize) -> Result<()> {
+            // SAFETY: stream created through this Api; `Stream::close` destroys it once, after `stream_sync` succeeded (host functions included).
             check("cuStreamDestroy_v2", unsafe { (self.destroy)(s as Handle) })
         }
         pub(crate) fn stream_sync(&self, s: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuStreamSynchronize", unsafe { (self.sync)(s as Handle) })
         }
         pub(crate) fn stream_query(&self, s: usize) -> Result<bool> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             let q = unsafe { (self.query)(s as Handle) };
             if q == 600 {
                 Ok(false)
@@ -188,18 +200,21 @@ mod platform {
         }
         pub(crate) fn stream_priority(&self, s: usize) -> Result<i32> {
             let mut p = 0;
+            // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
             check("cuStreamGetPriority", unsafe {
                 (self.priority)(s as Handle, &mut p)
             })?;
             Ok(p)
         }
         pub(crate) fn stream_wait(&self, s: usize, e: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuStreamWaitEvent", unsafe {
                 (self.wait)(s as Handle, e as Handle, 0)
             })
         }
         pub(crate) fn event_create(&self, timing: bool) -> Result<usize> {
             let mut e = std::ptr::null_mut();
+            // SAFETY: valid out pointer; flags select timing / DISABLE_TIMING.
             check("cuEventCreate", unsafe {
                 (self.event_create)(&mut e, if timing { 0 } else { 2 })
             })?;
@@ -209,16 +224,19 @@ mod platform {
             Ok(e as usize)
         }
         pub(crate) fn event_destroy(&self, e: usize) -> Result<()> {
+            // SAFETY: event created through this Api; destroyed once by `OriginalGpuEvent::close_inner` after it (and its waiter streams) were synchronized.
             check("cuEventDestroy_v2", unsafe {
                 (self.event_destroy)(e as Handle)
             })
         }
         pub(crate) fn event_record(&self, e: usize, s: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuEventRecord", unsafe {
                 (self.event_record)(e as Handle, s as Handle)
             })
         }
         pub(crate) fn event_query(&self, e: usize) -> Result<bool> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             let q = unsafe { (self.event_query)(e as Handle) };
             if q == 600 {
                 Ok(false)
@@ -227,12 +245,14 @@ mod platform {
             }
         }
         pub(crate) fn event_sync(&self, e: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuEventSynchronize", unsafe {
                 (self.event_sync)(e as Handle)
             })
         }
         pub(crate) fn elapsed(&self, a: usize, b: usize) -> Result<f32> {
             let mut ms = 0.;
+            // SAFETY: valid out pointer; both events were created with timing enabled and recorded (checked by the caller).
             check("cuEventElapsedTime", unsafe {
                 (self.elapsed)(&mut ms, a as Handle, b as Handle)
             })?;
@@ -242,12 +262,14 @@ mod platform {
             Ok(ms)
         }
         pub(crate) fn begin(&self, s: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuStreamBeginCapture_v2", unsafe {
                 (self.begin)(s as Handle, 1)
             })
         } // ThreadLocal
         pub(crate) fn end(&self, s: usize) -> Result<usize> {
             let mut g = std::ptr::null_mut();
+            // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
             check("cuStreamEndCapture", unsafe {
                 (self.end)(s as Handle, &mut g)
             })?;
@@ -258,6 +280,7 @@ mod platform {
         }
         pub(crate) fn nodes(&self, g: usize) -> Result<usize> {
             let mut n = 0;
+            // SAFETY: live graph; a null node array with a valid count out pointer only queries the count.
             check("cuGraphGetNodes", unsafe {
                 (self.nodes)(g as Handle, std::ptr::null_mut(), &mut n)
             })?;
@@ -265,6 +288,7 @@ mod platform {
         }
         pub(crate) fn instantiate(&self, g: usize) -> Result<usize> {
             let mut e = std::ptr::null_mut();
+            // SAFETY: C ABI call on a live handle; the out pointer is a valid local.
             check("cuGraphInstantiateWithFlags", unsafe {
                 (self.instantiate)(&mut e, g as Handle, 0)
             })?;
@@ -274,21 +298,25 @@ mod platform {
             Ok(e as usize)
         }
         pub(crate) fn graph_destroy(&self, g: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuGraphDestroy", unsafe {
                 (self.graph_destroy)(g as Handle)
             })
         }
         pub(crate) fn exec_destroy(&self, e: usize) -> Result<()> {
+            // SAFETY: executable created through this Api; destroyed once by `OriginalGpuGraph::close_inner` after its stream was drained.
             check("cuGraphExecDestroy", unsafe {
                 (self.exec_destroy)(e as Handle)
             })
         }
         pub(crate) fn upload(&self, e: usize, s: usize) -> Result<()> {
+            // SAFETY: C ABI call on a live handle created through this `Api` and not yet destroyed; no host memory is passed.
             check("cuGraphUpload", unsafe {
                 (self.upload)(e as Handle, s as Handle)
             })
         }
         pub(crate) fn launch(&self, e: usize, s: usize) -> Result<()> {
+            // SAFETY: live executable and stream; the graph's resources (`R`: device/mapped owners) are retained by `OriginalGpuGraph` until drained.
             check("cuGraphLaunch", unsafe {
                 (self.launch)(e as Handle, s as Handle)
             })
@@ -296,6 +324,8 @@ mod platform {
         /// `cudaMemcpyAsync(H2D)` of `fetch_dma`. The caller keeps `src` (a registered bank) and `dst` alive
         /// until the stream's fence.
         pub(crate) fn copy_h2d(&self, dst: u64, src: &[u8], s: usize) -> Result<()> {
+            // SAFETY: `dst` is a validated device range; `src` is a registered bank slice the caller keeps alive and registered
+            // until this stream's next fence (documented contract of `enqueue_copy_h2d`).
             check("cuMemcpyHtoDAsync_v2", unsafe {
                 (self.copy_h2d)(dst, src.as_ptr().cast(), src.len(), s as Handle)
             })
@@ -311,6 +341,8 @@ mod platform {
                 // srcAccessOrder STREAM (1): the registered bank stays valid until the stream's fence
                 let mut attr = BatchAttributes { src_access_order: 1, src_loc: [0, 0], dst_loc: [0, 0], flags: 0 };
                 let mut index = 0usize;
+                // SAFETY: `dsts/srcs/sizes/attr/index` are locals alive across the call and consumed by the driver during it (CUDA copies the
+                // descriptor arrays); `count`/`numAttrs` match; the source bytes stay retained by the caller until the stream fence (srcAccessOrder STREAM).
                 let code = unsafe {
                     f(dsts.as_mut_ptr(), srcs.as_mut_ptr(), sizes.as_mut_ptr(), pieces.len(), &mut attr, &mut index, 1, s as Handle)
                 };
@@ -333,6 +365,7 @@ mod platform {
         /// (no host callback thread). `MissingSymbol` when the driver lacks the call.
         pub(crate) fn write_u32_after(&self, s: usize, device_address: u64, value: u32) -> Result<()> {
             let f = self.write_value.ok_or(Error::MissingSymbol("cuStreamWriteValue32_v2"))?;
+            // SAFETY: `device_address` is the device alias of a live 4-byte mapped host word the caller keeps allocated past this stream's fence.
             check("cuStreamWriteValue32_v2", unsafe { f(s as Handle, device_address, value, 0) })
         }
         /// Flag B after the copies: a stream write of the device alias when the driver takes it, else (or after one
@@ -340,6 +373,7 @@ mod platform {
         pub(crate) fn raise_flag_after(&self, s: usize, host_word: usize, device_address: u64, value: u32) -> Result<()> {
             use std::sync::atomic::Ordering::Relaxed;
             if let (Some(f), false, true) = (self.write_value, self.write_refused.load(Relaxed), device_address != 0 && device_address % 4 == 0) {
+                // SAFETY: as `write_u32_after`; the alias is non-null and 4-byte aligned (checked in the condition).
                 if unsafe { f(s as Handle, device_address, value, 0) } == 0 {
                     return Ok(());
                 }
@@ -354,6 +388,8 @@ mod platform {
                 return Err(Error::InvalidSize);
             }
             let data = Box::into_raw(Box::new(Raise { word, value }));
+            // SAFETY: `data` is a leaked `Box<Raise>` owned by the callback from here on (reclaimed there, or below if the launch is refused);
+            // `word` is a live 4-byte-aligned mapped host word whose owner synchronizes the Context before freeing it.
             let launched = check("cuLaunchHostFunc", unsafe {
                 (self.host_fn)(s as Handle, raise_after_copies, data.cast())
             });
