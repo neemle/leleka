@@ -72,10 +72,14 @@ fi
 { echo "# $label $(date -u +%FT%TZ) cold=${COLD:-0}"; echo "MemAvailable_MiB=$(awk '$1=="MemAvailable:" {printf "%d", $2/1024}' /proc/meminfo) Cached_MiB=$(awk '$1=="Cached:" {printf "%d", $2/1024}' /proc/meminfo)"
   echo "gpu_before: $(gpu_state)"; } > "$OUT/$label.gpu"
 env | grep -E '^LELEKA_' | sort > "$OUT/$label.env"
-sha256sum "$bin" | cut -c1-16 >> "$OUT/$label.env"
+sha256sum "$bin" 2>/dev/null | cut -c1-16 >> "$OUT/$label.env"
 
-timeout -s TERM -k 20 "${RUN_TIMEOUT:-900}" "$bin" --ignored --exact backend::original_serve_laptop::original_serve_laptop_bench --nocapture --test-threads 1 \
-  > "$OUT/$label.stdout" 2> "$OUT/$label.stderr" &
+if [[ -n "${RUN_CMD:-}" ]]; then   # any other GPU job under the same safeguards (microbenchmarks, ...)
+  timeout -s TERM -k 20 "${RUN_TIMEOUT:-900}" bash -c "$RUN_CMD" > "$OUT/$label.stdout" 2> "$OUT/$label.stderr" &
+else
+  timeout -s TERM -k 20 "${RUN_TIMEOUT:-900}" "$bin" --ignored --exact backend::original_serve_laptop::original_serve_laptop_bench --nocapture --test-threads 1 \
+    > "$OUT/$label.stdout" 2> "$OUT/$label.stderr" &
+fi
 tpid=$!
 sleep 1
 pid="$(pgrep -P "$tpid" | head -1)"; pid="${pid:-$tpid}"   # the test itself, not the timeout wrapper
