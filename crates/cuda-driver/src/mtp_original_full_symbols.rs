@@ -415,4 +415,21 @@ pub(super) const ASSETS: &[(&[u8], &[&CStr])] = &[
             c"coupled_merge_kernel",
         ],
     ),
+    // 21: chain_window.ptx (claude/chain-kernels), loaded only when LELEKA_CHAIN selects a group that launches from it
+    // (`CHAIN_ASSET`); checked against its pin (`original_verify::chain::CHAIN`) before it is handed to the driver.
+    (
+        concat!(include_str!("chain_window.ptx"), "\0").as_bytes(),
+        &[
+            c"chain_qsa_decode_chunk",
+            c"chain_qsa_decode_merge_n",
+            c"chain_sampler_greedy_kernel",
+            c"chain_row_top_prob_kernel",
+        ],
+    ),
 ];
+/// Index of the chain module in `ASSETS` (absent from the loaded modules unless `LELEKA_CHAIN` selects `mtp` or `head`).
+pub(super) const CHAIN_ASSET: usize = 21;
+pub(super) const CHAIN_QSA_CHUNK: usize = 0;
+pub(super) const CHAIN_QSA_MERGE_N: usize = 1;
+pub(super) const CHAIN_SAMPLER_GREEDY: usize = 2;
+pub(super) const CHAIN_ROW_TOP_PROB: usize = 3;

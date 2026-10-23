@@ -390,6 +390,36 @@ static void test_qsa() {
             } else printf("RESULT qsa_chunk_exact T=%d n_ids=%d ok=%d\n", T, n_ids, ok);
         }
     }
+    // MTP form: 512 chunks sized for the whole context; the merge over the used chunks only
+    {
+        const int chunks512 = 512;
+        CUfunction mo = get_fn(mAttn, "leleka_qsa_decode_merge"), mn = get_fn(mChain, "chain_qsa_decode_merge_n");
+        for (int n_ids : {2051, 1500, 64, 65, 3000, 1}) {
+            const int T = 1;
+            std::vector<int32_t> ids((size_t)32768);
+            for (int j = 0; j < 32768; ++j) ids[j] = j % cells;
+            std::vector<int32_t> step = {cells - 1, cells, cells / 4, n_ids};
+            std::vector<float> qh((size_t)T * nkv * G * HD); for (auto& v : qh) v = rndf();
+            size_t stride = (size_t)chunks512 * 24 * (HD + 2) + 64;
+            Dev q, did, dstep, a0, at0, at1; q.alloc(qh.size() * 4); did.alloc(ids.size() * 4); dstep.alloc(16); a0.alloc(stride * 4); at0.alloc(24 * HD * 4); at1.alloc(24 * HD * 4);
+            q.put(qh.data(), qh.size() * 4); did.put(ids.data(), ids.size() * 4); dstep.put(step.data(), 16);
+            int nk = nkv, ps = page, nch = chunks512, cp = 32768; float scale = 1.0f / 16.0f; long long st = (long long)stride;
+            CUdeviceptr pm = a0.p + (uint64_t)chunks512 * 24 * HD * 4, pl = pm + (uint64_t)chunks512 * 24 * 4;
+            void* pa[17] = {&q.p, &dkq.p, &dvq.p, &dks.p, &dvs.p, &dtab.p, &did.p, &dstep.p, &nk, &ps, &scale, &a0.p, &pm, &pl, &nch, &cp, &st};
+            CU(cuLaunchKernel(fo, chunks512, nkv, 1, 256, 1, 1, 0, g_s, pa, nullptr));
+            void* m0[] = {&a0.p, &pm, &pl, &nch, &at0.p, &st};
+            void* m1[] = {&a0.p, &pm, &pl, &nch, &at1.p, &st, &dstep.p};
+            CU(cuLaunchKernel(mo, 24, 1, 1, 256, 1, 1, 0, g_s, m0, nullptr));
+            CU(cuLaunchKernel(mn, 24, 1, 1, 256, 1, 1, 0, g_s, m1, nullptr));
+            CU(cuStreamSynchronize(g_s));
+            char tag[64]; snprintf(tag, sizeof tag, "qsa merge512 n_ids=%d", n_ids);
+            bool ok = same(tag, at0.get(), at1.get());
+            double to = time_graph([&](int) { CU(cuLaunchKernel(mo, 24, 1, 1, 256, 1, 1, 0, g_s, m0, nullptr)); }, 100);
+            double tn = time_graph([&](int) { CU(cuLaunchKernel(mn, 24, 1, 1, 256, 1, 1, 0, g_s, m1, nullptr)); }, 100);
+            printf("RESULT qsa_merge512 n_ids=%d ok=%d old_us=%.3f new_us=%.3f\n", n_ids, ok, to, tn);
+        }
+    }
+
 }
 
 static void test_tiny() {

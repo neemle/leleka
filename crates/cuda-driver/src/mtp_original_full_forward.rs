@@ -659,7 +659,13 @@ impl<'ctx> OriginalMtpFullForward<'ctx> {
                 c.retain_driver();
             })?;
             let load = (|| {
-                for (p, e) in symbols::ASSETS {
+                for (p, e) in &symbols::ASSETS[..symbols::CHAIN_ASSET] {
+                    o.modules.push(Rc::new(FM::load(p, e)?));
+                }
+                if chain_mtp_assets() {
+                    // chain_window.ptx: loaded only when selected, and only if it is the sealed one
+                    crate::original_verify::chain::CHAIN.sealed()?;
+                    let (p, e) = &symbols::ASSETS[symbols::CHAIN_ASSET];
                     o.modules.push(Rc::new(FM::load(p, e)?));
                 }
                 Ok(())
@@ -859,6 +865,11 @@ fn push(
     });
     Ok(())
 }
+/// `LELEKA_CHAIN` selects a group that launches from the chain module inside the MTP draft program.
+fn chain_mtp_assets() -> bool {
+    let f = crate::original_verify::chain::flags();
+    f.mtp || f.head
+}
 fn fixed_entry(asset: usize, name: &str) -> Result<usize> {
     symbols::ASSETS
         .get(asset)
@@ -1001,10 +1012,11 @@ impl OriginalMtpFullForward<'_> {
         // chunk and merge entries. Ring owns pools/table/ident/scratch throughout.
         // window command uses ring's actual KV module in the captured program.
         let (pa, pm, pl, ident) = o.attention(p.ring)?;
+        let chain_mtp = crate::original_verify::chain::flags().mtp;
         push(
             &mut v,
-            19,
-            0,
+            if chain_mtp { symbols::CHAIN_ASSET } else { 19 },
+            if chain_mtp { symbols::CHAIN_QSA_CHUNK } else { 0 },
             [CHUNKS as u32, 2, 1],
             [256, 1, 1],
             0,
@@ -1028,21 +1040,25 @@ impl OriginalMtpFullForward<'_> {
                 F::I64(SCRATCH_FLOATS as i64),
             ],
         )?;
+        let mut merge_args = vec![
+            F::U64(pa),
+            F::U64(pm),
+            F::U64(pl),
+            F::I32(CHUNKS as i32),
+            F::U64(attn),
+            F::I64(SCRATCH_FLOATS as i64),
+        ];
+        if chain_mtp {
+            merge_args.push(F::U64(p.step)); // the row's step words: n_ids bounds the merge to the chunks that hold cells
+        }
         push(
             &mut v,
-            19,
-            1,
+            if chain_mtp { symbols::CHAIN_ASSET } else { 19 },
+            if chain_mtp { symbols::CHAIN_QSA_MERGE_N } else { 1 },
             [24, 1, 1],
             [256, 1, 1],
             0,
-            vec![
-                F::U64(pa),
-                F::U64(pm),
-                F::U64(pl),
-                F::I32(CHUNKS as i32),
-                F::U64(attn),
-                F::I64(SCRATCH_FLOATS as i64),
-            ],
+            merge_args,
         )?;
         self.finite_tail(&mut v, attn, 6144, 3)?;
         push(
@@ -1434,10 +1450,11 @@ impl OriginalMtpFullForward<'_> {
             let mut greedy = SamplerParams::default();
             greedy.greedy = true;
             greedy.temperature = 0.0;
+            let chain_head = crate::original_verify::chain::flags().head;
             push(
                 &mut v,
-                15,
-                0,
+                if chain_head { symbols::CHAIN_ASSET } else { 15 },
+                if chain_head { symbols::CHAIN_SAMPLER_GREEDY } else { 0 },
                 [1, 1, 1],
                 [1024, 1, 1],
                 0,
@@ -1454,8 +1471,8 @@ impl OriginalMtpFullForward<'_> {
             )?;
             push(
                 &mut v,
-                12,
-                0,
+                if chain_head { symbols::CHAIN_ASSET } else { 12 },
+                if chain_head { symbols::CHAIN_ROW_TOP_PROB } else { 0 },
                 [1, 1, 1],
                 [1024, 1, 1],
                 0,

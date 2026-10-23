@@ -518,7 +518,7 @@ mod tests {
         let base = record(4, 1, false);
         assert!(base.iter().any(|s| s == "mtp_scalar_gr_split") && base.iter().any(|s| s == "mtp_scalar_gr_up"));
         assert!(!base.iter().any(|s| s.starts_with("chain_")));
-        let on = chain::with_flags(ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true }, || record(4, 1, false));
+        let on = chain::with_flags(ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true }, || record(4, 1, false));
         // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
         assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
         assert_eq!(on.iter().filter(|s| *s == "chain_gr_up16").count(), 96);

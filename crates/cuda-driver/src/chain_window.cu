@@ -759,3 +759,33 @@ extern "C" __global__ void chain_sampler_greedy_kernel(const float* __restrict__
         if (lane == 0) out[t] = (wi < n_vocab) ? wi : 0;
     }
 }
+
+// `leleka_qsa_decode_merge` for graphs whose chunk grid is sized for the whole context (the MTP draft: 512 chunks): chunks past the
+// row's last cell hold m = -FLT_MAX / l = 0 and are skipped by the Original's second loop and cannot raise its maximum, so looping over
+// the chunks that hold cells (ceil(n_ids / 64), n_ids = step[3]) forms the same M, L and acc in the same order.
+extern "C" __global__ void __launch_bounds__(Q_HD) chain_qsa_decode_merge_n(const float* __restrict__ part_acc, const float* __restrict__ part_m,
+                                                                            const float* __restrict__ part_l, int n_chunks,
+                                                                            float* __restrict__ attn, long long scratch_stride,
+                                                                            const int32_t* __restrict__ step) {
+    part_acc += (size_t) blockIdx.y * (size_t) scratch_stride;
+    part_m += (size_t) blockIdx.y * (size_t) scratch_stride;
+    part_l += (size_t) blockIdx.y * (size_t) scratch_stride;
+    attn += (size_t) blockIdx.y * (size_t) gridDim.x * Q_HD;
+    const int n_ids = __ldg(step + (size_t) blockIdx.y * kStepCount + kStepWidth);
+    const int used = min(n_chunks, (n_ids + Q_CHUNK - 1) / Q_CHUNK);
+    const int h = blockIdx.x;
+    const int kvh = h / Q_G, hl = h % Q_G;
+    const int d = threadIdx.x;
+    float M = -FLT_MAX;
+    for (int c = 0; c < used; ++c) M = fmaxf(M, part_m[(kvh * n_chunks + c) * Q_G + hl]);
+    float L = 0.0f, acc = 0.0f;
+    for (int c = 0; c < used; ++c) {
+        const int slot = kvh * n_chunks + c;
+        const float m = part_m[slot * Q_G + hl];
+        if (m == -FLT_MAX) continue;
+        const float w = __expf(m - M);
+        L = fmaf(part_l[slot * Q_G + hl], w, L);
+        acc = fmaf(part_acc[((size_t) slot * Q_G + hl) * Q_HD + d], w, acc);
+    }
+    attn[(size_t) h * Q_HD + d] = L > 0.0f ? acc / L : 0.0f;
+}

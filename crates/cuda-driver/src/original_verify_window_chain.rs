@@ -5,12 +5,14 @@
 //! `tools/chain-probe/chain_probe.cpp`). They are OFF unless selected, so the default window is the Original's:
 //!
 //! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on; a comma list (`glue,ab,gr,qsa`) selects some;
-//!   `LELEKA_CHAIN_<GROUP>=0|1` overrides one group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`).
+//!   `LELEKA_CHAIN_<GROUP>=0|1` overrides one group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`, `MTP`).
 //! * `glue`: plan copy (`wait flag A` + `copy_i32_from_mapped` in one launch), CPU-row copy, doorbell publish.
 //! * `ab`: GDN alpha/beta gates with the weight loads hoisted.
 //! * `gr`: hyper-connection read: norm with the R' values kept in registers, up projection with all loads hoisted.
 //! * `qsa`: decode attention chunk with the key/value loads of a round issued together.
 //! * `head`: the greedy argmax (and the MTP draft's top-probability sum) with the logit loads of a round issued together.
+//! * `mtp`: the MTP draft chain step: staged hyper-connection read, the load-hoisted attention chunk, a merge over the used chunks only
+//!   (with `head`: the load-hoisted greedy argmax and top-probability sum).
 //! * `tiny`: dead `to_bf16` of the shared expert dropped, sigmoid + row scale and swiglu + q8_1 quantization fused.
 use super::kernels::AssetSpec;
 
@@ -27,13 +29,14 @@ pub(crate) const E_SWIGLU_QUANT: &str = "chain_swiglu_quant_kernel";
 pub(crate) const E_SCALE_SIGMOID: &str = "chain_scale_rows_sigmoid_kernel";
 pub(crate) const E_SAMPLER_GREEDY: &str = "chain_sampler_greedy_kernel";
 pub(crate) const E_ROW_TOP_PROB: &str = "chain_row_top_prob_kernel";
+pub(crate) const E_QSA_MERGE_N: &str = "chain_qsa_decode_merge_n";
 
 /// Sealed by `scripts/gpu-bringup/seal_pins.py` (extra-seal-plan.json, group chain-window).
 pub(crate) static CHAIN: AssetSpec = AssetSpec {
     name: "chain_window.ptx",
     ptx: concat!(include_str!("chain_window.ptx"), "\0").as_bytes(),
-    sha: [204, 80, 26, 47, 111, 145, 224, 21, 213, 244, 184, 15, 12, 192, 212, 19, 203, 234, 62, 20, 219, 219, 221, 167, 165, 227, 228, 224, 123, 51, 44, 67],
-    entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB],
+    sha: [71, 173, 118, 71, 168, 104, 246, 118, 214, 166, 192, 161, 212, 117, 254, 4, 109, 125, 149, 45, 234, 76, 179, 114, 214, 121, 63, 88, 156, 138, 182, 177],
+    entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB, E_QSA_MERGE_N],
     unsealed: "Original verifier asset unsealed: chain_window.ptx (latency-hoisted chain kernels)",
 };
 
@@ -45,10 +48,11 @@ pub(crate) struct ChainFlags {
     pub qsa: bool,
     pub tiny: bool,
     pub head: bool,
+    pub mtp: bool,
 }
 impl ChainFlags {
     pub(crate) fn any(&self) -> bool {
-        self.glue || self.ab || self.gr || self.qsa || self.tiny || self.head
+        self.glue || self.ab || self.gr || self.qsa || self.tiny || self.head || self.mtp
     }
     /// Parse the master switch and the per-group overrides from an environment lookup.
     pub(crate) fn parse(get: impl Fn(&str) -> Option<String>) -> Self {
@@ -67,6 +71,7 @@ impl ChainFlags {
             qsa: one("qsa", "LELEKA_CHAIN_QSA"),
             tiny: one("tiny", "LELEKA_CHAIN_TINY"),
             head: one("head", "LELEKA_CHAIN_HEAD"),
+            mtp: one("mtp", "LELEKA_CHAIN_MTP"),
         }
     }
 }
@@ -117,7 +122,7 @@ mod tests {
     fn the_chain_asset_is_sealed_and_exports_every_entry() {
         CHAIN.assert_sealed_and_fail_closed();
         assert!(CHAIN.sealed().is_ok());
-        assert_eq!(CHAIN.entries.len(), 13);
+        assert_eq!(CHAIN.entries.len(), 14);
     }
 
     #[test]
@@ -125,16 +130,16 @@ mod tests {
         assert_eq!(ChainFlags::parse(env(&[])), ChainFlags::default());
         assert!(!ChainFlags::parse(env(&[])).any());
         let all = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all")]));
-        assert_eq!(all, ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true });
+        assert_eq!(all, ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true });
         let some = ChainFlags::parse(env(&[("LELEKA_CHAIN", "glue, qsa")]));
-        assert_eq!(some, ChainFlags { glue: true, ab: false, gr: false, qsa: true, tiny: false, head: false });
+        assert_eq!(some, ChainFlags { glue: true, ab: false, gr: false, qsa: true, tiny: false, head: false, mtp: false });
     }
 
     #[test]
     fn a_group_variable_overrides_the_master_switch() {
         let f = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all"), ("LELEKA_CHAIN_GR", "0")]));
-        assert_eq!(f, ChainFlags { glue: true, ab: true, gr: false, qsa: true, tiny: true, head: true });
+        assert_eq!(f, ChainFlags { glue: true, ab: true, gr: false, qsa: true, tiny: true, head: true, mtp: true });
         let g = ChainFlags::parse(env(&[("LELEKA_CHAIN_AB", "1")]));
-        assert_eq!(g, ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false });
+        assert_eq!(g, ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false, mtp: false });
     }
 }
