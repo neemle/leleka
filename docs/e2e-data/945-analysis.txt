@@ -1,0 +1,70 @@
+== Session 945-codex-crm: 84 generations in strata-next.log, 84 prefill phases in inference.log, 0 join mismatches
+
+== Time shares (first request start to last request end = 1525 s)
+   time to first text (prefill + first token)               227.9 s   14.9 %
+   decode after the first token                            1282.7 s   84.1 %
+   between requests (agent + tools)                          14.7 s    1.0 %
+     of which command execution seen in Codex events          0.1 s    0.0 %
+   queue wait: 0 by construction (one client, one generation at a time; strata-next /metrics queue_used was 0)
+
+== HEADLINE: weighted decode tok/s over the whole session
+   74.8 tok/s = 95997 tokens after the first / 1282.7 s decode time (84 requests; per-request median 73.55)
+   reference lines (earlier vanilla Strata Codex tic-tac-toe runs, 256K, INT8 K+V, same host): native 115.7 tok/s (about 110 at 180k fill), KAR PLE 150.1-150.3 tok/s (about 160); 98-99 % of CLI input tokens cached
+   engine tokens per verify round (accepted drafts + 1), all requests: 3.36
+
+== Context growth (prompt tokens per request)
+   requests    1-   7: prompt avg   18556 max   30131  reused avg   13750  re-prefilled avg   4805  ttft avg   4.46s
+   requests    8-  14: prompt avg   35275 max   39387  reused avg   32768  re-prefilled avg   2507  ttft avg   2.71s
+   requests   15-  21: prompt avg   44423 max   47062  reused avg   42130  re-prefilled avg   2293  ttft avg   2.33s
+   requests   22-  28: prompt avg   50534 max   55559  reused avg   47981  re-prefilled avg   2553  ttft avg   2.68s
+   requests   29-  35: prompt avg   58717 max   62779  reused avg   57051  re-prefilled avg   1666  ttft avg   2.05s
+   requests   36-  42: prompt avg   68243 max   71541  reused avg   65828  re-prefilled avg   2415  ttft avg   2.58s
+   requests   43-  49: prompt avg   76027 max   79065  reused avg   73728  re-prefilled avg   2299  ttft avg   2.43s
+   requests   50-  56: prompt avg   82968 max   85438  reused avg   81042  re-prefilled avg   1926  ttft avg   2.33s
+   requests   57-  63: prompt avg   90497 max   94935  reused avg   87771  re-prefilled avg   2726  ttft avg   2.88s
+   requests   64-  70: prompt avg  102981 max  107837  reused avg  100059  re-prefilled avg   2922  ttft avg   3.00s
+   requests   71-  77: prompt avg  112001 max  114486  reused avg  110006  re-prefilled avg   1994  ttft avg   2.34s
+   requests   78-  84: prompt avg  119214 max  123239  reused avg  116736  re-prefilled avg   2478  ttft avg   2.78s
+   context reached: 123239 tokens (request 84)
+
+== Reuse effectiveness
+   prompt tokens 6016105, reused 5801984 (96.4 %), re-prefilled 214121
+   requests with no reuse and a prompt above 4000 tokens: 1 (re-prefilled 10008 tokens)
+   codex-side usage: {"input_tokens": 6016105, "cached_input_tokens": 5801984, "output_tokens": 96081}
+
+== Prefill cost against re-prefilled tokens (engine PREFILL-PROFILE chunks, > 16 tokens per chunk)
+   re-prefilled     64-512:    1 requests, engine prefill     259 tok/s, ttft median 1.11s
+   re-prefilled    512-2048:   36 requests, engine prefill     995 tok/s, ttft median 1.74s
+   re-prefilled   2048-8192:   45 requests, engine prefill    1038 tok/s, ttft median 3.16s
+   re-prefilled   8192-32768:    2 requests, engine prefill    1140 tok/s, ttft median 8.40s
+
+== Decode speed against context length (requests with > 4 generated tokens)
+   context   4000-16000:    2 requests, decode median 64.6 tok/s (p10 56.0, p90 73.2)
+   context  16000-48000:   20 requests, decode median 78.6 tok/s (p10 66.8, p90 86.2)
+   context  48000-96000:   42 requests, decode median 73.95 tok/s (p10 65.3, p90 82.0)
+   context  96000-inf:   20 requests, decode median 68.1 tok/s (p10 61.8, p90 80.0)
+   tokens per verify round (accepted drafts + 1): median 3.5, p10 2.82, p90 4.08
+   expert entries served from VRAM per request: median 43.0 %, PCIe 27.0 %
+
+== Slowest 10 requests (time to first text + decode)
+   #   5 prompt   18505 reused   16384 ttft    2.19s decode  8277 tok in  98.68s  re-prefilled 2121 tokens after reusing 16384; 8277 generated tokens
+   #   2 prompt   10328 reused    8192 ttft    2.39s decode  6023 tok in  82.25s  re-prefilled 2136 tokens after reusing 8192; 6023 generated tokens
+   #  27 prompt   51084 reused   49152 ttft    1.76s decode  4363 tok in  48.47s  4363 generated tokens
+   #  64 prompt   95693 reused   94208 ttft    1.79s decode  2772 tok in  47.36s  2772 generated tokens
+   #   6 prompt   26841 reused   18432 ttft    7.11s decode  3254 tok in  39.33s  re-prefilled 8409 tokens after reusing 18432; 3254 generated tokens
+   #  65 prompt  100503 reused   94208 ttft    5.79s decode  2482 tok in  37.35s  re-prefilled 6295 tokens after reusing 94208; 2482 generated tokens
+   #  60 prompt   89577 reused   88064 ttft    1.81s decode  2989 tok in  38.68s  2989 generated tokens
+   #  79 prompt  115701 reused  114688 ttft    1.69s decode  2335 tok in  37.10s  2335 generated tokens
+   #  11 prompt   35237 reused   32768 ttft    2.92s decode  2091 tok in  25.66s  re-prefilled 2469 tokens after reusing 32768; 2091 generated tokens
+   #  35 prompt   62779 reused   59392 ttft    3.28s decode  1861 tok in  24.62s  re-prefilled 3387 tokens after reusing 59392; 1861 generated tokens
+
+== Ideal against actual (every turn re-reads only its new suffix)
+   re-prefilled tokens actual 214121, ideal (new tokens only; a chain of linear turns) about 28409
+   at the engine's measured 1060 tok/s for large chunks: actual prefill about 202 s, ideal about 27 s; time to first text actually spent 228 s
+
+== Memory (env.tsv, inference process)
+   samples 153: RSS MiB first 53723 / max 60383 / last 60383; VRAM MiB first 13290 / max 13736 / last 13736; MemAvailable MiB first 13991 / min 7443 / last 7459
+
+== Codex events
+   {"item.completed.agent_message": 32, "item.completed.command_execution": 60, "item.completed.error": 1, "item.completed.file_change": 19, "item.started.command_execution": 60, "item.started.file_change": 19, "thread.started": 1, "turn.completed": 1, "turn.started": 1}
+   command executions 60, exit != 0: 2, duration median 0.0 s, max 0.1 s, total 0 s

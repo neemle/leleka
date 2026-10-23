@@ -71,14 +71,20 @@ for i, r in enumerate(reqs):
     r["suffix"] = r["prompt"] - r["reused"]
 
 # ---- engine log -------------------------------------------------------------------------------------------------------------
-blocks, cur = [], None
+blocks, cur, pending_prefix = [], None, {}
 tier_re = re.compile(r"expert tier: (\d+) layer groups, entries vram (\d+) .*? pcie (\d+) .*? cpu (\d+) .*?, (\d+) adaptations, (\d+) swaps")
 for l in lines("inference.log"):
     m = re.search(r"prefill_phase start n=(\d+) resume=(\d+)", l)
     if m:
         cur = {"n": int(m[1]), "resume": int(m[2]), "pf_tokens": 0, "pf_ms": 0.0, "pf_chunks": 0, "rounds_win": 0, "win_ms": 0.0, "produced": None, "rounds": None,
                "reused": None, "tier": None, "prefix": {}, "cancelled": False}
+        cur["prefix"].update(pending_prefix)
+        pending_prefix = {}
         blocks.append(cur)
+        continue
+    m = re.search(r"prefix request: (.*)", l)
+    if m:
+        pending_prefix = dict(re.findall(r"(\w+)=(\S+)", m[1]))
         continue
     if cur is None:
         continue
@@ -100,9 +106,6 @@ for l in lines("inference.log"):
         continue
     if "serve_request err Cancelled" in l:
         cur["cancelled"] = True
-    m = re.search(r"prefix request: (.*)", l)
-    if m:
-        cur["prefix"].update(dict(re.findall(r"(\w+)=(\S+)", m[1])))
     m = re.search(r"prefix request done: (.*)", l)
     if m:
         cur["prefix"].update(dict(re.findall(r"(\w+)=(\S+)", m[1])))
