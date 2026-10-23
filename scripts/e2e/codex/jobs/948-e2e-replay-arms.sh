@@ -22,8 +22,10 @@ arm() { # name slots min_p
   awk '/^REPLAY #[0-9]+ file/{for(i=1;i<=NF;i++){split($i,k,"="); if(k[1]=="produced")p+=k[2]; if(k[1]=="rounds")r+=k[2]}} END{if(r>0) printf "tokens_per_round=%.2f (%d tokens / %d rounds)\n", p/r, p, r}' $OUT/$1.log
   grep -E 'entries vram' $OUT/$1.log | tail -1 | cut -c1-300
 }
+export LELEKA_ORIGINAL_SERVE_RT_DIR=$A/data/mtp-rt   # the Original draft vocabulary (all arms; arm F drops it)
 arm A-2048-p0 2048 0
 arm D-2048-p05 2048 0.5
 arm B-auto-p0 auto 0
 arm C-auto-p05 auto 0.5
+(unset LELEKA_ORIGINAL_SERVE_RT_DIR; arm F-auto-p05-nort auto 0.5)
 date -u +%FT%TZ
