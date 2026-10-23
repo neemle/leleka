@@ -433,7 +433,7 @@ async fn verify(opts: UpOptions) -> i32 {
         "hashing both shards (and the archive, when it is a file) in full, in parallel; this renews the stamps",
     );
     let engine = tokio::process::Command::new(paths.bin("leleka-inference"))
-        .args(config.verify_args())
+        .args(config.verify_args(true))
         .env(RUNTIME_TOKEN_ENV, token)
         .env_remove("HF_TOKEN")
         .stdin(std::process::Stdio::null())

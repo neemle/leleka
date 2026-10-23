@@ -15,6 +15,12 @@ pub const ARCHIVE_BYTES: u64 = 55_295_529_472;
 pub const ARCHIVE_SHA256_HEX: &str =
     "536d612ca60eab460cb978f51748fc6fa4e9d611d4601e777884e8b51385afa5";
 
+/// SHA-256 of the two pinned IQ3_S shards (`backend.rs` `SHARD0`, `SHARD1`).
+pub const SHARD_SHA256_HEX: [&str; 2] = [
+    "4c1eb2ceb4915e1192f4f386021897bde56a97f40a0bb78bb86465e0f7d2aca3",
+    "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113",
+];
+
 /// [`ARCHIVE_SHA256_HEX`] as bytes.
 pub fn archive_sha256() -> [u8; 32] {
     let mut out = [0u8; 32];

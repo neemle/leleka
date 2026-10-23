@@ -517,6 +517,45 @@ impl Supervisor {
         }
     }
 
+    /// Are both shards stamped as verified in their present state? (Then an engine start hashes neither.)
+    fn shard_stamps_current(&self) -> bool {
+        (0..2).all(|index| {
+            let digest = {
+                let mut out = [0u8; 32];
+                hex::decode_to_slice(crate::profile::SHARD_SHA256_HEX[index], &mut out)
+                    .is_ok()
+                    .then_some(out)
+            };
+            let identity = std::fs::File::open(self.paths.shard(index))
+                .and_then(|f| f.metadata())
+                .ok()
+                .and_then(|m| FileIdentity::of(&m));
+            matches!((digest, identity), (Some(d), Some(id)) if self.stamps.trusts("gguf", &d, &id))
+        })
+    }
+
+    /// While the supervisor fills the sealed memfd (reading 55 GB), a CPU-only `leleka-inference --verify-only`
+    /// hashes the two shards and records their stamps, so the engine that starts right after finds them verified.
+    /// The two reads overlap instead of following each other. Same verification, same refusals: a shard that does
+    /// not match its pin fails the start here, and a shard that changes before the engine opens it is hashed again
+    /// by the engine because the stamp no longer matches.
+    fn spawn_shard_preverify(&self) -> Option<Child> {
+        if !self.config.verify_stamps || self.shard_stamps_current() {
+            return None;
+        }
+        let program = self.paths.bin("leleka-inference");
+        let args = self.config.verify_args(false);
+        match self.spawn("preverify", &program, &args, &BTreeMap::new(), None) {
+            Ok(child) => {
+                self.log.line(
+                    "hashing the shards while the archive is copied (stamps are not current)",
+                );
+                Some(child)
+            }
+            Err(_) => None,
+        }
+    }
+
     async fn drive(&mut self, kar_fd: Option<u32>) -> Result<(), Flow> {
         // 1. the archive
         self.archive = match (kar_fd, self.config.profile.kar_source) {
@@ -537,6 +576,7 @@ impl Supervisor {
                     kar.display()
                 ));
                 let started = Instant::now();
+                let mut preverify = self.spawn_shard_preverify();
                 // A stamp of the archive file (written after a start whose engine hashed the copy) lets the engine
                 // skip the hash of the memfd; it applies only if the file is still in the stamped state before
                 // AND after the copy.
@@ -559,6 +599,27 @@ impl Supervisor {
                         ));
                     },
                 );
+                if let Some(child) = preverify.as_mut() {
+                    let waited = Instant::now();
+                    match child.wait().await {
+                        Ok(status) if status.success() => self.log.line(&format!(
+                            "shards verified ({:.1}s after the copy ended)",
+                            waited.elapsed().as_secs_f32()
+                        )),
+                        Ok(status) => {
+                            return fail(
+                                1,
+                                format!(
+                                    "a shard does not match its pinned digest ({status}); see {}",
+                                    self.paths.logs().join("preverify.log").display()
+                                ),
+                            );
+                        }
+                        Err(error) => {
+                            return fail(1, format!("shard verification did not finish: {error}"));
+                        }
+                    }
+                }
                 match sealed {
                     Ok((file, identity)) => {
                         self.log.line(&format!(

@@ -123,6 +123,17 @@ fn the_pinned_archive_digest_of_the_stamps_is_the_one_the_engine_pins() {
     assert_eq!(leleka_deploy::profile::archive_sha256().len(), 32);
 }
 
+#[test]
+fn the_shard_pins_of_the_preverification_are_the_engines() {
+    let backend = read("crates/leleka-runtime/src/backend.rs");
+    for digest in leleka_deploy::profile::SHARD_SHA256_HEX {
+        assert!(
+            backend.contains(&format!("sha256:{digest}")),
+            "{digest} is not pinned in backend.rs"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn install_script_is_valid_sh_and_verifies_before_it_runs() {
