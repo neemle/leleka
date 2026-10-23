@@ -322,7 +322,7 @@ it re-derives the 708 GB virtual F32 stream (the analysis tool was stopped after
 
 ### Startup profile jobs (RTX 5090, queued)
 
-`~/work/gpu-runs/holder2/jobs/9g1`-`9g6` (scripts in `templates in `scripts/startup-profile/`) measure the phases of a
+`~/work/gpu-runs/holder2/jobs/9g1`-`9g6` (templates in `scripts/startup-profile/`) measure the phases of a
 supervised start on the real assets with the holder's sealed descriptor: `9g1` verification only, baseline binaries (warm, cold shards, warm); `9g2`/`9g3` a full start with the baseline binaries
 (warm / shards evicted); `9g4` verification only, new binaries (without stamps, with stamps first and second run, `--verify-rehash`); `9g5`/`9g6` two consecutive starts with the new binaries
 (the second one is the restart that uses the stamps), warm / cold. Each prints the `leleka-load-time` lines, the governor's load ledger of the stack opening, the supervisor's
