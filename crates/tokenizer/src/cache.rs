@@ -72,10 +72,6 @@ impl SegmentCache {
         }
     }
 
-    pub fn enabled(&self) -> bool {
-        self.inner.lock().map(|cache| cache.budget > 0).unwrap_or(false)
-    }
-
     /// `(hash, ids)` for a segment seen before; the hash is returned either way so the caller can insert without hashing again.
     pub fn lookup(&self, text: &str) -> (u64, Option<Arc<[u32]>>) {
         let key = digest(text);
@@ -125,7 +121,8 @@ impl SegmentCache {
         self.inner
             .lock()
             .map(|cache| {
-                let bytes = |map: &HashMap<u64, Entry>| map.values().map(Entry::cost).sum::<usize>();
+                let bytes =
+                    |map: &HashMap<u64, Entry>| map.values().map(Entry::cost).sum::<usize>();
                 (
                     cache.young.len() + cache.old.len(),
                     bytes(&cache.young) + bytes(&cache.old),

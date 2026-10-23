@@ -1425,3 +1425,80 @@ async fn codex_tool_choice_and_parallel_calls_are_enforced_on_the_generated_call
     );
     stack.finish().await;
 }
+
+#[tokio::test]
+async fn a_known_prompt_text_is_sent_only_when_the_ids_decode_to_it() {
+    use strata_control::wire::Generate;
+    use strata_control::worker::{GenerationCommand, GenerationResult};
+    let stack = Stack::start("bw-known-text").await;
+    let (requests, requests_rx) = mpsc::channel(1);
+    let (_control, control_rx) = mpsc::channel(1);
+    let (engine, handle) = ScriptedEngine::new(ScriptedEngine::fixture_descriptor());
+    handle.respond_with(|_| {
+        Script::stop_with(
+            &["ok"],
+            Usage {
+                input_tokens: 1,
+                output_tokens: 1,
+                reused_input_tokens: 0,
+            },
+        )
+    });
+    let status = Arc::new(RwLock::new(WorkerStatus::default()));
+    let (_stop, stop_rx) = watch::channel(false);
+    let config = BackendWorkerConfig {
+        tokenizer: stack.tokenizer.clone(),
+        model: ScriptedEngine::fixture_descriptor(),
+        runtime: runtime_config(),
+        max_context: 262_144,
+        max_output_tokens: 4096,
+        health_interval: Duration::from_millis(20),
+        generation_timeout: None,
+        stall_timeout: None,
+        attach_retry: Duration::from_millis(20),
+        cancel_drain_timeout: Duration::from_secs(1),
+        prefix_view: None,
+        memory_view: None,
+    };
+    tokio::spawn(run_backend_worker(
+        Box::new(engine),
+        config,
+        status.clone(),
+        stop_rx,
+        requests_rx,
+        control_rx,
+    ));
+    while status.read().await.state != WorkerState::Ready {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut ask = async |text: &str, claimed: Option<&str>| {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        requests
+            .send(GenerationCommand {
+                queue: None,
+                activity: None,
+                request: Generate {
+                    token_ids: stack.tokenizer.encode(text, true).unwrap(),
+                    max_new: 8,
+                    prompt_text: claimed.map(Arc::from),
+                    ..Default::default()
+                },
+                result: GenerationResult::Buffered(sender),
+            })
+            .await
+            .unwrap();
+        receiver.await.unwrap().expect("served");
+    };
+    // the text the ids were produced from: the engine gets exactly that text
+    ask("hello tool<|im_end|>\n", Some("hello tool<|im_end|>\n")).await;
+    // a claim the ids do not decode to is not trusted: the engine gets the text of the ids
+    ask("hello tool", Some("something else entirely")).await;
+    // no claim: the ids are decoded and checked as before
+    ask("tool hello", None).await;
+    let prompts: Vec<String> = handle.requests().into_iter().map(|r| r.prompt).collect();
+    assert_eq!(
+        prompts,
+        ["hello tool<|im_end|>\n", "hello tool", "tool hello"]
+    );
+    stack.finish().await;
+}

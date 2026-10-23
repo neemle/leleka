@@ -37,7 +37,9 @@ async fn grpc_backend(marks: Arc<EngineMarks>) -> Box<dyn api::Backend> {
         let _ = server.serve(listener, std::future::pending::<()>()).await;
     });
     // what `leleka-cli load` does
-    let mut client = RuntimeClient::connect(address, token.clone()).await.unwrap();
+    let mut client = RuntimeClient::connect(address, token.clone())
+        .await
+        .unwrap();
     let epoch = client.snapshot().await.unwrap().epoch;
     client
         .load(proto::LoadRequest {
@@ -70,7 +72,11 @@ fn uuid_like() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("{:08x}-0000-4000-8000-{:012x}", (n >> 32) as u32, n & 0xffff_ffff_ffff)
+    format!(
+        "{:08x}-0000-4000-8000-{:012x}",
+        (n >> 32) as u32,
+        n & 0xffff_ffff_ffff
+    )
 }
 
 #[tokio::main]

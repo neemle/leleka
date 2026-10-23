@@ -201,7 +201,10 @@ impl Backend for InstantBackend {
                 } else if gap > 0 {
                     std::thread::sleep(Duration::from_micros(gap));
                 }
-                if sink.emit(GenerationEvent::TextDelta { text: piece }).is_err() {
+                if sink
+                    .emit(GenerationEvent::TextDelta { text: piece })
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -371,7 +374,11 @@ async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) ->
     let head = format!(
         "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept: {}\r\n{auth}\r\n",
         body.len(),
-        if stream { "text/event-stream" } else { "application/json" }
+        if stream {
+            "text/event-stream"
+        } else {
+            "application/json"
+        }
     );
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.write_all(body).await.unwrap();
@@ -452,11 +459,15 @@ async fn request(conn: &mut TcpStream, path: &str, body: &[u8], stream: bool) ->
                 t_first_delta = t_completed;
             }
             let text = &data[start..];
-            let terminal = ["response.completed", "response.incomplete", "response.failed"]
-                .into_iter()
-                .find(|name| find(text, 0, name.as_bytes()).is_some())
-                .unwrap_or("")
-                .to_owned();
+            let terminal = [
+                "response.completed",
+                "response.incomplete",
+                "response.failed",
+            ]
+            .into_iter()
+            .find(|name| find(text, 0, name.as_bytes()).is_some())
+            .unwrap_or("")
+            .to_owned();
             let tail = &text[text.len().saturating_sub(4096)..];
             return Reply {
                 status,
@@ -552,7 +563,8 @@ async fn token_count(conn: &mut TcpStream, session: &Session, round: usize) -> u
     let bytes = serde_json::to_vec(&body).unwrap();
     // reuse the sender, response is small JSON
     let reply = request_raw(conn, "/v1/responses/input_tokens", &bytes).await;
-    let value: Value = serde_json::from_str(&reply).unwrap_or_else(|_| panic!("input_tokens reply: {reply}"));
+    let value: Value =
+        serde_json::from_str(&reply).unwrap_or_else(|_| panic!("input_tokens reply: {reply}"));
     value["input_tokens"].as_u64().unwrap() as usize
 }
 
@@ -611,7 +623,9 @@ async fn live(targets: &str, session: Session, args: &[String]) {
     let names: Vec<String> = arg(args, "--names")
         .map(|v| v.split(',').map(str::to_owned).collect())
         .unwrap_or_else(|| (0..urls.len()).map(|i| format!("arm{i}")).collect());
-    let turns: usize = arg(args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
+    let turns: usize = arg(args, "--turns")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(24);
     let mut conns = Vec::new();
     for url in &urls {
         let address = url.trim_start_matches("http://").trim_end_matches('/');
@@ -622,7 +636,9 @@ async fn live(targets: &str, session: Session, args: &[String]) {
     let first = match arg(args, "--first-round").and_then(|v| v.parse::<usize>().ok()) {
         Some(round) => round,
         None => {
-            let size: usize = arg(args, "--size").and_then(|v| v.parse().ok()).unwrap_or(60000);
+            let size: usize = arg(args, "--size")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60000);
             let (mut low, mut high) = (0usize, session.rounds.len() - 1);
             while low < high {
                 let mid = (low + high) / 2;
@@ -671,7 +687,9 @@ where
 {
     KEEP_PROMPT.store(true, Ordering::Relaxed);
     let reference = Tokenizer::from_assets(tokenizer_dir).expect("tokenizer assets");
-    let step: usize = arg(args, "--verify-step").and_then(|v| v.parse().ok()).unwrap_or(1);
+    let step: usize = arg(args, "--verify-step")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
     let stack = start_stack(tokenizer_dir, make).await;
     let mut conn = TcpStream::connect(stack.addr).await.unwrap();
     conn.set_nodelay(true).unwrap();
@@ -685,17 +703,37 @@ where
         let body = body_at(session, round, false);
         let reply = request(&mut conn, "/v1/responses", &body, false).await;
         assert_eq!(reply.status, 200, "round {round}");
-        let prompt = stack.marks.last_prompt.lock().unwrap().take().expect("prompt");
+        let prompt = stack
+            .marks
+            .last_prompt
+            .lock()
+            .unwrap()
+            .take()
+            .expect("prompt");
         let fast = reference.encode(&prompt, true).unwrap();
         let slow = reference.encode_reference(&prompt, true).unwrap();
-        assert_eq!(fast, slow, "round {round}: fast path ids differ from the reference");
-        assert_eq!(fast.len(), counted, "round {round}: input_tokens differs from the ids");
-        assert!(reference.decodes_to(&fast, prompt.as_bytes()), "round {round}: ids do not decode to the prompt");
+        assert_eq!(
+            fast, slow,
+            "round {round}: fast path ids differ from the reference"
+        );
+        assert_eq!(
+            fast.len(),
+            counted,
+            "round {round}: input_tokens differs from the ids"
+        );
+        assert!(
+            reference.decodes_to(&fast, prompt.as_bytes()),
+            "round {round}: ids do not decode to the prompt"
+        );
         let mut hash = 0xcbf29ce484222325u64;
         for id in &fast {
             hash = (hash ^ u64::from(*id)).wrapping_mul(0x100000001b3);
         }
-        println!("PROMPT round={round} tokens={} prompt_fnv={:016x} ids_fnv={hash:016x}", fast.len(), fnv(prompt.as_bytes()));
+        println!(
+            "PROMPT round={round} tokens={} prompt_fnv={:016x} ids_fnv={hash:016x}",
+            fast.len(),
+            fnv(prompt.as_bytes())
+        );
         if session.rounds[round] == session.capture_items && !session.capture_ids.is_empty() {
             if fast != session.capture_ids {
                 let at = fast
@@ -718,7 +756,10 @@ where
                 );
             }
             captured = true;
-            println!("CAPTURE round={round} tokens={} identical to the captured prompt ids", fast.len());
+            println!(
+                "CAPTURE round={round} tokens={} identical to the captured prompt ids",
+                fast.len()
+            );
         }
         checked += 1;
     }
@@ -748,7 +789,9 @@ where
     F: AsyncFn(Arc<EngineMarks>) -> Box<dyn Backend>,
 {
     if args.len() < 3 {
-        eprintln!("usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]");
+        eprintln!(
+            "usage: cp_replay TOKENIZER_DIR SESSION.json [--sizes a,b] [--turns n] [--out file] [--json-response]"
+        );
         std::process::exit(2);
     }
     stage_trace::enable();
@@ -759,7 +802,9 @@ where
         .split(',')
         .map(|s| s.parse().unwrap())
         .collect();
-    let turns: usize = arg(&args, "--turns").and_then(|v| v.parse().ok()).unwrap_or(24);
+    let turns: usize = arg(&args, "--turns")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(24);
     let stream = !args.iter().any(|a| a == "--json-response");
     let label = arg(&args, "--label").unwrap_or_else(|| "run".into());
     if let Some(delay) = arg(&args, "--engine-delay-ms").and_then(|v| v.parse().ok()) {
@@ -811,7 +856,10 @@ where
             let first_delta = marks.first_delta.load(Ordering::SeqCst);
             let terminal = marks.terminal.load(Ordering::SeqCst);
             assert_eq!(reply.status, 200, "turn {turn}");
-            assert!(reply.saw_completed && reply.saw_function_call, "turn {turn}: incomplete reply");
+            assert!(
+                reply.saw_completed && reply.saw_function_call,
+                "turn {turn}: incomplete reply"
+            );
             let stages = stage_trace::drain();
             let ms = |ns: u64| ns as f64 / 1e6;
             let mut stage_json = serde_json::Map::new();
@@ -855,7 +903,10 @@ where
             rows[0]["prompt_bytes"].as_f64().unwrap() / 1024.0,
             warm.len()
         );
-        println!("{:<22} {:>9} {:>9} {:>9}", "metric (ms)", "cold", "p50", "p95");
+        println!(
+            "{:<22} {:>9} {:>9} {:>9}",
+            "metric (ms)", "cold", "p50", "p95"
+        );
         for key in ["pre_engine_ms", "first_event_ms", "tail_ms", "wall_ms"] {
             println!(
                 "{:<22} {:>9.2} {:>9.2} {:>9.2}",
@@ -869,7 +920,9 @@ where
             println!(
                 "  stage {:<18} {:>9.2} {:>9.2} {:>9.2}",
                 name,
-                rows[0]["stages"].get(name).map_or(f64::NAN, |v| v["ms"].as_f64().unwrap()),
+                rows[0]["stages"]
+                    .get(name)
+                    .map_or(f64::NAN, |v| v["ms"].as_f64().unwrap()),
                 percentile(values, 0.5),
                 percentile(values, 0.95)
             );

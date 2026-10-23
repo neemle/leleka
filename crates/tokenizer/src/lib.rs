@@ -137,14 +137,12 @@ impl DecodeTable {
 }
 
 pub struct Tokenizer {
-    tokens: Vec<String>,
     vocab: HashMap<String, u32>,
     ranks: HashMap<String, usize>,
     pattern: Regex,
     always: Option<LiteralMatcher>,
     special: Option<LiteralMatcher>,
     byte_chars: [char; 256],
-    char_bytes: HashMap<char, u8>,
     decode_table: DecodeTable,
     /// Table-driven pre-tokenizer and BPE; `None` for a vocabulary it cannot reproduce exactly.
     fast: Option<fast::Fast>,
@@ -265,20 +263,30 @@ impl Tokenizer {
             .filter_map(|merge| merge.split_once(' '))
             .map(|(left, right)| (left.to_owned(), right.to_owned()))
             .collect();
-        let fast = fast::Fast::build(&vocab, &pairs, &byte_chars);
+        // Kill switches for an operator who suspects the fast path: `LELEKA_TOKENIZER_REFERENCE=1` runs the original
+        // implementation only; `LELEKA_TOKENIZER_SEGMENT_CACHE_MIB=n` sizes the segment cache (0 turns it off).
+        let reference_only =
+            std::env::var_os("LELEKA_TOKENIZER_REFERENCE").is_some_and(|v| v == "1");
+        let fast = if reference_only {
+            None
+        } else {
+            fast::Fast::build(&vocab, &pairs, &byte_chars)
+        };
+        let cache_budget = std::env::var("LELEKA_TOKENIZER_SEGMENT_CACHE_MIB")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .map_or(cache::DEFAULT_BUDGET, |mib| mib << 20);
         let decode_table = DecodeTable::new(&tokens, &char_bytes);
         Ok(Self {
-            tokens,
             vocab,
             ranks,
             pattern,
             always,
             special,
             byte_chars,
-            char_bytes,
             decode_table,
             fast,
-            segments: cache::SegmentCache::new(cache::DEFAULT_BUDGET),
+            segments: cache::SegmentCache::new(cache_budget),
         })
     }
 
@@ -641,16 +649,14 @@ mod tests {
         ranks.insert(pair_key("a", "b"), 1);
         ranks.insert(pair_key("b", "a"), 2);
         ranks.insert(pair_key("ab", "a"), 3);
-        let (byte_chars, char_bytes) = byte_alphabet();
+        let (byte_chars, _) = byte_alphabet();
         let tokenizer = Tokenizer {
-            tokens: vec![],
             vocab: HashMap::new(),
             ranks,
             pattern: Regex::new(QWEN35_PATTERN).unwrap(),
             always: None,
             special: None,
             byte_chars,
-            char_bytes,
             decode_table: DecodeTable::empty(),
             fast: None,
             segments: cache::SegmentCache::new(0),

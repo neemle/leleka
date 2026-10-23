@@ -319,7 +319,11 @@ impl Fast {
         }
         ranks.clear();
         for pair in parts.windows(2) {
-            ranks.push(self.pairs.get(pair[0], pair[1]).map_or(NO_RANK, |(rank, _)| rank));
+            ranks.push(
+                self.pairs
+                    .get(pair[0], pair[1])
+                    .map_or(NO_RANK, |(rank, _)| rank),
+            );
         }
         loop {
             let mut best = NO_RANK;
