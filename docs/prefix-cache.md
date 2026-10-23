@@ -140,12 +140,38 @@ physical owner invalidates it with the stack.
 | --- | --- | --- |
 | `--prefix-cache-mib auto\|N\|0` | off | Host-RAM budget; `auto` per the profile above. Turning it on replaces the conversation cache. |
 | `--prefix-cache-block TOKENS` | the prefill capacity | Block size and chunk grid; a multiple of 256, at most the prefill capacity. |
+| `--prefix-cache-tail off\|prompt\|reply` | off | Also checkpoint where the agent's next turn resumes (request-end checkpoints, below). `reply` is EXPERIMENTAL. |
 | `LELEKA_PREFIX_TRACE=1` | off | One line per admitted checkpoint. |
 
 Logs (stderr, `leleka-serve ...`): `prefix cache on: ...` at open; per request `prefix request: n= hit= resume= shared=
 copied_tokens= import_ms=`; `prefix request done: admitted= park_ms= prefix stats: nodes= blocks= used_mib= budget_mib=
 requests= hits= shared_hits= misses= reused_tokens= prompt_tokens= admitted= rejected= evicted=`. `Usage::reused_input_tokens`
 is the resume point.
+
+## Request-end checkpoints (`--prefix-cache-tail`, claude/ttft)
+
+An agent resends its whole history: the next prompt is the previous prompt, the model's reply (token for token) and ~60-300 new tokens
+(captures 943b/945: median suffix after prompt+reply 106 tokens). With grid nodes only, a turn resumes at the last 2048-token grid point and re-reads the
+partial block, the reply and the new tokens (~2.2k tokens per turn; ~214k tokens in all of capture 945 against ~28k needed), which at the measured
+~0.83 ms per re-prefilled token plus ~0.6 s fixed is most of the 1.5-1.8 s TTFT.
+
+A **tail node** is a checkpoint at a position that is not a grid point: its key is the hash chain of the last full block continued over the
+tail tokens, its value is the full blocks below it (shared with grid nodes), one private partial block (K/V pages rounded up, index rows rounded down;
+the checkpoint's tail carries the partial index row) and the usual state (GDN, PLE, draft ring). A newer tail supersedes the earlier tails that are
+token-prefixes of it (the frontier moves forward), tails compete for the budget by value like every node, and they are not published in the router
+summary. A request that resumes from a tail reads its suffix with the neutral cut (grid 0: as few chunks as the capacity allows), not on the grid.
+
+* `prompt`: one checkpoint at `n - 1` at the end of the prefill (an extra chunk boundary; a prefill state). The next turn re-reads the reply and the new tokens.
+* `reply`: also one at the end of the decode, at the end of prompt + committed reply, where the next turn resumes. This needs the session settled
+  (`settle_state`) and the draft ring in step; the controller drafts the last window too (`set_final_draft`) so the ring stands at the session's position
+  after EOS. The cells past the prompt were produced by the decode, so the state is not what a prefill would produce (the Original's live continuation).
+  EXPERIMENTAL: off by default, and not to be defaulted before the agreement gate below passes.
+* Exactness: grid nodes stay exact by construction. A tail is not canonical: `prompt` differs from a grid-only full read by where the chunks were cut
+  (rounding level, same as any chunk-size change), `reply` also by decode-produced cells. The gate is empirical: replay with the static tier, seed off,
+  `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`, arms G (grid only) / P / R in one process (`LELEKA_REPLAY_ARMS=G=off,P=prompt,R=reply`,
+  `LELEKA_REPLAY_OUT=file` writes the greedy ids of every request and arm), and compare token for token.
+* Tools: per-request stage marks (`REPLAY-MARKS`: resume, prefill, assemble, first round), the short-suffix cost sweep
+  (`backend::original_serve_ttft::original_serve_ttft_sweep`), jobs `9d0`-`9d2` of claude/ttft.
 
 ## Pool protocol
 
