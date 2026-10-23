@@ -63,6 +63,8 @@ fn original_serve_replay_smoke() {
     let context = Rc::new(device.create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30).expect("bounded Context unavailable"));
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
+    // the Original's `--mtp DIR` bank: binds the draft-vocabulary subset (draft_vocab.bin) the pinned-pack path leaves out
+    config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(std::path::PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
         .expect("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting");
     if let Ok(mib) = env::var("LELEKA_REPLAY_PREFIX_MIB") {
