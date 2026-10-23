@@ -39,7 +39,7 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn request(prompt: &[u32], max_new: usize, sampler: Option<&leleka_sampler_ref::SamplerParams>, eos: u32) -> ServeRequest {
-    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, vec![eos as i32])
+    ServeRequest::new(prompt.iter().map(|&t| t as i32).collect(), max_new, sampler, 7, 0.0, crate::qwen_forward::original_serve_request::original_stop_tokens(eos))
 }
 
 fn report_timing(stack: &OriginalServeStack<'_, '_>, label: &str, produced: usize) {
@@ -226,7 +226,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                         eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
                     }
                     for arm in super::original_serve_arms::arms_for(&arms, k + rep) {
-                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, vec![eos as i32]);
+                        let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, None, 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                         super::original_serve_arms::serve_arm(&mut stack, &arm, &corpus_request, &format!("p{index} rep{rep}"), &format!("prompt={}", ids.len()));
                     }
                 }
@@ -258,12 +258,32 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
             };
             let ids = tokenizer.encode(&turn, true).expect("corpus tokenization failed");
             eprintln!("DBG corpus {index} prompt_ids ({}): {}", ids.len(), ids.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(","));
+            // LELEKA_SMOKE_FORCE_DIR=dir (quality gate, docs/quality-gate.md): `dir/c<index>.truth` is the comma-separated
+            // token list of this prompt followed by the tokens another engine produced for it. The first
+            // LELEKA_SMOKE_FORCE_PASSES (default 1) passes of this prompt decode along that text (teacher forcing: the
+            // picks are replaced by the text's tokens, the logits and the `LELEKA_TRACE_LOGPROBS` rows are the port's own);
+            // later passes are free. A forced pass produces exactly the forced tokens.
+            let truth: Option<Vec<i32>> = env::var_os("LELEKA_SMOKE_FORCE_DIR").and_then(|dir| {
+                let file = std::path::Path::new(&dir).join(format!("c{index}.truth"));
+                let text = std::fs::read_to_string(&file).ok()?;
+                let sequence: Vec<i32> = text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect();
+                assert!(
+                    sequence.len() > ids.len() && sequence[..ids.len()].iter().zip(&ids).all(|(a, &b)| *a == b as i32),
+                    "{}: the forced sequence must start with the tokenized prompt and extend it", file.display()
+                );
+                Some(sequence)
+            });
+            let forced_passes: usize = env::var("LELEKA_SMOKE_FORCE_PASSES").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
             for pass in 0..repeat {
                 if !spec_arms.is_empty() {
                     assert!(stack.select_spec_arm(&spec_arms[(pass + index) % spec_arms.len()]));
                 }
+                let forced = truth.as_ref().filter(|_| pass < forced_passes);
+                crate::qwen_forward::quality_force::set(forced.cloned());
+                eprintln!("DBG corpus {index} pass={pass} begin forced={}", forced.is_some());
+                let max_new = forced.map_or(max_new, |t| t.len() - ids.len());
                 let mut out = Vec::new();
-                let min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                let min_p: f32 = stack.spec_arm_min_p().unwrap_or_else(|| env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
                 // LELEKA_SMOKE_SAMPLED=1: the corpus is served with the sampling head and a penalty window (an agent-style
                 // request: temperature 0.7, top-k 20, top-p 0.95, repeat penalty 1.1 over 64, fixed seed) instead of greedy.
                 let sampled = env::var("LELEKA_SMOKE_SAMPLED").is_ok_and(|v| v == "1");
@@ -271,7 +291,7 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     top_k: 20, top_p: 0.95, min_p: 0.0, temperature: 0.7, min_keep: 1, penalty_last_n: 64, penalty_repeat: 1.1,
                     penalty_freq: 0.0, penalty_present: 0.0, seed: 1234, counter: 0, greedy: false,
                 };
-                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, vec![eos as i32]);
+                let corpus_request = ServeRequest::new(ids.iter().map(|&t| t as i32).collect(), max_new, sampled.then_some(&sampler), 7, min_p, crate::qwen_forward::original_serve_request::original_stop_tokens(eos));
                 let started = std::time::Instant::now();
                 let mut first: Option<std::time::Duration> = None;
                 let served = stack.serve(&corpus_request, &mut |round| {
@@ -280,6 +300,11 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
                     Ok(())
                 }, &mut || false);
                 let total = started.elapsed();
+                crate::qwen_forward::quality_force::set(None);
+                if let (Some(t), Ok(_)) = (forced, &served) {
+                    eprintln!("DBG corpus {index} pass={pass} forced: produced {} of {} forced tokens, stopped as forced: {}", out.len(), t.len() - ids.len(),
+                        out.iter().zip(&t[ids.len()..]).all(|(a, b)| a == b));
+                }
                 match served {
                     Ok(outcome) => {
                         if pass == 0 && spec_arms.is_empty() {
@@ -474,7 +499,18 @@ fn original_serve_long_context_streamed_kv_smoke() {
     // LELEKA_SMOKE_MIN_P: the request's draft floor (default 0).
     let spec_arms = stack.spec_arms();
     let spec_min_p: f32 = env::var("LELEKA_SMOKE_MIN_P").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    // LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR (quality gate, docs/quality-gate.md): `answer<N>.ids` (comma-separated) holds the tokens
+    // another engine answered to the N-token prompt; the request then decodes along that text (teacher forcing, see
+    // `quality_force`) for exactly that many tokens, with the port's own logits and `LELEKA_TRACE_LOGPROBS` rows.
+    let forced_answer: Option<Vec<i32>> = env::var_os("LELEKA_ORIGINAL_SERVE_LONG_FORCE_DIR").and_then(|dir| {
+        let text = std::fs::read_to_string(PathBuf::from(dir).join(format!("answer{}.ids", prompt.len()))).ok()?;
+        Some(text.trim().split(',').map(|t| t.trim().parse().expect("forced token id")).collect())
+    });
+    let max_new = forced_answer.as_ref().map_or(max_new, |a| a.len());
     for pass in 0..repeat {
+        crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
+            prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
+        }));
         if !spec_arms.is_empty() {
             assert!(stack.select_spec_arm(&spec_arms[pass % spec_arms.len()]));
         }
@@ -487,6 +523,7 @@ fn original_serve_long_context_streamed_kv_smoke() {
                 Ok(())
             }, &mut || false)
             .unwrap_or_else(|e| panic!("long-context request failed: {e:?} health={:?}", stack.health()));
+        crate::qwen_forward::quality_force::set(None);
         assert!(outcome.rounds >= 1 && !tokens.is_empty(), "no committed round");
         assert!(tokens.iter().all(|&t| (0..248_320).contains(&t)));
         assert_eq!(stack.health(), None);

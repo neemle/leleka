@@ -64,6 +64,91 @@ impl ExpertSource {
     }
 }
 
+/// The memory-governor settings a profile carries (`docs/memory-safety.md`). Every field is optional: absent means the
+/// engine's own default (floors from the host size, an `auto` cache sized from what is left, lock `try`). They become
+/// `--prefix-cache-mib` and `LELEKA_MEMORY_*` / `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB` for the engine.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryBudget {
+    /// `--prefix-cache-mib`: `auto` (a share of what the governor leaves elastic), `0` (off) or MiB.
+    #[serde(default)]
+    pub prefix_cache_mib: Option<String>,
+    /// Below this much available host memory the caches shed (`LELEKA_MEMORY_SOFT_FLOOR_MIB`).
+    #[serde(default)]
+    pub soft_floor_mib: Option<u64>,
+    /// Below this new requests are refused with 503 `memory_pressure` (`LELEKA_MEMORY_HARD_FLOOR_MIB`).
+    #[serde(default)]
+    pub hard_floor_mib: Option<u64>,
+    /// Slack kept above the soft floor after the fixed footprint (`LELEKA_MEMORY_RESERVE_MIB`).
+    #[serde(default)]
+    pub reserve_mib: Option<u64>,
+    /// Share of the elastic memory an `auto` cache takes, percent (`LELEKA_MEMORY_CACHE_SHARE_PERCENT`).
+    #[serde(default)]
+    pub cache_share_percent: Option<u64>,
+    /// Keep the sealed KAR memfd resident: `off`, `try` (lock when RLIMIT_MEMLOCK allows, else guard and heal) or `require`.
+    #[serde(default)]
+    pub lock: Option<String>,
+    /// Pull swapped memfd pages back in (`LELEKA_MEMORY_HEAL`).
+    #[serde(default)]
+    pub heal: Option<bool>,
+    /// `--resident-budget-gib` of the mapped expert source: GiB of experts page-locked in RAM (`LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB`).
+    #[serde(default)]
+    pub resident_budget_gib: Option<u32>,
+}
+
+impl MemoryBudget {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(value) = &self.prefix_cache_mib
+            && value != "auto"
+            && value.parse::<u64>().ok().is_none_or(|mib| mib > (1 << 30))
+        {
+            return Err("memory.prefix_cache_mib must be \"auto\", \"0\" or a size in MiB".into());
+        }
+        if let (Some(soft), Some(hard)) = (self.soft_floor_mib, self.hard_floor_mib)
+            && hard >= soft
+        {
+            return Err("memory.hard_floor_mib must be below memory.soft_floor_mib".into());
+        }
+        if let Some(percent) = self.cache_share_percent
+            && !(1..=100).contains(&percent)
+        {
+            return Err("memory.cache_share_percent must be 1..=100".into());
+        }
+        if let Some(lock) = &self.lock
+            && !matches!(lock.as_str(), "off" | "try" | "require")
+        {
+            return Err("memory.lock must be off, try or require".into());
+        }
+        Ok(())
+    }
+
+    /// The engine arguments this section adds.
+    pub fn args(&self) -> Vec<String> {
+        match &self.prefix_cache_mib {
+            Some(value) => vec!["--prefix-cache-mib".into(), value.clone()],
+            None => Vec::new(),
+        }
+    }
+
+    /// The engine environment this section adds.
+    pub fn env(&self) -> BTreeMap<String, String> {
+        let mut env = BTreeMap::new();
+        let mut put = |key: &str, value: Option<String>| {
+            if let Some(value) = value {
+                env.insert(key.to_owned(), value);
+            }
+        };
+        put("LELEKA_MEMORY_SOFT_FLOOR_MIB", self.soft_floor_mib.map(|v| v.to_string()));
+        put("LELEKA_MEMORY_HARD_FLOOR_MIB", self.hard_floor_mib.map(|v| v.to_string()));
+        put("LELEKA_MEMORY_RESERVE_MIB", self.reserve_mib.map(|v| v.to_string()));
+        put("LELEKA_MEMORY_CACHE_SHARE_PERCENT", self.cache_share_percent.map(|v| v.to_string()));
+        put("LELEKA_MEMORY_LOCK", self.lock.clone());
+        put("LELEKA_MEMORY_HEAL", self.heal.map(|v| if v { "1" } else { "0" }.to_owned()));
+        put("LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB", self.resident_budget_gib.map(|v| v.to_string()));
+        env
+    }
+}
+
 /// Automatic selection window (`sm` is compute capability times ten; `sm_max` and `vram_mib_max` are exclusive).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,6 +197,9 @@ pub struct Profile {
     /// Extra `LELEKA_ORIGINAL_SERVE_*` switches for the engine process.
     #[serde(default)]
     pub engine_env: BTreeMap<String, String>,
+    /// Memory budget settings (`docs/memory-safety.md`).
+    #[serde(default)]
+    pub memory: MemoryBudget,
 }
 
 impl Profile {
@@ -187,6 +275,7 @@ impl Profile {
                 "expert_profile must be a relative path inside the assets directory".into(),
             );
         }
+        self.memory.validate()?;
         for (key, value) in &self.engine_env {
             if !key.starts_with("LELEKA_ORIGINAL_SERVE_")
                 || !key
@@ -331,6 +420,38 @@ mod tests {
         profile.expert_profile = Some("../x".into());
         assert!(profile.validate().is_err());
         profile.expert_profile = Some("/etc/passwd".into());
+        assert!(profile.validate().is_err());
+    }
+
+    #[test]
+    fn the_builtin_profiles_carry_the_memory_budget_into_engine_arguments_and_environment() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        assert_eq!(server.memory.args(), vec!["--prefix-cache-mib".to_owned(), "auto".to_owned()]);
+        let env = server.memory.env();
+        assert_eq!(env["LELEKA_MEMORY_SOFT_FLOOR_MIB"], "4096");
+        assert_eq!(env["LELEKA_MEMORY_HARD_FLOOR_MIB"], "2048");
+        assert_eq!(env["LELEKA_MEMORY_LOCK"], "try");
+        let laptop = Profile::builtin("rtx3080-16g").unwrap();
+        assert_eq!(laptop.memory.env()["LELEKA_MEMORY_LOCK"], "off", "the laptop archive is a file, not a memfd");
+        for profile in Profile::builtins() {
+            profile.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn memory_budget_validation_rejects_nonsense() {
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memory.hard_floor_mib = Some(8192);
+        assert!(profile.validate().unwrap_err().contains("hard_floor"));
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memory.lock = Some("maybe".into());
+        assert!(profile.validate().is_err());
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memory.prefix_cache_mib = Some("lots".into());
+        assert!(profile.validate().is_err());
+        profile.memory.prefix_cache_mib = Some("0".into());
+        assert!(profile.validate().is_ok());
+        profile.memory.cache_share_percent = Some(0);
         assert!(profile.validate().is_err());
     }
 

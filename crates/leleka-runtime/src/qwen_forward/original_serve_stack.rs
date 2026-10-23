@@ -51,6 +51,16 @@ use leleka_cuda_driver::{
 };
 use std::{path::PathBuf, rc::Rc, time::Instant};
 
+/// One timed, measured step of opening the stack: the load ledger records what it cost in host and device memory.
+macro_rules! staged {
+    ($name:expr, $ctx:expr, $body:expr) => {{
+        let __stage = crate::memory_governor::begin($name, Some($ctx));
+        let __result = $body;
+        crate::memory_governor::end(__stage, Some($ctx));
+        __result
+    }};
+}
+
 #[path = "original_serve_conversation.rs"]
 mod conversation;
 pub(crate) use conversation::{ConversationConfig, TURN_TOKEN};
@@ -330,16 +340,17 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let formats = expert_formats(binding).map_err(at("expert_formats"))?;
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
-        let embedding = OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?;
-        let output = OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?;
-        let kar = match binding.kar_ple_binding() {
+        let embedding = staged!("embedding table", context, OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?);
+        let output = staged!("native head + embedding", context, OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?);
+        let kar = staged!("KAR PLE cache", context, match binding.kar_ple_binding() {
             Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
             None => None,
-        };
-        let dense = DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?;
-        let moe = MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?;
+        });
+        let dense = staged!("dense weights", context, DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?);
+        let moe = staged!("MoE arena cache", context, MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?);
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
         let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
+        let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
         let (executor, draft) = match &config.rt_directory {
             Some(directory) => OriginalPromptExecutor::select_rt_mtp(
                 binding, &dense, &mut session, context, &embedding, &output, directory, config.capacity, true, &request,
@@ -356,20 +367,29 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
         };
         let mut executor = executor;
+        crate::memory_governor::end(executor_stage, Some(context));
         // generate.cpp: the expert cache is sized after everything else, and the prompt path's own buffers
         // after the cache when it cannot borrow them; without the tier the order is unchanged.
         let tier = config.expert_tier.enabled();
-        let mut arena = if tier { None } else { Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?) };
-        let history = OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?;
+        let mut arena = staged!("prefill arena", context, if tier { None } else { Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?) });
+        let history = staged!("penalty history", context, OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?);
         let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
         let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
-        let pool = CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?;
-        let empty_session = executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?;
-        let empty_draft = draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?;
+        let pool = staged!("CPU expert pool", context, CpuExpertPool::new(binding, config.cpu_workers).map_err(at("CpuExpertPool::new"))?);
+        let empty_session = staged!("empty-prompt session checkpoint", context, executor.checkpoint_session(binding, &mut session).map_err(at("checkpoint_session"))?);
+        let empty_draft = staged!("empty-prompt draft checkpoint", context, draft.checkpoint(binding, &session).map_err(at("draft.checkpoint"))?);
         let prefix = match &config.prefix {
             Some(prefix_config) => {
                 let available = crate::conversation::memory::available_memory();
-                let bytes = prefix_config.resolve_budget(available);
+                // the budget comes from the memory governor (what is left above the floors), not from an independent default
+                let complement_pending = (config.expert_tier.resident_budget_gib.max(0.0) * (1u64 << 30) as f64) as u64;
+                let bytes = crate::memory_governor::resolve_prefix_budget(prefix_config.budget, available, complement_pending)
+                    .unwrap_or_else(|| prefix_config.resolve_budget(available));
+                let mut prefix_config = prefix_config.clone();
+                if let Some(g) = leleka_memory::Governor::global() {
+                    prefix_config.memory_floor = prefix_config.memory_floor.max(g.policy().soft_floor);
+                }
+                let prefix_config = &prefix_config;
                 if bytes == 0 {
                     operator_note(&format!(
                         "prefix cache off (budget {:?}, available host memory {:?} MiB)",
@@ -397,9 +417,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
         let residency = ResidencyState::new(&config.expert_tier);
         let mut loan = None;
-        let expert_cache = match original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity)
-            .map_err(at("expert tier"))?
-        {
+        let tier_open = staged!("expert tier (VRAM slots + profile fill)", context, original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity).map_err(at("expert tier"))?);
+        let expert_cache = match tier_open {
             Some((cache, filled)) => {
                 if config.expert_tier.prefill_borrow && config.expert_tier.profile.is_some() {
                     loan = original_serve_residency::loan_slots(&cache, prefill_bytes(layout).map_err(at("prefill bytes"))?)
@@ -424,9 +443,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
             .unwrap_or_default();
         if arena.is_none() && loan.is_none() {
-            arena = Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?);
+            arena = Some(staged!("prefill arena (after the expert tier)", context, context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?));
         }
-        Ok(Self {
+        let this = Self {
             binding,
             context,
             conversation,
@@ -472,7 +491,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             dense,
             output,
             embedding,
-        })
+        };
+        this.register_memory_classes();
+        if let Some(governor) = leleka_memory::Governor::global() {
+            governor.log(&format!("stack open; inventory of allocation classes (accounted by their owners):
+{}", governor.inventory().table()));
+            governor.log(&format!("load ledger (measured: kernel and driver deltas per opening step):
+{}", governor.ledger().table()));
+            governor.publish();
+        }
+        Ok(this)
     }
 
     /// `Some` once a physical owner was lost: the stack must be closed and rebuilt.
@@ -487,8 +515,103 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         emit: &mut dyn FnMut(&[i32]) -> Result<()>,
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<ServeOutcome, ServeError> {
+        self.apply_memory_directive();
         let max_context = self.config.max_context;
-        run_request(self, request, max_context, emit, cancel)
+        let result = run_request(self, request, max_context, emit, cancel);
+        self.note_memory();
+        result
+    }
+
+    /// Follow the memory governor between requests: under pressure the prefix cache evicts (and restores its budget when the
+    /// pressure is over), and the conversation checkpoints are dropped. Cheap: a few atomics when nothing changed.
+    fn apply_memory_directive(&mut self) {
+        let Some(governor) = leleka_memory::Governor::global() else { return };
+        let used = self.prefix.as_ref().map_or(0, |p| p.bytes() as u64);
+        let directive = governor.directive(used);
+        if let Some(prefix) = self.prefix.as_mut() {
+            let before = prefix.bytes();
+            let freed = prefix.apply_shed(directive.prefix_budget, governor);
+            if freed > 0 {
+                operator_note(&format!(
+                    "memory pressure ({}): prefix cache evicted {} MiB ({} -> {} MiB), budget {} MiB",
+                    directive.level.as_str(),
+                    freed >> 20,
+                    before >> 20,
+                    prefix.bytes() >> 20,
+                    prefix.budget_bytes() >> 20
+                ));
+            }
+        }
+        if directive.drop_conversation
+            && let Some(conversation) = self.conversation.as_mut()
+            && conversation.checkpoint_count() > 0
+        {
+            conversation.invalidate();
+            operator_note(&format!("memory pressure ({}): conversation checkpoints dropped", directive.level.as_str()));
+        }
+    }
+
+    /// Keep the inventory's elastic classes current (the prefix store and the conversation checkpoints).
+    fn note_memory(&self) {
+        if leleka_memory::Governor::global().is_none() {
+            return;
+        }
+        if let Some(prefix) = self.prefix.as_ref() {
+            crate::memory_governor::set_bytes("prefix.store", prefix.bytes() as u64);
+            if let Some(g) = leleka_memory::Governor::global() {
+                g.note_prefix_used(prefix.bytes() as u64);
+            }
+        }
+        if let Some(conversation) = self.conversation.as_ref() {
+            crate::memory_governor::set_bytes("conversation.checkpoints", conversation.checkpoint_count() as u64 * crate::memory_governor::CHECKPOINT_BYTES);
+        }
+    }
+
+    /// Register the stack's allocation classes with the inventory (sizes from the owners' own formulas and counters).
+    fn register_memory_classes(&self) {
+        use leleka_memory::{Space, When};
+        let Some(governor) = leleka_memory::Governor::global() else { return };
+        let _ = governor;
+        if let Some(f) = self.config.kv_footprint() {
+            crate::memory_governor::account("kv", "host_pinned", Space::HostPinned, When::Startup, "12 QSA layers x serving cells x 1056 B, pinned and device-mapped (the whole serving context, allocated at open)", f.pinned_host_bytes as u64);
+            crate::memory_governor::account("kv", "vram_window", Space::Device, When::Startup, "12 layers x resident pages x 4244 B (+ page table + resolver state)", f.vram_bytes as u64);
+            crate::memory_governor::account("kv", "prompt_stage", Space::Device, When::Startup, "one INT8 staging pool of the prompt path (identity layout)", f.stage_bytes as u64);
+        }
+        if let Ok(bytes) = prefill_bytes(self.layout) {
+            crate::memory_governor::account(
+                "prefill",
+                if self.loan.is_some() { "arena_borrowed" } else { "arena" },
+                Space::Device,
+                When::Startup,
+                if self.loan.is_some() { "carve of the prefill arena, borrowed from the last slots of the expert cache (not additional)" } else { "carve of the prefill arena at the chunk capacity" },
+                if self.loan.is_some() { 0 } else { bytes as u64 },
+            );
+        }
+        if let Some(cache) = self.expert_cache.as_ref() {
+            crate::memory_governor::account("expert_cache", "slots", Space::Device, When::Startup, "slots x slot bytes (VRAM expert tier)", cache.bytes() as u64);
+        }
+        crate::memory_governor::account("ple", "history_and_scratch", Space::Device, When::Startup, "PLE history image + scratch", (PLE_HISTORY_BYTES + PLE_SCRATCH_BYTES) as u64);
+        crate::memory_governor::account("context", "accounted_total", Space::Device, When::Lazy, "sum of the context's budgeted allocations (not additive with the classes above; see the ledger for the driver-seen total)", 0);
+        if let Some(prefix) = self.prefix.as_ref() {
+            crate::memory_governor::account(
+                "prefix",
+                "store",
+                Space::HostPageable,
+                When::Elastic,
+                "blocks (14,208 B per token) + node states (~127 MiB each) under the governor-granted budget",
+                prefix.bytes() as u64,
+            );
+        }
+        if self.conversation.is_some() {
+            crate::memory_governor::account(
+                "conversation",
+                "checkpoints",
+                Space::HostPageable,
+                When::Elastic,
+                "checkpoints x ~118 MiB (GDN/PLE images, draft ring, index tails)",
+                0,
+            );
+        }
     }
 
     /// Labels of the window policies of `LELEKA_SPEC_ARMS` in the order given (empty when unset), the live one included.
@@ -509,6 +632,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let old_controller = std::mem::replace(&mut self.controller, new_controller);
         self.parked.push((old_label, old_settings, old_controller));
         true
+    }
+    /// The live arm's own request floor, if its label pinned one (`fixed4@0`).
+    #[allow(dead_code)]
+    pub(crate) fn spec_arm_min_p(&self) -> Option<f32> {
+        self.settings.request_min_p
     }
     #[allow(dead_code)]
     pub(crate) fn spec_arm(&self) -> &str {
@@ -612,6 +740,18 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
     #[allow(dead_code)]
     pub(crate) fn prefix_metrics(&self) -> Option<String> {
         self.prefix.as_ref().map(|prefix| prefix.describe())
+    }
+
+    /// Bytes the prefix cache holds now (0 when it is off).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_bytes(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |prefix| prefix.bytes())
+    }
+
+    /// The prefix cache's current byte budget (0 when it is off or fully shed).
+    #[allow(dead_code)]
+    pub(crate) fn prefix_budget_bytes(&self) -> usize {
+        self.prefix.as_ref().map_or(0, |prefix| prefix.budget_bytes())
     }
 
     /// Close every owner in dependency order; the first failure is reported after all were attempted.

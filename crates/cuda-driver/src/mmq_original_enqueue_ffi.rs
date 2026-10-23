@@ -43,6 +43,7 @@ mod platform {
     impl Drop for Library {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: `self.0` is the single non-null dlopen reference `load` took; closed once with the table.
                 unsafe {
                     libc::dlclose(self.0);
                 }
@@ -66,6 +67,7 @@ mod platform {
     }
     impl Api {
         pub(crate) fn load() -> Result<Self> {
+            // SAFETY: fixed NUL-terminated library name and flags.
             let library = Library(unsafe {
                 libc::dlopen(c"libcuda.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL)
             });
@@ -73,6 +75,7 @@ mod platform {
                 return Err(Error::LibraryUnavailable);
             }
             fn symbol(l: &Library, n: &'static CStr) -> Result<Handle> {
+                // SAFETY: live dlopen handle and a NUL-terminated static symbol name.
                 let p = unsafe { libc::dlsym(l.0, n.as_ptr()) };
                 if p.is_null() {
                     Err(Error::MissingSymbol(
@@ -82,9 +85,11 @@ mod platform {
                     Ok(p)
                 }
             }
+            // SAFETY: non-null `cuLaunchKernel` address; `Launch` is its exact Linux64 C signature.
             let launch = unsafe {
                 std::mem::transmute::<Handle, Launch>(symbol(&library, c"cuLaunchKernel")?)
             };
+            // SAFETY: non-null `cuMemcpyHtoDAsync_v2` address; `H2D` is its exact Linux64 C signature.
             let copy = unsafe {
                 std::mem::transmute::<Handle, H2D>(symbol(&library, c"cuMemcpyHtoDAsync_v2")?)
             };
@@ -106,6 +111,8 @@ mod platform {
                 return Err(Error::InvalidProjectionShape);
             }
             destination.validate_projection_extent(source.len(), 16)?;
+            // SAFETY: destination extent validated (16-byte aligned) and `source` is a registered immutable bank slice the ring keeps retained
+            // (`Ring.bank` Rc) until `Ring::drain`/close synchronized this non-default `stream`.
             check("cuMemcpyHtoDAsync_v2", unsafe {
                 (self.copy)(
                     destination.0,
@@ -175,6 +182,8 @@ mod platform {
             };
             // Same literal launch geometries/owned ABI as ffi.rs old methods;
             // only the genuine private scheduling stream replaces null/default.
+            // SAFETY: `f` is an admitted module function; `parameters` points into the heap-boxed argument struct of `command`, which the ring/transport
+            // keeps (`commands` Vec, capacity reserved up front) until its stream drained; the driver copies the parameter values at launch.
             check("cuLaunchKernel", unsafe {
                 (self.launch)(
                     f.0 as Handle,

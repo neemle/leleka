@@ -857,7 +857,8 @@ fn pin_resident_complement(
                 .and_then(|l| l.split_ascii_whitespace().nth(1)?.parse::<u64>().ok())
         })
         .map_or(0, |kib| kib * 1024);
-    let room = available.saturating_sub(4 << 30).saturating_sub(256 << 20);
+    // the governor's soft floor + reserve (4 GiB headroom and a 0.25 GiB margin without one)
+    let room = crate::memory_governor::complement_room(available);
     let budget = ((budget_gib * GIB) as u64).min(room);
     let ranked: Vec<(u8, u32)> = profile
         .pairs()

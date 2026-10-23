@@ -148,7 +148,7 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
  pub fn import(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,spans:&[(usize,&[u8])],tail:&[u8],end:usize)->Result<OriginalQsaIndexCheckpoint<'ctx>>{
   self.validate()?;if self.in_flight{return Err(Error::InvalidQwenShape)}
   if tail.len()!=CHECKPOINT_BYTES||end>crate::serving_context::geometry().cells(){return Err(Error::InvalidQwenShape)}
-  for(first,bytes)in spans{if bytes.is_empty()||bytes.len()%Self::ROW_BYTES!=0||first+bytes.len()/Self::ROW_BYTES>end/4{return Err(Error::InvalidQwenShape)}}
+  for(first,bytes)in spans{if bytes.is_empty()||bytes.len()%Self::ROW_BYTES!=0||first.checked_add(bytes.len()/Self::ROW_BYTES).is_none_or(|e|e>end/4){return Err(Error::InvalidQwenShape)}}
   for(first,bytes)in spans{self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(first*Self::ROW_BYTES,bytes)?;}
   let mut b=self.checkpoint_buffer()?;
   if let Err(e)=b.copy_from(tail){if self.context.is_poisoned(){std::mem::forget(b)}else{let _=b.release();}return Err(e)}

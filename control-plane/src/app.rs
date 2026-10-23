@@ -45,6 +45,8 @@ pub struct AppState {
     pub vision: Option<Arc<crate::vision::Vision>>,
     /// The engine's prefix-cache summary for a pool router (`GET /v1/status`, `POST /v1/prefix_match`).
     pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
+    /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory` (`docs/memory-safety.md`).
+    pub memory: Arc<crate::memory_view::MemoryView>,
 }
 
 impl Default for AppState {
@@ -68,6 +70,7 @@ impl Default for AppState {
             mcp: None,
             vision: None,
             prefix_cache: Arc::new(Default::default()),
+            memory: Arc::new(Default::default()),
         }
     }
 }
@@ -252,6 +255,11 @@ async fn metrics(State(state): State<AppState>) -> Json<serde_json::Value> {
         "active_elapsed_ms": generation.active_since.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64),
         "queue_capacity": queue_capacity,
         "queue_used": queue_used,
+        "memory": {
+            "level": state.memory.status()["gate"]["level"].clone(),
+            "gate_rejections": state.memory.gate_rejections(),
+            "available_bytes": state.memory.status()["gate"]["available_bytes"].clone(),
+        },
         "generation": generation,
         "done_decode_tokens_per_second": crate::metrics::token_rate(generation.done_generated_tokens, generation.done_decode_ms),
     }))

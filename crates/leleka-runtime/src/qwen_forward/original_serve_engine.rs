@@ -349,11 +349,13 @@ pub(crate) struct OriginalServeSettings {
     pub(crate) suffix_min_match:usize,pub(crate) coupled:bool,
     /// `LELEKA_SPEC_ADAPTIVE`: the adaptive window policy (`original_spec_adaptive.rs`).
     pub(crate) adaptive:Option<AdaptiveConfig>,
+    /// An arm's own `spec_min_p` for the requests it serves (`fixed4@0`), overriding the harness default; `None` = the harness's.
+    pub(crate) request_min_p:Option<f32>,
 }
 impl OriginalServeSettings {
     pub(crate) fn mode17(max_context:i64,vocabulary:u32,coupled:bool)->Self {
         const SPEC:usize=4;const SUFFIX:usize=3;
-        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled,adaptive:None}
+        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled,adaptive:None,request_min_p:None}
     }
     /// Mode17 with the operator's overrides from the environment (read once per stack):
     /// `LELEKA_SPEC` (the Original's `--spec`: MTP window, verify windows up to `spec + 2`, at most 8),
@@ -386,15 +388,20 @@ impl OriginalServeSettings {
         let Ok(list)=std::env::var("LELEKA_SPEC_ARMS") else {return Vec::new()};
         let base=Self::from_environment(max_context,vocabulary,coupled);
         let mut arms=Vec::new();
-        for label in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
-            let mut s=base;s.adaptive=None;
+        for entry in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
+            // `name@MIN_P` pins the arm's request floor
+            let (label,min_p)=match entry.split_once('@') {
+                Some((l,p))=>(l,p.parse::<f32>().ok()),
+                None=>(entry,None),
+            };
+            let mut s=base;s.adaptive=None;s.request_min_p=min_p;
             if let Some(n)=label.strip_prefix("fixed").and_then(|n|n.parse::<usize>().ok()) {
                 let n=n.clamp(2,MAX_T);s.max_t=(n+2).min(MAX_T);s.mtp_max_t=n;s.suffix_min_match=3;
             } else if label=="adaptive" {
                 s.max_t=MAX_T;s.mtp_max_t=MAX_T;s.suffix_min_match=3;
                 s.adaptive=Some(AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment());
             } else {continue;}
-            arms.push((label.to_owned(),s));
+            arms.push((entry.to_owned(),s));
         }
         arms
     }
@@ -1025,7 +1032,7 @@ mod tests {
     fn serve(p:&[i32],max_new:usize,eos:&[i32],mut cancel:impl FnMut()->bool,fail_emit_after:Option<usize>)
         ->(std::result::Result<ServeOutcome,SpecError>,Vec<i32>,OriginalSpecController,OriginalServeEngine<Fake>) {
         let (f,w)=Fake::new(p);
-        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context:4096,vocabulary:VOCAB,suffix_min_match:0,coupled:false,adaptive:None};
+        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context:4096,vocabulary:VOCAB,suffix_min_match:0,coupled:false,adaptive:None,request_min_p:None};
         let mut e=OriginalServeEngine::new(f,VOCAB,s.max_t,s.max_t-1).unwrap();
         let mut c=s.controller().unwrap();
         let mut out=Vec::new();

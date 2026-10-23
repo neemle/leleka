@@ -22,7 +22,7 @@ enum Storage{F32(Vec<f32>),Half(Vec<u16>),Zero(Vec<Q8Zero>),One(Vec<Q8One>),K(Ve
 pub struct Activation{kind:ActKind,n:usize,data:Storage}
 fn alloc<T:Default>(n:usize)->Result<Vec<T>>{let mut v=Vec::new();v.try_reserve_exact(n).map_err(|_|Error::Allocation)?;v.resize_with(n,T::default);Ok(v)}
 impl Activation{
- pub fn quantize(weight_kind:Kind,input:&[f32])->Result<Self>{if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}let kind=weight_kind.act();kind.bytes(input.len())?;let n=input.len();let data=match kind{
+ pub fn quantize(weight_kind:Kind,input:&[f32])->Result<Self>{if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}/* SAFETY (every unsafe block below): avx2_ok() above proved AVX2+FMA+F16C; all vector lengths derive from kind.bytes(n) (n % block == 0) and each callee asserts its own slice lengths. */let kind=weight_kind.act();kind.bytes(input.len())?;let n=input.len();let data=match kind{
   ActKind::F32=>{let mut v=alloc(n)?;v.copy_from_slice(input);Storage::F32(v)},
   ActKind::F16=>{let mut v=alloc(n)?;for (&x,v) in input.iter().zip(&mut v){*v=unsafe{to_half(x)};}Storage::Half(v)},
   ActKind::Bf16=>{let mut v=alloc(n)?;if !unsafe{super::rust_ggml_native::convert_bf16(input,&mut v)}{for (&x,v) in input.iter().zip(&mut v){let b=x.to_bits();*v=if b&0x7fffffff>0x7f800000{((b>>16)|64)as u16}else{(b.wrapping_add(0x7fff+((b>>16)&1))>>16)as u16};}}Storage::Half(v)},
@@ -40,6 +40,7 @@ impl NativeFormat{
 }
 pub fn dot(kind:Kind,row:&[u8],activation:&Activation)->Result<f32>{
  if row.len()!=kind.row_bytes(activation.n)?||activation.kind!=kind.act(){return Err(Error::Shape);}if !super::rust_simd::avx2_ok(){return Err(Error::Unsupported);}
+ /* SAFETY: avx2_ok() above; `row.len() == row_bytes(n)` and `activation.kind == kind.act()` were checked, and `activation.data` was built by quantize() for exactly n elements of that encoding, so every kernel below gets whole, equal-count blocks. */
  unsafe{match &activation.data{
   Storage::F32(v)=>Ok(float_dot(kind,row,v,&[])),Storage::Half(v)=>Ok(float_dot(kind,row,&[],v)),
   Storage::Zero(v)=>match kind{Kind::Iq4Nl=>{let paired=v.len()/2*2;let mut out=[0.0];super::rust_iq::iq4nl(&row[..paired*18],&[&v[..paired]],&mut out,true);if paired<v.len(){let b=&row[paired*18..];let y=v[paired];let values=&super::rust_codebooks::KVALUES_IQ4NL;let mut a=0i32;let mut c=0i32;for j in 0..16{a+=y.qs[j]as i32*values[(b[2+j]&15)as usize]as i32;c+=y.qs[j+16]as i32*values[(b[2+j]>>4)as usize]as i32;}out[0]+=(half(y.d)*half(u16::from_le_bytes([b[0],b[1]])))*(a+c)as f32;}Ok(out[0])},Kind::Q2Zero=>Ok(q2_generic(row,v)),Kind::Q1Zero=>Ok(q1_dot(row,v)),Kind::MxFp4=>Ok(super::rust_ggml_extra::mxfp4(row,v)),Kind::NvFp4=>Ok(super::rust_ggml_extra::nvfp4(row,v)),Kind::Q4Zero|Kind::Q5Zero|Kind::Q8Zero=>Ok(super::rust_kq::small_dot(kind.original_id(),row,Some(v),None)),_=>Err(Error::Unsupported)},
@@ -49,8 +50,9 @@ pub fn dot(kind:Kind,row:&[u8],activation:&Activation)->Result<f32>{
 }
 #[target_feature(enable="avx2,fma,f16c")]
 unsafe fn float_dot(kind:Kind,row:&[u8],f:&[f32],h:&[u16])->f32{unsafe{
+ let n=if kind==Kind::F32{f.len()}else{h.len()};assert!(row.len()>=n*if kind==Kind::F32{4}else{2});
  if let Some(value)=super::rust_ggml_native::float_dot(kind,row,f,h){return value;}
- let n=if kind==Kind::F32{f.len()}else{h.len()};let np=n&!31;let mut acc=[_mm256_setzero_ps();4];
+ let np=n&!31;let mut acc=[_mm256_setzero_ps();4];
  for at in (0..np).step_by(32){for j in 0..4{let i=at+j*8;let (x,y)=match kind{
   Kind::F32=>(_mm256_loadu_ps(row.as_ptr().add(i*4).cast()),_mm256_loadu_ps(f.as_ptr().add(i))),
   Kind::F16=>(_mm256_cvtph_ps(_mm_loadu_si128(row.as_ptr().add(i*2).cast())),_mm256_cvtph_ps(_mm_loadu_si128(h.as_ptr().add(i).cast()))),
@@ -59,6 +61,7 @@ unsafe fn float_dot(kind:Kind,row:&[u8],f:&[f32],h:&[u16])->f32{unsafe{
  }}let sum=_mm256_add_ps(_mm256_add_ps(acc[0],acc[2]),_mm256_add_ps(acc[1],acc[3]));
  if kind==Kind::F32{let mut s=hsum_original(sum);for i in np..n{s+=f32::from_le_bytes(row[i*4..i*4+4].try_into().unwrap())*f[i];}s}else{let mut s=if kind==Kind::Bf16{hsum_ggml(sum)}else{hsum_original(sum)}as f64;for i in np..n{let a=u16::from_le_bytes([row[i*2],row[i*2+1]]);let (a,b)=if kind==Kind::Bf16{(f32::from_bits((a as u32)<<16),f32::from_bits((h[i]as u32)<<16))}else{(half(a),half(h[i]))};s+=(a*b)as f64;}s as f32}
 }}
+// SAFETY (the two `unsafe{half(..)}` below): private; reached only from dot()/dot_raw() after avx2_ok() proved F16C.
 fn q2_generic(row:&[u8],y:&[Q8Zero])->f32{let mut total=0.0;for (i,x) in row.chunks_exact(18).enumerate(){let mut sum=0.0;for k in 0..2{let y=y[i*2+k];let mut dot=0i32;for b in 0..8{let q=x[2+k*8+b];for j in 0..4{dot+=(((q>>(j*2))&3)as i32-1)*y.qs[b*4+j]as i32;}}sum+=unsafe{half(y.d)}*dot as f32;}total+=unsafe{half(u16::from_le_bytes([x[0],x[1]]))}*sum;}total}
 #[target_feature(enable="avx2,fma,f16c")]
 unsafe fn q1_dot(row:&[u8],y:&[Q8Zero])->f32{unsafe{
@@ -66,17 +69,60 @@ unsafe fn q1_dot(row:&[u8],y:&[Q8Zero])->f32{unsafe{
 }}
 
 // Callers own initialized aligned banks and admit geometry before this private leaf.
-pub(super) unsafe fn quantize_raw(kind:Kind,x:&[f32],dst:&mut[u8]){unsafe{match kind.act(){
+/// # Safety
+/// The CPU gate (avx2_ok()). `dst` extent and alignment are asserted here: it must hold `activation_bytes(x.len())` bytes and be
+/// aligned for the element it is reinterpreted as (2 for u16/Q8Zero/Q8One, 4 for Q8K). Callers: NativeActivation (bytes at
+/// offset 0 of a repr(C, align(64)) struct) and Split.hq rows (offset pinned by the const assert in rust_general_pool).
+pub(super) unsafe fn quantize_raw(kind:Kind,x:&[f32],dst:&mut[u8]){unsafe{
+ let need=kind.activation_bytes(x.len()).expect("admitted activation geometry");let align=match kind.act(){ActKind::F32=>1,ActKind::K=>std::mem::align_of::<Q8K>(),_=>std::mem::align_of::<u16>()};
+ assert!(dst.len()>=need&&dst.as_ptr().align_offset(align)==0);
+ match kind.act(){
  ActKind::F32=>std::ptr::copy_nonoverlapping(x.as_ptr().cast::<u8>(),dst.as_mut_ptr(),x.len()*4),
  ActKind::F16|ActKind::Bf16=>{let v=std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u16>(),x.len());if kind.act()==ActKind::Bf16&&super::rust_ggml_native::convert_bf16(x,v){return;}for (&x,v) in x.iter().zip(v){*v=if kind.act()==ActKind::F16{to_half(x)}else{let b=x.to_bits();if b&0x7fffffff>0x7f800000{((b>>16)|64)as u16}else{(b.wrapping_add(0x7fff+((b>>16)&1))>>16)as u16}};}},
  ActKind::Zero=>super::rust_quant::q8_zero(x,std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<Q8Zero>(),x.len()/32)),
  ActKind::One=>super::rust_kq::quant_one(x,std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<Q8One>(),x.len()/32)),
  ActKind::K=>super::rust_quant::q8_k(x,std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<Q8K>(),x.len()/256)),
 }}}
-pub(super) unsafe fn dot_raw(kind:Kind,row:&[u8],n:usize,raw:&[u8])->f32{unsafe{match kind.act(){
+/// # Safety
+/// The CPU gate (avx2_ok()). `raw` must hold the encoded activation of `n` elements of `kind.act()` (>= activation_bytes(n)),
+/// aligned for its element type, and `row` must be a whole weight row (>= row_bytes(n)). Every caller derives both from a
+/// NativeActivation (quantize() enforces bytes <= BYTES; check() pins n) and a NativeFormat::validate()d row slice; the
+/// 4096/1024-byte caps of NativeFormat::new keep the pool's `hq` rows (1024 B) large enough for Zero/One encodings.
+pub(super) unsafe fn dot_raw(kind:Kind,row:&[u8],n:usize,raw:&[u8])->f32{unsafe{
+ debug_assert!(kind.activation_bytes(n).is_ok_and(|b|raw.len()>=b)&&kind.row_bytes(n).is_ok_and(|b|row.len()>=b));
+ match kind.act(){
  ActKind::F32=>float_dot(kind,row,std::slice::from_raw_parts(raw.as_ptr().cast::<f32>(),n),&[]),
  ActKind::F16|ActKind::Bf16=>float_dot(kind,row,&[],std::slice::from_raw_parts(raw.as_ptr().cast::<u16>(),n)),
  ActKind::One=>super::rust_kq::small_dot(kind.original_id(),row,None,Some(std::slice::from_raw_parts(raw.as_ptr().cast::<Q8One>(),n/32))),
  ActKind::Zero=>{let y=std::slice::from_raw_parts(raw.as_ptr().cast::<Q8Zero>(),n/32);match kind{Kind::Q2Zero=>q2_generic(row,y),Kind::Q1Zero=>q1_dot(row,y),Kind::MxFp4=>super::rust_ggml_extra::mxfp4(row,y),Kind::NvFp4=>super::rust_ggml_extra::nvfp4(row,y),Kind::Iq4Nl=>{let paired=y.len()/2*2;let mut out=[0.0];super::rust_iq::iq4nl(&row[..paired*18],&[&y[..paired]],&mut out,true);if paired<y.len(){let b=&row[paired*18..];let yy=y[paired];let mut a=0i32;let mut c=0i32;for j in 0..16{a+=yy.qs[j]as i32*super::rust_codebooks::KVALUES_IQ4NL[(b[2+j]&15)as usize]as i32;c+=yy.qs[j+16]as i32*super::rust_codebooks::KVALUES_IQ4NL[(b[2+j]>>4)as usize]as i32;}out[0]+=(half(yy.d)*half(u16::from_le_bytes([b[0],b[1]])))*(a+c)as f32;}out[0]},_=>super::rust_kq::small_dot(kind.original_id(),row,Some(y),None)}},
  ActKind::K=>{let y=std::slice::from_raw_parts(raw.as_ptr().cast::<Q8K>(),n/256);match kind{Kind::Iq1S|Kind::Iq1M=>super::rust_ggml_extra::iq1(kind.original_id(),row,y),Kind::Tq1|Kind::Tq2=>super::rust_ggml_extra::ternary(kind.original_id(),row,y),Kind::Q4K=>{let mut out=[0.0];super::rust_kq::q4_k_dot(row,&[y],&mut out);out[0]},Kind::Q2K|Kind::Q3K|Kind::Q5K|Kind::Q6K=>super::rust_k_blocks::dot(kind.original_id(),row,y),_=>super::rust_iq::dot_single(kind.original_id(),row,y)}},
 }}}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use std::panic::{catch_unwind,AssertUnwindSafe};
+ #[repr(C,align(8))] struct Aligned([u8;512]);
+ // quantize_raw reinterprets `dst` as Q8Zero / Q8K / u16: a short or misaligned destination must be refused, not written through.
+ #[test]
+ fn quantize_raw_refuses_a_short_or_misaligned_destination() {
+  let x=[0.5f32;64];let k=[0.5f32;256];let mut a=Aligned([0;512]);
+  // SAFETY (all calls): the destination checks are the asserts under test; no CPU leaf runs unless they pass (last block, avx2_ok()).
+  assert!(catch_unwind(AssertUnwindSafe(||unsafe{quantize_raw(Kind::Q8Zero,&x,&mut a.0[..67])})).is_err(),"67 < 68 bytes");
+  assert!(catch_unwind(AssertUnwindSafe(||unsafe{quantize_raw(Kind::Q8Zero,&x,&mut a.0[1..69])})).is_err(),"odd address");
+  assert!(catch_unwind(AssertUnwindSafe(||unsafe{quantize_raw(Kind::Q4K,&k,&mut a.0[2..2+292])})).is_err(),"Q8K needs 4-byte alignment");
+  if super::super::rust_simd::avx2_ok(){
+   unsafe{quantize_raw(Kind::Q8Zero,&x,&mut a.0[..68]);}
+   assert_ne!(&a.0[..2],&[0,0],"FP16 block scale written");
+  }
+ }
+ // The generic float dot reads `row` through raw 256-bit loads sized by the activation: a row shorter than 4 bytes per f32 is refused.
+ #[test]
+ fn float_dot_refuses_a_row_shorter_than_the_activation() {
+  if !super::super::rust_simd::avx2_ok(){eprintln!("SKIP: Original AVX2/F16C/FMA capability required");return;}
+  let f=[1.0f32;64];let row=vec![0u8;64*4-1];
+  // SAFETY: avx2_ok() above; the short row panics at the entry assert before any load.
+  assert!(catch_unwind(AssertUnwindSafe(||unsafe{float_dot(Kind::F32,&row,&f,&[])})).is_err());
+  assert!(catch_unwind(AssertUnwindSafe(||unsafe{float_dot(Kind::F32,&vec![0u8;64*4],&f,&[])})).is_ok());
+ }
+}

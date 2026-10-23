@@ -4,7 +4,9 @@
 use std::arch::x86_64::*;
 use super::rust_types::Q8K;
 use super::rust_simd::{half,hsum_ggml};
-fn h(x:&[u8],p:usize)->f32{unsafe{half(u16::from_le_bytes([x[p],x[p+1]]))}}
+// Bounds: `dot` asserts row.len()==ys.len()*block; all row bytes are read through safe indexing, and the only raw loads are
+// 32-byte reads of local [i16;16]/[u8;256]/[i8;256] arrays at offsets <= 224 and of y.bsums ([i16;16]). Gate: avx2_ok().
+fn h(x:&[u8],p:usize)->f32{/* SAFETY: private; reached only from `dot`, whose entry gate proved F16C. */unsafe{half(u16::from_le_bytes([x[p],x[p+1]]))}}
 fn six_scales(x:&[u8])->[i16;16]{
  let a=u32::from_le_bytes(x[..4].try_into().unwrap());let b=u32::from_le_bytes(x[4..8].try_into().unwrap());let c=u32::from_le_bytes(x[8..12].try_into().unwrap());
  let u=[(a&0x0f0f0f0f)|((c&0x03030303)<<4),(b&0x0f0f0f0f)|(((c>>2)&0x03030303)<<4),((a>>4)&0x0f0f0f0f)|(((c>>4)&0x03030303)<<4),((b>>4)&0x0f0f0f0f)|(((c>>6)&0x03030303)<<4)];

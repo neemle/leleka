@@ -45,7 +45,7 @@ const XP:[f32;3]=[-0.875,0.125,1.125];const XM:[f32;3]=[-1.125,-0.125,0.875];
 #[repr(C)]#[derive(Clone,Copy,Default)]struct Pair{value:f32,index:i32}
 unsafe extern "C"{fn qsort(base:*mut std::ffi::c_void,n:usize,size:usize,compare:unsafe extern "C" fn(*const std::ffi::c_void,*const std::ffi::c_void)->i32);}
 unsafe extern "C" fn compare_pair(a:*const std::ffi::c_void,b:*const std::ffi::c_void)->i32{unsafe{let a=(*a.cast::<Pair>()).value;let b=(*b.cast::<Pair>()).value;if a<b{-1}else if a>b{1}else{0}}}
-fn pairs<const N:usize>(x:&[f32])->[Pair;N]{let mut p=std::array::from_fn(|j|Pair{value:x[j],index:j as i32});unsafe{qsort(p.as_mut_ptr().cast(),N,std::mem::size_of::<Pair>(),compare_pair);}p}
+fn pairs<const N:usize>(x:&[f32])->[Pair;N]{let mut p=std::array::from_fn(|j|Pair{value:x[j],index:j as i32});/* SAFETY: `p` is N initialized repr(C) Pair values and compare_pair reads exactly two of them; qsort retains nothing. NaN keys make the comparator inconsistent and can only mis-order the (<= 256 B) array. */unsafe{qsort(p.as_mut_ptr().cast(),N,std::mem::size_of::<Pair>(),compare_pair);}p}
 impl Grid{
  fn resolve_one(&self,l:&mut[i8],x:&[f32],w:&[f32],scale:f32,values:&[f32;3])->Result<(usize,bool)>{let mapped=self.map[self.key(l)];if mapped>=0{return Ok((mapped as usize,true));}let at=(-mapped-1)as usize;let mut best=f32::MAX;let mut index=usize::MAX;for &g in &self.neighbors[at+1..at+1+self.neighbors[at]as usize]{let p=&self.points[g as usize];let mut err=0.0;for i in 0..8{let q=values[((p[i]-1)/2)as usize];let d=scale*q-x[i];err+=w[i]*d*d;}if err<best{best=err;index=g as usize;}}
  // Finite inputs can still overflow this weighted error calculation. Pinned

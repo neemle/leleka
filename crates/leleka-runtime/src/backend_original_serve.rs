@@ -345,6 +345,68 @@ mod runner {
         }
     }
 
+    /// `LELEKA_CAPTURE_DIR`: keep the prompt ids and the generated ids of every completed request for offline replay
+    /// (`original_serve_replay_smoke`). PRIVATE data (the prompt is the user's conversation): never in Git. One
+    /// `req-NNNNNN.json` per request plus `prompts.ids` / `generated.ids`, one comma-separated line per request.
+    fn capture_request(dir: &std::path::Path, prompt: &[u32], generated: &[i32], request: &GenerationRequest, rounds: u64, reused: u64) {
+        use std::io::Write;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let index = NEXT.fetch_add(1, Ordering::Relaxed);
+        let join = |ids: &mut dyn Iterator<Item = i64>| ids.map(|t| t.to_string()).collect::<Vec<_>>().join(",");
+        let prompt_line = join(&mut prompt.iter().map(|&t| i64::from(t)));
+        let generated_line = join(&mut generated.iter().map(|&t| i64::from(t)));
+        let s = &request.sampling;
+        fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
+            v.map_or_else(|| "null".to_owned(), |v| v.to_string())
+        }
+        let json = format!(
+            "{{\"index\":{index},\"max_new\":{},\"temperature_milli\":{},\"top_p_micro\":{},\"top_k\":{},\"min_p_micro\":{},\"repetition_penalty_micro\":{},\"frequency_penalty_micro\":{},\"presence_penalty_micro\":{},\"penalty_last_n\":{},\"seed\":{},\"prompt_tokens\":{},\"reused\":{reused},\"rounds\":{rounds},\"produced\":{},\"prompt_ids\":[{prompt_line}],\"generated_ids\":[{generated_line}]}}
+",
+            request.max_output_tokens, request.temperature_milli, opt(s.top_p_micro), opt(s.top_k), opt(s.min_p_micro), opt(s.repetition_penalty_micro),
+            opt(s.frequency_penalty_micro), opt(s.presence_penalty_micro), opt(s.penalty_last_n), opt(s.seed), prompt.len(), generated.len()
+        );
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let _ = std::fs::write(dir.join(format!("req-{index:06}.json")), json);
+        for (name, line) in [("prompts.ids", &prompt_line), ("generated.ids", &generated_line)] {
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(name)) {
+                let _ = writeln!(file, "{line}");
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod capture_tests {
+        use super::*;
+
+        #[test]
+        fn a_captured_request_is_json_with_the_ids_and_one_line_per_request_in_the_id_files() {
+            let dir = std::env::temp_dir().join(format!("leleka-capture-test-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let request = GenerationRequest {
+                request_id: "r".into(),
+                prompt: String::new(),
+                max_output_tokens: 64,
+                temperature_milli: 0,
+                sampling: Default::default(),
+            };
+            capture_request(&dir, &[1, 2, 3], &[7, 8], &request, 2, 1);
+            capture_request(&dir, &[1, 2, 3, 7, 8, 9], &[5], &request, 1, 4);
+            let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            let first = names.iter().filter(|n| n.starts_with("req-")).min().cloned().unwrap();
+            let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(&first)).unwrap()).unwrap();
+            assert_eq!(doc["prompt_ids"], serde_json::json!([1, 2, 3]));
+            assert_eq!(doc["generated_ids"], serde_json::json!([7, 8]));
+            assert_eq!(doc["max_new"], 64);
+            assert!(doc["top_k"].is_null());
+            let prompts = std::fs::read_to_string(dir.join("prompts.ids")).unwrap();
+            assert_eq!(prompts.lines().count(), 2);
+            assert!(prompts.lines().any(|l| l == "1,2,3,7,8,9"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// One request over the stack; the caller owns the stream/terminal bookkeeping.
     #[allow(clippy::too_many_arguments)]
     fn generate(
@@ -365,20 +427,23 @@ mod runner {
             sampler.as_ref(),
             clock_seed(),
             spec_min_p,
-            vec![eos as i32],
+            crate::qwen_forward::original_serve_request::original_stop_tokens(eos),
         );
+        let stop_tokens = crate::qwen_forward::original_serve_request::original_stop_tokens(eos);
         let cancelled = || cancel.load(Ordering::Acquire) || shared.shutdown.load(Ordering::Acquire) || sink.is_closed();
         let start = Instant::now();
         let mut utf8 = Utf8Pending::default();
         let mut count: u64 = 0;
         let mut captured: Option<GenerationFailure> = None;
         let mut timed_out = false;
+        let mut generated_ids: Vec<i32> = Vec::new();
         let result = {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
+                generated_ids.extend_from_slice(tokens);
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
-                    if token as u32 == eos {
-                        // the authoritative EOS counts as an output token and carries no text
+                    if stop_tokens.contains(&token) {
+                        // the authoritative EOS (<|im_end|> or <|endoftext|>) counts as an output token and carries no text
                         return Ok(());
                     }
                     let bytes = tokenizer
@@ -427,6 +492,9 @@ mod runner {
                 return Err(unavailable("Original serve stack lost a physical owner").into());
             }
         };
+        if let Some(directory) = std::env::var_os("LELEKA_CAPTURE_DIR") {
+            capture_request(std::path::Path::new(&directory), prompt, &generated_ids, request, outcome.rounds as u64, stack.reused_tokens() as u64);
+        }
         let reason = match outcome.stop {
             ServeStop::Eos => FinishReason::Stop,
             ServeStop::Length | ServeStop::Context => FinishReason::Length,
@@ -552,6 +620,23 @@ mod runner {
                     if !context_fits(prompt.len(), request.max_output_tokens as usize, context_tokens) {
                         let _ = reply.send(Err(exhausted("prompt and output exceed configured context")));
                         continue;
+                    }
+                    // memory admission: refuse before the first byte of work when the host is under pressure (the front end
+                    // answers 503 `memory_pressure` with Retry-After; the text is the contract: `<code>: retry_after=<s>: <why>`)
+                    if let Some(governor) = leleka_memory::Governor::global() {
+                        let shape = leleka_memory::RequestShape {
+                            prompt_tokens: prompt.len() as u64,
+                            max_new_tokens: u64::from(request.max_output_tokens),
+                            max_context: u64::from(context_tokens),
+                        };
+                        if let leleka_memory::Admission::Refuse(refusal) = governor.admit(&shape) {
+                            let _ = reply.send(Err(BackendError {
+                                code: ErrorCode::ResourceExhausted,
+                                message: format!("{}: retry_after={}: {}", refusal.code, refusal.retry_after_secs, refusal.message),
+                                retryable: refusal.status == 503,
+                            }));
+                            continue;
+                        }
                     }
                     let (sink, stream) = GenerationSink::bounded_channel(QUEUE)
                         .map_err(|_| unavailable("generation queue unavailable"))?;
