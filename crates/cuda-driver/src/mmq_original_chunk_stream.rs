@@ -29,8 +29,15 @@ use std::time::{Duration, Instant};
 pub(super) struct Entry {
     pub(super) layer: u8,
     pub(super) expert: u32,
-    /// gate/up/down host ranges (page-locked bank), copied back to back into the slot
+    /// gate/up/down host ranges (page-locked bank) as copied: the exact pieces back to back, or their 4 KiB-aligned
+    /// supersets (claude/ledger, `LELEKA_PREFILL_ALIGNED_COPY`: ~15% faster DMA)
     pub(super) pieces: [(usize, usize); 3],
+    /// the exact gate/up/down host ranges (what the consumer gathers)
+    pub(super) exact: [(usize, usize); 3],
+    /// slot offset each copied piece lands at
+    pub(super) dest: [usize; 3],
+    /// slot offset each exact piece starts at (dest + the lead inside its superset)
+    pub(super) at: [usize; 3],
 }
 /// LELEKA_PREFILL_COPY_STATS: a timing event before every entry's copies (after its slot wait) and the entry's
 /// `copied` event (created with timestamps): their gap is the entry's pure DMA time.
@@ -157,17 +164,17 @@ impl Core {
             self.api.record(stats.starts[slot], self.copy)?;
         }
         let (target, capacity) = self.targets[slot];
-        let mut offset = 0usize;
-        for (address, length) in entry.pieces {
-            let end = offset.checked_add(length).ok_or(Error::InvalidSize)?;
+        let mut copied_bytes = 0usize;
+        for (piece, &(address, length)) in entry.pieces.iter().enumerate() {
+            let end = entry.dest[piece].checked_add(length).ok_or(Error::InvalidSize)?;
             if end > capacity {
                 return Err(Error::InvalidSize);
             }
-            self.api.copy_raw(target.checked_subspan(capacity, offset, length)?, address, length, self.copy)?;
+            self.api.copy_raw(target.checked_subspan(capacity, entry.dest[piece], length)?, address, length, self.copy)?;
             self.calls.fetch_add(1, Ordering::Relaxed);
-            offset = end;
+            copied_bytes += length;
         }
-        self.bytes.fetch_add(offset as u64, Ordering::Relaxed);
+        self.bytes.fetch_add(copied_bytes as u64, Ordering::Relaxed);
         let recorded = self.api.record(self.copied[slot], self.copy);
         self.issue_ns.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
         recorded
@@ -320,8 +327,12 @@ impl ChunkStream {
     /// Whether entry `k` copies exactly these gate/up/down byte ranges.
     pub(super) fn entry_matches(&self, k: usize, parts: [&[u8]; 3]) -> bool {
         self.core.entries.get(k).is_some_and(|e| {
-            e.pieces.iter().zip(parts).all(|(&(a, n), p)| a == p.as_ptr() as usize && n == p.len())
+            e.exact.iter().zip(parts).all(|(&(a, n), p)| a == p.as_ptr() as usize && n == p.len())
         })
+    }
+    /// Slot offsets of entry `k`'s exact gate/up/down pieces.
+    pub(super) fn entry_at(&self, k: usize) -> Result<[usize; 3]> {
+        self.core.entries.get(k).map(|e| e.at).ok_or(Error::InvalidProjectionShape)
     }
     /// Entry index of `expert` in `layer`, if the stream carries it (not arena-resident).
     pub(super) fn entry(&self, layer: u8, expert: u32) -> Option<usize> {

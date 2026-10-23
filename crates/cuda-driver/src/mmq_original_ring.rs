@@ -242,6 +242,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         for index in 0..ring {
             targets.push(lease.copy_ring_span(index)?);
         }
+        let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
         let mut entries = Vec::new();
         entries
             .try_reserve_exact((48 - usize::from(first)) * 512)
@@ -251,12 +252,40 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
                     continue;
                 }
-                let pieces = bank.expert_pieces(layer, expert)?;
-                let bytes: usize = pieces.iter().map(|p| p.1).sum();
-                if targets.iter().any(|t| t.1 < bytes) {
-                    return Err(Error::InvalidSize);
+                let exact = bank.expert_pieces(layer, expert)?;
+                let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
+                // page-aligned supersets side by side at page offsets when they fit the slot (claude/ledger), else the
+                // exact pieces back to back
+                let mut entry = None;
+                if aligned_copy {
+                    let sup = bank.expert_pieces_aligned(layer, expert)?;
+                    let mut dest = [0usize; 3];
+                    let mut at = [0usize; 3];
+                    let mut off = 0usize;
+                    for i in 0..3 {
+                        dest[i] = off;
+                        at[i] = off + sup[i].2;
+                        off += sup[i].1.div_ceil(4096) * 4096;
+                    }
+                    if off <= slot_bytes {
+                        entry = Some(StreamEntry {
+                            layer, expert, pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
+                            exact, dest, at,
+                        });
+                    }
                 }
-                entries.push(StreamEntry { layer, expert, pieces });
+                let entry = match entry {
+                    Some(e) => e,
+                    None => {
+                        let bytes: usize = exact.iter().map(|p| p.1).sum();
+                        if bytes > slot_bytes {
+                            return Err(Error::InvalidSize);
+                        }
+                        let dest = [0, exact[0].1, exact[0].1 + exact[1].1];
+                        StreamEntry { layer, expert, pieces: exact, exact, dest, at: dest }
+                    }
+                };
+                entries.push(entry);
             }
         }
         let api = StagerApi::load()?;
@@ -904,15 +933,16 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             // the chunk stream's copy of entry k (the compute stream waits for it)
             let schedule = &mut *self.schedule;
             let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+            let at = stream.entry_at(k)?;
             let (span, bytes) = schedule
                 .compute
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
                 .with_enqueue(|s| stream.acquire(k, s))?;
             [
-                span.checked_subspan(bytes, 0, gu)?,
-                span.checked_subspan(bytes, gu, gu)?,
-                span.checked_subspan(bytes, gu * 2, down)?,
+                span.checked_subspan(bytes, at[0], gu)?,
+                span.checked_subspan(bytes, at[1], gu)?,
+                span.checked_subspan(bytes, at[2], down)?,
             ]
         } else {
             let sl = sl.ok_or(Error::InvalidProjectionShape)?;
