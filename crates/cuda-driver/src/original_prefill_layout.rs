@@ -242,7 +242,9 @@ impl PrefillLayoutOptions {
         }
         let ring_slots = self.original_ring_slots()?;
         // Names intentionally share one role; the index is the span occurrence.
-        for _ in 0..ring_slots { a.take("stage_dev", self.max_expert_blob, 1)?; }
+        // room for three page-aligned supersets (claude/ledger: LELEKA_PREFILL_ALIGNED_COPY, default on)
+        let slot_bytes = if crate::mapped_expert_bank::aligned_copy_enabled() { add(self.max_expert_blob, crate::mapped_expert_bank::ALIGNED_COPY_SLACK)? } else { self.max_expert_blob };
+        for _ in 0..ring_slots { a.take("stage_dev", slot_bytes, 1)?; }
         a.rows("ple_emb", t, N, 4)?;
         a.take("ple_norm", D, 4)?;
         let mut owned = Alloc::new(PrefillPhase::Common);

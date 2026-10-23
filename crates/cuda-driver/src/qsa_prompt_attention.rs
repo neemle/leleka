@@ -340,7 +340,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Arg::I32(end as i32),
             Arg::U64(status),
         ])?;
-        self.run_in(variants, w, guard_ix, [64, 1, 1], 256, 0, guard)?;
+        self.run_in(variants, w, guard_ix, [guard_grid(t), 1, 1], 256, 0, guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);
@@ -369,7 +369,7 @@ impl<'ctx> QsaPromptAttention<'ctx> {
             Arg::I32((t * 6144) as i32),
             Arg::U64(status),
         ])?;
-        self.run_in(variants, w, scan_ix, [64, 1, 1], 256, 0, scan)?;
+        self.run_in(variants, w, scan_ix, [guard_grid(t), 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }
@@ -479,3 +479,12 @@ mod device_attention;
 mod resident_attention;
 
 pub use resident_attention::OriginalQsaResidentAttention;
+
+/// Grid of the prompt attention's input and output guards (claude/ledger). Both are grid-stride loops over `t * 6144` floats (and
+/// the id-order scan over `t` rows); the literal 64 blocks left 100+ SMs idle and cost 1.8 + 1.0 ms per QSA layer of an 8192-token
+/// chunk. Any grid gives the same status words (an OR of the same per-element conditions); `LELEKA_PREFILL_GUARD_GRID=64` restores it.
+pub(crate) fn guard_grid(t: usize) -> u32 {
+    static FIXED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    let fixed = *FIXED.get_or_init(|| std::env::var("LELEKA_PREFILL_GUARD_GRID").ok().and_then(|v| v.parse().ok()));
+    fixed.unwrap_or_else(|| ((t * 6144).div_ceil(256 * 4)).clamp(64, 2048) as u32)
+}

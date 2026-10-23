@@ -1,0 +1,30 @@
+# regex over the kernel FAMILY name (lct.family), tab, engine-neutral step. First match wins; unmatched kernels keep a canonical family name.
+# "GUARD ..." = numerical-safety scans that exist only in the port (the Original has none).
+(mmq_finite|mmq_gu_finite|mmq_zero)	GUARD MoE ring (finite/zero)
+moe_finite	GUARD MoE other (finite)
+(gdn_finite|gdn_zero)	GUARD GDN (finite/zero)
+qsa_prompt_(output_)?guard	GUARD QSA (prompt guard)
+^gr_scan$	GUARD GR scan
+^(copy16|original_mmq_gather)$	MoE gather (expert blob -> MMQ slot)
+^mul_mat_q<	MoE MMQ GEMM (mul_mat_q)
+^mul_mat_q_stream_k_fixup	MoE MMQ GEMM (mul_mat_q)
+^quantize_mmq_q8_1	MoE activation quantize
+(^|_)swiglu(_pair)?$	MoE swiglu
+moe_combine	MoE combine
+(^|_)route$	MoE route
+^Kernel2<cutlass	cuBLAS/cutlass GEMM (projections)
+^(splitKreduce|gemvx|kernel$)	cuBLAS GEMM (small/gemv/splitK)
+gdn_rec_cols_pipe	GDN recurrence
+gdn_conv	GDN conv
+gdn_out_norm	GDN out norm
+gdn_l2	GDN l2
+gdn_gates	GDN gates
+prompt_attn	QSA attention (prompt)
+(qsa_score|block_scores)	QSA select: scores
+(qsa_topk|block_topk)	QSA select: topk
+(qsa_index|qsa_scan_half)	QSA select: index/scan
+(kv_append|qsa_kv_append)	KV append
+gr_write_norm_rs	GR write+norm
+gr_mix_r	GR mix
+gr_norm_rs|gr_norm_split	GR norm
+(dequant)	weight dequant
