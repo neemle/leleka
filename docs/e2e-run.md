@@ -215,7 +215,12 @@ shares, prefix-cache resume, gap before the request and the command time inside 
 context growth, prefill cost against context, slowest requests with causes, ideal against actual) and `*-env.tsv` (10 s samples). Captures of the prompt and generated token ids for offline
 replay are private: `rnr5090:~/work/codex-e2e/capture/{943b-codex-ttt,945-codex-crm}/`.
 
-**Replay.** REPLAY_PLACEHOLDER
+**Replay.** Both sessions were captured by the engine (`LELEKA_CAPTURE_DIR`: prompt ids and generated ids of every completed request, plus sampling fields) and are replayable offline by the ignored test
+`original_serve_replay_smoke` (`crates/leleka-runtime/src/backend_original_serve_replay.rs`; greedy, recorded output length as the budget, one stack, requests in order, so the conversation or prefix cache
+behaves as in the live session). Job `947-e2e-replay.sh` (template `scripts/e2e/codex/jobs/`) replays 943b with the conversation cache and 945 with `LELEKA_REPLAY_PREFIX_MIB=auto`; its logs go to
+`rnr5090:~/work/leleka-e2e/runs/947-replay/{ttt,crm}.log` (`REPLAY #n ...` per request, `REPLAY SUMMARY weighted_decode_tok_s=...`). **It had not run when this was written**: the serial queue was held by a long
+ledger job (9003, running more than three hours), so there is no replay number in this report; the live numbers above are the baseline to compare it with. The adaptive-spec and decode-parity agents were told
+where the corpora and the harness are.
 
 ## 8. Job template
 
@@ -229,6 +234,7 @@ bash $HOME/work/leleka-e2e/scripts/e2e/run-e2e.sh; echo "run-e2e rc=$?"
 
 ## 9. Open at the time of writing
 
-* Job 946 (`E2E_SCENARIOS=long`, tools off, plus one informational tools-on request) is queued behind other agents' jobs; its table row (8.5k-token turn-1 TTFT, suffix and shared-prefix reuse) is not in section 4.
-* The Codex runs of section 7.
+* Job 946 (`E2E_SCENARIOS=long`, tools off) did run later but is not analysed here; its row (8.5k-token turn-1 TTFT, suffix and shared-prefix reuse) is not in section 4. The 24k-token `xlong` scenario covers cache reuse.
+* Job 947 (replay of both Codex captures): queued, see section 7.
+* Codex runs at the typical 180k context, with the CUPTI tracer fired in a window, and with Qwen-style sampling instead of greedy.
 * Daemon-side items from `delivery-gap-audit.md` not exercised here: SIGTERM drain, engine restart/re-attach under load, `leleka up`.
