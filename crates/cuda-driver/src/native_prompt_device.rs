@@ -158,6 +158,11 @@ impl<'arena, 'loan, 'ctx> OriginalDeviceResidual<'arena, 'loan, 'ctx> {
     }
     /// Consume the actual retained lease only after Root validated the genuine
     /// preview identity and draft receipt. No second host row read occurs.
+    /// Look at every deferred guard status now (LELEKA_PREFILL_DEFER_GUARDS; a no-op when nothing is deferred). The runtime calls it
+    /// before it seals a phase whose rows stay on the device.
+    pub fn resolve_guards(&self) -> Result<()> {
+        crate::deferred_status::resolve(self.lease.context())
+    }
     pub fn finish_after_preview(mut self) -> Result<()> {
         if self.lease.is_failed() {
             return Err(Error::ContextPoisoned);
@@ -790,8 +795,16 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 return Err(e);
             }
         };
-        let mut op = self.context.driver.api.copy_from(status, &zero);
-        if op.is_ok() {
+        // LELEKA_PREFILL_DEFER_GUARDS (experimental, deferred_status.rs): the status words are zeroed and read back on the stream and
+        // looked at later (ring full, or before results leave the device); PLE (stride 10) and the profiling mode stay immediate.
+        let defer = crate::deferred_status::enabled() && stride != 10 && !crate::command_profile::enabled();
+        let status_bytes = t * stride * 4;
+        let mut op = if defer {
+            crate::deferred_status::begin(self.context, status, status_bytes, blas.stream(), self.capacity * 40)
+        } else {
+            self.context.driver.api.copy_from(status, &zero)
+        };
+        if op.is_ok() && !defer {
             op = self.context.driver.api.synchronize()
         }
         // LELEKA_PREFILL_PROFILE_SYNC: each command drained on its own and charged to (tag, position)
@@ -843,6 +856,28 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
                 crate::command_profile::add(self.profile_tag, position + 1, label, started.elapsed());
             }
         }
+        if defer {
+            // no host wait: the words and the cross-stream ordering are queued on the stream (deferred_status.rs)
+            let queued = if op.is_ok() {
+                crate::deferred_status::finish(self.context, status, status_bytes, blas.stream(), stride, order, labels)
+            } else {
+                op
+            };
+            let pop = guard.finish();
+            if queued.is_err() || pop.is_err() {
+                self.failed = true;
+                lease.mark_failed();
+                workspace.mark_failed();
+                std::mem::forget((commands, zero, readback));
+                self.context.retain_driver();
+                return combine(queued, pop);
+            }
+            // cuLaunchKernel copies its parameter values at the call and cuBLAS (host pointer mode) reads alpha/beta at the
+            // call, so the argument vectors need not outlive the enqueue (the immediate path keeps them until its drain
+            // as a conservative audit rule; the failure path above still leaks them)
+            drop(commands);
+            return Ok(());
+        }
         let sync = blas.synchronize();
         if op.is_ok() && sync.is_ok() {
             op = self.context.driver.api.copy_to(status, &mut readback)
@@ -860,44 +895,15 @@ impl<'ctx> OriginalPromptDevice<'ctx> {
             return combine(combine(combine(op, sync), all), pop);
         }
         combine(combine(combine(op, sync), all), pop)?;
-        // Unknown status is never a usable finite product, including a later
-        // word after an earlier numerical flag. All actual kernels write0/1.
-        for word in readback.as_chunks::<4>().0 {
-            if u32::from_le_bytes(*word) > 1 {
+        // Unknown status is never a usable finite product, including a later word after an earlier numerical flag. All actual
+        // kernels write 0/1. The evaluation is shared with the deferred path (deferred_status::evaluate).
+        if let Err(e) = crate::deferred_status::evaluate(&readback, stride, order, labels) {
+            if matches!(e, Error::InvalidDriverValue(_)) {
                 self.failed = true;
                 lease.mark_failed();
                 self.context.retain_driver();
-                return Err(Error::InvalidDriverValue("Original prompt status"));
             }
-        }
-        if stride == 10 {
-            // PLE preserves chronological row THEN original ten-stage order.
-            for row in readback.chunks_exact(stride * 4) {
-                for &stage in order {
-                    if u32::from_le_bytes(
-                        row[stage * 4..stage * 4 + 4]
-                            .try_into()
-                            .map_err(|_| Error::InvalidQwenShape)?,
-                    ) != 0
-                    {
-                        return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                    }
-                }
-            }
-        } else {
-            // GR preserves the original stage-first whole-output validation.
-            for &stage in order {
-                for row in readback.chunks_exact(stride * 4) {
-                    if u32::from_le_bytes(
-                        row[stage * 4..stage * 4 + 4]
-                            .try_into()
-                            .map_err(|_| Error::InvalidQwenShape)?,
-                    ) != 0
-                    {
-                        return Err(Error::NonFiniteMmqOutput(labels[stage]));
-                    }
-                }
-            }
+            return Err(e);
         }
         Ok(())
     }

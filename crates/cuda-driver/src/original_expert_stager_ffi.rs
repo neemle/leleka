@@ -12,6 +12,7 @@ type EventRecord = unsafe extern "C" fn(Handle, Handle) -> i32;
 type StreamWait = unsafe extern "C" fn(Handle, Handle, u32) -> i32;
 type Copy = unsafe extern "C" fn(u64, *const c_void, usize, Handle) -> i32;
 type Pop = unsafe extern "C" fn(*mut Handle) -> i32;
+type Elapsed = unsafe extern "C" fn(*mut f32, Handle, Handle) -> i32;
 fn check(name: &'static str, code: i32) -> Result<()> {
     if code == 0 {
         Ok(())
@@ -37,6 +38,7 @@ pub(crate) struct Api {
     copy: Copy,
     push: HandleCall,
     pop: Pop,
+    event_elapsed: Elapsed,
 }
 impl Drop for Api {
     fn drop(&mut self) {
@@ -127,6 +129,7 @@ impl Api {
             copy: sym!(c"cuMemcpyHtoDAsync_v2", Copy),
             push: sym!(c"cuCtxPushCurrent_v2", HandleCall),
             pop: sym!(c"cuCtxPopCurrent_v2", Pop),
+            event_elapsed: sym!(c"cuEventElapsedTime", Elapsed),
         };
         std::mem::forget(opening);
         Ok(result)
@@ -187,6 +190,18 @@ impl Api {
         } else {
             Ok(p as usize)
         }
+    }
+    /// A timing event (LELEKA_PREFILL_COPY_STATS): the same as `event_create` with timestamps enabled.
+    pub(crate) fn event_create_timing(&self) -> Result<usize> {
+        let mut p = std::ptr::null_mut();
+        check("cuEventCreate", unsafe { (self.event_create)(&mut p, 0) })?;
+        if p.is_null() { Err(Error::InvalidDriverValue("cuEventCreate")) } else { Ok(p as usize) }
+    }
+    /// Milliseconds between two completed timing events.
+    pub(crate) fn event_elapsed_ms(&self, start: usize, end: usize) -> Result<f32> {
+        let mut ms = 0f32;
+        check("cuEventElapsedTime", unsafe { (self.event_elapsed)(&mut ms, start as Handle, end as Handle) })?;
+        Ok(ms)
     }
     pub(crate) fn event_destroy(&self, event: usize) -> Result<()> {
         // SAFETY: event created by `event_create`, destroyed once by the owner after it was synchronized.

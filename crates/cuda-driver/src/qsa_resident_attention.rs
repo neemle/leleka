@@ -45,7 +45,7 @@ impl<'ctx> QsaPromptAttention<'ctx>{
             Arg::I32(end as i32),
             Arg::U64(status),
         ])?;
-        self.run_resident(variants, w, guard_ix, [64, 1, 1], 256, 0, guard)?;
+        self.run_resident(variants, w, guard_ix, [crate::qsa_prompt_attention::guard_grid(t), 1, 1], 256, 0, guard)?;
         let flags = self.flags()?;
         if flags & 2 != 0 {
             return Err(Error::InvalidQwenShape);
@@ -74,7 +74,7 @@ impl<'ctx> QsaPromptAttention<'ctx>{
             Arg::I32((t * 6144) as i32),
             Arg::U64(status),
         ])?;
-        self.run_resident(variants, w, scan_ix, [64, 1, 1], 256, 0, scan)?;
+        self.run_resident(variants, w, scan_ix, [crate::qsa_prompt_attention::guard_grid(t), 1, 1], 256, 0, scan)?;
         if self.flags()? != 0 {
             return Err(Error::NonFiniteMmqOutput("qsa-prompt-attention"));
         }

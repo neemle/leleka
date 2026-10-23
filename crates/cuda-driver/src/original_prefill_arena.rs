@@ -252,6 +252,11 @@ impl<'arena, 'loan, 'ctx> OriginalPromptRows<'arena, 'loan, 'ctx> {
     /// required for source-equivalent stream ordering at the caller seam.
     pub(crate) fn drain(&mut self) -> Result<()> {
         if self.drained { return Ok(()); }
+        // deferred guard words (LELEKA_PREFILL_DEFER_GUARDS) are looked at before anything leaves the device
+        if let Err(e) = crate::deferred_status::resolve(self.arena.context) {
+            self.arena.failed = true;
+            return Err(e);
+        }
         let result = self.arena.context.synchronize();
         if result.is_err() { self.arena.failed = true; }
         self.drained = result.is_ok();

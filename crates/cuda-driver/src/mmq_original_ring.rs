@@ -22,11 +22,9 @@ mod chunk_stream;
 #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
 use chunk_stream::{ChunkStream, Entry as StreamEntry};
 #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
-pub(crate) use chunk_stream::{prefetch_point, prefetch_window_end};
+pub(crate) use chunk_stream::prefetch_point;
 #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
 pub(crate) fn prefetch_point() {}
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
-pub(crate) fn prefetch_window_end() {}
 #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
 struct ChunkStream;
 #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
@@ -106,6 +104,10 @@ pub struct OriginalMmqCopySchedule<'ctx> {
     stream: Option<ChunkStream>,
     stream_bank: Option<Rc<crate::MappedExpertBank<'ctx>>>,
     stream_events: Vec<usize>,
+    stream_started: Option<std::time::Instant>,
+    /// The per-layer status words, kept between layers: a cuMemFree per layer would synchronize the whole device
+    /// (the copy stream included) and wait for every queued expert copy. `(bytes, buffer)`.
+    status_pool: Option<(usize, DeviceBuffer<'ctx>)>,
 }
 impl Context<'_> {
     pub fn original_mmq_copy_schedule(&self, slots: usize) -> Result<OriginalMmqCopySchedule<'_>> {
@@ -129,6 +131,8 @@ impl Context<'_> {
             stream: None,
             stream_bank: None,
             stream_events: Vec::new(),
+            stream_started: None,
+            status_pool: None,
         };
         let result = (|| {
             owner
@@ -238,6 +242,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         for index in 0..ring {
             targets.push(lease.copy_ring_span(index)?);
         }
+        let aligned_copy = crate::mapped_expert_bank::aligned_copy_enabled();
         let mut entries = Vec::new();
         entries
             .try_reserve_exact((48 - usize::from(first)) * 512)
@@ -247,21 +252,52 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
                 if lease.cache_expert_span(usize::from(layer), expert as usize)?.is_some() {
                     continue;
                 }
-                let pieces = bank.expert_pieces(layer, expert)?;
-                let bytes: usize = pieces.iter().map(|p| p.1).sum();
-                if targets.iter().any(|t| t.1 < bytes) {
-                    return Err(Error::InvalidSize);
+                let exact = bank.expert_pieces(layer, expert)?;
+                let slot_bytes = targets.iter().map(|t| t.1).min().unwrap_or(0);
+                // page-aligned supersets side by side at page offsets when they fit the slot (claude/ledger), else the
+                // exact pieces back to back
+                let mut entry = None;
+                if aligned_copy {
+                    let sup = bank.expert_pieces_aligned(layer, expert)?;
+                    let mut dest = [0usize; 3];
+                    let mut at = [0usize; 3];
+                    let mut off = 0usize;
+                    for i in 0..3 {
+                        dest[i] = off;
+                        at[i] = off + sup[i].2;
+                        off += sup[i].1.div_ceil(4096) * 4096;
+                    }
+                    if off <= slot_bytes {
+                        entry = Some(StreamEntry {
+                            layer, expert, pieces: [(sup[0].0, sup[0].1), (sup[1].0, sup[1].1), (sup[2].0, sup[2].1)],
+                            exact, dest, at,
+                        });
+                    }
                 }
-                entries.push(StreamEntry { layer, expert, pieces });
+                let entry = match entry {
+                    Some(e) => e,
+                    None => {
+                        let bytes: usize = exact.iter().map(|p| p.1).sum();
+                        if bytes > slot_bytes {
+                            return Err(Error::InvalidSize);
+                        }
+                        let dest = [0, exact[0].1, exact[0].1 + exact[1].1];
+                        StreamEntry { layer, expert, pieces: exact, exact, dest, at: dest }
+                    }
+                };
+                entries.push(entry);
             }
         }
         let api = StagerApi::load()?;
         let guard = self.context.enter()?;
         let mut events = Vec::new();
+        let stats = std::env::var_os("LELEKA_PREFILL_COPY_STATS").is_some_and(|v| v == "1");
+        let per_slot = if stats { 3 } else { 2 };
         let created = (|| -> Result<()> {
-            events.try_reserve_exact(2 * ring).map_err(|_| Error::HostAllocation)?;
-            for _ in 0..2 * ring {
-                events.push(api.event_create()?);
+            events.try_reserve_exact(per_slot * ring).map_err(|_| Error::HostAllocation)?;
+            for i in 0..per_slot * ring {
+                // with the statistics on, `copied` (first block) and `start` (third block) carry timestamps
+                events.push(if stats && (i < ring || i >= 2 * ring) { api.event_create_timing()? } else { api.event_create()? });
             }
             Ok(())
         })();
@@ -274,12 +310,19 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
             let _ = guard.finish();
             return Err(primary);
         }
-        let (copied, used) = (events[..ring].to_vec(), events[ring..].to_vec());
+        let (copied, used) = (events[..ring].to_vec(), events[ring..2 * ring].to_vec());
+        let starts = events[2 * ring..].to_vec();
+        let topup = std::env::var("LELEKA_PREFILL_TOPUP").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(48);
+        let _ = bytes_per_second;
         let copy = self.copy.as_mut().ok_or(Error::ContextPoisoned)?.with_enqueue(Ok)?;
         // the copies must follow everything the compute path queued so far on its own streams
         self.context.synchronize()?;
-        match ChunkStream::start(api, copy, first, entries, targets, copied, used, bytes_per_second) {
+        let context_token = StagerApi::context_token(self.context.handle.ok_or(Error::ContextPoisoned)?);
+        match ChunkStream::start(api, copy, first, entries, targets, copied, used, starts, topup, context_token) {
             Ok(stream) => {
+                // from here the compute path's drains stop waiting for the copy stream (end_prompt_stream restores them)
+                crate::compute_drain::set_background(copy);
+                self.stream_started = Some(std::time::Instant::now());
                 self.stream = Some(stream);
                 self.stream_bank = Some(Rc::clone(bank));
                 self.stream_events = events;
@@ -305,6 +348,14 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         let stopped = stream.stop();
         let copy = self.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
         let compute = self.compute.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize);
+        let stream_ms = self.stream_started.take().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1e3);
+        // drains are context-wide again (the copy stream is idle or the schedule is failed)
+        crate::compute_drain::set_background(0);
+        let flushed = self.context.flush_deferred_frees();
+        let compute = combine(compute, flushed);
+        if copy.is_ok() && compute.is_ok() {
+            stream.report(stream_ms);
+        }
         drop(stream);
         let drained = combine(copy, compute);
         let mut result = combine(stopped, drained);
@@ -403,6 +454,9 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         if let Some(s) = self.compute.take() {
             result = combine(result, s.close());
         }
+        if let Some((_, status)) = self.status_pool.take() {
+            result = combine(result, status.release());
+        }
         if result.is_err() {
             self.failed = true;
             if let Some(api) = self.api.take() {
@@ -425,6 +479,8 @@ struct Source<'read> {
     job: Option<usize>,
     /// the chunk stream entry of an expert the issuer copies (`begin_prompt_stream`)
     entry: Option<usize>,
+    /// slot offsets of gate, up and down after a page-aligned copy (claude/ledger); `None`: the literal blob layout 0, gu, 2*gu
+    dest: Option<[usize; 3]>,
 }
 /// Private owner: no external pointer/ready event can manufacture a stage.
 /// The actual source Rc prevents unregister/free during H2D or gathered use.
@@ -590,6 +646,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                     slot: None,
                     job: None,
                     entry: None,
+                    dest: None,
                 });
             }
             // With an active chunk stream for this layer, every non-resident expert is the stream's entry.
@@ -643,7 +700,14 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             {
                 return Err(Error::BudgetExceeded);
             }
-            owner.status = Some(context.allocate(charge)?);
+            owner.status = match owner.schedule.status_pool.take() {
+                Some((bytes, buffer)) if bytes >= charge => Some(buffer),
+                Some((_, other)) => {
+                    other.release()?;
+                    Some(context.allocate(charge.max(512))?)
+                }
+                None => Some(context.allocate(charge.max(512))?),
+            };
             // The old input quantization/metadata upload used default stream.
             // Admit that dependency once before starting nonblocking producers.
             context.synchronize()?;
@@ -756,6 +820,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let api = self.schedule.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let gu = formats[0].layout(1)?.raw_weight;
         let down = formats[2].layout(1)?.raw_weight;
+        let mut new_dest: Option<[usize; 3]> = None;
         if skip_expert_dma() {
             // EXPERIMENTAL diagnostic only (wrong outputs): no expert bytes move; the slot keeps whatever blob it
             // held, so the ring's compute runs alone. Measures the grouped MMQ cost without the PCIe stream.
@@ -779,6 +844,30 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             copy.with_enqueue(|stream| api.copy_registered(destination, staged, stream))?;
             host_events[j % ring].record(copy)?;
             host.issued(j);
+        } else {
+        // page-aligned supersets, side by side in the slot at page offsets (registered banks; falls back when they do not fit)
+        let aligned = if !bank.pageable() && crate::mapped_expert_bank::aligned_copy_enabled() {
+            let mut parts: [(&[u8], usize, usize); 3] = [(&[], 0, 0); 3];
+            let mut off = 0usize;
+            for (i, part) in parts.iter_mut().enumerate() {
+                let (superset, lead) = bank.cache_source_aligned(&source.spans[i])?;
+                *part = (superset, lead, off);
+                off += superset.len().div_ceil(4096) * 4096;
+            }
+            (off <= slot.bytes).then_some(parts)
+        } else {
+            None
+        };
+        if let Some(parts) = aligned {
+            self.submitted = true;
+            self.drained = false;
+            copy.with_enqueue(|stream| {
+                for (superset, _, off) in parts {
+                    api.copy_registered(slot.span.checked_subspan(slot.bytes, off, superset.len())?, superset, stream)?;
+                }
+                Ok(())
+            })?;
+            new_dest = Some([parts[0].2 + parts[0].1, parts[1].2 + parts[1].1, parts[2].2 + parts[2].1]);
         } else {
         let sources = [
             bank.cache_source(&source.spans[0])?,
@@ -808,6 +897,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             Ok(())
         })?;
         }
+        }
         events
             .copied
             .as_mut()
@@ -816,6 +906,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         slot.live = true;
         slot.gathered = false;
         self.sources[index].slot = Some(sl);
+        self.sources[index].dest = new_dest;
         self.stage_next = next;
         Ok(())
     }
@@ -835,21 +926,23 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         let down = formats[2].layout(1)?.raw_weight;
         let sl = source.slot;
         let entry = source.entry;
+        let dest = source.dest;
         let raw = if let Some(raw) = source.resident {
             raw
         } else if let Some(k) = entry {
             // the chunk stream's copy of entry k (the compute stream waits for it)
             let schedule = &mut *self.schedule;
             let stream = schedule.stream.as_mut().ok_or(Error::ContextPoisoned)?;
+            let at = stream.entry_at(k)?;
             let (span, bytes) = schedule
                 .compute
                 .as_mut()
                 .ok_or(Error::ContextPoisoned)?
                 .with_enqueue(|s| stream.acquire(k, s))?;
             [
-                span.checked_subspan(bytes, 0, gu)?,
-                span.checked_subspan(bytes, gu, gu)?,
-                span.checked_subspan(bytes, gu * 2, down)?,
+                span.checked_subspan(bytes, at[0], gu)?,
+                span.checked_subspan(bytes, at[1], gu)?,
+                span.checked_subspan(bytes, at[2], down)?,
             ]
         } else {
             let sl = sl.ok_or(Error::InvalidProjectionShape)?;
@@ -868,10 +961,11 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         .as_ref()
                         .ok_or(Error::ContextPoisoned)?,
                 )?;
+            let at = dest.unwrap_or([0, gu, gu * 2]);
             [
-                slot.span.checked_subspan(slot.bytes, 0, gu)?,
-                slot.span.checked_subspan(slot.bytes, gu, gu)?,
-                slot.span.checked_subspan(slot.bytes, gu * 2, down)?,
+                slot.span.checked_subspan(slot.bytes, at[0], gu)?,
+                slot.span.checked_subspan(slot.bytes, at[1], gu)?,
+                slot.span.checked_subspan(slot.bytes, at[2], down)?,
             ]
         };
         // Destination checks are closed to actual group-bank ranges. All source
@@ -950,11 +1044,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             return Ok(());
         }
         // Do not short-circuit the second producer on a first drain failure.
-        let copy = self
-            .schedule
-            .copy
-            .as_ref()
-            .map_or(Ok(()), OriginalGpuStream::synchronize);
+        // With the chunk's expert stream active the copy stream carries the NEXT layers' copies: this layer's own
+        // were waited for on the compute stream (the `copied` events) and its gathers are drained below.
+        let copy = if self.schedule.stream.is_some() {
+            Ok(())
+        } else {
+            self.schedule.copy.as_ref().map_or(Ok(()), OriginalGpuStream::synchronize)
+        };
         let compute = self
             .schedule
             .compute
@@ -1011,7 +1107,15 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             self.bank.take();
         }
         if let Some(status) = self.status.take() {
-            result = combine(result, status.release());
+            if result.is_ok() && self.drained && !self.context.is_poisoned() && !self.schedule.closed {
+                // kept for the next layer (the words are zeroed on the device before each group's use)
+                let charge = status.bytes;
+                if let Some((_, old)) = self.schedule.status_pool.replace((charge, status)) {
+                    result = combine(result, old.release());
+                }
+            } else {
+                result = combine(result, status.release());
+            }
         }
         result
     }

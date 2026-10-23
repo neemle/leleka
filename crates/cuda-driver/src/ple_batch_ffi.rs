@@ -168,6 +168,7 @@ mod enabled {
                     return Err(Error::InvalidDriverValue("cuStreamCreate"));
                 }
                 owner.stream = Some(stream as usize);
+                crate::compute_drain::register(stream as usize);
                 let mut h = std::ptr::null_mut();
                 // SAFETY: current owner Context, valid writable output.
                 check("cublasCreate_v2", unsafe { create(&mut h) })?;
@@ -379,9 +380,9 @@ mod enabled {
         }
         pub(crate) fn synchronize(&self) -> Result<()> {
             // SAFETY: actual private stream remains owned through this call.
-            check("cuStreamSynchronize", unsafe {
+            crate::compute_drain::timed(7, || check("cuStreamSynchronize", unsafe {
                 (self.sync)(self.stream() as *mut c_void)
-            })
+            }))
         }
         pub(crate) fn close(mut self) -> Result<()> {
             self.close_inner()
@@ -395,6 +396,7 @@ mod enabled {
                 });
             }
             if let Some(s) = self.stream.take() {
+                crate::compute_drain::unregister(s);
                 // SAFETY: actual created stream, no undisclosed outstanding commands.
                 result = combine(
                     result,
