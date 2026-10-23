@@ -274,6 +274,25 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
         }),
     })
 }
+/// `leleka-inference --verify-only`: the load-time verification of the sources (both shards, the KAR archive)
+/// and nothing else: no CUDA, no GPU, no model state. Prints the `leleka-load-time` lines and returns.
+/// It uses exactly the functions of `serve_load`, so what it measures is what a start spends.
+pub fn verify_sources_only(config: NativeBackendConfig) -> Result<(), BackendError> {
+    crate::load_clock::begin();
+    VerifiedGgufFile::open(&config.shard0, SHARD0)
+        .map_err(|_| invalid("pinned shard 0 verification failed"))?;
+    crate::load_clock::lap("shard0_sha256_and_index");
+    VerifiedGgufFile::open(&config.shard1, SHARD1)
+        .map_err(|_| invalid("pinned shard 1 verification failed"))?;
+    crate::load_clock::lap("shard1_sha256_and_index");
+    if let Some(archive) = config.kar_ple_inherited.as_ref() {
+        crate::model_binding::qwen4exp_kar_ple::load_pinned_inherited_archive(archive)
+            .map_err(|_| invalid("pinned KAR archive verification failed"))?;
+        crate::load_clock::lap("kar_inspect_verify");
+    }
+    Ok(())
+}
+
 /// The path an operator configuration resolves to for `mode` (see `OriginalServeMode`): pure over the
 /// configuration and the build's asset probe. `Auto` picks the Original path only when it can start;
 /// `Original` returns a precise refusal instead of falling back; `Preview` never starts it. The caller
@@ -1005,6 +1024,7 @@ fn serve_load(
 ) -> Result<(), BackendError> {
     let (instance, serial, observer, execution, optimized, original) = identity_and_observer;
     let identity = (instance, serial);
+    crate::load_clock::begin();
     validate_load(&model, &requested).map_err(|e| load_failure(LoadPhase::Config, e))?;
     // Only the single-token step consults the KAR expert source. The MTP flow
     // prefills prompt tiles and verifies draft windows through chunked/grouped
@@ -1128,12 +1148,14 @@ fn serve_load(
     } else {
         VerifiedGgufFile::open(&config.shard0, SHARD0).map(|shard| (shard, None))
     }).map_err(|_| load_failure(LoadPhase::Shard0, invalid("pinned shard 0 verification failed")))?;
+    crate::load_clock::lap("shard0_sha256_and_index");
     let shard1 = VerifiedGgufFile::open(&config.shard1, SHARD1).map_err(|_| {
         load_failure(
             LoadPhase::Shard1,
             invalid("pinned shard 1 verification failed"),
         )
     })?;
+    crate::load_clock::lap("shard1_sha256_and_index");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1)
         .map_err(|_| load_failure(LoadPhase::Artifact, invalid("pinned model binding failed")))?;
     let metadata = artifact.tokenizer();
@@ -1154,6 +1176,7 @@ fn serve_load(
         .special_ids
         .get("tokenizer.ggml.eos_token_id")
         .ok_or_else(|| load_failure(LoadPhase::Eos, invalid("verified EOS is absent")))?;
+    crate::load_clock::lap("artifact_bind_and_tokenizer");
     // The Original-literal MTP drafter bank (mapped host image, page table, ring) is frozen at the trained
     // 262144-cell geometry (`MTP_ORIGINAL_MAX_CELLS`); it is refused, not resized, past it.
     if matches!(requested.inference_mode, InferenceMode::ExperimentalMtp { .. })
@@ -1207,6 +1230,7 @@ fn serve_load(
         _ => return Err(unsupported("experimental mode is not supported")),
     }
     .map_err(selected_binding_failure)?;
+    crate::load_clock::lap("binding_kar_and_mtp_total");
     // Routed experts from a pinned KAR archive: verified whole (SHA-256 and
     // every payload CRC), mapped completely, and bound before publication.
     if let Some(kar_config) = config.kar_expert_source.as_ref() {
@@ -1324,6 +1348,7 @@ fn serve_load(
         if original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident) {
             crate::memory_governor::drop_file_cache(&[config.shard0.as_path(), config.shard1.as_path()]);
         }
+        crate::load_clock::lap("expert_bank_admission");
         if shared.shutdown.load(Ordering::Acquire) {
             return Err(load_failure(
                 LoadPhase::Cancellation,
@@ -1346,6 +1371,7 @@ fn serve_load(
                 )
             })?,
     );
+    crate::load_clock::lap("cuda_driver_and_context");
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if let Some(g) = memory_governor {
         crate::memory_governor::check_vram(g, context.as_ref(), config.gpu_budget_bytes).map_err(|e| load_failure(LoadPhase::Context, e))?;

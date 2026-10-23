@@ -567,6 +567,7 @@ mod runner {
             load_failure(LoadPhase::OriginalStack, open_error(&failure))
         })?;
         publish_prefix_summary(&stack, shared);
+        crate::load_clock::lap("serve_stack_open_total");
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
@@ -575,6 +576,7 @@ mod runner {
             return Err(load_failure(LoadPhase::Cancellation, unavailable("native load cancelled")));
         }
         shared.ready.store(true, Ordering::Release);
+        crate::load_clock::lap("ready_published");
         if reply.send(Ok(loaded.clone())).is_err() {
             shared.ready.store(false, Ordering::Release);
             if let Some(stack) = stack.take() {
