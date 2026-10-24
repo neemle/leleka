@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     facts::{Facts, Gpu},
-    profile::{ARCHIVE_BYTES, KarSource, Profile},
+    profile::{ARCHIVE_BYTES, ExpertSource, KarSource, Profile},
 };
 
 const GIB: u64 = 1 << 30;
@@ -25,6 +25,10 @@ const MAX_USEFUL_WORKERS: u32 = 8;
 const WORKSTATION_VRAM_MARGIN_MIB: u64 = 4096;
 /// Resident host memory of a memfd-backed engine besides the archive (tokenizer, pinned buffers, CUDA host state).
 const ENGINE_EXTRA_BYTES: u64 = 3 * GIB;
+/// Host memory the mapped form keeps for the engine itself, the tokenizer and the working set of the page cache.
+const MAPPED_OVERHEAD_BYTES: u64 = 8 * GIB;
+/// What the mapped form still needs available to start.
+const MAPPED_MIN_AVAILABLE_BYTES: u64 = 10 * GIB;
 pub const CPU_WORKERS_ENV: &str = "LELEKA_ORIGINAL_SERVE_CPU_WORKERS";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +71,9 @@ pub struct ResourcePlan {
     /// Host RAM the memory governor keeps available: (soft, hard) floors in MiB, `None` = engine defaults.
     pub ram_floors_mib: Option<(u64, u64)>,
     pub ram_expected_free_after_bytes: Option<u64>,
+    /// Host RAM cannot hold the sealed archive and the experts next to the free target: serve from SSD/HDD instead
+    /// (archive as a read-only file, experts memory-mapped, this many GiB of them page-locked).
+    pub mapped_resident_gib: Option<u32>,
     /// Shortfalls that make the preset unachievable (the preflight fails on them).
     pub problems: Vec<String>,
     pub warnings: Vec<String>,
@@ -97,6 +104,7 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         vram_free_after_mib: None,
         ram_floors_mib: None,
         ram_expected_free_after_bytes: None,
+        mapped_resident_gib: None,
         problems: Vec::new(),
         warnings: Vec::new(),
     };
@@ -141,24 +149,35 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
 
     // Host RAM
     let ram = &facts.memory;
-    if preset == Preset::Workstation && ram.total > 0 {
-        let target = workstation_ram_target(ram.total);
-        let soft = target / MIB;
-        plan.ram_floors_mib = Some((soft, soft / 2));
+    if ram.total > 0 {
+        let target = match preset {
+            Preset::Workstation => workstation_ram_target(ram.total),
+            Preset::Dedicated => profile.memory.soft_floor_mib.map_or(4 * GIB, |mib| mib * MIB),
+        };
+        if preset == Preset::Workstation {
+            let soft = target / MIB;
+            plan.ram_floors_mib = Some((soft, soft / 2));
+        }
         if profile.kar_source == KarSource::Memfd {
             let footprint = ARCHIVE_BYTES + ENGINE_EXTRA_BYTES;
             let after = ram.available.saturating_sub(footprint);
-            plan.ram_expected_free_after_bytes = Some(after);
-            if after < target {
+            if after >= target {
+                plan.ram_expected_free_after_bytes = Some(after);
+            } else {
+                // Not enough RAM for the pinned form: map the archive and the experts from disk instead of failing.
+                let resident = ram.available.saturating_sub(target + MAPPED_OVERHEAD_BYTES) / GIB;
+                let resident = resident.min(u64::from(u32::MAX)) as u32;
+                plan.mapped_resident_gib = Some(resident);
+                plan.ram_expected_free_after_bytes = Some(ram.available.saturating_sub(u64::from(resident) * GIB + MAPPED_OVERHEAD_BYTES));
                 plan.warnings.push(format!(
-                    "about {} of host RAM will stay free after the start, below the {} the workstation preset targets; the prefix cache will stay at its minimum",
-                    gib_text(after),
-                    gib_text(target)
+                    "{} of host RAM available, the pinned form needs about {} plus {} free: the archive and the experts are served from disk (memory-mapped), {} GiB of experts stay page-locked; decode is slower than with everything in RAM",
+                    gib_text(ram.available),
+                    gib_text(footprint),
+                    gib_text(target),
+                    resident
                 ));
             }
         }
-    } else if ram.total > 0 && profile.kar_source == KarSource::Memfd {
-        plan.ram_expected_free_after_bytes = Some(ram.available.saturating_sub(ARCHIVE_BYTES + ENGINE_EXTRA_BYTES));
     }
     plan
 }
@@ -179,6 +198,15 @@ pub fn apply(
         let raised = |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
         profile.memory.soft_floor_mib = raised(profile.memory.soft_floor_mib, soft);
         profile.memory.hard_floor_mib = raised(profile.memory.hard_floor_mib, hard);
+    }
+    if let Some(resident) = plan.mapped_resident_gib {
+        profile.kar_source = KarSource::File;
+        profile.expert_source = ExpertSource::Mapped;
+        profile.memory.resident_budget_gib.get_or_insert(resident);
+        profile.memory.lock = Some("off".into());
+        profile.memory.heal = Some(false);
+        profile.min_ram_total_bytes = profile.min_ram_total_bytes.min(16 * GIB);
+        profile.min_ram_available_bytes = profile.min_ram_available_bytes.min(MAPPED_MIN_AVAILABLE_BYTES);
     }
     if let Some(workers) = plan.cpu_workers
         && !profile.engine_env.contains_key(CPU_WORKERS_ENV)
@@ -314,10 +342,30 @@ mod tests {
     }
 
     #[test]
-    fn low_available_ram_is_a_warning_with_the_numbers() {
+    fn not_enough_ram_for_the_pinned_form_switches_to_mapped_files_instead_of_failing() {
+        // 121 GiB host with 70 GiB available: 58 GiB of pinned archive leaves 12 GiB, below the 16 GiB workstation target
         let plan = compute(&host(32, 121, 70), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        assert_eq!(plan.mapped_resident_gib, Some(46), "70 - 16 target - 8 overhead");
         assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
-        assert!(plan.render(&host(32, 121, 70)).contains("warning"));
+        assert!(plan.render(&host(32, 121, 70)).contains("served from disk"));
+        let mut profile = server();
+        let mut env = BTreeMap::new();
+        apply(&plan, &mut profile, &mut env, false);
+        assert_eq!(profile.kar_source, KarSource::File);
+        assert_eq!(profile.expert_source, ExpertSource::Mapped);
+        assert_eq!(profile.memory.resident_budget_gib, Some(46));
+        assert_eq!(profile.memory.lock.as_deref(), Some("off"));
+        assert!(profile.min_ram_available_bytes <= 10 * GIB && profile.min_ram_total_bytes <= 16 * GIB);
+        profile.validate().unwrap();
+    }
+
+    #[test]
+    fn a_small_host_gets_zero_resident_experts_and_dedicated_switches_too() {
+        let plan = compute(&host(16, 24, 12), Some(&gpu(16384, 15500)), &server(), Preset::Dedicated);
+        assert_eq!(plan.mapped_resident_gib, Some(0), "12 GiB available is below the 4 GiB target plus 8 GiB overhead");
+        let ample = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        assert_eq!(ample.mapped_resident_gib, None);
+        assert!(ample.warnings.is_empty(), "{:?}", ample.warnings);
     }
 
     #[test]
