@@ -461,7 +461,7 @@ mod runner {
         let mut captured: Option<GenerationFailure> = None;
         let mut timed_out = false;
         let mut generated_ids: Vec<i32> = Vec::new();
-        leleka_memory::telemetry::request_started(prompt.len() as u64, 0);
+        leleka_memory::telemetry::request_started(prompt.len() as u64);
         let result = {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
                 generated_ids.extend_from_slice(tokens);

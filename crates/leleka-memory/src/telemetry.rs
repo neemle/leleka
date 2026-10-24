@@ -95,16 +95,14 @@ pub fn set_context_max(tokens: u64) {
     with_state(|s| s.context_max = tokens);
 }
 
-/// A request entered the engine: `prompt_tokens` to prefill, of which the cache supplies `reused_tokens`.
-pub fn request_started(prompt_tokens: u64, reused_tokens: u64) {
+/// A request entered the engine with `prompt_tokens` in its prompt (the cache hit is known when it finishes; the figures of the last finished request stay until then).
+pub fn request_started(prompt_tokens: u64) {
     with_state(|s| {
         s.phase = Phase::Prefill;
         s.started = Some(Instant::now());
         s.first_token = None;
         s.produced_now = 0;
         s.context_live = prompt_tokens;
-        s.last_prompt_tokens = prompt_tokens;
-        s.last_reused_tokens = reused_tokens;
     });
 }
 
@@ -463,10 +461,10 @@ mod tests {
         let _serial = lock(&SERIAL);
         *lock(&STATE) = None;
         set_context_max(262_144);
-        request_started(100_000, 80_000);
+        request_started(100_000);
         tokens_delivered(4);
         request_finished(100_000, 80_000, 400, 4_000.0, 4_000.0);
-        request_started(101_000, 0);
+        request_started(101_000);
         request_finished(101_000, 0, 200, 20_000.0, 2_000.0);
         let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
         assert_eq!(doc["phase"], "idle");
