@@ -341,7 +341,7 @@ impl<P:OriginalServePort> OriginalFirstDraftEngine<P::Seed> for OriginalServeEng
 
 
 /// Whether the adaptive speculative window is the default of the serve stack (docs/adaptive-spec.md).
-pub(crate) const ADAPTIVE_DEFAULT:bool=false;
+pub(crate) const ADAPTIVE_DEFAULT:bool=true;
 
 /// Original `generate` serve settings for mode17: `--spec 4` verify width, prompt lookup on
 /// (`--suffix-draft 3`), which makes the MTP keep 4-wide windows (`mtp_max_t = spec`) and the
