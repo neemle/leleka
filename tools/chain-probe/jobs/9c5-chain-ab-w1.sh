@@ -3,7 +3,7 @@
 # corpus's OWN routing (the high-hit regime of real agent sessions), the MTP draft vocabulary bound (LELEKA_ORIGINAL_SERVE_RT_DIR).
 # Greedy ids must be identical between the arms of a repetition (static tier). Model job: ask the coordinator for the slot.
 set -uo pipefail
-export BIN=${BIN:-$HOME/work/chain-bin/rt-t2}
+export BIN=${BIN:-$HOME/work/chain-bin/rt-t3}
 source ~/work/gpu-runs/holder2/dec-common.sh
 export PROFILE=$HOME/work/ledger/corpus-profile.bin
 COMMON="LELEKA_ORIGINAL_SERVE_RT_DIR=$A/data/mtp-rt LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_ORIGINAL_SERVE_MAX_CONTEXT=4096 LELEKA_ORIGINAL_SERVE_CAPACITY=2048"

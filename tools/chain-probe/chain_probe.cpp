@@ -552,12 +552,36 @@ static void test_qsaprof(const std::string& dir) {
     }
 }
 
+static void test_grprof(const std::string& dir) {
+    CUmodule m = load_module(dir + "/gr_prof.ptx");
+    CUfunction f = get_fn(m, "gr_down_prof_w8_nb3");
+    CU(cuFuncSetAttribute(f, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
+    CUfunction fSplit = get_fn(mGr, "mtp_scalar_gr_split");
+    GrWeights W; std::vector<float> nh(10240); for (auto& v : nh) v = 0.5f + fabsf(rndf());
+    std::vector<uint16_t> dh((size_t)320 * 10240), uh((size_t)10240 * 320), ih((size_t)4 * 10240);
+    for (auto& v : dh) v = bf16_of(rndf() * 0.02f); for (auto& v : uh) v = bf16_of(rndf() * 0.2f); for (auto& v : ih) v = bf16_of(rndf() * 0.02f);
+    W.norm.alloc(10240 * 4); W.down.alloc(dh.size() * 2); W.up.alloc(uh.size() * 2); W.inject.alloc(ih.size() * 2);
+    W.norm.put(nh.data(), 10240 * 4); W.down.put(dh.data(), dh.size() * 2); W.up.put(uh.data(), uh.size() * 2); W.inject.put(ih.data(), ih.size() * 2);
+    for (int T : {4, 6}) {
+        GrState s; gr_alloc(s, T);
+        std::vector<float> rh((size_t)T * 10240); for (auto& v : rh) v = rndf() * 3; s.R.put(rh.data(), rh.size() * 4);
+        auto w = multi_words(s, W, false); void* p0[] = {w.data()};
+        Dev st; st.alloc(64); CUdeviceptr stp = st.p; void* p1[] = {w.data(), &stp};
+        launch(fSplit, T, 4, 256, 0, p0);
+        for (int rep = 0; rep < 3; ++rep) { CU(cuLaunchKernel(f, 41, 1, 1, 256, 1, 1, 3 * T * 5120, g_s, p1, nullptr)); CU(cuStreamSynchronize(g_s)); }
+        auto b = st.get(); unsigned long long v[4]; memcpy(v, b.data(), 32);
+        int clk = 0; cuDeviceGetAttribute(&clk, CU_DEVICE_ATTRIBUTE_CLOCK_RATE, 0);
+        printf("RESULT gr_down_prof T=%d total=%llu wait=%llu compute=%llu sync=%llu cycles (prologue+epilogue=%lld); %.2f / %.2f / %.2f / %.2f us\n", T, v[0], v[1], v[2], v[3],
+               (long long)v[0] - (long long)(v[1] + v[2] + v[3]), v[0] * 1e3 / clk, v[1] * 1e3 / clk, v[2] * 1e3 / clk, v[3] * 1e3 / clk);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: chain_probe PTXDIR [tests...]\n"); return 2; }
     std::string dir = argv[1];
     std::vector<std::string> tests;
     for (int i = 2; i < argc; ++i) tests.push_back(argv[i]);
-    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa", "tiny", "sampler", "qsaprof"};
+    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa", "tiny", "sampler", "qsaprof", "grprof"};
     CU(cuInit(0)); CUdevice dev; CU(cuDeviceGet(&dev, 0)); CUcontext ctx; CU(cuDevicePrimaryCtxRetain(&ctx, dev)); CU(cuCtxSetCurrent(ctx));
     char name[256]; cuDeviceGetName(name, sizeof name, dev);
     int maj, min; cuDeviceGetAttribute(&maj, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev); cuDeviceGetAttribute(&min, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
@@ -581,6 +605,7 @@ int main(int argc, char** argv) {
         else if (t == "tiny") test_tiny();
         else if (t == "sampler") test_sampler();
         else if (t == "qsaprof") test_qsaprof(dir);
+        else if (t == "grprof") test_grprof(dir);
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

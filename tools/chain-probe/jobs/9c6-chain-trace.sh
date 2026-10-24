@@ -1,7 +1,7 @@
 # claude/chain-kernels: CUPTI timeline of the decode windows, port previous head (LELEKA_CHAIN=0) against the chain kernels, high-hit regime (corpus-own static
 # profile), MTP draft vocabulary bound; the window starts after the 7th finished request as in ledger job 9004. Analysis: tools/chain-probe/window_table.py.
 source ~/work/ledger/ledger-common.sh
-export BIN=${BIN:-$HOME/work/chain-bin/rt-t2}
+export BIN=${BIN:-$HOME/work/chain-bin/rt-t3}
 mem_ok 60 || { echo "abort: MemAvailable < 60 GiB"; exit 3; }
 header
 CP=$LD/corpus-profile.bin

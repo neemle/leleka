@@ -4,7 +4,7 @@
 //! computes every output with the same operations in the same order (bit-identical; probed model-free by
 //! `tools/chain-probe/chain_probe.cpp`). They are OFF unless selected, so the default window is the Original's:
 //!
-//! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on; a comma list (`glue,ab,gr,qsa`) selects some;
+//! * `LELEKA_CHAIN=all` (or `1`, `on`) turns every group on except `qsa` (measured slower, section 6 of docs/chain-kernels.md); a comma list (`glue,ab,gr,qsa`) selects some;
 //!   `LELEKA_CHAIN_<GROUP>=0|1` overrides one group (`GLUE`, `AB`, `GR`, `QSA`, `TINY`, `HEAD`, `MTP`).
 //! * `glue`: plan copy (`wait flag A` + `copy_i32_from_mapped` in one launch), CPU-row copy, doorbell publish.
 //! * `ab`: GDN alpha/beta gates with the weight loads hoisted.
@@ -70,7 +70,12 @@ impl ChainFlags {
             glue: one("glue", "LELEKA_CHAIN_GLUE"),
             ab: one("ab", "LELEKA_CHAIN_AB"),
             gr: one("gr", "LELEKA_CHAIN_GR"),
-            qsa: one("qsa", "LELEKA_CHAIN_QSA"),
+            // `all` leaves `qsa` out: the load-hoisted chunk measured slower than the Original's (30.2 against 29.0 us at 4 rows, job 9c1b)
+            qsa: match get("LELEKA_CHAIN_QSA").as_deref() {
+                Some("1") | Some("on") | Some("yes") => true,
+                Some("0") | Some("off") | Some("no") => false,
+                _ => listed("qsa"),
+            },
             tiny: one("tiny", "LELEKA_CHAIN_TINY"),
             head: one("head", "LELEKA_CHAIN_HEAD"),
             mtp: one("mtp", "LELEKA_CHAIN_MTP"),
@@ -133,7 +138,7 @@ mod tests {
         assert_eq!(ChainFlags::parse(env(&[])), ChainFlags::default());
         assert!(!ChainFlags::parse(env(&[])).any());
         let all = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all")]));
-        assert_eq!(all, ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true });
+        assert_eq!(all, ChainFlags { glue: true, ab: true, gr: true, qsa: false, tiny: true, head: true, mtp: true });
         let some = ChainFlags::parse(env(&[("LELEKA_CHAIN", "glue, qsa")]));
         assert_eq!(some, ChainFlags { glue: true, ab: false, gr: false, qsa: true, tiny: false, head: false, mtp: false });
     }
@@ -141,7 +146,7 @@ mod tests {
     #[test]
     fn a_group_variable_overrides_the_master_switch() {
         let f = ChainFlags::parse(env(&[("LELEKA_CHAIN", "all"), ("LELEKA_CHAIN_GR", "0")]));
-        assert_eq!(f, ChainFlags { glue: true, ab: true, gr: false, qsa: true, tiny: true, head: true, mtp: true });
+        assert_eq!(f, ChainFlags { glue: true, ab: true, gr: false, qsa: false, tiny: true, head: true, mtp: true });
         let g = ChainFlags::parse(env(&[("LELEKA_CHAIN_AB", "1")]));
         assert_eq!(g, ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false, mtp: false });
     }

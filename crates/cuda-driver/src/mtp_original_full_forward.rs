@@ -1013,10 +1013,11 @@ impl OriginalMtpFullForward<'_> {
         // window command uses ring's actual KV module in the captured program.
         let (pa, pm, pl, ident) = o.attention(p.ring)?;
         let chain_mtp = crate::original_verify::chain::flags().mtp;
+        // the Original's chunk kernel in both modes (the load-hoisted variant measured no faster); only the merge changes
         push(
             &mut v,
-            if chain_mtp { symbols::CHAIN_ASSET } else { 19 },
-            if chain_mtp { symbols::CHAIN_QSA_CHUNK } else { 0 },
+            19,
+            0,
             [CHUNKS as u32, 2, 1],
             [256, 1, 1],
             0,
