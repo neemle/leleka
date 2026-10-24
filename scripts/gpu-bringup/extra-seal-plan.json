@@ -726,6 +726,39 @@
       },
       "group": "prefill-stage",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/chain_window.cu",
+      "ptx": "crates/cuda-driver/src/chain_window.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify.cu, mtp_original_full_fused_gr.cu and mtp_original_full_attention.cu, whose kernels these replace bit for bit)",
+      "entries": [
+        "chain_copy_i32_from_mapped_kernel",
+        "chain_wait_copy_i32_kernel",
+        "chain_copy_rows_from_mapped_kernel",
+        "chain_doorbell_publish_kernel",
+        "chain_gdn_ab_multi_kernel",
+        "chain_gr_split",
+        "chain_gr_up16",
+        "chain_gr_up8",
+        "chain_qsa_decode_chunk"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_chain.rs": [
+          "CHAIN.sha"
+        ]
+      },
+      "group": "chain-window",
+      "optional": false
     }
   ]
 }

@@ -3291,6 +3291,17 @@ pub use mtp_dense_kv::{
     OriginalMtpGrVariant, OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy,
     OriginalMtpScalarPrefill,
 };
+
+/// `LELEKA_CHAIN` selects the chain-kernel group `mtp` (claude/chain-kernels): the draft step reads the hyper-connections with the
+/// staged variant the Original runs on this card (bit-identical to the plain one) and uses the load-hoisted attention kernels.
+#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+pub fn chain_selects_mtp() -> bool {
+    original_verify::chain::flags().mtp
+}
+#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+pub fn chain_selects_mtp() -> bool {
+    false
+}
 #[cfg(all(
     feature = "cuda-driver",
     target_os = "linux",

@@ -256,6 +256,12 @@ pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'st
     if let Some(bytes) = cfg.attr_staged {
         out.push((&GR_FUSED, E_STAGED, bytes as usize));
     }
+    if super::chain::flags().gr {
+        // the chain down kernels stage up to 3 x 6 tokens (92,160 B) or 2 x 8 tokens (81,920 B) of activations
+        let bytes = cfg.usable_shared.min(3 * 6 * (STAGED_TILE * 4)) as usize;
+        out.push((&super::chain::CHAIN, super::chain::E_GR_DOWN_NB3, bytes));
+        out.push((&super::chain::CHAIN, super::chain::E_GR_DOWN_NB2, cfg.usable_shared.min(2 * 8 * (STAGED_TILE * 4)) as usize));
+    }
     out
 }
 
@@ -478,7 +484,10 @@ pub(crate) fn plan_hc_read(
     let full = multi_words(&per_row, w, apply, xn);
 
     // norm: variant >= split is [n, 4] blocks, the plain read [n] blocks
-    let norm = if cfg.variant == GrVariant::Plain {
+    let chain_gr = super::chain::flags().gr && cfg.variant == GrVariant::Staged;
+    let norm = if chain_gr {
+        Launch::new(&super::chain::CHAIN, super::chain::E_GR_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
+    } else if cfg.variant == GrVariant::Plain {
         Launch::new(&GR_FUSED, E_NORM, [n as u32, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
     } else {
         Launch::new(&GR_FUSED, E_SPLIT, [n as u32, HC as u32, 1], [THREADS, 1, 1], 0, vec![A::Words(full.clone())])?
@@ -500,6 +509,24 @@ pub(crate) fn plan_hc_read(
             // the card cannot launch it (Original would fail the launch)
             return Err(Error::InvalidProjectionShape);
         }
+        if chain_gr && staged {
+            // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
+            let (entry, buffers) = if ct <= 6 { (super::chain::E_GR_DOWN_NB3, 3) } else { (super::chain::E_GR_DOWN_NB2, 2) };
+            let shared = buffers * ct as u32 * (STAGED_TILE * 4);
+            if shared > cfg.usable_shared {
+                return Err(Error::InvalidProjectionShape);
+            }
+            down.push(Launch::new(
+                &super::chain::CHAIN,
+                entry,
+                [DOWN_BLOCKS, 1, 1],
+                [THREADS, 1, 1],
+                shared,
+                vec![A::Words(chunk_words(&full, n, c0, ct))],
+            )?);
+            c0 += ct;
+            continue;
+        }
         down.push(Launch::new(
             &GR_FUSED,
             cfg.down_entry(),
@@ -511,7 +538,13 @@ pub(crate) fn plan_hc_read(
         c0 += ct;
     }
 
-    let up = Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?;
+    let up = if chain_gr {
+        // 16 columns per block (160 blocks) with every load of the block's rows hoisted; chain_gr_up8 (320 blocks) is the alternative shape
+        let (entry, blocks) = if super::chain::up8() { (super::chain::E_GR_UP8, UP_BLOCKS * 2) } else { (super::chain::E_GR_UP16, UP_BLOCKS) };
+        Launch::new(&super::chain::CHAIN, entry, [blocks, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    } else {
+        Launch::new(&GR_FUSED, E_UP, [UP_BLOCKS, 1, 1], [THREADS, 1, 1], 0, vec![A::Words(full)])?
+    };
     Ok(HcReadPlan { norm, down, up })
 }
 

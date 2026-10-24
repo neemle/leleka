@@ -172,6 +172,11 @@ impl RopeConstants {
 
 /// The `--native` preset of generate.cpp (native router, combine, shared scalar, final GR) with the
 /// default (plain) GR variant and FP16 final GR; INT8 draft K/V.
+/// The draft's hyper-connection read: plain (this port's historic choice), or the staged variant the Original runs on this card when
+/// `LELEKA_CHAIN` selects the `mtp` group (the variants are bit-identical: `fused_gr_check`).
+fn mtp_gr_variant() -> OriginalMtpGrVariant {
+    if leleka_cuda_driver::chain_selects_mtp() { OriginalMtpGrVariant::Staged } else { OriginalMtpGrVariant::Plain }
+}
 pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> OriginalMtpFullPolicy {
     OriginalMtpFullPolicy {
         native_router: true,
@@ -181,14 +186,14 @@ pub(in crate::qwen_forward) fn mtp_full_policy(rope: &RopeConstants) -> Original
         old_grouped_s2: false,
         native_final_gr: true,
         fp32_final_gr: false,
-        gr: OriginalMtpGrVariant::Plain,
+        gr: mtp_gr_variant(),
         kv: rope.draft_kv(),
         coupled_j: None,
     }
 }
 pub(in crate::qwen_forward) fn mtp_scalar_policy(rope: &RopeConstants) -> OriginalMtpScalarPolicy {
     OriginalMtpScalarPolicy {
-        gr: OriginalMtpGrVariant::Plain,
+        gr: mtp_gr_variant(),
         // `STRATA_MTP_PREFILL_SYNC` unset
         per_group_sync: false,
         kv: rope.draft_kv(),

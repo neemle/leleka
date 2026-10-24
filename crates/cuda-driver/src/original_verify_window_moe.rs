@@ -620,7 +620,10 @@ pub(crate) fn plan_shared_expert(
     let xm = f32s(arena, "mixed", tb * n_embd, n * n_embd)?;
     let bf16 = |t: usize, c: usize| items(arena, "sh_bf16", t * n_embd, c * n_embd, 2);
     let mut out = Vec::new();
-    if dec_batch {
+    let tiny = super::chain::flags().tiny;
+    // `sh_bf16` is read only by the scalar gate that runs without --native-bf16-extra
+    if tiny && knobs.native_bf16_extra {
+    } else if dec_batch {
         out.push(plan_f32_to_bf16(xm, bf16(tb, n)?, n * n_embd)?);
     } else {
         for t in rows.begin..rows.end {
@@ -651,14 +654,18 @@ pub(crate) fn plan_shared_expert(
     if knobs.native_bf16_extra && dec_batch && n > 1 {
         // one GEMV for all rows (outputs identical), one sigmoid launch with thread t = token t
         out.push(plan_bf16_gemv(xm, n_embd, w.gate_inp_shexp, gscalar, 1, n_embd, 1, n)?);
-        out.push(Launch::new(&SHARED, E_SIGMOID_MULTI, [1, 1, 1], [n as u32, 1, 1], 0, vec![A::P(gscalar)])?);
+        if !tiny {
+            out.push(Launch::new(&SHARED, E_SIGMOID_MULTI, [1, 1, 1], [n as u32, 1, 1], 0, vec![A::P(gscalar)])?);
+        }
     } else {
         for t in 0..n {
             let g_t = f32s(arena, "sh_g", tb + t, 1)?;
             if knobs.native_bf16_extra {
                 let x_t = f32s(arena, "mixed", (tb + t) * n_embd, n_embd)?;
                 out.push(plan_bf16_gemv(x_t, n_embd, w.gate_inp_shexp, g_t, 1, n_embd, 1, 1)?);
-                out.push(Launch::new(&SHARED, E_SIGMOID, [1, 1, 1], [1, 1, 1], 0, vec![A::P(g_t)])?);
+                if !tiny {
+                    out.push(Launch::new(&SHARED, E_SIGMOID, [1, 1, 1], [1, 1, 1], 0, vec![A::P(g_t)])?);
+                }
             } else {
                 out.push(Launch::new(
                     &SHARED,
@@ -670,6 +677,18 @@ pub(crate) fn plan_shared_expert(
                 )?);
             }
         }
+    }
+    if tiny && knobs.native_bf16_extra {
+        // sigmoid of the gate scalar folded into the row scale (the gate buffer is left raw)
+        out.push(Launch::new(
+            &super::chain::CHAIN,
+            super::chain::E_SCALE_SIGMOID,
+            [n_embd.div_ceil(128) as u32, n as u32, 1],
+            [128, 1, 1],
+            0,
+            vec![A::P(shared), A::P(gscalar), A::I32(n_embd as i32)],
+        )?);
+        return Ok(out);
     }
     out.push(Launch::new(
         &SHARED,
@@ -768,49 +787,65 @@ pub(crate) fn plan_expert_groups(
     let out = f32s(arena, "hit_out", tb * g.k * n_embd, cap * n_embd)?;
     let nh = cap * n_ff;
     let words = blob.words();
-    Ok(vec![
-        Launch::new(
-            &EXPERTS,
-            gu_entry,
-            [(2 * n_ff).div_ceil(8) as u32, cap as u32, 1],
-            [256, 1, 1],
-            0,
-            vec![
-                A::P(grp_ptr),
-                A::P(grp_start),
-                A::P(n_groups),
-                A::P(ent_tok),
-                A::P(x_q8_1),
-                A::Words(words.clone()),
-                A::P(gate),
-                A::P(up),
-            ],
-        )?,
-        Launch::new(
-            &HEAD_IQ_EXPERT,
-            E_SWIGLU_ENTRIES,
-            [nh.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![A::P(gate), A::P(up), A::P(h), A::I64(nh as i64)],
-        )?,
-        Launch::new(
-            &HEAD_IQ_EXPERT,
-            E_QUANTIZE_Q8_1,
-            [nh.div_ceil(256) as u32, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![A::P(h), A::P(hq), A::I64(nh as i64)],
-        )?,
-        Launch::new(
-            &EXPERTS,
-            down_entry,
-            [n_embd.div_ceil(8) as u32, cap as u32, 1],
-            [256, 1, 1],
-            0,
-            vec![A::P(grp_ptr), A::P(grp_start), A::P(n_groups), A::P(ent_dst), A::P(hq), A::Words(words), A::P(out)],
-        )?,
-    ])
+    let tiny = super::chain::flags().tiny;
+    let swiglu_quant = |tiny: bool| -> Result<Vec<Launch>> {
+        if tiny {
+            return Ok(vec![Launch::new(
+                &super::chain::CHAIN,
+                super::chain::E_SWIGLU_QUANT,
+                [nh.div_ceil(256) as u32, 1, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(gate), A::P(up), A::P(h), A::P(hq), A::I64(nh as i64)],
+            )?]);
+        }
+        Ok(vec![
+            Launch::new(
+                &HEAD_IQ_EXPERT,
+                E_SWIGLU_ENTRIES,
+                [nh.div_ceil(256) as u32, 1, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(gate), A::P(up), A::P(h), A::I64(nh as i64)],
+            )?,
+            Launch::new(
+                &HEAD_IQ_EXPERT,
+                E_QUANTIZE_Q8_1,
+                [nh.div_ceil(256) as u32, 1, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(h), A::P(hq), A::I64(nh as i64)],
+            )?,
+        ])
+    };
+    let mut launches = Vec::with_capacity(4);
+    launches.push(Launch::new(
+        &EXPERTS,
+        gu_entry,
+        [(2 * n_ff).div_ceil(8) as u32, cap as u32, 1],
+        [256, 1, 1],
+        0,
+        vec![
+            A::P(grp_ptr),
+            A::P(grp_start),
+            A::P(n_groups),
+            A::P(ent_tok),
+            A::P(x_q8_1),
+            A::Words(words.clone()),
+            A::P(gate),
+            A::P(up),
+        ],
+    )?);
+    launches.extend(swiglu_quant(tiny)?);
+    launches.push(Launch::new(
+        &EXPERTS,
+        down_entry,
+        [n_embd.div_ceil(8) as u32, cap as u32, 1],
+        [256, 1, 1],
+        0,
+        vec![A::P(grp_ptr), A::P(grp_start), A::P(n_groups), A::P(ent_dst), A::P(hq), A::Words(words), A::P(out)],
+    )?);
+    Ok(launches)
 }
 
 /// `moe_hit_add(parts_ + tb*K*N, hit_out, p_dst, p_counts + 1, cap, N)`:
