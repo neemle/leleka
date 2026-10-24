@@ -116,7 +116,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/{id}", get(crate::models_api::retrieve))
         .route(
             "/v1/responses",
-            post(responses::create).layer(middleware::from_fn_with_state(
+            post(responses::create_route).layer(middleware::from_fn_with_state(
                 state.lifecycle.clone(),
                 crate::lifecycle::admit,
             )),

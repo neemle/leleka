@@ -212,8 +212,11 @@ impl RuntimeServer {
                     .max_decoding_message_size(MESSAGE_LIMIT)
                     .max_encoding_message_size(MESSAGE_LIMIT),
             )
+            // `serve_with_incoming*` ignores the builder's `tcp_nodelay`, and Nagle's algorithm plus the client's delayed ACK
+            // holds every small response frame (the accept of a generation, each text delta, the terminal) for up to ~40 ms
+            // on loopback: the sockets are accepted here, so set TCP_NODELAY here.
             .serve_with_incoming_shutdown(
-                tokio_stream::wrappers::TcpListenerStream::new(listener),
+                tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true)),
                 shutdown,
             )
             .await?;

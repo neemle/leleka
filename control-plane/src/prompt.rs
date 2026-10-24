@@ -569,6 +569,97 @@ pub fn render_with_tools(
     render_with_images(messages, effort, tools).map(|(prompt, _)| prompt)
 }
 
+/// `STRATA_REFERENCE_RENDER=1` sends every prompt through the Jinja template (no native fast path).
+fn reference_render() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("STRATA_REFERENCE_RENDER").is_some_and(|v| v == "1"))
+}
+
+/// The prompt of a text-only conversation without running the Jinja template over the history.
+///
+/// For the pinned template a message after the leading system/developer ones renders to text that depends on that message
+/// alone, because `preserve_thinking` is never set (an assistant turn always keeps its `<think>` block):
+///
+/// ```text
+/// user:      <|im_start|>user\n{content|trim}<|im_end|>\n
+/// assistant: <|im_start|>assistant\n<think>\n{reasoning|trim}\n</think>\n\n{content|trim}<|im_end|>\n
+/// ```
+///
+/// and what comes before them (the tools, the reasoning instruction, the merged system text) depends only on the leading
+/// system messages, the tools and the effort, so the template renders just that part, with the history left out. The
+/// generation prompt is the template's own closing lines. The result is the template's output byte for byte
+/// (`native_render_equals_the_template` renders thousands of random conversations both ways); pictures take the template.
+fn render_native(messages: &[Message<'_>], effort: Effort, tools: &[Json]) -> Result<String, String> {
+    let leading = messages
+        .iter()
+        .take_while(|message| matches!(message.role, Role::System | Role::Developer))
+        .count();
+    let object = |message: &Message<'_>| {
+        let mut fields = vec![
+            ("role".to_owned(), Json::str(message.role.name())),
+            ("content".to_owned(), Json::str(message.content)),
+        ];
+        if let Some(reasoning) = message.reasoning {
+            fields.push(("reasoning_content".to_owned(), Json::str(reasoning)));
+        }
+        Json::Object(fields)
+    };
+    // The template refuses an empty message list, so a conversation without system messages gets a placeholder user turn whose
+    // exact output is cut off again.
+    const PLACEHOLDER: &str = "<|im_start|>user\n<|im_end|>\n";
+    let head: Vec<Json> = if leading == 0 {
+        vec![Json::object([("role", Json::str("user")), ("content", Json::str(""))])]
+    } else {
+        messages[..leading].iter().map(object).collect()
+    };
+    let mut prompt = pinned().render(&ChatInput {
+        messages: &head,
+        tools: (!tools.is_empty()).then_some(tools),
+        add_generation_prompt: false,
+        kwargs: effort.kwargs(),
+    })?;
+    if leading == 0 {
+        prompt = prompt
+            .strip_suffix(PLACEHOLDER)
+            .ok_or("the chat template changed its output for an empty user turn")?
+            .to_owned();
+    }
+    let rest = &messages[leading..];
+    prompt.reserve(
+        rest.iter()
+            .map(|m| m.content.len() + m.reasoning.map_or(0, str::len) + 64)
+            .sum::<usize>()
+            + 64,
+    );
+    for message in rest {
+        let content = message.content.trim_matches(py_space);
+        match message.role {
+            Role::User => {
+                prompt.push_str("<|im_start|>user\n");
+                prompt.push_str(content);
+                prompt.push_str("<|im_end|>\n");
+            }
+            Role::Assistant => {
+                prompt.push_str("<|im_start|>assistant\n<think>\n");
+                prompt.push_str(message.reasoning.unwrap_or("").trim_matches(py_space));
+                prompt.push_str("\n</think>\n\n");
+                prompt.push_str(content);
+                prompt.push_str("<|im_end|>\n");
+            }
+            Role::System | Role::Developer => {
+                return Err("System message must be at the beginning.".into());
+            }
+        }
+    }
+    prompt.push_str("<|im_start|>assistant\n");
+    prompt.push_str(if matches!(effort, Effort::None) {
+        "<think>\n\n</think>\n\n"
+    } else {
+        "<think>\n"
+    });
+    Ok(prompt)
+}
+
 /// [`render_with_tools`] and the sources of the pictures the prompt contains, in prompt order (`images_of`).
 pub fn render_with_images(
     messages: &[Message<'_>],
@@ -595,6 +686,19 @@ pub fn render_with_images(
     {
         return Err("generation needs a final user message".into());
     }
+    if !reference_render() && messages.iter().all(|message| message.parts.is_none()) {
+        let tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>()?;
+        return render_native(messages, effort, &tools).map(|prompt| (prompt, Vec::new()));
+    }
+    render_via_template(messages, effort, tools)
+}
+
+/// The whole conversation through the Jinja template (the reference the native renderer is tested against).
+fn render_via_template(
+    messages: &[Message<'_>],
+    effort: Effort,
+    tools: &[Plain],
+) -> Result<(String, Vec<String>), String> {
     let chat: Vec<Json> = messages
         .iter()
         .map(|message| {
@@ -741,6 +845,66 @@ mod tests {
                 Effort::XHigh
             };
             assert_eq!(render(&messages, effort).unwrap(), case.rendered, "{name}");
+        }
+    }
+
+    /// Random text-only conversations (white space of every kind at the edges of contents, empty contents and reasoning,
+    /// template-looking text, special-token text, non-ASCII), all efforts, with and without system messages and tools:
+    /// the native renderer and the template produce the same bytes (or the same error).
+    #[test]
+    fn native_render_equals_the_template() {
+        struct Rng(u64);
+        impl Rng {
+            fn below(&mut self, n: usize) -> usize {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                (self.0 % n as u64) as usize
+            }
+        }
+        const ATOMS: &[&str] = &[
+            "", " ", "  ", "\n", "\n\n", "\t", "\r\n", "\u{a0}", "\u{2003}", "\u{1c}", "\u{85}", "\u{200b}", "word", "a b",
+            "{{ x }}", "{% if %}", "{# c #}", "<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>", "<tool_response>",
+            "\u{fc}\u{4e2d}\u{6587}\u{1f600}", "\"quoted\"", "back\\slash", "0", "-1.5e10", "null", "[1, 2]", "{\"a\": 1}",
+        ];
+        let tools_pool = [
+            json!({"type":"function","name":"exec","description":"Run a command","parameters":{"type":"object","properties":{"cmd":{"type":"string"},"n":{"type":"number"}},"required":["cmd"]}}),
+            json!({"type":"function","name":"plan","parameters":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"step":{"type":"string"}}}}}},"strict":false}),
+            json!({"type":"function","name":"bare"}),
+        ];
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+        let text = |rng: &mut Rng| {
+            (0..rng.below(5))
+                .map(|_| ATOMS[rng.below(ATOMS.len())])
+                .collect::<String>()
+        };
+        for case in 0..4000 {
+            let mut storage: Vec<(Role, String, Option<String>)> = Vec::new();
+            for _ in 0..rng.below(3) {
+                let role = if rng.below(2) == 0 { Role::System } else { Role::Developer };
+                storage.push((role, text(&mut rng), None));
+            }
+            for _ in 0..rng.below(5) {
+                let role = if rng.below(2) == 0 { Role::User } else { Role::Assistant };
+                let reasoning = (rng.below(2) == 0).then(|| text(&mut rng));
+                storage.push((role, text(&mut rng), if role == Role::Assistant { reasoning } else { None }));
+            }
+            storage.push((Role::User, text(&mut rng), None));
+            let messages: Vec<Message<'_>> = storage
+                .iter()
+                .map(|(role, content, reasoning)| Message {
+                    role: *role,
+                    content,
+                    reasoning: reasoning.as_deref(),
+                    parts: None,
+                })
+                .collect();
+            let tools: Vec<Plain> = tools_pool.iter().take(rng.below(4)).cloned().collect();
+            let effort = [Effort::None, Effort::Low, Effort::Medium, Effort::High, Effort::XHigh][rng.below(5)];
+            let reference = render_via_template(&messages, effort, &tools).map(|(prompt, _)| prompt);
+            let chat_tools = tools.iter().map(chat_tool).collect::<Result<Vec<_>, _>>().unwrap();
+            let native = render_native(&messages, effort, &chat_tools);
+            assert_eq!(native, reference, "case {case}: {storage:?} {effort:?} tools {}", tools.len());
         }
     }
 

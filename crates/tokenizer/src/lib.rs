@@ -12,6 +12,11 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use fancy_regex::Regex;
 use serde::Deserialize;
 
+mod cache;
+mod fast;
+
+pub use cache::{DEFAULT_BUDGET as DEFAULT_SEGMENT_CACHE_BYTES, MIN_SEGMENT_BYTES};
+
 /// Pre-tokenization expression pinned to the Qwen35 GGUF vocabulary oracle.
 pub const QWEN35_PATTERN: &str = concat!(
     r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])",
@@ -40,6 +45,21 @@ pub fn pre_tokenize(text: &str) -> Result<Vec<&str>> {
     Ok(pieces)
 }
 
+/// [`pre_tokenize`] by the hand-written scanner the tokenizer's fast path uses (same pieces; exposed for the differential tests).
+#[doc(hidden)]
+pub fn pre_tokenize_fast(text: &str) -> Vec<&str> {
+    static CLASSES: std::sync::OnceLock<fast::Classes> = std::sync::OnceLock::new();
+    let classes = CLASSES.get_or_init(|| fast::Classes::new().expect("unicode classes"));
+    let mut pieces = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let end = classes.piece_end(text, at);
+        pieces.push(&text[at..end]);
+        at = end;
+    }
+    pieces
+}
+
 #[derive(Deserialize)]
 struct Config {
     model: String,
@@ -55,15 +75,78 @@ struct LiteralMatcher {
     ids: Vec<u32>,
 }
 
+/// The bytes of every token, flat, for decoding without a hash lookup per character.
+struct DecodeTable {
+    bytes: Vec<u8>,
+    starts: Vec<u32>,
+    /// Tokens with a character outside the byte alphabet (decoding them is an error, as it always was).
+    outside: Vec<bool>,
+}
+
+impl DecodeTable {
+    fn new(tokens: &[String], char_bytes: &HashMap<char, u8>) -> Self {
+        let mut bytes = Vec::new();
+        let mut starts = Vec::with_capacity(tokens.len() + 1);
+        let mut outside = Vec::with_capacity(tokens.len());
+        for token in tokens {
+            starts.push(bytes.len() as u32);
+            let mark = bytes.len();
+            let mut bad = false;
+            for ch in token.chars() {
+                match char_bytes.get(&ch) {
+                    Some(&byte) => bytes.push(byte),
+                    None => {
+                        bad = true;
+                        break;
+                    }
+                }
+            }
+            if bad {
+                bytes.truncate(mark);
+            }
+            outside.push(bad);
+        }
+        starts.push(bytes.len() as u32);
+        Self {
+            bytes,
+            starts,
+            outside,
+        }
+    }
+
+    #[cfg(test)]
+    fn empty() -> Self {
+        Self {
+            bytes: Vec::new(),
+            starts: vec![0],
+            outside: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn token(&self, id: u32) -> Result<&[u8]> {
+        let index = id as usize;
+        if index >= self.outside.len() {
+            return Err("token ID exceeds vocabulary".into());
+        }
+        if self.outside[index] {
+            return Err("token is outside byte alphabet".into());
+        }
+        Ok(&self.bytes[self.starts[index] as usize..self.starts[index + 1] as usize])
+    }
+}
+
 pub struct Tokenizer {
-    tokens: Vec<String>,
     vocab: HashMap<String, u32>,
     ranks: HashMap<String, usize>,
     pattern: Regex,
     always: Option<LiteralMatcher>,
     special: Option<LiteralMatcher>,
     byte_chars: [char; 256],
-    char_bytes: HashMap<char, u8>,
+    decode_table: DecodeTable,
+    /// Table-driven pre-tokenizer and BPE; `None` for a vocabulary it cannot reproduce exactly.
+    fast: Option<fast::Fast>,
+    segments: cache::SegmentCache,
 }
 
 impl Tokenizer {
@@ -175,23 +258,127 @@ impl Tokenizer {
         let special = literal_matcher(&tokens, &types, true)?;
         let pattern = Regex::new(QWEN35_PATTERN)?;
         let (byte_chars, char_bytes) = byte_alphabet();
+        let pairs: Vec<(String, String)> = merges
+            .iter()
+            .filter_map(|merge| merge.split_once(' '))
+            .map(|(left, right)| (left.to_owned(), right.to_owned()))
+            .collect();
+        // Kill switches for an operator who suspects the fast path: `LELEKA_TOKENIZER_REFERENCE=1` runs the original
+        // implementation only; `LELEKA_TOKENIZER_SEGMENT_CACHE_MIB=n` sizes the segment cache (0 turns it off).
+        let reference_only =
+            std::env::var_os("LELEKA_TOKENIZER_REFERENCE").is_some_and(|v| v == "1");
+        let fast = if reference_only {
+            None
+        } else {
+            fast::Fast::build(&vocab, &pairs, &byte_chars)
+        };
+        let cache_budget = std::env::var("LELEKA_TOKENIZER_SEGMENT_CACHE_MIB")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .map_or(cache::DEFAULT_BUDGET, |mib| mib << 20);
+        let decode_table = DecodeTable::new(&tokens, &char_bytes);
         Ok(Self {
-            tokens,
             vocab,
             ranks,
             pattern,
             always,
             special,
             byte_chars,
-            char_bytes,
+            decode_table,
+            fast,
+            segments: cache::SegmentCache::new(cache_budget),
         })
+    }
+
+    /// Bound the cache of segment encodings (bytes of text and ids; 0 turns it off). The default is
+    /// [`DEFAULT_SEGMENT_CACHE_BYTES`].
+    pub fn set_segment_cache_bytes(&self, budget: usize) {
+        self.segments.set_budget(budget);
+    }
+
+    /// (segments, approximate bytes) held by the segment cache.
+    pub fn segment_cache_stats(&self) -> (usize, usize) {
+        self.segments.stats()
+    }
+
+    /// Whether the table-driven path is in use (it is for every real vocabulary).
+    pub fn has_fast_path(&self) -> bool {
+        self.fast.is_some()
     }
 
     pub fn special_id(&self, token: &str) -> Option<u32> {
         self.vocab.get(token).copied()
     }
 
+    /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or the
+    /// fast path does, the ids are the ones [`Tokenizer::encode_reference`] returns.
     pub fn encode(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
+        let mut ids = Vec::with_capacity(text.len() / 3 + 16);
+        self.encode_into(text, parse_special, &mut ids)?;
+        Ok(ids)
+    }
+
+    /// [`Tokenizer::encode`] appending to `ids`.
+    pub fn encode_into(&self, text: &str, parse_special: bool, ids: &mut Vec<u32>) -> Result<()> {
+        let matcher = if parse_special {
+            &self.special
+        } else {
+            &self.always
+        };
+        let mut scratch = fast::Scratch::default();
+        let Some(matcher) = matcher else {
+            return self.encode_segment(text, ids, &mut scratch);
+        };
+        let mut offset = 0;
+        for found in matcher.search.find_iter(text) {
+            self.encode_segment(&text[offset..found.start()], ids, &mut scratch)?;
+            ids.push(matcher.ids[found.pattern().as_usize()]);
+            offset = found.end();
+        }
+        self.encode_segment(&text[offset..], ids, &mut scratch)
+    }
+
+    /// Text without special tokens: cache, then the fast path, then the string BPE.
+    fn encode_segment(
+        &self,
+        text: &str,
+        ids: &mut Vec<u32>,
+        scratch: &mut fast::Scratch,
+    ) -> Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let Some(fast) = &self.fast else {
+            ids.extend(self.encode_plain(text)?);
+            return Ok(());
+        };
+        let key = if text.len() >= cache::MIN_SEGMENT_BYTES {
+            match self.segments.lookup(text) {
+                (_, Some(hit)) => {
+                    ids.extend_from_slice(&hit);
+                    return Ok(());
+                }
+                (key, None) => Some(key),
+            }
+        } else {
+            None
+        };
+        let mark = ids.len();
+        let mut at = 0;
+        while at < text.len() {
+            let end = fast.classes.piece_end(text, at);
+            fast.encode_piece(&text.as_bytes()[at..end], ids, scratch);
+            at = end;
+        }
+        if let Some(key) = key {
+            self.segments.insert(key, text, &ids[mark..]);
+        }
+        Ok(())
+    }
+
+    /// The original implementation (regex pre-tokenizer, string BPE, no cache): the oracle the fast path is tested against.
+    #[doc(hidden)]
+    pub fn encode_reference(&self, text: &str, parse_special: bool) -> Result<Vec<u32>> {
         let matcher = if parse_special {
             &self.special
         } else {
@@ -216,22 +403,26 @@ impl Tokenizer {
     }
 
     pub fn decode_bytes(&self, ids: &[u32]) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(ids.len() * 4);
         for &id in ids {
-            let token = self
-                .tokens
-                .get(id as usize)
-                .ok_or("token ID exceeds vocabulary")?;
-            for ch in token.chars() {
-                bytes.push(
-                    *self
-                        .char_bytes
-                        .get(&ch)
-                        .ok_or("token is outside byte alphabet")?,
-                );
-            }
+            bytes.extend_from_slice(self.decode_table.token(id)?);
         }
         Ok(bytes)
+    }
+
+    /// Whether `ids` decode to exactly `text`, without building the decoded bytes. An id that cannot be decoded is `false`.
+    pub fn decodes_to(&self, ids: &[u32], text: &[u8]) -> bool {
+        let mut at = 0;
+        for &id in ids {
+            let Ok(token) = self.decode_table.token(id) else {
+                return false;
+            };
+            if text.len() - at < token.len() || &text[at..at + token.len()] != token {
+                return false;
+            }
+            at += token.len();
+        }
+        at == text.len()
     }
 
     fn encode_plain(&self, text: &str) -> Result<Vec<u32>> {
@@ -458,16 +649,17 @@ mod tests {
         ranks.insert(pair_key("a", "b"), 1);
         ranks.insert(pair_key("b", "a"), 2);
         ranks.insert(pair_key("ab", "a"), 3);
-        let (byte_chars, char_bytes) = byte_alphabet();
+        let (byte_chars, _) = byte_alphabet();
         let tokenizer = Tokenizer {
-            tokens: vec![],
             vocab: HashMap::new(),
             ranks,
             pattern: Regex::new(QWEN35_PATTERN).unwrap(),
             always: None,
             special: None,
             byte_chars,
-            char_bytes,
+            decode_table: DecodeTable::empty(),
+            fast: None,
+            segments: cache::SegmentCache::new(0),
         };
         for word in [
             "aba",
