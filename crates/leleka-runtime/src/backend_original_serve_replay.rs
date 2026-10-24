@@ -77,7 +77,11 @@ fn original_serve_replay_smoke() {
             .collect(),
         Err(_) => vec![("replay".to_owned(), env::var("LELEKA_REPLAY_PREFIX_TAIL").unwrap_or_else(|_| "off".to_owned()))],
     };
-    for (label, arm) in arms.iter() {
+    // LELEKA_REPLAY_FORCE=1: every request decodes along its RECORDED tokens (teacher forcing, `quality_force`), so all arms
+    // read the same path and, with LELEKA_TRACE_LOGPROBS=16 and LELEKA_BRINGUP_TRACE, print the top-16 rows that
+    // `scripts/quality/q_tail_gate.py` compares (the arm index plays the corpus pass).
+    let force = env::var_os("LELEKA_REPLAY_FORCE").is_some();
+    for (arm_index, (label, arm)) in arms.iter().enumerate() {
     eprintln!("REPLAY-ARM start label={label} mode={arm}");
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
@@ -117,6 +121,12 @@ fn original_serve_replay_smoke() {
         if !greedy {
             eprintln!("REPLAY #{n}: recorded sampling is not greedy; replayed greedily");
         }
+        if force {
+            let mut path = prompt.clone();
+            path.extend_from_slice(&recorded);
+            crate::qwen_forward::quality_force::set(Some(path));
+            eprintln!("DBG corpus {n} pass={arm_index} begin forced=true");
+        }
         let started = std::time::Instant::now();
         let mut first: Option<std::time::Duration> = None;
         let mut out: Vec<i32> = Vec::new();
@@ -132,6 +142,9 @@ fn original_serve_replay_smoke() {
             &mut || false,
         );
         let total = started.elapsed();
+        if force {
+            crate::qwen_forward::quality_force::set(None);
+        }
         match served {
             Ok(outcome) => {
                 let ttft = first.unwrap_or(total);
