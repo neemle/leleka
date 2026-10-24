@@ -38,6 +38,8 @@ pub struct GrpcBackend {
     prefix_summary: Mutex<Option<String>>,
     /// The runtime's memory-governor report from the last probe (`Backend::memory_report`).
     memory_report: Mutex<Option<String>>,
+    /// The runtime's telemetry document from the last probe (`Backend::telemetry_report`).
+    telemetry_report: Mutex<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -96,6 +98,7 @@ impl GrpcBackend {
             active: Arc::new(Mutex::new(None)),
             prefix_summary: Mutex::new(None),
             memory_report: Mutex::new(None),
+            telemetry_report: Mutex::new(None),
         }
     }
 
@@ -149,6 +152,9 @@ impl api::Backend for GrpcBackend {
             // memory pressure matters before and without a loaded model: no epoch/ready condition, only a non-empty report
             *cell = probe.as_ref().filter(|snapshot| !snapshot.memory_json.is_empty()).map(|snapshot| snapshot.memory_json.clone());
         }
+        if let Ok(mut cell) = self.telemetry_report.lock() {
+            *cell = probe.as_ref().filter(|snapshot| !snapshot.telemetry_json.is_empty()).map(|snapshot| snapshot.telemetry_json.clone());
+        }
         if let Ok(mut cell) = self.prefix_summary.lock() {
             *cell = probe
                 .as_ref()
@@ -187,6 +193,11 @@ impl api::Backend for GrpcBackend {
     /// The runtime's memory-governor report as of the last `capabilities` probe; `None` when unreachable or it has none.
     fn memory_report(&self) -> Option<String> {
         self.memory_report.lock().ok().and_then(|cell| cell.clone())
+    }
+
+    /// The runtime's telemetry document as of the last `capabilities` probe; `None` when unreachable or it has none.
+    fn telemetry_report(&self) -> Option<String> {
+        self.telemetry_report.lock().ok().and_then(|cell| cell.clone())
     }
 
     fn load(

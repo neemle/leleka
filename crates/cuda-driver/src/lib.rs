@@ -30,6 +30,7 @@ use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 #[allow(unsafe_code)]
 mod ffi;
 pub mod compute_drain;
+pub mod nvml;
 mod deferred_status;
 #[allow(unsafe_code)]
 mod original_gpu_schedule;

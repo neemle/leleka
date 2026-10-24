@@ -845,6 +845,12 @@ impl Backend for Proxy {
         }
         leleka_memory::published_report()
     }
+    fn telemetry_report(&self) -> Option<String> {
+        if self.shared.shutdown.load(Ordering::Acquire) {
+            return None;
+        }
+        leleka_memory::telemetry::published_telemetry()
+    }
     fn load(
         &mut self,
         model: ModelDescriptor,
@@ -1435,6 +1441,7 @@ fn serve_load(
     }
     let driver = Driver::load()
         .map_err(|_| load_failure(LoadPhase::Driver, unavailable("CUDA driver unavailable")))?;
+    GPU_ORDINAL.store(config.gpu_device_ordinal, Ordering::Relaxed);
     let device = driver
         .device(config.gpu_device_ordinal as i32)
         .map_err(|_| load_failure(LoadPhase::Device, unavailable("CUDA device unavailable")))?;
@@ -2500,6 +2507,9 @@ fn validate_request(request: &GenerationRequest) -> Result<(), BackendError> {
 /// Validated sampling plan of a request: `None` keeps the ordinary greedy path
 /// (temperature 0 and no penalty), `Some` carries the Original `SamplerParams` for
 /// the host sampler. `entropy` seeds requests that carry no seed (Original `seed = 0`).
+/// The CUDA ordinal of the loaded device, for the telemetry sampler (NVML indexes the same physical order).
+pub(crate) static GPU_ORDINAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn request_sampler(
     request: &GenerationRequest,
     entropy: u64,

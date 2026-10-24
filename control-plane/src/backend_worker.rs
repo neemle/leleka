@@ -379,6 +379,8 @@ async fn refresh_prefix_view(engine: &Engine, config: &BackendWorkerConfig) {
     if let Some(view) = &config.memory_view {
         let report = on_engine(engine, |backend| backend.memory_report()).await.ok().flatten();
         view.set(report);
+        let telemetry = on_engine(engine, |backend| backend.telemetry_report()).await.ok().flatten();
+        view.set_telemetry(telemetry);
     }
 }
 

@@ -117,6 +117,7 @@ impl Fake {
             active_request_id: String::new(),
             prefix_cache_json: String::new(),
             memory_json: String::new(),
+            telemetry_json: String::new(),
         }
     }
 

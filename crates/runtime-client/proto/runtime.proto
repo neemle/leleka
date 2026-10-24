@@ -59,6 +59,8 @@ message Snapshot {
   string prefix_cache_json = 11;
   // JSON report of the runtime's memory governor (docs/memory-safety.md): pressure level, Retry-After, plan, inventory, counters. Empty when it has none.
   string memory_json = 12;
+  // JSON telemetry of the runtime for the operator (leleka-memory telemetry): GPU load and VRAM, host RAM, CPU cores in use, prefill and decode tokens/s, prefix-cache hits, context in use. Empty when it has none.
+  string telemetry_json = 13;
 }
 message LoadRequest { string operation_id = 1; string expected_epoch = 2; ModelDescriptor model = 3; LoadConfig config = 4; }
 message UnloadRequest { string operation_id = 1; string expected_epoch = 2; string handle = 3; }

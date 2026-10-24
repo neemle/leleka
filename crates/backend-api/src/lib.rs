@@ -276,6 +276,12 @@ pub trait Backend: Send {
     fn memory_report(&self) -> Option<String> {
         None
     }
+    /// JSON telemetry of the backend for the operator (`leleka status`): GPU load and VRAM, host RAM, CPU cores in use, prefill and
+    /// decode tokens per second, prefix-cache hits and the context in use. `None`: this backend reports none (the default).
+    /// Cheap and non-blocking by contract (the text was rendered by the backend's sampler thread).
+    fn telemetry_report(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

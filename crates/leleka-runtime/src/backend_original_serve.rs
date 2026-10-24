@@ -461,9 +461,11 @@ mod runner {
         let mut captured: Option<GenerationFailure> = None;
         let mut timed_out = false;
         let mut generated_ids: Vec<i32> = Vec::new();
+        leleka_memory::telemetry::request_started(prompt.len() as u64, 0);
         let result = {
             let mut emit = |tokens: &[i32]| -> Result<(), ForwardError> {
                 generated_ids.extend_from_slice(tokens);
+                leleka_memory::telemetry::tokens_delivered(tokens.len() as u64);
                 let mut deliver = |token: i32| -> Result<(), GenerationFailure> {
                     count += 1;
                     if stop_tokens.contains(&token) {
@@ -496,21 +498,31 @@ mod runner {
             stack.serve(&serve_request, &mut emit, &mut cancel_probe)
         };
         if let Some(failure) = captured.take() {
+            leleka_memory::telemetry::request_aborted();
             return Err(failure);
         }
         if timed_out {
+            leleka_memory::telemetry::request_aborted();
             return Err(unavailable("generation deadline exceeded").into());
         }
         let outcome = match result {
             Ok(outcome) => outcome,
-            Err(ServeError::Cancelled) => return Err(GenerationFailure::Cancelled),
-            Err(ServeError::Refused(admission)) => return Err(admission_error(admission).into()),
+            Err(ServeError::Cancelled) => {
+                leleka_memory::telemetry::request_aborted();
+                return Err(GenerationFailure::Cancelled);
+            }
+            Err(ServeError::Refused(admission)) => {
+                leleka_memory::telemetry::request_aborted();
+                return Err(admission_error(admission).into());
+            }
             Err(ServeError::Failed(error)) => {
+                leleka_memory::telemetry::request_aborted();
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr().lock(), "leleka-serve request failed: class={error:?}");
                 return Err(unavailable("Original serve request failed").into());
             }
             Err(ServeError::Broken(error)) => {
+                leleka_memory::telemetry::request_aborted();
                 use std::io::Write;
                 let _ = writeln!(std::io::stderr().lock(), "leleka-serve stack lost an owner: class={error:?}");
                 return Err(unavailable("Original serve stack lost a physical owner").into());
@@ -533,6 +545,8 @@ mod runner {
             output_tokens: count,
             reused_input_tokens: stack.reused_tokens() as u64,
         };
+        let (prompt_ms, decode_ms) = stack.last_timing();
+        leleka_memory::telemetry::request_finished(usage.input_tokens, usage.reused_input_tokens, usage.output_tokens, prompt_ms, decode_ms);
         emit_event(sink, &cancelled, GenerationEvent::Usage(usage.clone()))?;
         {
             use std::io::Write;
@@ -597,6 +611,24 @@ mod runner {
         })?;
         publish_prefix_summary(&stack, shared);
         crate::load_clock::lap("serve_stack_open_total");
+        // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
+        leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
+        let _telemetry = leleka_memory::telemetry::start(
+            leleka_cuda_driver::nvml::Nvml::open(crate::backend::GPU_ORDINAL.load(Ordering::Relaxed)).map(|nvml| {
+                Box::new(move || {
+                    nvml.sample().map(|s| leleka_memory::telemetry::GpuSample {
+                        index: s.index,
+                        util_pct: s.util_pct,
+                        mem_util_pct: s.mem_util_pct,
+                        vram_used_mib: s.vram_used_mib,
+                        vram_total_mib: s.vram_total_mib,
+                        power_w: s.power_w,
+                        sm_clock_mhz: s.sm_clock_mhz,
+                    })
+                }) as Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>
+            }),
+            Duration::from_secs(1),
+        );
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {

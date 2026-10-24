@@ -341,7 +341,7 @@ async fn status_value(state: &AppState) -> Value {
         "activity": {"requests": worker.metrics.started, "in_flight": usize::from(busy) + queued,
                      "last_request_at": last_at},
         "last_timings": timings,
-        "machine": {"at": now_s(), "gpu": null, "ram": null},
+        "machine": machine_view(&state.memory),
         "memory": state.memory.status(),
     });
     // Present only when a prefix cache exists: the Python server's status has no such key (golden http_surface).
@@ -569,4 +569,15 @@ pub async fn mcp_status(State(state): State<AppState>) -> Response {
         None => json!({"servers": [], "tools": 0}),
     };
     reply(StatusCode::OK, body)
+}
+
+/// `machine` of `GET /v1/status`: the engine's telemetry (GPU load and VRAM, RAM, CPU cores, throughput, cache hits, context)
+/// when it reports any; the legacy `{at, gpu, ram}` shape with nulls otherwise.
+fn machine_view(memory: &crate::memory_view::MemoryView) -> Value {
+    let mut view = memory.telemetry_status();
+    if !view.is_object() {
+        return json!({"at": now_s(), "gpu": null, "ram": null});
+    }
+    view["at"] = json!(now_s());
+    view
 }

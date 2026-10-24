@@ -348,6 +348,8 @@ async fn status(opts: UpOptions) -> i32 {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(&paths, &api).await;
+    let gateway = if ready { steps::fetch_status(&paths, &api).await } else { None };
+    let machine = gateway.as_ref().map(|g| g["machine"].clone()).filter(Value::is_object);
     let unit = match installed_scope(&paths) {
         Some(scope) => {
             let mut command = tokio::process::Command::new("systemctl");
@@ -367,7 +369,8 @@ async fn status(opts: UpOptions) -> i32 {
         println!(
             "{}",
             serde_json::to_string_pretty(
-                &json!({"ready": ready, "unit": unit, "supervisor": status})
+                &json!({"ready": ready, "unit": unit, "supervisor": status, "machine": machine,
+                        "prefix_cache": gateway.as_ref().map(|g| g["prefix_cache"].clone())})
             )
             .expect("serializable")
         );
@@ -394,8 +397,66 @@ async fn status(opts: UpOptions) -> i32 {
                 paths.run_dir().display()
             ),
         }
+        if let Some(machine) = &machine {
+            print!("{}", render_machine(machine));
+        } else if ready {
+            println!("engine load: the engine reports no telemetry yet");
+        }
     }
     i32::from(!ready)
+}
+
+/// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache, context.
+pub fn render_machine(machine: &Value) -> String {
+    let gib = |mib: &Value| mib.as_f64().map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0));
+    let num = |value: &Value| value.as_f64().map_or("-".to_owned(), |v| format!("{v:.0}"));
+    let pct = |value: &Value| value.as_f64().map_or("-".to_owned(), |v| format!("{:.0}%", v * 100.0));
+    let mut out = format!("engine load ({}):\n", machine["phase"].as_str().unwrap_or("?"));
+    let gpu = &machine["gpu"];
+    if gpu.is_object() {
+        out.push_str(&format!(
+            "  gpu      {}% busy (memory bus {}%), VRAM {} of {} GiB{}{}\n",
+            gpu["util_pct"], gpu["mem_util_pct"], gib(&gpu["vram_used_mib"]), gib(&gpu["vram_total_mib"]),
+            gpu["power_w"].as_f64().map_or(String::new(), |w| format!(", {w:.0} W")),
+            gpu["sm_clock_mhz"].as_u64().map_or(String::new(), |m| format!(", {m} MHz")),
+        ));
+    }
+    let cpu = &machine["cpu"];
+    if cpu.is_object() {
+        out.push_str(&format!(
+            "  cpu      {} of {} cores busy in the engine (whole system {}%)\n",
+            cpu["process_busy_cores"], cpu["cores"], cpu["system_busy_pct"]
+        ));
+    }
+    let ram = &machine["ram"];
+    if ram.is_object() {
+        out.push_str(&format!(
+            "  ram      {} of {} GiB available, engine {} GiB resident ({} GiB pinned), swap in use {} GiB\n",
+            gib(&ram["available_mib"]), gib(&ram["total_mib"]), gib(&ram["process_rss_mib"]), gib(&ram["process_pinned_mib"]), gib(&ram["swap_used_mib"])
+        ));
+    }
+    let rates = &machine["throughput"];
+    out.push_str(&format!(
+        "  prefill  {} tok/s last, {} average, {} lifetime\n",
+        num(&rates["prefill_tok_s_last"]), num(&rates["prefill_tok_s_avg"]), num(&rates["prefill_tok_s_lifetime"])
+    ));
+    out.push_str(&format!(
+        "  decode   {} tok/s last, {} average, {} lifetime{}\n",
+        num(&rates["decode_tok_s_last"]), num(&rates["decode_tok_s_avg"]), num(&rates["decode_tok_s_lifetime"]),
+        rates["decode_tok_s_live"].as_f64().map_or(String::new(), |v| format!(", {v:.0} now"))
+    ));
+    let cache = &machine["cache"];
+    out.push_str(&format!(
+        "  cache    {} of requests hit, {} of prompt tokens reused (last request {} of {})\n",
+        pct(&cache["hit_ratio"]), pct(&cache["token_hit_ratio"]), cache["last_reused_tokens"], cache["last_prompt_tokens"]
+    ));
+    let context = &machine["context"];
+    out.push_str(&format!(
+        "  context  {} of {} tokens{}\n",
+        context["live_tokens"], context["max_tokens"],
+        context["used_pct"].as_f64().map_or(String::new(), |p| format!(" ({p:.1}%)"))
+    ));
+    out
 }
 
 /// `leleka verify`: full hashing of both shards and the archive, in parallel, against the pinned digests; renews the
@@ -543,3 +604,36 @@ async fn down(opts: UpOptions) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod machine_tests {
+    use super::render_machine;
+    use serde_json::json;
+
+    #[test]
+    fn the_machine_view_names_every_figure_the_operator_asked_for() {
+        let text = render_machine(&json!({
+            "phase": "decode",
+            "gpu": {"util_pct": 91, "mem_util_pct": 40, "vram_used_mib": 30000, "vram_total_mib": 32607, "power_w": 480.0, "sm_clock_mhz": 2900},
+            "cpu": {"cores": 32, "process_busy_cores": 7.4, "system_busy_pct": 31.0},
+            "ram": {"total_mib": 122880, "available_mib": 70000, "process_rss_mib": 55000, "process_pinned_mib": 3000, "swap_used_mib": 0},
+            "throughput": {"prefill_tok_s_last": 5050.0, "prefill_tok_s_avg": 5010.0, "prefill_tok_s_lifetime": 5030.0,
+                           "decode_tok_s_last": 131.0, "decode_tok_s_avg": 129.0, "decode_tok_s_lifetime": 128.5, "decode_tok_s_live": 135.2},
+            "cache": {"hit_ratio": 0.87, "token_hit_ratio": 0.91, "last_reused_tokens": 175104, "last_prompt_tokens": 179968},
+            "context": {"live_tokens": 179968, "max_tokens": 262144, "used_pct": 68.65}
+        }));
+        for needle in ["engine load (decode)", "91% busy", "VRAM 29.3 of 31.8 GiB", "480 W", "7.4 of 32 cores", "prefill  5050 tok/s", "decode   131 tok/s", "135 now", "87% of requests", "91% of prompt", "179968 of 262144 tokens (68.7%)"] {
+            assert!(text.contains(needle), "{needle}\
+{text}");
+        }
+    }
+
+    #[test]
+    fn missing_blocks_are_left_out_not_invented() {
+        let text = render_machine(&json!({"phase": "idle", "gpu": null, "cpu": null, "ram": null,
+            "throughput": {}, "cache": {}, "context": {"live_tokens": 0, "max_tokens": 8192}}));
+        assert!(!text.contains("  gpu ") && !text.contains("  cpu ") && !text.contains("  ram "), "{text}");
+        assert!(text.contains("prefill  - tok/s"));
+    }
+}
+

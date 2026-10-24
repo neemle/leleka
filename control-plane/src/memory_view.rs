@@ -32,6 +32,8 @@ pub struct Closed {
 #[derive(Default)]
 pub struct MemoryView {
     latest: RwLock<Option<(Value, Instant)>>,
+    /// The engine's telemetry document (`Backend::telemetry_report`) and when it was copied.
+    telemetry: RwLock<Option<(Value, Instant)>>,
     gated: AtomicU64,
 }
 
@@ -41,6 +43,27 @@ impl MemoryView {
         let value = report.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
         if let Ok(mut latest) = self.latest.write() {
             *latest = value.map(|value| (value, Instant::now()));
+        }
+    }
+
+    /// Replace the stored telemetry document (`None`: the engine reports none, or is unreachable).
+    pub fn set_telemetry(&self, document: Option<String>) {
+        let value = document.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
+        if let Ok(mut latest) = self.telemetry.write() {
+            *latest = value.map(|value| (value, Instant::now()));
+        }
+    }
+
+    /// For `GET /v1/status` `machine`: the engine's telemetry with its age; a document older than [`FRESH_FOR`] is `null`.
+    pub fn telemetry_status(&self) -> Value {
+        let Ok(latest) = self.telemetry.read() else { return Value::Null };
+        match latest.as_ref() {
+            Some((value, at)) if at.elapsed() <= FRESH_FOR => {
+                let mut value = value.clone();
+                value["age_ms"] = json!(at.elapsed().as_millis() as u64);
+                value
+            }
+            _ => Value::Null,
         }
     }
 

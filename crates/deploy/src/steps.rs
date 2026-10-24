@@ -273,6 +273,17 @@ pub async fn probe_ready_at(paths: &Paths, api: &str) -> bool {
     matches!(http::get(address, "/ready", Some(key.trim_end()), Duration::from_secs(3)).await, Ok(r) if r.status == 200)
 }
 
+/// `GET /v1/status` with the key of `paths`: the gateway's status document (`machine` carries the engine telemetry).
+pub async fn fetch_status(paths: &Paths, api: &str) -> Option<serde_json::Value> {
+    let key = std::fs::read_to_string(paths.api_key()).ok()?;
+    let address = crate::config::probe_address(api)?;
+    let response = http::get(address, "/v1/status", Some(key.trim_end()), Duration::from_secs(3)).await.ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    serde_json::from_str(&response.body).ok()
+}
+
 pub fn unit_text(ctx: &Context, scope: UnitScopeTag) -> Result<(PathBuf, String), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let text = units::render(
