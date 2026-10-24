@@ -445,6 +445,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             let (context,max_t)=(self.context,self.max_t);
             let scalar=self.mtp_full.as_mut().ok_or(Error::IdentityMismatch)?.actor_mut(binding,context,max_t)?;
             let scalar_weights=std::rc::Rc::clone(self.mtp_scalar_weights.as_ref().ok_or(Error::IdentityMismatch)?);
+            let retained_mtp=self.mtp_weights.clone().ok_or(Error::IdentityMismatch)?;
             let draft_kv=draft.with_pending_ring(binding,&txn,|ring,prior,first_needed|{
                 crate::bringup_trace!("DBG[{:.0}s] draft ring open first_needed={first_needed:?}",crate::qwen_forward::original_serve_stack::dbg_el());
                 let mut workspace=dense.native_batch_workspace(binding,self.context)?.ok_or(Error::IdentityMismatch)?;
@@ -453,7 +454,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 crate::bringup_trace!("DBG[{:.0}s] record_original_draft_kv -> {}",crate::qwen_forward::original_serve_stack::dbg_el(),match &outcome{OriginalPromptDraftOutcome::Completed(_)=>"Completed",OriginalPromptDraftOutcome::Fallback(reason)=>{crate::bringup_trace!("DBG fallback reason: {reason:?}");"Fallback"},OriginalPromptDraftOutcome::Skipped=>"Skipped",OriginalPromptDraftOutcome::Cancelled=>"Cancelled"});
                 let outcome=match outcome{
                     OriginalPromptDraftOutcome::Fallback(_)=>rows.record_original_scalar_draft_kv(
-                        binding,dense,moe,&txn,&final_row,sample.next(),scalar,&mut workspace,ring,prior,
+                        binding,dense,&retained_mtp,&txn,&final_row,sample.next(),scalar,&mut workspace,ring,prior,
                         scalar_weights,first_needed,policy,&mut cancelled)?,
                     other=>other,
                 };
