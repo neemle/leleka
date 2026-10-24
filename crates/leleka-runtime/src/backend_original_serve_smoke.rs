@@ -92,6 +92,9 @@ fn original_serve_smoke_prompt_decode_mtp_verify_commit_reset_cancel_sample() {
     let mut config = StackConfig::new(env::var("LELEKA_SMOKE_MAX_CONTEXT").ok().and_then(|v| v.parse().ok()).unwrap_or(4096));
     config.capacity = env::var("LELEKA_ORIGINAL_SERVE_CAPACITY").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
+    if let Some(cells) = env::var("LELEKA_ORIGINAL_SERVE_KV_RESIDENT").ok().and_then(|v| v.parse().ok()) {
+        config.kv_resident = cells;
+    }
     // LELEKA_SMOKE_PROMPT_CACHE=0: every request reads its whole prompt (the first-request experiments)
     if env::var("LELEKA_SMOKE_PROMPT_CACHE").is_ok_and(|v| v == "0") {
         config.conversation = None;

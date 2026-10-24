@@ -139,6 +139,12 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     pub fn staging_capacity(&self) -> usize {
         staging_blobs_per_group(self.groups)
     }
+    /// Whether the PCIe copies of this group have landed (flag B reached this group's ring value): a read of one
+    /// mapped host word, for the share controller to see which leg of a layer finishes last.
+    pub fn copies_landed(&self) -> Result<bool> {
+        let b = self.bank.physical.mapped[12].try_borrow().map_err(|_| Error::InvalidQwenShape)?;
+        Ok(b.as_ref().ok_or(Error::ContextPoisoned)?.read_u32(0)? >= self.ring)
+    }
     /// The routed ids of this group's rows (`rows * k`), as the doorbell published them.
     fn group_ids(&self) -> Result<Vec<i32>> {
         let g = self.bank.geometry();

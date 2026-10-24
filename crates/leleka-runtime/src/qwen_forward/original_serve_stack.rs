@@ -352,6 +352,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let formats = expert_formats(binding).map_err(at("expert_formats"))?;
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
+        vram_note(context, "open begin");
         let embedding = staged!("embedding table", context, OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?);
         let output = staged!("native head + embedding", context, OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?);
         let kar = staged!("KAR PLE cache", context, match binding.kar_ple_binding() {
@@ -360,6 +361,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         });
         let dense = staged!("dense weights", context, DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?);
         let moe = staged!("MoE arena cache", context, MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?);
+        vram_note(context, "after embedding, output, kar, dense, moe arena");
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
         let request = OriginalMtpRequest::ring_int8(settings.mtp_load_t(), config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
         let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
@@ -378,12 +380,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 (executor, draft)
             }
         };
+        vram_note(context, "after prompt executor and draft");
         let mut executor = executor;
         crate::memory_governor::end(executor_stage, Some(context));
         // generate.cpp: the expert cache is sized after everything else, and the prompt path's own buffers
         // after the cache when it cannot borrow them; without the tier the order is unchanged.
         let tier = config.expert_tier.enabled();
         let mut arena = staged!("prefill arena", context, if tier { None } else { Some(context.original_prefill_arena(layout).map_err(at("original_prefill_arena"))?) });
+        vram_note(context, "before cache");
         let history = staged!("penalty history", context, OriginalNativePenaltyHistory::new(binding, context).map_err(at("OriginalNativePenaltyHistory::new"))?);
         let ple_history = context.allocate(PLE_HISTORY_BYTES).map_err(at("ple_history"))?;
         let ple_scratch = context.allocate(PLE_SCRATCH_BYTES).map_err(at("ple_scratch"))?;
@@ -429,6 +433,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
         let residency = ResidencyState::new(&config.expert_tier);
+        vram_note(context, "before expert tier");
         let mut loan = None;
         let tier_open = staged!("expert tier (VRAM slots + profile fill)", context, original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity).map_err(at("expert tier"))?);
         let expert_cache = match tier_open {
@@ -451,6 +456,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
             None => None,
         };
+        vram_note(context, "after expert tier");
         let initial_owners: Vec<Option<(usize, usize)>> = expert_cache
             .as_ref()
             .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
@@ -889,6 +895,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 }
             }
         }
+        vram_note(context, "decode after assemble");
         crate::bringup_trace!("DBG[{:.0}s] decode: assemble -> {}", dbg_el(), if assembled.is_ok() { "ok" } else { "ERR" });
         let resources = match assembled {
             Ok(resources) => resources,
@@ -1409,6 +1416,14 @@ impl<'ctx> PromptChunk<'_, 'ctx> {
 
 static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
+/// `LELEKA_SERVE_PROFILE=1`: the card's free VRAM at a point of the stack's life (where the auto-sized cache's room goes).
+fn vram_note(context: &Context<'_>, label: &str) {
+    if profile::enabled() {
+        if let Ok((free, total)) = context.memory_info() {
+            eprintln!("DBG vram {label}: free {} MiB of {} MiB", free >> 20, total >> 20);
+        }
+    }
+}
 pub(crate) fn dbg_el() -> f32 {
     DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }
@@ -1690,9 +1705,10 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
             let all = (v + p + c).max(1) as f64;
             // the Original's hit rate: VRAM entries over VRAM + CPU entries (PCIe entries are in neither count)
             eprintln!(
-                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {}",
+                "DBG tier request: vram {v} ({:.1}%) pcie {p} ({:.1}%) cpu {c} ({:.1}%) hit_rate_original_def {:.1}% adaptations {} swaps {} pcie_num {}",
                 100.0 * v as f64 / all, 100.0 * p as f64 / all, 100.0 * c as f64 / all,
-                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps
+                100.0 * v as f64 / ((v + c).max(1) as f64), t1.adaptations - tier0.adaptations, t1.swaps - tier0.swaps,
+                self.residency.pcie_lag.as_ref().map(|l| l.pcie_num()).or_else(|| self.residency.pcie_auto.as_ref().map(|a| a.pcie_num())).unwrap_or(self.config.expert_tier.pcie_num())
             );
         }
         // graphs captured after the window/commit graphs: the MTP round programs of this request's drafts

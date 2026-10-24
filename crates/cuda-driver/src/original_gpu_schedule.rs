@@ -373,7 +373,7 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         let graph = g.graph.ok_or(Error::ContextPoisoned)?;
         let captured = std::time::Instant::now();
         capture_timing::add(0, (captured - started).as_secs_f64() * 1e3);
-        if policy == OriginalCapturePolicy::Registry {
+        if policy == OriginalCapturePolicy::Registry || crate::host_profile::enabled() {
             let n = call(g.context, &g.api, |a| a.nodes(graph))?;
             g.nodes = Some(n);
             if n == 0 {

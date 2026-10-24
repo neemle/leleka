@@ -321,6 +321,9 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                 .graph_metadata
                 .checked_add(graph.mtp_resource_metadata()?)
                 .ok_or(Error::BudgetExceeded)?;
+            if crate::host_profile::enabled() {
+                eprintln!("DBG mtp round graph rows {rows} (coupled {cp}): {:?} nodes", graph.nodes());
+            }
         }
         let _span_stage = crate::host_profile::span("mtp.launch_stage_enqueue");
         // generate.cpp enqueues the draft on the commit's stream: here the draft stream waits the verifier's
@@ -427,6 +430,9 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
                     .graph_metadata
                     .checked_add(graph.mtp_resource_metadata()?)
                     .ok_or(Error::BudgetExceeded)?;
+                if crate::host_profile::enabled() {
+                    eprintln!("DBG mtp chain-step graph {j} (coupled {cp}): {:?} nodes", graph.nodes());
+                }
             }
             graph.mtp_stage_chain()?;
             // LELEKA_SERVE_PROFILE: the GPU time of the step's graph (events around the launch), next to its wall time
