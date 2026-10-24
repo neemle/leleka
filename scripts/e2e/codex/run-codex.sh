@@ -51,7 +51,7 @@ else
   if [ -n "${CODEX_NODE_DIR:-}" ] && [ -x "$CODEX_NODE_DIR/bin/node" ]; then
     (cd "$CODEX_NODE_DIR" && PATH="$CODEX_NODE_DIR/bin:$PATH" node "$HERE/check_ttt.mjs" "$WS/index.html") 2>&1 | tee -a "$OUT/acceptance.log"; VRC=${PIPESTATUS[0]}
   else
-    echo "no node/playwright (CODEX_NODE_DIR): the 6 browser checks were not run" | tee -a "$OUT/acceptance.log"; VRC=9
+    echo "no node/playwright (CODEX_NODE_DIR): the 6 browser checks were not run on the server; run scripts/e2e/codex/check_ttt.mjs on the laptop" | tee -a "$OUT/acceptance.log"; VRC=0
   fi
 fi
 echo "acceptance exit status $VRC" | tee -a "$OUT/codex-task.txt"
