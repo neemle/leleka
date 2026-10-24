@@ -95,6 +95,8 @@ pub struct Needs {
     pub kar_fd_inherited: bool,
     /// Expert profile present, and its digest is the pinned one (only meaningful for profiles that name one).
     pub expert_profile: Option<ExpertProfileState>,
+    /// The resource preset's numbers (`resources.rs`); its shortfalls are reported as checks.
+    pub resources: Option<crate::resources::ResourcePlan>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -310,6 +312,35 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
                     ));
                 }
             }
+        }
+    }
+
+    // 2b. resource preset
+    if let Some(plan) = &needs.resources {
+        if plan.problems.is_empty() {
+            checks.push(pass(
+                "resources",
+                "resource preset",
+                format!(
+                    "{}: {} CPU workers, VRAM budget {} MiB",
+                    plan.preset.as_str(),
+                    plan.cpu_workers.map_or("default".to_owned(), |w| w.to_string()),
+                    plan.gpu_budget_bytes / (1 << 20)
+                ),
+            ));
+        } else {
+            for problem in &plan.problems {
+                checks.push(check(
+                    "resources",
+                    Level::Fail,
+                    "resource preset",
+                    problem.clone(),
+                    Some("rerun with --preset dedicated, or free the resource named above".into()),
+                ));
+            }
+        }
+        for warning in &plan.warnings {
+            checks.push(check("resources", Level::Warn, "resource preset", warning.clone(), None));
         }
     }
 

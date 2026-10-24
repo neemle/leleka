@@ -116,6 +116,19 @@ One binary serves both architectures: the sealed sm_120 PTX is used as is on Bla
 (every release) swaps in the sm_86 companion PTX on 8.6 <= cc < 12.0 cards ([`sm86-assets.md`](sm86-assets.md)). Preflight reads `MANIFEST.json` and refuses a
 binary built without `sm86` on such a card. All PTX is embedded in the binaries (the release also ships the files and a `SHA256SUMS` for audit).
 
+## 4b. Resource presets
+
+`leleka up` computes what the runtime takes of the host (`crates/deploy/src/resources.rs`, a pure function of the probed host facts and the profile), prints it, and bakes it into `leleka.json` (the profile's budget and floors, and `LELEKA_ORIGINAL_SERVE_CPU_WORKERS`). Two presets:
+
+| | `dedicated` (default) | `workstation` |
+| --- | --- | --- |
+| purpose | the host belongs to the runtime | Docker, agents and the IDE share the machine |
+| CPU expert workers | `min(cores - 2, 8)` | `min(cores - leave, 8)`, leave 4 cores (8 above 16 cores) |
+| host RAM kept free | the profile's governor floors (server: soft 4 GiB, hard 2 GiB) | soft floor 8 / 12 / 16 GiB (hosts under 32 / under 64 / from 64 GiB RAM), hard floor half of it; the profile's floors are only raised. The governor sheds the prefix cache first, then refuses new requests with 503 `memory_pressure` |
+| VRAM | the profile budget | `min(profile, free - 4 GiB)` rounded down to GiB; the expert tier is sized from what remains |
+
+More than 8 CPU workers do not help (decode is bound by host memory bandwidth, `docs/roofline.md`), so on a large host the cores that `dedicated` leaves free are the spare ones, and `workstation` mainly guarantees the RAM and VRAM headroom. If the workstation target cannot be met (less than half of the profile's VRAM budget would remain) the preflight fails with the numbers; a RAM shortfall is a warning, because the footprint (the sealed archive and the engine, about 58 GiB on the server) cannot shrink. `--gpu-budget-gib` and explicit profile fields win over the preset.
+
 ## 5. Flags
 
 `leleka up [OPTIONS]` (also accepted by `preflight`, `status`, `down`):
@@ -132,6 +145,7 @@ binary built without `sm86` on such a card. All PTX is embedded in the binaries 
 | `--service-user NAME` | system unit only: the account the service runs as (default `leleka`, created with `useradd --system`; state and assets are chowned to it) |
 | `--api-port` `--engine-port` `--daemon-port` | ports (defaults 8081, 18766, 18080) |
 | `--api-bind IP` | API listen address, default `127.0.0.1`; `0.0.0.0` only inside a container whose port is published to the host's loopback or tunnelled (the bearer key is the only protection, no TLS). The engine and gateway are always loopback |
+| `--preset dedicated\|workstation` | how much of the host the engine takes (env `LELEKA_PRESET`, section 4b; recorded in `leleka.json`) |
 | `--gpu-budget-gib N` `--context-tokens N` | override one profile value |
 | `--no-fetch` | never download or build; require verified files to exist |
 | `--reverify` | ignore the stamps and hash everything again |
@@ -297,7 +311,8 @@ All of this is bring-up evidence, not a performance or quality result: no paired
 
 ### Not done / open
 
-* **No container image was built.** Docker Desktop on this laptop does not start: its backend aborts on stale `AF_UNIX` socket files (`%LOCALAPPDATA%\Dockerun\dockerInference`,
+* **No container image was built.** Docker Desktop on this laptop does not start: its backend aborts on stale `AF_UNIX` socket files (`%LOCALAPPDATA%\Docker
+un\dockerInference`,
   `userAnalyticsOtlpHttp.sock`, dated 2025-06) that Windows refuses to delete without elevation (`Error 1920`). The recipe is checked statically (`tests/recipe.rs`) and by simulation: the `COPY` layout
   rebuilt under `/opt/leleka` in WSL, `env -i`, the container's environment variables: `ldd` resolves every library from the base alone (libc, libm, libgcc_s), `libcublas.so.12` is found in
   `PREFIX/lib/cublas`, `leleka status` answers in 2 ms; the content is 167 MB of binaries + 815 MB of cuBLAS = 982 MB before the Ubuntu base layer (no image digest exists).

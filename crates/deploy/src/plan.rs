@@ -241,11 +241,15 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
         api_bind_open: crate::config::probe_address(&opts.ports.api)
             .is_some_and(|a| !a.ip().is_loopback()),
         expert_profile: None,
+        resources: None,
     };
-    let (config, report) = match &profile {
+    let (config, report) = match &mut profile {
         Ok(p) => {
             needs.expert_profile = expert_profile_state(p, &opts.dirs.assets);
             let mut engine_env = BTreeMap::new();
+            let resources = crate::resources::compute(&facts, gpu, p, opts.preset);
+            crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
+            needs.resources = Some(resources);
             if needs.expert_profile == Some(ExpertProfileState::Valid)
                 && let Some(relative) = &p.expert_profile
             {
@@ -258,13 +262,14 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
                     opts.dirs.assets.join(relative).display().to_string(),
                 );
             }
-            let config = RunConfig::new(
+            let mut config = RunConfig::new(
                 &opts.dirs,
                 opts.ports.clone(),
                 opts.gpu,
                 p.clone(),
                 engine_env,
             );
+            config.preset = opts.preset;
             let report = evaluate(&facts, p, &needs);
             (Some(config), Some(report))
         }

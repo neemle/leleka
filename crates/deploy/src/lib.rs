@@ -13,6 +13,7 @@ pub mod manifest;
 pub mod plan;
 pub mod preflight;
 pub mod profile;
+pub mod resources;
 pub mod sealed;
 pub mod steps;
 pub mod supervisor;

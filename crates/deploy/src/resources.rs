@@ -1,0 +1,329 @@
+//! Resource presets: how much of the host `leleka up` lets the engine take (`docs/deploy.md`, "Resource presets").
+//!
+//! * `dedicated` (default): the host belongs to the runtime. The profile's VRAM budget as it is, engine defaults for the
+//!   memory governor, CPU workers up to the useful maximum.
+//! * `workstation`: Docker, agents and the IDE share the machine. At least 4 cores (8 on hosts with more than 16) stay
+//!   free of engine workers, the memory governor keeps 8-16 GiB of host RAM free (it sheds the prefix cache first), and
+//!   about 4 GiB of VRAM is left to the desktop; the expert tier is sized from what remains.
+//!
+//! `compute` is a pure function of the host facts and the profile; `apply` writes the result into the profile and the
+//! engine environment. Explicit profile fields and command-line overrides always win over a preset.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    facts::{Facts, Gpu},
+    profile::{ARCHIVE_BYTES, KarSource, Profile},
+};
+
+const GIB: u64 = 1 << 30;
+const MIB: u64 = 1 << 20;
+/// Decode is bound by host memory bandwidth: more CPU expert workers than this do not help (`docs/roofline.md`).
+const MAX_USEFUL_WORKERS: u32 = 8;
+/// VRAM the desktop/browser keeps in the workstation preset.
+const WORKSTATION_VRAM_MARGIN_MIB: u64 = 4096;
+/// Resident host memory of a memfd-backed engine besides the archive (tokenizer, pinned buffers, CUDA host state).
+const ENGINE_EXTRA_BYTES: u64 = 3 * GIB;
+pub const CPU_WORKERS_ENV: &str = "LELEKA_ORIGINAL_SERVE_CPU_WORKERS";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preset {
+    #[default]
+    Dedicated,
+    Workstation,
+}
+
+impl Preset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Preset::Dedicated => "dedicated",
+            Preset::Workstation => "workstation",
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Preset, String> {
+        match text {
+            "dedicated" => Ok(Preset::Dedicated),
+            "workstation" => Ok(Preset::Workstation),
+            other => Err(format!(
+                "unknown preset '{other}' (use dedicated or workstation)"
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ResourcePlan {
+    pub preset: Preset,
+    pub cores: u32,
+    /// `None` when the core count is unknown: the engine keeps its own default.
+    pub cpu_workers: Option<u32>,
+    pub gpu_budget_bytes: u64,
+    /// The profile's `min_vram_free_mib`, lowered when the preset lowered the budget.
+    pub min_vram_free_mib: Option<u64>,
+    pub vram_free_after_mib: Option<u64>,
+    /// Host RAM the memory governor keeps available: (soft, hard) floors in MiB, `None` = engine defaults.
+    pub ram_floors_mib: Option<(u64, u64)>,
+    pub ram_expected_free_after_bytes: Option<u64>,
+    /// Shortfalls that make the preset unachievable (the preflight fails on them).
+    pub problems: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+fn gib_text(bytes: u64) -> String {
+    format!("{:.1} GiB", bytes as f64 / GIB as f64)
+}
+
+/// RAM the workstation preset keeps free: 8 GiB on small hosts up to 16 GiB from 64 GiB of RAM.
+pub fn workstation_ram_target(total: u64) -> u64 {
+    if total >= 64 * GIB {
+        16 * GIB
+    } else if total >= 32 * GIB {
+        12 * GIB
+    } else {
+        8 * GIB
+    }
+}
+
+pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Preset) -> ResourcePlan {
+    let mut plan = ResourcePlan {
+        preset,
+        cores: facts.cpu_cores,
+        cpu_workers: None,
+        gpu_budget_bytes: profile.gpu_budget_bytes,
+        min_vram_free_mib: profile.min_vram_free_mib,
+        vram_free_after_mib: None,
+        ram_floors_mib: None,
+        ram_expected_free_after_bytes: None,
+        problems: Vec::new(),
+        warnings: Vec::new(),
+    };
+
+    // CPU
+    if facts.cpu_cores > 0 {
+        let cores = facts.cpu_cores;
+        let leave = match preset {
+            Preset::Dedicated => 2,
+            Preset::Workstation if cores <= 16 => 4,
+            Preset::Workstation => 8,
+        };
+        plan.cpu_workers = Some(cores.saturating_sub(leave).clamp(1, MAX_USEFUL_WORKERS));
+        if preset == Preset::Workstation && cores < leave + 1 {
+            plan.warnings.push(format!(
+                "only {cores} CPU cores: the workstation preset cannot leave {leave} of them free (1 worker)"
+            ));
+        }
+    }
+
+    // VRAM
+    if let Some(gpu) = gpu {
+        let budget_mib = profile.gpu_budget_bytes / MIB;
+        if preset == Preset::Workstation {
+            let cap_mib = (gpu.vram_free_mib.saturating_sub(WORKSTATION_VRAM_MARGIN_MIB) / 1024) * 1024;
+            if cap_mib < budget_mib {
+                plan.gpu_budget_bytes = cap_mib * MIB;
+                let need = profile.min_vram_free_mib.unwrap_or(budget_mib).min(cap_mib);
+                plan.min_vram_free_mib = Some(need);
+                // Below half of the profile budget the expert tier and KV window shrink past what was measured.
+                if cap_mib * 2 < budget_mib {
+                    plan.problems.push(format!(
+                        "the workstation preset leaves {} MiB of VRAM free, which gives the engine {} MiB; the profile {} needs about {} MiB (free the GPU or use --preset dedicated)",
+                        WORKSTATION_VRAM_MARGIN_MIB, cap_mib, profile.name, budget_mib
+                    ));
+                }
+            }
+        }
+        let used = (plan.gpu_budget_bytes / MIB).max(plan.min_vram_free_mib.unwrap_or(0));
+        plan.vram_free_after_mib = Some(gpu.vram_free_mib.saturating_sub(used));
+    }
+
+    // Host RAM
+    let ram = &facts.memory;
+    if preset == Preset::Workstation && ram.total > 0 {
+        let target = workstation_ram_target(ram.total);
+        let soft = target / MIB;
+        plan.ram_floors_mib = Some((soft, soft / 2));
+        if profile.kar_source == KarSource::Memfd {
+            let footprint = ARCHIVE_BYTES + ENGINE_EXTRA_BYTES;
+            let after = ram.available.saturating_sub(footprint);
+            plan.ram_expected_free_after_bytes = Some(after);
+            if after < target {
+                plan.warnings.push(format!(
+                    "about {} of host RAM will stay free after the start, below the {} the workstation preset targets; the prefix cache will stay at its minimum",
+                    gib_text(after),
+                    gib_text(target)
+                ));
+            }
+        }
+    } else if ram.total > 0 && profile.kar_source == KarSource::Memfd {
+        plan.ram_expected_free_after_bytes = Some(ram.available.saturating_sub(ARCHIVE_BYTES + ENGINE_EXTRA_BYTES));
+    }
+    plan
+}
+
+/// Write the plan into the profile and the engine environment. Values the profile or the command line already set win.
+pub fn apply(
+    plan: &ResourcePlan,
+    profile: &mut Profile,
+    engine_env: &mut BTreeMap<String, String>,
+    budget_overridden: bool,
+) {
+    if !budget_overridden {
+        profile.gpu_budget_bytes = plan.gpu_budget_bytes;
+        profile.min_vram_free_mib = plan.min_vram_free_mib;
+    }
+    if let Some((soft, hard)) = plan.ram_floors_mib {
+        // The profile's floors are its dedicated-host values; the workstation preset only raises them.
+        let raised = |current: Option<u64>, wanted: u64| Some(current.map_or(wanted, |c| c.max(wanted)));
+        profile.memory.soft_floor_mib = raised(profile.memory.soft_floor_mib, soft);
+        profile.memory.hard_floor_mib = raised(profile.memory.hard_floor_mib, hard);
+    }
+    if let Some(workers) = plan.cpu_workers
+        && !profile.engine_env.contains_key(CPU_WORKERS_ENV)
+    {
+        engine_env.insert(CPU_WORKERS_ENV.to_owned(), workers.to_string());
+    }
+}
+
+impl ResourcePlan {
+    /// The table `leleka up` prints: what the engine takes and what stays free.
+    pub fn render(&self, facts: &Facts) -> String {
+        let mut out = format!("resources ({} preset)\n", self.preset.as_str());
+        if let Some(workers) = self.cpu_workers {
+            out.push_str(&format!(
+                "  cpu       {workers} expert workers of {} cores; ~{} cores stay free\n",
+                self.cores,
+                self.cores.saturating_sub(workers + 1)
+            ));
+        }
+        out.push_str(&format!(
+            "  vram      budget {}{}\n",
+            gib_text(self.gpu_budget_bytes),
+            self.vram_free_after_mib
+                .map_or(String::new(), |free| format!(", ~{} MiB stay free", free))
+        ));
+        match (self.ram_floors_mib, self.ram_expected_free_after_bytes) {
+            (Some((soft, hard)), after) => out.push_str(&format!(
+                "  host ram  caches shed below {} MiB available, requests refused below {} MiB{}\n",
+                soft,
+                hard,
+                after.map_or(String::new(), |b| format!("; ~{} free after the start", gib_text(b)))
+            )),
+            (None, Some(after)) => out.push_str(&format!(
+                "  host ram  engine defaults; ~{} of {} free after the start\n",
+                gib_text(after),
+                gib_text(facts.memory.total)
+            )),
+            (None, None) => {}
+        }
+        for warning in &self.warnings {
+            out.push_str(&format!("  warning   {warning}\n"));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facts::Memory;
+
+    fn gpu(total: u64, free: u64) -> Gpu {
+        Gpu { index: 0, name: "gpu".into(), driver: "595.1".into(), vram_total_mib: total, vram_free_mib: free, sm: Some(120) }
+    }
+
+    fn host(cores: u32, ram_gib: u64, avail_gib: u64) -> Facts {
+        Facts {
+            cpu_cores: cores,
+            memory: Memory { total: ram_gib * GIB, available: avail_gib * GIB, swap_total: 0 },
+            ..Facts::default()
+        }
+    }
+
+    fn server() -> Profile {
+        Profile::builtin("rtx5090-32g").unwrap()
+    }
+    fn laptop() -> Profile {
+        Profile::builtin("rtx3080-16g").unwrap()
+    }
+
+    #[test]
+    fn dedicated_takes_the_profile_and_caps_workers_at_the_useful_maximum() {
+        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
+        assert_eq!(plan.cpu_workers, Some(8));
+        assert_eq!(plan.gpu_budget_bytes, server().gpu_budget_bytes);
+        assert_eq!(plan.ram_floors_mib, None);
+        assert!(plan.problems.is_empty());
+    }
+
+    #[test]
+    fn workstation_leaves_cores_ram_and_vram_on_the_server() {
+        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        assert_eq!(plan.cpu_workers, Some(8), "32 cores - 8 left free = 24, capped at 8");
+        assert_eq!(plan.gpu_budget_bytes, 27 * GIB, "32100 MiB free - 4096 MiB, rounded down to GiB");
+        assert_eq!(plan.ram_floors_mib, Some((16384, 8192)));
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        let mut profile = server();
+        let mut env = BTreeMap::new();
+        apply(&plan, &mut profile, &mut env, false);
+        assert_eq!(profile.gpu_budget_bytes, 27 * GIB);
+        assert_eq!(profile.memory.soft_floor_mib, Some(16384));
+        assert_eq!(profile.memory.hard_floor_mib, Some(8192));
+        assert_eq!(env.get(CPU_WORKERS_ENV).map(String::as_str), Some("8"));
+    }
+
+    #[test]
+    fn workstation_on_a_16_thread_laptop_leaves_four_cores_and_scales_the_ram_target() {
+        let plan = compute(&host(16, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
+        assert_eq!(plan.cpu_workers, Some(8));
+        assert_eq!(plan.ram_floors_mib, Some((8192, 4096)));
+        assert_eq!(plan.gpu_budget_bytes, 11 * GIB);
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        let small = compute(&host(8, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
+        assert_eq!(small.cpu_workers, Some(4));
+    }
+
+    #[test]
+    fn an_unachievable_workstation_vram_target_is_a_problem_not_a_silent_shrink() {
+        let plan = compute(&host(16, 24, 21), Some(&gpu(16384, 9000)), &laptop(), Preset::Workstation);
+        assert!(!plan.problems.is_empty());
+        let dedicated = compute(&host(16, 24, 21), Some(&gpu(16384, 9000)), &laptop(), Preset::Dedicated);
+        assert!(dedicated.problems.is_empty());
+    }
+
+    #[test]
+    fn explicit_values_win_and_floors_are_only_raised() {
+        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        let mut profile = server();
+        profile.memory.soft_floor_mib = Some(30000);
+        profile.engine_env.insert(CPU_WORKERS_ENV.into(), "3".into());
+        let mut env = BTreeMap::new();
+        apply(&plan, &mut profile, &mut env, true);
+        assert_eq!(profile.gpu_budget_bytes, server().gpu_budget_bytes, "--gpu-budget-gib wins");
+        assert_eq!(profile.memory.soft_floor_mib, Some(30000));
+        assert_eq!(profile.memory.hard_floor_mib, Some(8192), "floors are only ever raised");
+        assert!(env.is_empty());
+    }
+
+    #[test]
+    fn unknown_core_count_leaves_the_engine_default() {
+        let plan = compute(&host(0, 121, 100), None, &server(), Preset::Workstation);
+        assert_eq!(plan.cpu_workers, None);
+    }
+
+    #[test]
+    fn low_available_ram_is_a_warning_with_the_numbers() {
+        let plan = compute(&host(32, 121, 70), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
+        assert_eq!(plan.warnings.len(), 1, "{:?}", plan.warnings);
+        assert!(plan.render(&host(32, 121, 70)).contains("warning"));
+    }
+
+    #[test]
+    fn presets_parse_and_default_to_dedicated() {
+        assert_eq!(Preset::default(), Preset::Dedicated);
+        assert_eq!(Preset::parse("workstation").unwrap(), Preset::Workstation);
+        assert!(Preset::parse("x").is_err());
+    }
+}

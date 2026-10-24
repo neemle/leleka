@@ -32,6 +32,8 @@ UP / PREFLIGHT OPTIONS
                             is published to 127.0.0.1 or tunnelled; the key is the only protection, no TLS)
   --engine-port N           engine gRPC port (default 18766)
   --daemon-port N           gateway port (default 18080)
+  --preset dedicated|workstation  dedicated (default) takes the whole host; workstation leaves cores, RAM and VRAM
+                            for Docker, agents and the IDE (env LELEKA_PRESET)
   --gpu-budget-gib N        override the profile's GPU memory budget
   --context-tokens N        override the profile's context ceiling
   --no-fetch                never download or build; require the model files to exist
@@ -69,6 +71,8 @@ pub struct UpOptions {
     pub dirs: Dirs,
     pub bin_src: Option<PathBuf>,
     pub mode: ModeChoice,
+    /// Resource preset (`--preset`, `LELEKA_PRESET`): how much of the host the engine may take.
+    pub preset: crate::resources::Preset,
     pub ports: Ports,
     pub gpu_budget_gib: Option<u64>,
     pub context_tokens: Option<u32>,
@@ -115,6 +119,7 @@ const UP_FLAGS: &[(&str, bool)] = &[
     ("--prefix", true),
     ("--bin-src", true),
     ("--mode", true),
+    ("--preset", true),
     ("--foreground", false),
     ("--api-port", true),
     ("--api-bind", true),
@@ -310,6 +315,13 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
         dirs,
         bin_src: text(&flags, "--bin-src").map(PathBuf::from),
         mode,
+        preset: match text(&flags, "--preset") {
+            Some(value) => crate::resources::Preset::parse(value)?,
+            None => match (env.var)("LELEKA_PRESET") {
+                Some(value) if !value.is_empty() => crate::resources::Preset::parse(&value)?,
+                _ => crate::resources::Preset::Dedicated,
+            },
+        },
         ports,
         gpu_budget_gib: ranged(&flags, "--gpu-budget-gib", 1u64..=1024)?,
         context_tokens: ranged(&flags, "--context-tokens", 1u32..=262_144)?,
@@ -446,6 +458,19 @@ mod tests {
         ] {
             assert!(parse_as(false, bad).is_err(), "{bad:?} should fail");
         }
+    }
+
+    #[test]
+    fn the_resource_preset_comes_from_the_flag_then_the_environment() {
+        use crate::resources::Preset;
+        let preset = |args: &[&str]| match parse_as(false, args) {
+            Ok(Command::Up(options)) => Ok(options.preset),
+            Ok(_) => unreachable!(),
+            Err(message) => Err(message),
+        };
+        assert_eq!(preset(&["up"]), Ok(Preset::Dedicated));
+        assert_eq!(preset(&["up", "--preset", "workstation"]), Ok(Preset::Workstation));
+        assert!(preset(&["up", "--preset", "shared"]).unwrap_err().contains("unknown preset"));
     }
 
     #[test]

@@ -44,6 +44,9 @@ pub struct RunConfig {
     pub ports: Ports,
     pub gpu: u32,
     pub profile: Profile,
+    /// The resource preset `up` applied (the profile and `engine_env` already carry its numbers).
+    #[serde(default)]
+    pub preset: crate::resources::Preset,
     /// Extra engine environment resolved by `up` (for example the expert-profile path when that file is valid).
     #[serde(default)]
     pub engine_env: BTreeMap<String, String>,
@@ -88,6 +91,7 @@ impl RunConfig {
             ports,
             gpu,
             profile,
+            preset: crate::resources::Preset::default(),
             engine_env,
             load_timeout_s: 1800,
             shutdown_grace_s: 10,

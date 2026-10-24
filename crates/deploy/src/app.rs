@@ -134,6 +134,9 @@ pub async fn up(opts: UpOptions) -> i32 {
         .as_ref()
         .expect("report exists when the profile does");
     print_report(report);
+    if let Some(resources) = &ctx.needs.resources {
+        eprint!("{}", resources.render(&ctx.facts));
+    }
     let fs = gather_fs(&ctx).await;
     let steps = plan_steps(&ctx, &fs);
     let blocked = steps

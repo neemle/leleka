@@ -50,6 +50,8 @@ pub struct Facts {
     pub nvidia_smi_error: Option<String>,
     pub gpus: Vec<Gpu>,
     pub memory: Memory,
+    /// Logical CPUs this process may use (affinity and cgroup quota aware); 0 when unknown.
+    pub cpu_cores: u32,
     /// `memory.max` of the cgroup this process runs in, when limited.
     pub cgroup_memory_max: Option<u64>,
     pub wsl: bool,
@@ -296,6 +298,7 @@ mod linux {
         };
         facts.wsl = is_wsl(&read("/proc/version"));
         facts.memory = parse_meminfo(&read("/proc/meminfo"));
+        facts.cpu_cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
         facts.cgroup_memory_max = parse_cgroup_max(&read("/sys/fs/cgroup/memory.max"));
         facts.systemd_system = Path::new("/run/systemd/system").is_dir();
         facts.proc_fd = Path::new("/proc/self/fd").is_dir();
