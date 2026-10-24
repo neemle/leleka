@@ -206,6 +206,9 @@ impl RunConfig {
         if let Some(value) = profile.prompt_cache {
             args.extend(["--prompt-cache".into(), value.to_string()]);
         }
+        if let Some(value) = profile.spec_min_p {
+            args.extend(["--spec-min-p".into(), value.to_string()]);
+        }
         args.extend(profile.memory.args());
         if self.verify_stamps {
             args.extend([
@@ -385,7 +388,7 @@ mod tests {
         let text = args.join(" ");
         // docs/rust-runtime-run.md, step 1.
         assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
-        assert!(text.contains("--gpu 0 --gpu-budget 25769803776 --context-tokens 262144"));
+        assert!(text.contains("--gpu 0 --gpu-budget 32212254720 --context-tokens 262144"));
         assert!(text.contains("--kar-archive-fd {FD} --kar-provenance /data/leleka/qwen-iq3-s-l2-v4.kar.provenance.json"));
         assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident --mtp-rt-dir /data/leleka/data/mtp-rt"));
         // The engine parser reads the first 14 arguments positionally.

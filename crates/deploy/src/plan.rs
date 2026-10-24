@@ -1125,9 +1125,10 @@ mod tests {
             expert_profile_state(&profile, &dir),
             Some(ExpertProfileState::WrongDigest)
         );
+        // the server profile names the same shipped routing profile (default digest)
         assert_eq!(
             expert_profile_state(&Profile::builtin("rtx5090-32g").unwrap(), &dir),
-            None
+            Some(ExpertProfileState::WrongDigest)
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -211,6 +211,9 @@ pub struct Profile {
     pub kv_resident: Option<u32>,
     #[serde(default)]
     pub prompt_cache: Option<u32>,
+    /// MTP draft confidence floor (`--spec-min-p`, 0..=1). The reference agent runs used 0.5; unset keeps the engine default.
+    #[serde(default)]
+    pub spec_min_p: Option<f64>,
     pub kar_source: KarSource,
     pub expert_source: ExpertSource,
     pub min_driver_major: u32,
@@ -290,6 +293,11 @@ impl Profile {
             return Err(format!(
                 "prefill_capacity must be one of {PREFILL_CAPACITIES:?}"
             ));
+        }
+        if let Some(p) = self.spec_min_p
+            && !(0.0..=1.0).contains(&p)
+        {
+            return Err("spec_min_p must be within 0..=1".into());
         }
         if let Some(kv) = &self.kv
             && kv != "int8"
@@ -501,7 +509,7 @@ mod tests {
     fn unknown_fields_in_a_profile_file_are_refused() {
         let text = BUILTIN[0]
             .1
-            .replace("\"engine_env\": {}", "\"engine_env\": {}, \"typo\": 1");
+            .replacen('{', "{\"typo\": 1,", 1);
         assert!(serde_json::from_str::<Profile>(&text).is_err());
     }
 }

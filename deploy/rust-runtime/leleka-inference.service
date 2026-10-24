@@ -20,7 +20,7 @@ ExecStart=@PREFIX@/leleka-seal-exec --file @ASSETS@/qwen-iq3-s-l2-v4.kar --expec
   @PREFIX@/leleka-inference --listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN \
   --shard0 @ASSETS@/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \
   --shard1 @ASSETS@/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf \
-  --gpu 0 --gpu-budget 25769803776 --context-tokens 262144 \
+  --gpu 0 --gpu-budget 32212254720 --context-tokens 262144 \
   --kar-archive-fd {FD} --kar-provenance @ASSETS@/qwen-iq3-s-l2-v4.kar.provenance.json \
   --mtp-pack @ASSETS@/data/mtp-rt --mtp-staging @STATE@/mtp-staging \
   --backend-mode original
