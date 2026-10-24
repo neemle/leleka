@@ -256,6 +256,12 @@ pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'st
     if let Some(bytes) = cfg.attr_staged {
         out.push((&GR_FUSED, E_STAGED, bytes as usize));
     }
+    if super::chain::flags().gr {
+        // the chain down kernels stage up to 3 x 6 tokens (92,160 B) or 2 x 8 tokens (81,920 B) of activations
+        let bytes = cfg.usable_shared.min(3 * 6 * (STAGED_TILE * 4)) as usize;
+        out.push((&super::chain::CHAIN, super::chain::E_GR_DOWN_NB3, bytes));
+        out.push((&super::chain::CHAIN, super::chain::E_GR_DOWN_NB2, cfg.usable_shared.min(2 * 8 * (STAGED_TILE * 4)) as usize));
+    }
     out
 }
 
@@ -502,6 +508,24 @@ pub(crate) fn plan_hc_read(
         if shared > cfg.usable_shared {
             // the card cannot launch it (Original would fail the launch)
             return Err(Error::InvalidProjectionShape);
+        }
+        if chain_gr && staged {
+            // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
+            let (entry, buffers) = if ct <= 6 { (super::chain::E_GR_DOWN_NB3, 3) } else { (super::chain::E_GR_DOWN_NB2, 2) };
+            let shared = buffers * ct as u32 * (STAGED_TILE * 4);
+            if shared > cfg.usable_shared {
+                return Err(Error::InvalidProjectionShape);
+            }
+            down.push(Launch::new(
+                &super::chain::CHAIN,
+                entry,
+                [DOWN_BLOCKS, 1, 1],
+                [THREADS, 1, 1],
+                shared,
+                vec![A::Words(chunk_words(&full, n, c0, ct))],
+            )?);
+            c0 += ct;
+            continue;
         }
         down.push(Launch::new(
             &GR_FUSED,

@@ -521,8 +521,9 @@ mod tests {
         let on = chain::with_flags(ChainFlags { glue: true, ab: true, gr: true, qsa: true, tiny: true, head: true, mtp: true }, || record(4, 1, false));
         // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
         assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
-        assert_eq!(on.iter().filter(|s| *s == "chain_gr_up16").count(), 96);
-        assert_eq!(on.iter().filter(|s| *s == "mtp_scalar_gr_staged").count(), 96, "the down projection keeps the staged kernel");
+        assert_eq!(on.iter().filter(|s| *s == "chain_gr_up8").count(), 96);
+        assert_eq!(on.iter().filter(|s| s.starts_with("chain_gr_down_w8_nb")).count(), 96, "the down projection is the 8-warp register-row kernel");
+        assert!(!on.iter().any(|s| s == "mtp_scalar_gr_staged"));
         assert!(!on.iter().any(|s| s == "mtp_scalar_gr_split" || s == "mtp_scalar_gr_up"));
         assert_eq!(on.iter().filter(|s| *s == "chain_qsa_decode_chunk").count(), 12);
         assert!(!on.iter().any(|s| s == "leleka_qsa_decode_chunk"));
