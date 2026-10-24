@@ -120,6 +120,44 @@ static double chain_mv(int nm, int rows, int cols, const uint4* W, float* x, flo
     return us;
 }
 
+
+// ---- test D: the previous (latency-bound) kernel prefetches the next kernel's weights into L2 ("prefetch ahead", no PDL needed).
+// lat: every CTA sleeps `us` microseconds (a stand-in for a latency-bound kernel such as the hyper-connection read) and, when PF, issues
+// prefetch.global.L2 for its share of `pf_bytes` at `pf` BEFORE sleeping.
+template <int PF>
+__global__ void lat(float* x, int us, const char* pf, size_t pf_bytes) {
+    if (PF) {
+        const size_t total = (size_t)gridDim.x * blockDim.x;
+        const size_t lines = pf_bytes / 128;
+        for (size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x; i < lines; i += total) asm volatile("prefetch.global.L2 [%0];" ::"l"(pf + i * 128));
+    }
+    for (int i = 0; i < us; ++i) __nanosleep(1000);
+    if (threadIdx.x == 0 && blockIdx.x == 0) x[0] += 1.0f;
+}
+template <int PF>
+static double chain_lat_mv(int nm, int rows, int cols, const uint4* W, float* x, float* y, int us, int ctas, cudaStream_t s) {
+    cudaGraph_t g; cudaGraphExec_t ge;
+    CK(cudaStreamBeginCapture(s, cudaStreamCaptureModeGlobal));
+    const int cols8 = cols / 8;
+    const size_t per = (size_t)rows * cols * 2;
+    for (int i = 0; i < nm; ++i) {
+        const uint4* w = W + (size_t)i * rows * cols8;
+        const char* pf = (const char*)w;
+        size_t pfb = per;
+        float* xx = x; int uu = us;
+        void* a0[] = {&xx, &uu, &pf, &pfb};
+        launch_cfg((const void*)lat<PF>, dim3(ctas), dim3(256), s, false, a0);
+        const float* xc = x; int cc = cols8, rr = rows;
+        void* a1[] = {&w, &xc, &y, &cc, &rr};
+        launch_cfg((const void*)mv<0>, dim3((rows + 7) / 8), dim3(256), s, false, a1);
+    }
+    CK(cudaStreamEndCapture(s, &g));
+    CK(cudaGraphInstantiate(&ge, g, 0));
+    double t = time_graph(ge, s, 20);
+    CK(cudaGraphExecDestroy(ge)); CK(cudaGraphDestroy(g));
+    return t;
+}
+
 int main() {
     cudaDeviceProp p; CK(cudaGetDeviceProperties(&p, 0));
     printf("# %s sm_%d%d L2 %d MiB\n", p.name, p.major, p.minor, p.l2CacheSize >> 20);
@@ -147,6 +185,22 @@ int main() {
         printf("RESULT mv_chain shape=%s mats=%d bytes_per_mat=%zu plain_us_per_pair=%.3f pdl_regpref_us_per_pair=%.3f pdl_l2pref_us_per_pair=%.3f floor_us=%.3f\n",
                sh.name, nm, per, a / nm, b / nm, c / nm, per / 1.69e6);
         CK(cudaFree(W)); CK(cudaFree(xa)); CK(cudaFree(ya)); CK(cudaFree(za));
+    }
+
+    // test D
+    for (auto& sh : shapes) {
+        size_t per = (size_t)sh.rows * sh.cols * 2;
+        int nm = (int)std::min<size_t>(40, (size_t)(1536ull << 20) / per);
+        uint4* W; CK(cudaMalloc(&W, per * nm)); CK(cudaMemset(W, 0x3c, per * nm));
+        float *xa, *ya; CK(cudaMalloc(&xa, 4 * 16384)); CK(cudaMalloc(&ya, 4 * 16384)); CK(cudaMemset(xa, 0, 4 * 16384));
+        for (int us : {0, 4, 8, 16, 32}) {
+            for (int ctas : {16, 160}) {
+                double a = chain_lat_mv<0>(nm, sh.rows, sh.cols, W, xa, ya, us, ctas, s);
+                double b = chain_lat_mv<1>(nm, sh.rows, sh.cols, W, xa, ya, us, ctas, s);
+                printf("RESULT prefetch_ahead shape=%s sleep_us=%d ctas=%d plain_us_per_pair=%.3f prefetched_us_per_pair=%.3f saved_us=%.3f\n", sh.name, us, ctas, a / nm, b / nm, (a - b) / nm);
+            }
+        }
+        CK(cudaFree(W)); CK(cudaFree(xa)); CK(cudaFree(ya));
     }
     return 0;
 }

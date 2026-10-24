@@ -594,9 +594,7 @@ __device__ __forceinline__ void gr_down_body(const GrMulti& m) {
 
 #define CHAIN_GR_DOWN(W, NB) \
     extern "C" __global__ void __launch_bounds__((W) * 32) chain_gr_down_w##W##_nb##NB(GrMulti m) { gr_down_body<W, NB>(m); }
-CHAIN_GR_DOWN(1, 3) CHAIN_GR_DOWN(1, 4)
-CHAIN_GR_DOWN(2, 2) CHAIN_GR_DOWN(2, 3) CHAIN_GR_DOWN(2, 4)
-CHAIN_GR_DOWN(4, 2) CHAIN_GR_DOWN(4, 3) CHAIN_GR_DOWN(4, 4)
+CHAIN_GR_DOWN(4, 3)
 CHAIN_GR_DOWN(8, 2) CHAIN_GR_DOWN(8, 3) CHAIN_GR_DOWN(8, 4)
 
 // ------------------------------------------------------------------------------------------------------------------

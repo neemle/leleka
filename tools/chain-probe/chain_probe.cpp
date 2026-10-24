@@ -49,8 +49,8 @@ static CUfunction get_fn(CUmodule m, const char* name) {
 
 struct Dev {
     CUdeviceptr p = 0; size_t n = 0;
-    void alloc(size_t bytes) { n = bytes; CU(cuMemAlloc(&p, bytes ? bytes : 1)); CU(cuMemsetD8(p, 0, bytes ? bytes : 1)); }
-    void put(const void* h, size_t bytes) { CU(cuMemcpyHtoD(p, h, bytes)); }
+    void alloc(size_t bytes) { n = bytes; CU(cuMemAlloc(&p, bytes ? bytes : 1)); CU(cuMemsetD8(p, 0, bytes ? bytes : 1)); CU(cuCtxSynchronize()); }
+    void put(const void* h, size_t bytes) { CU(cuMemcpyHtoD(p, h, bytes)); CU(cuCtxSynchronize()); }
     std::vector<uint8_t> get() const { std::vector<uint8_t> v(n); CU(cuMemcpyDtoH(v.data(), p, n)); return v; }
 };
 
@@ -225,6 +225,7 @@ static void gr_alloc(GrState& s, int T) {
 }
 static void gr_copy_in(GrState& dst, const GrState& src) {
     CU(cuMemcpyDtoD(dst.R.p, src.R.p, src.R.n)); CU(cuMemcpyDtoD(dst.bo.p, src.bo.p, src.bo.n)); CU(cuMemcpyDtoD(dst.inj.p, src.inj.p, src.inj.n));
+    CU(cuCtxSynchronize());
 }
 static bool gr_compare(const char* tag, GrState& a, GrState& b, bool xn = true) {
     bool ok = same((std::string(tag) + " R").c_str(), a.R.get(), b.R.get());
@@ -278,8 +279,7 @@ static void test_gr() {
 
     // ---- the new down projection shapes: exactness against the Original's staged kernel, then timing
     struct DV { const char* name; int W, NB; CUfunction f; };
-    std::vector<DV> dvs = {{"w1_nb3", 1, 3, 0}, {"w1_nb4", 1, 4, 0}, {"w2_nb2", 2, 2, 0}, {"w2_nb3", 2, 3, 0}, {"w2_nb4", 2, 4, 0}, {"w4_nb2", 4, 2, 0}, {"w4_nb3", 4, 3, 0}, {"w4_nb4", 4, 4, 0},
-                           {"w8_nb2", 8, 2, 0}, {"w8_nb3", 8, 3, 0}, {"w8_nb4", 8, 4, 0}};
+    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 0}, {"w8_nb2", 8, 2, 0}, {"w8_nb3", 8, 3, 0}, {"w8_nb4", 8, 4, 0}};
     for (auto& v : dvs) {
         char nm[64]; snprintf(nm, sizeof nm, "chain_gr_down_%s", v.name);
         v.f = get_fn(mChain, nm);
@@ -442,6 +442,7 @@ static void test_tiny() {
         { void* a[] = {&g.p, &u.p, &h1.p, &q1.p, &nh}; launch(nSQ, grid, 1, 256, 0, a); }
         CU(cuStreamSynchronize(g_s));
         bool ok = same("swiglu_quant h", h0.get(), h1.get()) & same("swiglu_quant q", q0.get(), q1.get());
+        if (!ok) { auto a = h0.get(), b = h1.get(); int shown = 0; for (long long i = 0; i < nh && shown < 4; ++i) { float x, y; memcpy(&x, &a[4 * i], 4); memcpy(&y, &b[4 * i], 4); if (memcmp(&x, &y, 4)) { printf("  diag h[%lld]: old %.9g new %.9g (g=%.9g up=%.9g)\n", i, x, y, gh[i], uh[i]); ++shown; } } }
         double to = time_graph([&](int) { void* a[] = {&g.p, &u.p, &h0.p, &nh}; launch(fSwi, grid, 1, 256, 0, a); void* b[] = {&h0.p, &q0.p, &nh}; launch(fQ, grid, 1, 256, 0, b); }, 200);
         double tn = time_graph([&](int) { void* a[] = {&g.p, &u.p, &h1.p, &q1.p, &nh}; launch(nSQ, grid, 1, 256, 0, a); }, 200);
         printf("RESULT swiglu_quant cap=%d ok=%d old_us=%.3f new_us=%.3f\n", cap, ok, to, tn);
@@ -501,6 +502,7 @@ static void test_sampler() {
                 CU(cuStreamSynchronize(g_s));
                 char tag[64]; snprintf(tag, sizeof tag, "sampler V=%d T=%d variant=%d", V, T, variant);
                 bool ok = same(tag, o0.get(), o1.get());
+                if (!ok) { auto a = o0.get(), b = o1.get(); for (int t = 0; t < T; ++t) { int32_t x, y; memcpy(&x, &a[4 * t], 4); memcpy(&y, &b[4 * t], 4); if (x != y) printf("  diag row %d: old idx %d (logit %.9g) new idx %d (logit %.9g)\n", t, x, lh[(size_t)t * V + x], y, lh[(size_t)t * V + y]); } }
                 double to = time_graph([&](int) { launch(fo, T, 1, 1024, shared, a0); }, 50);
                 double tn = time_graph([&](int) { launch(fn, T, 1, 1024, shared, a1); }, 50);
                 printf("RESULT sampler_greedy V=%d T=%d variant=%d ok=%d old_us=%.3f new_us=%.3f\n", V, T, variant, ok, to, tn);
@@ -522,12 +524,40 @@ static void test_sampler() {
     }
 }
 
+static void test_qsaprof(const std::string& dir) {
+    CUmodule m = load_module(dir + "/qsa_prof.ptx");
+    CUfunction f = get_fn(m, "qsa_chunk_prof");
+    const int nkv = 2, G = 12, HD = 256, cap = 2051, chunks = 33, page = 4, cells = 4096;
+    const int pages = cells / page; const size_t rows = (size_t)pages * nkv * page;
+    std::vector<int8_t> kq(rows * HD), vq(rows * HD); std::vector<uint16_t> ks(rows * 4, 0x2c00), vs(rows * 4, 0x2c00);
+    for (auto& v : kq) v = (int8_t)(rnd() & 0xff); for (auto& v : vq) v = (int8_t)(rnd() & 0xff);
+    std::vector<int32_t> table(pages); for (int i = 0; i < pages; ++i) table[i] = (i * 7 + 3) % pages;
+    Dev dkq, dvq, dks, dvs, dtab, stamps; dkq.alloc(kq.size()); dvq.alloc(vq.size()); dks.alloc(ks.size() * 2); dvs.alloc(vs.size() * 2); dtab.alloc(pages * 4); stamps.alloc(64);
+    dkq.put(kq.data(), kq.size()); dvq.put(vq.data(), vq.size()); dks.put(ks.data(), ks.size() * 2); dvs.put(vs.data(), vs.size() * 2); dtab.put(table.data(), pages * 4);
+    for (int T : {1, 4}) {
+        std::vector<int32_t> ids((size_t)T * cap), step((size_t)T * 4);
+        for (int r = 0; r < T; ++r) { for (int j = 0; j < cap; ++j) ids[(size_t)r * cap + j] = (j * 2 + (j % 3)) % cells; std::sort(ids.begin() + (size_t)r * cap, ids.begin() + (size_t)(r + 1) * cap); step[r * 4] = cells - 1; step[r * 4 + 1] = cells; step[r * 4 + 2] = cells / 4; step[r * 4 + 3] = cap; }
+        std::vector<float> qh((size_t)T * nkv * G * HD); for (auto& v : qh) v = rndf();
+        size_t stride = (size_t)chunks * 24 * (HD + 2) + 64;
+        Dev q, did, dstep, a0; q.alloc(qh.size() * 4); did.alloc(ids.size() * 4); dstep.alloc(step.size() * 4); a0.alloc(stride * 4 * T);
+        q.put(qh.data(), qh.size() * 4); did.put(ids.data(), ids.size() * 4); dstep.put(step.data(), step.size() * 4);
+        int nk = nkv, ps = page, nch = chunks, cp = cap; float scale = 1.0f / 16.0f; long long st = (long long)stride;
+        CUdeviceptr pm = a0.p + (uint64_t)chunks * 24 * HD * 4, pl = pm + (uint64_t)chunks * 24 * 4;
+        void* a[] = {&stamps.p, &q.p, &dkq.p, &dvq.p, &dks.p, &dvs.p, &dtab.p, &did.p, &dstep.p, &nk, &ps, &scale, &a0.p, &pm, &pl, &nch, &cp, &st};
+        for (int rep = 0; rep < 3; ++rep) { CU(cuLaunchKernel(f, chunks, nkv, T, 256, 1, 1, 0, g_s, a, nullptr)); CU(cuStreamSynchronize(g_s)); }
+        auto b = stamps.get(); unsigned long long v[4]; memcpy(v, b.data(), 32);
+        int clk = 0; cuDeviceGetAttribute(&clk, CU_DEVICE_ATTRIBUTE_CLOCK_RATE, 0);
+        printf("RESULT qsa_prof T=%d cycles setup=%llu scores=%llu softmax=%llu values=%llu (SM clock %d kHz: %.2f %.2f %.2f %.2f us)\n", T, v[0], v[1], v[2], v[3], clk,
+               v[0] * 1e3 / clk, v[1] * 1e3 / clk, v[2] * 1e3 / clk, v[3] * 1e3 / clk);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: chain_probe PTXDIR [tests...]\n"); return 2; }
     std::string dir = argv[1];
     std::vector<std::string> tests;
     for (int i = 2; i < argc; ++i) tests.push_back(argv[i]);
-    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa", "tiny", "sampler"};
+    if (tests.empty()) tests = {"copy_i32", "copy_rows", "doorbell", "ab", "gr", "qsa", "tiny", "sampler", "qsaprof"};
     CU(cuInit(0)); CUdevice dev; CU(cuDeviceGet(&dev, 0)); CUcontext ctx; CU(cuDevicePrimaryCtxRetain(&ctx, dev)); CU(cuCtxSetCurrent(ctx));
     char name[256]; cuDeviceGetName(name, sizeof name, dev);
     int maj, min; cuDeviceGetAttribute(&maj, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev); cuDeviceGetAttribute(&min, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
@@ -550,6 +580,7 @@ int main(int argc, char** argv) {
         else if (t == "qsa") test_qsa();
         else if (t == "tiny") test_tiny();
         else if (t == "sampler") test_sampler();
+        else if (t == "qsaprof") test_qsaprof(dir);
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

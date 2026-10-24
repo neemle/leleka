@@ -35,7 +35,7 @@ pub(crate) const E_QSA_MERGE_N: &str = "chain_qsa_decode_merge_n";
 pub(crate) static CHAIN: AssetSpec = AssetSpec {
     name: "chain_window.ptx",
     ptx: concat!(include_str!("chain_window.ptx"), "\0").as_bytes(),
-    sha: [71, 173, 118, 71, 168, 104, 246, 118, 214, 166, 192, 161, 212, 117, 254, 4, 109, 125, 149, 45, 234, 76, 179, 114, 214, 121, 63, 88, 156, 138, 182, 177],
+    sha: [179, 71, 154, 144, 78, 250, 34, 150, 223, 208, 102, 129, 88, 17, 29, 166, 253, 74, 178, 94, 35, 165, 15, 209, 196, 213, 62, 218, 241, 50, 6, 41],
     entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB, E_QSA_MERGE_N],
     unsealed: "Original verifier asset unsealed: chain_window.ptx (latency-hoisted chain kernels)",
 };

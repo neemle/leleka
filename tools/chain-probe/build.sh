@@ -19,5 +19,6 @@ for f in original_verify mtp_original_full_fused_gr mtp_original_full_attention 
     cp crates/cuda-driver/src/$f.ptx "$out/ptx/$f.ptx"
   fi
 done
+"$nvcc" -ptx -std=c++17 -O3 -arch=sm_120 --fmad=true --ftz=false -I"$root/engine/strata/include" "$here/qsa_prof.cu" -o "$out/ptx/qsa_prof.ptx"
 ls -la "$out" "$out/ptx"
 sha256sum "$out"/chain_probe "$out"/mb_pdl "$out"/ptx/* > "$out/SHA256SUMS"
