@@ -723,6 +723,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
     }
 
+    /// Drop the cached sessions nobody used for the retention time (60 minutes by default); the idle loop calls this.
+    pub(crate) fn prefix_expire_idle(&mut self) -> usize {
+        self.prefix.as_mut().map_or(0, |prefix| prefix.expire_idle())
+    }
+
     /// The prefix cache's summary for a front router (`None` when the cache is off).
     #[allow(dead_code)]
     pub(crate) fn prefix_summary(&self, max_heads: usize) -> Option<PrefixSummary> {

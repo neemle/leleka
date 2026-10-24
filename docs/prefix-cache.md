@@ -173,6 +173,24 @@ summary. A request that resumes from a tail reads its suffix with the neutral cu
 * Tools: per-request stage marks (`REPLAY-MARKS`: resume, prefill, assemble, first round), the short-suffix cost sweep
   (`backend::original_serve_ttft::original_serve_ttft_sweep`), jobs `9d0`-`9d2` of claude/ttft.
 
+## Session retention (60 minutes)
+
+A pool serves many agent sessions; each one's next request should find its own checkpoint as it would in a slot. The store therefore keeps
+every node for a **retention time of wall-clock minutes since its last use** (`retention_ms`, default 60 minutes; 0 = no limit):
+
+* **Expiry:** a node unused for longer than the retention time is dropped with the blocks only it covered (`expired=` in the stats line,
+  `leleka-serve prefix retention: expired N ...` in the log). The serve loop sweeps every 15 s while idle and each request refreshes
+  the clock of the node it resumed from, so an active session never expires and an abandoned one gives its host RAM back after an hour.
+* **Displacement:** when the budget runs out (or the memory governor sheds), the value of a node is multiplied by a recency factor that
+  falls linearly from 1 (just used) to `recency_floor` (0.1) at the end of the retention window, so the session idle longest is displaced
+  first; a fresh session is never refused because an hour-old one still sits there.
+* Tests: `a_session_is_kept_for_the_retention_time_and_dropped_after_it`, `retention_zero_never_expires`,
+  `when_the_budget_runs_out_the_session_idle_longest_is_displaced_first` (the policy takes the wall time from the caller, so they are exact).
+
+`--prefix-cache-tail reply` is the slot-equivalent resume (the checkpoint stands where the agent's next turn continues, built from the
+decode-produced cells exactly as the Original's live continuation); it is still EXPERIMENTAL pending the agreement gate and the large-budget
+A/B (job 9d3: arms G/P/R with a 20 GiB budget, because the 4.6 GiB budget of job 9d2b made `reply` evict useful nodes).
+
 ## Pool protocol
 
 A front router across many runtimes places a request on the runtime that holds the longest prefix of its prompt. Nothing but

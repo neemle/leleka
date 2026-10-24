@@ -129,6 +129,22 @@ binary built without `sm86` on such a card. All PTX is embedded in the binaries 
 
 More than 8 CPU workers do not help (decode is bound by host memory bandwidth, `docs/roofline.md`), so on a large host the cores that `dedicated` leaves free are the spare ones, and `workstation` mainly guarantees the RAM and VRAM headroom. If the workstation target cannot be met (less than half of the profile's VRAM budget would remain) the preflight fails with the numbers; a RAM shortfall does not fail: when the pinned form (sealed archive plus engine, about 58 GiB on the server) would leave less than the free target, `up` switches the profile to the mapped form of the laptop profile: the archive stays a read-only file and the experts are memory-mapped from SSD/HDD, with `available - target - 8 GiB` of experts page-locked (`resident_budget_gib`, 0 on a small host). It prints a warning, because decode is slower than with everything in RAM. The same fallback applies to `dedicated` when the host cannot hold the pinned form at all. `--gpu-budget-gib` and explicit profile fields win over the preset.
 
+## 4c. What the runtime reports (`leleka status`)
+
+The engine samples itself once a second and records every request (`crates/leleka-memory/src/telemetry.rs`). The document travels
+gRPC `Snapshot.telemetry_json` -> the gateway -> `GET /v1/status` `machine` -> `leleka status` (also `--json`):
+
+| block | figures |
+| --- | --- |
+| `gpu` | utilisation %, memory-bus %, VRAM used/total (NVML, loaded with `dlopen`; absent when NVML is not installed), power, SM clock |
+| `ram` | host total/available, engine resident and pinned, swap in use |
+| `cpu` | engine CPU in busy cores (of the cores this process may use), whole-system busy % |
+| `throughput` | prefill tok/s (last request, running average, lifetime) and decode tok/s (same, plus the live rate of the request in flight) |
+| `cache` | requests and how many reused a checkpoint, prompt tokens reused of all, the last request's reused/prompt tokens |
+| `context` | tokens live in the session, the configured maximum, percent used; `phase` idle/prefill/decode |
+
+Prefill rate counts the tokens actually prefilled (prompt minus reused). Rates are `null` until a request has been measured.
+
 ## 5. Flags
 
 `leleka up [OPTIONS]` (also accepted by `preflight`, `status`, `down`):

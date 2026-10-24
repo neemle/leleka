@@ -648,9 +648,24 @@ mod runner {
             return Ok(());
         }
         let mut unload_reply = None;
+        let mut last_sweep = Instant::now();
         while !shared.shutdown.load(Ordering::Acquire) {
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // sessions idle past the retention time give their host memory back
+                    if last_sweep.elapsed() >= Duration::from_secs(15) {
+                        last_sweep = Instant::now();
+                        if let Some(owner) = stack.as_mut() {
+                            let expired = owner.prefix_expire_idle();
+                            if expired > 0 {
+                                use std::io::Write;
+                                let _ = writeln!(std::io::stderr().lock(), "leleka-serve prefix retention: expired {expired} idle checkpoint(s); {}", owner.prefix_metrics().unwrap_or_default());
+                                publish_prefix_summary(owner, shared);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 Err(_) => break,
                 Ok(Command::Load(_, _, reply)) => {
                     let _ = reply.send(Err(exhausted("unload the existing model before another load")));

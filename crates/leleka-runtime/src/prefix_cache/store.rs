@@ -40,10 +40,25 @@ pub struct PolicyParams {
     pub continuation_weight: f64,
     /// Requests after which priors and hit mass halve.
     pub half_life: f64,
+    /// Session retention in milliseconds of wall time: a node nobody has used for this long is dropped (`expire`), and
+    /// until then the older a node's last use, the lower it ranks against newer sessions when the budget runs out
+    /// (`recency_floor` at the limit). 0 = no time limit. Default 60 minutes.
+    pub retention_ms: u64,
+    /// Share of a node's value that survives at the end of the retention window (1.0 = age never matters).
+    pub recency_floor: f64,
 }
 impl Default for PolicyParams {
     fn default() -> Self {
-        Self { frontier_prior: 0.5, interior_prior: 0.03, hit_gain: 1.0, shared_weight: 3.0, continuation_weight: 0.0, half_life: 256.0 }
+        Self {
+            frontier_prior: 0.5,
+            interior_prior: 0.03,
+            hit_gain: 1.0,
+            shared_weight: 3.0,
+            continuation_weight: 0.0,
+            half_life: 256.0,
+            retention_ms: 60 * 60 * 1000,
+            recency_floor: 0.1,
+        }
     }
 }
 
@@ -72,6 +87,8 @@ pub struct Stats {
     pub already_cached: u64,
     pub rejected: u64,
     pub evicted: u64,
+    /// Nodes dropped because no request used them for the retention time (also counted in `evicted`).
+    pub expired: u64,
     /// Admitted on an estimate, then evicted at once because the real payload was bigger and worth less.
     pub rejected_after_build: u64,
 }
@@ -99,6 +116,8 @@ struct Node<N, B> {
     payload: N,
     bytes: usize,
     touched: u64,
+    /// Wall time (the store's `now_ms`) of the last request that used this node, or of its creation.
+    last_used_ms: u64,
     hit_mass: f64,
     hit_stamp: u64,
     hits: u64,
@@ -174,6 +193,8 @@ pub struct PrefixStore<N, B> {
     /// Tail nodes by the chain value of the last full block they extend.
     tails: HashMap<u64, Vec<u64>>,
     clock: u64,
+    /// Wall time in milliseconds as of the last `tick_at` / `set_now`; supplied by the caller so the policy is deterministic.
+    now_ms: u64,
     node_bytes: usize,
     block_bytes: usize,
     stats: Stats,
@@ -185,7 +206,7 @@ pub struct PrefixStore<N, B> {
 impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
     pub fn new(cfg: StoreConfig) -> Self {
         assert!(cfg.block_tokens > 0 && cfg.block_tokens % 4 == 0, "block_tokens must be a positive multiple of the 4-cell page");
-        Self { cfg, blocks: HashMap::new(), nodes: HashMap::new(), tails: HashMap::new(), clock: 0, node_bytes: 0, block_bytes: 0, stats: Stats::default(), orphans: HashSet::new() }
+        Self { cfg, blocks: HashMap::new(), nodes: HashMap::new(), tails: HashMap::new(), clock: 0, now_ms: 0, node_bytes: 0, block_bytes: 0, stats: Stats::default(), orphans: HashSet::new() }
     }
     pub fn config(&self) -> &StoreConfig {
         &self.cfg
@@ -217,6 +238,42 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         self.clock += 1;
         self.stats.requests += 1;
         self.stats.prompt_tokens += prompt_tokens as u64;
+    }
+
+    /// `tick` with the wall time of the request, in milliseconds on any monotonic scale.
+    pub fn tick_at(&mut self, prompt_tokens: usize, now_ms: u64) {
+        self.now_ms = self.now_ms.max(now_ms);
+        self.tick(prompt_tokens);
+    }
+
+    /// Advance the wall time without a request (the idle sweep).
+    pub fn set_now(&mut self, now_ms: u64) {
+        self.now_ms = self.now_ms.max(now_ms);
+    }
+
+    /// Drop every node unused for longer than the retention time; returns how many went (their blocks with them).
+    pub fn expire(&mut self) -> usize {
+        let limit = self.cfg.policy.retention_ms;
+        if limit == 0 {
+            return 0;
+        }
+        let now = self.now_ms;
+        let stale: Vec<u64> = self.nodes.iter().filter(|(_, node)| now.saturating_sub(node.last_used_ms) > limit).map(|(key, _)| *key).collect();
+        for key in &stale {
+            self.evict(*key);
+        }
+        self.stats.expired += stale.len() as u64;
+        stale.len()
+    }
+
+    /// How much of its value a node keeps at its age: 1 when just used, `recency_floor` at the retention limit.
+    fn recency(&self, node: &Node<N, B>) -> f64 {
+        let p = &self.cfg.policy;
+        if p.retention_ms == 0 {
+            return 1.0;
+        }
+        let age = self.now_ms.saturating_sub(node.last_used_ms) as f64 / p.retention_ms as f64;
+        1.0 - (1.0 - p.recency_floor) * age.min(1.0)
     }
 
     pub fn contains_node(&self, key: u64) -> bool {
@@ -338,6 +395,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
             node.hit_mass = decayed(node.hit_mass, clock - node.hit_stamp, half_life) + weight;
             node.hit_stamp = clock;
             node.touched = clock;
+            node.last_used_ms = self.now_ms;
             node.hits += 1;
             node.shared_hits += u64::from(shared);
             self.stats.hits += 1;
@@ -351,7 +409,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let prior = if children == 0 && node.frontier { p.frontier_prior } else { 1.0 - (1.0 - p.interior_prior).powi(1 + children as i32) };
         let base = prior * decayed(1.0, self.clock - node.touched, p.half_life);
         let mass = decayed(node.hit_mass, self.clock - node.hit_stamp, p.half_life);
-        1.0 - (1.0 - base) * (-p.hit_gain * mass).exp()
+        (1.0 - (1.0 - base) * (-p.hit_gain * mass).exp()) * self.recency(node)
     }
 
     /// Value of every node not in `removed`: expected tokens saved per byte its eviction frees. A node's saving is
@@ -443,6 +501,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
         let key = if tail_len == 0 { prev } else { chain_step(prev, &tokens[tokens.len() - tail_len..]) };
         if let Some(node) = self.nodes.get_mut(&key) {
             node.touched = self.clock;
+            node.last_used_ms = self.now_ms;
             self.stats.already_cached += 1;
             return Consider::Exists;
         }
@@ -557,6 +616,7 @@ impl<N: ByteSize, B: ByteSize> PrefixStore<N, B> {
                 payload: state,
                 bytes,
                 touched: self.clock,
+                last_used_ms: self.now_ms,
                 hit_mass: 0.0,
                 hit_stamp: self.clock,
                 hits: 0,
@@ -887,6 +947,60 @@ mod tests {
         }
         let newest = tokens(6, 0, 2);
         assert_eq!(s.longest_match(&newest, newest.len()).unwrap().tokens, G + 3);
+    }
+
+    const MINUTE: u64 = 60_000;
+
+    #[test]
+    fn a_session_is_kept_for_the_retention_time_and_dropped_after_it() {
+        let mut s = store(100_000);
+        let a = tokens(1, 0, 4);
+        s.tick_at(a.len(), 0);
+        put(&mut s, &a, 4, true);
+        // 59 minutes idle: still there
+        s.set_now(59 * MINUTE);
+        assert_eq!(s.expire(), 0);
+        assert!(s.longest_match(&a, a.len() + 1).is_some());
+        // a request that uses it renews the clock
+        s.tick_at(a.len(), 59 * MINUTE);
+        let m = s.longest_match(&a, a.len()).unwrap();
+        s.record_hit(&m);
+        s.set_now(100 * MINUTE);
+        assert_eq!(s.expire(), 0, "41 minutes since the last use");
+        // 61 minutes without a request: gone, with its blocks
+        s.set_now(121 * MINUTE);
+        assert_eq!(s.expire(), 1);
+        assert_eq!((s.node_count(), s.block_count(), s.bytes()), (0, 0, 0));
+        assert_eq!((s.stats().expired, s.stats().evicted), (1, 1));
+        s.check_invariants();
+    }
+
+    #[test]
+    fn retention_zero_never_expires() {
+        let mut s = PrefixStore::<Payload, Payload>::new(StoreConfig { block_tokens: G, budget_bytes: 100_000, max_nodes: 64, policy: PolicyParams { retention_ms: 0, ..PolicyParams::default() } });
+        let a = tokens(1, 0, 2);
+        put(&mut s, &a, 2, true);
+        s.set_now(1_000_000 * MINUTE);
+        assert_eq!(s.expire(), 0);
+        assert_eq!(s.node_count(), 1);
+    }
+
+    #[test]
+    fn when_the_budget_runs_out_the_session_idle_longest_is_displaced_first() {
+        // room for two 3-block sessions (3 blocks + state = 190 bytes each), not three
+        let mut s = store(2 * (3 * BLOCK + STATE) + 20);
+        let (a, b, c) = (tokens(1, 0, 3), tokens(2, 0, 3), tokens(3, 0, 3));
+        s.tick_at(a.len(), 0);
+        put(&mut s, &a, 3, true);
+        s.tick_at(b.len(), 30 * MINUTE);
+        put(&mut s, &b, 3, true);
+        // A has been idle for 40 minutes, B for 10: C displaces A, not B
+        s.tick_at(c.len(), 40 * MINUTE);
+        assert_eq!(put(&mut s, &c, 3, true), Consider::Exists);
+        assert!(s.longest_match(&a, a.len() + 1).is_none(), "the oldest session was displaced");
+        assert!(s.longest_match(&b, b.len() + 1).is_some(), "the newer session stays");
+        assert!(s.longest_match(&c, c.len() + 1).is_some());
+        s.check_invariants();
     }
 
     #[test]

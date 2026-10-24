@@ -183,6 +183,12 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     shed: bool,
 }
 
+/// Milliseconds since the first call, on the monotonic clock (the store's wall-time scale for session retention).
+fn wall_ms() -> u64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
 fn lcp(a: &[i32], b: &[i32]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
@@ -327,7 +333,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             self.req = None;
             return Ok(None);
         }
-        self.store.tick(prompt.len());
+        self.store.tick_at(prompt.len(), wall_ms());
         let limit = prompt.len().saturating_sub(1);
         self.req = Some(Req { limit, last_grid: limit / g * g });
         let lookup = Instant::now();
@@ -526,10 +532,16 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     }
 
     /// The metrics line.
+    /// Drop the sessions nobody used for the retention time (called from the idle loop); returns how many nodes went.
+    pub(super) fn expire_idle(&mut self) -> usize {
+        self.store.set_now(wall_ms());
+        self.store.expire()
+    }
+
     pub(super) fn describe(&self) -> String {
         let s = self.store.stats();
         format!(
-            "prefix stats: nodes={} blocks={} used_mib={} budget_mib={} requests={} hits={} shared_hits={} misses={} reused_tokens={} prompt_tokens={} admitted={} rejected={} evicted={} already_cached={} live_tokens={}",
+            "prefix stats: nodes={} blocks={} used_mib={} budget_mib={} requests={} hits={} shared_hits={} misses={} reused_tokens={} prompt_tokens={} admitted={} rejected={} evicted={} expired={} already_cached={} live_tokens={}",
             self.store.node_count(),
             self.store.block_count(),
             self.store.bytes() >> 20,
@@ -543,6 +555,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             s.admitted,
             s.rejected + s.rejected_after_build,
             s.evicted,
+            s.expired,
             s.already_cached,
             self.live.len()
         )
