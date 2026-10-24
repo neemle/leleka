@@ -2,12 +2,13 @@
 //! phase, shifted actual IDs and current ring receipt, literal scalar producer.
 use super::*;
 use leleka_cuda_driver::{OriginalMtpActor,OriginalMtpRetainedScalarWeights,OriginalMtpScalarPolicy};
+use crate::qwen_forward::moe_weight_cache::RetainedOriginalMtpWeights;
 impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
     /// Original Prefill uses only known-next conditioning with no head/D2H.
     /// The genuine all-row R and immutable input owners survive through drain.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::qwen_forward) fn record_original_scalar_draft_kv(
-        &mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,mtp:&MoeWeightCache<'ctx>,
+        &mut self,binding:&ModelBinding,dense:&DenseWeightCache<'ctx>,mtp:&RetainedOriginalMtpWeights<'ctx>,
         txn:&OriginalPromptTxn<'_, '_>,preview:&PromptDeviceFinal,last_next:TokenId,
         producer:&mut OriginalMtpActor<'ctx>,workspace:&mut NativeBatchWorkspace<'ctx>,
         ring:&mut MtpOriginalInt8<'ctx>,prior:&MtpInt8Snapshot,
@@ -34,8 +35,10 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
         next.push(last_next.get() as i32);
         let context=self.sources.context;
         // Exact Original acquisition order, authentic pack descriptor checks.
-        let matrix=|role,expected|->Result<&leleka_cuda_driver::DeviceBuffer<'ctx>>{
-            let(kind,rows,columns,buffer)=mtp.mtp_matrix(binding,context,role)?;
+        // The retained scalar weights come from the same owner the drafter was built with: the pinned pack's cache, or with an RT
+        // directory (--mtp-rt-dir) its own bank, whose buffers are not the MoE cache's. Check against that owner.
+        let matrix=|role,expected|->Result<Rc<leleka_cuda_driver::DeviceBuffer<'ctx>>>{
+            let(kind,rows,columns,buffer)=mtp.matrix(binding,context,role)?;
             if (kind,rows,columns)!=expected{crate::bringup_trace!("DBG scalar draft-kv matrix {role:?}: pack has {:?} {rows}x{columns}, expected {:?}",kind,expected);return Err(Error::InvalidDimension)}Ok(buffer)
         };
         retained.with_whole_loans(context,|weights,_|{
@@ -51,7 +54,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRows<'source,'arena,'loan,'ctx> {
                 (weights.input.value,MtpRole::ValueProjection,(MtpKind::Q8_0,512,2560)),
                 (weights.input.key_norm,MtpRole::KeyNorm,(MtpKind::F32,1,256)),
                 (weights.gr_inject,MtpRole::AttentionInject,(MtpKind::Bf16,4,10240)),
-            ]{match matrix(role,shape){Ok(b) if std::ptr::eq(buffer,b)=>{},Ok(_)=>{crate::bringup_trace!("DBG scalar draft-kv matrix {role:?}: buffer is not the retained one");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)},Err(e)=>{crate::bringup_trace!("DBG scalar draft-kv matrix {role:?} err {e:?}");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)}}}
+            ]{match matrix(role,shape){Ok(b) if std::ptr::eq(buffer,&*b)=>{},Ok(_)=>{crate::bringup_trace!("DBG scalar draft-kv matrix {role:?}: buffer is not the retained one");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)},Err(e)=>{crate::bringup_trace!("DBG scalar draft-kv matrix {role:?} err {e:?}");return Err(leleka_cuda_driver::Error::InvalidProjectionShape)}}}
             Ok(())
         }).map_err(micro_driver_error)?;
         // Input/draft host policy and all eleven immutable device owners are live
