@@ -3362,16 +3362,16 @@ pub(crate) mod original_verify;
     target_pointer_width = "64"
 ))]
 pub use original_verify::chain::set_down_override as set_chain_down_override;
-/// Without the Linux driver there is no chain window: the override is a no-op.
+/// Without the CUDA driver there is no chain window: the override is a no-op.
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 pub fn set_chain_down_override(_: i8) {}
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
