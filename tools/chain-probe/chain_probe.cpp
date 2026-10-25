@@ -287,7 +287,7 @@ static void test_gr() {
     }
     auto dshared = [](int T, int NB, int TP = 0) { return (unsigned)(NB * (TP ? std::min(TP, T) : T) * 5120); };
     auto dgy = [](int T, int TP) { return (unsigned)(TP ? (T + TP - 1) / TP : 1); };
-    for (int T : {1, 4, 6, 8}) {
+    for (int T : {1, 2, 3, 4, 5, 6, 7, 8}) {
         for (int apply = 0; apply < 2; ++apply) {
             GrState base, a; gr_alloc(base, T); gr_alloc(a, T);
             std::vector<float> rh((size_t)T * 10240), bh((size_t)T * 2560), ih((size_t)T * 4);
