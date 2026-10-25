@@ -598,6 +598,103 @@ CHAIN_GR_DOWN(4, 3)
 CHAIN_GR_DOWN(8, 2) CHAIN_GR_DOWN(8, 3) CHAIN_GR_DOWN(8, 4)
 
 // ------------------------------------------------------------------------------------------------------------------
+// hyper-connection DOWN projection with R rows per warp (R x W rows per block): the activation tile of a block is read from
+// shared memory once per warp for R rows instead of once per row, and the weights are streamed tile by tile through registers
+// (the next tile's R x 5 uint4 are loaded while the current tile is multiplied) instead of being held whole.  Per row and token
+// the arithmetic is the one above: lane l accumulates chunks h * 160 + l + 32 q ascending with dot8 (starting from 0.0f), then
+// the xor warp reduction, so every output is bit-identical.
+// ------------------------------------------------------------------------------------------------------------------
+namespace {
+template <int R, int W, int NB>
+__device__ __forceinline__ void gr_down_rr_body(const GrMulti& m) {
+    extern __shared__ __align__(16) float4 hbuf[];  // NB x [T][2][160] float4
+    const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const int T = m.T;
+    const int row0 = (blockIdx.x * W + warp) * R;
+    const uint4* w4[R];
+    bool act[R];
+#pragma unroll
+    for (int r = 0; r < R; ++r) {
+        const int row = row0 + r;
+        const bool inject = row >= LR;
+        act[r] = row < DOWN_ROWS && !(inject && m.a[0].w_inject == nullptr);
+        const uint16_t* wrow = (inject ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (act[r] ? (inject ? row - LR : row) : 0) * D;
+        w4[r] = reinterpret_cast<const uint4*>(wrow);
+    }
+    const size_t buf_f4 = (size_t) T * (H_TILE / 4);
+    float acc[R][kFusedGrMaxT];
+#pragma unroll
+    for (int r = 0; r < R; ++r)
+#pragma unroll
+        for (int k = 0; k < kFusedGrMaxT; ++k) acc[r][k] = 0.0f;
+    uint4 wc[R][HQ], wn[R][HQ];
+#pragma unroll
+    for (int r = 0; r < R; ++r)
+#pragma unroll
+        for (int q = 0; q < HQ; ++q) wc[r][q] = __ldg(w4[r] + lane + 32 * q);
+#pragma unroll
+    for (int b = 0; b < NB - 1; ++b) {
+        stage_tile<W>(m, T, b, hbuf + b * buf_f4, t);
+        cp_async_commit();
+    }
+#pragma unroll
+    for (int h = 0; h < N_HTILES; ++h) {
+        if (h + 1 < N_HTILES) {
+#pragma unroll
+            for (int r = 0; r < R; ++r)
+#pragma unroll
+                for (int q = 0; q < HQ; ++q) wn[r][q] = __ldg(w4[r] + (h + 1) * (H_TILE / 8) + lane + 32 * q);
+        }
+        cp_async_wait<NB - 2>();
+        __syncthreads();
+        const float4* cur = hbuf + (h % NB) * buf_f4;
+#pragma unroll
+        for (int q = 0; q < HQ; ++q) {
+            const int j = lane + 32 * q;
+#pragma unroll
+            for (int k = 0; k < kFusedGrMaxT; ++k) {
+                if (k < T) {
+                    const float4* pk = cur + (size_t) k * (H_TILE / 4);
+                    const float4 x0 = pk[j], x1 = pk[H_TILE / 8 + j];
+#pragma unroll
+                    for (int r = 0; r < R; ++r) acc[r][k] += dot8v(wc[r][q], x0, x1);
+                }
+            }
+        }
+        __syncthreads();
+        if (h + NB - 1 < N_HTILES) stage_tile<W>(m, T, h + NB - 1, hbuf + ((h + NB - 1) % NB) * buf_f4, t);
+        cp_async_commit();
+        if (h + 1 < N_HTILES) {
+#pragma unroll
+            for (int r = 0; r < R; ++r)
+#pragma unroll
+                for (int q = 0; q < HQ; ++q) wc[r][q] = wn[r][q];
+        }
+    }
+#pragma unroll
+    for (int r = 0; r < R; ++r) {
+        if (!act[r]) continue;
+        const int row = row0 + r;
+        const bool inject = row >= LR;
+#pragma unroll
+        for (int k = 0; k < kFusedGrMaxT; ++k) {
+            const float s = k < T ? warp_sum(acc[r][k]) : 0.0f;
+            if (k >= T || lane != k) continue;
+            if (inject) {
+                m.a[k].inject_out[row - LR] = s;
+            } else {
+                const float x = s / (float) HC;
+                m.a[k].lo[row] = x / (1.0f + __expf(-x));
+            }
+        }
+    }
+}
+}  // namespace
+
+#define CHAIN_GR_DOWN_RR(R, W, NB)     extern "C" __global__ void __launch_bounds__((W) * 32) chain_gr_down_r##R##w##W##_nb##NB(GrMulti m) { gr_down_rr_body<R, W, NB>(m); }
+CHAIN_GR_DOWN_RR(2, 4, 3) CHAIN_GR_DOWN_RR(2, 2, 3) CHAIN_GR_DOWN_RR(4, 2, 3) CHAIN_GR_DOWN_RR(4, 1, 3) CHAIN_GR_DOWN_RR(4, 2, 2) CHAIN_GR_DOWN_RR(2, 4, 2)
+
+// ------------------------------------------------------------------------------------------------------------------
 // small fusions (group `tiny`)
 // ------------------------------------------------------------------------------------------------------------------
 namespace {

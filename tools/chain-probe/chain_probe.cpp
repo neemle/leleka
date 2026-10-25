@@ -278,8 +278,9 @@ static void test_gr() {
     }
 
     // ---- the new down projection shapes: exactness against the Original's staged kernel, then timing
-    struct DV { const char* name; int W, NB; CUfunction f; };
-    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 0}, {"w8_nb2", 8, 2, 0}, {"w8_nb3", 8, 3, 0}, {"w8_nb4", 8, 4, 0}};
+    struct DV { const char* name; int W, NB, R; CUfunction f; };
+    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 1, 0}, {"w8_nb2", 8, 2, 1, 0}, {"w8_nb3", 8, 3, 1, 0}, {"w8_nb4", 8, 4, 1, 0},
+        {"r2w4_nb3", 4, 3, 2, 0}, {"r2w2_nb3", 2, 3, 2, 0}, {"r4w2_nb3", 2, 3, 4, 0}, {"r4w1_nb3", 1, 3, 4, 0}, {"r4w2_nb2", 2, 2, 4, 0}, {"r2w4_nb2", 4, 2, 2, 0}};
     for (auto& v : dvs) {
         char nm[64]; snprintf(nm, sizeof nm, "chain_gr_down_%s", v.name);
         v.f = get_fn(mChain, nm);
@@ -300,7 +301,7 @@ static void test_gr() {
                 GrState d; gr_alloc(d, T); gr_copy_in(d, base);
                 auto wd = multi_words(d, W[0], apply); void* pd[] = {wd.data()};
                 launch(fSplit, T, 4, 256, 0, pd);
-                launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), pd);
+                launch(v.f, (324 + v.W * v.R - 1) / (v.W * v.R), 1, v.W * 32, dshared(T, v.NB), pd);
                 launch(fUp, 160, 1, 256, 0, pd);
                 CU(cuStreamSynchronize(g_s));
                 char tag[96]; snprintf(tag, sizeof tag, "gr_down %s T=%d apply=%d", v.name, T, apply);
@@ -318,7 +319,7 @@ static void test_gr() {
         printf("RESULT gr_down_time T=%d old_staged us=%.3f\n", T, t0);
         for (auto& v : dvs) {
             if (dshared(T, v.NB) > 99 * 1024) continue;
-            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), p); }, 96);
+            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(v.f, (324 + v.W * v.R - 1) / (v.W * v.R), 1, v.W * 32, dshared(T, v.NB), p); }, 96);
             printf("RESULT gr_down_time T=%d %s us=%.3f\n", T, v.name, t);
         }
     }

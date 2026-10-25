@@ -56,5 +56,17 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
 }
 
 #[cfg(test)]
+mod tests {
+    #[test]
+    fn the_asset_is_the_sealed_one_and_exports_its_entries() {
+        assert!(super::admit().is_ok(), "qsa_late.ptx does not match its pin (re-seal with scripts/gpu-bringup/seal_pins.py)");
+        let text = std::str::from_utf8(&super::PTX[..super::PTX.len() - 1]).expect("PTX is text");
+        for entry in super::ENTRIES {
+            assert!(text.contains(entry.to_str().unwrap()), "entry {entry:?} missing");
+        }
+    }
+}
+
+#[cfg(test)]
 #[path = "qsa_late_gpu.rs"]
 mod gpu_tests;
