@@ -174,7 +174,7 @@ The expected differences from the synthetic runs (many short suffix prefills aft
 
 | item | before | after | evidence | status |
 | --- | --- | --- | --- | --- |
-| window GR read (hyper-connection, 96 per window), 4 rows | 33.8 us per read (3.25 ms) Original kernels; 29.3 us (2.81 ms) first chain pass | 22.0 us (2.11 ms) | model-free `chain_probe`, cold weights, graph timing, every output byte equal to the Original's kernels (T = 1, 4, 6, 8, with and without injection) | kernel-level; end-to-end window A/B = job p36, queued |
+| window GR read (hyper-connection, 96 per window), 4 rows | 33.8 us per read (3.25 ms) Original kernels; 29.3 us (2.81 ms) first chain pass | 22.0 us (2.11 ms) | model-free `chain_probe`, cold weights, graph timing, every output byte equal to the Original's kernels (every T from 1 to 8, with and without injection) | kernel-level; end-to-end window A/B = job p36, queued |
 | QSA late-chunk selection (`qsa_late.cu`), 100k / 180k cold prefill | QSA stage 4,004 / 8,588 ms | 3,890 / 8,372 ms (-2.8 / -3.1 %); wall -1.6 % (180k) / +1.0 % (100k), inside the pass-to-pass noise | paired passes in one process, R hash of every chunk equal | default on |
 | prefill chunk 8192 vs 2048 in a replayed live session (40 requests) | TTFT sum 60.3 s, window 22.2-22.5 ms per round | TTFT sum 45.7-54.8 s (-9..-24 %), window 22.1-22.3 ms per round, warm turns +90 ms | job p32 (ABBA, one process) | needs the loan ladder (p34/p35 queued) for the warm-turn cost |
 | 4.2 -> 0.26 ms top-k headline of the qsa-late branch | - | not reproducible: the first launch of the probe process; real -0.07 ms per launch at 180k | `qsa_late::gpu_tests` rerun | corrected |

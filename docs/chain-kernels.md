@@ -90,8 +90,8 @@ warp, every warp walking all T tokens): 41 of 170 SMs, 2 warps per scheduler, ea
 
 **Fix: tile the work over rows AND tokens** (`chain_gr_down_t2w8_nb4`): a block is 8 rows x 2 tokens, grid `(41, ceil(T/2))`, the same whole-row weight preload, four tile buffers of two tokens (40 KB of shared
 memory at any T). Per (row, token) the arithmetic is the one of `gr_down_staged_kernel` (lane l accumulates chunks `h*160 + l + 32q` ascending with `dot8`, then the xor warp reduction), so every output
-is bit-identical: `chain_probe gr` compares **every output byte** (`lo`, `rs`, `R`, `inject`, `mixed`, `xn`) against the Original's split / staged / up kernels at T = 1, 4, 6, 8 with and without the
-injection (`gr_down_exact`, 44 comparisons, 0 mismatches, job p33 final).
+is bit-identical: `chain_probe gr` compares **every output byte** (`lo`, `rs`, `R`, `inject`, `mixed`, `xn`) against the Original's split / staged / up kernels at every T from 1 to 8 with and without the
+injection (`gr_down_exact`: 16 comparisons of the tiled kernel plus 48 of the other variants, `gr_exact`: 12 of split / up8; 0 mismatches, model-free run `p33-final3`).
 
 | per call, cold weights (us) | T = 4 | T = 6 | T = 8 |
 | --- | ---: | ---: | ---: |
