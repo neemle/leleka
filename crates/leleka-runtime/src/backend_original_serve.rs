@@ -352,6 +352,9 @@ mod runner {
         pub(in super::super) options: &'a OriginalServeOptions,
     }
 
+    /// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
+    const RECONFIGURE_HEADROOM_BYTES: u64 = 4 << 30;
+
     /// The serve stack's configuration for these settings (everything except the weights, which stay loaded).
     fn stack_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
         let mut config = StackConfig::new(i64::from(context_tokens));
@@ -721,6 +724,23 @@ mod runner {
                             return Ok(crate::serve_tuning::describe(&options, context_tokens, workers, None).to_string());
                         }
                         use std::io::Write;
+                        // The old stack is closed before the new one opens, so the new one's pinned host memory (K/V, rings, pools) must fit in
+                        // what is free now. Refuse up front on a starved host instead of leaving the engine without a stack (live native run 2026-10-25).
+                        if let Some(governor) = leleka_memory::Governor::global() {
+                            let need = governor.policy().soft_floor.saturating_add(RECONFIGURE_HEADROOM_BYTES);
+                            if let Some(available) = governor.probe().effective_available().filter(|available| *available < need) {
+                                return Err(BackendError {
+                                    code: ErrorCode::ResourceExhausted,
+                                    message: format!(
+                                        "reconfigure refused: only {} MiB of host memory are available and reopening the serve stack needs {} MiB (the soft floor plus {} MiB); free memory first or restart with `leleka up`; nothing was changed",
+                                        available >> 20,
+                                        need >> 20,
+                                        RECONFIGURE_HEADROOM_BYTES >> 20
+                                    ),
+                                    retryable: false,
+                                });
+                            }
+                        }
                         let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
                         let started = Instant::now();
                         shared.ready.store(false, Ordering::Release);
@@ -755,6 +775,13 @@ mod runner {
                                     }
                                     Err(_) => {
                                         shared.shutdown.store(true, Ordering::Release);
+                                        // No stack is left and none can be built here: end the process a moment after the reply goes out so that the
+                                        // supervisor starts a fresh engine instead of keeping a half-dead one.
+                                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve: reconfigure and rollback both failed; exiting so that the supervisor restarts the engine");
+                                        thread::spawn(|| {
+                                            thread::sleep(Duration::from_secs(2));
+                                            std::process::exit(70);
+                                        });
                                         return Err(unavailable("reconfigure failed and the previous settings could not be restored"));
                                     }
                                 }
