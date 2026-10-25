@@ -344,6 +344,9 @@ static void test_gr() {
             // the shipped chain: split + tiled down + up8 (the prefetching split variant of job p33 measured 20.7 us for the split alone and was dropped)
             CUfunction nDown = get_fn(mChain, "chain_gr_down_t2w8_nb4");
             unsigned dsh = 4 * std::min(2, T) * 5120, gy = (T + 1) / 2;
+            CUfunction nDownW8 = get_fn(mChain, "chain_gr_down_w8_nb3");
+            CU(cuFuncSetAttribute(nDownW8, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
+            run("new_split+w8_nb3+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(nDownW8, 41, 1, 256, 3 * T * 5120, p); launch(nUp8, 320, 1, 256, 0, p); });
             run("new_split+t2w8+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(nDown, 41, gy, 256, dsh, p); launch(nUp8, 320, 1, 256, 0, p); });
         }
     }

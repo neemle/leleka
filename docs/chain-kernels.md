@@ -81,7 +81,7 @@ DRAFTVOCAB
 ## 8. Hyper-connection read, second pass (`claude/perf3`, probe jobs run model-free on the 5090, A/B job p36 queued)
 
 The 3.4 ms (96 reads of 33.8 us, `old_chain`) were split 2.5 + staged down 18.6 + up 8.9 us; the first chain pass (section 0) took the split to 2.2 and the up to 5.7 us and the down to 16.8 us
-(`chain_gr_down_w8_nb3`): 31.3 us. The down projection is the long pole and it was a placement problem, not a bandwidth one.
+(`chain_gr_down_w8_nb3`): 29.3 us for the whole read in the chain. The down projection is the long pole and it was a placement problem, not a bandwidth one.
 
 **Where the 16.9 us went** (`tools/chain-probe` `grdiag`, T = 4, cold weights, one kernel at a time, graph timing): full 16.9; without the weight loads (constant weights) 13.0; without the activation
 staging and shared reads (constant activations) 11.5; neither 5.5 us. Both halves cost and even the bare instruction stream is 5.5 us, because the kernel ran 41 blocks of 8 warps (one weight row per
@@ -98,11 +98,11 @@ injection (`gr_down_exact`, 44 comparisons, 0 mismatches, job p33 final).
 | first chain pass `w8_nb3` | 16.8 | 20.0 | - (`w8_nb2` 28.9) |
 | **tiled `t2w8_nb4`** | **9.2-9.7** | **11.3-12.0** | **15.0-15.3** |
 | whole read, Original (split + staged + up) | 33.8 | 40.3 | - |
-| whole read, first chain pass (split + `w8_nb3` + up8) | 31.3 | 36.7 | - |
+| whole read, first chain pass (split + `w8_nb3` + up8) | 29.3 | 34.3 | - |
 | **whole read, now (split + `t2w8_nb4` + up8)** | **22.0** | **25.2** | - |
 
-Per window (96 reads): 3.25 -> 2.11 ms of GR at 4 rows against the Original's kernels (-1.14 ms), -0.89 ms against the first chain pass (4 rows), -1.1 ms (6 rows); of a ~12.6 ms window that is
--7 % (synthetic, kernel level: the end-to-end number is job p36). `LELEKA_CHAIN_DOWN=w8` selects the previous shape (the window graph records per request, so the A/B arms can live in one process:
+Per window (96 reads): 3.25 -> 2.11 ms of GR at 4 rows against the Original's kernels (-1.14 ms; 6 rows -1.45 ms), -0.70 ms against the first chain pass at 4 rows (-0.87 ms at 6 rows); of a ~12.6 ms
+window that is -5.6 % (synthetic, kernel level: the end-to-end number is job p36). `LELEKA_CHAIN_DOWN=w8` selects the previous shape (the window graph records per request, so the A/B arms can live in one process:
 replay arm flag `!w8`); default on inside `LELEKA_CHAIN`'s `gr` group. Sealed with the other chain kernels (`chain_window.ptx` re-sealed, 17 entries); the launch geometry is the pure function
 `tiled_down_geometry` (unit tested), and `chain_probe` launches with the same formulas.
 
