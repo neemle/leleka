@@ -1049,7 +1049,9 @@ fn read_exact_range(file: &File, offset: u64, count: usize) -> InputResult<Vec<u
         file.read_exact_at(&mut data, offset)
             .map_err(|_| InputBindingError::Read)?;
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    backing::read_exact_at(file, &mut data, offset).map_err(|_| InputBindingError::Read)?;
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (file, offset);
         return Err(InputBindingError::UnsupportedKind);
