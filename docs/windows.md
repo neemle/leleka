@@ -377,3 +377,13 @@ Run by the assistant on this laptop with WSL stopped (`wsl --shutdown`), 34.4 Gi
   reconfigure up front when the free RAM cannot hold the reopened stack (say so), and when both the reopen and the rollback fail make the engine process exit so that
   the supervisor restarts it instead of leaving a half-dead engine.
 * `leleka down` took 2 s.
+
+### Second native run, same evening, after the fixes (commits d2386f1 and the Windows floors)
+
+WSL was shut down again before the run (the assistant's own WSL test runs had restarted its VM and taken 10 GiB of RAM: always `wsl --shutdown` before a native test).
+Preflight passed without `--cublas-dir` and printed the planner's Windows note (10 GiB of page-locked experts, 12 GiB left to the desktop, floors 3072/1536 MiB).
+Start to ready 87 s (stack open 34 s). **An agent-sized request** (6,043 tokens in, 160 out): 98.6 s, prefill 83 tok/s, decode 6 tok/s, GPU 62 C at most. During it the host
+had 0.2 GiB available (engine 32 GiB resident): the machine runs at its memory limit, which is also why the governor's 503 appeared afterwards. `reconfigure` on that starved host was
+**refused up front in 0.1 s** (HTTP 409: only 283 MiB available, 7168 MiB needed, nothing changed); `down` 8 s and the RAM came back (37.6 GiB free).
+What the start check needs on this laptop: fixed footprint 29.4 GiB (the mapped working set is estimated at MemTotal/2 = 23.9 GiB, pinned K/V 3.1 GiB, pools) plus the floor and reserve
+(4 GiB with the lowered Windows floors). With less than about 34 GiB available the engine refuses to start and says so; close the browser and Docker Desktop first.
