@@ -31,6 +31,17 @@ pub(crate) fn companion_cc(major: i32, minor: i32) -> bool {
     (major, minor) >= (8, 6) && major < 12
 }
 
+/// The sealed image can be loaded by the current device: always without `sm86`; with it, on a cc < 12 device only if a
+/// pinned companion exists. Needs a current context.
+#[cfg(feature = "sm86")]
+pub(crate) fn loadable(ptx: &[u8]) -> bool {
+    match imp::current_cc() {
+        Some((major, minor)) if companion_cc(major, minor) => companion_for(ptx).is_some(),
+        Some(_) => true,
+        None => false,
+    }
+}
+
 #[cfg(not(feature = "sm86"))]
 #[inline]
 pub(crate) fn image(ptx: &[u8]) -> &[u8] {

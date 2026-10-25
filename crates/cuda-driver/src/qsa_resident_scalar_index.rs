@@ -43,6 +43,7 @@ impl<'ctx> Context<'ctx> {
             context: self,
             buffers: std::array::from_fn(|_| None),
             module: None,
+            late: None,
             failed: false,
         };
         let operation = (|| -> Result<()> {

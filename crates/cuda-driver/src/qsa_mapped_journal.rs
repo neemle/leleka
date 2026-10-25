@@ -96,7 +96,10 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
         // layer/chunk until the authoritative real mapped prefix is copied.
         let stage_spans=inputs.kv_stage_spans(self.owner.context)?;
         for(i,h)in stage_spans.iter().enumerate(){self.owner.reject_original_span(*h,stage_runs()?[i])?;}
+        let timed=crate::command_profile::enabled();let started=std::time::Instant::now();
         stage.copy_prefix(workspace,hp,stage_spans,prior.end.div_ceil(4))?;
+        if timed{crate::command_profile::add("qsa-kv",1,"stage copy_prefix (host -> arena stage)",started.elapsed());}
+        let started=std::time::Instant::now();
         let guard = Arguments::new(vec![
             Arg::U64(k),
             Arg::U64(v),
@@ -147,6 +150,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
         if stage.flags()? != 0 {
             return Err(Error::InvalidQ8Activation);
         }
+        if timed{crate::command_profile::add("qsa-kv",2,"append kernels (quantize, write, scales)",started.elapsed());}
         self.end=end;self.coverage.end.set(end);self.stage_table=Some(table);self.stage_addresses=Some(sp);
         Ok(OriginalQsaMappedAppend{first:prior.end,rows:t,final_prefix:self.prefix()})
     }

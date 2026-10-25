@@ -13,7 +13,7 @@ fn max_blocks()->usize{crate::serving_context::geometry().max_blocks()}
 fn sizes()->[usize;11]{let g=crate::serving_context::geometry();[g.pooled_rows()*128*4,384*4,128*4,4,64*128*4,4,4,64*12288*4,64*512*4,64*g.max_blocks()*4,64]}
 /// Frozen trained-context (262144 cells) value; internal sizing uses `sizes()` of the serving context.
 pub const QSA_PROMPT_INDEX_BYTES:usize=65537*128*4+384*4+128*4+4+64*(128+12288+512+65538)*4+64+8;
-pub struct QsaPromptIndexWorkspace<'ctx>{capacity:usize,sizes:[usize;11],context:&'ctx Context<'ctx>,buffers:[Option<DeviceBuffer<'ctx>>;11],module:Option<Module>,failed:bool}
+pub struct QsaPromptIndexWorkspace<'ctx>{capacity:usize,sizes:[usize;11],context:&'ctx Context<'ctx>,buffers:[Option<DeviceBuffer<'ctx>>;11],module:Option<Module>,late:Option<crate::ple_batch_ffi::KernelModule>,failed:bool}
 impl Context<'_>{pub fn qsa_prompt_index_workspace(&self)->Result<QsaPromptIndexWorkspace<'_>>{QsaPromptIndexWorkspace::new(self)}
     pub fn qsa_prompt_index_workspace_for_capacity(&self,capacity:usize)->Result<QsaPromptIndexWorkspace<'_>>{QsaPromptIndexWorkspace::new_capacity(self,capacity)}}
 fn encode(values:&[f32])->Result<Vec<u8>>{let mut v=Vec::new();v.try_reserve_exact(values.len()*4).map_err(|_|Error::HostAllocation)?;v.extend(values.iter().flat_map(|x|x.to_le_bytes()));Ok(v)}
@@ -29,7 +29,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         if INDEX.starts_with(b"// UNSEALED")||SELECT.starts_with(b"// UNSEALED")||POSTOPS.starts_with(b"// UNSEALED")||DECODE_POSTOPS.starts_with(b"// UNSEALED"){return Err(Error::InvalidDriverValue("QSA index assets unsealed"));}
         if context.is_poisoned(){return Err(Error::ContextPoisoned);}let peak=sizes.iter().try_fold(0usize,|sum,n|sum.checked_add(*n).ok_or(Error::BudgetExceeded))?.checked_add(output_bytes+RESERVE).ok_or(Error::BudgetExceeded)?;
         if context.allocated_bytes().checked_add(peak).is_none_or(|n|n>context.budget_bytes())||context.memory_info()?.0<peak{return Err(Error::BudgetExceeded);}
-        let mut owner=Self{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,failed:false};
+        let mut owner=Self{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,late:None,failed:false};
         let operation=(||{for(i,n)in sizes.into_iter().enumerate(){owner.buffers[i]=Some(context.allocate(n)?);}
             let g=context.enter().map_err(|error|{owner.failed=true;context.poison();context.retain_driver();error})?;let loaded=Module::load(INDEX,SELECT,POSTOPS,DECODE_POSTOPS);let pop=g.finish();
             if pop.is_err(){context.poison();context.retain_driver();}owner.module=Some(loaded?);pop?;
@@ -218,6 +218,7 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         Ok(QsaPromptIndexState{end:end as u32,p0:p0 as u32,t:t as u32,initial_tail:old_tail,rounded:rounded.into_boxed_slice(),pooled:values.remove(0),tail:values.remove(0),dead:values.remove(0)})}
     pub fn close(mut self)->Result<()>{self.close_inner()}
     fn close_inner(&mut self)->Result<()>{let mut result=Ok(());self.failed=true;
+        if let Some(m)=self.late.take(){let close=if self.context.is_poisoned(){std::mem::forget(m);Err(Error::ContextPoisoned)}else{match self.context.enter(){Ok(g)=>combine(m.close(),g.finish()),Err(e)=>{std::mem::forget(m);Err(e)}}};result=combine(result,close);}
         if let Some(m)=self.module.take(){let close=if self.context.is_poisoned(){std::mem::forget(m);Err(Error::ContextPoisoned)}else{match self.context.enter(){Ok(g)=>combine(m.close(),g.finish()),Err(e)=>{std::mem::forget(m);Err(e)}}};result=combine(result,close);}
         for b in &mut self.buffers{if let Some(b)=b.take(){let close=if self.context.is_poisoned(){std::mem::forget(b);Err(Error::ContextPoisoned)}else{b.release()};result=combine(result,close);}}
         if result.is_err(){self.context.poison();self.context.retain_driver();}result}

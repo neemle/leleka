@@ -3216,6 +3216,7 @@ pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
 
 mod native_prompt_device;
 mod prefill_stage;
+mod qsa_late;
 pub use native_prompt_device::{
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
     OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PromptInputStage,

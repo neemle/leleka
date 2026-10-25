@@ -111,7 +111,7 @@ impl<'ctx> OriginalQsaPromptDevice<'ctx>{
         if context.is_poisoned(){return Err(Error::ContextPoisoned)}
         if context.allocated_bytes().checked_add(required).is_none_or(|x|x>context.budget_bytes())||context.memory_info()?.0<required{return Err(Error::BudgetExceeded)}
         let mut sizes=sizes();for n in &mut sizes[..4]{*n=4;}for i in [4,5,6,7,8]{sizes[i]=4}sizes[9]=capacity.min(256)*max_blocks()*4;
-        let index=QsaPromptIndexWorkspace{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,failed:false};
+        let index=QsaPromptIndexWorkspace{capacity,sizes,context,buffers:std::array::from_fn(|_|None),module:None,late:None,failed:false};
         let mut owner=Self{context,capacity,packing,index:Some(index),scratch:None,steps:None,dequant:None,pack:None,gate:None,failed:false};
         let operation=(||->Result<()>{for(i,n)in sizes.into_iter().enumerate(){owner.index.as_mut().ok_or(Error::ContextPoisoned)?.buffers[i]=Some(context.allocate(n)?)}
             owner.scratch=Some(context.allocate(SCRATCH)?);owner.steps=Some(context.allocate(capacity*16)?);
