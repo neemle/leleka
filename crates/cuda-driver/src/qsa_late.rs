@@ -36,8 +36,9 @@ pub(crate) fn enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_QSA_LATE").map_or(true, |v| v != "0"))
 }
-/// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120, so a build with `sm86`
-/// on a pre-Blackwell card has no companion (docs/sm86-assets.md) and keeps the original launches.
+/// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with `sm86` on a pre-Blackwell
+/// card loads the retargeted companion (docs/sm86-assets.md) only with `LELEKA_QSA_LATE_SM86=1` (its identity gate has not run on sm_86 hardware:
+/// the cuBLAS-dependent probe `qsa_late::gpu_tests` needs the pinned cuBLAS next to the card) and otherwise keeps the original launches.
 pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     if !enabled() || admit().is_err() {
         return false;
@@ -45,7 +46,7 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
     #[cfg(feature = "sm86")]
     {
         let Ok(guard) = context.enter() else { return false };
-        let loadable = crate::arch_ptx::loadable(PTX);
+        let loadable = crate::arch_ptx::loadable(PTX) && (crate::arch_ptx::native_sm120() || std::env::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
         return guard.finish().is_ok() && loadable;
     }
     #[cfg(not(feature = "sm86"))]

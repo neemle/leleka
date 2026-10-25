@@ -377,7 +377,9 @@ stage, the whole prior prefix every chunk) 2 -> 37, `score scan` 13.6 flat, `kv 
 prompt indexer with identical results: `leleka_qsa_topk_fast` for the Original's `qsa_topk_ref` (coalesced score reads, same weighted radix threshold, ids in the same order) and
 `leleka_qsa_score_scan_fast` for `qsa_score_scan` over the `reach` blocks a tile can hold. Wired into `QsaPromptIndexWorkspace::run_resident_arena` (prompt only; the decode window keeps
 the Original's launches); `LELEKA_QSA_LATE=0` keeps the original launches, `LELEKA_QSA_LATE_SEQ=1,0,0,1` switches per pass inside the long smoke. A build with `sm86` and no companion
-image (the sealed asset is sm_120) keeps the original launches (`qsa_late::usable`).
+image (the sealed asset is sm_120) keeps the original launches (`qsa_late::usable`). The sm_86 companions of `qsa_late.ptx` and `chain_window.ptx` were built with `sm86_assets.py build` (the full
+set: it also refreshed the two stale `original_verify_window_pcie*` companions; `cargo test -p leleka-cuda-driver --features cuda-driver,sm86` is green again, 388 tests), but the fast path stays opt-in on a
+pre-Blackwell card (`LELEKA_QSA_LATE_SM86=1`) because its identity probe has not run on sm_86 hardware (the probe needs the pinned cuBLAS, absent from the WSL image).
 
 Model-free probe (`LELEKA_QSA_LATE_GPU=yes`, `qsa_late::gpu_tests`, ids equal to the Original's in every case; rerun here on the 5090, `bin/drv-a6`, 9 cases): at position 180,000 with
 256 rows the Original's `qsa_topk_ref` takes 0.328 ms (continuous scores) / 0.323 ms (16 tied levels) and the fast kernel 0.258 / 0.257 ms (-21 %); at 100,003: 0.143 -> 0.138; at 261,000:

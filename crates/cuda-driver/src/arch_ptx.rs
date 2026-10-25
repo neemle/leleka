@@ -42,6 +42,12 @@ pub(crate) fn loadable(ptx: &[u8]) -> bool {
     }
 }
 
+/// The current device runs the sealed sm_120 images natively (cc >= 12). Needs a current context.
+#[cfg(feature = "sm86")]
+pub(crate) fn native_sm120() -> bool {
+    matches!(imp::current_cc(), Some((major, _)) if major >= 12)
+}
+
 #[cfg(not(feature = "sm86"))]
 #[inline]
 pub(crate) fn image(ptx: &[u8]) -> &[u8] {
