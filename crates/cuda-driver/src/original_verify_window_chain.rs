@@ -118,8 +118,20 @@ pub(crate) fn up8() -> bool {
 /// two tokens): 9.7 / 11.3 / 15.0 us at 4 / 6 / 8 rows against 16.6 / 19.7 / 29.9 us for the 8-row x all-tokens shape (job p33); same arithmetic
 /// per (row, token), so bit-identical. `LELEKA_CHAIN_DOWN=w8` selects the previous shape (the A arm of the paired A/B).
 pub(crate) fn down_tiled() -> bool {
+    match DOWN_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_CHAIN_DOWN").map_or(true, |v| v != "w8"))
+}
+
+/// Per-arm override of the down-projection shape for paired A/B arms inside one process (-1: none, 0: the 8-row x all-tokens kernels, 1: tiled);
+/// read when a window graph is recorded (every request records its own).
+static DOWN_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_down_override(value: i8) {
+    DOWN_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The chain asset when any group is on (the window preloads it before capture).

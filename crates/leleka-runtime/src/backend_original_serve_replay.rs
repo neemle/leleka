@@ -90,16 +90,21 @@ fn original_serve_replay_smoke() {
     let force = env::var_os("LELEKA_REPLAY_FORCE").is_some();
     for (arm_index, (label, arm)) in arms.iter().enumerate() {
     // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
+    let mut down_override: i8 = -1;
     let (arm_mode, arm_capacity, arm_block, arm_tiers): (String, usize, usize, bool) = match arm.split_once('@') {
         Some((mode, shape)) => {
-            // `!notiers` after the shape: every chunk borrows the full loan (the loan ladder off)
-            let (shape, tiers) = shape.split_once('!').map_or((shape, true), |(s, flag)| (s, flag != "notiers"));
+            // flags after the shape, each introduced by `!`: `notiers` (every chunk borrows the full loan: the loan ladder off), `w8` (the previous
+            // 8-row x all-tokens hyper-connection down projection of the chain kernels instead of the tiled one)
+            let (shape, flags) = shape.split_once('!').map_or((shape, ""), |(s, f)| (s, f));
+            let tiers = !flags.split('!').any(|f| f == "notiers");
+            down_override = if flags.split('!').any(|f| f == "w8") { 0 } else { -1 };
             let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
             (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"), tiers)
         }
         None => (arm.clone(), number("LELEKA_REPLAY_CAPACITY", 2048), 0, true),
     };
     let arm = &arm_mode;
+    leleka_cuda_driver::set_chain_down_override(down_override);
     eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block} tiers={arm_tiers}");
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = arm_capacity;
