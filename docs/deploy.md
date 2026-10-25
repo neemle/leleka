@@ -1,5 +1,7 @@
 # One-command deployment: `leleka up`
 
+**Windows 11:** `leleka.exe` (WSL2 bridge and native engine) is described in [`windows.md`](windows.md).
+
 Status 2026-10-17, branch `claude/deploy` (base `claude/port-gpu-bringup` @ `5e0bd84`). This page describes the deployment
 tool `leleka` (crate `crates/deploy`, no Python at run time), what it does, every flag, and what was and was not run to
 check it. Results are in [section 10](#10-what-was-run-and-what-was-not); nothing here is a performance or model-quality
