@@ -94,6 +94,15 @@ pub fn workstation_ram_target(total: u64) -> u64 {
     }
 }
 
+/// The host as the planner should see it when the sealed archive memfd is already resident (an inherited `--kar-fd`, or the
+/// descriptor a running supervisor holds): its pages are already missing from `MemAvailable`, and `compute` charges the archive to the
+/// footprint of the pinned form, so without this the archive is paid for twice and a host that fits is told it does not.
+pub fn with_resident_archive(facts: &Facts) -> Facts {
+    let mut facts = facts.clone();
+    facts.memory.available = facts.memory.available.saturating_add(ARCHIVE_BYTES);
+    facts
+}
+
 pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Preset) -> ResourcePlan {
     let mut plan = ResourcePlan {
         preset,
@@ -333,6 +342,22 @@ mod tests {
         assert_eq!(profile.memory.soft_floor_mib, Some(30000));
         assert_eq!(profile.memory.hard_floor_mib, Some(8192), "floors are only ever raised");
         assert!(env.is_empty());
+    }
+
+    #[test]
+    fn a_resident_sealed_archive_is_not_charged_to_the_footprint_twice() {
+        // the server with the 51.5 GiB memfd already resident: 121 GiB total, 9 GiB available (no other consumer left)
+        let resident = host(32, 121, 9);
+        let charged_twice = compute(&resident, Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
+        assert!(charged_twice.mapped_resident_gib.is_some(), "without the correction the pinned form looks impossible");
+        let corrected = compute(&with_resident_archive(&resident), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
+        assert_eq!(corrected.mapped_resident_gib, None, "the archive is already paid for: only the engine's 3 GiB remain");
+        assert!(corrected.ram_expected_free_after_bytes.is_some());
+        // a host that really lacks the engine's own memory is still sent to the mapped form
+        let tiny = host(32, 121, 2);
+        assert!(compute(&with_resident_archive(&tiny), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).mapped_resident_gib.is_some());
+        // saturating, not wrapping
+        assert!(with_resident_archive(&host(1, 1, u64::MAX / GIB)).memory.available >= u64::MAX / 2);
     }
 
     #[test]

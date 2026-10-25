@@ -182,6 +182,7 @@ mod tests {
         for path in [
             "/status",
             "/metrics",
+            "/api/requests",
             "/ready",
             "/v1/responses",
             "/admin/drain",

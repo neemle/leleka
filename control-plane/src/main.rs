@@ -926,6 +926,7 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             config.cors_origins.clone(),
         )),
         trusted_origins: Arc::new(config.trusted_origins.clone()),
+        monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(config.api_monitor)),
         ..Default::default()
     };
     if !config.mcp_servers.is_empty() {

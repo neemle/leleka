@@ -91,6 +91,14 @@ fn engine(fake: &Path, args: &[String]) {
         eprintln!("fake engine: HF_TOKEN leaked into the engine environment");
         std::process::exit(3);
     }
+    // `fail-engine-budget` holds a `--gpu-budget` value (bytes) the engine refuses to start with: a new setting that
+    // does not come up, while the previous one does.
+    if let (Ok(refused), Some(budget)) = (fs::read_to_string(fake.join("fail-engine-budget")), flag(args, "--gpu-budget"))
+        && refused.trim() == budget
+    {
+        eprintln!("fake engine: refusing a budget of {budget} bytes");
+        std::process::exit(9);
+    }
     let listen = flag(args, "--listen").unwrap_or("127.0.0.1:0").to_owned();
     if let Some(fd) = flag(args, "--kar-archive-fd") {
         // The shim must have moved the descriptor to >= 3 and the engine must find a sealed, unlinked memfd.

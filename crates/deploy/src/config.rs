@@ -44,6 +44,10 @@ pub struct RunConfig {
     pub ports: Ports,
     pub gpu: u32,
     pub profile: Profile,
+    /// The profile as `up` resolved it before the resource preset changed it (flags applied): what `leleka reconfigure --preset`
+    /// recomputes the preset from, so that going back to `dedicated` undoes `workstation`. Absent in files written by older builds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_profile: Option<Profile>,
     /// The resource preset `up` applied (the profile and `engine_env` already carry its numbers).
     #[serde(default)]
     pub preset: crate::resources::Preset,
@@ -91,6 +95,7 @@ impl RunConfig {
             ports,
             gpu,
             profile,
+            base_profile: None,
             preset: crate::resources::Preset::default(),
             engine_env,
             load_timeout_s: 1800,

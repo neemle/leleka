@@ -94,7 +94,7 @@ impl Default for WorkerStatus {
             max_context: None,
             known_max_context: None,
             last_activity: None,
-            metrics: Default::default(),
+            metrics: crate::metrics::GenerationMetrics::with_history(),
             output_cap: None,
             text_level_engine: false,
         }

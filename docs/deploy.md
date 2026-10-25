@@ -138,12 +138,12 @@ gRPC `Snapshot.telemetry_json` -> the gateway -> `GET /v1/status` `machine` -> `
 
 | block | figures |
 | --- | --- |
-| `gpu` | utilisation %, memory-bus %, VRAM used/total (NVML, loaded with `dlopen`; absent when NVML is not installed), power, SM clock |
+| `gpu` | utilisation %, memory-bus %, VRAM used/total, power, SM clock, temperature, board name (NVML, loaded with `dlopen`; where `libnvidia-ml` cannot be loaded, WSL2 and containers, the engine polls `nvidia-smi` instead, at most every 2 s; absent when neither exists) |
 | `ram` | host total/available, engine resident and pinned, swap in use |
 | `cpu` | engine CPU in busy cores (of the cores this process may use), whole-system busy % |
 | `throughput` | prefill tok/s (last request, running average, lifetime) and decode tok/s (same, plus the live rate of the request in flight) |
 | `cache` | requests and how many reused a checkpoint, prompt tokens reused of all, the last request's reused/prompt tokens |
-| `context` | tokens live in the session, the configured maximum, percent used; `phase` idle/prefill/decode |
+| `context` | tokens live in the session, the configured maximum, percent used; `phase` idle/prefill/decode; `request` (prompt and generated tokens, seconds) while one runs |
 
 Prefill rate counts the tokens actually prefilled (prompt minus reused). Rates are `null` until a request has been measured.
 
@@ -172,9 +172,35 @@ leleka status            # prints "settings in force" with the engine telemetry
 
 The same call is `POST /v1/reconfigure` with the JSON document (`{"context_tokens": 131072, ...}`; same bearer key; the answer carries the
 effective settings) and gRPC `Runtime.Reconfigure`. The prefix cache is rebuilt empty (its host images belong to the old stack), so the
-next request of every session reads its prompt again once. Run-time changes do not survive a restart: to keep them, change the profile
-(`--context-tokens`, `memory.prefix_cache_*`) or the preset and run `leleka up` again. What cannot change at run time is fixed when the CUDA
-context is created: the VRAM budget (`--gpu-budget-gib`) and the preset; those take a restart.
+next request of every session reads its prompt again once.
+
+**Keeping a change (`--persist`).** Without it a change lasts until the service restarts. With `--persist` the supervisor also writes the
+result into `STATE/leleka.json` (profile fields: `context_tokens`, `prefill_capacity`, `kv_resident`, `spec_min_p`,
+`memory.prefix_cache_{mib,tail,block}`, `memory.prefix_retention_min`, and `engine_env.LELEKA_ORIGINAL_SERVE_CPU_WORKERS` for the workers) and
+regenerates `strata.json`, so a restart of the service, and a restart of a crashed engine, start with the new numbers. The file written is the
+configuration in force, so a change made earlier without `--persist` in the same service life is written with it. With no supervisor running
+the file is edited directly.
+
+**Budget and preset: restart in place.** The VRAM budget and the resource preset are fixed when the CUDA context is created, so the running
+engine cannot reopen them. `leleka reconfigure --gpu-budget-gib 24 --preset workstation` (either alone, plus any runtime settings and
+`--persist`) hands the request to the supervisor (a small file in `STATE/run/`, answered in `reconfigure-result.json`), which
+
+1. checks it with the resource planner (`resources.rs`) without disturbing the service, and refuses what cannot work even with the engine gone
+   (a budget above the card, the workstation preset on a card that is mostly taken, an explicit budget the preset cannot give, an invalid
+   runtime setting, a host too small to keep the sealed archive and the preset's free memory at once);
+2. stops the engine process (SIGINT, then SIGKILL after the grace period) and checks again against what the host really has free;
+3. starts the engine again with the new numbers (`--gpu-budget`, the preset's CPU workers and RAM floors, the runtime settings), handing it the
+   sealed archive descriptor the supervisor still holds (no second 55 GB copy, no second hash: the first engine already verified this memfd),
+   and loads the model (minutes);
+4. keeps the gateway and the API in their processes and on their ports; requests that arrive during the restart see `/ready` 503. With
+   `--persist` and a new context the API process is restarted too (seconds), because `strata.json` carries the context it advertises.
+
+If the planner refuses after the stop, or the new engine does not come up, the previous settings are started again and the call answers
+`... ; the previous settings are back` with a non-zero exit. A request that equals what is in force is answered at once. A planned restart does
+not count against the crash-restart limit. The planner needs the supervisor to hold the archive (`kar_source: memfd`) and refuses a plan that
+would switch the installation to the file-backed form: `leleka up` decides that. Going back from `workstation` to `dedicated` restores the
+profile as `up` resolved it (`base_profile` in `leleka.json`, written since this feature; an older file can leave `workstation` only through
+`leleka up --preset dedicated`).
 
 ## 5. Flags
 

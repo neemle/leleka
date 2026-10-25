@@ -100,7 +100,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 | CPU expert pool | `crates/native-cpu-expert` | full source, Linux x86-64 only | L; parity binary exists, not run |
 | Expert cache, slots, stager, file source, STRP profile, adaptive policy | `cuda-driver/src/original_{expert_cache,expert_slots,expert_stager,file_expert_source}*.rs`, `leleka-runtime/.../cache_*.rs`, `original_cache_startup.rs` | full for the host owners; RAM-source and non-Linux paths absent | L, T for pure policy |
 | `pinned.cu` shared-file arena | `model-format/src/pinned_arena_plan.rs` | planner (header, registration plan, parallel load) | T |
-| Layer split, remote experts, `set_stage` handoff | `experimental-ref/src/remote_experts.rs` (planner only) | planner; second-GPU context, staging and launches absent | O for selection, grouping, metadata, scatter |
+| Layer split, remote experts, `set_stage` handoff | `experimental-ref/src/remote_experts.rs` (planner only) | planner; second-GPU context, staging and launches absent; handoff not done by decision (`docs/port-remaining.md` section 6) | O for selection, grouping, metadata, scatter |
 
 ## MTP, verifier, prefill and session
 
@@ -126,7 +126,7 @@ A `.cu` file may sit at **S** while its Rust host side sits at **L** or **O**; b
 | KV streaming planner and CLOCK resolver | `experimental-ref/src/kv_stream.rs`, `experimental_kv_stream.cu` | references full | O (480 plan cases + resolver) |
 | `kv_q8.cu` INT8 append, `kv_stream.cu` resolve/copy/reset/stage, `--kv-resident` (serve path) | `qsa_prompt_kv.cu`, `mtp_original_kv.cu`, `qsa_prompt_resolver.{cu,rs}`, `qsa_resident_transport.rs`, `serving_context::configure_kv_resident`, `StackConfig::{kv_format, kv_resident}` | full for INT8; fp16/q4_0/k8v4 excluded on the serve path (`docs/kv-streaming.md`) | G: `kv_stream_gpu` model-free proofs on the RTX 5090 (2026-10-16); real-model long-context run pending |
 | Experimental driver facade, opt-in, pins | `cuda-driver/src/experimental{,_gpu,_gpu_smoke}.rs`, `leleka-runtime/src/experimental.rs` | full; every mode refuses at Load until the consumer is wired (`FORWARD_CONSUMER_WIRED`) | L; entry signatures cross-checked against the `.cu` text (T) |
-| `experimental_routed.hpp`, `experimental_experts.hpp` prefill patches | none | absent | not applicable |
+| `experimental_routed.hpp`, `experimental_experts.hpp` prefill patches | none | absent from the imported tree; the patch source is in the git objects of `origin/codex/stra10-bounded-kar-cache-gitea` (`b6563e3`); decision: not ported (`docs/port-remaining.md` section 5) | not applicable |
 
 ## What is open for every row
 

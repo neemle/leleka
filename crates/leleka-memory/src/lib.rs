@@ -15,6 +15,7 @@ pub mod lock;
 pub mod plan;
 pub mod pressure;
 pub mod procfs;
+pub mod smi;
 pub mod telemetry;
 pub mod winproc;
 

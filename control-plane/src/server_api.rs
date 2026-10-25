@@ -14,7 +14,7 @@ use std::{
 use axum::{
     Json,
     body::Bytes,
-    extract::{Request, State},
+    extract::{RawQuery, Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -558,6 +558,29 @@ pub async fn v1_reconfigure(State(state): State<AppState>, headers: HeaderMap, b
         ),
         _ => reply(StatusCode::GATEWAY_TIMEOUT, error_body(None, "the engine did not answer the reconfigure in time")),
     }
+}
+
+/// `GET /api/requests`: the request monitor (`api_monitor` in the config; 404 while it is off, as in the Original). Without
+/// `id` the retained requests, newest first, without prompts and answers; with `?id=` one whole record, or 404 once evicted.
+pub async fn api_requests(State(state): State<AppState>, RawQuery(query): RawQuery) -> Response {
+    if !state.monitor.enabled() {
+        return not_found().await;
+    }
+    let id = query.as_deref().and_then(|query| {
+        query.split('&').find_map(|pair| pair.strip_prefix("id=").map(|id| id.to_owned()))
+    });
+    if let Some(id) = id {
+        return match state.monitor.detail(&id) {
+            Some(record) => reply(StatusCode::OK, record),
+            None => reply(StatusCode::NOT_FOUND, error_body(None, "request no longer retained")),
+        };
+    }
+    let worker = *state.worker.read().await;
+    reply(
+        StatusCode::OK,
+        json!({"requests": state.monitor.summaries(), "retention": crate::request_monitor::RETENTION, "persistent": false,
+               "loaded": is_loaded(&worker), "auto_load": state.control.is_some()}),
+    )
 }
 
 /// Unknown paths: a JSON error, like the Original's `{"error": {"message": "not found"}}`.

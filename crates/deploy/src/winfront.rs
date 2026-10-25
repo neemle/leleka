@@ -347,13 +347,18 @@ async fn status(args: &[String]) -> i32 {
 }
 
 async fn reconfigure(args: &[String]) -> i32 {
-    let (rest, document) = match split_reconfigure(args) {
+    let (rest, extra) = match split_reconfigure(args) {
         Ok(pair) => pair,
         Err(message) => {
             note(&message);
             return 2;
         }
     };
+    // A restart of the engine process or a persisted change needs the supervisor and the files inside the distribution: run the Linux command there.
+    if extra.needs_restart() || extra.persist {
+        return forward("reconfigure", args).await;
+    }
+    let document = serde_json::Value::Object(extra.settings.clone()).to_string();
     let session = match open_session(&rest, false) {
         Ok(session) => session,
         Err(message) => {
@@ -372,7 +377,7 @@ async fn reconfigure(args: &[String]) -> i32 {
         return 1;
     };
     let json = session.forwarded.args.iter().any(|a| a == "--json");
-    send_reconfigure(address, key.trim_end(), &document, json).await
+    send_reconfigure(address, key.trim_end(), &document, json, None).await
 }
 
 async fn down(args: &[String]) -> i32 {
