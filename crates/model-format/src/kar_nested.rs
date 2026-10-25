@@ -216,4 +216,28 @@ impl KarInspection {
         }
         self.file.read_exact_at(out, offset).map_err(KarError::Io)
     }
+
+    /// Windows counterpart: `seek_read` carries its own offset (the file position is not used), looped to a full read.
+    #[cfg(windows)]
+    pub fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> Result<(), KarError> {
+        use std::os::windows::fs::FileExt;
+        let end = offset
+            .checked_add(out.len() as u64)
+            .ok_or(KarError::Range("KAR read range overflows"))?;
+        if end > self.summary.archive_bytes {
+            return Err(KarError::Range("KAR read range exceeds the archive"));
+        }
+        if self.file.metadata().map_err(KarError::Io)?.len() != self.summary.archive_bytes {
+            return Err(KarError::Integrity("KAR archive length changed"));
+        }
+        let mut done = 0;
+        while done < out.len() {
+            let n = self.file.seek_read(&mut out[done..], offset + done as u64).map_err(KarError::Io)?;
+            if n == 0 {
+                return Err(KarError::Io(std::io::ErrorKind::UnexpectedEof.into()));
+            }
+            done += n;
+        }
+        Ok(())
+    }
 }

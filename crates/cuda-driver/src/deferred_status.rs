@@ -53,7 +53,7 @@ pub(crate) fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_DEFER_GUARDS").map_or(true, |v| v != "0"))
 }
 
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod device {
     use super::evaluate;
     use crate::ffi::{BufferHandle, deferred_status::{Api, HostBuffer}};
@@ -185,11 +185,11 @@ mod device {
         STATE.with(|cell| cell.borrow().as_ref().map_or(0, |s| s.live.len()))
     }
 }
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unused_imports)]
 pub(crate) use device::{begin, finish, pending, resolve};
 
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 mod unsupported {
     use crate::ffi::BufferHandle;
     use crate::{Context, Error, Result};
@@ -206,10 +206,10 @@ mod unsupported {
         0
     }
 }
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 pub(crate) use unsupported::{begin, finish, pending, resolve};
 
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "deferred_status_gpu.rs"]
 mod gpu_tests;
 

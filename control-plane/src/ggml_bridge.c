@@ -64,3 +64,28 @@ int strata_ggml_dequantize(uint32_t kind, const uint8_t * source, float * destin
         default: return -2;
     }
 }
+
+#ifdef _MSC_VER
+// MSVC's linker resolves every reference inside the ggml-quants objects, where the GNU toolchains discard the unreferenced
+// functions (--gc-sections) before they are resolved. These four ggml.c symbols are referenced only by the quantizers and
+// the row validator, which this bridge never calls; they are stubs, not part of any measured path.
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdarg.h>
+void ggml_abort(const char * file, int line, const char * fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    fprintf(stderr, "ggml_abort %s:%d: ", file, line);
+    vfprintf(stderr, fmt, args);
+    fputc('\n', stderr);
+    va_end(args);
+    abort();
+}
+size_t ggml_row_size(enum ggml_type type, int64_t ne) {
+    (void) type; (void) ne;
+    ggml_abort(__FILE__, __LINE__, "ggml_row_size is not available in the bridge");
+    return 0;
+}
+const char * ggml_type_name(enum ggml_type type) { (void) type; return "ggml-type"; }
+size_t ggml_type_size(enum ggml_type type) { return strata_ggml_block_bytes((uint32_t) type); }
+#endif

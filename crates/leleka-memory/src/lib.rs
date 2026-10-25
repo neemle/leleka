@@ -16,6 +16,7 @@ pub mod plan;
 pub mod pressure;
 pub mod procfs;
 pub mod telemetry;
+pub mod winproc;
 
 pub use governor::{Admission, Governor, GovernorConfig, LockReport, Refuse, RequestShape, SamplerGuard, ShedDirective, published_report};
 pub use host::{FakeProc, HostFacts, ProcSource, RealProc};

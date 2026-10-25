@@ -1039,7 +1039,7 @@ mod tests {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "gdn_closed_queue_gpu.rs"]

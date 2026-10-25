@@ -220,6 +220,6 @@ impl Drop for RoutedStageFiniteGuard<'_> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "routed_stage_finite_guard_gpu.rs"]
 mod gpu;

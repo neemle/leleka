@@ -1,5 +1,5 @@
 //! New lossless MTP expert transport proof, not an S2 arithmetic requalification.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::super::qsa_index::{allocate, download_bytes, release, upload};
 use super::*;
 use leleka_cuda_driver::Driver;

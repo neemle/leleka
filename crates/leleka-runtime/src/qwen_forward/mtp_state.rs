@@ -12,7 +12,7 @@ mod chunk;
 #[path = "mtp_state_warming.rs"]
 mod warming;
 pub(in crate::qwen_forward) use warming::{MtpKvPrefill, ReadyMtpKvPrefill};
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use chunk::MtpChunkNumericSnapshot;
 pub(in crate::qwen_forward) use chunk::MtpChunkStage;
 struct CellPair {
@@ -418,7 +418,7 @@ impl MtpSession {
 }
 /// Test-only complete active immutable draft payload, never a restore capability.
 /// Semantic ownership is checked before capture, not compared as raw Rc addresses.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) struct PrefixDraftSnapshot {
     binding: BindingIdentity,
     next_position: u64,
@@ -429,7 +429,7 @@ pub(crate) struct PrefixDraftSnapshot {
     values: Box<[u8]>,
     residual: Box<[u32]>,
 }
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl PrefixDraftSnapshot {
     pub(crate) fn has_prefix(&self, next_position: u64, last_frame_token: u32) -> bool {
         self.next_position == next_position
@@ -454,7 +454,7 @@ impl PrefixDraftSnapshot {
             .checked_add(self.residual.len().checked_mul(4)?)
     }
 }
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MtpSession {
     pub(in crate::qwen_forward) fn test_prefix_snapshot(
         &self,

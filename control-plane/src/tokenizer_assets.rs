@@ -61,9 +61,9 @@ pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
             &stage.join("chat_template.jinja"),
             metadata.chat_template.as_bytes(),
         )?;
-        File::open(&stage)?.sync_all()?;
+        sync_directory(&stage)?;
         crate::immutable_directory::publish(&stage, &destination)?;
-        File::open(output)?.sync_all()?;
+        sync_directory(output)?;
         Ok(())
     })();
     if result.is_err() {
@@ -71,6 +71,15 @@ pub fn extract(gguf_path: &Path, output: &Path) -> Result<PathBuf> {
     }
     result?;
     Ok(destination)
+}
+
+/// fsync of a directory. Windows cannot open a directory as a file; its metadata is journaled by NTFS.
+fn sync_directory(path: &Path) -> Result<()> {
+    #[cfg(not(windows))]
+    File::open(path)?.sync_all()?;
+    #[cfg(windows)]
+    let _ = path;
+    Ok(())
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {

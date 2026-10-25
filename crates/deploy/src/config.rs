@@ -298,7 +298,8 @@ impl RunConfig {
                 },
                 "mode": {"type": "mtp", "profile_id": MTP_PROFILE},
                 "max_context": self.profile.context_tokens,
-                "max_output_tokens": 32768,
+                // The control plane refuses a ceiling that is not below the context (the laptop profile has 8192).
+                "max_output_tokens": 32768u32.min(self.profile.context_tokens.saturating_sub(1).max(1)),
             }
         })
     }
@@ -322,7 +323,8 @@ pub fn to_file_text(value: &impl Serialize) -> String {
     text
 }
 
-/// `n` random bytes from the kernel. Linux only (the deployment is).
+/// `n` random bytes from the kernel (`/dev/urandom`; `BCryptGenRandom` on Windows).
+#[cfg(not(windows))]
 pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut bytes = vec![0u8; n];
@@ -330,6 +332,11 @@ pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
         .and_then(|mut file| file.read_exact(&mut bytes))
         .map_err(|error| format!("cannot read /dev/urandom: {error}"))?;
     Ok(bytes)
+}
+
+#[cfg(windows)]
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    crate::winsys::random_bytes(n)
 }
 
 /// A 48-character lower-case hex token (192 bits), inside the 32..4096 printable-ASCII rule of the runtime.
@@ -367,6 +374,11 @@ pub const ENV_HEADER: &str = "# Written by `leleka up`; mode 0600; never commit.
 mod tests {
     use super::*;
 
+    /// Command line as one string with `/` separators, so the expectations read the same on Windows.
+    fn flat(args: &[String]) -> String {
+        args.join(" ").replace('\\', "/")
+    }
+
     fn config(profile: &str) -> RunConfig {
         let dirs = Dirs {
             prefix: "/opt/leleka".into(),
@@ -389,7 +401,7 @@ mod tests {
     #[test]
     fn server_engine_command_matches_the_documented_one() {
         let args = config("rtx5090-32g").engine_args(KarArg::Fd);
-        let text = args.join(" ");
+        let text = flat(&args);
         // docs/rust-runtime-run.md, step 1.
         assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
         assert!(text.contains("--gpu 0 --gpu-budget 32212254720 --context-tokens 262144"));
@@ -405,7 +417,7 @@ mod tests {
         let server = config("rtx5090-32g");
         let args = server.verify_args(false);
         assert_eq!(&args[..14], &server.engine_args(KarArg::Fd)[..14]);
-        let text = args.join(" ");
+        let text = flat(&args);
         assert!(
             text.ends_with("--verify-only --verify-stamps /var/lib/leleka/state/stamps/engine"),
             "{text}"
@@ -419,7 +431,7 @@ mod tests {
                 .verify_args(true)
                 .contains(&"--verify-rehash".to_owned())
         );
-        let laptop = config("rtx3080-16g").verify_args(true).join(" ");
+        let laptop = flat(&config("rtx3080-16g").verify_args(true));
         assert!(
             laptop
                 .contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar --kar-provenance"),
@@ -431,8 +443,7 @@ mod tests {
     fn stamps_are_in_the_engine_command_unless_switched_off() {
         let mut c = config("rtx5090-32g");
         assert!(
-            c.engine_args(KarArg::Fd)
-                .join(" ")
+            flat(&c.engine_args(KarArg::Fd))
                 .contains("--verify-stamps /var/lib/leleka/state/stamps/engine")
         );
         c.verify_stamps = false;
@@ -447,13 +458,17 @@ mod tests {
     fn laptop_uses_the_file_source_and_a_small_context() {
         let config = config("rtx3080-16g");
         assert_eq!(config.kar_arg(), KarArg::File);
-        let text = config.engine_args(config.kar_arg()).join(" ");
+        let text = flat(&config.engine_args(config.kar_arg()));
         assert!(
             text.contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar --kar-provenance")
         );
         assert!(text.contains("--gpu-budget 16106127360 --context-tokens 8192"));
         assert!(text.contains("--expert-source mapped"));
         assert!(!text.contains("{FD}"));
+    }
+
+    fn config_of(profile: &str) -> RunConfig {
+        config(profile)
     }
 
     #[test]
@@ -472,10 +487,13 @@ mod tests {
             "qwen4exp-kar-ple-mtp-v1"
         );
         assert_eq!(
-            strata["runtime"]["tokenizer_dir"],
+            strata["runtime"]["tokenizer_dir"].as_str().unwrap().replace('\\', "/"),
             "/data/leleka/tokenizer-assets/tokenizer"
         );
         assert_eq!(strata["runtime"]["max_context"], 262144);
+        assert_eq!(strata["runtime"]["max_output_tokens"], 32768);
+        // The 8K laptop context needs a ceiling below it, or `strata-next check-config` refuses the file.
+        assert_eq!(config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"], 8191);
         // No secret is ever part of a generated config.
         let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
         assert!(!text.to_ascii_lowercase().contains("secret"));
@@ -533,7 +551,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn tokens_are_printable_distinct_and_long_enough() {
         let (a, b) = (new_token().unwrap(), new_token().unwrap());

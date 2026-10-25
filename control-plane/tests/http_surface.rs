@@ -1,3 +1,4 @@
+#![cfg(unix)] // the engine stand-in is a /bin/sh script
 //! The operational HTTP surface (`/props`, `/slots`, `/settings`, `/load`, `/unload`, `/v1/load`,
 //! `/v1/unload`, `/v1/status`, `/api/health`, CORS, own-page guard) against the real Python
 //! handlers: every scenario in `tests/fixtures/golden/http_surface.json` was recorded from

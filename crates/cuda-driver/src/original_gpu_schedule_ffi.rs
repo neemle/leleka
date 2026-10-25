@@ -2,7 +2,7 @@
 use crate::{Error, Result};
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod platform {
@@ -405,19 +405,19 @@ mod platform {
 }
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub(crate) use platform::Api;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 pub(crate) struct Api;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 impl Api {

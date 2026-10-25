@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 
 use leleka_cuda_driver::Driver;
 use std::{fs, path::PathBuf, process::Command};

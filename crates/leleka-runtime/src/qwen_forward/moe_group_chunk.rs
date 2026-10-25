@@ -7,13 +7,13 @@ use super::*;
 mod resident;
 #[path = "moe_mmq_slotpack.rs"]
 mod resident_slotpack;
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="moe_prompt_finish.rs"]
 mod prompt_finish;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_group_resident_queue.rs"]
 mod resident_queue;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_group_adaptive_packets.rs"]
 mod adaptive_packets;
 
@@ -71,7 +71,7 @@ impl MoeExpertStage {
     }
     /// The microbatch GR producer already completed this actual FFN row. Keep
     /// its owned read rather than issuing a second scalar GR computation.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_chunk_row_detached(
         binding: &ModelBinding,
         layer: LayerId,
@@ -96,7 +96,7 @@ impl MoeExpertStage {
         cache: &mut MoeWeightCache<'ctx>,
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Moe,
         );
@@ -109,13 +109,13 @@ impl MoeExpertStage {
         if use_direct_packets(cache) {
             return chunk.batch_outputs_ffn(layer, rows, |actual, context| {
                 execute_bound(context, binding, rows, cache, cancelled, Some(actual),
-                    #[cfg(all(target_os="linux",target_arch="x86_64"))] None)
+                    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None)
             });
         }
         chunk.batch_outputs(|context| execute_bound(context, binding, rows, cache, cancelled, None,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))] None))
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None))
     }
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_native_prompt<'ctx>(
         binding:&ModelBinding, layer:LayerId, rows:&[ChunkFfnRow],
         chunk:&mut QwenChunkTxn<'_, 'ctx>, cache:&mut MoeWeightCache<'ctx>,
@@ -173,7 +173,7 @@ fn execute_bound<'ctx>(
     cache: &mut MoeWeightCache<'ctx>,
     cancelled: &mut impl FnMut() -> bool,
     actual: Option<&QwenChunkTxn<'_, 'ctx>>,
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     native:Option<prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
 ) -> Result<Vec<ExpertReady>> {
     // The same binding/pointer validation returns the stable actor Context.
@@ -220,7 +220,7 @@ fn execute_bound<'ctx>(
         .kind(MoeExpertSelection::Routed { slot: 0 }, MoeMatrixRole::Gate)
         .map_err(binding_error)?;
     let grouped = matches!(kind, MoeMatrixKind::Iq3Xxs | MoeMatrixKind::Iq2S) || extended_group;
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let grouped = grouped || cache.uses_strata_adaptive_experts();
     for row in rows {
         for role in [MoeMatrixRole::Gate, MoeMatrixRole::Up] {
@@ -290,7 +290,7 @@ fn execute_bound<'ctx>(
     }
     let result = admission.and_then(|()| {
         if !grouped {
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             if native.is_some() {return Err(Error::IdentityMismatch);}
             let mut outputs = Vec::new();
             outputs
@@ -339,14 +339,14 @@ fn execute_bound<'ctx>(
             return execute_direct_packets(context, binding, rows, &groups, cache,
                 &prepared, &activations, &scope, &origins, cancelled,
                 actual.ok_or(Error::IdentityMismatch)?,
-                #[cfg(all(target_os="linux",target_arch="x86_64"))] native);
+                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] native);
         }
         let mut down = Vec::new();
         down.try_reserve_exact(rows.len())
             .map_err(|_| Error::InputAllocation)?;
         down.resize_with(rows.len(), || std::array::from_fn::<_, K, _>(|_| None));
         let operation = (|| {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if cache.uses_strata_adaptive_experts() {
                 adaptive::project_adaptive_groups(context, binding, rows, &groups, cache, &prepared,
                     &scope, &origins, &mut down, cancelled, actual)?;
@@ -386,7 +386,7 @@ fn execute_bound<'ctx>(
                             )?,
                         )?;
                     }
-                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     packed.with_completed(&scope, |packet| direct_gpu::observe_packet(packet))?;
                     finish_shared(
                         context,
@@ -859,7 +859,7 @@ fn project_group_direct<'ctx>(
                 super::moe_down::ResidentPackedDown::copy_group_with(scope, &mut targets, |copies| {
                     context.copy_routed_down_columns_to_slots(source, pairs.len(), copies)
                         .map_err(driver_error)?;
-                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     direct_gpu::copy_completed();
                     if cancel() { return Err(Error::Unsupported(Stage::Executor)); }
                     // Actual immutable row/binding/selection remains current
@@ -892,7 +892,7 @@ fn project_group_direct<'ctx>(
     }
     operation.and(cleanup)
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 fn project_group_source_fenced<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -934,7 +934,7 @@ fn project_group_source_fenced<'ctx>(
     operation.and(health_check)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 fn project_group_source_consumers<'ctx>(
     context: &'ctx Context<'ctx>,
@@ -1176,7 +1176,7 @@ fn project_group_source_consumers<'ctx>(
                                             copies,
                                         )
                                         .map_err(driver_error)?;
-                                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                                     direct_gpu::copy_completed();
                                     if cancel() {
                                         return Err(Error::Unsupported(Stage::Executor));
@@ -1268,14 +1268,14 @@ fn ordered_down_refusal(
     Err(Error::CudaExecution)
 }
 fn use_direct_packets(cache: &MoeWeightCache<'_>) -> bool {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
         if crate::qwen_forward::oracle_capture::enabled()
             || crate::qwen_forward::layer0_mmq_observation::enabled()
         { return false; }
         direct_gpu::policy(cache.uses_direct_native_down_packets())
     }
-    #[cfg(not(all(test, target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     cache.uses_direct_native_down_packets()
 }
 fn validate_packet_pairs(
@@ -1308,7 +1308,7 @@ fn execute_direct_packets<'ctx>(
     scope: &DownScope<'ctx>, origins: &[Rc<DownOrigin>],
     cancelled: &mut impl FnMut() -> bool,
     actual: &QwenChunkTxn<'_, 'ctx>,
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     mut native:Option<prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
 ) -> Result<Vec<ExpertReady>> {
     let mut packets = Vec::new();
@@ -1321,21 +1321,21 @@ fn execute_direct_packets<'ctx>(
                 packet: super::moe_down::ResidentPackedDown::new(scope)? });
         }
         let adaptive = uses_adaptive(cache);
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if adaptive {
             adaptive_packets::project_adaptive_packets(context, binding, rows, groups, cache,
                 prepared, scope, origins, &mut packets, cancelled, actual)?;
         }
         for pairs in groups.iter().filter(|group| !group.is_empty() && !adaptive) {
             if cancelled() { return Err(Error::Unsupported(Stage::Executor)); }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             project_group_source_fenced(context, binding, rows, pairs, cache, prepared, scope,
                 origins, &mut packets, cancelled, actual)?;
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
             project_group_direct(context, binding, rows, pairs, cache, prepared, scope,
                 origins, &mut packets, cancelled, actual)?;
         }
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if let Some(finish)=native.as_mut(){
             let layer=rows[0].row().route.identity().layer();
             let mut refs=Vec::new();
@@ -1358,7 +1358,7 @@ fn execute_direct_packets<'ctx>(
             let actual = &packets[index];
             actual.validate(&origins[index], binding, row.route.identity())?;
             actual.packet.complete(scope)?;
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             actual.packet.with_completed(scope, |packet| direct_gpu::observe_packet(packet))?;
             let values = if use_shared_tail(cache) {
                 actual.packet.with_completed(scope, |packet| finish_shared_queued(context, binding,
@@ -1412,7 +1412,7 @@ fn finish_shared<'ctx>(
 // Existing capture providers require their original intermediate readbacks.
 // Their reference path is retained rather than emitting incomplete observations.
 fn use_shared_tail(cache: &MoeWeightCache<'_>) -> bool {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if crate::qwen_forward::oracle_capture::enabled()
         || crate::qwen_forward::layer0_mmq_observation::enabled()
     {
@@ -1472,7 +1472,7 @@ fn finish_shared_with<'ctx>(
     origin: &Rc<DownOrigin>,
     combine: impl FnOnce(&DeviceBuffer<'_>, &super::moe_down::ScaledDown<'_>) -> Result<Box<[f32]>>,
 ) -> Result<Box<[f32]>> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if crate::qwen_forward::layer0_mmq_observation::enabled() {
         crate::qwen_forward::layer0_mmq_observation::row(row.route.identity().position().get())?;
     }
@@ -1569,21 +1569,21 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_layer0_pair.rs"]
 mod layer0_pair;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_group_down_direct_gpu.rs"]
 mod direct_gpu;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_group_adaptive.rs"]
 mod adaptive;
 
 fn uses_adaptive(cache: &MoeWeightCache<'_>) -> bool {
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     { cache.uses_strata_adaptive_experts() }
-    #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+    #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
     { let _ = cache; false }
 }

@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 // `avx512*` leaves. Every entry point checks its gate before reaching a leaf (NativePool::new, ExpertPool::new,
 // PlanarActivation::*, rust_native_general::*_rows, Activation::{quantize,dot}). Slice extents are either asserted in
 // the leaf or established by the safe caller; each leaf's header states the bound it relies on.
-#[link(name="m")]
+#[cfg_attr(not(windows), link(name="m"))]
 unsafe extern "C" { fn expf(x:f32)->f32; }
 pub(super) fn silu(g:f32,u:f32)->f32 {
  // SAFETY: libc expf is the exact float overload used by Original std::exp.

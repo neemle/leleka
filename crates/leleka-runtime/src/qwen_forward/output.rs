@@ -32,11 +32,11 @@ pub(crate) struct OutputStage<'context, 'driver> {
     compact: std::cell::RefCell<Option<HeadGreedyWorkspace<'context>>>,
     // Armed by the backend for one non-greedy request only; see step_sampler.rs.
     sampler: std::cell::RefCell<Option<super::step_sampler::StepSampler>>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     compact_completions: std::cell::Cell<u64>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     reset_replay_record: std::cell::Cell<bool>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     reset_replay_logits: std::cell::RefCell<Option<Box<[u32]>>>,
 }
 
@@ -53,14 +53,14 @@ pub(super) struct FiniteLogits {
 /// Authentic selected head result for one real pending final row. The private
 /// constructor below consumes a completed vocabulary witness; callers cannot
 /// substitute an arbitrary token as the MTP shifted final input.
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 pub(in crate::qwen_forward) struct OriginalPromptSample {
     binding:BindingIdentity,
     phase:std::rc::Rc<super::session::original_prompt::OriginalPromptPhase>,
     token:TokenId,position:Position,next:TokenId,
     conditioning:bool,
 }
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 impl OriginalPromptSample {
     pub(in crate::qwen_forward) fn greedy(binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
         txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>,logits:FiniteLogits)->Result<Self>{
@@ -126,7 +126,7 @@ impl FiniteLogits {
 }
 
 impl<'context, 'driver> OutputStage<'context, 'driver> {
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn logits_original_prompt(
         &self,binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
         txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>,
@@ -174,18 +174,18 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             weights: device_weights,
             compact: std::cell::RefCell::new(None),
             sampler: std::cell::RefCell::new(None),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             compact_completions: std::cell::Cell::new(0),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             reset_replay_record: std::cell::Cell::new(false),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             reset_replay_logits: std::cell::RefCell::new(None),
         })
     }
 
     // Explicit private qualification factory only. The fixed owner is charged
     // before the existing head load and before the caller's profile preload.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn load_compact(
         binding: &ModelBinding,
         context: &'context Context<'driver>,
@@ -276,7 +276,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
             return Err(Error::NonFinite);
         }
 
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if super::oracle_capture::enabled() {
             super::oracle_capture::stage_f32(-1, "final_head_mixed", &mixed)?;
         }
@@ -412,7 +412,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
         context: &Context<'_>,
         force_full: bool,
     ) -> Result<FiniteLogits> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Head,
         );
@@ -507,7 +507,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
     // Called only after the producer's cleanup and the genuine target txn or
     // draft frame has been revalidated. An attempted selection is not counted.
     fn record_compact_completion(&self) -> Result<()> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         self.compact_completions.set(
             self.compact_completions
                 .get()
@@ -518,13 +518,13 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
     }
 
     fn full_head_observer_active(&self) -> bool {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             self.reset_replay_record.get()
                 || super::oracle_capture::enabled()
                 || super::mtp_decode::batch_gpu::collecting()
         }
-        #[cfg(not(all(test, target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         {
             false
         }
@@ -625,7 +625,7 @@ impl<'context, 'driver> OutputStage<'context, 'driver> {
 
 // The real ignored reset test opts in explicitly. Other test callers retain
 // no extra values; production builds have neither this storage nor a reader.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl OutputStage<'_, '_> {
     // Prefix diagnostic drains a prior target observation before the next
     // actual target step. Existing executor reset/replay observers stay one-shot.

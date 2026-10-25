@@ -214,7 +214,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         let sealed=self.replay_device_prefix(binding,cache,prefix.count,cancelled)?;
         self.verification.as_mut().ok_or(Error::IdentityMismatch)?.states[prefix.count-1].gdn=sealed;Ok(())
     }
-    #[cfg(all(test,target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(test,any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn materialize_device_gdn_observer(&mut self,binding:&ModelBinding,cache:&crate::qwen_forward::dense_weight_cache::DenseWeightCache<'_>,mut cancelled:impl FnMut()->bool)->Result<()> {
         if self.device_gdn_lease()?.is_none() || !crate::qwen_forward::mtp_decode::batch_gpu::collecting(){return Ok(());}
         for count in 1..=self.rows.len(){
@@ -475,7 +475,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             if step.forward_output != Some(head) || step.prefill_finished {
                 return Err(Error::IdentityMismatch);
             }
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if crate::qwen_forward::mtp_decode::batch_gpu::collecting() {
                 // Observation of the validated completed journal, never a
                 // session/Origin constructor or publication/restore authority.
@@ -764,11 +764,11 @@ mod tests {
             attention_next: 0, attention_sources: Vec::new(), attention_authorized: None,
             known_next: None, output: None, finished: false, aborted: false, end: 1,
             windowed: true, micro_cursor: 0, active_micro: None,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_micro_width: 64,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_window_journal: Vec::new(),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_partial_words: 0,
         }
     }

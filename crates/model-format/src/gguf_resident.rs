@@ -95,6 +95,11 @@ impl Drop for FileSpan {
         unsafe {
             let _ = rustix::mm::munmap(self.base, self.map_len);
         }
+        #[cfg(windows)]
+        // SAFETY: exact view base returned by `map_file_readonly`; no borrow of the slice outlives `self`.
+        unsafe {
+            let _ = leleka_libc_shim::unmap_file(self.base);
+        }
     }
 }
 
@@ -177,7 +182,7 @@ impl VerifiedGgufFile {
     /// bytes are a read-only shared mapping of this verified file instead of a copy, so no RAM is committed
     /// for them; the OS file cache keeps what is read. Same descriptor, same indexed bounds and size checks
     /// as `load_resident_tensor`. `charged_bytes` is the mapped length (address space, not RAM).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[allow(unsafe_code)]
     pub(crate) fn map_resident_tensor(
         &mut self,
@@ -208,7 +213,10 @@ impl VerifiedGgufFile {
         {
             return Err(ResidentLoadError::Source("GGUF tensor exceeds indexed file".into()));
         }
+        #[cfg(target_os = "linux")]
         let page = rustix::param::page_size() as u64;
+        #[cfg(windows)]
+        let page = leleka_libc_shim::allocation_granularity();
         let map_offset = absolute & !(page - 1);
         let start = usize::try_from(absolute - map_offset)
             .map_err(|e| ResidentLoadError::Source(e.into()))?;
@@ -218,6 +226,7 @@ impl VerifiedGgufFile {
         self.check_size().map_err(ResidentLoadError::Source)?;
         // SAFETY: a fresh read-only shared mapping of the retained verified descriptor at a page-aligned
         // offset inside the indexed file; the kernel picks the address. No existing memory is replaced.
+        #[cfg(target_os = "linux")]
         let base = unsafe {
             rustix::mm::mmap(
                 std::ptr::null_mut(),
@@ -229,6 +238,18 @@ impl VerifiedGgufFile {
             )
         }
         .map_err(|e| ResidentLoadError::Source(Box::new(std::io::Error::from(e))))?;
+        // Windows: CreateFileMapping + MapViewOfFile(FILE_MAP_READ) of the retained verified handle; the view offset is
+        // a multiple of the 64 KiB allocation granularity (`page` above), the same layout as the Linux mapping.
+        #[cfg(windows)]
+        let base = {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: a fresh read-only view of the retained verified handle at a granularity-aligned offset inside the indexed file.
+            let view = unsafe { leleka_libc_shim::map_file_readonly(self.file.as_raw_handle().cast(), map_offset, map_len) };
+            if view.is_null() {
+                return Err(ResidentLoadError::Source(Box::new(std::io::Error::last_os_error())));
+            }
+            view
+        };
         let span = FileSpan { base, map_len, start, len: length };
         self.check_size().map_err(ResidentLoadError::Source)?;
         let source = match self.resident_source_id {
@@ -485,7 +506,7 @@ mod retained_lease_test {
 
     /// The low-RAM source maps the verified file instead of copying it: the same bytes, the same retained-owner
     /// checks, and the mapping outlives the source handle like the owned copy does.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn mapped_tensor_is_the_files_bytes_and_a_retained_owner() {
         let nonce = std::time::SystemTime::now()
@@ -545,7 +566,7 @@ mod retained_lease_test {
 
     /// A shortened file must never be mapped: the mapping would extend past EOF and fault (SIGBUS) on the missing
     /// tail. `map_resident_tensor` compares the file length with the verified size before it maps.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn mapped_tensor_refuses_a_file_shortened_after_verification() {
         let nonce = std::time::SystemTime::now()

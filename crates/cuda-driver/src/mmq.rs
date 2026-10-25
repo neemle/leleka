@@ -1312,7 +1312,7 @@ pub(crate) mod resident;
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 mod triplet_upload_installed {
@@ -1493,7 +1493,7 @@ mod triplet_upload_installed {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "owned_gate_up_upload_gpu.rs"]

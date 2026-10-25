@@ -11,9 +11,9 @@ const ROWS: usize = 248_320;
 const COLUMNS: usize = 2_560;
 const WEIGHT_BYTES: usize = 521_472_000;
 const Q8_BYTES: usize = 2_880;
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 const LOGIT_BYTES: usize = 993_280;
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 const PTX_SHA: &str = "8c00d8c7fe1678fc8674d66d63022646600ec03931d06bbb69db7e015909cfa1";
 
 fn evidence_root() -> PathBuf {
@@ -131,7 +131,7 @@ fn prepare_independent_full_vocabulary_fixture() {
     );
 }
 
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[test]
 #[ignore = "explicit serialized GPU slot and independently verified original CUDA13.0.88 full-M oracle required"]
 fn installed_driver_full_vocabulary_matches_original_and_literal_words() {

@@ -95,14 +95,14 @@ pub(in crate::qwen_forward) struct GdnChunkSeal {
 /// registered attention sources. Numerical completion is separate; these
 /// identities neither certify finite state nor allow a final state to stand
 /// for an earlier row. The capability has no caller constructor or Clone.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) struct GdnChunkMicro {
     start: GdnChunkStart,
     first: usize,
     rows: Vec<GdnChunkRow>,
     reads: Vec<Rc<super::super::gr::DetachedGrRead>>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl GdnChunkMicro {
     pub(in crate::qwen_forward) fn len(&self) -> usize { self.rows.len() }
     pub(in crate::qwen_forward) fn first(&self) -> usize { self.first }
@@ -141,7 +141,7 @@ impl GdnChunkMicro {
         Ok(())
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn same_window_proof(a: &Option<Rc<()>>, b: &Option<Rc<()>>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => Rc::ptr_eq(a, b),
@@ -172,7 +172,7 @@ impl GdnChunkSeal {
 
 // Physical Original prompt adapter. Legacy begin/begin_windowed limits and
 // scalar completion paths remain unchanged; these rows have a real GPU phase.
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 impl GdnChunkStart {
     pub(in crate::qwen_forward) fn from_original_prompt(
         txn:&super::original_prompt::OriginalPromptTxn<'_, '_>,layer:LayerId,prior:&GdnPrior,
@@ -195,7 +195,7 @@ impl GdnChunkStart {
         Ok((start,rows))
     }
 }
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 impl GdnChunkSeal {
     pub(in crate::qwen_forward) fn from_original_prompt(
         txn:&super::original_prompt::OriginalPromptTxn<'_, '_>,start:&GdnChunkStart,
@@ -357,11 +357,11 @@ pub(in crate::qwen_forward) struct QwenChunkTxn<'session, 'driver> {
     windowed: bool,
     micro_cursor: usize,
     active_micro: Option<ActiveMicroWindow>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     test_micro_width: usize,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     test_window_journal: Vec<(u32, usize, usize)>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     test_partial_words: usize,
 }
 
@@ -408,7 +408,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Actual extra simultaneous owners of the selected native prompt PLE
     /// batch. Caller reserves this before begin; default and verification
     /// admission retain their existing exact charge and 512 MiB ceiling.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_prefill_host_charge(tokens: usize) -> Result<usize> {
         if !(1..=256).contains(&tokens) { return Err(Error::InvalidDimension); }
         tokens.min(64).checked_mul(409600 + 51200)
@@ -546,11 +546,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             windowed,
             micro_cursor: 0,
             active_micro: None,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_micro_width: 64,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_window_journal: Vec::new(),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_partial_words: 0,
         })
     }
@@ -642,7 +642,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         let first = self.micro_cursor;
         let width = 64;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let width = self.test_micro_width;
         if !(1..=64).contains(&width) {
             return Err(Error::IdentityMismatch);
@@ -708,7 +708,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             self.aborted = true;
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             self.test_window_journal
                 .try_reserve(1)
@@ -727,7 +727,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         }
         Ok(())
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_use_micro2(&mut self) -> Result<()> {
         self.check()?;
         if !self.windowed
@@ -742,11 +742,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.test_micro_width = 2;
         Ok(())
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_window_journal(&self) -> &[(u32, usize, usize)] {
         &self.test_window_journal
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_observe_first_layer(
         &mut self,
         residuals: &[Option<InjectedResidual>],
@@ -796,11 +796,11 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         self.test_partial_words = words;
         Ok(())
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_partial_words(&self) -> usize {
         self.test_partial_words
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_publication_preflight_refused(&self) -> bool {
         matches!(
             self.validate_publish(),
@@ -814,7 +814,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// The genuine rolling state at this prompt micro's first causal row.
     /// Store an actual initial empty owner once; later validation compares the
     /// same Rc state, not a reconstructed position or a batch's final state.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prompt_qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
         let (first, end) = self.phase_span()?;
         let slot = layer.get() as usize;
@@ -836,7 +836,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// Bind the initial canonical INT8 state to the actual model-owned KV bank.
     /// Existing FP16 state cannot be relabeled after a mode switch.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prompt_native_qsa_prior(
         &mut self, layer: LayerId, kv: &leleka_cuda_driver::QsaPromptKv<'_>,
     ) -> Result<QsaIndexPrior> {
@@ -860,7 +860,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         prior.native_snapshot(kv)?;
         Ok(prior.clone())
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prompt_qsa_prior(
         &self, layer: LayerId, prior: &QsaIndexPrior,
     ) -> Result<()> {
@@ -1086,7 +1086,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
             qsa_owner: self.session.qsa_owner.clone(),
             qsa_states: self.next_qsa.clone(),
             state_lag: None,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             resident_qsa_states:self.session.resident_qsa_states.clone(),
         })
     }
@@ -1121,7 +1121,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// This grants no pending history and advances no causal cursor. The
     /// batch producer still has to complete; chronological consumption below
     /// validates each pending history against the genuine rolling prior.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_ple_micro_inputs<T>(
         &mut self,
         layer: LayerId,
@@ -1165,7 +1165,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// reads as one device batch. PLE remains causal: each real pending history
     /// is admitted before preparing the following position. None of the GR row
     /// capabilities is published until the entire actual batch has completed.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn read_attention_micro(
         &mut self,
         layer: LayerId,
@@ -1525,7 +1525,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     }
     /// The device attention edge is genuine, but independent FFN GR reads may
     /// be completed after collecting all causal attention rows of this window.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_attention_device_gdn<T>(
         &mut self,
         index: usize,
@@ -1577,7 +1577,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Complete the actual whole prompt GDN window before advancing any row
     /// edge. Only genuine per-row products/edges of that completed batch may
     /// then enter the ordinary current-transaction journal and GR producer.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_attention_micro_gdn<T, R>(
         &mut self,
         layer: LayerId,
@@ -1654,7 +1654,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
     /// Validate a completed causal row against the actual read it registered.
     /// The source has already left attention_sources, so the unique live
     /// prepared-row proof carries its original Rc into the later Out batch.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prepared_attention_input(
         &self, proof: &PreparedLayerRow,
         input: &super::super::gr::ResidualReady,
@@ -1681,7 +1681,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 
     /// Enlist a fully completed Out row into GR using its real causal proof
     /// and current transaction, without advancing attention a second time.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_attention_output_after_causal<T>(
         &mut self, proof: &PreparedLayerRow, source: &ChunkAttentionRow,
         execute: impl FnOnce(
@@ -1718,7 +1718,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
 
     /// Consume the actual prepared attention proof and completed FFN read;
     /// reopening a row for routing cannot advance its causal attention twice.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn validate_prepared_ffn_read(
         &self, proof: &PreparedLayerRow, read: &super::super::gr::DetachedGrRead,
     ) -> Result<super::super::contract::TokenLayer> {
@@ -1739,7 +1739,7 @@ impl<'session, 'driver> QwenChunkTxn<'session, 'driver> {
         Ok(identity)
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn prepare_ffn_after_attention(
         &mut self,
         proof: PreparedLayerRow,
@@ -2447,11 +2447,11 @@ mod refusal_tests {
             windowed: false,
             micro_cursor: 0,
             active_micro: None,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_micro_width: 64,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_window_journal: Vec::new(),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             test_partial_words: 0,
         }
     }
@@ -2576,12 +2576,12 @@ mod refusal_tests {
 
 // Component-only tagged capabilities. These cannot attest a real completed
 // QwenChunkTxn, actual attention provider, micro-window closure or all48 FFN.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) struct TestGdnComponentRows {
     start: GdnChunkStart,
     windows: [Rc<()>; 2],
 }
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl TestGdnComponentRows {
     pub(in crate::qwen_forward) fn new(prior: GdnPrior, binding: BindingIdentity) -> Result<Self> {
         let first = Position::new(prior.next_position(), crate::qwen_forward::contract::position_dimension())?;

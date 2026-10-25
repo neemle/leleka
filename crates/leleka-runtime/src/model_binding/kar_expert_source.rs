@@ -243,7 +243,7 @@ pub(crate) fn config_identity_digest(config: &KarExpertSourceConfig) -> [u8; 32]
     digest.finalize().into()
 }
 
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 fn run_device(
     context: &Context<'_>,
     rows: &[GpuRows; 3],
@@ -284,7 +284,7 @@ fn run_device(
         .map_err(map)
 }
 
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 fn run_device(
     _: &Context<'_>,
     _: &[GpuRows; 3],

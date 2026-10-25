@@ -519,11 +519,11 @@ impl PlePrior {
     pub(in crate::qwen_forward) fn host_bytes(&self) -> usize {
         self.0.history.len() * 4
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn oracle_history(&self) -> &[f32] {
         &self.0.history
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.next_position() == other.next_position()
             && self.0.history.len() == other.0.history.len()
@@ -535,7 +535,7 @@ impl PlePrior {
                 .all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
         self.0.history.len().checked_mul(4)
     }
@@ -643,14 +643,14 @@ pub(super) struct PleReady {
 /// Actual immutable sources prepared from a genuine layer-one transaction.
 /// Construction validates the original layer-zero residual and KAR embedding;
 /// copying these bounded inputs does not grant history or completion evidence.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) struct PleMicroInput {
     binding: BindingIdentity,
     identity: TokenLayer,
     embedding: Box<[f32]>,
     streams: Box<[f32]>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) struct PleMicroBatchReady<'ctx> {
     context: &'ctx Context<'ctx>,
     binding: BindingIdentity,
@@ -659,7 +659,7 @@ pub(super) struct PleMicroBatchReady<'ctx> {
     rows: Vec<Option<leleka_cuda_driver::PleBatchRow>>,
     next: usize,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl PleMicroBatchReady<'_> {
     pub(super) fn take_ready(
         &mut self, binding: &ModelBinding, residual: &InjectedResidual,
@@ -721,7 +721,7 @@ impl PleReady {
     }
 }
 impl InputStage {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn prepare_ple_micro_input(
         binding: &ModelBinding, residual: &InjectedResidual,
         txn: &QwenStepTxn<'_, '_>,
@@ -750,7 +750,7 @@ impl InputStage {
     }
     /// Whole genuine micro-window, using Original BF16/GEMM PLE arithmetic.
     /// No pending session history escapes on numerical or transport refusal.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn apply_ple_micro_cached<'ctx>(
         binding: &ModelBinding, context: &Context<'_>,
         prior: PlePrior, sources: Vec<PleMicroInput>, cache: &DenseWeightCache<'ctx>,
@@ -913,7 +913,7 @@ fn ple_cuda_cached(
     let key = cache.ple_key(entry)?;
     let value = cache.ple_value(entry)?;
     let aux = cache.ple_aux(entry)?;
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let result = if let Some(mut queue) = cache.ple_queue(binding, context)? {
         ple_transport::compose_queued(
             &mut queue, context, key, value, aux, embedding, streams, history, failed,
@@ -923,7 +923,7 @@ fn ple_cuda_cached(
             context, key, value, aux, embedding, streams, history, failed,
         )
     };
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let result = ple_transport::compose(
         context, key, value, aux, embedding, streams, history, failed,
     );
@@ -1284,7 +1284,7 @@ mod ple_tests {
 // Original physical prompt source adapter. No fake per-row PleReady or final
 // history assigned to earlier positions; the Root chunk journal commits the
 // actual completed end state separately.
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 impl InputStage {
     pub(in crate::qwen_forward) fn prepare_original_prompt_history<'ctx>(
         binding:&ModelBinding,cache:&DenseWeightCache<'ctx>,context:&Context<'_>,

@@ -27,7 +27,7 @@ enum Role {
 }
 #[cfg(test)]
 type Observations = Vec<(Role, Box<[f32]>)>;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 type ObservedOutput = (Box<[f32]>, Observations);
 impl Role {
     fn slot(self) -> Slot {
@@ -685,7 +685,7 @@ impl<'ctx> MtpExpertWorkspace<'ctx> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod fixed_workspace_gpu {
     use super::super::mtp_expert_transport::fixed_reference;
     use super::*;

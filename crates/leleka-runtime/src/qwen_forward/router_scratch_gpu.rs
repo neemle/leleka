@@ -1,5 +1,5 @@
 //! Synthetic numerical storage proof only; no model binding or source product is fabricated.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::*;
 use leleka_cuda_driver::Driver;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};

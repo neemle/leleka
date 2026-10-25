@@ -15,9 +15,14 @@ unsafe_op_in_unsafe_fn = "deny"
 [lints.clippy]
 all = "warn"
 
-[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))'.dependencies]
 leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
 
 [[bin]]
 name = "native_expert_parity"
 path = "src/bin/native_expert_parity.rs"
+
+# Windows: thread affinity, physical-core list and the read-ahead hint come from Win32 (`src/rust_platform_win.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+leleka-libc-shim = { path = "../libc-shim" }

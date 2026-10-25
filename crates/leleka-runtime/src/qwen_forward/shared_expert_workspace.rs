@@ -8,7 +8,7 @@ use leleka_cuda_driver::{
 };
 use std::rc::Rc;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) const ALLOCATED_BYTES: usize = 42_092;
 
 pub(super) struct TargetSharedWorkspace<'ctx> {
@@ -71,7 +71,7 @@ pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()
     Ok(())
 }
 impl<'ctx> TargetSharedWorkspace<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn new(
         binding: BindingIdentity,
         owner: Rc<()>,

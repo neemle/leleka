@@ -493,7 +493,7 @@ async fn fetch(url: &str) -> Result<Vec<u8>, VisionError> {
     Ok(data)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

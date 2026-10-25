@@ -23,7 +23,7 @@ impl Nvml {
     }
 }
 
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[allow(unsafe_code)]
 mod imp {
     use super::NvmlSample;
@@ -152,7 +152,7 @@ mod imp {
     }
 }
 
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 mod imp {
     use super::NvmlSample;
     pub(super) struct Handle;

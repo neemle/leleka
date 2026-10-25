@@ -778,6 +778,6 @@ impl Command {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "qwen_shared_tail_gpu.rs"]
 mod shared_tail_gpu;

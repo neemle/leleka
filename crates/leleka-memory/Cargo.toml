@@ -13,6 +13,11 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 libc = "=0.2.190"
 
+# Windows: the memory facts come from Win32 (GlobalMemoryStatusEx, GetProcessMemoryInfo, GetSystemTimes) and are
+# rendered in the /proc text formats the governor already parses (`winproc.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
 # The workspace forbids unsafe code. This crate denies it and lets exactly one module (`lock`: mmap/mlock/mincore/madvise
 # over a file descriptor's pages, never dereferenced) opt in. Everything else (procfs parsing, planning, the pressure state
 # machine, the inventory) is safe Rust and runs under Miri.

@@ -1,5 +1,5 @@
 //! New QSA current-source lease parity; synthetic component, never ModelBinding.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::*;
 use input_scratch::INPUT_BYTES;
 use leleka_cuda_driver::Driver;

@@ -17,7 +17,7 @@ pub(crate) struct ContextHandle(usize);
     test,
     not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     ))
 ))]
@@ -188,7 +188,7 @@ fn projection_ptx(kind: ProjectionKind) -> Option<&'static [u8]> {
     test,
     all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )
 ))]
@@ -224,7 +224,7 @@ pub(crate) struct ModuleHandle(usize);
     test,
     all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )
 ))]
@@ -249,7 +249,7 @@ pub(crate) struct FunctionHandle(usize);
     test,
     all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )
 ))]
@@ -314,16 +314,16 @@ impl Drop for LaunchArguments {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 struct GrReadGuardStorage {
     addresses: [u64; 6],
     parameters: [*mut std::ffi::c_void; 6],
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) struct GrReadGuardArguments {
     storage: std::ptr::NonNull<GrReadGuardStorage>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 impl GrReadGuardArguments {
     pub(crate) fn new(handles: [BufferHandle; 6]) -> Self {
         let raw = Box::into_raw(Box::new(GrReadGuardStorage {
@@ -342,7 +342,7 @@ impl GrReadGuardArguments {
         }
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 impl Drop for GrReadGuardArguments {
     fn drop(&mut self) {
         // SAFETY: one unique owner, only dropped before launch or known completion.
@@ -575,15 +575,15 @@ pub(crate) use mmq_abi::{
 };
 
 // Closed kernel-parameter storage of the Strata-prefill GDN / native dequant modules.
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[path = "gdn_native_batch_abi.rs"]
 mod gdn_native_abi;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) use gdn_native_abi::{GdnPrefillArguments, KernelArg};
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod enabled {
@@ -2081,20 +2081,20 @@ mod enabled {
 }
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub(crate) use enabled::{Api, KarArgument, KarLevelsArgs};
 
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 pub(crate) struct Api;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 impl Api {
@@ -2755,7 +2755,7 @@ impl Drop for HeadGreedyArguments {
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "original_expert_stager_ffi.rs"]
@@ -2763,7 +2763,7 @@ pub(crate) mod original_stager;
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "original_file_expert_source_ffi.rs"]
@@ -2771,7 +2771,7 @@ pub(crate) mod original_file_source;
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "deferred_status_ffi.rs"]

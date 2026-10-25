@@ -197,7 +197,7 @@ impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
             Ok(())
         })
     }
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(super) fn finish_native_micro(
         &self,cache:&mut MoeWeightCache<'ctx>,
         finish:&mut super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,

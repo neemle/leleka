@@ -29,16 +29,16 @@ enum ChunkMoePolicy {
     ExperimentalRetainedGr,
     ExperimentalNativeIntegerIq3RetainedGr,
     ExperimentalMtpVerification,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     Layer0Diagnostic,
 }
 #[path = "executor_mtp_window.rs"]
 pub(in crate::qwen_forward) mod mtp_window;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "executor_mmq_evaluation.rs"]
 mod mmq_evaluation;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "executor_window_numeric.rs"]
 mod window_numeric;
 
@@ -60,7 +60,7 @@ fn chunk_diagnostic<T>(
 }
 
 impl QwenForward {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_chunk_on_loaded<'driver>(
         binding: &ModelBinding,
         session: &mut QwenSession<'driver>,
@@ -201,7 +201,7 @@ impl QwenForward {
             &mut cancelled,
             ChunkMoePolicy::Native,
             true,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             None,
         )?;
         if cancelled() {
@@ -245,7 +245,7 @@ impl QwenForward {
             &mut cancelled,
             ChunkMoePolicy::ExperimentalRetainedGr,
             true,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             None,
         )?;
         if cancelled() {
@@ -295,7 +295,7 @@ impl QwenForward {
             &mut cancelled,
             ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr,
             true,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             None,
         ).inspect_err(|_error| {
             #[cfg(test)]
@@ -343,7 +343,7 @@ impl QwenForward {
             cancelled,
             policy,
             false,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             None,
         )
     }
@@ -362,11 +362,11 @@ impl QwenForward {
         mut cancelled: impl FnMut() -> bool,
         policy: ChunkMoePolicy,
         windowed: bool,
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))] boundary: Option<
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] boundary: Option<
             window_numeric::BoundaryPlan,
         >,
     ) -> Result<QwenChunkTxn<'session, 'driver>> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let host_remaining = if moe_cache.uses_strata_adaptive_experts() {
             // Independent actual CPU wave and ephemeral staging coexist.
             // Both are inside the unchanged 512MiB request admission.
@@ -436,15 +436,15 @@ impl QwenForward {
         } else {
             None
         };
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let micro_gr = matches!(
             policy,
             ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
                 | ChunkMoePolicy::ExperimentalMtpVerification
         );
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let micro_gr = false;
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let host_remaining = if matches!(
             policy,
             ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
@@ -478,7 +478,7 @@ impl QwenForward {
                 QwenChunkTxn::begin(session, binding, tokens, known_next, host_remaining)
             },
         )?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if matches!(boundary, Some(window_numeric::BoundaryPlan::FullMicro2)) {
             chunk.test_use_micro2()?;
         }
@@ -547,7 +547,7 @@ impl QwenForward {
                         dense_cache,
                         start,
                     )?;
-                    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     if micro_gr
                         && !matches!(
                             policy,
@@ -567,7 +567,7 @@ impl QwenForward {
             // Complete all actual outer rows of this layer, releasing each
             // bounded window before the next. Kernel geometry remains<=64.
             let stride = if windowed { 64 } else { chunk.len() };
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             let stride = if matches!(boundary, Some(window_numeric::BoundaryPlan::FullMicro2)) {
                 2
             } else {
@@ -588,9 +588,9 @@ impl QwenForward {
                 attention
                     .try_reserve_exact(count)
                     .map_err(|_| Error::InputAllocation)?;
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let mut gr_micro_bank = None;
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let mut ple_micro = if matches!(
                     policy,
                     ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
@@ -616,7 +616,7 @@ impl QwenForward {
                 } else {
                     None
                 };
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if micro_gr {
                     let retained_bytes = count.checked_mul(227888).ok_or(Error::Overflow)?;
                     moe_cache.reserve_mmq_transient(binding, context, retained_bytes)?;
@@ -685,7 +685,7 @@ impl QwenForward {
                         ),
                     )?;
                 }
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if let Some(batch) = ple_micro.take()
                     && !batch.is_consumed()
                 {
@@ -694,7 +694,7 @@ impl QwenForward {
                 if !micro_gr {
                     for (local, prior) in previous[first..end].iter().enumerate() {
                         let index = chunk.micro_row_index(local)?;
-                        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                         if let Some(window_numeric::BoundaryPlan::CancelFirstLayerAt193 {
                             observed,
                             cancelled: latch,
@@ -738,10 +738,10 @@ impl QwenForward {
                     policy,
                     ChunkMoePolicy::ExperimentalNativeIntegerIq3RetainedGr
                 );
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let native_decode_qsa =
                     dense_cache.has_native_qsa() && descriptor.kind() == BoundLayerKind::Qsa;
-                #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let native_decode_qsa = false;
                 let mut projected = if native_prompt || native_decode_qsa {
                     // Literal prompt projections are native GEMM chains;
@@ -764,13 +764,13 @@ impl QwenForward {
                         ),
                     )?
                 };
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let mut native_moe = None;
                 let mut ffn_rows = Vec::new();
                 ffn_rows
                     .try_reserve_exact(count)
                     .map_err(|_| Error::InputAllocation)?;
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if let Some(bank) = gr_micro_bank {
                     for slot in &mut previous[first..end] {
                         let _ = slot.take();
@@ -918,11 +918,11 @@ impl QwenForward {
                                                     }
                                                     BoundLayerKind::Qsa => {
                                                         let attention = {
-                                                            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+                                                            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
                                                             let native = dense_cache.has_native_qsa().then_some(dense_cache).map(|cache|
                                                                 diagnose(ForwardPhase::QsaAttention,layer.get(),pos,
                                                                     QsaAttentionStage::decode_native(binding,layer,residual.ready(),txn,cache))).transpose()?;
-                                                            #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+                                                            #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
                                                             let native = None;
                                                             if let Some(completed)=native { completed } else {
                                                                 let prior = txn.qsa_prior(layer)?;
@@ -1041,11 +1041,11 @@ impl QwenForward {
                                                 }
                                                 BoundLayerKind::Qsa => {
                                                     let attention = {
-                                                        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+                                                        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
                                                         let native = dense_cache.has_native_qsa().then_some(dense_cache).map(|cache|
                                                             diagnose(ForwardPhase::QsaAttention,layer.get(),pos,
                                                                 QsaAttentionStage::decode_native(binding,layer,residual.ready(),txn,cache))).transpose()?;
-                                                        #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+                                                        #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
                                                         let native = None;
                                                         if let Some(completed)=native { completed } else {
                                                             let prior = txn.qsa_prior(layer)?;
@@ -1153,7 +1153,7 @@ impl QwenForward {
                 }
                 drop(projected);
                 drop(attention);
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if matches!(policy, ChunkMoePolicy::Layer0Diagnostic) {
                     if layer.get() != 0 {
                         return Err(Error::IdentityMismatch);
@@ -1165,7 +1165,7 @@ impl QwenForward {
                     return Err(Error::Unsupported(Stage::Executor));
                 }
                 let experts = chunk_diagnostic("moe-experts", Some(layer.get()), first, count, {
-                    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     let native_result = if native_prompt {
                         Some(MoeExpertStage::execute_chunk_mmq_native_prompt(
                             binding,
@@ -1180,7 +1180,7 @@ impl QwenForward {
                     } else {
                         None
                     };
-                    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                     let native_result: Option<
                         Result<Vec<super::super::moe_expert::ExpertReady>>,
                     > = None;
@@ -1188,7 +1188,7 @@ impl QwenForward {
                         result
                     } else {
                         match policy {
-                            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                             ChunkMoePolicy::Layer0Diagnostic => {
                                 return Err(Error::IdentityMismatch);
                             }
@@ -1217,11 +1217,11 @@ impl QwenForward {
                         }
                     }
                 });
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let cleanup = native_moe
                     .take()
                     .map_or(Ok(()), |products| products.release());
-                #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let cleanup = Ok(());
                 if cleanup.is_err() {
                     moe_cache.note_transport_failure();
@@ -1281,7 +1281,7 @@ impl QwenForward {
             if let Some(owner) = gdn_device.take() {
                 chunk.finish_gdn_chunk(owner, binding, dense_cache)?;
             }
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if matches!(boundary, Some(window_numeric::BoundaryPlan::FirstLayer))
                 && layer.get() == 0
             {
@@ -1292,7 +1292,7 @@ impl QwenForward {
         if cancelled() {
             return Err(Error::Unsupported(Stage::Executor));
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if verification_lease.is_some() {
             chunk.materialize_device_gdn_observer(binding, dense_cache, &mut cancelled)?;
         }
@@ -1307,7 +1307,7 @@ impl QwenForward {
                 1,
                 output.logits_cached(binding, residual, txn, Some(dense_cache)),
             )?;
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             output.test_reset_replay_capture(&logits)?;
             txn.finish_forward(logits)
         };
@@ -1323,7 +1323,7 @@ impl QwenForward {
 /// Causal attention advances once in the real chunk journal. Its completed
 /// blocks are coupled to the retained GR bank, which then performs one whole
 /// FFN read before actual per-row routing. No detached row is reconstructed.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
     binding: &ModelBinding,
@@ -1632,7 +1632,7 @@ fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                     }
                     BoundLayerKind::Qsa => {
                         let result = {
-                            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                             let native = cache
                                 .has_native_qsa()
                                 .then_some(cache)
@@ -1651,7 +1651,7 @@ fn prepare_micro_ffn_rows<'source, 'ctx, 'driver>(
                                     )
                                 })
                                 .transpose()?;
-                            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                             let native = None;
                             if let Some(completed) = native {
                                 completed
@@ -1832,13 +1832,13 @@ fn prepare_q6_layer_columns<'source, 'ctx>(
         }
     }
     for role in roles {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let rows = if retain_gdn_qkv && matches!(role, Role::GdnQkv) {
             q6_attention_columns::project_retained(binding, cache, chunk, layer, &inputs)?
         } else {
             q6_attention_columns::project(binding, cache, chunk, layer, &inputs, role)?
         };
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let rows = {
             let _ = retain_gdn_qkv;
             q6_attention_columns::project(binding, cache, chunk, layer, &inputs, role)?
@@ -1857,7 +1857,7 @@ fn prepare_q6_layer_columns<'source, 'ctx>(
 
 /// Root-only observer entry on the already loaded pinned operator. No model
 /// opening or second serving process; exact words/counts only, never tensors.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
     binding: &ModelBinding,
@@ -2117,7 +2117,7 @@ pub(in crate::qwen_forward) fn check_chunk_on_loaded<'driver>(
     );
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "executor_native_mmq_evaluation.rs"]
 mod native_mmq_evaluation;
 
@@ -2164,7 +2164,7 @@ fn read_chunk_attention_ffn<'cache, 'ctx>(
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl QwenForward {
     pub(crate) fn test_layer0_pair_on_loaded<'driver>(
         binding: &ModelBinding,

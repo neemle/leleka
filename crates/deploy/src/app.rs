@@ -25,11 +25,32 @@ fn is_root() -> bool {
     }
 }
 
+/// The command line of `leleka`. On Windows the WSL2 route (`winfront`) takes the deployment commands first.
 pub async fn main_with(args: Vec<String>) -> i32 {
+    #[cfg(windows)]
+    if let Some(code) = crate::winfront::dispatch(&args).await {
+        return code;
+    }
+    main_native(args).await
+}
+
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("USERPROFILE").map(PathBuf::from)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+/// The commands on this host itself: systemd or foreground on Linux, foreground on Windows (`--native`).
+pub async fn main_native(args: Vec<String>) -> i32 {
     let var = env_var;
     let environment = Environment {
         root: is_root(),
-        home: std::env::var_os("HOME").map(PathBuf::from),
+        home: home_dir(),
         var: &var,
     };
     let command = match parse(&args, &environment) {
@@ -321,11 +342,27 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         "  logs       {}  (leleka.log, engine.log, gateway.log, api.log)\n",
         ctx.paths.logs().display()
     ));
+    if ctx.facts.os == "windows" {
+        text.push_str(&format!(
+            "  try        {}
+",
+            powershell_try(&key_file, &ctx.opts.ports.api, &config.model_id)
+        ));
+        eprintln!("{text}");
+        return;
+    }
     text.push_str(&format!(
         "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" -H 'content-type: application/json' \\\n               -d '{{\"model\":\"{}\",\"input\":\"hello\",\"max_output_tokens\":32}}' http://{}/v1/responses\n",
         config.model_id, ctx.opts.ports.api
     ));
     eprintln!("{text}");
+}
+
+/// A PowerShell one-liner that sends one request to the API (the key file may be a UNC path into WSL).
+pub fn powershell_try(key_file: &str, api: &str, model: &str) -> String {
+    format!(
+        "$k=(Get-Content -Raw '{key_file}').Trim(); Invoke-RestMethod -Method Post -Uri http://{api}/v1/responses -Headers @{{Authorization=\"Bearer $k\"}} -ContentType 'application/json' -Body '{{\"model\":\"{model}\",\"input\":\"hello\",\"max_output_tokens\":32}}'"
+    )
 }
 
 /// Which systemd unit of this deployment exists (system first), judged by the unit file.
@@ -350,7 +387,6 @@ async fn status(opts: UpOptions) -> i32 {
         .and_then(|t| serde_json::from_str(&t).ok());
     let ready = steps::probe_ready_at(&paths, &api).await;
     let gateway = if ready { steps::fetch_status(&paths, &api).await } else { None };
-    let machine = gateway.as_ref().map(|g| g["machine"].clone()).filter(Value::is_object);
     let unit = match installed_scope(&paths) {
         Some(scope) => {
             let mut command = tokio::process::Command::new("systemctl");
@@ -366,21 +402,41 @@ async fn status(opts: UpOptions) -> i32 {
         }
         None => None,
     };
-    if opts.json {
+    print_status(
+        opts.json,
+        ready,
+        unit.map(|state| (paths.unit_name().to_owned(), state)),
+        status,
+        gateway.as_ref(),
+        &paths.run_dir().display().to_string(),
+    )
+}
+
+/// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not ready.
+pub fn print_status(
+    json: bool,
+    ready: bool,
+    unit: Option<(String, String)>,
+    supervisor: Option<Value>,
+    gateway: Option<&Value>,
+    run_dir: &str,
+) -> i32 {
+    let machine = gateway.map(|g| g["machine"].clone()).filter(Value::is_object);
+    if json {
         println!(
             "{}",
             serde_json::to_string_pretty(
-                &json!({"ready": ready, "unit": unit, "supervisor": status, "machine": machine,
-                        "prefix_cache": gateway.as_ref().map(|g| g["prefix_cache"].clone())})
+                &json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state), "supervisor": supervisor, "machine": machine,
+                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone())})
             )
             .expect("serializable")
         );
     } else {
         println!("ready: {ready}");
-        if let Some(unit) = unit {
-            println!("systemd unit {}: {unit}", paths.unit_name());
+        if let Some((name, state)) = unit {
+            println!("systemd unit {name}: {state}");
         }
-        match status {
+        match supervisor {
             Some(s) => println!(
                 "supervisor: phase {} (pid {}), engine restarts {}, updated {}
   {}",
@@ -393,10 +449,7 @@ async fn status(opts: UpOptions) -> i32 {
                     .unwrap_or_default(),
                 s["message"].as_str().unwrap_or("")
             ),
-            None => println!(
-                "supervisor: no status file in {} (never started?)",
-                paths.run_dir().display()
-            ),
+            None => println!("supervisor: no status file in {run_dir} (never started?)"),
         }
         if let Some(machine) = &machine {
             print!("{}", render_machine(machine));
@@ -421,12 +474,17 @@ async fn reconfigure(opts: UpOptions, settings: String) -> i32 {
         eprintln!("leleka: cannot reach the API address {api}");
         return 1;
     };
+    send_reconfigure(address, key.trim_end(), &settings, opts.json).await
+}
+
+/// POST the settings document to the gateway at `address` (a loopback address) and print the answer. Shared with the WSL bridge.
+pub async fn send_reconfigure(address: std::net::SocketAddr, key: &str, settings: &str, json: bool) -> i32 {
     eprintln!("leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)");
-    let response = crate::http::post_json(address, "/v1/reconfigure", Some(key.trim_end()), &settings, std::time::Duration::from_secs(1900)).await;
+    let response = crate::http::post_json(address, "/v1/reconfigure", Some(key), settings, std::time::Duration::from_secs(1900)).await;
     match response {
         Ok(response) => {
             let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
-            if opts.json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&document).unwrap_or(response.body));
             } else if response.status == 200 {
                 println!("reconfigured; the engine runs with:");
@@ -662,12 +720,45 @@ async fn down(opts: UpOptions) -> i32 {
             }
         }
         None => {
-            eprintln!(
-                "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
-            );
-            0
+            #[cfg(windows)]
+            {
+                return stop_foreground(&paths).await;
+            }
+            #[cfg(not(windows))]
+            {
+                eprintln!(
+                    "leleka: no systemd unit is installed for this deployment; a foreground service stops with Ctrl-C (SIGINT/SIGTERM drain the API, then stop the gateway and the engine)"
+                );
+                0
+            }
         }
     }
+}
+
+/// Windows: a supervisor in another console cannot be sent Ctrl-C, so it watches for a stop file in its run directory.
+#[cfg(windows)]
+async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
+    if !crate::plan::service_running(paths) {
+        eprintln!("leleka: no running supervisor for {} (Ctrl-C stops one that runs in a terminal)", paths.dirs.state.display());
+        return 0;
+    }
+    let request = paths.run_dir().join(supervisor::STOP_REQUEST_FILE);
+    if let Err(error) = std::fs::write(&request, b"stop
+") {
+        eprintln!("leleka: cannot write {}: {error}", request.display());
+        return 1;
+    }
+    eprintln!("leleka: stop requested: the API drains first, then the gateway and the engine");
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(120) {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        if !crate::plan::service_running(paths) {
+            eprintln!("leleka: stopped");
+            return 0;
+        }
+    }
+    eprintln!("leleka: the supervisor is still draining after 120 s; check `leleka status`");
+    1
 }
 
 #[cfg(test)]

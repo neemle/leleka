@@ -6,7 +6,7 @@ pub(in crate::qwen_forward) const SCRATCH_BYTES: usize = 108_544;
 const SIZES: [usize; 5] = [Q * 4, Q * 4, Q * 4, Q * 4, 2560 * 4];
 pub(in crate::qwen_forward) struct QsaAttentionScratch<'ctx> {
     binding: BindingIdentity,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     completed_rows: Cell<u64>,
     buffers: ScratchBuffers<'ctx>,
 }
@@ -30,14 +30,14 @@ impl<'ctx> QsaAttentionScratch<'ctx> {
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
         Ok(Self { binding: binding.identity(),
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             completed_rows: Cell::new(0),
             buffers: ScratchBuffers::new(context, failed)? })
     }
     pub(in crate::qwen_forward) fn allocated_bytes(&self) -> usize {
         self.buffers.roles.iter().flatten().map(DeviceBuffer::len).sum()
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn completed_rows(&self) -> u64 { self.completed_rows.get() }
     pub(in crate::qwen_forward) fn close(self) -> Result<()> { self.buffers.close() }
     fn lease<'slot, 'prepared>(
@@ -195,7 +195,7 @@ impl QsaAttentionStage {
             return Self::decode(binding, layer, prepared, txn, cache);
         };
         if !cache.has_qsa_selected() { return Self::decode(binding, layer, prepared, txn, Some(cache)); }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(crate::qwen_forward::owner_wall_profile::Stage::Qsa);
         txn.validate_binding(&binding.identity())?;
         prepared.validate_binding(&binding.identity())?;
@@ -223,13 +223,13 @@ impl QsaAttentionStage {
         loan.validate(binding, context)?;
         txn.validate_binding(&binding.identity())?;
         txn.validate_input(prepared.identity().token(), prepared.identity().position())?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         loan.slot.completed_rows.set(loan.slot.completed_rows.get().saturating_add(1));
         drop(loan);
         Ok(QsaReady { identity: prepared.identity(), binding: binding.identity(), output })
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "qsa_attention_scratch_gpu.rs"]
 mod gpu;

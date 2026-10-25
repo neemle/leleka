@@ -69,7 +69,14 @@ pub fn available_memory() -> Option<u64> {
         let file = std::fs::File::open("/proc/meminfo").ok()?;
         mem_available(std::io::BufReader::new(file))
     }
-    #[cfg(not(target_os = "linux"))]
+    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+    #[cfg(target_os = "windows")]
+    {
+        use leleka_memory::ProcSource;
+        let text = leleka_memory::RealProc.read("/proc/meminfo").ok()?;
+        mem_available(text.as_bytes())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         None
     }
@@ -81,6 +88,15 @@ mod tests {
 
     fn parse(text: &str) -> Option<u64> {
         mem_available(text.as_bytes())
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_renders_the_proc_meminfo_text_the_guards_parse() {
+        use leleka_memory::ProcSource;
+        let text = leleka_memory::RealProc.read("/proc/meminfo").unwrap();
+        let available = mem_available(text.as_bytes()).expect("MemAvailable");
+        assert!(available > (64 << 20));
     }
 
     // Ported from conversation_memory_test.cpp, check for check.
@@ -165,7 +181,7 @@ mod tests {
     fn provider_returns_bytes_or_unknown() {
         let available = available_memory();
         assert!(available.is_none() || memory_admit(available, 0, 0));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         assert_eq!(available, None);
     }
 }

@@ -18,7 +18,7 @@ pub mod manager;
 mod manager_tests;
 pub mod memory;
 pub mod model;
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub mod original;
 pub mod resident;
 pub mod retention;

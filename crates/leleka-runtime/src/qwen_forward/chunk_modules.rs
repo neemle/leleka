@@ -2,16 +2,16 @@
 use super::contract::{Error, Result};
 use super::qsa_index::driver_error;
 use leleka_cuda_driver::Context;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use std::cell::{RefCell, RefMut};
 use std::{cell::Cell, rc::Rc};
 
 pub(super) struct ChunkModules<'ctx> {
     context: &'ctx Context<'ctx>,
     failed: Rc<Cell<bool>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     q6: RefCell<Option<leleka_cuda_driver::q6_layer_preview::Batch<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     gr: RefCell<Option<leleka_cuda_driver::GrBatchModule<'ctx>>>,
 }
 impl<'ctx> ChunkModules<'ctx> {
@@ -19,9 +19,9 @@ impl<'ctx> ChunkModules<'ctx> {
         Self {
             context,
             failed,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             q6: RefCell::new(None),
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             gr: RefCell::new(None),
         }
     }
@@ -45,7 +45,7 @@ impl<'ctx> ChunkModules<'ctx> {
         }
         Ok(())
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn q6(
         &self,
         context: &Context<'_>,
@@ -74,7 +74,7 @@ impl<'ctx> ChunkModules<'ctx> {
         }
         RefMut::filter_map(slot, Option::as_mut).map_err(|_| Error::IdentityMismatch)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn gr(
         &self,
         context: &Context<'_>,
@@ -105,7 +105,7 @@ impl<'ctx> ChunkModules<'ctx> {
     }
     fn release(&mut self) -> Result<()> {
         let mut failure = None;
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             if let Some(module) = self.q6.get_mut().take()
                 && let Err(error) = module.close()

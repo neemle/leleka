@@ -19,9 +19,9 @@ mod state;
 #[path = "mtp_kv_only.rs"]
 mod kv_only;
 pub(super) use kv_only::produce_chunk_kv_only;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use state::MtpChunkNumericSnapshot;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use state::PrefixDraftSnapshot;
 pub(super) use state::{DenseKv, MtpChunkStage, MtpSession, MtpKvPrefill, ReadyMtpKvPrefill};
 
@@ -145,7 +145,7 @@ impl MtpInput {
         streams: &[f32],
         cache: &MoeWeightCache<'_>,
     ) -> Result<Self> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::MtpInput,
         );

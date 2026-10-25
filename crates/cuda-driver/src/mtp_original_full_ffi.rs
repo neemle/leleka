@@ -47,7 +47,7 @@ const _: () = {
 impl Copy2D{pub(crate) fn q_split(src:u64,dst:u64)->Self{Self{src_x:0,src_y:0,src_type:2,src_host:std::ptr::null(),src_dev:src,src_array:std::ptr::null_mut(),src_pitch:512*4,dst_x:0,dst_y:0,dst_type:2,dst_host:std::ptr::null_mut(),dst_dev:dst,dst_array:std::ptr::null_mut(),dst_pitch:256*4,width:256*4,height:24}}}
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod enabled {
@@ -341,19 +341,19 @@ mod enabled {
 }
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub(crate) use enabled::Module;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 pub(crate) struct Module;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 impl Module {

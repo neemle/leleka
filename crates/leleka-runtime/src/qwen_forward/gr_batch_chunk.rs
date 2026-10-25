@@ -582,7 +582,7 @@ impl GrStage {
         rows: Vec<GrBatchRow>,
         cache: &DenseWeightCache<'_>,
     ) -> Result<Vec<InjectedResidual>> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Gr,
         );
@@ -620,7 +620,7 @@ impl GrStage {
             blocks.extend_from_slice(&row.block);
             injects.extend_from_slice(&row.ready.inject);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             let shape = match rows.len() {
                 1 => Some(leleka_cuda_driver::GrBatchInjectShape::T1),
@@ -672,7 +672,7 @@ impl GrStage {
                     )?);
                 }
                 cache.retained_context(binding, context)?;
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 cache.test_record_gr_batch_completed(binding, context)?;
                 return Ok(completed);
             }
@@ -684,7 +684,7 @@ impl GrStage {
             output = Some(upload_f32(context, &blocks)?);
             injection = Some(upload_f32(context, &injects)?);
             candidate = Some(context.allocate(rows.len() * 40960).map_err(driver_error)?);
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             cache
                 .chunk_modules(binding, context)?
                 .gr(context)?
@@ -696,7 +696,7 @@ impl GrStage {
                     candidate.as_mut().ok_or(Error::CudaExecution)?,
                 )
                 .map_err(driver_error)?;
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
             context
                 .gr_batch_inject_residual_f32(
                     rows.len(),

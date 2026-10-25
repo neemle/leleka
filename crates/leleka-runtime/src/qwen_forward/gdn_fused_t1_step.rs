@@ -28,7 +28,7 @@ impl GdnStage {
         fused: &mut GdnFusedT1<'ctx>,
         projection: Option<&mut super::super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<GdnReady> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Gdn,
         );

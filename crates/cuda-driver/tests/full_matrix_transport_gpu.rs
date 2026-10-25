@@ -2,7 +2,7 @@
 //! This is geometry/transport proof, not full-model quality or throughput.
 #![cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 use leleka_cuda_driver::{

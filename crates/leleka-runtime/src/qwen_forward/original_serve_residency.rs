@@ -924,7 +924,15 @@ fn pin_resident_complement(
     budget_gib: f64,
 ) -> Result<()> {
     const GIB: f64 = 1_073_741_824.0;
-    let available = std::fs::read_to_string("/proc/meminfo")
+    #[cfg(not(target_os = "windows"))]
+    let meminfo = std::fs::read_to_string("/proc/meminfo");
+    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+    #[cfg(target_os = "windows")]
+    let meminfo = {
+        use leleka_memory::ProcSource;
+        leleka_memory::RealProc.read("/proc/meminfo")
+    };
+    let available = meminfo
         .ok()
         .and_then(|t| {
             t.lines()

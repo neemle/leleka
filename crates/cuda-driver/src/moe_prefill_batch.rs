@@ -1530,7 +1530,7 @@ mod tests {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "moe_prefill_batch_gpu.rs"]

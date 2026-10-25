@@ -613,7 +613,7 @@ mod tests {
 
 #[cfg(all(
     test,
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64",
     feature = "cuda-driver"
 ))]

@@ -150,7 +150,7 @@ pub(super) fn inject_replace_residual<'ctx>(
     block: &[f32],
     inject: &[f32; 4],
 ) -> Result<Box<[f32]>> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         crate::qwen_forward::owner_wall_profile::Stage::Gr,
     );
@@ -329,6 +329,6 @@ impl GrStage {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gr_retained_handoff_gpu.rs"]
 mod installed;

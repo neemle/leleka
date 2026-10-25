@@ -443,6 +443,14 @@ pub struct OriginalExpertStager<'ctx> {
     external: bool,
     stream_events: Option<Arc<stream_all::EventBank>>,
 }
+#[cfg(windows)]
+fn available_memory() -> Result<usize> {
+    libc::physical_memory()
+        .and_then(|(_, available)| usize::try_from(available).ok())
+        .filter(|n| *n > 0)
+        .ok_or(Error::BudgetExceeded)
+}
+#[cfg(unix)]
 fn available_memory() -> Result<usize> {
     let mut text = String::new();
     std::fs::File::open("/proc/meminfo")

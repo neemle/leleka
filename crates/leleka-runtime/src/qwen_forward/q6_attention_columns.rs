@@ -2,7 +2,7 @@
 //! Actual GR producers are borrowed until each corresponding row is consumed.
 //! Full finite readback is retained; consuming GDN uploads that certified row.
 #![allow(dead_code)]
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::qsa_index::{download, driver_error};
 use super::{
     contract::{Error, LayerId, Result, Stage},
@@ -227,7 +227,7 @@ fn project_impl<'source, 'ctx>(
     role: Role,
     retain: bool,
 ) -> Result<Vec<ProjectionRow<'source, 'ctx>>> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         if role == Role::GdnQkv {
             crate::qwen_forward::owner_wall_profile::Stage::Gdn
@@ -376,7 +376,7 @@ fn numeric<'ctx>(
     tokens: usize,
     modules: &super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<Box<[f32]>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
         let failed = modules.failure_flag();
         use leleka_cuda_driver::q6_layer_preview::Prepared;
@@ -494,7 +494,7 @@ fn numeric<'ctx>(
         }
         operation.and_then(|output| cleanup.map(|()| output))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     {
         let _ = (context, matrix, columns, rows, tokens, modules);
         Err(Error::Unsupported(Stage::Executor))
@@ -513,7 +513,7 @@ fn numeric_retained<'ctx>(
     tokens: usize,
     modules: &super::chunk_modules::ChunkModules<'ctx>,
 ) -> Result<DeviceBuffer<'ctx>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
         let failed = modules.failure_flag();
         use leleka_cuda_driver::q6_layer_preview::Prepared;
@@ -594,7 +594,7 @@ fn numeric_retained<'ctx>(
             }
         }
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     {
         let _ = (context, matrix, columns, rows, tokens, modules);
         Err(Error::Unsupported(Stage::Executor))

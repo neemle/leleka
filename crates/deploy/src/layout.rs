@@ -13,6 +13,7 @@
 use crate::profile::{ARCHIVE_BYTES, SHARD_BYTES};
 use std::path::{Path, PathBuf};
 
+#[cfg(not(windows))]
 pub const BINARIES: [&str; 6] = [
     "leleka",
     "strata-next",
@@ -20,6 +21,15 @@ pub const BINARIES: [&str; 6] = [
     "leleka-daemon",
     "leleka-cli",
     "leleka-seal-exec",
+];
+/// Windows: five programs (the sealed-memfd shim `leleka-seal-exec` is Linux-only; the file-backed archive needs none).
+#[cfg(windows)]
+pub const BINARIES: [&str; 5] = [
+    "leleka.exe",
+    "strata-next.exe",
+    "leleka-inference.exe",
+    "leleka-daemon.exe",
+    "leleka-cli.exe",
 ];
 pub const SHARD_NAMES: [&str; 2] = [
     "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
@@ -34,6 +44,15 @@ pub const MTP_PROFILE: &str = "qwen4exp-kar-ple-mtp-v1";
 pub const MODEL_DIGEST: &str =
     "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3";
 
+/// The file name of a program of this deployment on the current OS.
+pub fn binary_file_name(name: &str) -> String {
+    if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dirs {
     pub prefix: PathBuf,
@@ -45,6 +64,29 @@ impl Dirs {
     /// Defaults: root gets `/opt/leleka`, `/var/lib/leleka`; a user gets XDG-style directories under `$HOME`.
     /// Environment overrides: `LELEKA_PREFIX`, `LELEKA_STATE`, `LELEKA_ASSETS`.
     pub fn defaults(root: bool, home: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Dirs {
+        #[cfg(windows)]
+        {
+            let _ = root;
+            // Everything under the user profile (`%LOCALAPPDATA%\leleka`): the key and the tokens inherit the profile's ACL,
+            // which excludes other users. The model volume (140 GB) is better put on a big disk with `--assets D:\leleka`.
+            let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
+            let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| {
+                home.map(|h| h.join("AppData").join("Local"))
+                    .unwrap_or_else(|| PathBuf::from("C:\\leleka-data"))
+            });
+            let base = local.join("leleka");
+            return Dirs {
+                prefix: pick("LELEKA_PREFIX", base.clone()),
+                state: pick("LELEKA_STATE", base.join("state")),
+                assets: pick("LELEKA_ASSETS", base.join("assets")),
+            };
+        }
+        #[cfg(not(windows))]
+        Self::unix_defaults(root, home, env)
+    }
+
+    #[cfg_attr(windows, allow(dead_code))]
+    fn unix_defaults(root: bool, home: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) -> Dirs {
         let pick = |name: &str, fallback: PathBuf| env(name).map(PathBuf::from).unwrap_or(fallback);
         if root {
             Dirs {
@@ -76,8 +118,9 @@ impl Paths {
     pub fn bin_dir(&self) -> PathBuf {
         self.dirs.prefix.join("bin")
     }
+    /// `PREFIX/bin/NAME` (`NAME.exe` on Windows; the suffix is added when missing).
     pub fn bin(&self, name: &str) -> PathBuf {
-        self.bin_dir().join(name)
+        self.bin_dir().join(binary_file_name(name))
     }
     pub fn cublas_dir(&self) -> PathBuf {
         self.dirs.prefix.join("lib/cublas")
@@ -181,6 +224,25 @@ pub fn missing_asset_bytes(paths: &Paths) -> (u64, u64) {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_defaults_live_under_the_profile() {
+        let none = |_: &str| None;
+        let dirs = Dirs::defaults(false, Some(Path::new("C:\\Users\\para")), &none);
+        assert_eq!(dirs.state, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka\\state"));
+        assert_eq!(dirs.prefix, PathBuf::from("C:\\Users\\para\\AppData\\Local\\leleka"));
+        let overridden = Dirs::defaults(false, None, &|name| match name {
+            "LOCALAPPDATA" => Some("D:\\Local".to_owned()),
+            "LELEKA_ASSETS" => Some("E:\\models".to_owned()),
+            _ => None,
+        });
+        assert_eq!(overridden.assets, PathBuf::from("E:\\models"));
+        assert_eq!(overridden.state, PathBuf::from("D:\\Local\\leleka\\state"));
+        assert_eq!(binary_file_name("leleka"), "leleka.exe");
+        assert_eq!(binary_file_name("leleka.exe"), "leleka.exe");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn defaults_follow_the_user() {
         let none = |_: &str| None;
@@ -208,7 +270,7 @@ mod tests {
         let paths = dirs.paths();
         assert_eq!(
             paths.bin("leleka-inference"),
-            PathBuf::from("/opt/leleka/bin/leleka-inference")
+            PathBuf::from("/opt/leleka/bin").join(binary_file_name("leleka-inference"))
         );
         assert_eq!(
             paths.kar_provenance(),

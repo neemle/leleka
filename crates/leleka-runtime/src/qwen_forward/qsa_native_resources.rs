@@ -8,6 +8,7 @@ use leleka_cuda_driver::{
     Context, QsaNativeDecode, QsaNativeGate, QsaPromptAttention, QsaPromptIndexWorkspace,
     QsaPromptKv, QsaPromptStage,
 };
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
 use std::{cell::Cell, fs::File, io::Read, rc::Rc};
 const LAYERS: usize = 12;
 /// Byte sizes of one layer's canonical host image for the serving context (262144 cells unless configured),
@@ -202,11 +203,18 @@ fn admit_host(bytes: usize) -> Result<()> {
         .checked_add(FUTURE_HEADROOM)
         .ok_or(Error::Overflow)?;
     let mut text = String::new();
+    #[cfg(not(target_os = "windows"))]
     File::open("/proc/meminfo")
         .map_err(|_| Error::InputAllocation)?
         .take(65537)
         .read_to_string(&mut text)
         .map_err(|_| Error::InputAllocation)?;
+    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+    #[cfg(target_os = "windows")]
+    {
+        use leleka_memory::ProcSource;
+        text = leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)?;
+    }
     if text.len() > 65536 {
         return Err(Error::InputAllocation);
     }

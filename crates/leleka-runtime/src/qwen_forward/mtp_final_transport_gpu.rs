@@ -1,5 +1,5 @@
 //! Independent original re-upload chain versus invocation-local final transport.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::*;
 use crate::qwen_forward::qsa_index::{upload, upload_bytes};
 use leleka_cuda_driver::Driver;

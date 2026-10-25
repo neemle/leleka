@@ -325,6 +325,7 @@ mod tests {
         );
     }
     #[test]
+    #[cfg(unix)] // Windows byte-range locks make the open journal unreadable for the comparison read; the leleka-cli journal is not part of serving
     fn append_failure_preserves_existing_evidence() {
         let t = Temp::new();
         let p = profile();

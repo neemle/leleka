@@ -493,9 +493,9 @@ fn compose_observed(
 mod mtp_expert_transport_gpu;
 
 // Test-only old allocation path. No serving arithmetic or ownership changes.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) type FixedReference = (Box<[f32]>, Vec<(String, Box<[f32]>)>);
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn fixed_reference(
     context: &Context<'_>,
     bank: &DeviceBuffer<'_>,

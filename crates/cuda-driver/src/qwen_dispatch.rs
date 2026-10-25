@@ -217,7 +217,7 @@ fn prepare_pair<B: Backend>(backend: &B, cache: &Cache, assets: [&Asset; 2]) -> 
 /// Resolve the fixed layer-read set privately. Existing independent slots are
 /// retained; no newly loaded member is published until all six entries resolve
 /// and the previous context is restored. There is no caller-selected operation.
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 fn prepare_gr_read_set(context: &Context<'_>, assets: [&Asset; 5]) -> Result<[FixedKernel; 6]> {
     use crate::FixedOperation;
     let guard_slot = context.kernel_slot(FixedOperation::GrReadFinite);
@@ -1719,11 +1719,11 @@ impl Context<'_> {
         {
             return Err(Error::BudgetExceeded);
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
         {
             return Err(Error::UnsupportedPlatform);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let assets = std::array::from_fn(|i| admitted[i].0);
             let kernels = prepare_gr_read_set(self, assets)?;
@@ -2069,7 +2069,7 @@ mod tests {
 
     #[cfg(not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )))]
     #[test]
@@ -2304,7 +2304,7 @@ mod tests {
 
     #[cfg(not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )))]
     #[test]
@@ -2375,7 +2375,7 @@ mod tests {
 
     #[cfg(not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )))]
     #[test]
@@ -3089,7 +3089,7 @@ mod tests {
     }
     #[cfg(not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )))]
     #[test]
@@ -3252,7 +3252,7 @@ mod tests {
 
     #[cfg(not(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     )))]
     #[test]
@@ -3369,7 +3369,7 @@ pub(crate) mod batch_gr_preview;
 
 #[cfg(all(
     test,
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64",
     feature = "cuda-driver"
 ))]
@@ -3546,7 +3546,7 @@ mod queued_gr_installed {
 
 #[cfg(all(
     test,
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64",
     feature = "cuda-driver"
 ))]
@@ -3812,23 +3812,23 @@ pub(crate) mod gdn_closed_queue;
 
 // Closed batched GDN program of the Strata PREFILL path (option B); needs the
 // Root-built PTX images and pins, so it is wired in last (see gdn_native_batch.rs).
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[path = "gdn_native_batch.rs"]
 pub(crate) mod gdn_native_batch;
 
 // Closed batched MoE router + shared-expert program of the Strata PREFILL path; needs the Root-built PTX image and
 // pin, so it is wired in last (see moe_prefill_batch.rs).
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[path = "moe_prefill_batch.rs"]
 pub(crate) mod moe_prefill_batch;
 
 // Closed single-token fused GDN program of the Original Strata engine (default `no_fused_gdn = false`); needs the
 // Root-built PTX image and pin, so it is wired in last (see gdn_fused_t1.rs).
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[path = "gdn_fused_t1.rs"]
 pub(crate) mod gdn_fused_t1;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 #[path = "gr_batch_inject_workspace.rs"]
 pub(crate) mod gr_batch_inject_workspace;
 

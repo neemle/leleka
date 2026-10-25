@@ -12,11 +12,11 @@ use crate::model_binding::qwen4exp_input::{
     BindingIdentity, BoundLayerKind, GdnMatrixKind, GdnMatrixRole, GdnWeights, GrRole, GrWeights,
     ModelBinding, PleMatrixRole, PleWeights, QsaMatrixKind, QsaMatrixRole, QsaWeights,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::GrBatchInjectWorkspace;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::OriginalVerifyGdnWeights;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use leleka_cuda_driver::{
     OriginalVerifyGdnProjections, OriginalVerifyGeometry, OriginalVerifyNativeMatrix,
     OriginalVerifyProjBinding, OriginalVerifyQsaProjections,
@@ -28,7 +28,7 @@ use std::{
 };
 const RESERVE: usize = 128 * 1024 * 1024;
 // Verifier-window GR/PLE and QSA weight bindings over this cache's own allocations.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "dense_original_verify.rs"]
 mod original_verify_weights;
 #[derive(Clone, Copy, Default)]
@@ -85,25 +85,25 @@ pub(crate) struct DenseWeightCache<'ctx> {
     qsa_keys: Option<RefCell<QsaIndexKeyCache<'ctx>>>,
     qsa_selected: Option<RefCell<QsaSelectedCache<'ctx>>>,
     router_scratch: Option<RefCell<RouterScratch<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     gr_batch_workspace: Option<RefCell<GrBatchInjectWorkspace<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     ple_queue: Option<RefCell<leleka_cuda_driver::PleClosedQueue<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_prompt_capacity: usize,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_batch_workspace: Option<RefCell<leleka_cuda_driver::NativeBatchWorkspace<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     ple_batch_queue: Option<RefCell<leleka_cuda_driver::PleBatchQueue<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     gdn_batch_resources: Option<RefCell<super::gdn::prefill_batch::GdnBatchResources<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     qsa_native_workspace: Option<RefCell<leleka_cuda_driver::QsaNativeBatchWorkspace<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_qsa: Option<RefCell<super::qsa_native_resources::NativeQsaResources<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_gdn_fused: Option<Rc<RefCell<leleka_cuda_driver::GdnFusedT1<'ctx>>>>,
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     gr_batch_completed: Cell<u64>,
     qsa: Vec<Option<QsaResident>>,
     gr: Vec<GrResident>,
@@ -115,14 +115,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
         Self::new_with_selected(binding, context, false)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
         Self::new_with_selected(binding, context, true)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -142,7 +142,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         result.gdn_four_borrow = true;
         Ok(result)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router_gr_batch(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -158,7 +158,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(result)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router_gr_batch_qk(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -178,14 +178,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
         // Caller creates its real PrefixPlan/preload only AFTER this factory.
         Ok(result)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router_gr_batch_qk_attention(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
         Self::new_attention_capacity(binding,context,64)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new_attention_capacity(binding:&ModelBinding,context:&'ctx Context<'ctx>,capacity:usize)->Result<Self> {
         if !(1..=8192).contains(&capacity) {return Err(Error::InvalidDimension);}
         let mut result = Self::new_qsa_selected_router_gr_batch_qk(binding, context)?;
@@ -272,7 +272,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         // Actual scratch, mapped/canonical KV ledger and exact64 banks are eager before routed PrefixPlan.
         Ok(result)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn native_qsa(
         &self,
         binding: &ModelBinding,
@@ -286,11 +286,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         owner.validate(context)?;
         Ok(owner)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn has_native_qsa(&self) -> bool {
         self.native_qsa.is_some()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_gdn_fused(
         &self,
         binding: &ModelBinding,
@@ -307,7 +307,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     pub(super) fn qsa_attention_workspace(&self) -> Option<&RefCell<QsaAttentionScratch<'ctx>>> {
         self.qsa_attention_workspace.as_ref()
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_retained_scratch_witness(&self) -> Result<(usize, u64)> {
         let qk = self
             .gdn_qk_workspace
@@ -326,7 +326,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             qsa.completed_rows(),
         ))
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_qsa_selected_router_gr_batch_qk_attention_mtp_journal(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -345,7 +345,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         }
         Ok(cache)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_original_prompt_capacity(binding:&ModelBinding,context:&'ctx Context<'ctx>,capacity:usize)->Result<Self> {
         if !(1..=8192).contains(&capacity){return Err(Error::InvalidDimension);}
         // Actual weights and scalar/decode state remain model-lifetime owners.
@@ -367,13 +367,13 @@ impl<'ctx> DenseWeightCache<'ctx> {
         })();
         match loaded{Ok(())=>Ok(cache),Err(primary)=>{let _=cache.close();Err(primary)}}
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_prompt_capacity(&self,binding:&ModelBinding,context:&Context<'_>)->Result<usize> {
         self.retained_context(binding,context)?;
         if self.native_batch_workspace.is_none()||!(1..=8192).contains(&self.native_prompt_capacity) {return Err(Error::IdentityMismatch);}
         Ok(self.native_prompt_capacity)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn native_prompt_transient_device_bytes(&self,binding:&ModelBinding,context:&Context<'_>)->Result<usize> {
         let capacity=self.native_prompt_capacity(binding,context)?;
         let gr=leleka_cuda_driver::GrNativeBatch::prompt_device_bytes(capacity).map_err(driver_error)?;
@@ -456,25 +456,25 @@ impl<'ctx> DenseWeightCache<'ctx> {
             qsa_keys: None,
             qsa_selected: None,
             router_scratch: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             gr_batch_workspace: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             ple_queue: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_prompt_capacity: 64,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_batch_workspace: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             ple_batch_queue: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             gdn_batch_resources: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             qsa_native_workspace: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_qsa: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_gdn_fused: None,
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             gr_batch_completed: Cell::new(0),
             qsa: Vec::new(),
             gr: Vec::new(),
@@ -837,7 +837,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let slot = slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
         RouterScratch::lease(slot, &self.binding, context, source, matrix).map(Some)
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_router_witness(&self) -> Result<u64> {
         self.router_scratch
             .as_ref()
@@ -858,7 +858,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .try_borrow_mut()
             .map_err(|_| Error::IdentityMismatch)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn gr_batch_workspace(
         &self,
         binding: &ModelBinding,
@@ -872,7 +872,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(Some)
             .map_err(|_| Error::IdentityMismatch)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn ple_queue(
         &self,
         binding: &ModelBinding,
@@ -884,7 +884,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(|queue| queue.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn native_batch_workspace(
         &self,
         binding: &ModelBinding,
@@ -896,7 +896,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn ple_batch_queue(
         &self,
         binding: &ModelBinding,
@@ -908,7 +908,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn gdn_batch_resources(
         &self,
         binding: &ModelBinding,
@@ -923,7 +923,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn qsa_native_workspace(
         &self,
         binding: &ModelBinding,
@@ -938,7 +938,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             .map(|slot| slot.try_borrow_mut().map_err(|_| Error::IdentityMismatch))
             .transpose()
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_record_gr_batch_completed(
         &self,
         binding: &ModelBinding,
@@ -956,7 +956,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.gr_batch_completed.set(count);
         Ok(())
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_gr_batch_completions(&self) -> u64 {
         self.gr_batch_completed.get()
     }
@@ -1248,7 +1248,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     /// Ordered, retained operands for the native verifier's thirty-six GDN
     /// layers.  These are the cache's actual allocations: no host-side weight
     /// conversion or subrange projection is permitted at this boundary.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn original_verify_gdn_weights<'a>(
         &'a self,
         binding: &ModelBinding,
@@ -1282,7 +1282,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
     /// The twelve QSA layers' indexer K norm gamma (128 F32 each), in layer order: the verifier's
     /// indexer append re-normalizes each raw index key with exactly these cache allocations.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn original_verify_qsa_gamma<'a>(
         &'a self,
         binding: &ModelBinding,
@@ -1303,7 +1303,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     /// The native-format (GGUF block) MMVQ projection matrices of the 36 GDN and 12 QSA
     /// layers for the literal Verifier window: the cache's own allocations, borrowed.
     /// A matrix the cache holds as BF16 has no native MMVQ owner and is refused.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn original_verify_projections<'a>(
         &'a self,
         binding: &ModelBinding,
@@ -1450,7 +1450,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 error.get_or_insert(failure);
             }
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.native_gdn_fused {
             let result = Rc::try_unwrap(owner)
                 .map_err(|_| Error::IdentityMismatch)
@@ -1489,43 +1489,43 @@ impl<'ctx> DenseWeightCache<'ctx> {
         {
             error.get_or_insert(e);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(slot) = self.gr_batch_workspace
             && let Err(e) = slot.into_inner().close()
         {
             error.get_or_insert(driver_error(e));
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(queue) = self.ple_queue
             && let Err(e) = queue.into_inner().close()
         {
             error.get_or_insert(driver_error(e));
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(queue) = self.ple_batch_queue
             && let Err(e) = queue.into_inner().close()
         {
             error.get_or_insert(driver_error(e));
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(resources) = self.gdn_batch_resources
             && let Err(e) = resources.into_inner().close()
         {
             error.get_or_insert(e);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.native_qsa
             && let Err(e) = owner.into_inner().close()
         {
             error.get_or_insert(e);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.qsa_native_workspace
             && let Err(e) = owner.into_inner().close()
         {
             error.get_or_insert(driver_error(e));
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(workspace) = self.native_batch_workspace
             && let Err(e) = workspace.into_inner().close()
         {
@@ -1545,7 +1545,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
     }
 }
 /// Startup refusals collapse into one error class; name the step that refused on stderr.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn startup_step<T, E: std::fmt::Debug>(step: &str, result: std::result::Result<T, E>) -> std::result::Result<T, E> {
     if let Err(error) = &result {
         eprintln!("DenseWeightCache::new_original_prompt_capacity: {step} refused: {error:?}");

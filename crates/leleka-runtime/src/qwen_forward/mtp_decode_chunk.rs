@@ -152,7 +152,7 @@ impl ChunkDraftPublication for ReadyMtpChunk<'_, '_> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MtpDecoder {
     pub(in crate::qwen_forward) fn test_chunk_snapshot(&self) -> mtp::MtpChunkNumericSnapshot {
         self.draft.test_chunk_snapshot()

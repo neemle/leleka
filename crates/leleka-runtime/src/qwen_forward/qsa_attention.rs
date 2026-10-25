@@ -32,7 +32,7 @@ impl QsaReady {
 }
 pub(crate) struct QsaAttentionStage;
 impl QsaAttentionStage {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn decode_native<'ctx>(
         binding: &ModelBinding,
         layer: LayerId,
@@ -98,7 +98,7 @@ impl QsaAttentionStage {
         txn: &mut QwenStepTxn,
         cache: Option<&DenseWeightCache<'_>>,
     ) -> Result<QsaReady> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Qsa,
         );
@@ -505,7 +505,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "qsa_attention_reuse_gpu.rs"]
 mod retained_gpu_tests;
 
@@ -515,7 +515,7 @@ pub(in crate::qwen_forward) mod attention_scratch;
 
 // Native prompt products originate only in the whole completed index/KV/MMA
 // producer below. The causal session callback consumes each true completed prefix.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) struct NativeAttended<'source, 'ctx> {
     identity: TokenLayer,
     binding: BindingIdentity,
@@ -526,7 +526,7 @@ pub(super) struct NativeAttended<'source, 'ctx> {
     values: Box<[f32]>,
     gate: Box<[f32]>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl NativeAttended<'_, '_> {
     pub(super) fn identity(&self) -> TokenLayer {
         self.identity
@@ -606,7 +606,7 @@ impl NativeAttended<'_, '_> {
         })
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     index: super::qsa_prompt_index::PromptIndexBatch<'source, 'lease, 'ctx>,
     append: leleka_cuda_driver::CompletedQsaKvAppend,
@@ -617,7 +617,7 @@ pub(super) struct NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     origin: super::session::TargetStepOrigin,
     provider: Rc<crate::model_binding::qwen4exp_input::QsaWeights>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'source, 'lease, 'ctx> NativePromptAttentionBatch<'source, 'lease, 'ctx> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn complete(

@@ -44,15 +44,17 @@ impl OriginalServeMode {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ExpertSource {
     /// A RAM copy of the routed experts of shard 0 (about 50 GB, page-locked): the server form, as the serve smoke does.
-    #[default]
+    #[cfg_attr(not(target_os = "windows"), default)]
     Resident,
     /// Read-only shared mappings of shard 0, nothing copied: the low-RAM (laptop) form, `docs/laptop-profile.md`.
+    /// The only form on Windows (the 50 GB resident copy is not offered there).
+    #[cfg_attr(target_os = "windows", default)]
     Mapped,
 }
 impl ExpertSource {
     pub fn parse(text: &str) -> Option<Self> {
         match text {
-            "resident" => Some(Self::Resident),
+            "resident" if cfg!(not(target_os = "windows")) => Some(Self::Resident),
             "mapped" => Some(Self::Mapped),
             _ => None,
         }
@@ -274,19 +276,19 @@ pub(super) fn context_fits(prompt_tokens: usize, max_new: usize, max_context: u3
         .is_some_and(|needed| needed <= max_context as usize)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn current_unsealed() -> Vec<&'static str> {
     leleka_cuda_driver::unsealed_original_serve_assets()
 }
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 pub(super) fn current_unsealed() -> Vec<&'static str> {
     vec!["linux x86_64 CUDA platform"]
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) use runner::{run, Run};
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod runner {
     use super::super::{
         emit_terminal, exhausted, invalid, load_failure, prepare_prompt, request_sampler, clock_seed, unavailable,

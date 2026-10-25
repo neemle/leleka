@@ -1020,6 +1020,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-context",
  "leleka-experimental-ref",
+ "leleka-libc-shim",
  "leleka-model-format",
  "libc",
  "serde_json",
@@ -1030,12 +1031,14 @@ name = "leleka-deploy"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "leleka-memory",
  "leleka-model-format",
  "rustix",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1046,18 +1049,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-libc-shim"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "leleka-memory"
 version = "0.1.0"
 dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
+ "leleka-libc-shim",
  "rustix",
  "sha2",
 ]
@@ -1067,6 +1080,8 @@ name = "leleka-native-cpu-expert"
 version = "0.1.0"
 dependencies = [
  "leleka-cuda-driver",
+ "leleka-libc-shim",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2162,6 +2177,7 @@ dependencies = [
  "axum",
  "cc",
  "futures-core",
+ "getrandom 0.3.4",
  "hex",
  "http-body",
  "http-body-util",
@@ -2188,6 +2204,7 @@ dependencies = [
  "tokio",
  "uuid",
  "webpki-root-certs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

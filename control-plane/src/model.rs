@@ -458,6 +458,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
     use tokio::{net::TcpListener, time::timeout};
 
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
+
     #[tokio::test]
     async fn insufficient_space_stops_before_network_or_partial_file() {
         let root = std::env::temp_dir().join(format!(
@@ -482,6 +484,8 @@ mod tests {
         assert!(!root.join("huge.gguf.part").exists());
         fs::remove_dir_all(root).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn interrupted_download_resumes_and_verifies() {
@@ -553,6 +557,8 @@ mod tests {
         fs::remove_dir_all(&base).await.unwrap();
     }
 
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
+
     #[tokio::test]
     async fn checksum_mismatch_never_publishes_download() {
         let base = std::env::temp_dir().join(format!(
@@ -610,6 +616,8 @@ mod tests {
         assert!(!base.join("sample.bin").exists());
         fs::remove_dir_all(base).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn transient_server_failure_retries_the_same_partial_download() {
@@ -680,6 +688,8 @@ mod tests {
         assert!(!base.join("sample.bin.part").exists());
         fs::remove_dir_all(base).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn short_response_resumes_from_new_partial_offset() {

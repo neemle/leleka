@@ -42,7 +42,7 @@ impl GdnPrior {
     pub(super) fn mirror_admits(&self, binding: &BindingIdentity, layer: u32) -> bool {
         self.0.binding.matches(binding) && self.layer().get() == layer
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.layer() == other.layer()
             && self.next_position() == other.next_position()
@@ -62,7 +62,7 @@ impl GdnPrior {
                 .all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
         self.0
             .values

@@ -138,12 +138,19 @@ fn memory_available() -> Result<usize, ResidentExpertSourceError> {
         }
         parse_memory_available(&text)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let (total, available) = leleka_libc_shim::physical_memory().ok_or(ResidentExpertSourceError::MemoryAdmission)?;
+        parse_memory_available(&format!("MemTotal: {} kB
+MemAvailable: {} kB
+", total / 1024, available / 1024))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(ResidentExpertSourceError::MemoryAdmission)
     }
 }
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", windows, test))]
 fn parse_memory_available(text: &str) -> Result<usize, ResidentExpertSourceError> {
     let mut available = None;
     let mut total = None;
@@ -350,7 +357,7 @@ impl Qwen4ExpArtifact {
     /// shared mapping of shard 0 instead of a RAM copy. Nothing is read at load; the OS file cache holds the
     /// experts that are used and can give the memory back. The bytes are the verified file's, so every consumer
     /// sees exactly what the resident copy would hold. No `MemAvailable` admission: the mapping commits no RAM.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub fn load_mapped_expert_source(
         &mut self,
     ) -> Result<ResidentExpertSourceReport, ResidentExpertSourceError> {

@@ -1,5 +1,6 @@
 //! Closed model-lifetime pool admission; never a request or source certificate.
 use super::{Error, HOST_CAP, ModelBinding, Result, binding_error};
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
 use std::{fs::File, io::Read};
 
 const MODEL_SOURCE_CAP: u64 = 52 * 1024 * 1024 * 1024;
@@ -27,8 +28,15 @@ pub(super) fn admit_pool(binding: &ModelBinding, metadata: usize) -> Result<()> 
 }
 fn memory_available() -> Result<u64> {
     let mut text = String::new();
+    #[cfg(not(target_os = "windows"))]
     File::open("/proc/meminfo").map_err(|_| Error::InputAllocation)?
         .take(65537).read_to_string(&mut text).map_err(|_| Error::InputAllocation)?;
+    // Windows: the same text, rendered from GlobalMemoryStatusEx by leleka-memory.
+    #[cfg(target_os = "windows")]
+    {
+        use leleka_memory::ProcSource;
+        text = leleka_memory::RealProc.read("/proc/meminfo").map_err(|_| Error::InputAllocation)?;
+    }
     if text.len() > 65536 { return Err(Error::InputAllocation); }
     let mut available = None;
     let mut total = None;

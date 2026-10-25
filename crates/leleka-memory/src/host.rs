@@ -18,6 +18,7 @@ pub trait ProcSource {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RealProc;
 
+#[cfg(not(windows))]
 impl ProcSource for RealProc {
     fn read(&self, path: &str) -> io::Result<String> {
         use std::io::Read;
@@ -28,6 +29,17 @@ impl ProcSource for RealProc {
     }
     fn count_entries(&self, path: &str) -> io::Result<usize> {
         Ok(std::fs::read_dir(path)?.count())
+    }
+}
+
+/// Windows has no /proc: the paths the governor reads are answered from Win32 in the same text formats (`winproc.rs`).
+#[cfg(windows)]
+impl ProcSource for RealProc {
+    fn read(&self, path: &str) -> io::Result<String> {
+        crate::winproc::read(path).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, path.to_owned()))
+    }
+    fn count_entries(&self, path: &str) -> io::Result<usize> {
+        Err(io::Error::new(io::ErrorKind::NotFound, path.to_owned()))
     }
 }
 

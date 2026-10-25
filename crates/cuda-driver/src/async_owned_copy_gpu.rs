@@ -32,7 +32,7 @@ fn bounded_host_capacity_admission_has_no_completion_shortcut() {
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[test]
@@ -174,7 +174,7 @@ fn original_three_copies_first_owned_event_triplet_bytes_guards_and_cleanup() {
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[test]

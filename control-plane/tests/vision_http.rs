@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Pictures over HTTP in the three dialects (Chat Completions, Messages, Responses): the request is parsed, the
 //! template writes `<|vision_start|><|image_pad|><|vision_end|>` per picture, the resident encoder (a stand-in for
 //! `strata-vision`) is asked for the rows, every pad becomes one pad per row and the engine receives `GENI` with the

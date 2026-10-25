@@ -22,7 +22,7 @@ type StepCoreResult = (Option<TokenId>, Option<Box<[f32]>>);
 
 #[path = "executor_prefill_chunk.rs"]
 mod prefill_chunk;
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="executor_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
 
@@ -71,7 +71,7 @@ impl PrefillStepProduct {
 /// actual reset of the same session, not two fresh requests.
 /// All helpers disappear from serving builds. No tensor words enter logs or
 /// assertion formatting; only equality and bounded counts are reported.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod reset_replay_sdet {
     use super::*;
     use crate::qwen_forward::session::ResetReplaySnapshot;
@@ -380,7 +380,7 @@ mod reset_replay_sdet {
 }
 impl TargetStepProduct {
     /// Observation only: validates the actual current committed product first.
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_prefix_residual(
         &self,
         binding: &ModelBinding,
@@ -676,7 +676,7 @@ impl QwenForward {
                 },
             )?;
 
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if super::oracle_capture::enabled() {
                 super::oracle_capture::stage_f32(-1, "input_residual", input.streams().values())?;
                 super::oracle_capture::stage_f32(
@@ -696,7 +696,7 @@ impl QwenForward {
                 #[cfg(test)]
                 eprintln!("integration: starting layer {}", descriptor.index());
                 let layer = LayerId::new(u64::from(descriptor.index()), layer_bound)?;
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::oracle_capture::enabled() {
                     super::oracle_capture::begin(pos.get(), layer.get() as i32)?;
                 }
@@ -708,7 +708,7 @@ impl QwenForward {
                     read_layer_attention(binding, layer, previous.as_ref(), txn, dense_cache),
                 )?;
 
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::oracle_capture::enabled() {
                     super::oracle_capture::stage_current(
                         "gr_attention_mixed",
@@ -741,7 +741,7 @@ impl QwenForward {
                             let pending = attention.take_pending()?;
                             txn.stage_gdn(&prior, pending)?;
 
-                            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                             if super::oracle_capture::enabled() {
                                 super::oracle_capture::stage_current(
                                     "attention_output",
@@ -763,7 +763,7 @@ impl QwenForward {
                         }
                         BoundLayerKind::Qsa => {
                             let attention = {
-                                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                                 let native = dense_cache
                                     .filter(|cache| cache.has_native_qsa())
                                     .map(|cache| {
@@ -781,7 +781,7 @@ impl QwenForward {
                                         )
                                     })
                                     .transpose()?;
-                                #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                                 let native = None;
                                 if let Some(completed) = native {
                                     completed
@@ -826,7 +826,7 @@ impl QwenForward {
                             attention.validate_origin(&binding.identity(), layer)?;
                             attention.identity().validate(token, pos, layer)?;
 
-                            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                             if super::oracle_capture::enabled() {
                                 super::oracle_capture::stage_current(
                                     "attention_output",
@@ -850,7 +850,7 @@ impl QwenForward {
                     Ok(injected)
                 })();
                 let injected = residual.finish(injected_result)?;
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::oracle_capture::enabled() {
                     super::oracle_capture::stage_current(
                         "residual_after_attention",
@@ -865,7 +865,7 @@ impl QwenForward {
                     GrStage::read_ffn(binding, layer, &injected, txn, dense_cache),
                 )?;
 
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::oracle_capture::enabled() {
                     super::oracle_capture::stage_current("gr_ffn_mixed", ffn.ready().mixed())?;
                     super::oracle_capture::stage_current(
@@ -887,7 +887,7 @@ impl QwenForward {
                         ),
                     )?;
 
-                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     if super::oracle_capture::enabled() {
                         let ids =
                             std::array::from_fn::<_, 10, _>(|i| route.experts()[i].get() as i32);
@@ -911,7 +911,7 @@ impl QwenForward {
                     experts.validate_origin(&binding.identity())?;
                     experts.identity().validate(token, pos, layer)?;
 
-                    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                     if super::oracle_capture::enabled() {
                         super::oracle_capture::stage_current("combined_output", experts.output())?;
                     }
@@ -931,7 +931,7 @@ impl QwenForward {
                 })();
                 let completed = ffn.finish(completed_result)?;
 
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 if super::oracle_capture::enabled() {
                     super::oracle_capture::stage_current(
                         "residual_after_moe",
@@ -952,7 +952,7 @@ impl QwenForward {
                     pos,
                     output.logits_cached(binding, final_residual, txn, dense_cache),
                 )?;
-                #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 output.test_reset_replay_capture(&logits)?;
                 Some(txn.finish_forward(logits)?)
             };
@@ -1005,7 +1005,7 @@ fn read_layer_attention<'cache, 'ctx>(
             ple.identity()
                 .validate(txn.token(), txn.position(), layer)?;
 
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if super::oracle_capture::enabled() {
                 super::oracle_capture::stage_f32(1, "ple_residual", ple.streams())?;
             }
@@ -1026,7 +1026,7 @@ fn read_layer_attention<'cache, 'ctx>(
 /// Mint the actual row input without performing a scalar GR read. The real
 /// layer-one PLE history still advances in chronological transaction order;
 /// the caller completes GR only after collecting the genuine micro-window.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn prepare_layer_attention_micro(
     binding: &ModelBinding,
     layer: LayerId,
@@ -1149,7 +1149,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     #[test]
     #[ignore = "requires the two exact pinned IQ3_S GGUF shards and an available NVIDIA GPU"]
     fn pinned_artifact_refuses_missing_output_before_layers_without_state_commit() {
@@ -1217,7 +1217,7 @@ mod tests {
         assert_eq!(state_probe, Err(Error::NonFinite));
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     #[test]
     #[ignore = "requires exact pinned shards, qualified QSA assets and an available NVIDIA GPU"]
     fn pinned_artifact_two_tokens_finish_all_layers_and_commit_state() {

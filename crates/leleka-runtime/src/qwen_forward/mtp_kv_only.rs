@@ -65,7 +65,7 @@ pub(in crate::qwen_forward) fn produce_chunk_kv_only(
 /// Changed-boundary numerical seam for a real loaded row. Original full
 /// attention is the reference; only this row's genuine half K/V is compared.
 /// No metadata-only ready state or model-quality claim is constructed.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) fn compare_kv_cell_on_loaded_input(
     binding: &ModelBinding,
     target: &mut QwenSession<'_>,

@@ -2,7 +2,7 @@
 //! scalar oracles (`convolve`, `normalize_qk`, `gates`, `recur`, `out_norm`,
 //! original projections) FIRST. Synthetic Context and tag identity only: this
 //! is not a Binding, Session, row or model certificate.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
     STATE_ELEMENTS, convolve, gates, normalize_qk, out_norm, recur, release, upload,
 };

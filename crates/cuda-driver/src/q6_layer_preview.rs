@@ -37,7 +37,7 @@ fn ranges(
     }
     Ok(())
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod installed {
     use super::*;
     pub struct Prepared<'ctx> {
@@ -258,5 +258,5 @@ mod installed {
         }
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use installed::{Batch, Prepared};

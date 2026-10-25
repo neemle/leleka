@@ -322,7 +322,7 @@ pub(super) struct ResidualReady {
 }
 
 impl ResidualReady {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn oracle_inject(&self) -> &[f32; 4] {
         &self.inject
     }
@@ -574,7 +574,7 @@ impl GrStage {
         Self::final_mix_values(binding,context,residual.streams(),cache)
     }
 
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn final_mix_original_prompt(
         binding:&ModelBinding,completed:&super::prompt_device_rows::PromptDeviceFinal,
         txn:&super::session::original_prompt::OriginalPromptTxn<'_, '_>,cache:&DenseWeightCache<'_>,
@@ -675,7 +675,7 @@ fn read_cuda(
     final_mix: bool,
     resident: Option<[Option<&DeviceBuffer<'_>>; 4]>,
 ) -> Result<ReadCandidate> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         crate::qwen_forward::owner_wall_profile::Stage::Gr,
     );
@@ -828,7 +828,7 @@ fn read_cached_cuda(
     scratch: &GrScratch<'_>,
     resident: [Option<&DeviceBuffer<'_>>; 4],
 ) -> Result<ReadCandidate> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         crate::qwen_forward::owner_wall_profile::Stage::Gr,
     );
@@ -926,7 +926,7 @@ fn inject_cached_cuda(
     block_out: &[f32],
     inject_values: &[f32; 4],
 ) -> Result<Box<[f32]>> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         crate::qwen_forward::owner_wall_profile::Stage::Gr,
     );
@@ -1327,7 +1327,7 @@ pub(in crate::qwen_forward) use attention_chunk::DetachedGrRead;
 #[path = "gr_retained_handoff.rs"]
 mod retained_handoff;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod output_workspace_gpu {
     use super::*;
     use leleka_cuda_driver::Driver;

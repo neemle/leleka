@@ -5,7 +5,7 @@ use std::ffi::CStr;
 pub(crate) enum Arg { Address(u64), NullAddress, I32(i32), Params(SamplerParams) }
 pub(crate) struct Command { values: Vec<Arg>, null: u64, pointers: Vec<*mut std::ffi::c_void>, addresses: Vec<u64> }
 impl Command { pub(crate) fn new(values: Vec<Arg>) -> Self { Self { values, null: 0, pointers: Vec::new(), addresses: Vec::new() } } }
-#[cfg(all(feature="cuda-driver",target_os="linux",target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
 mod enabled {
 use super::*;
 use libc::{c_int,c_uint,c_void};
@@ -156,11 +156,11 @@ fn check(op:&'static str,c:c_int)->Result<()> {if c==0{Ok(())}else{Err(Error::Dr
         }
     }
 }
-#[cfg(all(feature="cuda-driver",target_os="linux",target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
 pub(crate) use enabled::KernelModule;
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 pub(crate) struct KernelModule;
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 impl KernelModule {
 pub(crate) fn load(_: &'static[u8],_: &'static[&'static CStr])->Result<Self>{Err(Error::UnsupportedPlatform)}
 pub(crate) fn launch(&self,_:usize,_:[u32;2],_:u32,_:u32,args:&mut Command)->Result<()> {let _=(&args.values,&args.null,&args.pointers,&args.addresses);Err(Error::UnsupportedPlatform)}

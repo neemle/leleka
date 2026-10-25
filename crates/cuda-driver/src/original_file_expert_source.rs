@@ -1344,6 +1344,15 @@ impl OriginalFileExpertSource<'_> {
 
 /// Exact Linux MemAvailable + tightest cgroup-v2 ancestor semantics from
 /// expert_source.cpp59/185..280. Snapshot is a guard, never a reservation.
+#[cfg(windows)]
+fn available_memory() -> Result<usize> {
+    // No cgroups: the OS-wide available physical memory (free + standby) is the only figure.
+    libc::physical_memory()
+        .and_then(|(_, available)| usize::try_from(available).ok())
+        .filter(|n| *n > 0)
+        .ok_or(Error::BudgetExceeded)
+}
+#[cfg(unix)]
 fn available_memory() -> Result<usize> {
     use std::{
         io::Read,

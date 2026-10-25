@@ -579,7 +579,7 @@ pub trait RangeSource {
     fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> std::result::Result<(), KarError>;
 }
 use crate::kar::KarError;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl RangeSource for KarInspection {
     fn read_exact_at(&self, offset: u64, out: &mut [u8]) -> std::result::Result<(), KarError> {
         KarInspection::read_exact_at(self, offset, out)

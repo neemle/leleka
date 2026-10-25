@@ -173,12 +173,22 @@ pub fn render_configs(ctx: &Context) -> Vec<(PathBuf, String)> {
     ]
 }
 
+/// The file that stands for a cuBLAS soname on this OS.
+fn cublas_file(soname: &str) -> &str {
+    match (cfg!(windows), soname) {
+        (true, "libcublas.so.12") => "cublas64_12.dll",
+        (true, "libcublasLt.so.12") => "cublasLt64_12.dll",
+        _ => soname,
+    }
+}
+
 pub fn cublas_lib_dirs(ctx: &Context) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for soname in ["libcublas.so.12", "libcublasLt.so.12"] {
+        let file = cublas_file(soname);
         let candidates = [
-            ctx.opts.cublas_dir.clone().map(|d| d.join(soname)),
-            Some(ctx.paths.cublas_dir().join(soname)),
+            ctx.opts.cublas_dir.clone().map(|d| d.join(file)),
+            Some(ctx.paths.cublas_dir().join(file)),
             ctx.facts.lib(soname).cloned(),
         ];
         if let Some(found) = candidates.into_iter().flatten().find(|p| p.exists())
@@ -196,7 +206,7 @@ pub fn desired_ld_library_path(ctx: &Context) -> String {
         .iter()
         .map(|d| d.display().to_string())
         .collect::<Vec<_>>()
-        .join(":")
+        .join(if cfg!(windows) { ";" } else { ":" })
 }
 
 fn secrets_ok(paths: &Paths) -> bool {
@@ -267,6 +277,11 @@ pub async fn probe_ready_at(paths: &Paths, api: &str) -> bool {
     let Ok(key) = std::fs::read_to_string(paths.api_key()) else {
         return false;
     };
+    probe_ready_with_key(&key, api).await
+}
+
+/// `GET /ready` with an API key read elsewhere (the WSL bridge reads it through `wsl.exe`).
+pub async fn probe_ready_with_key(key: &str, api: &str) -> bool {
     let Some(address) = crate::config::probe_address(api) else {
         return false;
     };
@@ -276,6 +291,11 @@ pub async fn probe_ready_at(paths: &Paths, api: &str) -> bool {
 /// `GET /v1/status` with the key of `paths`: the gateway's status document (`machine` carries the engine telemetry).
 pub async fn fetch_status(paths: &Paths, api: &str) -> Option<serde_json::Value> {
     let key = std::fs::read_to_string(paths.api_key()).ok()?;
+    fetch_status_with_key(&key, api).await
+}
+
+/// `GET /v1/status` with an API key read elsewhere.
+pub async fn fetch_status_with_key(key: &str, api: &str) -> Option<serde_json::Value> {
     let address = crate::config::probe_address(api)?;
     let response = http::get(address, "/v1/status", Some(key.trim_end()), Duration::from_secs(3)).await.ok()?;
     if response.status != 200 {
