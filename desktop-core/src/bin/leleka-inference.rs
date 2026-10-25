@@ -1198,7 +1198,15 @@ mod original_serve_operator_tests {
     #[test]
     fn expert_source_is_resident_by_default_and_mapped_on_request() {
         let (_, options, rest) = operator_original_serve(&args(&[])).unwrap();
-        assert_eq!(options.expert_source, leleka_runtime::backend::ExpertSource::Resident);
+        // Windows offers only the mapped form, so it is also the default there.
+        assert_eq!(
+            options.expert_source,
+            if cfg!(windows) {
+                leleka_runtime::backend::ExpertSource::Mapped
+            } else {
+                leleka_runtime::backend::ExpertSource::Resident
+            }
+        );
         assert!(rest.is_empty());
         let (_, options, rest) = operator_original_serve(&args(&[
             "--expert-source",

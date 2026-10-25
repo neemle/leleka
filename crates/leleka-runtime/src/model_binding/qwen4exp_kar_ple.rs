@@ -637,6 +637,7 @@ mod pinned_profile_tests {
     use super::*;
 
     #[test]
+    #[cfg(not(target_os = "windows"))] // asserts the Linux errno 28 (ENOSPC) mapping to StorageFull
     fn load_diagnostics_redact_causes_and_preserve_typed_failures() {
         struct BrokenSink;
         impl std::io::Write for BrokenSink {
