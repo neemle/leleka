@@ -265,6 +265,12 @@ pub(crate) fn shared_attributes(cfg: &GrConfig) -> Vec<(&'static AssetSpec, &'st
     out
 }
 
+/// Grid and dynamic shared bytes of `chain_gr_down_t2w8_nb4` for a launch of `tokens` rows: 41 blocks of 8 rows per pair of tokens (grid.y = ceil(tokens / 2)),
+/// four tile buffers of two tokens (`tools/chain-probe/chain_probe.cpp` launches it with the same formulas).
+pub(crate) fn tiled_down_geometry(tokens: usize) -> ([u32; 3], u32) {
+    ([DOWN_BLOCKS, tokens.div_ceil(2) as u32, 1], 4 * tokens.min(2) as u32 * (STAGED_TILE * 4))
+}
+
 /// PLE settings of the Original (`--native`: `ple_set_native_bf16` + `ple_set_native_postops`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PleConfig {
@@ -512,14 +518,14 @@ pub(crate) fn plan_hc_read(
         if chain_gr && staged && super::chain::down_tiled() {
             // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work over the SMs, the whole weight row
             // in registers, four tile buffers of two tokens in flight
-            let shared = 4 * ct.min(2) as u32 * (STAGED_TILE * 4);
+            let (grid, shared) = tiled_down_geometry(ct);
             if shared > cfg.usable_shared {
                 return Err(Error::InvalidProjectionShape);
             }
             down.push(Launch::new(
                 &super::chain::CHAIN,
                 super::chain::E_GR_DOWN_T2W8,
-                [DOWN_BLOCKS, ct.div_ceil(2) as u32, 1],
+                grid,
                 [THREADS, 1, 1],
                 shared,
                 vec![A::Words(chunk_words(&full, n, c0, ct))],
@@ -926,6 +932,19 @@ impl<'a, 'ctx> OriginalVerifyGrBinding<'a, 'ctx> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_tiled_down_projection_covers_every_row_and_token_with_four_two_token_tile_buffers() {
+        use super::*;
+        for tokens in 1..=8usize {
+            let (grid, shared) = tiled_down_geometry(tokens);
+            assert_eq!(grid[0], DOWN_BLOCKS, "41 blocks of 8 rows cover the 320 down rows and the 4 inject rows");
+            assert_eq!(grid[0] as usize * 8, 328);
+            assert_eq!(grid[1] as usize * 2 >= tokens && (grid[1] as usize - 1) * 2 < tokens, true, "{tokens} tokens in {} groups of two", grid[1]);
+            assert_eq!(shared, 4 * tokens.min(2) as u32 * 5120);
+            assert!(shared <= 40_960);
+        }
+    }
+
     use super::*;
     use super::super::kernels::{LayoutMap, test_geometry};
 

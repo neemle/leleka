@@ -379,9 +379,11 @@ prompt indexer with identical results: `leleka_qsa_topk_fast` for the Original's
 the Original's launches); `LELEKA_QSA_LATE=0` keeps the original launches, `LELEKA_QSA_LATE_SEQ=1,0,0,1` switches per pass inside the long smoke. A build with `sm86` and no companion
 image (the sealed asset is sm_120) keeps the original launches (`qsa_late::usable`).
 
-Model-free probe (`LELEKA_QSA_LATE_GPU=yes`, earlier job 97z-qsa-aprobe, all ids equal to the Original's): continuous scores at position 180,000, 256 rows: 4.245 -> 0.258 ms; heavily tied
-scores: 0.325 -> 0.258 ms; 100k: 0.145 -> 0.139 ms. **The 4.2 ms case is the continuous-score pathology; the real scores behave like the tied case** (the profile's average `topk` launch is
-0.25 ms at 147k), so the real gain is small.
+Model-free probe (`LELEKA_QSA_LATE_GPU=yes`, `qsa_late::gpu_tests`, ids equal to the Original's in every case; rerun here on the 5090, `bin/drv-a6`, 9 cases): at position 180,000 with
+256 rows the Original's `qsa_topk_ref` takes 0.328 ms (continuous scores) / 0.323 ms (16 tied levels) and the fast kernel 0.258 / 0.257 ms (-21 %); at 100,003: 0.143 -> 0.138; at 261,000:
+0.348 -> 0.333; below 65k the fast kernel is 1.5-3.5x faster in absolute terms but those launches are 0.02-0.12 ms. **The 4.245 ms of the first run of this probe (`97z-qsa-aprobe`, case 0)
+was the first launch of the process (module and clock warm-up), not a property of the kernel**: the branch's headline "4.2 -> 0.26 ms" does not reproduce; the honest synthetic gain is
+-0.07 ms per launch at 180k, which over 384 launches per chunk is -27 ms of a 2.2 s chunk.
 
 Agreement (job p31, `LELEKA_TRACE_PREFILL_R=1`, passes late on / off in one process, 100,000 and 180,000 tokens, chunk 8192, tier on): the FNV-1a hash of every row of the final residual R of
 **all 13 and 22 chunks is identical**, and the 16 greedy ids are identical (`271,248068,198,760,...`). Bit-identical, so no tolerance applies.
@@ -398,8 +400,7 @@ expert finite admission):
 
 The QSA stage is 2.8-3.1 % shorter in every pair (-110 ms at 100k, -250 ms at 180k, -14 ms per late chunk); the prefill wall time differs by -1.6 % (180k) and +1.0 % (100k, passes 1-3) with
 the pass-to-pass noise of the expert stream (the moe and gdn sums move by +-250 ms between passes of one arm), i.e. **not measurable end to end**. Default on (exact, never slower at stage
-level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The synthetic gain (4.2 -> 0.26 ms per launch) does not reach the agent workload because the pathological score
-distribution does not occur.
+level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The measured gain is the synthetic one (-21 % per launch, 0.07 ms x 384 launches per late chunk).
 
 What grows with the position is therefore `tc scores` (the Original's tensor-core score kernel, 0.34 ms per launch at 147k: ~7 TFLOP/s on 2.4 GFLOP, a kernel of the sealed Original asset) and the
 per-chunk copy of the whole prior KV prefix into the arena stage (`kv copy_prefix`, 37 ms at 147k, DMA-bound at ~50 GB/s). Both are open (a bit-identical rewrite of the score kernel is the

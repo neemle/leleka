@@ -142,7 +142,7 @@ pub(crate) struct StackConfig {
     /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
     /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
     pub(crate) expert_tier: ExpertTierConfig,
-    /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=0` or false: every chunk borrows the full loan of `capacity`).
+    /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=1`; off: every chunk borrows the full loan of `capacity`).
     pub(crate) loan_tiers: bool,
 }
 impl StackConfig {
@@ -212,8 +212,10 @@ fn tier_for(tiers: &[LoanTier], count: usize) -> Option<&LoanTier> {
     tiers.iter().find(|t| count <= t.rows)
 }
 
+/// `LELEKA_PREFILL_LOAN_TIERS=1` turns the ladder on. It is OFF by default until the real-model identity gate (job p34: the final residual R of
+/// every chunk equal with and without the ladder) and the paired A/B (job p35) have run (docs/prefill-throughput.md).
 fn loan_tiers_enabled() -> bool {
-    std::env::var("LELEKA_PREFILL_LOAN_TIERS").map_or(true, |v| v != "0")
+    std::env::var("LELEKA_PREFILL_LOAN_TIERS").is_ok_and(|v| v == "1" || v == "on")
 }
 
 /// One conversation checkpoint of the stack: the session's Original checkpoint and the draft ring's snapshot,
@@ -296,7 +298,7 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// that survive requests.
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
-    /// Smaller loans for smaller chunks, ascending by rows (`LELEKA_PREFILL_LOAN_TIERS=0` leaves only `loan`): a chunk of at most
+    /// Smaller loans for smaller chunks, ascending by rows (empty unless `LELEKA_PREFILL_LOAN_TIERS=1`: only `loan`): a chunk of at most
     /// `rows` rows borrows `slots` slots instead of the full loan, so a request that reads a few hundred tokens refills a few
     /// hundred slots, not the 1.9 GB of an 8192-row arena.
     loan_tiers: Vec<LoanTier>,
