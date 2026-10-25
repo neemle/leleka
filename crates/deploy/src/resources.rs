@@ -34,6 +34,13 @@ const ENGINE_EXTRA_BYTES: u64 = 3 * GIB;
 const ENGINE_FIXED_RESIDENT_BYTES: u64 = 54 * GIB;
 /// RAM a Windows desktop session keeps for itself (browser, IDE, Docker Desktop) when the engine shares the machine.
 const WINDOWS_DESKTOP_RESERVE_BYTES: u64 = 12 * GIB;
+/// Same in the workstation preset: the coding agent, the IDE, a browser and their tooling work next to the engine (estimate, to be replaced by a
+/// measured desktop of the 48 GB laptop).
+const WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES: u64 = 18 * GIB;
+/// Hot part of the file-mapped expert bank the workstation preset plans for on Windows, instead of `min(MemTotal / 2, bank)`: the pages beyond it are
+/// read from disk when the desktop takes the RAM (estimate; decode speed against this value is not measured yet).
+const WINDOWS_WORKSTATION_WORKING_SET_GIB: u32 = 8;
+const MAPPED_WORKING_SET_ENV: &str = "LELEKA_MAPPED_WORKING_SET_GIB";
 /// Host memory of the file-backed engine besides its page-locked expert complement (pinned K/V, rings, pools, mapped working set; 11 GiB measured natively).
 const MAPPED_ENGINE_FIXED_BYTES: u64 = 11 * GIB;
 /// The memory governor keeps this much beyond its soft floor (`memory.reserve_mib`, 2 GiB in the server profile).
@@ -93,6 +100,8 @@ pub struct ResourcePlan {
     /// pressure, so the 4 GiB soft floor made for Linux only costs headroom: the engine's start check needs `fixed footprint + soft floor + reserve`
     /// (29.4 + 4 + 1 GiB against 34 GiB available on the 48 GB laptop, live run 2026-10-25).
     pub windows_floors_mib: Option<(u64, u64)>,
+    /// Windows workstation preset: GiB of the file-mapped expert bank the engine's start check plans as hot (`LELEKA_MAPPED_WORKING_SET_GIB`).
+    pub mapped_working_set_gib: Option<u32>,
     /// Host RAM cannot hold the sealed archive and the experts next to the free target: serve from SSD/HDD instead
     /// (archive as a read-only file, experts memory-mapped, this many GiB of them page-locked).
     pub mapped_resident_gib: Option<u32>,
@@ -138,6 +147,7 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         mapped_resident_gib: None,
         resident_budget_gib: None,
         windows_floors_mib: None,
+        mapped_working_set_gib: None,
         problems: Vec::new(),
         warnings: Vec::new(),
     };
@@ -220,14 +230,22 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
         && profile.memory.resident_budget_gib.is_none()
         && ram.total > 0
     {
-        let room = ram.available.saturating_sub(WINDOWS_DESKTOP_RESERVE_BYTES + MAPPED_ENGINE_FIXED_BYTES) / GIB;
+        let workstation = preset == Preset::Workstation;
+        let desktop = if workstation { WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES } else { WINDOWS_DESKTOP_RESERVE_BYTES };
+        let engine_fixed = MAPPED_ENGINE_FIXED_BYTES;
+        let room = ram.available.saturating_sub(desktop + engine_fixed) / GIB;
         plan.resident_budget_gib = Some(room.min(24) as u32);
-        plan.windows_floors_mib = Some((3072, 1536));
+        if workstation {
+            // the workstation floors (already raised above) stay: the desktop is the point of the preset
+            plan.mapped_working_set_gib = Some(WINDOWS_WORKSTATION_WORKING_SET_GIB);
+        } else {
+            plan.windows_floors_mib = Some((3072, 1536));
+        }
         plan.warnings.push(format!(
             "Windows: the engine may page-lock {room} GiB of experts ({} available, {} left to the desktop, {} for the engine's own pools); close heavy applications for a larger share",
             gib_text(ram.available),
-            gib_text(WINDOWS_DESKTOP_RESERVE_BYTES),
-            gib_text(MAPPED_ENGINE_FIXED_BYTES)
+            gib_text(desktop),
+            gib_text(engine_fixed)
         ));
     }
     plan
@@ -268,6 +286,11 @@ pub fn apply(
             profile.memory.soft_floor_mib = Some(soft);
             profile.memory.hard_floor_mib = Some(hard);
         }
+    }
+    if let Some(gib) = plan.mapped_working_set_gib
+        && !profile.engine_env.contains_key(MAPPED_WORKING_SET_ENV)
+    {
+        engine_env.insert(MAPPED_WORKING_SET_ENV.to_owned(), gib.to_string());
     }
     if let Some(workers) = plan.cpu_workers
         && !profile.engine_env.contains_key(CPU_WORKERS_ENV)
@@ -465,6 +488,24 @@ mod tests {
         let mut squeezed = host(16, 48, 6);
         squeezed.os = "windows".into();
         assert_eq!(compute(&squeezed, None, &laptop(), Preset::Dedicated).resident_budget_gib, Some(0));
+    }
+
+    #[test]
+    fn the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors() {
+        let mut windows = host(16, 48, 34);
+        windows.os = "windows".into();
+        let plan = compute(&windows, Some(&gpu(16384, 16175)), &laptop(), Preset::Workstation);
+        assert_eq!(plan.resident_budget_gib, Some(5), "34 GiB free - 18 for the agent, IDE and browser - 11 for the engine's pools");
+        assert_eq!(plan.windows_floors_mib, None, "the workstation floors are not lowered to the dedicated Windows values");
+        assert_eq!(plan.mapped_working_set_gib, Some(8));
+        let mut profile = laptop();
+        let mut env = BTreeMap::new();
+        apply(&plan, &mut profile, &mut env, false);
+        assert_eq!(profile.memory.soft_floor_mib, Some(12 * 1024), "48 GiB host: the workstation preset keeps 12 GiB free");
+        assert_eq!(env.get(MAPPED_WORKING_SET_ENV).map(String::as_str), Some("8"));
+        // the dedicated preset on the same host is unchanged
+        let dedicated = compute(&windows, None, &laptop(), Preset::Dedicated);
+        assert_eq!((dedicated.resident_budget_gib, dedicated.mapped_working_set_gib), (Some(11), None));
     }
 
     #[test]

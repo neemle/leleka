@@ -88,7 +88,13 @@ pub(crate) fn startup(args: &StartArgs) -> Result<&'static Governor, BackendErro
     }
     if args.expert_source_mapped {
         let total = g.probe().effective_total().unwrap_or(0);
-        let reserve = mapped_working_set(total, RESIDENT_BANK_BYTES);
+        // `LELEKA_MAPPED_WORKING_SET_GIB`: the hot part the plan should expect to stay resident when the desktop competes for RAM (the workstation
+        // preset on Windows sets it; the OS still decides what is really resident, this is the accounting of the start check and the cache budgets).
+        let reserve = std::env::var("LELEKA_MAPPED_WORKING_SET_GIB")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or_else(|| mapped_working_set(total, RESIDENT_BANK_BYTES), |gib| ((gib * (1u64 << 30) as f64) as u64).min(RESIDENT_BANK_BYTES));
         MAPPED_WORKING_SET.store(reserve, std::sync::atomic::Ordering::Release);
         fixed.push(FixedItem::new("expert_bank_working_set", reserve, Space::HostMapped, "min(MemTotal / 2, bank): the hot part of the file-mapped bank, reclaimable but constantly touched"));
     } else {

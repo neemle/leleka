@@ -387,3 +387,19 @@ had 0.2 GiB available (engine 32 GiB resident): the machine runs at its memory l
 **refused up front in 0.1 s** (HTTP 409: only 283 MiB available, 7168 MiB needed, nothing changed); `down` 8 s and the RAM came back (37.6 GiB free).
 What the start check needs on this laptop: fixed footprint 29.4 GiB (the mapped working set is estimated at MemTotal/2 = 23.9 GiB, pinned K/V 3.1 GiB, pools) plus the floor and reserve
 (4 GiB with the lowered Windows floors). With less than about 34 GiB available the engine refuses to start and says so; close the browser and Docker Desktop first.
+
+### Workstation preset on Windows (planned, not yet measured)
+
+The laptop is also the owner's work machine (coding agent, IDE, browser), so it runs `--preset workstation`; the 5090 server runs `dedicated`. In the
+file-backed form the planner now differs by preset (`crates/deploy/src/resources.rs`):
+
+| | dedicated | workstation |
+|---|---|---|
+| RAM left to the desktop | 12 GiB | 18 GiB (estimate: agent + IDE + browser) |
+| page-locked experts (`resident_budget_gib`) | `available - 12 - 11` (max 24) | `available - 18 - 11` (max 24); 5 GiB at 34 GiB free |
+| memory-governor floors | lowered to 3072 / 1536 MiB | kept at the workstation values (12 / 6 GiB on 48 GB) |
+| hot part of the mapped bank planned by the start check | `min(MemTotal/2, bank)` = 24 GiB | 8 GiB (`LELEKA_MAPPED_WORKING_SET_GIB`) |
+
+Without the smaller hot-set estimate the start check could not pass on 48 GB (29.4 GiB fixed + 12 GiB floor > 34 GiB free). The value is accounting only:
+the OS decides what stays resident. The 18 GiB and 8 GiB are estimates; the first workstation run must measure decode speed, disk reads and the
+desktop's real footprint, and replace them. Unit test: `the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors`.
