@@ -90,6 +90,10 @@ pub struct MemoryBudget {
     /// `--prefix-cache-mib`: `auto` (a share of what the governor leaves elastic), `0` (off) or MiB.
     #[serde(default)]
     pub prefix_cache_mib: Option<String>,
+    /// `--prefix-cache-tail`: `off`, `prompt` (a checkpoint at the end of the prefill) or `reply` (also one at the end of the decode,
+    /// where the agent's next turn resumes: the slot-equivalent resume, `docs/prefix-cache.md`). Absent: the engine's default (off).
+    #[serde(default)]
+    pub prefix_cache_tail: Option<String>,
     /// Below this much available host memory the caches shed (`LELEKA_MEMORY_SOFT_FLOOR_MIB`).
     #[serde(default)]
     pub soft_floor_mib: Option<u64>,
@@ -121,6 +125,11 @@ impl MemoryBudget {
         {
             return Err("memory.prefix_cache_mib must be \"auto\", \"0\" or a size in MiB".into());
         }
+        if let Some(tail) = &self.prefix_cache_tail
+            && !matches!(tail.as_str(), "off" | "prompt" | "reply")
+        {
+            return Err("memory.prefix_cache_tail must be off, prompt or reply".into());
+        }
         if let (Some(soft), Some(hard)) = (self.soft_floor_mib, self.hard_floor_mib)
             && hard >= soft
         {
@@ -141,10 +150,14 @@ impl MemoryBudget {
 
     /// The engine arguments this section adds.
     pub fn args(&self) -> Vec<String> {
-        match &self.prefix_cache_mib {
-            Some(value) => vec!["--prefix-cache-mib".into(), value.clone()],
-            None => Vec::new(),
+        let mut args = Vec::new();
+        if let Some(value) = &self.prefix_cache_mib {
+            args.extend(["--prefix-cache-mib".to_owned(), value.clone()]);
         }
+        if let Some(tail) = &self.prefix_cache_tail {
+            args.extend(["--prefix-cache-tail".to_owned(), tail.clone()]);
+        }
+        args
     }
 
     /// The engine environment this section adds.
@@ -471,8 +484,11 @@ mod tests {
         let server = Profile::builtin("rtx5090-32g").unwrap();
         assert_eq!(
             server.memory.args(),
-            vec!["--prefix-cache-mib".to_owned(), "auto".to_owned()]
+            ["--prefix-cache-mib", "auto", "--prefix-cache-tail", "reply"].map(str::to_owned).to_vec()
         );
+        let mut bad = server.memory.clone();
+        bad.prefix_cache_tail = Some("always".into());
+        assert!(bad.validate().is_err());
         let env = server.memory.env();
         assert_eq!(env["LELEKA_MEMORY_SOFT_FLOOR_MIB"], "4096");
         assert_eq!(env["LELEKA_MEMORY_HARD_FLOOR_MIB"], "2048");

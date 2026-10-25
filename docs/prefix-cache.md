@@ -188,8 +188,15 @@ every node for a **retention time of wall-clock minutes since its last use** (`r
   `when_the_budget_runs_out_the_session_idle_longest_is_displaced_first` (the policy takes the wall time from the caller, so they are exact).
 
 `--prefix-cache-tail reply` is the slot-equivalent resume (the checkpoint stands where the agent's next turn continues, built from the
-decode-produced cells exactly as the Original's live continuation); it is still EXPERIMENTAL pending the agreement gate and the large-budget
-A/B (job 9d3: arms G/P/R with a 20 GiB budget, because the 4.6 GiB budget of job 9d2b made `reply` evict useful nodes).
+decode-produced cells exactly as the Original's live continuation; it includes the `prompt` checkpoint). **Measured and now the default of the
+`rtx5090-32g` profile** (`memory.prefix_cache_tail`): live Codex CRM sessions (jobs 945d grid-only, 9e2 `prompt`, 9e3 `reply`, 64-72 requests
+of ~70k tokens each): median prefill 2265 -> 1094 -> 706 ms, p90 3620 -> 2394 -> 1064 ms, re-prefilled tokens per request 2743 -> 1869 -> 1630,
+decode unchanged (130.1 / 131.5 / 130.7 tok/s), no failures. Agreement (job 9d4, 40 requests of 9e3 teacher-forced along their recorded
+tokens, top-16 log-probabilities of 64k rows per arm, `scripts/quality/q_tail_gate.py`): d_top1 p99 0.394 (`prompt`) / 0.401 (`reply`), flips 1.49 % /
+1.45 %; the control, the grid-only path with another chunk cut (job 9d5, capacity 4096), deviates by p99 0.394 / flips 1.45 % from the same
+reference, so the tails are within the rounding noise of any chunk-cut change at 70k tokens of context (the Original's own envelope of
+p99 0.22 was measured on ~100-token prompts and does not transfer). Replays cannot score `reply`: an arm's own greedy replies diverge from the
+recorded ones, so the next recorded prompt no longer extends them; only live sessions can.
 
 ## Pool protocol
 
