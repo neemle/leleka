@@ -1,6 +1,6 @@
 //! GPU load for the operator (`leleka status`): utilisation, VRAM, power and clock through NVML, loaded with `dlopen`
 //! so a host without the library simply reports nothing. Read-only queries; nothing here touches a CUDA context.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NvmlSample {
     pub index: u32,
     pub util_pct: u32,
@@ -9,6 +9,8 @@ pub struct NvmlSample {
     pub vram_total_mib: u64,
     pub power_w: Option<f64>,
     pub sm_clock_mhz: Option<u32>,
+    pub temp_c: Option<u32>,
+    pub name: Option<String>,
 }
 
 /// A reusable handle to NVML's device `index`; `None` when the library, the symbols or the device are missing.
@@ -48,7 +50,10 @@ mod imp {
     type GetMemory = unsafe extern "C" fn(*mut c_void, *mut MemoryInfo) -> c_int;
     type GetPower = unsafe extern "C" fn(*mut c_void, *mut c_uint) -> c_int;
     type GetClock = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
+    type GetTemperature = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
+    type GetName = unsafe extern "C" fn(*mut c_void, *mut std::ffi::c_char, c_uint) -> c_int;
     const NVML_CLOCK_SM: c_uint = 1;
+    const NVML_TEMPERATURE_GPU: c_uint = 0;
 
     pub(super) struct Handle {
         library: *mut c_void,
@@ -58,6 +63,8 @@ mod imp {
         memory: GetMemory,
         power: Option<GetPower>,
         clock: Option<GetClock>,
+        temperature: Option<GetTemperature>,
+        name: Option<String>,
     }
 
     // SAFETY: NVML's query functions are thread-safe after nvmlInit; the handle is plain data and the library stays loaded.
@@ -93,6 +100,8 @@ mod imp {
                     let memory: GetMemory = std::mem::transmute(symbol(library, c"nvmlDeviceGetMemoryInfo")?);
                     let power = symbol(library, c"nvmlDeviceGetPowerUsage").map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
                     let clock = symbol(library, c"nvmlDeviceGetClockInfo").map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
+                    let temperature = symbol(library, c"nvmlDeviceGetTemperature").map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
+                    let get_name = symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
                     if init() != 0 {
                         return None;
                     }
@@ -100,7 +109,15 @@ mod imp {
                     if get_handle(index, &mut device) != 0 || device.is_null() {
                         return None;
                     }
-                    Some(Handle { library, device, index, utilization, memory, power, clock })
+                    // The board name does not change: read it once.
+                    let name = get_name.and_then(|f| {
+                        let mut buffer = [0 as std::ffi::c_char; 96];
+                        // SAFETY: a valid device handle and a buffer of the length passed.
+                        (f(device, buffer.as_mut_ptr(), buffer.len() as c_uint) == 0)
+                            .then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned())
+                            .filter(|name| !name.is_empty())
+                    });
+                    Some(Handle { library, device, index, utilization, memory, power, clock, temperature, name })
                 }
             })();
             if built.is_none() {
@@ -130,6 +147,11 @@ mod imp {
                 // SAFETY: as above.
                 (unsafe { f(self.device, NVML_CLOCK_SM, &mut mhz) } == 0).then_some(mhz)
             });
+            let temp_c = self.temperature.and_then(|f| {
+                let mut degrees: c_uint = 0;
+                // SAFETY: as above.
+                (unsafe { f(self.device, NVML_TEMPERATURE_GPU, &mut degrees) } == 0).then_some(degrees)
+            });
             Some(NvmlSample {
                 index: self.index,
                 util_pct: utilization.gpu,
@@ -138,6 +160,8 @@ mod imp {
                 vram_total_mib: memory.total >> 20,
                 power_w,
                 sm_clock_mhz,
+                temp_c,
+                name: self.name.clone(),
             })
         }
     }

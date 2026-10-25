@@ -23,7 +23,7 @@ const USER_HZ: f64 = 100.0;
 /// Weight of the newest request in the running average of the throughput.
 const EMA_ALPHA: f64 = 0.3;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct GpuSample {
     pub index: u32,
     /// Percent of the last sample period in which any kernel ran (NVML `utilization.gpu`).
@@ -34,6 +34,10 @@ pub struct GpuSample {
     pub vram_total_mib: u64,
     pub power_w: Option<f64>,
     pub sm_clock_mhz: Option<u32>,
+    /// Core temperature in degrees Celsius.
+    pub temp_c: Option<u32>,
+    /// Board name as the driver reports it.
+    pub name: Option<String>,
 }
 
 type GpuProbe = Box<dyn Fn() -> Option<GpuSample> + Send + Sync>;
@@ -53,6 +57,8 @@ struct State {
     started: Option<Instant>,
     first_token: Option<Instant>,
     produced_now: u64,
+    /// Prompt tokens of the request in flight.
+    prompt_now: u64,
     /// Lifetime counters.
     requests: u64,
     cache_hit_requests: u64,
@@ -108,6 +114,7 @@ pub fn request_started(prompt_tokens: u64) {
         s.started = Some(Instant::now());
         s.first_token = None;
         s.produced_now = 0;
+        s.prompt_now = prompt_tokens;
         s.context_live = prompt_tokens;
     });
 }
@@ -274,12 +281,21 @@ struct Context {
     used_pct: Option<f64>,
 }
 
+/// The request in flight, while there is one.
+#[derive(Debug, Serialize)]
+struct LiveRequest {
+    prompt_tokens: u64,
+    generated_tokens: u64,
+    elapsed_s: f64,
+}
+
 #[derive(Debug, Serialize)]
 struct Document {
     version: u32,
     ts_ms: u64,
     uptime_s: u64,
     phase: Phase,
+    request: Option<LiveRequest>,
     gpu: Option<GpuSample>,
     ram: Option<Ram>,
     cpu: Option<Cpu>,
@@ -329,7 +345,12 @@ fn render(state: &State, measured: &Measured) -> String {
         ts_ms: measured.now_ms,
         uptime_s: measured.uptime_s,
         phase: state.phase,
-        gpu: measured.gpu,
+        request: state.started.filter(|_| state.phase != Phase::Idle).map(|started| LiveRequest {
+            prompt_tokens: state.prompt_now,
+            generated_tokens: state.produced_now,
+            elapsed_s: (started.elapsed().as_secs_f64() * 10.0).round() / 10.0,
+        }),
+        gpu: measured.gpu.clone(),
         ram,
         cpu: measured.cpu.map(|(process, system)| Cpu {
             cores: measured.cores,
@@ -439,7 +460,7 @@ mod tests {
         Measured {
             now_ms: 1,
             uptime_s: 5,
-            gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900) }),
+            gpu: Some(GpuSample { index: 0, util_pct: 91, mem_util_pct: 40, vram_used_mib: 30000, vram_total_mib: 32607, power_w: Some(480.0), sm_clock_mhz: Some(2900), temp_c: Some(61), name: Some("NVIDIA GeForce RTX 5090".into()) }),
             meminfo: procfs::parse_meminfo("MemTotal: 125829120 kB\nMemAvailable: 70000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
             status: procfs::parse_status("VmRSS:\t55000000 kB\nVmPin:\t3000000 kB\n"),
             cores: 32,
@@ -488,8 +509,28 @@ mod tests {
         assert_eq!(doc["context"]["live_tokens"], 101_200);
         assert_eq!(doc["context"]["max_tokens"], 262_144);
         assert_eq!(doc["gpu"]["util_pct"], 91);
+        assert_eq!(doc["gpu"]["temp_c"], 61);
+        assert_eq!(doc["gpu"]["name"], "NVIDIA GeForce RTX 5090");
+        assert!(doc["request"].is_null(), "no request in flight after the last one finished");
         assert_eq!(doc["ram"]["total_mib"], 122_880);
         assert_eq!(doc["cpu"]["process_busy_cores"], 7.4);
+    }
+
+    #[test]
+    fn a_request_in_flight_is_reported_with_its_progress() {
+        let _serial = lock(&SERIAL);
+        *lock(&STATE) = None;
+        request_started(5_000);
+        tokens_delivered(3);
+        tokens_delivered(4);
+        let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert_eq!(doc["phase"], "decode");
+        assert_eq!(doc["request"]["prompt_tokens"], 5_000);
+        assert_eq!(doc["request"]["generated_tokens"], 7);
+        assert!(doc["request"]["elapsed_s"].as_f64().unwrap() >= 0.0);
+        request_aborted();
+        let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert!(doc["request"].is_null());
     }
 
     #[test]

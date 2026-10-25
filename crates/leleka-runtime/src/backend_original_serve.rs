@@ -295,6 +295,29 @@ mod runner {
         Tokenizer, Usage, Utf8Pending, BACKPRESSURE_TIMEOUT, GENERATION_TIMEOUT, QUEUE,
     };
     use super::{context_fits, OriginalServeOptions, PrefixTail, PREFIX_SUMMARY};
+
+    type GpuProbe = Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>;
+
+    /// The telemetry sampler's view of the GPU: NVML when `libnvidia-ml` loads, otherwise polling `nvidia-smi` (WSL2, containers
+    /// without the management library), otherwise nothing (the document then has no `gpu` block).
+    fn gpu_probe(ordinal: u32) -> Option<GpuProbe> {
+        match leleka_cuda_driver::nvml::Nvml::open(ordinal) {
+            Some(nvml) => Some(Box::new(move || {
+                nvml.sample().map(|s| leleka_memory::telemetry::GpuSample {
+                    index: s.index,
+                    util_pct: s.util_pct,
+                    mem_util_pct: s.mem_util_pct,
+                    vram_used_mib: s.vram_used_mib,
+                    vram_total_mib: s.vram_total_mib,
+                    power_w: s.power_w,
+                    sm_clock_mhz: s.sm_clock_mhz,
+                    temp_c: s.temp_c,
+                    name: s.name,
+                })
+            })),
+            None => leleka_memory::smi::probe(ordinal),
+        }
+    }
     use crate::qwen_forward::{
         contract::Error as ForwardError,
         original_serve_engine::ServeStop,
@@ -644,22 +667,7 @@ mod runner {
         leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(&options, context_tokens, workers, None));
         // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
         leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
-        let _telemetry = leleka_memory::telemetry::start(
-            leleka_cuda_driver::nvml::Nvml::open(crate::backend::GPU_ORDINAL.load(Ordering::Relaxed)).map(|nvml| {
-                Box::new(move || {
-                    nvml.sample().map(|s| leleka_memory::telemetry::GpuSample {
-                        index: s.index,
-                        util_pct: s.util_pct,
-                        mem_util_pct: s.mem_util_pct,
-                        vram_used_mib: s.vram_used_mib,
-                        vram_total_mib: s.vram_total_mib,
-                        power_w: s.power_w,
-                        sm_clock_mhz: s.sm_clock_mhz,
-                    })
-                }) as Box<dyn Fn() -> Option<leleka_memory::telemetry::GpuSample> + Send + Sync>
-            }),
-            Duration::from_secs(1),
-        );
+        let _telemetry = leleka_memory::telemetry::start(gpu_probe(crate::backend::GPU_ORDINAL.load(Ordering::Relaxed)), Duration::from_secs(1));
         let mut stack = Some(stack);
         if shared.shutdown.load(Ordering::Acquire) {
             if let Some(stack) = stack.take() {
