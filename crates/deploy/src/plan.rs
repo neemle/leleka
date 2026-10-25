@@ -484,7 +484,7 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         } else {
             StepState::Blocked("missing and --no-install-cublas was given".into())
         },
-        cublas_cmd,
+        if windows { Vec::new() } else { cublas_cmd },
     ));
 
     steps.push(step(
@@ -574,7 +574,7 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
                 gib_text(ctx.needs.shard_bytes_missing)
             ))
         },
-        model_cmds,
+        if windows { Vec::new() } else { model_cmds },
     ));
 
     let kar_cmd = vec![format!(
@@ -586,7 +586,7 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         "kar",
         "KAR level-2 archive (+ provenance)",
         kar_state,
-        kar_cmd,
+        if windows { Vec::new() } else { kar_cmd },
     ));
 
     steps.push(step(

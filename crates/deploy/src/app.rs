@@ -342,11 +342,27 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         "  logs       {}  (leleka.log, engine.log, gateway.log, api.log)\n",
         ctx.paths.logs().display()
     ));
+    if ctx.facts.os == "windows" {
+        text.push_str(&format!(
+            "  try        {}
+",
+            powershell_try(&key_file, &ctx.opts.ports.api, &config.model_id)
+        ));
+        eprintln!("{text}");
+        return;
+    }
     text.push_str(&format!(
         "  try        curl -s -H \"Authorization: Bearer $(cat {key_file})\" -H 'content-type: application/json' \\\n               -d '{{\"model\":\"{}\",\"input\":\"hello\",\"max_output_tokens\":32}}' http://{}/v1/responses\n",
         config.model_id, ctx.opts.ports.api
     ));
     eprintln!("{text}");
+}
+
+/// A PowerShell one-liner that sends one request to the API (the key file may be a UNC path into WSL).
+pub fn powershell_try(key_file: &str, api: &str, model: &str) -> String {
+    format!(
+        "$k=(Get-Content -Raw '{key_file}').Trim(); Invoke-RestMethod -Method Post -Uri http://{api}/v1/responses -Headers @{{Authorization=\"Bearer $k\"}} -ContentType 'application/json' -Body '{{\"model\":\"{model}\",\"input\":\"hello\",\"max_output_tokens\":32}}'"
+    )
 }
 
 /// Which systemd unit of this deployment exists (system first), judged by the unit file.

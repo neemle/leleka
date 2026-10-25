@@ -527,7 +527,7 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             "cuBLAS 12",
             format!("{blas_name} / {blas_lt_name} not found; leleka-inference loads them by name"),
             Some(if windows {
-                "pass --cublas-dir DIR with the two CUDA 12 cuBLAS DLLs (from a CUDA 12.x toolkit's bin folder or the NVIDIA cuBLAS 12.x redistributable zip); they are copied next to the engine".into()
+                "pass --cublas-dir DIR with the two CUDA 12 cuBLAS DLLs (from a CUDA 12.x toolkit's bin folder or the NVIDIA libcublas 12.9.1.4 windows-x86_64 redistributable zip, docs/windows.md); `leleka run` makes the engine's loader search that directory".into()
             } else {
                 "pass --cublas-dir DIR (CUDA 12 cuBLAS), drop --no-install-cublas to let `up` download the pinned 12.9.1.4 redistributable, or apt install libcublas12".into()
             }),

@@ -289,8 +289,9 @@ async fn forward(command: &str, args: &[String]) -> i32 {
 
 fn print_windows_summary(distro: &str, state_dir: &str, api: &str) {
     eprintln!(
-        "\nLeleka (WSL2 route) is reachable from Windows:\n  endpoint   http://{api}\n  api key    {}   (WSL: {state_dir}/api-key)\n  status     leleka status        telemetry: GPU, CPU, RAM, tokens/s, cache, context\n  settings   leleka reconfigure --context-tokens N ...   |   stop: leleka down (or Ctrl-C in the `up` window)",
-        linux_to_unc(distro, &format!("{state_dir}/api-key"))
+        "\nLeleka (WSL2 route) is reachable from Windows:\n  endpoint   http://{api}\n  api key    {}   (WSL: {state_dir}/api-key)\n  try        {}\n  status     leleka status        telemetry: GPU, CPU, RAM, tokens/s, cache, context\n  settings   leleka reconfigure --context-tokens N ...   |   stop: leleka down (or Ctrl-C in the `up` window)",
+        linux_to_unc(distro, &format!("{state_dir}/api-key")),
+        crate::app::powershell_try(&linux_to_unc(distro, &format!("{state_dir}/api-key")), api, crate::layout::MODEL_ID)
     );
 }
 
