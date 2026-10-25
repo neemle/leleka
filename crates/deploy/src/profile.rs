@@ -333,13 +333,14 @@ impl Profile {
         }
         self.memory.validate()?;
         for (key, value) in &self.engine_env {
-            if !key.starts_with("LELEKA_ORIGINAL_SERVE_")
+            // LELEKA_CHAIN selects the chain-kernel group (docs/chain-kernels.md); every other switch is a serve-stack one
+            if !(key.starts_with("LELEKA_ORIGINAL_SERVE_") || key == "LELEKA_CHAIN")
                 || !key
                     .bytes()
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             {
                 return Err(format!(
-                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_* name"
+                    "engine_env key {key} must be an upper-case LELEKA_ORIGINAL_SERVE_* name (or LELEKA_CHAIN)"
                 ));
             }
             if value.is_empty() || value.len() > 1024 || value.chars().any(char::is_control) {
