@@ -7,7 +7,10 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, STILL_ACTIVE},
     Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
     Storage::FileSystem::GetDiskFreeSpaceExW,
-    System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    System::{
+        Console::{CTRL_BREAK_EVENT, FreeConsole, GenerateConsoleCtrlEvent},
+        Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    },
 };
 
 /// `n` bytes from the system-preferred CNG random number generator.
@@ -44,6 +47,19 @@ pub fn process_alive(pid: u32) -> bool {
     // SAFETY: closing the handle opened above, once.
     unsafe { CloseHandle(handle) };
     ok != 0 && code == STILL_ACTIVE as u32
+}
+
+/// Give up the console (the process was started by the logon task and must not show a window).
+pub fn detach_console() {
+    // SAFETY: no arguments; a process without a console is a valid state.
+    unsafe { FreeConsole() };
+}
+
+/// Send Ctrl-Break to the process group `group` (a child created with CREATE_NEW_PROCESS_GROUP): what a test or a tool
+/// does to ask the supervisor for its graceful shutdown. False when the call failed (for example no console).
+pub fn send_ctrl_break(group: u32) -> bool {
+    // SAFETY: plain integers; the call only signals processes that share this console.
+    unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, group) != 0 }
 }
 
 /// Bytes available to the calling user on the volume that holds `path` (the nearest existing ancestor is used).

@@ -328,6 +328,10 @@ mod windows {
         if let Some(binary_dir) = &request.binary_dir {
             library_dirs.push(binary_dir.clone());
         }
+        // Where `scripts/windows/fetch-cublas.ps1` puts the two cuBLAS DLLs.
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            library_dirs.push(PathBuf::from(local).join("leleka").join("cublas").join("bin"));
+        }
         if let Some(paths) = std::env::var_os("PATH") {
             library_dirs.extend(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
         }

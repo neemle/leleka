@@ -17,9 +17,12 @@ No performance claim is made anywhere in this document; nothing here has a quali
 
 | Milestone | State | Evidence |
 | --- | --- | --- |
-| A. `leleka.exe` as the WSL2 front end | **Works** for `help`, `version`, `profiles`, `doctor`, `status`, `down`, `preflight`, `up --dry-run` on this laptop (real `wsl.exe`, real distribution). `up` (real start), `reconfigure`, `verify` use the same code path but were **not run against the model**: the owner tests them | `cargo test -p leleka-deploy` passes on Windows (94 tests) and in WSL (98); `leleka.exe preflight` / `up --dry-run` ran the Linux `leleka` in `Ubuntu` and printed its plan |
-| B. native engine, compiles | **Compiles and unit-tests** natively for `x86_64-pc-windows-msvc`: `leleka-libc-shim`, `leleka-cuda-driver` (`cuda-driver,sm86`), `leleka-memory`, `leleka-model-format`, `leleka-native-cpu-expert`, `leleka-runtime`, `strata-desktop-core` (`leleka-inference`, `leleka-daemon`, `leleka-cli`), `strata-control` (`strata-next`), `leleka-deploy` (`leleka.exe`). Linux workspace check and tests stay green in WSL | commits on `claude/windows`; `scripts\windows\build-release.ps1` builds all of it |
-| B. native engine, runs | **Not run against the real model.** A model-free GPU smoke through `nvcuda.dll` passed (context creation and the installed-driver fixed-kernel test, one run, 4.5 s). `leleka-inference.exe` and `strata-next.exe` start and print their usage. The load of 80 GB of shards + the 55 GB archive, the mapped expert source and a decode on Windows are **untested**: that is what you test | - |
+| A. `leleka.exe` as the WSL2 front end | **Works** for `help`, `version`, `profiles`, `doctor`, `status`, `down`, `preflight`, `up --dry-run` on this laptop (real `wsl.exe`, real distribution). `up` (real start), `reconfigure`, `verify` use the same code path but were **not run against the model**: the owner tests them | `leleka.exe preflight` / `up --dry-run` ran the Linux `leleka` in `Ubuntu` and printed its plan |
+| B. native engine, compiles and unit-tests | **Whole integrated tree** (`claude/port-gpu-bringup` e64a3da merged) builds natively for `x86_64-pc-windows-msvc` and its non-GPU tests pass: `leleka-deploy` 116 unit + 2 Windows end-to-end + 5 recipe tests, control-plane (`strata-control`), `leleka-runtime`, `strata-desktop-core`, `leleka-memory`, `leleka-model-format` and the rest of the workspace. One failure, also on Linux: `experimental-ref` `literal_port` (4 tests; the kernel sources moved with the upstream sync) | `cargo test --workspace` on Windows; Linux `cargo check --release --workspace --tests` and `cargo test -p leleka-deploy --features test-fakes` in WSL (all pass except `e2e::dry_run_prints_the_plan_and_changes_nothing`, which assumes a host with enough RAM for the sealed form and picks the mapped form on this 39 GB WSL VM: environment, not code) |
+| B. native supervisor, test doubles | **Works** on Windows processes without GPU or model: start, readiness, `status`, `reconfigure` over HTTP and by engine restart, Ctrl-Break drain, stop-file shutdown (section "What was exercised") | `crates/deploy/tests/e2e_windows.rs`, 2 tests passing |
+| B. native engine, real model | **Not run.** A model-free GPU smoke through `nvcuda.dll` passed earlier (context creation and the installed-driver fixed-kernel test, one run, 4.5 s). The load of 80 GB of shards + the 55 GB archive, the mapped expert source and a decode on Windows are **untested**: that is what you test | - |
+| `leleka service` (Task Scheduler / user unit) | Task XML generated and unit-tested; **never registered on this machine** | `service.rs` tests |
+| `stage-model.ps1`, `fetch-cublas.ps1` | Parse-checked; `fetch-cublas.ps1` refusal verified locally with a wrong-length and a wrong-hash archive (no network); **the downloads and the 140 GB copy were not run** | - |
 | C. this document | written | - |
 
 Known limits (all of them apply to route B unless stated):
@@ -29,9 +32,10 @@ Known limits (all of them apply to route B unless stated):
   then copy them to a Windows disk (section "Model files").
 * **Only the file-backed form**: the profile must be `rtx3080-16g` (`kar_source=file`, `expert_source=mapped`). The sealed-memfd form
   (55 GB in RAM) and the 50 GB resident expert copy do not exist on Windows; `rtx5090-32g` is refused by the preflight.
-* **cuBLAS 12 DLLs are not downloaded** (`cublas64_12.dll`, `cublasLt64_12.dll`); you place them and pass `--cublas-dir`.
+* **cuBLAS 12 DLLs**: `leleka up` never downloads them; `scripts\windows\fetch-cublas.ps1` does, when you run it, with a SHA-256 pin.
 * **No systemd on Windows**: `--mode system/user` are refused; the service runs in the terminal that started it (`--foreground`,
-  the default). It is not a Windows Service; closing the terminal stops it.
+  the default); closing that terminal stops it. `leleka service install` (Task Scheduler, at logon, hidden, restart on failure) removes that limit. It is not
+  a Windows Service: it runs while the user is logged on.
 * Memory governor on Windows: `MemAvailable` is the available physical memory, swap is commit limit minus RAM, thread count,
   `VmLck`/`VmPin`, cgroup and PSI are unknown (the governor fails closed on unknown figures that it needs). `RLIMIT_MEMLOCK` is reported
   as unlimited, so `VirtualLock` and the working-set quota decide; the laptop profile has `lock: off`.
@@ -106,14 +110,15 @@ them until you `mv` them back). The engine admits only a regular, single-link ar
 wsl -d Ubuntu -- bash -lc "mkdir -p ~/leleka-assets/model ~/leleka-assets/data && cd ~/laptop && mv model/*.gguf ~/leleka-assets/model/ && mv model/qwen-iq3-s-l2-v4.kar model/qwen-iq3-s-l2-v4.kar.provenance.json ~/leleka-assets/ && mv data/mtp-rt ~/leleka-assets/data/ && cp data/expert-profile.bin ~/leleka-assets/data/"
 ```
 
-**Route B: the volume must be on a Windows disk with ~150 GB free** (the NVMe on `C:` or `D:`). Copy it from the WSL volume above (about
-140 GB over the 9p share; expect tens of minutes):
+**Route B: the volume must be on a Windows disk with ~150 GB free** (the NVMe on `C:` or `D:`). `scripts\windows\stage-model.ps1 -Dest D:\leleka-assets`
+copies it from the WSL volume above (about 140 GB over the 9p share; expect tens of minutes), lays it out, and verifies the pins (section "Route B").
+By hand, the equivalent copy is:
 
 ```powershell
 $src = '\\wsl.localhost\Ubuntu\home\para\leleka-assets'; $dst = 'D:\leleka-assets'
-robocopy "$src\model" "$dst\model" *.gguf /J /NP
-robocopy $src $dst qwen-iq3-s-l2-v4.kar qwen-iq3-s-l2-v4.kar.provenance.json /J /NP
-robocopy "$src\data" "$dst\data" /E /J /NP
+robocopy "$src\model" "$dst\model" *.gguf /J
+robocopy $src $dst qwen-iq3-s-l2-v4.kar qwen-iq3-s-l2-v4.kar.provenance.json /J
+robocopy "$src\data" "$dst\data" /E /J
 ```
 
 (`dist\bin` etc. are not part of the volume. Nothing of the model goes into Git.)
@@ -133,7 +138,7 @@ $L = "target\release\leleka.exe"          # or dist\bin\leleka.exe
   `--profile FILE`. `--wsl-distro NAME` / `$env:LELEKA_WSL_DISTRO` choose the distribution (default: the default WSL2 one that is not Docker's).
 * `up` first prints the `.wslconfig` advice (memory below ~32 GB or no swap), then runs the Linux `leleka up` with its output forwarded. Without
   systemd in the distribution it runs in the foreground in this window (Ctrl-C drains and stops); with systemd (this laptop has it) it installs and
-  starts a **user unit** and returns when `/ready` answers. Keep a WSL session alive (any open `wsl` window) so the VM is not shut down while idle.
+  starts a **user unit** and returns when `/ready` answers. Keep a WSL session alive (any open `wsl` window) so the VM is not shut down while idle. `leleka service install` automates that (section "Keeping it running without a terminal").
 * `--trust-archive` accepts the existing archive without the hours-long strict re-derivation (the engine still checks its SHA-256 and every CRC at each
   load) and makes it read-only, which the file form requires. The first `up` also verifies the shards (about 3 min with hash reuse; a cold cache
   is 5-7 min) and unpacks cuBLAS 12.9.1.4 from NVIDIA's pinned redistributable **inside WSL** (download ~890 MiB; or pass `--cublas-dir`).
@@ -149,23 +154,45 @@ Leleka (WSL2 route) is reachable from Windows:
 `leleka.exe` remembers the distribution, the Linux binary, the state directory and the API address of the last `up` in
 `%LOCALAPPDATA%\leleka\wsl-bridge.json` (no secret in it), so `status`, `reconfigure` and `down` need no flags afterwards.
 
-## Route B: native engine (compiled, untested with the model)
+## Route B: native engine (compiled and exercised with test doubles; not run with the model)
+
+The first command to run on any state of the machine is `leleka doctor`; it prints what is missing and the one command that fixes the first
+missing thing (programs, then cuBLAS, then the model volume, in that order):
 
 ```powershell
-# 1. cuBLAS 12 (a CUDA 12.x toolkit's bin folder also works). Pinned by NVIDIA's redistrib_12.9.1.json:
-#    libcublas 12.9.1.4, windows-x86_64, 549,755,186 bytes, sha256 d534d98b0b453a98914dbf3adf47d7e84b55037abf02f87466439e1dcef581ed
-#    (read from that manifest; this repository did not download the file).
-mkdir C:\leleka -Force | Out-Null
-Invoke-WebRequest https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/libcublas-windows-x86_64-12.9.1.4-archive.zip -OutFile C:\leleka\libcublas.zip
-(Get-FileHash C:\leleka\libcublas.zip -Algorithm SHA256).Hash        # must equal the sha256 above (case-insensitive)
-Expand-Archive C:\leleka\libcublas.zip C:\leleka\cublas
-# the DLLs are in C:\leleka\cublas\libcublas-windows-x86_64-12.9.1.4-archive\bin
-
-# 2. check, then start (engine + gateway + API in this window; Ctrl-C drains and stops)
-$bin = "C:\Users\pavel\work\leleka-windows\dist\bin"
-& $bin\leleka.exe preflight --native --bin-src $bin --assets D:\leleka-assets --cublas-dir C:\leleka\cublas\libcublas-windows-x86_64-12.9.1.4-archive\bin
-& $bin\leleka.exe up --native --foreground --bin-src $bin --assets D:\leleka-assets --cublas-dir C:\leleka\cublas\libcublas-windows-x86_64-12.9.1.4-archive\bin --trust-archive
+cd C:\Users\pavel\work\leleka-windows
+.\target\release\leleka.exe doctor --assets D:\leleka-assets
+#   MISSING  native programs ...   fix: powershell -ExecutionPolicy Bypass -File ...\scripts\windows\build-release.ps1
+#   MISSING  CUDA 12 cuBLAS DLLs   fix: powershell -ExecutionPolicy Bypass -File ...\scripts\windows\fetch-cublas.ps1
+#   MISSING  model volume          fix: powershell -ExecutionPolicy Bypass -File ...\scripts\windows\stage-model.ps1 -Dest D:\leleka-assets
+#   next (native route): <the first of those>      (or `leleka up --native --foreground --assets ...` when nothing is missing)
 ```
+
+The steps, in order (each is one command; each can be rerun):
+
+```powershell
+# 1. the five programs -> dist\bin
+powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1
+
+# 2. cuBLAS 12 -> %LOCALAPPDATA%\leleka\cublas\bin (found automatically afterwards; no --cublas-dir needed).
+#    Downloads libcublas 12.9.1.4 windows-x86_64 (549,755,186 bytes) from NVIDIA with curl.exe and REFUSES (and deletes the file) unless
+#    length and SHA-256 equal the pin d534d98b0b453a98914dbf3adf47d7e84b55037abf02f87466439e1dcef581ed (from NVIDIA's own
+#    redistrib_12.9.1.json). -ZipPath FILE checks and unpacks an archive you downloaded yourself. The NVIDIA licence in the archive applies.
+powershell -ExecutionPolicy Bypass -File scripts\windows\fetch-cublas.ps1
+
+# 3. the model volume: copy from WSL (\\wsl.localhost\Ubuntu\...), lay it out, verify the pins (about 140 GB; tens of minutes + 5-10 min of hashing)
+powershell -ExecutionPolicy Bypass -File scripts\windows\stage-model.ps1 -Dest D:\leleka-assets
+
+# 4. start (engine + gateway + API in this window; Ctrl-C drains and stops)
+.\dist\bin\leleka.exe up --native --foreground --bin-src dist\bin --assets D:\leleka-assets --trust-archive
+```
+
+`stage-model.ps1` reads the volume through the `\\wsl.localhost` share without changing anything in the distribution (default source `~/leleka-assets`,
+else `~/laptop`; both layouts are understood), copies with `robocopy` (a percentage per file; files that already match are skipped, so an interrupted copy
+resumes), puts the archive at the volume root, checks that it is a regular single-link file and makes it read-only, then runs
+`leleka.exe up --native --mode none` (installs the programs, tokens, tokenizer, configuration; starts nothing) and `leleka.exe verify --native` (hashes
+both shards and the archive in full against the pinned digests). Options: `-Distro`, `-Source`, `-BinSrc`, `-LelekaExe`, `-CublasDir`, `-SkipVerify`.
+It needs steps 1 and 2 first. It was parse-checked and its layout logic reviewed; **the copy itself was not run here** (140 GB; the owner runs it).
 
 What `up --native` does: preflight with Windows facts (`nvidia-smi.exe`, `GlobalMemoryStatusEx`, `GetDiskFreeSpaceEx`, DLL search for
 `nvcuda.dll` / `cublas64_12.dll`), checks that the two shards and the archive are on the volume with their pinned sizes (it never downloads or
@@ -175,7 +202,47 @@ and runs the supervisor (`leleka.exe run`): gateway, engine, typed `load-mtp`, A
 The cuBLAS directory reaches the engine through `LELEKA_DLL_DIRS` (the loader flags used by the engine do not search `PATH`).
 
 If the engine does not come up, read `engine.log` first; the first thing to check is the load line for `nvcuda.dll`, then the mapped-expert and archive
-admission messages. `leleka.exe verify --native` hashes both shards in full and renews the verification stamps.
+admission messages.
+
+### What was exercised on this laptop without a GPU or a model
+
+`crates/deploy/tests/e2e_windows.rs` (`cargo test -p leleka-deploy --features test-fakes --test e2e_windows`, two tests, about 75 s) runs the real
+`leleka.exe run` with test doubles named like the four other programs (`leleka-fake-runtime.exe`, the same double the Linux end-to-end tests use, extended with
+`/v1/status` and `/v1/reconfigure`). Passing on Windows 11:
+
+* the supervisor starts the gateway, the engine (file-backed archive form, `--expert-source mapped`), the typed load, the API, and reaches phase `ready`; `/ready` and `/health` answer;
+* `leleka status` (and `--json`) reads the status file and the API and prints the engine-load block;
+* `leleka reconfigure --context-tokens 4096 --cpu-workers 3` goes over HTTP; `leleka reconfigure --gpu-budget-gib 12` goes through the supervisor's request files, restarts
+  only the engine process (new pid, restart counter stays 0, gateway and API pids unchanged);
+* **Ctrl-Break** sent to the supervisor's console process group drains the API, then the gateway and the engine: exit code 0, phase `stopped`, engine process gone, API port closed;
+* **`leleka down`** from another process (the stop file) does the same; a second `down` says nothing runs; `status` then exits 1.
+
+Not covered by it: a real Ctrl-C typed in a console (the handler is the same code path as Ctrl-Break; it cannot be aimed at a new process group from a test), the real engine's
+own shutdown on Ctrl-C, `--hidden`, and everything that needs the GPU or the model.
+
+## Keeping it running without a terminal: `leleka service`
+
+```powershell
+leleka service install     # native: a Task Scheduler task "Leleka": at logon (30 s delay) run `leleka.exe run --config ...\leleka.json --hidden`,
+                           #         interactive token of the installing user, least privilege, no time limit, restart up to 3 times a minute apart on failure
+leleka service start       # schtasks /Run (starts it now)
+leleka service status      # the task (status, last run, last result) and whether the supervisor runs
+leleka service stop        # graceful: the stop file, the API drains first (up to 120 s)
+leleka service uninstall   # stop, then delete the task
+leleka service install --dry-run   # print the task XML and change nothing
+```
+
+`--hidden` makes `leleka.exe` give up its console and start the engine, gateway and API with `CREATE_NO_WINDOW`, so no window stays on the desktop. Prepare the state
+first (`leleka up --native --mode none ...` or one foreground `up`); `service install` refuses when `leleka.json` or the installed `leleka.exe` is missing. Logs are the same
+files in `state\logs`. The task runs only while the user is logged on (the GPU needs the interactive desktop session; it is not a Windows Service).
+
+For the WSL route the same commands (`--wsl`, chosen automatically after a WSL `up`) do two things: `systemctl --user enable|start|stop|disable leleka.service` inside the
+distribution, and a second task `Leleka-WSL` that runs `leleka.exe service hold --wsl-distro NAME --hidden` at logon: it starts the unit and keeps a hidden `wsl.exe ... sleep infinity`
+open, because WSL2 shuts its VM down when no `wsl.exe` process is left and the unit would die with it. `service install` needs the unit file, i.e. one `leleka up` in a distribution with systemd.
+
+State of this feature: the task XML is generated by tested code (`crates/deploy/src/service.rs`: well-formed, escaping, quoting, UTF-16 file); **no task was registered on this machine and
+`schtasks.exe` was not run by me** (the owner's constraint). First use: run `leleka service install --dry-run`, look at the XML, then `leleka service install`; if `schtasks` rejects
+the file the message is printed verbatim. `--hidden` and `hold` are untested for the same reason.
 
 ## Reading `leleka status`
 
@@ -228,16 +295,16 @@ All flags: `--context-tokens 1..262144`, `--prefill-capacity 256..8192`, `--kv-r
 | --- | --- |
 | `the Linux leleka was not found in Ubuntu` | build it in WSL (above) and pass `--wsl-bin`, or put it in `~/.local/share/leleka/bin` |
 | `--assets ... is a Windows drive seen from WSL` | move the volume to the WSL disk (section "Model files") |
-| preflight `cuBLAS 12 ... not found` (native) | `--cublas-dir` with `cublas64_12.dll` and `cublasLt64_12.dll` |
+| preflight `cuBLAS 12 ... not found` (native) | `scripts\windows\fetch-cublas.ps1` (or `--cublas-dir` with `cublas64_12.dll` and `cublasLt64_12.dll`) |
 | `the profile rtx5090-32g holds the archive in a sealed memfd` | native Windows serves the file form only: `--profile rtx3080-16g` |
-| `step kar is blocked ... must already be on the model volume` (native) | copy the archive and its `.provenance.json` to `ASSETS\` (root) |
+| `step kar is blocked ... must already be on the model volume` (native) | `scripts\windows\stage-model.ps1 -Dest ...` (puts the archive and its `.provenance.json` at the root of the volume); `leleka doctor --assets DIR` names each missing file |
 | `status` says `ready: false` and the distribution is stopped | start the service again with `leleka up`; keep a `wsl` window open |
 | `strata-next doctor` fails on Windows ("requires Linux") | expected: that check is Linux-only |
 | the API refuses with `max_output_tokens` | fixed on this branch: `strata.json` now uses `min(32768, context-1)` (8191 on the laptop); rerun `up` to rewrite the config |
 
 ## Where the code is
 
-`crates/deploy/src/wsl.rs` (parsers, path translation, `.wslconfig`), `winfront.rs` (the Windows commands), `winsys.rs` (Win32 calls), `facts.rs` (Windows probe),
+`crates/deploy/src/wsl.rs` (parsers, path translation, `.wslconfig`), `winfront.rs` (the Windows commands and `doctor`), `doctor.rs` (what is missing and the fix), `service.rs` / `winservice.rs` (`leleka service`), `winsys.rs` (Win32 calls), `facts.rs` (Windows probe),
 `crates/libc-shim` (`dlopen` -> `LoadLibrary`, `mlock` -> `VirtualLock`, read-only file views), `crates/leleka-memory/src/winproc.rs` (Win32 rendered as `/proc` text),
 `scripts/windows/build-release.ps1`. WSL check used during development: tar the tree with `git ls-files -co --exclude-standard`, then
 `cargo check --offline --release --workspace --tests` and `cargo test -p leleka-deploy` in WSL.

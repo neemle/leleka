@@ -6,6 +6,7 @@
 pub mod app;
 pub mod cli;
 pub mod config;
+pub mod doctor;
 pub mod facts;
 pub mod http;
 pub mod layout;
@@ -21,5 +22,7 @@ pub mod supervisor;
 pub mod units;
 #[cfg(windows)]
 pub mod winsys;
+pub mod service;
 pub mod winfront;
+pub mod winservice;
 pub mod wsl;

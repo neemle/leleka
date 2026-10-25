@@ -12,6 +12,9 @@ USAGE
   leleka status [OPTIONS]        service state and readiness
   leleka reconfigure [OPTIONS]   change the inference settings of the running engine without reloading the model
   leleka down [OPTIONS]          stop the systemd service
+  leleka service install|uninstall|status|start|stop [OPTIONS]
+                                 keep the service running without a terminal: a Task Scheduler task at logon on Windows (native route),
+                                 the user unit in the distribution (+ a task that keeps the VM alive) on the WSL route
   leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
                                  verification stamps that let a restart skip the hashing (needs a prepared state)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
@@ -139,8 +142,21 @@ impl ReconfigureArgs {
     }
 }
 
+/// `leleka service ACTION`: keep the service running without a terminal (`service.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceAction {
+    Install,
+    Uninstall,
+    Status,
+    Start,
+    Stop,
+    /// WSL route only: the logon task runs this to start the unit and keep the WSL2 VM alive.
+    Hold,
+}
+
 #[derive(Debug)]
 pub enum Command {
+    Service(ServiceAction, UpOptions),
     Up(UpOptions),
     Preflight(UpOptions),
     Run {
@@ -523,6 +539,21 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
                     .map(|_| number(&flags, "--kar-fd", 0u32))
                     .transpose()?,
             })
+        }
+        "service" => {
+            let Some((action, rest)) = rest.split_first() else {
+                return Err("usage: leleka service install|uninstall|status|start|stop".into());
+            };
+            let action = match action.as_str() {
+                "install" => ServiceAction::Install,
+                "uninstall" => ServiceAction::Uninstall,
+                "status" => ServiceAction::Status,
+                "start" => ServiceAction::Start,
+                "stop" => ServiceAction::Stop,
+                "hold" => ServiceAction::Hold,
+                other => return Err(format!("unknown service action {other:?}; use install, uninstall, status, start or stop")),
+            };
+            up_options(rest, env).map(|options| Command::Service(action, options))
         }
         "exec-inherit" => Ok(Command::ExecInherit(rest.to_vec())),
         other => Err(format!("unknown command {other:?}; see `leleka --help`")),

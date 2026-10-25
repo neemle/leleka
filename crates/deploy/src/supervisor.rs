@@ -32,6 +32,19 @@ use tokio::{
 
 const LOG_ROTATE_BYTES: u64 = 64 << 20;
 
+/// Set by `--hidden` (the Windows logon task): the children get no console window.
+pub static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `CREATE_NO_WINDOW` for a child of a hidden supervisor (a no-op elsewhere).
+pub fn no_window(command: &mut Command) {
+    #[cfg(windows)]
+    if HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
+        command.creation_flags(0x0800_0000);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 #[derive(Clone, Debug)]
 pub struct Options {
     pub config: PathBuf,
@@ -541,6 +554,7 @@ impl Supervisor {
             Err(message) => return fail(1, message),
         };
         let mut command = Command::new(program);
+        no_window(&mut command);
         command
             .args(args)
             .stdout(Stdio::from(out))
@@ -938,6 +952,7 @@ impl Supervisor {
 
     async fn cli(&self, args: &[&str]) -> Result<(bool, String), String> {
         let mut command = Command::new(self.paths.bin("leleka-cli"));
+        no_window(&mut command);
         command
             .arg("--config")
             .arg(self.paths.daemon_config())

@@ -359,7 +359,7 @@ pub struct Bridge {
 }
 
 /// Where a build of the Linux `leleka` is searched for inside the distribution (after an explicit `--wsl-bin`).
-const FIND_LELEKA: &str = r#"for c in "$1" "$HOME/.local/share/leleka/bin/leleka" "$HOME/leleka/target/release/leleka" "$HOME/leleka-bin/leleka" "$HOME/.cargo/bin/leleka"; do if [ -n "$c" ] && [ -x "$c" ]; then echo "$c"; exit 0; fi; done; command -v leleka; true"#;
+const FIND_LELEKA: &str = r#"for c in "$1" "$HOME/.local/share/leleka/bin/leleka" "$HOME/leleka/target/release/leleka" "$HOME/leleka-bin/leleka" "$HOME/.cargo/bin/leleka"; do if [ "$c" != "-" ] && [ -x "$c" ]; then echo "$c"; exit 0; fi; done; command -v leleka; true"#;
 
 impl Bridge {
     /// `wsl.exe -d NAME --exec PROGRAM ARGS...` (no shell in between, so no quoting surprises).
@@ -398,7 +398,7 @@ impl Bridge {
 
     /// The Linux `leleka` to run: `explicit`, else the usual install locations, else `PATH` inside the distribution.
     pub fn find_leleka(&self, explicit: Option<&str>) -> Result<String, String> {
-        let found = self.capture("sh", &["-c", FIND_LELEKA, "sh", explicit.unwrap_or("")])?;
+        let found = self.capture("sh", &["-c", FIND_LELEKA, "sh", explicit.unwrap_or("-")])?;
         let found = found.trim();
         if found.is_empty() {
             return Err(format!(

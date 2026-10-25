@@ -46,7 +46,14 @@ fn home_dir() -> Option<PathBuf> {
 }
 
 /// The commands on this host itself: systemd or foreground on Linux, foreground on Windows (`--native`).
-pub async fn main_native(args: Vec<String>) -> i32 {
+pub async fn main_native(mut args: Vec<String>) -> i32 {
+    // `--hidden` (the logon task): no console window for this process and none for its children.
+    if let Some(index) = args.iter().position(|a| a == "--hidden") {
+        args.remove(index);
+        crate::supervisor::HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(windows)]
+        crate::winsys::detach_console();
+    }
     let var = env_var;
     let environment = Environment {
         root: is_root(),
@@ -92,6 +99,7 @@ pub async fn main_native(args: Vec<String>) -> i32 {
         Command::Down(opts) => down(opts).await,
         Command::Reconfigure(opts, args) => reconfigure(opts, args).await,
         Command::Verify(opts) => verify(opts).await,
+        Command::Service(action, opts) => crate::winservice::run_native(action, opts).await,
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
         }
@@ -877,7 +885,7 @@ async fn down(opts: UpOptions) -> i32 {
 
 /// Windows: a supervisor in another console cannot be sent Ctrl-C, so it watches for a stop file in its run directory.
 #[cfg(windows)]
-async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
+pub async fn stop_foreground(paths: &crate::layout::Paths) -> i32 {
     if !crate::plan::service_running(paths) {
         eprintln!("leleka: no running supervisor for {} (Ctrl-C stops one that runs in a terminal)", paths.dirs.state.display());
         return 0;

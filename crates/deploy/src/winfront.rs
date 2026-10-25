@@ -71,14 +71,22 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
     };
     let command = args.first()?.clone();
     match command.as_str() {
-        "doctor" => return Some(doctor().await),
-        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" => {}
+        "doctor" => return Some(doctor(&args[1..]).await),
+        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" => {}
         _ => return None,
     }
     let have_wsl = wsl_exe().is_some();
     let route = match explicit {
         Some(route) => route,
         None if !have_wsl => Route::Native,
+        // A service is installed for the route that was prepared: the WSL bridge state, unless a native configuration exists.
+        None if command == "service" => {
+            if BridgeState::read(&local_app_data()).is_some() && !native_prepared() {
+                Route::Wsl
+            } else {
+                Route::Native
+            }
+        }
         None if matches!(command.as_str(), "status" | "reconfigure" | "down") && native_service_alive() => Route::Native,
         None => Route::Wsl,
     };
@@ -91,7 +99,69 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
         note("wsl.exe was not found; install WSL2 (`wsl --install -d Ubuntu`) or use --native");
         return Some(1);
     }
+    if command == "service" {
+        return Some(service_wsl(&args[1..]).await);
+    }
     Some(wsl_route(&command, &args[1..]).await)
+}
+
+/// Has `leleka up --native` written a run configuration in the default state directory?
+fn native_prepared() -> bool {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    crate::layout::Dirs::defaults(false, home.as_deref(), &var).paths().run_config().is_file()
+}
+
+async fn service_wsl(args: &[String]) -> i32 {
+    use crate::cli::ServiceAction;
+    let action = match args.first().map(String::as_str) {
+        Some("install") => ServiceAction::Install,
+        Some("uninstall") => ServiceAction::Uninstall,
+        Some("status") => ServiceAction::Status,
+        Some("start") => ServiceAction::Start,
+        Some("stop") => ServiceAction::Stop,
+        Some("hold") => ServiceAction::Hold,
+        _ => {
+            note("usage: leleka service install|uninstall|status|start|stop [--wsl-distro NAME]");
+            return 2;
+        }
+    };
+    let hidden = args.iter().any(|a| a == "--hidden");
+    let rest: Vec<String> = args[1..].iter().filter(|a| *a != "--hidden").cloned().collect();
+    if action == ServiceAction::Install && args.iter().any(|a| a == "--dry-run") {
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "leleka.exe".into());
+        let spec = crate::service::wsl_task(&exe, "<distribution>", &crate::winservice::current_user());
+        println!(
+            "--dry-run: nothing is changed. In the distribution: `systemctl --user enable {}`; on Windows: `schtasks /Create /TN {} /XML <file> /F` with this task definition:
+{}",
+            crate::service::WSL_UNIT,
+            spec.name,
+            crate::service::task_xml(&spec)
+        );
+        return 0;
+    }
+    let begin = matches!(action, ServiceAction::Install | ServiceAction::Start | ServiceAction::Hold);
+    match open_session(&rest, begin) {
+        Ok(session) => crate::winservice::run_wsl(action, &session.bridge, hidden).await,
+        Err(message) => match action {
+            ServiceAction::Status => {
+                println!("unit {}: {message}", crate::service::WSL_UNIT);
+                crate::winservice::print_task_state(crate::service::WSL_TASK);
+                1
+            }
+            ServiceAction::Uninstall => {
+                match crate::winservice::schtasks(&["/Delete", "/TN", crate::service::WSL_TASK, "/F"]) {
+                    Ok(_) => println!("removed the task {}", crate::service::WSL_TASK),
+                    Err(why) => note(&format!("task not removed: {why}")),
+                }
+                0
+            }
+            _ => {
+                note(&message);
+                1
+            }
+        },
+    }
 }
 
 struct Session {
@@ -435,9 +505,42 @@ async fn down(args: &[String]) -> i32 {
     1
 }
 
-/// `leleka doctor`: everything this machine tells about the two routes.
-async fn doctor() -> i32 {
-    let facts = probe(&ProbeRequest::default());
+/// The repository checkout that holds `scripts\windows`, found by walking up from the executable (`target\release\leleka.exe`,
+/// `dist\bin\leleka.exe`) or from the current directory.
+fn find_repo() -> Option<PathBuf> {
+    let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
+    for start in starts.into_iter().flatten() {
+        for dir in start.ancestors() {
+            if dir.join("scripts").join("windows").join("fetch-cublas.ps1").is_file() {
+                return Some(dir.to_path_buf());
+            }
+        }
+    }
+    None
+}
+
+/// `leleka doctor [--assets DIR]`: everything this machine tells about the two routes, then what is missing and the one command
+/// that fixes the first missing thing.
+async fn doctor(args: &[String]) -> i32 {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    let mut dirs = crate::layout::Dirs::defaults(false, home.as_deref(), &var);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if let Some(value) = arg.strip_prefix("--assets=") {
+            dirs.assets = PathBuf::from(value);
+        } else if arg == "--assets"
+            && let Some(value) = iter.next()
+        {
+            dirs.assets = PathBuf::from(value);
+        }
+    }
+    let paths = dirs.paths();
+    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
+    let facts = probe(&ProbeRequest {
+        binary_dir: exe_dir.clone(),
+        ..ProbeRequest::default()
+    });
     let gib = |bytes: u64| format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64);
     println!("windows facts:");
     println!("  os/arch      {}/{}", facts.os, facts.arch);
@@ -457,9 +560,9 @@ async fn doctor() -> i32 {
             gpu.driver
         );
     }
-    let wslconfig = std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(".wslconfig"));
+    let wslconfig = home.as_ref().map(|home| home.join(".wslconfig"));
     let text = wslconfig.as_ref().and_then(|path| std::fs::read_to_string(path).ok());
-    println!("wsl2:");
+    println!("wsl2 (route A):");
     match &text {
         Some(text) => {
             let config = parse_wslconfig(text);
@@ -475,11 +578,13 @@ async fn doctor() -> i32 {
         Some(advice) => println!("  advice       {advice}"),
         None => println!("  advice       none: memory and swap are enough for the laptop profile"),
     }
-    match wsl_exe() {
+    let mut linux_leleka_found = None;
+    let wsl = wsl_exe();
+    match &wsl {
         None => println!("  wsl.exe      not found (WSL is not installed: use --native, or `wsl --install -d Ubuntu`)"),
         Some(wsl) => {
             println!("  wsl.exe      {}", wsl.display());
-            match list_distros(&wsl) {
+            match list_distros(wsl) {
                 Err(message) => println!("  distros      {message}"),
                 Ok(list) => {
                     for d in &list {
@@ -491,7 +596,16 @@ async fn doctor() -> i32 {
                             println!("  chosen       {distro}");
                             let bridge = Bridge { wsl: wsl.clone(), distro };
                             if list.iter().any(|d| d.name == bridge.distro && d.state.eq_ignore_ascii_case("running")) {
-                                println!("  linux leleka {}", bridge.find_leleka(None).unwrap_or_else(|m| m));
+                                match bridge.find_leleka(None) {
+                                    Ok(path) => {
+                                        println!("  linux leleka {path}");
+                                        linux_leleka_found = Some(true);
+                                    }
+                                    Err(message) => {
+                                        println!("  linux leleka {message}");
+                                        linux_leleka_found = Some(false);
+                                    }
+                                }
                             } else {
                                 println!("  linux leleka (the distribution is stopped; not started just to look)");
                             }
@@ -504,17 +618,65 @@ async fn doctor() -> i32 {
     if let Some(saved) = BridgeState::read(&local_app_data()) {
         println!("  last up      distro {} state {} api {}", saved.distro, saved.state_dir, saved.api);
     }
-    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
     println!("native route:");
-    let native_ok = exe_dir.as_ref().is_some_and(|dir| crate::layout::BINARIES.iter().all(|b| dir.join(b).is_file()));
+    let native_missing: Vec<String> = exe_dir
+        .as_ref()
+        .map(|dir| crate::layout::BINARIES.iter().filter(|b| !dir.join(b).is_file()).map(|b| (*b).to_owned()).collect())
+        .unwrap_or_else(|| crate::layout::BINARIES.iter().map(|b| (*b).to_owned()).collect());
     println!(
-        "  binaries     {}",
-        if native_ok { "all five .exe files are next to leleka.exe".to_owned() } else { "the five .exe files are not all next to leleka.exe (build scripts\\windows\\build-release.ps1)".to_owned() }
+        "  programs     {}",
+        if native_missing.is_empty() { "all five .exe files are next to leleka.exe".to_owned() } else { format!("missing next to leleka.exe: {}", native_missing.join(", ")) }
     );
+    let mut cublas_missing = Vec::new();
     for (soname, dll) in crate::facts::WINDOWS_LIBRARIES {
-        println!("  {dll:<18} {}", facts.lib(soname).map_or("not found".to_owned(), |p| p.display().to_string()));
+        let found = facts.lib(soname);
+        println!("  {dll:<18} {}", found.map_or("not found".to_owned(), |p| p.display().to_string()));
+        if found.is_none() && soname != "libcuda.so.1" {
+            cublas_missing.push(dll);
+        }
     }
-    0
+    let volume_missing = crate::doctor::volume_missing(&paths);
+    println!("  volume       {}", paths.dirs.assets.display());
+    for line in &volume_missing {
+        println!("               {line}");
+    }
+    if volume_missing.is_empty() {
+        println!(
+            "               complete{}",
+            if crate::doctor::expert_profile_present(&paths) { "" } else { " (data\\expert-profile.bin is absent: optional, but it is the ranked VRAM expert tier)" }
+        );
+    }
+    let inputs = crate::doctor::Inputs {
+        repo: find_repo(),
+        gpu_found: !facts.gpus.is_empty(),
+        native_binaries_missing: native_missing,
+        cublas_missing,
+        volume_missing,
+        assets: paths.dirs.assets.clone(),
+        wsl_found: wsl.is_some(),
+        linux_leleka_found,
+    };
+    println!("verdict:");
+    for finding in &crate::doctor::advise(&inputs) {
+        if finding.ok() {
+            println!("  ok       {}", finding.what);
+        } else {
+            println!("  MISSING  {}", finding.what);
+            if let Some(fix) = &finding.fix {
+                println!("           fix: {fix}");
+            }
+        }
+    }
+    match crate::doctor::next_command(&inputs) {
+        Some(command) => {
+            println!("next (native route): {command}");
+            1
+        }
+        None => {
+            println!("next (native route): leleka up --native --foreground --assets {}", paths.dirs.assets.display());
+            0
+        }
+    }
 }
 
 #[cfg(test)]
