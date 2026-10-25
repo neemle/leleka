@@ -136,12 +136,12 @@ gRPC `Snapshot.telemetry_json` -> the gateway -> `GET /v1/status` `machine` -> `
 
 | block | figures |
 | --- | --- |
-| `gpu` | utilisation %, memory-bus %, VRAM used/total (NVML, loaded with `dlopen`; absent when NVML is not installed), power, SM clock |
+| `gpu` | utilisation %, memory-bus %, VRAM used/total, power, SM clock, temperature, board name (NVML, loaded with `dlopen`; where `libnvidia-ml` cannot be loaded, WSL2 and containers, the engine polls `nvidia-smi` instead, at most every 2 s; absent when neither exists) |
 | `ram` | host total/available, engine resident and pinned, swap in use |
 | `cpu` | engine CPU in busy cores (of the cores this process may use), whole-system busy % |
 | `throughput` | prefill tok/s (last request, running average, lifetime) and decode tok/s (same, plus the live rate of the request in flight) |
 | `cache` | requests and how many reused a checkpoint, prompt tokens reused of all, the last request's reused/prompt tokens |
-| `context` | tokens live in the session, the configured maximum, percent used; `phase` idle/prefill/decode |
+| `context` | tokens live in the session, the configured maximum, percent used; `phase` idle/prefill/decode; `request` (prompt and generated tokens, seconds) while one runs |
 
 Prefill rate counts the tokens actually prefilled (prompt minus reused). Rates are `null` until a request has been measured.
 

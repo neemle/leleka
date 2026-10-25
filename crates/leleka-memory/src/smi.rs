@@ -118,10 +118,10 @@ pub fn probe_with(binary: std::path::PathBuf, index: u32) -> Box<dyn Fn() -> Opt
     let last: Mutex<Option<(Instant, Option<GpuSample>)>> = Mutex::new(None);
     Box::new(move || {
         let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((at, sample)) = last.as_ref() {
-            if at.elapsed() < MIN_INTERVAL {
-                return sample.clone();
-            }
+        if let Some((at, sample)) = last.as_ref()
+            && at.elapsed() < MIN_INTERVAL
+        {
+            return sample.clone();
         }
         let sample = query(&binary, index);
         *last = Some((Instant::now(), sample.clone()));
