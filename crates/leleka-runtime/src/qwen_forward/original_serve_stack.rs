@@ -1235,6 +1235,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             oracle += best.iter().take(slots[layer]).map(|&u| f64::from(u)).sum::<f64>();
             by_initial += (0..512).filter(|&e| initial[range.start + e]).map(|e| f64::from(usage[range.start + e])).sum::<f64>();
         }
+        // Opt-in: `seed_counts` is only recorded under LELEKA_SEED_TRACE, so this returns early (and prints nothing) otherwise.
         eprintln!(
             "DBG seed-coverage: decode entries {total:.0}; covered by the starting set {:.1}%, the prompt's top experts {:.1}%, the decode's own top experts {:.1}% (oracle)",
             100.0 * by_initial / total,

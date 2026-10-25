@@ -136,7 +136,104 @@ before any driver call. Not done (needs nvcc and a GPU): compiling the three `.c
 the smokes. The "misc" kernels of `mmq_original_prefill_misc.cu` already have their owner
 (`mmq_original_prefill_misc.rs`), so only the poison fill of `device.cu` was open.
 
-## 5-7. Not started
+## 5. KAR routed / prefill experts: feasibility note (decision: not ported)
 
-* 5 (KAR routed/prefill experts): `engine/strata/src/core/experimental_routed.hpp` and `prefill/experimental_experts.hpp` are not in the imported tree (only `docs/experiments/2026-10-14-experimental-modes-port.md` names them as unported local patches), so there is no source to transcribe; the local-patch source has to be located first.
-* 6 (multi-GPU verify stage handoff) and 7 (`/api/requests` monitor, extra `/metrics` fields): open.
+**What the brief calls them.** The Original-side local patch of 2026-10-06/07 that lets an explicit, default-off experimental arm of the
+C++ engine take every routed expert row from the KAR GPU component (`gpu/kar`, the "KAR miss callback") instead of from the native bank:
+`STRATA_NEXT_KAR_PREFILL=1` (prefill dispatches the grouped expert rows to the callback) and `STRATA_NEXT_KAR_ALL_ROUTED=1` (additionally the
+target's native routed storage, cache slots and staging rings are not allocated). The patch's own provenance note calls it "an experimental
+quality arm, not full compressed-model residency or a qualified speedup".
+
+**What is missing from the imported tree (this branch).** `engine/strata/` is the pinned upstream snapshot and has none of the patch:
+
+* `include/strata/core/experimental_routed.hpp` (the admission profile `validate_experimental_routed_profile`, `dispatch_experimental_all_routed`
+  with its input/output validation, `dispatch_experimental_routed_window`),
+* `include/strata/prefill/experimental_experts.hpp` (`dispatch_grouped_experts`, the grouped, batch-of-8 prefill dispatch),
+* the call-site hunks: `src/core/verify.cpp` (+52 lines: the early multi-token callback before any native lookahead, an absent native
+  tier), `src/prefill/prefill.cpp` (+123: the allocation mode that omits the routed GU/MMQ/staging buffers), `src/core/expert_source.cpp`,
+  `src/program/generate.cpp` (+93: option parsing and admission), and the header edits (`expert_source.hpp`, `verify.hpp`, `prefill.hpp`),
+* the contract tests `tests/kar-all-routed-contract.cpp`, `tests/kar-prefill-contract.cpp` with their scripts, and the CI workflow.
+
+**The earlier note ("the local-patch source has to be located first") is out of date: it is located.** It exists in this repository's object
+store, only on the remote-tracking branch `origin/codex/stra10-bounded-kar-cache-gitea` (commits `33f075f` "explicit bounded batched prefill
+backend" and `b6563e3` "isolate target native routed storage in explicit mode", based on the import commit `4013e0c`; neither is an ancestor of
+this branch). `git show b6563e3:engine/strata/include/strata/core/experimental_routed.hpp` prints it and `git diff 4013e0c b6563e3 -- engine/strata`
+is the whole patch (about 230 changed lines in the four `.cpp` files plus the two headers). The Rust port has no counterpart of the `gpu/kar`
+miss callback either: what exists is `KarExpertSource::routed_mlp` (KAR level 2..5 decode on CUDA, `NativeBackendConfig::kar_expert_source`),
+which feeds the preview path's `MoeExpertStage`, not the Original serve path (verifier window MoE, grouped prefill MMQ, CPU pool).
+
+**What can be done from what exists.** Only the pure half: the two headers are about 200 lines of host-only contracts (flag parsing, the
+admission profile, finite/range/duplicate-expert validation, `kind == 3` ownership, grouping offsets, the batch limit of 8), and the authors'
+C++ contract tests can be compiled from the git objects on a dev machine to produce goldens, the way the other `experimental-ref` oracles were
+made. That is about a day of work with a full oracle, and it would be dead code: the consumers (a native-bank-free verifier window and a
+native-bank-free prefill carve) live in the sealed GPU paths and cannot be validated without a GPU run.
+
+**Decision.** Do not port. The arm is a quality experiment of the earlier Strata-next line. It requires `--expert-cache 0`, `--pcie-frac 0`, one
+GPU, a fixed prefill chunk and no CPU pool (each a throughput loss against the product configuration), it keeps the MTP drafter's native experts
+anyway (so it can claim no VRAM saving), and nothing in the charter's milestones consumes it. If a compressed-residency product is wanted later, the
+entry point is `KarExpertSource` plus a KAR owner in `original_verify_window_moe*.rs` and `original_moe_prompt_device.rs`, designed against the
+Rust owners rather than transcribed from the C++ patch; keep the patch only as a reference for the contracts above.
+
+## 6. Multi-GPU verify stage handoff: feasibility note (decision: not done)
+
+**Scope in the Original.** `Verifier::set_stage(layer_begin, layer_end, handoff_in, handoff_out)` and `set_next` (`verify.hpp:104-118`,
+`verify.cpp:191,436,853,1230,1395-1423`): a verifier runs layers `[lb, le)` of every window. A stage that does not start at layer 0 reads the
+previous stage's residual `R` (hc x n_embd), pending write `bo` (n_embd) and `inject` (hc) per token (`handoff_floats`) from mapped pinned
+memory instead of embedding the tokens; one that does not end at the last layer writes them and has no head; `run`, `commit`, `wait_commit`,
+`window_logprobs` and `copy_logits` chain into `next_`. It is one piece of the layer split of `docs/MULTI_GPU.md`.
+
+**What the port has.** `OriginalVerifier` loops all 48 layers and has no stage bounds, no hand-off buffers and no next-stage owner
+(`PORT-GAPS-MODE17.md`). Around it the layer split needs the rest of that document, none of which exists in Rust: a second CUDA context with its
+own streams, graphs and doorbells (the driver `Context` is thread-confined and `GPU_ORDINAL` is process-global, so two contexts on one thread need
+explicit context switching), a session and KV per stage (`session.cpp`), a prompt pipeline across stages (a chunk flowing through the cards, 1.5 GB
+of prefill buffers each), an expert cache and adaptive swaps per stage, the MTP drafter and the head on the last stage, per-stage checkpoints for
+the conversation and prefix caches, the `--layer-split auto` placement search over the expert profile, and the WDDM pin caps.
+
+**Cost and value.** The verifier slice alone (stage bounds in the window planners, the hand-off read and write, forwarding on the last stage) is
+small, perhaps two days, and it has a one-GPU check: the Original runs both stages on one device (`--layer-split K --split-device 0`) and compares
+bit for bit with the unsplit window, so the handoff could be validated on the single RTX 5090. On its own it delivers nothing a user can run. The
+usable feature is the whole list above: weeks of work that can only be qualified with two cards on one host (this project has one card per
+machine: the 5090 server and the 3080 laptop), for a product whose targets are single-GPU hosts (the profiles are `rtx5090-32g` and
+`rtx3080-16g`). The Original's own measurements say a second card helps when the routed experts do not fit the faster one (+18-20 % on
+prompts, decode on par); the 5090 profile already keeps a 50 GB resident host bank and a VRAM expert tier.
+
+**Decision.** Nothing implemented. Revisit only if a two-card host becomes a product target; then do the verifier slice first, behind the
+one-device bit-exact check, before any of the surrounding work.
+
+## 7. `/api/requests` monitor and the extra `/metrics` fields: done
+
+`control-plane/src/request_monitor.rs`, `hardware_view.rs`, `prometheus.rs` and `app.rs` `metrics_document`; the reference behaviour is
+`Service.begin_request` / `request_records` / `metrics` in `engine/strata/serve/server.py` and `serve/test_monitor.py`. The contract, the
+differences from Python and the Prometheus series are in `docs/api-contract.md` ("Monitor members, Prometheus text and `GET /api/requests`").
+Tests: the `request_monitor`, `hardware_view`, `prometheus` and `metrics` unit tests and `tests/backend_worker_http.rs`
+(`the_request_monitor_*`, `metrics_carry_the_python_monitor_members_and_a_prometheus_view`). Not carried over: the `/api-monitor` HTML page and
+per-request `queue_s` / `load_s` attribution. The telemetry block comes from NVML or, where `libnvidia-ml` cannot be loaded (WSL2, containers),
+from polling `nvidia-smi` (`leleka-memory/src/smi.rs`).
+
+## 8. Bring-up diagnostics are silent in production
+
+Review of every `eprintln!`/`println!` compiled into the production libraries of `leleka-runtime` and `leleka-cuda-driver` (found with
+`cargo clippy -p leleka-runtime -p leleka-cuda-driver --lib -- -A clippy::all -W clippy::print_stderr -W clippy::print_stdout`, which skips test
+code): no `DBG` / `PROBE` / `PREFILL-*` print fires without an explicit opt-in. The unconditional ones were already routed through
+`bringup_trace!` (`LELEKA_BRINGUP_TRACE`) by the earlier gating pass; what remains outside that macro is one of:
+
+| print | fires only under |
+| --- | --- |
+| `PREFILL-ALLOC`, `PREFILL-STALL`, `PREFILL-SITE` (`compute_drain.rs`) | `LELEKA_PREFILL_ALLOC_TRACE=1`, `LELEKA_PREFILL_STALL_TRACE=1` |
+| `DBG mtp ... graph`, `DBG graph window/commit` (`mtp_original_full_drafter.rs`, `original_verify_schedule.rs`) | `LELEKA_SERVE_PROFILE` (`host_profile::enabled`) |
+| `DBG profile`, `DBG window`, `DBG vram`, `DBG tier request` (`original_serve_profile.rs`, `original_serve_host.rs`, `original_serve_stack.rs`) | `LELEKA_SERVE_PROFILE` |
+| `DBG spec-stats`, `DBG spec-trace` | `LELEKA_SPEC_STATS`, `LELEKA_SPEC_TRACE` |
+| `DBG verify-profile` | `STRATA_VERIFY_PROFILE` |
+| `DBG seed`, `DBG seed-coverage` | `LELEKA_SEED_TRACE` |
+| `DBG ple` (`input.rs`) | `LELEKA_TRACE_PLE` |
+| `DBG residual*`, the logprobs line (`original_serve_native.rs`) | `LELEKA_TRACE_RESIDUAL=<dir>`, `LELEKA_TRACE_LOGPROBS=<k>` |
+| `PREFILL-R` (`executor_original_prompt.rs`) | `LELEKA_TRACE_PREFILL_R` |
+| `driver error: ...` (nine `driver_error` helpers) | `LELEKA_TRACE_DRIVER_ERRORS` |
+| `PREFILL-PROFILE`, `PREFILL-COMMANDS` (`prefill_profile.rs`) | `LELEKA_BRINGUP_TRACE` (its own `enabled()`) |
+| cpu pool notices and the router-lookahead summary (`original_serve_pool.rs`) | the non-default pool modes (`LELEKA_CPU_POOL`, `LELEKA_CPU_POOL_FENCE=job`, `LELEKA_CPU_POOL_LOOKAHEAD=on`) |
+| `OriginalNativeOutput::load: ... refused`, `DenseWeightCache::new_original_prompt_capacity: ... refused`, `leleka-ple-reader-unavailable`, `native embedding: cannot pin`, `resident RAM budget ...` | operator-facing notices on a refusal or a fallback, not diagnostics (kept) |
+
+The test-only smokes (`backend_original_serve_*smoke*.rs`, `_replay.rs`, `_arms.rs`, `*_gpu.rs`) print `DBG`/`PROBE` lines as their evidence and are not
+compiled outside `cargo test`. A source scan, `crates/leleka-runtime/tests/bringup_prints_gated.rs`, now fails when a production `DBG`/`PROBE` print has
+neither `bringup_trace!` nor one of the opt-in switches in the lines above it. The only source change of this pass is one comment in
+`original_serve_stack.rs`; behaviour is unchanged.
