@@ -26,6 +26,7 @@ pub(crate) const E_GR_UP16: &str = "chain_gr_up16";
 pub(crate) const E_GR_UP8: &str = "chain_gr_up8";
 pub(crate) const E_GR_DOWN_NB2: &str = "chain_gr_down_w8_nb2";
 pub(crate) const E_GR_DOWN_NB3: &str = "chain_gr_down_w8_nb3";
+pub(crate) const E_GR_DOWN_T2W8: &str = "chain_gr_down_t2w8_nb4";
 pub(crate) const E_QSA_CHUNK: &str = "chain_qsa_decode_chunk";
 pub(crate) const E_SWIGLU_QUANT: &str = "chain_swiglu_quant_kernel";
 pub(crate) const E_SCALE_SIGMOID: &str = "chain_scale_rows_sigmoid_kernel";
@@ -37,8 +38,8 @@ pub(crate) const E_QSA_MERGE_N: &str = "chain_qsa_decode_merge_n";
 pub(crate) static CHAIN: AssetSpec = AssetSpec {
     name: "chain_window.ptx",
     ptx: concat!(include_str!("chain_window.ptx"), "\0").as_bytes(),
-    sha: [179, 71, 154, 144, 78, 250, 34, 150, 223, 208, 102, 129, 88, 17, 29, 166, 253, 74, 178, 94, 35, 165, 15, 209, 196, 213, 62, 218, 241, 50, 6, 41],
-    entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_GR_DOWN_NB2, E_GR_DOWN_NB3, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB, E_QSA_MERGE_N],
+    sha: [98, 66, 53, 57, 75, 116, 84, 181, 100, 146, 39, 173, 15, 112, 76, 250, 17, 11, 0, 115, 118, 181, 227, 180, 208, 172, 34, 90, 225, 142, 74, 135],
+    entries: &[E_COPY_I32, E_WAIT_COPY_I32, E_COPY_ROWS, E_DOORBELL, E_GDN_AB, E_GR_SPLIT, E_GR_UP16, E_GR_UP8, E_GR_DOWN_NB2, E_GR_DOWN_NB3, E_GR_DOWN_T2W8, E_QSA_CHUNK, E_SWIGLU_QUANT, E_SCALE_SIGMOID, E_SAMPLER_GREEDY, E_ROW_TOP_PROB, E_QSA_MERGE_N],
     unsealed: "Original verifier asset unsealed: chain_window.ptx (latency-hoisted chain kernels)",
 };
 
@@ -113,6 +114,14 @@ pub(crate) fn up8() -> bool {
     *ON.get_or_init(|| std::env::var("LELEKA_CHAIN_UP8").map_or(true, |v| v != "0"))
 }
 
+/// The hyper-connection down projection tiled over rows AND tokens (8 rows x 2 tokens per block, `ceil(T / 2)` x 41 blocks, four tile buffers of
+/// two tokens): 9.7 / 11.3 / 15.0 us at 4 / 6 / 8 rows against 16.6 / 19.7 / 29.9 us for the 8-row x all-tokens shape (job p33); same arithmetic
+/// per (row, token), so bit-identical. `LELEKA_CHAIN_DOWN=w8` selects the previous shape (the A arm of the paired A/B).
+pub(crate) fn down_tiled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_CHAIN_DOWN").map_or(true, |v| v != "w8"))
+}
+
 /// The chain asset when any group is on (the window preloads it before capture).
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     if flags().any() { vec![&CHAIN] } else { Vec::new() }
@@ -130,7 +139,7 @@ mod tests {
     fn the_chain_asset_is_sealed_and_exports_every_entry() {
         CHAIN.assert_sealed_and_fail_closed();
         assert!(CHAIN.sealed().is_ok());
-        assert_eq!(CHAIN.entries.len(), 16);
+        assert_eq!(CHAIN.entries.len(), 17);
     }
 
     #[test]

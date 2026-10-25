@@ -509,6 +509,24 @@ pub(crate) fn plan_hc_read(
             // the card cannot launch it (Original would fail the launch)
             return Err(Error::InvalidProjectionShape);
         }
+        if chain_gr && staged && super::chain::down_tiled() {
+            // same arithmetic as the staged kernel; blocks of 8 rows x 2 tokens (grid.y = ceil(ct / 2)) spread the work over the SMs, the whole weight row
+            // in registers, four tile buffers of two tokens in flight
+            let shared = 4 * ct.min(2) as u32 * (STAGED_TILE * 4);
+            if shared > cfg.usable_shared {
+                return Err(Error::InvalidProjectionShape);
+            }
+            down.push(Launch::new(
+                &super::chain::CHAIN,
+                super::chain::E_GR_DOWN_T2W8,
+                [DOWN_BLOCKS, ct.div_ceil(2) as u32, 1],
+                [THREADS, 1, 1],
+                shared,
+                vec![A::Words(chunk_words(&full, n, c0, ct))],
+            )?);
+            c0 += ct;
+            continue;
+        }
         if chain_gr && staged {
             // same arithmetic as the staged kernel; the whole weight row in registers and three (two above six tokens) tile buffers in flight
             let (entry, buffers) = if ct <= 6 { (super::chain::E_GR_DOWN_NB3, 3) } else { (super::chain::E_GR_DOWN_NB2, 2) };
