@@ -20,6 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 const NONE: u64 = u64::MAX;
+/// Windows: at most one working-set trim per this long while the pressure level is above normal.
+const WORKING_SET_TRIM_EVERY: Duration = Duration::from_secs(5);
 
 /// Operator-visible settings; every one has an environment override (`LELEKA_MEMORY_*`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -837,10 +839,28 @@ impl Governor {
             .name("leleka-memory".into())
             .spawn(move || {
                 let interval = Duration::from_millis(me.inner.cfg.sample_interval_ms);
+                let mut last_trim: Option<std::time::Instant> = None;
                 while !me.inner.stop.load(Ordering::Acquire) {
                     // a panic in one round (a malformed /proc read, a poisoned state) must not end the thread that lifts a pressure level
                     let round = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         me.sample_now();
+                        // Windows keeps touched mapped pages in the working set, where they count as used: under pressure hand them back to the
+                        // standby list (rate limited), then look again so a level that only the mapped pages caused is lifted at once.
+                        if cfg!(windows)
+                            && Level::from_u8(me.inner.level.load(Ordering::Acquire)) != Level::Normal
+                            && last_trim.is_none_or(|t| t.elapsed() >= WORKING_SET_TRIM_EVERY)
+                        {
+                            last_trim = Some(std::time::Instant::now());
+                            let before = me.inner.available.load(Ordering::Acquire);
+                            if crate::winproc::trim_working_set() {
+                                me.sample_now();
+                                me.log(&format!(
+                                    "working set trimmed under pressure: available {} -> {} MiB",
+                                    before >> 20,
+                                    me.inner.available.load(Ordering::Acquire) >> 20
+                                ));
+                            }
+                        }
                         me.publish();
                     }));
                     if round.is_err() {

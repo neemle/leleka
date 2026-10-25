@@ -98,6 +98,19 @@ pub fn read(path: &str) -> Option<String> {
     }
 }
 
+/// Trim this process's working set (Windows only; `false` elsewhere or on failure). Windows counts the mapped pages a process still has in its
+/// working set as in use, so a file-mapped expert bank that was touched looks like pressure to the governor although the OS could reclaim it.
+pub fn trim_working_set() -> bool {
+    #[cfg(windows)]
+    {
+        win32::trim_working_set()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod win32 {
@@ -105,7 +118,7 @@ mod win32 {
     use windows_sys::Win32::{
         Foundation::FILETIME,
         System::{
-            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            ProcessStatus::{EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes},
         },
@@ -143,6 +156,13 @@ mod win32 {
             return None;
         }
         Some(ProcessMemory { working_set: c.WorkingSetSize as u64, peak_working_set: c.PeakWorkingSetSize as u64, private_commit: c.PagefileUsage as u64 })
+    }
+
+    /// Move every trimmable page of this process (mapped expert-bank pages; page-locked and pinned ones stay) from its working set to the
+    /// standby list: they stay cached, count as available again and come back with a soft fault.
+    pub fn trim_working_set() -> bool {
+        // SAFETY: the pseudo handle of the current process is always valid.
+        unsafe { EmptyWorkingSet(GetCurrentProcess()) != 0 }
     }
 
     /// (user, kernel) ticks of this process.
