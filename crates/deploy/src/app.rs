@@ -476,10 +476,11 @@ pub fn render_machine(machine: &Value) -> String {
     let gpu = &machine["gpu"];
     if gpu.is_object() {
         out.push_str(&format!(
-            "  gpu      {}% busy (memory bus {}%), VRAM {} of {} GiB{}{}\n",
+            "  gpu      {}% busy (memory bus {}%), VRAM {} of {} GiB{}{}{}\n",
             gpu["util_pct"], gpu["mem_util_pct"], gib(&gpu["vram_used_mib"]), gib(&gpu["vram_total_mib"]),
             gpu["power_w"].as_f64().map_or(String::new(), |w| format!(", {w:.0} W")),
             gpu["sm_clock_mhz"].as_u64().map_or(String::new(), |m| format!(", {m} MHz")),
+            gpu["temp_c"].as_u64().map_or(String::new(), |t| format!(", {t} C")),
         ));
     }
     let cpu = &machine["cpu"];

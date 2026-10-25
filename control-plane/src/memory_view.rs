@@ -34,6 +34,8 @@ pub struct MemoryView {
     latest: RwLock<Option<(Value, Instant)>>,
     /// The engine's telemetry document (`Backend::telemetry_report`) and when it was copied.
     telemetry: RwLock<Option<(Value, Instant)>>,
+    /// A minute of the headline telemetry series (`GET /metrics` `history`).
+    series: crate::hardware_view::Series,
     gated: AtomicU64,
 }
 
@@ -49,9 +51,27 @@ impl MemoryView {
     /// Replace the stored telemetry document (`None`: the engine reports none, or is unreachable).
     pub fn set_telemetry(&self, document: Option<String>) {
         let value = document.and_then(|text| serde_json::from_str::<Value>(&text).ok()).filter(Value::is_object);
+        if let Some(value) = &value {
+            self.series.push(&crate::hardware_view::hardware_now(value));
+        }
         if let Ok(mut latest) = self.telemetry.write() {
             *latest = value.map(|value| (value, Instant::now()));
         }
+    }
+
+    /// For `GET /metrics`: the fresh telemetry document (or `null`), the Python-named `hardware` and `hardware_static`
+    /// blocks derived from it, and the series history.
+    pub fn hardware(&self) -> (Value, Value, Value, Value) {
+        let document = self.telemetry_status();
+        if document.is_null() {
+            return (Value::Null, json!({}), json!({}), self.series.snapshot());
+        }
+        (
+            crate::hardware_view::hardware_now(&document),
+            crate::hardware_view::hardware_static(&document),
+            document,
+            self.series.snapshot(),
+        )
     }
 
     /// For `GET /v1/status` `machine`: the engine's telemetry with its age; a document older than [`FRESH_FOR`] is `null`.

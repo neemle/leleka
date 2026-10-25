@@ -36,6 +36,8 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     /// Origins that count as this server's own page (`trusted_origins`; no wildcard).
     pub trusted_origins: Vec<String>,
+    /// `api_monitor`: keep the last requests' prompts and answers in memory for `GET /api/requests` (off by default).
+    pub api_monitor: bool,
     /// The `sampling` block: defaults for what a request leaves out.
     pub sampling: leleka_serving_policy::shared::ConfigSampling,
     /// `reasoning_budget_tokens`: the default thinking budget (0: none).
@@ -75,6 +77,7 @@ struct FileConfig {
     aliases: Option<serde_json::Value>,
     cors_origins: Option<serde_json::Value>,
     trusted_origins: Option<serde_json::Value>,
+    api_monitor: Option<bool>,
     sampling: Option<serde_json::Value>,
     reasoning_budget_tokens: Option<serde_json::Value>,
     shared_settings_file: Option<PathBuf>,
@@ -561,6 +564,7 @@ impl Config {
             aliases,
             cors_origins,
             trusted_origins,
+            api_monitor: file.api_monitor == Some(true),
             sampling,
             reasoning_budget_tokens: file.reasoning_budget_tokens,
             shared_settings_file,
@@ -750,6 +754,7 @@ mod tests {
         assert_eq!(config.aliases, vec!["gpt-local"]);
         assert_eq!(config.cors_origins, vec!["https://chat.example.com", "*"]);
         assert_eq!(config.trusted_origins, vec!["https://strata.example.com"]);
+        assert!(!config.api_monitor, "the request monitor is opt-in");
         assert_eq!(config.sampling.sampling.top_k, Some(30));
         assert_eq!(config.sampling.ignored, vec!["nonsense"]);
         assert_eq!(config.idle_unload, Some(Duration::from_secs(90)));
@@ -765,6 +770,15 @@ mod tests {
             worker.before_load,
             Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_request_monitor_is_enabled_only_by_a_true_boolean() {
+        let dir = temp("api-monitor");
+        assert!(load(&dir, json!({"model": "m", "api_monitor": true})).unwrap().api_monitor);
+        assert!(!load(&dir, json!({"model": "m", "api_monitor": false})).unwrap().api_monitor);
+        assert!(load(&dir, json!({"model": "m", "api_monitor": "yes"})).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
