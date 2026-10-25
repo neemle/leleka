@@ -2,7 +2,7 @@
 //! Geometry/transport equality only; no serving-state, model-quality or speed claim.
 #![cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 use leleka_cuda_driver::{Bf16ProjectionShape, Context, DeviceBuffer, Driver};
