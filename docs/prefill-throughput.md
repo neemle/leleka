@@ -405,3 +405,46 @@ level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The measured gain is
 What grows with the position is therefore `tc scores` (the Original's tensor-core score kernel, 0.34 ms per launch at 147k: ~7 TFLOP/s on 2.4 GFLOP, a kernel of the sealed Original asset) and the
 per-chunk copy of the whole prior KV prefix into the arena stage (`kv copy_prefix`, 37 ms at 147k, DMA-bound at ~50 GB/s). Both are open (a bit-identical rewrite of the score kernel is the
 remaining ~100 ms per late chunk).
+
+## Prefill chunk 8192 in live sessions: where the VRAM goes, and the loan ladder (branch `claude/perf3`, jobs p32 done, p34/p35 queued)
+
+Question: a live Codex run with `--original-prefill-capacity 8192 --prefix-cache-block 8192` (e2e job 9e4) lost 2 % decode against the 2048 run (127.9 vs 130.7 tok/s, job 9e3), "presumably
+VRAM taken from the expert tier". **It is not.**
+
+1. VRAM. The two engine logs open with the same numbers: `DBG vram after prompt executor and draft: free 23103 MiB` (2048) / `23101 MiB` (8192), and
+   `expert cache 8704 slots (21.58 GiB, per layer)` in both. The prompt path's chunk buffers are not an allocation of its own once the tier is on: the stack *lends the cache's last slots*
+   to every chunk (`lend_prefill_tail`) and refills them before the decode (`refill_lent`). What the chunk size changes is how many slots are lent: **891 at 2048, 1,895 at 8192** (3.9 GB;
+   the arena is ~1.15 GB fixed plus ~0.33 MB per row). The tier the decode sees is the same 8,704 slots.
+2. The price of a bigger loan is paid per request, in the time to first token: `refill.queue` 94 ms (1,895 slots) against 33 ms (891) in the engine's own profile lines of 9e4 / 9e3, because
+   every request that reads at least one chunk refills the whole loan (DMA-bound, ~48 us per slot). Warm Codex turns re-read 60-500 tokens, so they pay it for nothing.
+3. Decode. The two live sessions are not a pair: 9e4 reached 128k tokens of context (33 of 85 requests above 96k) and 9e3 113k (15 of 64); decode falls with context (130 -> 107 tok/s medians
+   in both). A **paired replay** on the same recorded prompts and replies is the A/B (job p32, `rt-a3`, one process, fresh stack per arm, teacher forced, first 40 requests of 9e3, auto-sized
+   per-layer tier, profile, adaptation and seed at their defaults, prefix cache 20 GiB with the reply tail; arms A B B A = chunk/grid 2048, 8192, 8192, 2048; `scripts/perf3/parse_replay.py`,
+   `parse_spans.py`):
+
+| arm | chunk / grid | decode tok/s | rounds | window ms per round (`round.run_window`) | TTFT sum (s) | re-prefilled tokens | `prefill.refill` per request (ms) | warm-turn TTFT (ms, n) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 2048 / 2048 | 140.6 | 17,668 | 22.22 | 60.2 | 67,906 | 188 | 763 (38) |
+| B1 | 8192 / 8192 | 136.2 | 18,060 | 22.29 | 54.8 | 87,841 | 249 | 866 (35) |
+| B2 | 8192 / 8192 | 137.0 | 18,049 | 22.05 | 45.7 | 67,916 | 248 | 858 (38) |
+| A2 | 2048 / 2048 | 135.6 | 18,020 | 22.46 | 60.4 | 68,855 | 190 | 781 (37) |
+
+   The decode is the same machine: **22.05-22.46 ms per verify round in all four arms**. The tok/s differences are the number of rounds for the same 64,288 forced tokens
+   (17,668 ... 18,060), and the two 2048 arms alone differ by 3.6 % (140.6 vs 135.6), i.e. the arm-to-arm noise of this replay (tier adaptation and prefix retention are timing dependent) is larger than the
+   2048 / 8192 difference (138.1 vs 136.6 pooled, -1.1 %). The live "-2 %" is context depth plus that noise, not a cost of the 8192 chunk.
+   What the chunk does cost is TTFT of warm turns: **+90 ms per warm request** (+11 %, the 60 ms of refill plus larger tail checkpoints: `prefix.export_kv` + `park_tail` 0.30 s per 40 requests
+   against 0.10 s) and what it earns is the cold reads: the two requests that re-prefilled 57.9k tokens took 31.2 s at 2048 (1,857 tok/s) and 13.1 s at 8192 (4,422 tok/s), TTFT sum -24 % at equal
+   re-prefill volume (B2 vs A2: 45.7 vs 60.4 s).
+
+**The loan ladder** (`original_serve_stack.rs`, `LoanTier`, `tier_for`): a chunk of at most 512 / 2048 rows borrows (and so refills) the slots of an arena laid out for that many rows instead of the full
+8192-row loan; the lent slots are the last ones, so the rungs nest, and the refill is driven by the per-slot `NeedsRefill` state, so a small loan refills less with no other change. The stack opens with the
+rungs it can afford (`prompt loan ladder: ...` in the operator log). The arithmetic of a chunk does not depend on the arena capacity (buffers only); the gate is the hash of the final residual R of
+every chunk with and without the ladder (job p34: 24 requests of 9e3, arms `N = !notiers`, `T = !tiers`, static tier so the arms do identical work) and the paired A/B of TTFT (job p35, arms T N N T).
+**Off by default** (`LELEKA_PREFILL_LOAN_TIERS=1`, replay arm flag `!tiers`) until p34 passes; both jobs are queued behind the owner's disk-maintenance job (see the status in the report).
+
+Recommended once p34/p35 pass: `prefill_capacity: 8192` in the `rtx5090-32g` profile with the ladder on (cold re-reads at 4.4k tok/s, warm turns unchanged); the grid follows the capacity
+(`--prefix-cache-block` 0 = the chunk), the trade being the reuse granularity after a fork (up to 8192 tokens re-read instead of 2048: 67.9k vs 67.9k re-prefilled tokens in B2 vs A2, equal on this
+session, 87.8k in B1 where the prefix store evicted differently).
+
+Not done: the Original reads tails of at most 64 tokens through verify windows (`short_read: 64` in `PromptOptions`; the port forces the batched read), while the port pays ~0.45 s of expert streaming
+for any chunk, even 10 tokens (TTFT median 0.57-0.65 s for 0-64 re-prefilled tokens in 9e3/9e4; 38 of 85 requests of 9e4 are in that class). That is the largest remaining TTFT item of live agent sessions.
