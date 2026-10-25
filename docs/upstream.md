@@ -44,3 +44,11 @@ also exercises KAR misses. The runtime requires explicit archive and precision
 environment settings, validates the archive payload and expert geometry, and
 rejects unsupported pool/multi-device configurations. This is an experimental
 quality arm, not full compressed-model residency or a qualified speedup.
+
+## Port provenance, 2026-10-25
+
+`engine/strata/` is unchanged since the import recorded at the top of this file (the Original used as the quality reference and for the
+vanilla baselines is a separate build of that commit plus the local patches above). The Leleka runtime under `crates/`, `desktop-core/` and
+`control-plane/` is a Rust/CUDA port of the Original mode17 serve path written for this project; it shares the model artifacts and the
+algorithms (not the C++ code) with Strata. The agreement of the port with the Original is measured in `docs/quality-gate.md`; the request-end
+prefix checkpoints (`docs/prefix-cache.md`) and the chain kernels (`docs/chain-kernels.md`) are port-side additions with their own gates.
