@@ -908,13 +908,13 @@ mod tests {
 
     #[test]
     fn the_resident_archive_is_not_charged_twice_to_the_host() {
-        // 121 GiB host, 100 GiB available *with* the 55 GB memfd already resident: fits the dedicated preset
+        // 121 GiB host, 66 GiB available *with* the 55 GB memfd already resident (what the supervisor sees): fits the dedicated preset
         let config = server_config();
         assert!(
             plan(
                 &config,
                 &request(Some(20), None, json!({})),
-                &host(32, 121, 40, vec![gpu(32607, 32100)]),
+                &host(32, 121, 66, vec![gpu(32607, 32100)]),
                 true
             )
             .is_ok()
