@@ -357,3 +357,23 @@ All flags: `--context-tokens 1..262144`, `--prefill-capacity 256..8192`, `--kv-r
 `crates/libc-shim` (`dlopen` -> `LoadLibrary`, `mlock` -> `VirtualLock`, read-only file views), `crates/leleka-memory/src/winproc.rs` (Win32 rendered as `/proc` text),
 `scripts/windows/build-release.ps1`. WSL check used during development: tar the tree with `git ls-files -co --exclude-standard`, then
 `cargo check --offline --release --workspace --tests` and `cargo test -p leleka-deploy` in WSL.
+
+## Native run 2026-10-25 evening (lessons, open fixes)
+
+Run by the assistant on this laptop with WSL stopped (`wsl --shutdown`), 34.4 GiB of 47.7 GiB free, Chrome and Docker Desktop idle.
+
+* **`up --native` preflight said "cuBLAS 12 not found" although `leleka doctor` finds both DLLs** in `%LOCALAPPDATA%\leleka\cublasin`. Workaround that
+  works: `--cublas-dir "$env:LOCALAPPDATA\leleka\cublasin"`. The probe of `up` and the one of `doctor` disagree (open: unify them).
+* **The engine refused the first start** (`REFUSING TO START: ... the fixed host footprint (29.44 GiB) leaves 4.83 GiB of 34.26 GiB available, below the 5.00 GiB`).
+  The mapped-expert form auto-sizes its page-locked complement to almost all free RAM, which is too greedy on a Windows desktop that also needs
+  its own working set. `LELEKA_ORIGINAL_SERVE_RESIDENT_BUDGET_GIB=20` let it start (80 s to ready), but the engine then held 31-32 GiB, Windows had
+  0.6-0.8 GiB available and 14 GiB of swap in use. (Open: the Windows planner must set `memory.resident_budget_gib` itself from the free RAM minus
+  about 15 GiB for the desktop; closing the browser helps.)
+* **A request worked** (59 tokens in, 48 out, 19 s, `incomplete` at the 48-token cap) and `leleka status` showed the engine telemetry (GPU 79 % busy, VRAM 14.8 GiB, 13 of 16
+  cores, RAM 0.6 GiB available, prefill/decode rates once the request has finished). **Short requests on the 3080 are neither efficient nor representative** (owner): the numbers
+  of this laptop must come from agent-sized contexts, not from one-liners.
+* **`leleka reconfigure --prefix-cache-tail prompt` on this memory-starved host left the engine unusable**: the reopen failed with `InputAllocation`, the rollback to the
+  previous settings failed the same way, the gateway answered `worker_not_ready` afterwards (on the 5090 server the same call takes 7 s and works). Open fixes: refuse a
+  reconfigure up front when the free RAM cannot hold the reopened stack (say so), and when both the reopen and the rollback fail make the engine process exit so that
+  the supervisor restarts it instead of leaving a half-dead engine.
+* `leleka down` took 2 s.
