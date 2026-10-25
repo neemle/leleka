@@ -279,9 +279,7 @@ static void test_gr() {
 
     // ---- the new down projection shapes: exactness against the Original's staged kernel, then timing
     struct DV { const char* name; int W, NB, R; CUfunction f; int TP = 0; };
-    std::vector<DV> dvs = {{"w8_nb3", 8, 3, 1, 0},
-        {"t2w8_nb3", 8, 3, 1, 0, 2}, {"t2w8_nb4", 8, 4, 1, 0, 2}, {"t2w8_nb5", 8, 5, 1, 0, 2}, {"t2w8_nb6", 8, 6, 1, 0, 2},
-        {"t3w8_nb4", 8, 4, 1, 0, 3}, {"t3w8_nb5", 8, 5, 1, 0, 3}, {"t4w8_nb4", 8, 4, 1, 0, 4}};
+    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 1, 0}, {"w8_nb2", 8, 2, 1, 0}, {"w8_nb3", 8, 3, 1, 0}, {"w8_nb4", 8, 4, 1, 0}, {"t2w8_nb4", 8, 4, 1, 0, 2}};
     for (auto& v : dvs) {
         char nm[64]; snprintf(nm, sizeof nm, "chain_gr_down_%s", v.name);
         v.f = get_fn(mChain, nm);
@@ -342,6 +340,12 @@ static void test_gr() {
         run("new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nUp8, 320, 1, 256, 0, p); });
         run("new_split+old_down+new_up16", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(fStaged, 41, 1, 256, shared, p); launch(nUp16, 160, 1, 256, 0, p); });
         run("new_split+old_down+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(fStaged, 41, 1, 256, shared, p); launch(nUp8, 320, 1, 256, 0, p); });
+        {
+            // the shipped chain: split + tiled down + up8 (the prefetching split variant of job p33 measured 20.7 us for the split alone and was dropped)
+            CUfunction nDown = get_fn(mChain, "chain_gr_down_t2w8_nb4");
+            unsigned dsh = 4 * std::min(2, T) * 5120, gy = (T + 1) / 2;
+            run("new_split+t2w8+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(nDown, 41, gy, 256, dsh, p); launch(nUp8, 320, 1, 256, 0, p); });
+        }
     }
 }
 
