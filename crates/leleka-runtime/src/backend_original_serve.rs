@@ -105,6 +105,8 @@ pub struct PrefixCacheOptions {
     pub budget_bytes: Option<u64>,
     /// Tokens per block and per chunk-grid step (a multiple of 256, at most the prefill capacity); 0 = the prefill capacity.
     pub block_tokens: usize,
+    /// Seconds an unused cached session is kept (`None` = the policy default, 60 minutes; 0 = no time limit).
+    pub retention_s: Option<u64>,
 }
 
 /// Operator choices of the Original path. Nothing here enters an RPC.
@@ -136,6 +138,8 @@ pub struct OriginalServeOptions {
     /// `--prefix-cache-mib`: the cross-session prefix cache. `None` leaves the conversation cache above in charge;
     /// `Some` replaces it (the prompt is then read on a token grid, `docs/prefix-cache.md`).
     pub prefix_cache: Option<PrefixCacheOptions>,
+    /// CPU expert workers (1..=64); `None` takes `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` or the stack default.
+    pub cpu_workers: Option<i32>,
 }
 impl Default for OriginalServeOptions {
     fn default() -> Self {
@@ -152,10 +156,19 @@ impl Default for OriginalServeOptions {
             turn_token: Some(crate::qwen_forward::original_serve_stack::TURN_TOKEN),
             expert_source: ExpertSource::default(),
             prefix_cache: None,
+            cpu_workers: None,
         }
     }
 }
 impl OriginalServeOptions {
+    /// `validate` for the run-time tuning (`serve_tuning.rs`), which reports a plain message.
+    pub fn validate_for_tuning(&self) -> Result<(), String> {
+        let workers_ok = self.cpu_workers.is_none_or(|w| (1..=64).contains(&w));
+        if !workers_ok {
+            return Err("cpu_workers must be 1..=64".into());
+        }
+        self.validate().map_err(|error| error.message)
+    }
     pub(super) fn validate(&self) -> Result<(), BackendError> {
         let capacity_ok = self.prefill_capacity.is_none_or(|c| [256, 512, 1024, 2048, 3072, 4096, 6144, 8192].contains(&c));
         let directory_ok = self.mtp_rt_directory.as_ref().is_none_or(|d| !d.as_os_str().is_empty());
@@ -312,6 +325,50 @@ mod runner {
         pub(in super::super) loaded: LoadedModel,
         pub(in super::super) reply: &'a Reply<LoadedModel>,
         pub(in super::super) options: &'a OriginalServeOptions,
+    }
+
+    /// The serve stack's configuration for these settings (everything except the weights, which stay loaded).
+    fn stack_config(options: &OriginalServeOptions, context_tokens: u32) -> Result<StackConfig, BackendError> {
+        let mut config = StackConfig::new(i64::from(context_tokens));
+        if let Some(capacity) = options.prefill_capacity {
+            config.capacity = capacity;
+        }
+        if let Some(workers) = options.cpu_workers {
+            config.cpu_workers = workers;
+        }
+        config.rt_directory = options.mtp_rt_directory.clone();
+        if let Some(format) = options.kv_format {
+            config.kv_format = format;
+        }
+        if let Some(cells) = options.kv_resident {
+            config.kv_resident = cells;
+        }
+        config.conversation = options.conversation();
+        if let Some(prefix) = options.prefix_cache.as_ref() {
+            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
+            let mut prefix_config = PrefixConfig {
+                tail: match prefix.tail {
+                    PrefixTail::Off => TailMode::Off,
+                    PrefixTail::Prompt => TailMode::Prompt,
+                    PrefixTail::Reply => TailMode::Reply,
+                },
+                budget: match prefix.budget_bytes {
+                    None => PrefixBudget::Auto,
+                    Some(0) => PrefixBudget::Off,
+                    Some(bytes) => PrefixBudget::Bytes(bytes),
+                },
+                block_tokens: prefix.block_tokens,
+                ..PrefixConfig::auto()
+            };
+            if let Some(seconds) = prefix.retention_s {
+                prefix_config.policy.retention_ms = seconds.saturating_mul(1000);
+            }
+            config.prefix = Some(prefix_config);
+        }
+        // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
+        config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
+            .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
+        Ok(config)
     }
 
     /// The operator-facing error for a stack that could not start: the class of the owner's refusal and its
@@ -571,39 +628,12 @@ mod runner {
     /// target, as `serve_load` does after its loop.
     pub(in super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
         let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options } = args;
+        // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
+        let mut options = options.clone();
+        let mut context_tokens = context_tokens;
         options.validate()?;
-        let mut config = StackConfig::new(i64::from(context_tokens));
-        if let Some(capacity) = options.prefill_capacity {
-            config.capacity = capacity;
-        }
-        config.rt_directory = options.mtp_rt_directory.clone();
-        if let Some(format) = options.kv_format {
-            config.kv_format = format;
-        }
-        if let Some(cells) = options.kv_resident {
-            config.kv_resident = cells;
-        }
-        config.conversation = options.conversation();
-        if let Some(prefix) = options.prefix_cache.as_ref() {
-            use crate::qwen_forward::original_serve_stack::{PrefixBudget, PrefixConfig, TailMode};
-            config.prefix = Some(PrefixConfig {
-                tail: match prefix.tail {
-                    PrefixTail::Off => TailMode::Off,
-                    PrefixTail::Prompt => TailMode::Prompt,
-                    PrefixTail::Reply => TailMode::Reply,
-                },
-                budget: match prefix.budget_bytes {
-                    None => PrefixBudget::Auto,
-                    Some(0) => PrefixBudget::Off,
-                    Some(bytes) => PrefixBudget::Bytes(bytes),
-                },
-                block_tokens: prefix.block_tokens,
-                ..PrefixConfig::auto()
-            });
-        }
-        // The VRAM expert tier (off unless LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS / _EXPERT_PROFILE select it).
-        config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
-            .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
+        let config = stack_config(&options, context_tokens)?;
+        let mut workers = config.cpu_workers;
         let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
             use std::io::Write;
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
@@ -611,6 +641,7 @@ mod runner {
         })?;
         publish_prefix_summary(&stack, shared);
         crate::load_clock::lap("serve_stack_open_total");
+        leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(&options, context_tokens, workers, None));
         // operator telemetry: GPU/RAM/CPU once a second, throughput and cache hits recorded per request
         leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
         let _telemetry = leleka_memory::telemetry::start(
@@ -669,6 +700,69 @@ mod runner {
                 Err(_) => break,
                 Ok(Command::Load(_, _, reply)) => {
                     let _ = reply.send(Err(exhausted("unload the existing model before another load")));
+                }
+                Ok(Command::Reconfigure(text, reply)) => {
+                    let outcome = (|| -> Result<String, BackendError> {
+                        let tuning = crate::serve_tuning::Tuning::parse(&text).map_err(super::super::invalid_dynamic)?;
+                        let mut next_options = options.clone();
+                        let mut next_context = context_tokens;
+                        let changed = tuning.apply(&mut next_options, &mut next_context).map_err(super::super::invalid_dynamic)?;
+                        if changed.is_empty() || stack.is_none() {
+                            return Ok(crate::serve_tuning::describe(&options, context_tokens, workers, None).to_string());
+                        }
+                        use std::io::Write;
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure: {changed:?}; reopening the serve stack");
+                        let started = Instant::now();
+                        shared.ready.store(false, Ordering::Release);
+                        if let Some(old) = stack.take() {
+                            if old.close().is_err() {
+                                shared.shutdown.store(true, Ordering::Release);
+                                return Err(unavailable("Original serve stack cleanup failed during reconfigure"));
+                            }
+                        }
+                        let open = |options: &OriginalServeOptions, tokens: u32| -> Result<(OriginalServeStack<'_, '_>, i32), BackendError> {
+                            let config = stack_config(options, tokens)?;
+                            let workers = config.cpu_workers;
+                            let opened = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| open_error(&failure))?;
+                            Ok((opened, workers))
+                        };
+                        match open(&next_options, next_context) {
+                            Ok((opened, w)) => {
+                                publish_prefix_summary(&opened, shared);
+                                stack = Some(opened);
+                                options = next_options;
+                                context_tokens = next_context;
+                                workers = w;
+                            }
+                            Err(failure) => {
+                                let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure failed: {}; reopening with the previous settings", failure.message);
+                                match open(&options, context_tokens) {
+                                    Ok((again, w)) => {
+                                        publish_prefix_summary(&again, shared);
+                                        stack = Some(again);
+                                        workers = w;
+                                        shared.ready.store(true, Ordering::Release);
+                                    }
+                                    Err(_) => {
+                                        shared.shutdown.store(true, Ordering::Release);
+                                        return Err(unavailable("reconfigure failed and the previous settings could not be restored"));
+                                    }
+                                }
+                                return Err(BackendError {
+                                    code: ErrorCode::InvalidRequest,
+                                    message: format!("reconfigure refused: {}; the previous settings are back", failure.message),
+                                    retryable: false,
+                                });
+                            }
+                        }
+                        shared.ready.store(true, Ordering::Release);
+                        leleka_memory::telemetry::set_context_max(u64::from(context_tokens));
+                        let effective = crate::serve_tuning::describe(&options, context_tokens, workers, None);
+                        leleka_memory::telemetry::set_settings(effective.clone());
+                        let _ = writeln!(std::io::stderr().lock(), "leleka-serve reconfigure done in {:.1} s", started.elapsed().as_secs_f64());
+                        Ok(effective.to_string())
+                    })();
+                    let _ = reply.send(outcome);
                 }
                 Ok(Command::Unload(candidate, reply)) => {
                     if candidate != loaded {

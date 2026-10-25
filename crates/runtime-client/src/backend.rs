@@ -317,6 +317,34 @@ impl api::Backend for GrpcBackend {
             .map_err(|status| from_status(&status))
     }
 
+    fn reconfigure(&mut self, settings_json: &str) -> Result<String, api::BackendError> {
+        let Some(attached) = self.attached.clone() else {
+            return Err(error(api::ErrorCode::BackendUnavailable, "no model is attached", true));
+        };
+        let Some(client) = self.client.as_mut() else {
+            return Err(error(api::ErrorCode::BackendUnavailable, "not connected", true));
+        };
+        let reply = self
+            .runtime
+            .block_on(client.reconfigure(proto::ReconfigureRequest {
+                operation_id: String::new(),
+                expected_epoch: attached.epoch,
+                settings_json: settings_json.to_owned(),
+            }))
+            .map_err(|status| from_status(&status))?;
+        if reply.ok {
+            return Ok(reply.effective_json);
+        }
+        let code = match reply.error_code.as_str() {
+            "invalid" => api::ErrorCode::InvalidRequest,
+            "unsupported" => api::ErrorCode::UnsupportedModel,
+            "exhausted" => api::ErrorCode::ResourceExhausted,
+            "unavailable" => api::ErrorCode::BackendUnavailable,
+            _ => api::ErrorCode::Internal,
+        };
+        Err(api::BackendError { code, message: reply.error, retryable: reply.retryable })
+    }
+
     fn unload(&mut self, _: api::LoadedModel) -> Result<(), api::BackendError> {
         Err(error(
             api::ErrorCode::InvalidRequest,

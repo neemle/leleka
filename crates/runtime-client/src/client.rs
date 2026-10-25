@@ -123,6 +123,20 @@ impl RuntimeClient {
         }
         Ok(value)
     }
+    /// Change the settings of the loaded model (JSON document, `leleka_runtime::serve_tuning`); the engine reopens its serve stack,
+    /// which takes tens of seconds, so the deadline is generous.
+    pub async fn reconfigure(
+        &mut self,
+        command: proto::ReconfigureRequest,
+    ) -> Result<proto::ReconfigureReply, Status> {
+        let epoch = command.expected_epoch.clone();
+        let request = self.request(command, FRAME_LIMIT, Duration::from_secs(1800))?;
+        let value = self.client.reconfigure(request).await?.into_inner();
+        if value.epoch != epoch {
+            return Err(Status::data_loss("invalid_reconfigure_reply"));
+        }
+        Ok(value)
+    }
     pub async fn generate(
         &mut self,
         command: proto::GenerateRequest,
@@ -429,6 +443,12 @@ mod tests {
             &self,
             _: Request<proto::OperationQuery>,
         ) -> Result<Response<proto::OperationResult>, Status> {
+            Err(Status::unimplemented("fixture"))
+        }
+        async fn reconfigure(
+            &self,
+            _: Request<proto::ReconfigureRequest>,
+        ) -> Result<Response<proto::ReconfigureReply>, Status> {
             Err(Status::unimplemented("fixture"))
         }
         async fn cancel(

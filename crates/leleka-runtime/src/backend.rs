@@ -70,6 +70,10 @@ const FRAME_LIMIT: usize = 64 * 1024;
 const OUTPUT_LIMIT: u32 = leleka_backend_api::MAX_OUTPUT_TOKENS;
 const QUEUE: usize = 16;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1200);
+/// A reconfigure reopens the serve stack (about 25 s on the server; the weights stay loaded).
+/// A reconfigure is reopening the serve stack (one engine per process): new generations are refused, retryable, meanwhile.
+static RECONFIGURING: AtomicBool = AtomicBool::new(false);
+const RECONFIGURE_TIMEOUT: Duration = Duration::from_secs(900);
 // Explicit KAR/MTP files require private copies and complete pinned admission
 // after the base GGUF hashes. Their cold physical load has a separate finite
 // budget; ordinary controls and Native stay unchanged.
@@ -744,6 +748,8 @@ enum Command {
         Reply<GenerationStream>,
     ),
     Unload(LoadedModel, Reply<()>),
+    /// New inference settings as a JSON document (`serve_tuning.rs`); the reply is the effective settings.
+    Reconfigure(String, Reply<String>),
 }
 impl Proxy {
     fn idle(&self) -> Result<(), BackendError> {
@@ -874,6 +880,13 @@ impl Backend for Proxy {
     ) -> Result<GenerationStream, BackendError> {
         validate_request(&request)?;
         validate_handle(model, self.kar_expert_native_digest.as_deref())?;
+        if RECONFIGURING.load(Ordering::Acquire) {
+            return Err(BackendError {
+                code: ErrorCode::ResourceExhausted,
+                message: "reconfiguring: retry_after=30: the engine is being reconfigured".into(),
+                retryable: true,
+            });
+        }
         self.idle()?;
         if !self.shared.ready.load(Ordering::Acquire) {
             return Err(unavailable("native model is not ready"));
@@ -917,6 +930,24 @@ impl Backend for Proxy {
             }
             _ => Err(invalid("generation is not active")),
         }
+    }
+    fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
+        if !self.original_serve {
+            return Err(unsupported("only the Original serve path can be reconfigured at run time"));
+        }
+        self.idle()?;
+        if !self.shared.ready.load(Ordering::Acquire) {
+            return Err(unavailable("native model is not ready"));
+        }
+        if RECONFIGURING.swap(true, Ordering::AcqRel) {
+            return Err(exhausted("a reconfiguration is already running"));
+        }
+        let (tx, rx) = mpsc::sync_channel(1);
+        let result = self
+            .send(Command::Reconfigure(settings_json.to_owned(), tx))
+            .and_then(|()| self.wait_with_timeout(rx, RECONFIGURE_TIMEOUT));
+        RECONFIGURING.store(false, Ordering::Release);
+        result
     }
     fn unload(&mut self, model: LoadedModel) -> Result<(), BackendError> {
         validate_handle(&model, self.kar_expert_native_digest.as_deref())?;
@@ -1060,6 +1091,9 @@ fn owner(
                 let _ = reply.send(Err(invalid("no model is loaded")));
             }
             Command::Unload(_, reply) => {
+                let _ = reply.send(Err(invalid("no model is loaded")));
+            }
+            Command::Reconfigure(_, reply) => {
                 let _ = reply.send(Err(invalid("no model is loaded")));
             }
         }
@@ -1759,6 +1793,9 @@ fn serve_load(
                 let _ = reply.send(Err(exhausted(
                     "unload the existing model before another load",
                 )));
+            }
+            Ok(Command::Reconfigure(_, reply)) => {
+                let _ = reply.send(Err(unsupported("this backend cannot be reconfigured at run time")));
             }
             Ok(Command::Unload(candidate, reply)) => {
                 conversations.clear();

@@ -281,6 +281,7 @@ pub async fn run_backend_worker(
                     _ = &mut retry => break,
                     message = control.recv(), if !control_closed => match message {
                         Some(Control::Load { reply }) => waiting.push(reply),
+                        Some(Control::Reconfigure { reply, .. }) => crate::worker::reconfigure_unavailable(reply, "the worker is not attached to the engine"),
                         Some(Control::Unload { reply, .. }) => {
                             let _ = reply.send(leleka_serving_policy::idle::Outcome::NotLoaded);
                         }
@@ -328,6 +329,25 @@ pub async fn run_backend_worker(
                 message = control.recv(), if !control_closed => match message {
                     Some(Control::Load { reply }) => {
                         let _ = reply.send(Ok(()));
+                    }
+                    Some(Control::Reconfigure { settings, reply }) => {
+                        // Requests that arrive meanwhile wait in the queue: the engine reopens its serve stack in tens of seconds.
+                        let answer = match on_engine(&engine, move |backend| backend.reconfigure(&settings)).await {
+                            Ok(Ok(effective)) => Ok(effective),
+                            Ok(Err(error)) => Err((
+                                match error.code {
+                                    api::ErrorCode::InvalidRequest => 400,
+                                    api::ErrorCode::UnsupportedModel => 501,
+                                    api::ErrorCode::ResourceExhausted => 409,
+                                    api::ErrorCode::BackendUnavailable => 503,
+                                    api::ErrorCode::Internal => 500,
+                                },
+                                error.message,
+                            )),
+                            Err(message) => Err((500, message)),
+                        };
+                        let _ = reply.send(answer);
+                        refresh_prefix_view(&engine, &config).await;
                     }
                     Some(Control::Unload { reply, .. }) => {
                         // The runtime's lifecycle belongs to its operator (leleka-cli), not to HTTP.

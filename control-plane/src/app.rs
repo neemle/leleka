@@ -102,6 +102,7 @@ pub fn router(state: AppState) -> Router {
         .route("/slots", get(crate::server_api::slots))
         .route("/v1/status", get(crate::server_api::v1_status))
         .route("/v1/prefix_match", post(crate::server_api::v1_prefix_match))
+        .route("/v1/reconfigure", post(crate::server_api::v1_reconfigure))
         .route("/mcp", get(crate::server_api::mcp_status))
         .route(
             "/settings",

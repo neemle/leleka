@@ -197,6 +197,31 @@ async fn an_engine_side_refusal_is_the_same_503_with_the_engines_retry_after() {
 }
 
 #[tokio::test]
+async fn reconfigure_reaches_the_engine_and_answers_with_the_effective_settings_or_the_refusal() {
+    let stack = Stack::start("mg-reconf").await;
+    let post = |body: &str| {
+        stack.client.post(format!("{}/v1/reconfigure", stack.base)).header("content-type", "application/json").body(body.to_owned()).send()
+    };
+    let ok = post(r#"{"context_tokens":65536}"#).await.unwrap();
+    assert_eq!(ok.status(), 200);
+    let body: Value = serde_json::from_str(&ok.text().await.unwrap()).unwrap();
+    assert_eq!(body["status"], "reconfigured");
+    assert_eq!(body["settings"]["context_tokens"], 65536);
+    let body: Value = serde_json::from_str(&post(r#"{"prefix_cache_tail":"reply"}"#).await.unwrap().text().await.unwrap()).unwrap();
+    assert_eq!(body["settings"]["prefix_cache_tail"], "reply");
+    // a refusal carries the engine's message and leaves the settings alone
+    let refused = post(r#"{"bad":1}"#).await.unwrap();
+    assert_eq!(refused.status(), 400);
+    assert!(refused.text().await.unwrap().contains("bad setting"));
+    assert_eq!(post("[1]").await.unwrap().status(), 400);
+    assert_eq!(post("not json").await.unwrap().status(), 400);
+    // the engine keeps serving afterwards
+    stack.engine.push(Script::stop_with(&["ok"], usage()));
+    assert_eq!(stack.post(&request(false)).await.status(), 200);
+    stack.finish().await;
+}
+
+#[tokio::test]
 async fn a_stale_or_garbage_report_never_blocks_traffic() {
     let stack = Stack::start("mg-stale").await;
     stack.engine.set_memory_report(Some("{not json".into()));

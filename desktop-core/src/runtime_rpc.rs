@@ -658,6 +658,60 @@ impl proto::runtime_server::Runtime for RuntimeServer {
         );
         Ok(response)
     }
+    async fn reconfigure(
+        &self,
+        request: Request<proto::ReconfigureRequest>,
+    ) -> Result<Response<proto::ReconfigureReply>, Status> {
+        let _permit = self.authorize(&request, FRAME_LIMIT)?;
+        let command = request.into_inner();
+        if command.settings_json.is_empty() || command.settings_json.len() > 4096 {
+            return Err(refusal(tonic::Code::InvalidArgument, "settings_size"));
+        }
+        {
+            let state = lock(&self.inner.state)?;
+            fence(&state, &command.expected_epoch)?;
+            if state.loaded.is_none() {
+                return Err(refusal(tonic::Code::FailedPrecondition, "no_model_loaded"));
+            }
+            if state.active.is_some() || state.lifecycle_busy {
+                return Err(refusal(tonic::Code::FailedPrecondition, "runtime_busy"));
+            }
+        }
+        let inner = self.inner.clone();
+        let settings = command.settings_json.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            let mut backend = lock(&inner.backend)?;
+            Ok::<_, Status>(backend.reconfigure(&settings))
+        })
+        .await
+        .map_err(|_| Status::internal("reconfigure_uncertain"))??;
+        let reply = match outcome {
+            Ok(effective) => proto::ReconfigureReply {
+                operation_id: command.operation_id,
+                epoch: command.expected_epoch,
+                ok: true,
+                effective_json: effective,
+                ..Default::default()
+            },
+            Err(error) => proto::ReconfigureReply {
+                operation_id: command.operation_id,
+                epoch: command.expected_epoch,
+                ok: false,
+                error_code: match error.code {
+                    api::ErrorCode::InvalidRequest => "invalid",
+                    api::ErrorCode::UnsupportedModel => "unsupported",
+                    api::ErrorCode::ResourceExhausted => "exhausted",
+                    api::ErrorCode::BackendUnavailable => "unavailable",
+                    api::ErrorCode::Internal => "internal",
+                }
+                .to_owned(),
+                error: error.message,
+                retryable: error.retryable,
+                ..Default::default()
+            },
+        };
+        Ok(Response::new(reply))
+    }
     async fn cancel(
         &self,
         request: Request<proto::CancelRequest>,

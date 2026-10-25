@@ -176,6 +176,22 @@ impl proto::runtime_server::Runtime for Fake {
     ) -> Result<Response<proto::OperationResult>, Status> {
         Err(Status::unimplemented("fixture"))
     }
+    async fn reconfigure(
+        &self,
+        request: Request<proto::ReconfigureRequest>,
+    ) -> Result<Response<proto::ReconfigureReply>, Status> {
+        let request = request.into_inner();
+        let refuse = request.settings_json.contains("bad");
+        Ok(Response::new(proto::ReconfigureReply {
+            operation_id: request.operation_id,
+            epoch: request.expected_epoch,
+            ok: !refuse,
+            effective_json: request.settings_json,
+            error_code: if refuse { "invalid".into() } else { String::new() },
+            error: if refuse { "context_tokens must be 1..=262144".into() } else { String::new() },
+            retryable: false,
+        }))
+    }
     async fn cancel(
         &self,
         request: Request<proto::CancelRequest>,
@@ -378,6 +394,21 @@ async fn attach_returns_the_loaded_model_and_never_sends_load() {
     let attached = result.unwrap();
     assert_eq!(attached.handle, "h-1");
     assert_eq!(attached.descriptor, descriptor());
+    server.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconfigure_reaches_the_runtime_and_returns_the_effective_settings_or_the_refusal() {
+    let server = Server::start(Some(loaded("h-1"))).await;
+    let backend = server.backend();
+    let (backend, attached) = blocking(backend, |b| b.load(descriptor(), config())).await;
+    attached.unwrap();
+    let (backend, reply) = blocking(backend, |b| b.reconfigure("{\"context_tokens\":65536}")).await;
+    assert_eq!(reply.unwrap(), "{\"context_tokens\":65536}");
+    let (_backend, refused) = blocking(backend, |b| b.reconfigure("{\"bad\":1}")).await;
+    let error = refused.unwrap_err();
+    assert_eq!(error.code, leleka_backend_api::ErrorCode::InvalidRequest);
+    assert!(error.message.contains("context_tokens"), "{}", error.message);
     server.finish().await;
 }
 

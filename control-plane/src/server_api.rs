@@ -523,6 +523,42 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
     reply(StatusCode::OK, value)
 }
 
+/// `POST /v1/reconfigure`: change the inference settings of the running engine without reloading the model (context length,
+/// prefix cache, prefill chunk, CPU workers...). The body is a JSON object with any of: `context_tokens`, `prefill_capacity`,
+/// `kv_resident`, `prefix_cache_mib`, `prefix_cache_tail`, `prefix_cache_block`, `prefix_retention_min`, `cpu_workers`,
+/// `spec_min_p`. The engine reopens its serve stack (tens of seconds; requests meanwhile wait in the queue) and the answer
+/// carries the effective settings; a refused change leaves the previous settings in place.
+pub async fn v1_reconfigure(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(response) = own_page_check(&state, &headers, "the engine settings can be changed") {
+        return *response;
+    }
+    let parsed: Result<Value, _> = serde_json::from_slice(&body);
+    let Ok(settings) = parsed else {
+        return reply(StatusCode::BAD_REQUEST, error_body(Some("invalid_request_error"), "send a JSON object of settings"));
+    };
+    if !settings.is_object() {
+        return reply(StatusCode::BAD_REQUEST, error_body(Some("invalid_request_error"), "send a JSON object of settings"));
+    }
+    let Some(control) = &state.control else {
+        return reply(StatusCode::NOT_IMPLEMENTED, error_body(None, "this server has no engine to reconfigure"));
+    };
+    let (answer, response) = tokio::sync::oneshot::channel();
+    if control.send(Control::Reconfigure { settings: settings.to_string(), reply: answer }).await.is_err() {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, error_body(None, "the worker is gone"));
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(1900), response).await {
+        Ok(Ok(Ok(effective))) => {
+            let settings: Value = serde_json::from_str(&effective).unwrap_or(Value::Null);
+            reply(StatusCode::OK, json!({"status": "reconfigured", "settings": settings}))
+        }
+        Ok(Ok(Err((status, message)))) => reply(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            error_body(Some("reconfigure_refused"), &message),
+        ),
+        _ => reply(StatusCode::GATEWAY_TIMEOUT, error_body(None, "the engine did not answer the reconfigure in time")),
+    }
+}
+
 /// Unknown paths: a JSON error, like the Original's `{"error": {"message": "not found"}}`.
 pub async fn not_found() -> Response {
     reply(StatusCode::NOT_FOUND, error_body(None, "not found"))

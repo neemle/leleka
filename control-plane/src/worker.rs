@@ -168,6 +168,14 @@ pub enum Control {
     },
     /// Start the engine now if it is unloaded; answers when it is ready.
     Load { reply: LoadReply },
+    /// Change the inference settings of the running engine (a JSON document); the answer is the effective settings, or
+    /// the HTTP status and message of the refusal.
+    Reconfigure { settings: String, reply: oneshot::Sender<Result<String, (u16, String)>> },
+}
+
+/// Answer a reconfigure that reached a worker which cannot do it.
+pub fn reconfigure_unavailable(reply: oneshot::Sender<Result<String, (u16, String)>>, why: &str) {
+    let _ = reply.send(Err((503, why.to_owned())));
 }
 
 pub async fn run(
@@ -217,6 +225,7 @@ async fn wait_unloaded(
             biased;
             _ = shutdown.changed() => return Wake::Shutdown,
             message = control.recv(), if !control_closed => match message {
+                Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "the engine is not loaded"),
                 Some(Control::Load { reply }) => {
                     waiting.push(reply);
                     return Wake::Load;
@@ -501,6 +510,7 @@ async fn run_session(
             }
             message = control.recv(), if !control_closed => {
                 match message {
+                    Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "the engine is starting"),
                     // A load that arrives while the engine starts is answered at READY.
                     Some(Control::Load { reply }) => waiting.push(reply),
                     Some(Control::Unload { reply, .. }) => {
@@ -565,6 +575,7 @@ async fn run_session(
             },
             message = control.recv(), if !control_closed => {
                 match message {
+                    Some(Control::Reconfigure { reply, .. }) => reconfigure_unavailable(reply, "this engine cannot be reconfigured at run time"),
                     Some(Control::Load { reply }) => {
                         let _ = reply.send(Ok(()));
                     }

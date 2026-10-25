@@ -11,6 +11,8 @@ service Runtime {
   rpc Operation(OperationQuery) returns (OperationResult);
   rpc Generate(GenerateRequest) returns (stream GenerationFrame);
   rpc Cancel(CancelRequest) returns (CancelAck);
+  // Change the inference settings of the loaded model at run time (the serve stack is reopened, the weights stay): context, caches, resources.
+  rpc Reconfigure(ReconfigureRequest) returns (ReconfigureReply);
 }
 message Empty {}
 message Hello { uint32 protocol_version = 1; uint32 backend_api_version = 2; }
@@ -84,6 +86,14 @@ message GenerateRequest {
   optional sint32 presence_penalty_micro = 12;
   optional uint32 penalty_last_n = 13;
   optional uint64 seed = 14;
+}
+message ReconfigureRequest { string operation_id = 1; string expected_epoch = 2; string settings_json = 3; }
+message ReconfigureReply {
+  string operation_id = 1; string epoch = 2;
+  bool ok = 3;
+  string effective_json = 4;   // the settings the engine runs with now (also after a refusal: the previous ones)
+  string error_code = 5;       // invalid | unavailable | exhausted | unsupported | internal
+  string error = 6; bool retryable = 7;
 }
 message CancelRequest { string request_id = 1; string expected_epoch = 2; }
 message CancelAck { string request_id = 1; string epoch = 2; bool acknowledged = 3; }

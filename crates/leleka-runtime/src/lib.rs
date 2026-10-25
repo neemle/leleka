@@ -21,6 +21,7 @@ pub mod backend;
 pub use leleka_context::{context_policy, memory_plan, rope_scaling};
 pub mod conversation;
 pub mod prefix_cache;
+pub mod serve_tuning;
 pub(crate) mod memory_governor;
 pub mod experimental;
 

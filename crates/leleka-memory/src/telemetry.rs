@@ -76,6 +76,7 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static PUBLISHED: Mutex<Option<String>> = Mutex::new(None);
+static SETTINGS: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -90,7 +91,12 @@ pub fn published_telemetry() -> Option<String> {
     lock(&PUBLISHED).clone()
 }
 
-/// The context window the engine serves (tokens); constant for a loaded model.
+/// The settings the engine runs with now (context, prefill chunk, caches, workers...): rendered as `settings` in the document.
+pub fn set_settings(settings: serde_json::Value) {
+    *lock(&SETTINGS) = Some(settings);
+}
+
+/// The context window the engine serves (tokens); constant until a reconfigure.
 pub fn set_context_max(tokens: u64) {
     with_state(|s| s.context_max = tokens);
 }
@@ -280,6 +286,7 @@ struct Document {
     throughput: Rates,
     cache: Cache,
     context: Context,
+    settings: Option<serde_json::Value>,
 }
 
 fn ratio(part: u64, whole: u64) -> Option<f64> {
@@ -353,6 +360,7 @@ fn render(state: &State, measured: &Measured) -> String {
             max_tokens: state.context_max,
             used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
         },
+        settings: lock(&SETTINGS).clone(),
     };
     serde_json::to_string(&document).unwrap_or_default()
 }

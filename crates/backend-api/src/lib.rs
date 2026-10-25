@@ -282,6 +282,12 @@ pub trait Backend: Send {
     fn telemetry_report(&self) -> Option<String> {
         None
     }
+    /// Change the inference settings of a running engine (context length, caches, resources) by reopening its serve stack without
+    /// reloading the model. `settings_json` is a JSON object whose members are all optional; the reply is the effective settings as
+    /// JSON. Refused while a generation is active. The default: not supported.
+    fn reconfigure(&mut self, _settings_json: &str) -> Result<String, BackendError> {
+        Err(BackendError { code: ErrorCode::UnsupportedModel, message: "this backend cannot be reconfigured at run time".into(), retryable: false })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

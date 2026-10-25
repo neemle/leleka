@@ -131,6 +131,8 @@ struct Shared {
     prefix_summary: Mutex<Option<String>>,
     /// What `memory_report` reports (a memory-governor report as JSON).
     memory_report: Mutex<Option<String>>,
+    /// The settings documents `reconfigure` has accepted, in order.
+    settings: Mutex<Vec<String>>,
 }
 
 struct ActiveGeneration {
@@ -166,6 +168,7 @@ impl ScriptedEngine {
             active: Mutex::new(None),
             prefix_summary: Mutex::new(None),
             memory_report: Mutex::new(None),
+            settings: Mutex::new(Vec::new()),
         });
         (
             Self {
@@ -277,6 +280,20 @@ impl Backend for ScriptedEngine {
 
     fn memory_report(&self) -> Option<String> {
         self.shared.memory_report.lock().unwrap().clone()
+    }
+
+    /// Accepts any document that looks like a JSON object unless it names a member `"bad"` (refused as an invalid request) and echoes it.
+    fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
+        let invalid = |message: &str| BackendError { code: ErrorCode::InvalidRequest, message: message.into(), retryable: false };
+        let trimmed = settings_json.trim();
+        if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+            return Err(invalid("not an object"));
+        }
+        if trimmed.contains("\"bad\"") {
+            return Err(invalid("bad setting"));
+        }
+        self.shared.settings.lock().unwrap().push(trimmed.to_owned());
+        Ok(trimmed.to_owned())
     }
 
     fn capabilities(&self) -> BackendCapabilities {
