@@ -19,10 +19,13 @@ use crate::{
 
 const GIB: u64 = 1 << 30;
 const MIB: u64 = 1 << 20;
-/// Decode is bound by host memory bandwidth: more CPU expert workers than this do not help (`docs/roofline.md`).
-const MAX_USEFUL_WORKERS: u32 = 8;
+/// The native expert pool refuses more than 15 workers, and fewer cost decode: on the 5090 replay (job 9p0) 8 workers decode 2.4 % slower than 15
+/// (136.4 against 139.8 tok/s), so the useful maximum is the pool's limit.
 /// VRAM the desktop/browser keeps in the workstation preset.
-const WORKSTATION_VRAM_MARGIN_MIB: u64 = 4096;
+const MAX_USEFUL_WORKERS: u32 = 15;
+/// VRAM the desktop/browser keeps in the workstation preset. Every GiB taken from the expert tier costs decode: 3 GiB less (27 against 30 GiB) was
+/// 12 % slower on the 5090 replay (job 9p0: 119.6 against 139.8 tok/s), so the margin is the 2 GiB a desktop session needs.
+const WORKSTATION_VRAM_MARGIN_MIB: u64 = 2048;
 /// Resident host memory of a memfd-backed engine besides the archive (tokenizer, pinned buffers, CUDA host state).
 const ENGINE_EXTRA_BYTES: u64 = 3 * GIB;
 /// Host memory the mapped form keeps for the engine itself, the tokenizer and the working set of the page cache.
@@ -289,7 +292,7 @@ mod tests {
     #[test]
     fn dedicated_takes_the_profile_and_caps_workers_at_the_useful_maximum() {
         let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated);
-        assert_eq!(plan.cpu_workers, Some(8));
+        assert_eq!(plan.cpu_workers, Some(15));
         assert_eq!(plan.gpu_budget_bytes, server().gpu_budget_bytes);
         assert_eq!(plan.ram_floors_mib, None);
         assert!(plan.problems.is_empty());
@@ -298,25 +301,25 @@ mod tests {
     #[test]
     fn workstation_leaves_cores_ram_and_vram_on_the_server() {
         let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Workstation);
-        assert_eq!(plan.cpu_workers, Some(8), "32 cores - 8 left free = 24, capped at 8");
-        assert_eq!(plan.gpu_budget_bytes, 27 * GIB, "32100 MiB free - 4096 MiB, rounded down to GiB");
+        assert_eq!(plan.cpu_workers, Some(15), "32 cores - 8 left free = 24, capped at the pool's 15");
+        assert_eq!(plan.gpu_budget_bytes, 29 * GIB, "32100 MiB free - 2048 MiB, rounded down to GiB");
         assert_eq!(plan.ram_floors_mib, Some((16384, 8192)));
         assert!(plan.problems.is_empty(), "{:?}", plan.problems);
         let mut profile = server();
         let mut env = BTreeMap::new();
         apply(&plan, &mut profile, &mut env, false);
-        assert_eq!(profile.gpu_budget_bytes, 27 * GIB);
+        assert_eq!(profile.gpu_budget_bytes, 29 * GIB);
         assert_eq!(profile.memory.soft_floor_mib, Some(16384));
         assert_eq!(profile.memory.hard_floor_mib, Some(8192));
-        assert_eq!(env.get(CPU_WORKERS_ENV).map(String::as_str), Some("8"));
+        assert_eq!(env.get(CPU_WORKERS_ENV).map(String::as_str), Some("15"));
     }
 
     #[test]
     fn workstation_on_a_16_thread_laptop_leaves_four_cores_and_scales_the_ram_target() {
         let plan = compute(&host(16, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
-        assert_eq!(plan.cpu_workers, Some(8));
+        assert_eq!(plan.cpu_workers, Some(12), "16 threads - 4 left free");
         assert_eq!(plan.ram_floors_mib, Some((8192, 4096)));
-        assert_eq!(plan.gpu_budget_bytes, 11 * GIB);
+        assert_eq!(plan.gpu_budget_bytes, 13 * GIB);
         assert!(plan.problems.is_empty(), "{:?}", plan.problems);
         let small = compute(&host(8, 24, 21), Some(&gpu(16384, 15500)), &laptop(), Preset::Workstation);
         assert_eq!(small.cpu_workers, Some(4));

@@ -548,7 +548,7 @@ mod tests {
         };
         let profile = Profile::builtin("rtx5090-32g").unwrap();
         // `up` resolved the dedicated preset's worker count into the environment
-        let env = BTreeMap::from([(CPU_WORKERS_ENV.to_owned(), "8".to_owned())]);
+        let env = BTreeMap::from([(CPU_WORKERS_ENV.to_owned(), "15".to_owned())]);
         let mut config = RunConfig::new(&dirs, ports, 0, profile.clone(), env);
         config.base_profile = Some(profile);
         config
@@ -772,13 +772,13 @@ mod tests {
         assert_eq!(ws.preset, Preset::Workstation);
         assert_eq!(
             ws.profile.gpu_budget_bytes,
-            27 * GIB,
-            "32100 MiB free minus the 4 GiB left to the desktop"
+            29 * GIB,
+            "32100 MiB free minus the 2 GiB left to the desktop"
         );
         assert_eq!(ws.profile.memory.soft_floor_mib, Some(16384));
         assert_eq!(
             ws.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
-            Some("8")
+            Some("15")
         );
         // back: the unmodified profile is restored from the recorded base
         let back = plan(
@@ -946,7 +946,7 @@ mod tests {
         .config;
         assert_eq!(
             config.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
-            Some("8")
+            Some("15")
         );
         let changed = record_settings(
             &mut config,
@@ -1096,6 +1096,6 @@ mod tests {
         assert_eq!(summary["gpu_budget_gib"], 30.0);
         assert_eq!(summary["preset"], "dedicated");
         assert_eq!(summary["context_tokens"], 262144);
-        assert_eq!(summary["cpu_workers"], 8);
+        assert_eq!(summary["cpu_workers"], 15);
     }
 }
