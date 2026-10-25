@@ -117,7 +117,7 @@ mod enabled {
     type CurrentDevice=unsafe extern "C" fn(*mut c_int)->c_int;
     type DeviceAttribute=unsafe extern "C" fn(*mut c_int,c_int,c_int)->c_int;
     type Kernel=unsafe extern "C" fn(*mut c_void,c_uint,c_uint,c_uint,c_uint,c_uint,c_uint,c_uint,*mut c_void,*mut *mut c_void,*mut *mut c_void)->c_int;
-    #[link(name="m")]
+    #[cfg_attr(not(windows), link(name="m"))]
     unsafe extern "C" {fn powf(x:f32,y:f32)->f32;}
     pub(crate) fn theta()->f32 {
         // SAFETY: exact Original host libm powf, fixed finite arguments.

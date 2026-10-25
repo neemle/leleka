@@ -208,6 +208,15 @@ pub unsafe fn madvise(_addr: *mut c_void, _len: usize, _advice: c_int) -> c_int 
     0
 }
 
+/// `dwAllocationGranularity`: the alignment of a file-view offset (64 KiB), the Windows counterpart of the page size for `mmap` offsets.
+pub fn allocation_granularity() -> u64 {
+    let mut info = std::mem::MaybeUninit::<SYSTEM_INFO>::zeroed();
+    // SAFETY: GetSystemInfo fills the structure it is given.
+    unsafe { GetSystemInfo(info.as_mut_ptr()) };
+    // SAFETY: initialised by the call above.
+    u64::from(unsafe { info.assume_init() }.dwAllocationGranularity)
+}
+
 /// Maps `len` bytes of an open file read-only and shared (the `mmap(PROT_READ, MAP_SHARED)` of the Linux code), starting at
 /// `offset` (which must be a multiple of the allocation granularity, 64 KiB). `len == 0` maps to the end of the file.
 /// Returns null on failure; see `std::io::Error::last_os_error`.

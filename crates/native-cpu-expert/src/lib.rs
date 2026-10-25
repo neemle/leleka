@@ -1,5 +1,5 @@
 //! Closed safe owned numerical inputs. No source, device or row certificates.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 
 use std::{marker::PhantomData, rc::Rc, sync::mpsc, thread};
 mod ffi;
@@ -14,6 +14,7 @@ mod rust_iq;
 #[allow(unsafe_code)]
 mod rust_q2;
 #[allow(unsafe_code)]
+#[cfg_attr(windows, path = "rust_platform_win.rs")]
 mod rust_platform;
 #[allow(unsafe_code)]
 mod rust_pool;
@@ -269,6 +270,7 @@ impl Drop for CpuPool {
 }
 
 #[allow(unsafe_code)]
+#[cfg(target_os = "linux")]
 pub mod rust_bench_frontend;
 #[allow(unsafe_code)]
 pub mod rust_bench_cuda;

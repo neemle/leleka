@@ -1,4 +1,5 @@
 //! Actual CUDA acquisition for the unchanged Original benchmark frontend.
+#[cfg(all(target_os="linux",target_pointer_width="64"))]
 use crate::{rust_bench_frontend::{self,gpu::ParityGpu},rust_ggml::NativeFormat};
 #[cfg(all(target_os="linux",target_pointer_width="64"))]
 mod platform{

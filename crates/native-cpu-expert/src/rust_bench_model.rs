@@ -1,7 +1,10 @@
 //! Actual read-only mapped GGUF v3 shards for the benchmark's E=7 copy.
 //! This is an offline loader, not a serving ModelBinding/certificate.
-use std::{collections::{HashMap, HashSet}, fs::File, os::fd::AsRawFd};
+use std::{collections::{HashMap, HashSet}, fs::File};
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use crate::rust_ggml::NativeFormat;
+#[cfg(unix)]
 unsafe extern "C" {
     fn mmap(address: *mut std::ffi::c_void, bytes: usize, protection: i32, flags: i32, fd: i32, offset: i64) -> *mut std::ffi::c_void;
     fn munmap(address: *mut std::ffi::c_void, bytes: usize) -> i32;
@@ -14,8 +17,19 @@ impl Mapping {
         if bytes==0 { return Err("empty GGUF file".into()); }
         // Actual retained FD, PROT_READ | MAP_PRIVATE. No detached data handle.
         // SAFETY: a null hint, non-zero length and a live fd; the result is checked against MAP_FAILED before use and unmapped in Drop.
+        #[cfg(unix)]
         let address=unsafe { mmap(std::ptr::null_mut(),bytes,1,2,file.as_raw_fd(),0) };
+        #[cfg(unix)]
         if address as isize == -1 { return Err(std::io::Error::last_os_error().to_string()); }
+        // Windows: a read-only view of the whole retained handle (CreateFileMapping + MapViewOfFile).
+        #[cfg(windows)]
+        let address={
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: a live file handle; the view is unmapped in Drop.
+            let view=unsafe { leleka_libc_shim::map_file_readonly(file.as_raw_handle().cast(),0,bytes) };
+            if view.is_null() { return Err(std::io::Error::last_os_error().to_string()); }
+            view
+        };
         Ok(Self{file,address,bytes})
     }
     // SAFETY: `address`/`bytes` are the live PROT_READ mapping owned by `self` (unmapped only in Drop); the slice borrows &self.
@@ -27,7 +41,10 @@ impl Mapping {
     }
 }
 // SAFETY (Drop): `address`/`bytes` are exactly the mmap result; no slice from bytes() outlives `self`.
+#[cfg(unix)]
 impl Drop for Mapping { fn drop(&mut self) { unsafe { munmap(self.address,self.bytes); } } }
+#[cfg(windows)]
+impl Drop for Mapping { fn drop(&mut self) { unsafe { leleka_libc_shim::unmap_file(self.address); } } }
 struct Cursor<'a> { bytes:&'a[u8], at:usize }
 impl<'a> Cursor<'a> {
     fn take(&mut self,n:usize)->Result<&'a[u8],String>{let end=self.at.checked_add(n).ok_or("GGUF cursor overflow")?;let b=self.bytes.get(self.at..end).ok_or("truncated GGUF")?;self.at=end;Ok(b)}

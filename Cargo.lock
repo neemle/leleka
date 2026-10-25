@@ -1061,12 +1061,14 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "leleka-model-format"
 version = "0.1.0"
 dependencies = [
+ "leleka-libc-shim",
  "rustix",
  "sha2",
 ]
@@ -1076,6 +1078,8 @@ name = "leleka-native-cpu-expert"
 version = "0.1.0"
 dependencies = [
  "leleka-cuda-driver",
+ "leleka-libc-shim",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
