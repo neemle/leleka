@@ -345,7 +345,7 @@ impl GdnStage {
         resources: &mut GdnBatchResources<'ctx>,
         gemm: &dyn GdnGemm,
     ) -> Result<Vec<ChunkReady>> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Gdn,
         );
@@ -558,6 +558,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prefill_batch_gpu.rs"]
 mod gpu;

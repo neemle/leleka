@@ -6,7 +6,7 @@ use super::{
 };
 use std::{cell::Cell, rc::Rc};
 // In-place fused T1 candidate (STRA-169): needs the private resident buffer, key and candidate constructor.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_state_mirror_fused.rs"]
 mod fused;
 
@@ -46,7 +46,7 @@ pub(super) struct MirrorReadout<'ctx> {
     failed: Rc<Cell<bool>>,
 }
 impl<'ctx> MirrorReadout<'ctx> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_values(&self) -> Result<&[f32]> {
         self.values.as_deref().ok_or(Error::IdentityMismatch)
     }
@@ -575,6 +575,6 @@ fn upload_checked<'ctx>(
     Ok(buffer)
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_state_mirror_gpu.rs"]
 mod gpu_tests;

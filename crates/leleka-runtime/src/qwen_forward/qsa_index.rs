@@ -70,15 +70,15 @@ struct State {
     pooled: Directory<[f32; 128]>,
     tail: [f32; 384],
     dead: [f32; 128],
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     native_kv: Option<leleka_cuda_driver::QsaKvSnapshot>,
 }
 #[derive(Clone)]
 pub(super) struct QsaPrior(Rc<State>);
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 type OracleQsaParts = (Box<[u8]>, Box<[u8]>, Box<[f32]>, [f32; 384], [f32; 128]);
 impl QsaPrior {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn oracle_capture_parts(&self) -> Result<OracleQsaParts> {
         self.validate_extent()?;
         if !(1..=2).contains(&self.next_position()) {
@@ -89,7 +89,7 @@ impl QsaPrior {
         Ok((k, v, self.score_keys()?, self.0.tail, self.0.dead))
     }
 
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_numeric_eq(&self, other: &Self) -> bool {
         self.layer() == other.layer()
             && self.next_position() == other.next_position()
@@ -130,7 +130,7 @@ impl QsaPrior {
                 .all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn test_reset_replay_payload_bytes(&self) -> Option<usize> {
         let kv = match self.0.native_kv.as_ref() {
             Some(snapshot) => snapshot.encoded_bytes(),
@@ -164,7 +164,7 @@ impl QsaPrior {
             pooled: Directory::new(),
             tail: [0.0; 384],
             dead: [0.0; 128],
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             native_kv: None,
         })))
     }
@@ -186,7 +186,7 @@ impl QsaPrior {
     }
     fn validate_extent(&self) -> Result<()> {
         let n = usize::try_from(self.0.next_position).map_err(|_| Error::Overflow)?;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if let Some(snapshot) = &self.0.native_kv {
             if n > context() || snapshot.next_position() != n || !self.0.pages.is_empty()
                 || self.0.pooled.len() != n / 4 { return Err(Error::InvalidDimension); }
@@ -240,7 +240,7 @@ impl QsaPrior {
     }
     fn gather(&self, ids: &[i32]) -> Result<PackedKv> {
         self.validate_extent()?;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if self.0.native_kv.is_some() { return Err(Error::Unsupported(Stage::QsaIndex)); }
         validate_ids(ids, self.0.next_position)?;
         let bytes = ids.len().checked_mul(KV * 2).ok_or(Error::Overflow)?;
@@ -278,7 +278,7 @@ impl QsaPending {
         index: &[f32],
     ) -> Result<Self> {
         prior.validate_extent()?;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if prior.0.native_kv.is_some() { return Err(Error::Unsupported(Stage::QsaIndex)); }
         if prior.layer() != identity.layer() || prior.next_position() != identity.position().get() {
             return Err(Error::IdentityMismatch);
@@ -377,7 +377,7 @@ impl QsaPending {
             pooled,
             tail,
             dead,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             native_kv: None,
         }));
         next.validate_extent()?;
@@ -514,7 +514,7 @@ impl QsaIndexStage {
         cache: Option<&DenseWeightCache<'_>>,
         mut columns: Option<&mut [super::q6_attention_columns::ProjectionRow<'_, '_>]>,
     ) -> Result<QsaPrepared> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Qsa,
         );
@@ -623,7 +623,7 @@ impl QsaIndexStage {
             norms.map(|v| v[2]),
         )?;
         let iq = rope(context, &iq, p, Norm::Index)?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let cache = if combined_qsa_observer::bypass() {
             None
         } else {
@@ -635,7 +635,7 @@ impl QsaIndexStage {
             select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
         };
         validate_ids(&ids, pos.get() + 1)?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         combined_qsa_observer::selected(cache.is_some());
         drop(input_lease);
         Ok(QsaPrepared {
@@ -650,7 +650,7 @@ impl QsaIndexStage {
         })
     }
     #[allow(clippy::too_many_arguments)] // Closed native prompt product; old prepare_impl remains exact.
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(super) fn prepare_native(
         binding: &ModelBinding,
         layer: LayerId,
@@ -661,7 +661,7 @@ impl QsaIndexStage {
         cache: &DenseWeightCache<'_>,
         native: &mut super::qsa_prefill_batch::NativeProjectionRow<'_, '_>,
     ) -> Result<QsaPrepared> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Qsa,
         );
@@ -723,7 +723,7 @@ impl QsaIndexStage {
             norms.map(|v| v[2]),
         )?;
         let iq = rope(context, &iq, p, Norm::Index)?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let cache = if combined_qsa_observer::bypass() {
             None
         } else {
@@ -735,7 +735,7 @@ impl QsaIndexStage {
             select(context, &candidate.score_keys()?, &candidate.0.dead, &iq, p)?
         };
         validate_ids(&ids, pos.get() + 1)?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         combined_qsa_observer::selected(cache.is_some());
 
         Ok(QsaPrepared {
@@ -1167,7 +1167,7 @@ fn project_device(
     Ok(values)
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "qsa_input_reuse_gpu.rs"]
 mod input_reuse_gpu_tests;
 
@@ -1416,7 +1416,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) mod combined_qsa_observer {
     use std::cell::Cell;
     thread_local! {
@@ -1506,11 +1506,11 @@ pub(super) fn project_scratch_out_numeric(
 }
 
 // Selected mode17 canonical INT8 state; default halfword state stays separate.
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="qsa_native_state.rs"]
 mod native_state;
 
 // Genuine device prompt producer; old scalar/default/reference paths unchanged.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "qsa_prompt_device.rs"]
 pub(in crate::qwen_forward) mod prompt_device;

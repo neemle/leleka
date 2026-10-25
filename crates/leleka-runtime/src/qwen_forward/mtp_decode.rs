@@ -181,7 +181,7 @@ impl MtpDecoder {
         Ok(())
     }
 
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn test_prefix_snapshot(
         &self,
         binding: &ModelBinding,
@@ -440,7 +440,7 @@ impl MtpDecoder {
             let mut stage_cancelled = false;
             // Complete the previous refill after genuine draft compute but before
             // target window journal allocation, preserving the shared host cap.
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if cache.uses_strata_adaptive_experts() { cache.poll_strata_adaptive(binding, true)?; }
             let pending_result = {
                 let mut observe_cancel = || {
@@ -482,12 +482,12 @@ impl MtpDecoder {
                 pending.publish_joint_with_gdn_replay(binding, &mut self.draft, cache, Some(dense_cache), &mut observe_cancel)
             };
             let product = published.map_err(|error| window_stage_error(error, stage_cancelled))?;
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if cache.uses_strata_adaptive_experts() {
                 cache.poll_strata_adaptive(binding, false)?;
                 cache.strata_adaptive_completed_window(binding)?;
             }
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             batch_gpu::after_joint_publish();
             if cancelled() {
                 return Err(MtpWindowError::Cancelled);
@@ -702,7 +702,7 @@ impl MtpDecoder {
 
 // Only the selected adaptive policy, with numerical observer paths unchanged.
 fn first_seed_reuse_enabled(cache: &MoeWeightCache<'_>) -> bool {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if super::oracle_capture::enabled()
         || super::layer0_mmq_observation::enabled()
         || batch_gpu::collecting()
@@ -870,6 +870,6 @@ mod batched_caller_tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "mtp_decoder_batch_gpu.rs"]
 pub(in crate::qwen_forward) mod batch_gpu;

@@ -27,17 +27,17 @@ pub(super) use input_scratch::{GdnInputLease, GdnInputScratch};
 mod chain;
 pub(in crate::qwen_forward) use chain::QkScratch;
 // Original default fused T1 step (STRA-169): runtime entry of the closed `GdnFusedT1` driver program.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_fused_t1_step.rs"]
 mod fused_t1_step;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chunk_fused.rs"]
 mod chunk_fused;
 #[path = "gdn_chunk_device.rs"]
 pub(in crate::qwen_forward) mod chunk_device;
 #[path = "gdn_chunk_producer.rs"]
 mod chunk_producer;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prefill_batch.rs"]
 pub(in crate::qwen_forward) mod prefill_batch;
 #[path = "gdn_verification.rs"]
@@ -93,7 +93,7 @@ impl GdnStage {
         row: super::session::chunk::GdnChunkRow,
         projection: Option<&mut super::q6_attention_columns::ProjectionRow<'_, 'ctx>>,
     ) -> Result<chunk_producer::ChunkReady> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if cache.has_native_qsa() {
             let program = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
             return Self::step_chunk_fused(binding, layer, input, txn, cache,
@@ -139,14 +139,14 @@ impl GdnStage {
         cache: Option<&DenseWeightCache<'_>>,
         projection: Option<&mut super::q6_attention_columns::ProjectionRow<'_, '_>>,
     ) -> Result<GdnReady> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(cache) = cache.filter(|cache| cache.has_native_qsa()) {
             let owner = cache.native_gdn_fused(binding, txn.cuda_context()?)?;
             let mut fused = owner.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
             return Self::step_fused(binding, layer, input, prior, txn, cache,
                 &mut fused, projection);
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Gdn,
         );
@@ -396,7 +396,7 @@ fn step_cached<'ctx>(
         let (gate, beta) = chain.gates(&alpha, &beta_raw, aux[1], aux[2])?;
         let history = next_history.into_values();
         let four_borrow = cache.gdn_four_borrow(binding, context)?;
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let four_borrow = four_borrow_gpu::policy(four_borrow)?;
         let (readout, next) = if four_borrow {
             let inputs = chain.borrow_scalar_recurrence(prior, txn, [&qk, &h, &gate, &beta])?;
@@ -424,7 +424,7 @@ fn step_cached<'ctx>(
             (readout, next)
         };
         mirror_next = Some(next);
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         four_borrow_gpu::observe_readout(readout.test_values()?)?;
         let readout = chain.import_readout(readout, prior)?;
         let z = project_chain_input(
@@ -669,7 +669,7 @@ fn project_retained(
     Ok(values)
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_input_scratch_gpu.rs"]
 mod input_scratch_gpu_tests;
 
@@ -1129,14 +1129,14 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use chunk_device::numeric_gpu::run_gdn_chunk_numeric;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_four_borrow_gpu.rs"]
 mod four_borrow_gpu;
 
 // Physical Original prompt output retains the same affine arena lease.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_prompt_device.rs"]
 mod prompt_device;

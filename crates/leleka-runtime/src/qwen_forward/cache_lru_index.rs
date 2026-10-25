@@ -5,7 +5,7 @@ pub(super) const MAX_KEYS: usize = 48 * (512 * 3 + 4);
 const PER_LAYER: usize = 512 * 3 + 4;
 const ABSENT: usize = usize::MAX;
 const MAX_PROTECTED: usize = 4;
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+#[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
 const HOST_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -41,11 +41,11 @@ fn slot(key: MoeWeightDescriptor) -> Result<usize> {
     Ok(layer * PER_LAYER + within)
 }
 impl LruIndex {
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) fn new() -> Result<Self> {
         Self::with_capacity(MAX_KEYS)
     }
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     fn with_capacity(limit: usize) -> Result<Self> {
         if limit == 0 || limit > MAX_KEYS {
             return Err(Error::InvalidDimension);
@@ -77,7 +77,7 @@ impl LruIndex {
         }
         Ok(index)
     }
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) fn metadata_bytes(&self) -> Result<usize> {
         self.heap
             .capacity()
@@ -329,7 +329,7 @@ mod tests;
 impl LruIndex {
     /// Seed only the already reserved, empty index from completed actual owners.
     /// This mutates metadata in an unpublished constructor; refusal restores empty.
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) fn seed_existing(
         &mut self, actual_age: u64,
         entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>,
@@ -369,7 +369,7 @@ impl LruIndex {
         }
         operation
     }
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     fn seed_coherent(&self, actual_age: u64) -> bool {
         if self.heap.len() > self.limit || self.positions.len() != MAX_KEYS
             || self.last_age > actual_age { return false; }
@@ -385,7 +385,7 @@ impl LruIndex {
                     && (i == 0 || self.heap[(i - 1) / 2].age < node.age)
             })
     }
-    #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     pub(super) fn matches_existing(
         &self, actual_age: u64,
         entries: impl Iterator<Item = (MoeWeightDescriptor, u64)>,

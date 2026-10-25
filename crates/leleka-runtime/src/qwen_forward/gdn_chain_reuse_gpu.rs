@@ -1,5 +1,5 @@
 //! Independent exact old-transfer versus retained GDN chain component proof.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{
     GdnOwner, GdnPrior, GdnStateMirror, convolve, gates, normalize_qk, out_norm, recur, release,
     upload,

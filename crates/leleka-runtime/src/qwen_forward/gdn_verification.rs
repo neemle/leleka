@@ -68,7 +68,7 @@ pub(in crate::qwen_forward) struct Workspace<'ctx> {
     ready: Vec<Option<Weak<VerifiedRow>>>,
     active: Weak<ActiveLease>,
     generation: u64,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_fused: Option<(u64, Rc<RefCell<leleka_cuda_driver::GdnFusedT1<'ctx>>>)>,
 }
 impl<'ctx> Workspace<'ctx> {
@@ -78,7 +78,7 @@ impl<'ctx> Workspace<'ctx> {
             || context.memory_info().map_err(driver_error)?.0 < needed
         { return Err(Error::InputAllocation); }
         let mut owner = Self { context, binding, failed, operands: Vec::new(), states: [None,None,None], readout: None, guard: None,
-            ready: Vec::new(), active: Weak::new(), generation: 0, #[cfg(all(target_os = "linux", target_arch = "x86_64"))] native_fused: None };
+            ready: Vec::new(), active: Weak::new(), generation: 0, #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))] native_fused: None };
         let allocation = (|| -> Result<()> {
             owner.operands.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
             owner.ready.try_reserve_exact(SLOTS).map_err(|_| Error::InputAllocation)?;
@@ -107,7 +107,7 @@ impl<'ctx> Workspace<'ctx> {
         { return Err(Error::IdentityMismatch); }
         let generation = self.generation.checked_add(1).ok_or(Error::Overflow)?;
         self.ready.iter_mut().for_each(|entry| *entry = None);
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         { self.native_fused = None; }
         let lease = Rc::new(ActiveLease { binding: binding.clone(), origin: origin.clone(), chunk: chunk.clone(), generation, count, valid: Cell::new(true) });
         self.generation = generation; self.active = Rc::downgrade(&lease); Ok(lease)
@@ -196,7 +196,7 @@ impl<'ctx> Workspace<'ctx> {
             let mut out=self.states[output].take().ok_or(Error::IdentityMismatch)?;
             let operation=(|| -> Result<()> {
                 // Preserve the completed full readout finite boundary even on replay.
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
                 let native_completed = if let Some((generation, program)) = &self.native_fused {
                     if *generation != lease.generation { return Err(Error::IdentityMismatch); }
                     let mut program = program.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
@@ -216,7 +216,7 @@ impl<'ctx> Workspace<'ctx> {
                     let _ = download(self.readout.as_ref().ok_or(Error::IdentityMismatch)?, VALUES)?;
                     true
                 } else { false };
-                #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+                #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
                 let native_completed = false;
                 if !native_completed {
                 let _=compute_row(self.context,self.states[input].as_ref().ok_or(Error::IdentityMismatch)?,[
@@ -238,7 +238,7 @@ impl<'ctx> Workspace<'ctx> {
     }
     pub(in crate::qwen_forward) fn close(mut self)->Result<()> {self.cleanup()}
     fn cleanup(&mut self)->Result<()> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         { self.native_fused = None; }
         let mut failure=None;
         if let Some(guard)=self.guard.take() && let Err(error)=guard.close(){self.failed.set(true);failure.get_or_insert(driver_error(error));}
@@ -281,7 +281,7 @@ impl Drop for PoolRow<'_>{fn drop(&mut self){
 
 // Numerical transport proof only. This helper owns real CUDA buffers and calls
 // the same production recurrence; it does not mint Binding/Row/Prefix authority.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod numeric_gpu {
     use super::*;
     use leleka_cuda_driver::Driver;
@@ -447,7 +447,7 @@ mod numeric_gpu {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> Workspace<'ctx> {
     pub(super) fn bind_native_fused(
         &mut self, lease: &Rc<ActiveLease>,

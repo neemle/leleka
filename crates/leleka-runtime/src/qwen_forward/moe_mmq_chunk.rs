@@ -3,7 +3,7 @@
 use super::resident_slotpack::SlotPacks;
 use super::*;
 use leleka_cuda_driver::MmqWorkspace;
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="moe_mmq_adaptive.rs"]
 mod original_adaptive;
 
@@ -17,9 +17,9 @@ impl MoeExpertStage {
         cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Vec<ExpertReady>> {
         Self::execute_chunk_mmq_with_finish(binding,layer,rows,chunk,cache,cancelled,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))] None)
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] None)
     }
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn execute_chunk_mmq_native_prompt<'ctx>(
         binding:&ModelBinding, layer:LayerId, rows:&[ChunkFfnRow],
         chunk:&mut QwenChunkTxn<'_, 'ctx>,cache:&mut MoeWeightCache<'ctx>,
@@ -34,15 +34,15 @@ impl MoeExpertStage {
         binding:&ModelBinding,layer:LayerId,rows:&[ChunkFfnRow],
         chunk:&mut QwenChunkTxn<'_, 'ctx>,cache:&mut MoeWeightCache<'ctx>,
         cancelled:&mut impl FnMut()->bool,
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         native:Option<super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
     )->Result<Vec<ExpertReady>>{
         if rows.len() != chunk.micro_len()? || !(1..=64).contains(&rows.len()) {
             return Err(Error::InvalidDimension);
         }
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         let original_prompt = native.is_some() && cache.has_original_prompt_mmq();
-        #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+        #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
         let original_prompt = false;
         let mut supported = original_prompt || rows.len() > 1;
         for (index, row) in rows.iter().enumerate() {
@@ -115,7 +115,7 @@ impl MoeExpertStage {
         if !supported {
             // Actual21/23, T1 and GU22 under the IQ3-only policy take native. This is
             // an admission decision BEFORE MMQ numerics, not error fallback.
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             if let Some(finish)=native {
                 return Self::execute_chunk_native_prompt(binding,layer,rows,chunk,cache,
                     cancelled,finish.products,finish.dense);
@@ -136,7 +136,7 @@ impl MoeExpertStage {
             cache.with_mmq_workspace(binding, context, &admission, |cache, workspace| {
                 execute_resident(
                     actual, context, binding, layer, rows, cache, workspace, cancelled,
-                    #[cfg(all(target_os="linux",target_arch="x86_64"))] native,
+                    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))] native,
                 )
             })
         });
@@ -165,10 +165,10 @@ fn execute_resident<'ctx>(
     cache: &mut MoeWeightCache<'ctx>,
     workspace: &mut MmqWorkspace<'ctx>,
     cancelled: &mut impl FnMut() -> bool,
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     mut native:Option<super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>>,
 ) -> Result<Vec<ExpertReady>> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
         crate::qwen_forward::owner_wall_profile::Stage::Moe,
     );
@@ -243,15 +243,15 @@ fn execute_resident<'ctx>(
             }
             {
                 let tokens = u32::try_from(rows.len()).map_err(|_| Error::Overflow)?;
-                #[cfg(all(target_os="linux",target_arch="x86_64"))]
+                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
                 let original_prompt = native.is_some() && cache.has_original_prompt_mmq();
-                #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+                #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
                 let original_prompt = false;
-                #[cfg(all(target_os="linux",target_arch="x86_64"))]
+                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
                 let adaptive_prompt = original_prompt && cache.uses_strata_adaptive_experts();
-                #[cfg(not(all(target_os="linux",target_arch="x86_64")))]
+                #[cfg(not(all(any(target_os="linux",target_os="windows"),target_arch="x86_64")))]
                 let adaptive_prompt = false;
-                #[cfg(all(target_os="linux",target_arch="x86_64"))]
+                #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
                 if adaptive_prompt {
                     original_adaptive::execute_adaptive_groups(txn, context, binding, layer, rows,
                         &groups, cache, workspace, &inputs, &mut packets, cancelled)?;
@@ -334,7 +334,7 @@ fn execute_resident<'ctx>(
                 }
                 }
             }
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             if let Some(finish)=native.as_mut(){
                 return packets.finish_native_micro(cache,finish,cancelled);
             }

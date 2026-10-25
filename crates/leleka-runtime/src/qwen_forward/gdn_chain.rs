@@ -7,10 +7,10 @@ use super::{
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use leleka_cuda_driver::GdnRowQueue;
 // The fused T1 row of the chain (STRA-169): needs the private slot/epoch/operand machinery.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chain_fused.rs"]
 mod fused;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) use fused::FusedInputs;
 
 
@@ -51,7 +51,7 @@ pub(in crate::qwen_forward) struct QkScratch<'ctx> {
     buffer: RefCell<Option<DeviceBuffer<'ctx>>>,
 }
 impl<'ctx> QkScratch<'ctx> {
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(in crate::qwen_forward) fn test_slot_bytes(&self) -> Result<usize> {
         let slot = self.buffer.try_borrow().map_err(|_| Error::IdentityMismatch)?;
         slot.as_ref().map(DeviceBuffer::len).ok_or(Error::IdentityMismatch)
@@ -1074,16 +1074,16 @@ impl Drop for Chain<'_> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chain_reuse_gpu.rs"]
 mod gpu_tests;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_row_queue_gpu.rs"]
 mod row_queue_gpu_tests;
 
 // Numerical transport proof only: real Context/whole buffers, no Binding or
 // Session certificate. The authentic factory/row loan is reviewed separately.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod retained_qk_gpu {
     use super::*;
     use leleka_cuda_driver::Driver;

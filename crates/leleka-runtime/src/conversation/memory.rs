@@ -64,12 +64,12 @@ pub fn available_memory() -> Option<u64> {
     if let Some(governor) = leleka_memory::Governor::global() {
         return governor.available_now();
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
         let file = std::fs::File::open("/proc/meminfo").ok()?;
         mem_available(std::io::BufReader::new(file))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         None
     }
@@ -165,7 +165,7 @@ mod tests {
     fn provider_returns_bytes_or_unknown() {
         let available = available_memory();
         assert!(available.is_none() || memory_admit(available, 0, 0));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         assert_eq!(available, None);
     }
 }

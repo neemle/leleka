@@ -269,11 +269,16 @@ fn comparison(
 }
 impl Report {
     pub(crate) fn write_after_cleanup(&self, root: &Path) -> std::io::Result<()> {
-        use std::os::unix::fs::DirBuilderExt;
         if !root.is_absolute() {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
-        std::fs::DirBuilder::new().mode(0o700).create(root)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(root)?;
+        }
+        #[cfg(not(unix))]
+        std::fs::DirBuilder::new().create(root)?;
         let mut total = 0;
         let mut manifest = String::from("file\twords\tsha256\n");
         for (name, words) in [

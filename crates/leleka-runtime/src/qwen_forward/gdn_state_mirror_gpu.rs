@@ -1,5 +1,5 @@
 //! New device mirror against the actual uncached recurrence, not a model oracle.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{GdnOwner, HISTORY_ELEMENTS, recur};
 use super::*;
 use crate::qwen_forward::contract::{Dimension, LayerId, Position, TokenId, TokenLayer};

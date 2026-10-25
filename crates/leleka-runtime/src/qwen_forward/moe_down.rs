@@ -503,7 +503,7 @@ impl<'ctx> PackedDown<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if super::super::oracle_capture::enabled() {
             super::super::oracle_capture::stage_current(
                 "routed_parts",
@@ -514,7 +514,7 @@ impl<'ctx> PackedDown<'ctx> {
                 &download_f32(scaled.output.buffer()?, N)?,
             )?;
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if crate::qwen_forward::layer0_mmq_observation::enabled() {
             crate::qwen_forward::layer0_mmq_observation::packed_shared(
                 &download_f32(self.output.buffer()?, K * N)?,
@@ -656,7 +656,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
         {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if super::super::oracle_capture::enabled() {
             super::super::oracle_capture::stage_current(
                 "routed_parts",
@@ -667,7 +667,7 @@ impl<'ctx> ResidentPackedDown<'ctx> {
                 &download_f32(scaled.output.buffer()?, N)?,
             )?;
         }
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if crate::qwen_forward::layer0_mmq_observation::enabled() {
             crate::qwen_forward::layer0_mmq_observation::packed_shared(
                 &download_f32(self.output.buffer()?, K * N)?,

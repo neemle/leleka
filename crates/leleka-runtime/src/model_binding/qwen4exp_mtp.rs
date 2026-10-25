@@ -740,7 +740,7 @@ impl MtpWeights {
         source: &Path,
         owner_root: &Path,
     ) -> InputResult<Self> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let mut index = backing::freeze_file(source, owner_root, FILE_PINS[0])?;
             let text = read_exact_range(&index, 0, INDEX_BYTES as usize)?;
@@ -760,7 +760,7 @@ impl MtpWeights {
                 experts,
             })
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = (binding, source, owner_root);
             Err(InputBindingError::UnsupportedKind)
@@ -841,7 +841,7 @@ impl MtpWeights {
             bytes: data,
         })
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn expert_bank(&self, binding: &ModelBinding) -> InputResult<Vec<u8>> {
         self.validate_sources(binding)?;
         let size = usize::try_from(EXPERT_BYTES).map_err(|_| InputBindingError::Range)?;
@@ -860,6 +860,13 @@ impl MtpWeights {
                     .map_err(|_| InputBindingError::Read)?;
             }
         }
+        #[cfg(target_os = "windows")]
+        {
+            for (i, chunk) in data.chunks_mut(8 * 1024 * 1024).enumerate() {
+                backing::read_exact_at(&self.experts, chunk, (i * 8 * 1024 * 1024) as u64)
+                    .map_err(|_| InputBindingError::Read)?;
+            }
+        }
         for blob in data.as_chunks::<{ EXPERT_BLOB as usize }>().0 {
             // These are all original used weight scales; the Q8 activation
             // half header (which may legitimately overflow) is not this bank.
@@ -875,7 +882,7 @@ impl MtpWeights {
         self.validate_sources(binding)?;
         Ok(data)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     pub(crate) fn expert_bank(&self, _binding: &ModelBinding) -> InputResult<Vec<u8>> {
         Err(InputBindingError::UnsupportedKind)
     }
@@ -1105,6 +1112,107 @@ fn validate_numeric(kind: MtpKind, bytes: &[u8]) -> InputResult<()> {
         Ok(())
     } else {
         Err(InputBindingError::NonFinite)
+    }
+}
+
+/// Windows: there is no unlinked-inode copy. The pinned file is opened read-only with a sharing mode that keeps every
+/// writer out for as long as the handle lives, its length is checked and its SHA-256 is verified in place; that
+/// handle is the owner (the Linux form verifies a private frozen copy instead). `owner_root` is not used.
+#[cfg(target_os = "windows")]
+mod backing {
+    use super::*;
+    use sha2::{Digest, Sha256};
+    use std::os::windows::fs::{FileExt, OpenOptionsExt};
+    const SCRATCH: usize = 8 * 1024 * 1024;
+    const FILE_SHARE_READ: u32 = 1;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    pub(super) fn read_exact_at(file: &File, mut buffer: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+        while !buffer.is_empty() {
+            let count = file.seek_read(buffer, offset)?;
+            if count == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            buffer = &mut buffer[count..];
+            offset += count as u64;
+        }
+        Ok(())
+    }
+    fn regular(path: &Path, bytes: u64) -> InputResult<File> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .map_err(|_| InputBindingError::Read)?;
+        let m = file.metadata().map_err(|_| InputBindingError::Read)?;
+        if !m.is_file() || m.len() != bytes {
+            return Err(InputBindingError::Metadata);
+        }
+        Ok(file)
+    }
+    pub(super) fn freeze_file(
+        source: &Path,
+        _owner_root: &Path,
+        pin: (&str, u64, &str),
+    ) -> InputResult<File> {
+        let directory = std::fs::symlink_metadata(source).map_err(|_| InputBindingError::Read)?;
+        if !directory.is_dir() || directory.file_type().is_symlink() {
+            return Err(InputBindingError::Metadata);
+        }
+        let file = regular(&source.join(pin.0), pin.1)?;
+        verify(&file, pin.1, pin.2)?;
+        Ok(file)
+    }
+    fn verify(file: &File, bytes: u64, pin: &str) -> InputResult<()> {
+        let mut buffer = Vec::new();
+        buffer
+            .try_reserve_exact(SCRATCH)
+            .map_err(|_| InputBindingError::Allocation)?;
+        buffer.resize(SCRATCH, 0);
+        let mut hasher = Sha256::new();
+        let mut offset = 0u64;
+        while offset != bytes {
+            let n = (bytes - offset).min(SCRATCH as u64) as usize;
+            read_exact_at(file, &mut buffer[..n], offset).map_err(|_| InputBindingError::Read)?;
+            hasher.update(&buffer[..n]);
+            offset += n as u64;
+        }
+        let actual: [u8; 32] = hasher.finalize().into();
+        let mut expected = [0u8; 32];
+        if pin.len() != 64 {
+            return Err(InputBindingError::Metadata);
+        }
+        for (i, byte) in expected.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16)
+                .map_err(|_| InputBindingError::Metadata)?;
+        }
+        if actual != expected {
+            return Err(InputBindingError::Metadata);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn a_file_of_the_wrong_length_or_digest_is_refused_and_writers_are_kept_out() {
+            let dir = std::env::temp_dir().join(format!("leleka-mtp-win-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("w.bin"), b"abc").unwrap();
+            // sha256("abc")
+            let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            let file = freeze_file(&dir, &dir, ("w.bin", 3, good)).unwrap();
+            assert!(std::fs::OpenOptions::new().write(true).open(dir.join("w.bin")).is_err());
+            drop(file);
+            assert!(matches!(freeze_file(&dir, &dir, ("w.bin", 4, good)), Err(InputBindingError::Metadata)));
+            assert!(matches!(
+                freeze_file(&dir, &dir, ("w.bin", 3, &good.replace("ba78", "ba79"))),
+                Err(InputBindingError::Metadata)
+            ));
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }
 

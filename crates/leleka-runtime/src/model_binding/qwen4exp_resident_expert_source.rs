@@ -27,7 +27,7 @@ impl ModelBinding {
     }
     /// The low-RAM form of `load_resident_expert_source`: the same banks as read-only shared mappings of shard 0
     /// (the Original's `--mmap-experts`, GGUF in place). Same preconditions; no RAM is committed for the experts.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn load_mapped_expert_source(
         &mut self,
     ) -> InputResult<ResidentExpertSourceReport> {
@@ -81,7 +81,7 @@ impl ModelBinding {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
     pub(crate) fn retained_expert_bank_members(&self) -> InputResult<RetainedExpertBankMembers> {
         let artifact = self.artifact.try_borrow().map_err(|_| InputBindingError::Busy)?;
@@ -98,5 +98,5 @@ impl ModelBinding {
     }
 }
 
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 type RetainedExpertBankMembers=(leleka_model_format::qwen4exp::ResidentExpertBankLease,Vec<leleka_model_format::qwen4exp::ResidentExpertBankMember>);

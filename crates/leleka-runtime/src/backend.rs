@@ -202,7 +202,7 @@ pub fn spawn_backend_experimental_optimized_windowed256(
     config: NativeBackendConfig,
     ranked_profile: Option<RankedExpertProfileSource>,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported(
             "optimized CUDA execution requires Linux x86_64",
         ));
@@ -232,7 +232,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_queued_owners(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("queued CUDA owners require Linux x86_64"));
     }
     if (config.kar_ple_source.is_none() && config.kar_ple_inherited.is_none())
@@ -261,7 +261,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_streamed_spill(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
@@ -381,7 +381,7 @@ pub fn spawn_backend_original_serve(
     config: NativeBackendConfig,
     options: OriginalServeOptions,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("Original serve CUDA owners require Linux x86_64"));
     }
     options.validate()?;
@@ -423,7 +423,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_retained_scratch(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
@@ -445,7 +445,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_resident_owners(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
@@ -467,7 +467,7 @@ pub fn spawn_backend_experimental_optimized_windowed256_adaptive_slots(
     config: NativeBackendConfig,
     ranked_profile: RankedExpertProfileSource,
 ) -> Result<Box<dyn Backend>, BackendError> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
@@ -494,7 +494,7 @@ pub fn spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots(
     if std::env::var("LELEKA_PUBLIC_EVALUATION").as_deref() != Ok("yes") {
         return Err(invalid("explicit public evaluation required"));
     }
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    if !cfg!(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")) {
         return Err(unsupported("streamed spill CUDA owners require Linux x86_64"));
     }
     if config.kar_ple_inherited.is_none() || config.kar_ple_source.is_some()
@@ -1201,7 +1201,7 @@ fn serve_load(
     }
     // The memory budget, before a single model byte is read: refuse with numbers when the fixed footprint does not fit,
     // otherwise size the caches from what is left and keep the sealed KAR memfd resident (`docs/memory-safety.md`).
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let memory_governor = match original {
         Some(options) => {
             let g = crate::memory_governor::startup(&crate::memory_governor::StartArgs {
@@ -1461,7 +1461,7 @@ fn serve_load(
             )
         })?;
         crate::memory_governor::end(bank_stage, None);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if original.is_some_and(|options| options.expert_source == original_serve::ExpertSource::Resident) {
             crate::memory_governor::drop_file_cache(&[config.shard0.as_path(), config.shard1.as_path()]);
         }
@@ -1490,7 +1490,7 @@ fn serve_load(
             })?,
     );
     crate::load_clock::lap("cuda_driver_and_context");
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if let Some(g) = memory_governor {
         crate::memory_governor::check_vram(g, context.as_ref(), config.gpu_budget_bytes).map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
@@ -1499,7 +1499,7 @@ fn serve_load(
         // unpinned or does not load on this device.
         probe_kar_level_decode(context.as_ref()).map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if let Some(options) = original {
         let loaded = LoadedModel {
             handle: format!("native-{}-{}-{}", std::process::id(), identity.0, identity.1),
@@ -1524,7 +1524,7 @@ fn serve_load(
             options,
         });
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     if original.is_some() {
         return Err(load_failure(LoadPhase::Selection, unsupported("Original serve CUDA owners require Linux x86_64")));
     }
@@ -1534,9 +1534,9 @@ fn serve_load(
             .map_err(|e| load_failure(LoadPhase::Context, e))?;
     }
     let output = if queued_owners {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         { OutputStage::load_compact(&binding, context.as_ref()) }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         { return Err(unsupported("queued CUDA owners require Linux x86_64")); }
     } else {
         OutputStage::load(&binding, context.as_ref())
@@ -1561,7 +1561,7 @@ fn serve_load(
     // Immutable weights borrow this actor's stable external Context. MTP pack
     // and fixed dense stages are charged before the lazy MoE LRU can grow.
     // The ranked cache may preload only after every dense/router eager charge.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let mut optimized_dense = if optimized.is_some() {
         Some(
             (if resident_owners {
@@ -1583,10 +1583,10 @@ fn serve_load(
     } else {
         None
     };
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let mut optimized_dense: Option<DenseWeightCache<'_>> = None;
     let moe_result = if optimized.is_some() {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             match ranked_profile.as_deref() {
                 Some(bytes) if adaptive_slots => {
@@ -1667,7 +1667,7 @@ fn serve_load(
                 ),
             }
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         {
             let _ = &ranked_profile;
             return Err(unsupported(
@@ -1710,9 +1710,9 @@ fn serve_load(
     // This fixed resident MTP charge never participates in the main LRU.
     // Fixed MTP and ranked main-cache preload are reported separately.
     let initial_cache_upload_bytes = moe_cache.counters().upload_bytes;
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let profile_preload_bytes = moe_cache.profile_preload_upload_bytes();
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let profile_preload_bytes = 0;
     let mtp_resident_bytes = initial_cache_upload_bytes
         .checked_sub(profile_preload_bytes)
@@ -2191,13 +2191,13 @@ fn read_ranked_expert_profile(source: &RankedExpertProfileSource) -> Result<Vec<
     if bytes.len() != RANKED_EXPERT_PROFILE_BYTES || actual_digest != source.sha256 {
         return Err(invalid("ranked expert profile digest mismatch"));
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     {
         crate::qwen_forward::moe_weight_cache::validate_ranked_profile(&bytes)
             .map_err(|_| invalid("ranked expert profile domain mismatch"))?;
         Ok(bytes)
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     {
         Err(unsupported(
             "optimized CUDA execution requires Linux x86_64",
@@ -2365,7 +2365,7 @@ fn experimental_error(error: experimental_modes::ExperimentalError) -> BackendEr
         experimental_modes::ExperimentalError::Unsupported(message) => unsupported(message),
     }
 }
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 fn probe_experimental(
     context: &leleka_cuda_driver::Context<'_>,
     config: &ExperimentalConfig,
@@ -2385,7 +2385,7 @@ fn probe_experimental(
     }
     Ok(())
 }
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 fn probe_experimental(
     _: &leleka_cuda_driver::Context<'_>,
     _: &ExperimentalConfig,
@@ -2393,7 +2393,7 @@ fn probe_experimental(
 ) -> Result<(), BackendError> {
     Err(unsupported("experimental modes require Linux CUDA"))
 }
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
     leleka_cuda_driver::kar_decode_levels_gpu::KarDecodeLevels::open(context)
         .map(|_| ())
@@ -2404,7 +2404,7 @@ fn probe_kar_level_decode(context: &leleka_cuda_driver::Context<'_>) -> Result<(
             _ => unavailable("KAR level-decode program failed to load"),
         })
 }
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 fn probe_kar_level_decode(_: &leleka_cuda_driver::Context<'_>) -> Result<(), BackendError> {
     Err(unsupported("KAR expert source requires Linux CUDA"))
 }
@@ -2790,7 +2790,7 @@ impl Generation<'_, '_, '_> {
         Ok(product)
     }
     fn prefill_tile_cap(&self) -> usize {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         // The selected native prompt admits its actual simultaneous index,
         // INT8 KV and FFN owners under the unchanged request host ceiling.
         if self.moe_cache.uses_strata_adaptive_experts() { return 64; }
@@ -3038,9 +3038,9 @@ fn generate_mtp_resume(
     }
     // Each tile preserves the genuine last-known-next edge. A final tile
     // obtains its actual head product; no intermediate greedy IDs are minted.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     let adaptive_prefill = run.moe_cache.uses_strata_adaptive_experts();
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
     let adaptive_prefill = false;
     let mut position = reused;
     while position < prompt.len() {
@@ -3651,50 +3651,50 @@ mod tests {
 #[path = "backend_measurement_sdet.rs"]
 mod backend_measurement_sdet;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "combined_prefix_numeric.rs"]
 mod combined_prefix_numeric;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "combined_prefix_numeric_sdet.rs"]
 mod combined_prefix_numeric_sdet;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "singleload_proof.rs"]
 mod singleload_proof;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_smoke.rs"]
 mod original_serve_smoke;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_prefix_smoke.rs"]
 mod original_serve_prefix_smoke;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_replay.rs"]
 mod original_serve_replay;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_ttft.rs"]
 mod original_serve_ttft;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_memory_smoke.rs"]
 mod original_serve_memory_smoke;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_laptop.rs"]
 mod original_serve_laptop;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "backend_original_serve_arms.rs"]
 mod original_serve_arms;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "resident_mmq_model_proof.rs"]
 mod resident_mmq_model_proof;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "native_resident_mmq_model_proof.rs"]
 mod native_resident_mmq_model_proof;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "layer0_native_mmq_proof.rs"]
 mod layer0_native_mmq_proof;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "combined_changed_boundary_proof.rs"]
 mod combined_changed_boundary_proof;
 

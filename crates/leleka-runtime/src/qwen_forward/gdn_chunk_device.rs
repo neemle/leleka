@@ -1,6 +1,6 @@
 //! One actual outer-layer recurrence. Host state is published only at its seal.
 use super::super::session::chunk::{GdnChunkRow, GdnChunkSeal, GdnChunkStart};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::session::chunk::GdnChunkMicro;
 use super::*;
 use leleka_cuda_driver::{GdnRowQueue, GdnStateFiniteGuard};
@@ -23,7 +23,7 @@ impl ChunkEdge {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn micro_rows(micro: &GdnChunkMicro) -> Result<Vec<GdnChunkRow>> {
     let mut rows = Vec::new();
     rows.try_reserve_exact(micro.len())
@@ -309,7 +309,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
     /// Genuine current micro-window operands: the micro must be exactly this
     /// chunk's next rows from the cursor (its own capability checks), then the
     /// ordinary consecutive-row validation applies.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn micro_operands(
         &self,
         micro: &GdnChunkMicro,
@@ -320,7 +320,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
     }
     /// Adopt the final state of a micro-window batch that drained clean; the
     /// edges are the micro's own genuine rows.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn finish_micro(
         &mut self,
         micro: &GdnChunkMicro,
@@ -366,7 +366,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         if let Some(row)=self.verified_rows.last() { return Ok(row.history()); }
         self.history.as_deref().ok_or(Error::IdentityMismatch)
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn compute(
         &mut self,
         row: &GdnChunkRow,
@@ -548,7 +548,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         binding: &ModelBinding,
         cache: &DenseWeightCache<'ctx>,
     ) -> Result<GdnPrior> {
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         let _owner_wall_scope = crate::qwen_forward::owner_wall_profile::Scope::begin(
             crate::qwen_forward::owner_wall_profile::Stage::Gdn,
         );
@@ -644,11 +644,11 @@ impl Drop for GdnChunkDevice<'_> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "gdn_chunk_numeric_gpu.rs"]
 pub(in crate::qwen_forward) mod numeric_gpu;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> GdnChunkDevice<'ctx> {
     pub(super) fn bind_native_fused(
         &self, row: &GdnChunkRow,

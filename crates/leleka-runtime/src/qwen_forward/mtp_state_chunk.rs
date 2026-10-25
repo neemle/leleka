@@ -407,14 +407,14 @@ mod tests {
 }
 
 /// Immutable numerical observation only; never a checkpoint/restore/source.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) struct MtpChunkNumericSnapshot {
     binding: crate::model_binding::qwen4exp_input::BindingIdentity,
     next_position: u64,
     cells: Rc<Vec<Rc<super::CellPair>>>,
     residual: Option<Rc<Box<[f32]>>>,
 }
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MtpSession {
     pub(in crate::qwen_forward) fn test_chunk_snapshot(&self) -> MtpChunkNumericSnapshot {
         MtpChunkNumericSnapshot {

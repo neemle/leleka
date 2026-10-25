@@ -274,3 +274,14 @@ pub(crate) fn drop_file_cache(paths: &[&std::path::Path]) {
         g.log(&format!("page cache of the model shards released: {} MiB -> {} MiB cached", b >> 20, a >> 20));
     }
 }
+
+/// Windows has no sealed memfd: the archive is always file-backed (`InheritedKarArchive::open_read_only_file`), so there
+/// is nothing to lock or guard.
+#[cfg(target_os = "windows")]
+pub(crate) fn guard_archive(_g: &Governor, _archive: &crate::model_binding::qwen4exp_kar_ple::InheritedKarArchive) -> Result<(), BackendError> {
+    Ok(())
+}
+
+/// No `posix_fadvise(DONTNEED)` equivalent is used on Windows; the mapped form (the one Windows serves) never copies the shards.
+#[cfg(target_os = "windows")]
+pub(crate) fn drop_file_cache(_paths: &[&std::path::Path]) {}

@@ -3,7 +3,7 @@ use super::*;
 #[cfg(test)]
 use cache_profile::ProfileWitness;
 use cache_profile::{HOST_CAP, PROFILE_SHA, PinnedPool, PrefixPlan, ProfileLimits, RankedProfile};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_cpu_budget.rs"]
 mod cpu_budget;
 
@@ -17,7 +17,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Self::profile_with_mtp_input(binding, context, bytes, false)
     }
     /// Explicit new candidate only; all prior constructors create no input queue.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -559,7 +559,7 @@ mod reusable_spill_floor_planning {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Separately selected only: all target shared weights precede the ranked prefix.
     #[cfg(test)]
@@ -793,7 +793,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     /// New policy only: keep genuine preload bytes, then learn routed main residency.
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor_shared_permanent_learned_main_lru(
@@ -929,7 +929,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MoeWeightCache<'_> {
     /// Actual current residency only; historical ranked prefix is not pinned now.
     pub(crate) fn learned_main_witness(&self, binding: &ModelBinding) -> Result<cache_profile::LearnedMainWitness> {
@@ -968,7 +968,7 @@ impl MoeWeightCache<'_> {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Authentic Strata frequency/slot policy, selected separately. Initial
     /// expert slots are raw native G/U/D owners; misses never enter old LRU.

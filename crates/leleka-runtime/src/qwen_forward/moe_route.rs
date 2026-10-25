@@ -152,7 +152,7 @@ impl MoeRouteStage {
             && let Some(mut lease) = cache.router_scratch(binding, context, residual)?
         {
             let values = lease.project()?;
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             if super::oracle_capture::enabled() {
                 super::oracle_capture::stage_current("router_logits", &values)?;
             }
@@ -183,7 +183,7 @@ impl MoeRouteStage {
             cache,
         )?;
 
-        #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if super::oracle_capture::enabled() {
             super::oracle_capture::stage_current("router_logits", &values)?;
         }
@@ -425,7 +425,7 @@ fn routed_from_raw(
 
 /// One row of the Original whole-window router (`MoePrefillStage::route_shared_micro`): the genuine FFN read's
 /// identity and its raw top-10, checked by exactly the checks of a per-row CUDA route.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) fn route_batch_row(
     binding: &ModelBinding,
     expected: TokenLayer,

@@ -262,7 +262,7 @@ impl ModelBinding {
         })
     }
     /// Actual bound tensor/expert address; no synthetic selected-route object.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn moe_preload_descriptor(
         &self,
         layer: u32,
@@ -321,7 +321,7 @@ impl ModelBinding {
             .map_err(|_| E::Read)?;
         Ok(key)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn moe_preload_block(&self, key: MoeWeightDescriptor) -> InputResult<Box<[u8]>> {
         let role = match key.role {
             0 => MoeMatrixRole::Gate,
@@ -672,7 +672,7 @@ mod owned_payload_handoff {
 /// Stage1 source/binding-only group loan. Runtime current-row/Context/epoch
 /// authority remains in the real qwen_forward caller; this is never its witness.
 /// The actual artifact RefMut remains borrowed by the outer callback throughout.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) struct MoeRoutedSourceScope<'source, 'group> {
     binding: &'group ModelBinding,
     members: &'group [(&'group MoeExpertWeights, usize)],
@@ -681,7 +681,7 @@ pub(crate) struct MoeRoutedSourceScope<'source, 'group> {
     source: Option<leleka_model_format::qwen4exp::RoutedMoeSourceScope<'source>>,
     finished: bool,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn routed_source_descriptor(
     binding: &BindingIdentity,
     weights: &MoeExpertWeights,
@@ -720,7 +720,7 @@ fn routed_source_descriptor(
             .ok_or(E::Geometry)?,
     })
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 fn routed_source_role(role: MoeMatrixRole) -> LayerRole {
     match role {
         MoeMatrixRole::Gate => LayerRole::FfnGateExperts,
@@ -728,7 +728,7 @@ fn routed_source_role(role: MoeMatrixRole) -> LayerRole {
         MoeMatrixRole::Down => LayerRole::FfnDownExperts,
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl MoeRoutedSourceScope<'_, '_> {
     pub(crate) fn validate_binding(&self, binding: &ModelBinding) -> InputResult<()> {
         if !self.binding.identity().matches(&binding.identity()) || self.source.is_none() {
@@ -832,7 +832,7 @@ impl MoeRoutedSourceScope<'_, '_> {
         result
     }
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
     /// Only a source fence, not a Context/row/session certificate. The future
     /// caller MUST validate actual current group rows/epoch/Context before this
@@ -926,7 +926,7 @@ impl ModelBinding {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'group> MoeRoutedSourceScope<'_, 'group> {
     /// Inside a group scope (`with_moe_routed_group_source`): make `members` (one job's route, all
     /// selecting one expert of this layer) the scope's members, with exactly the member checks a new
@@ -960,7 +960,7 @@ impl<'group> MoeRoutedSourceScope<'_, 'group> {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
     /// One source fence for a whole layer group (generate.cpp reads a group's experts under one
     /// source): `jobs` holds one route per job, all of one layer. The callback starts on `jobs[0]`
@@ -1021,7 +1021,7 @@ impl ModelBinding {
 }
 
 // Direct bound shared descriptors. No selected route is created for preload.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ModelBinding {
     pub(crate) fn moe_shared_preload_descriptors(
         &self, layer: u32,

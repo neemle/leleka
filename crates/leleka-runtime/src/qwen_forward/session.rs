@@ -23,12 +23,12 @@ pub(in crate::qwen_forward) use checkpoint::TargetStepOrigin;
 #[path = "session_chunk.rs"]
 pub(in crate::qwen_forward) mod chunk;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "session_original_prompt.rs"]
 pub(in crate::qwen_forward) mod original_prompt;
 
 // Publication of a verified Original window (the native verifier's accepted-prefix commit).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "session_original_verified.rs"]
 pub(in crate::qwen_forward) mod original_verified;
 
@@ -268,7 +268,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
         Ok(index)
     }
 
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(super) fn native_qsa_prior(&mut self,layer:LayerId,
         kv:&leleka_cuda_driver::QsaPromptKv<'_>)->Result<QsaIndexPrior> {
         kv.validate_context(self.cuda_context()?).map_err(super::qsa_index::driver_error)?;
@@ -290,7 +290,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(super) fn qsa_prior(&mut self, layer: LayerId) -> Result<QsaIndexPrior> {
         let index = self.qsa_slot(layer)?;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
@@ -313,7 +313,7 @@ impl<'driver> QwenStepTxn<'_, 'driver> {
 
     pub(super) fn validate_qsa_prior(&self, prior: &QsaIndexPrior, layer: LayerId) -> Result<()> {
         let index = self.qsa_slot(layer)?;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if self.session.resident_qsa_states[index].is_some(){return Err(Error::Unsupported(Stage::QsaIndex));}
         self.validate_binding(&self.session.binding)?;
         self.validate_input(self.token, self.position)?;
@@ -519,13 +519,13 @@ pub(crate) struct QwenSession<'driver> {
     /// PLE host priors then stay at this position until `publish_original_resident_state` reads the
     /// verifier's canonical image back once; `None` means they are in step with `next_position`.
     state_lag: Option<u64>,
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     resident_qsa_states: [Option<super::qsa_index::prompt_device::resident_device::ResidentQsaPrior<'driver>>; STATE_CAPACITY],
 }
 
 /// Test-only retained immutable numerical content, not a restore capability.
 /// No Debug implementation: failed comparisons must never dump model tensors.
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) struct ResetReplaySnapshot {
     binding: BindingIdentity,
     predecessors: [i32; 2],
@@ -539,7 +539,7 @@ pub(crate) struct ResetReplaySnapshot {
     qsa: [Option<QsaIndexPrior>; STATE_CAPACITY],
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl ResetReplaySnapshot {
     pub(crate) fn has_prefix(&self, next_position: u64, predecessors: [i32; 2]) -> bool {
         self.next_position == next_position && self.predecessors == predecessors
@@ -595,7 +595,7 @@ impl ResetReplaySnapshot {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl QwenSession<'_> {
     pub(super) fn oracle_capture_committed(
         &self,
@@ -801,7 +801,7 @@ impl<'driver> QwenSession<'driver> {
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
             state_lag: None,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }
     }
@@ -933,7 +933,7 @@ impl<'driver> QwenSession<'driver> {
         self.qsa_owner = QsaOwner::new();
         self.qsa_states = std::array::from_fn(|_| None);
         self.state_lag = None;
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         {self.resident_qsa_states=std::array::from_fn(|_|None);}
         self.cuda_failed = false;
         Ok(())
@@ -963,7 +963,7 @@ impl QwenSession<'_> {
             qsa_owner: QsaOwner::new(),
             qsa_states: std::array::from_fn(|_| None),
             state_lag: None,
-            #[cfg(all(target_os="linux",target_arch="x86_64"))]
+            #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
             resident_qsa_states: std::array::from_fn(|_|None),
         }
     }

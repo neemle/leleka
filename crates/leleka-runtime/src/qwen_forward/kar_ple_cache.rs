@@ -461,7 +461,7 @@ impl<'ctx> KarPleCache<'ctx> {
 /// (gpu/kar/src/kar_ple_cpu_probe.cpp). Test-only: it admits a plain file path
 /// through the same `VerifiedKarPleArtifact::verify` + pinned profile as
 /// production, but does not touch the sealed-fd admission.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod row_parity_probe {
     use super::*;
     use crate::model_binding::qwen4exp_kar_ple::pinned_profile;

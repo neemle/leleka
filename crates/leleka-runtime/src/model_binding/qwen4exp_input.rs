@@ -38,7 +38,7 @@ pub(crate) use moe_route::MoeRouteWeights;
 mod moe_expert;
 #[path = "qwen4exp_qsa.rs"]
 mod qsa;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use moe_expert::MoeRoutedSourceScope;
 pub(crate) use moe_expert::{
     MoeExpertBlock, MoeExpertSelection, MoeExpertWeights, MoeMatrixKind, MoeMatrixRole,
@@ -549,12 +549,12 @@ mod tests {
 #[path = "qwen4exp_resident_expert_source.rs"]
 mod resident_expert_source;
 
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="qwen4exp_original_file_source.rs"]
 mod original_file_expert_source;
 
-#[cfg(all(target_os="linux",target_pointer_width="64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_pointer_width="64"))]
 #[path="qwen4exp_native_head.rs"]
 mod native_output;
-#[cfg(all(target_os="linux",target_pointer_width="64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_pointer_width="64"))]
 pub(crate) use native_output::NativeOutputRole;

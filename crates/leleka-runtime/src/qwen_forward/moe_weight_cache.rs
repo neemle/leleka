@@ -16,38 +16,38 @@ use mtp_kv_resident::MtpKvResident;
 #[path = "cache_lru_index.rs"]
 mod cache_lru_index;
 use cache_lru_index::{LruIndex, PreparedUpdates};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_ephemeral_routed.rs"]
 mod cache_ephemeral_routed;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_profile.rs"]
 mod cache_profile;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_profile_fill.rs"]
 mod cache_profile_fill;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_routed_outputs.rs"]
 mod cache_routed_outputs;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_strata_adaptive.rs"]
 mod cache_strata_adaptive;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_original_prompt.rs"]
 mod cache_original_prompt;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_original_verify::SharedKeys;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(in crate::qwen_forward) use cache_ephemeral_routed::observe_cancel;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Pure, bounded profile admission before Driver load; no device capability.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(crate) fn validate_ranked_profile(bytes: &[u8]) -> Result<()> {
     cache_profile::RankedProfile::parse(bytes, cache_profile::PROFILE_SHA).map(|_| ())
 }
@@ -216,7 +216,7 @@ pub(in crate::qwen_forward) struct RoutedFiniteOwner<'ctx> {
     failed: Cell<bool>,
 }
 impl<'ctx> RoutedFiniteOwner<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         let guard = context.routed_stage_finite_guard().map_err(driver_error)?;
         if guard.allocated_bytes() != 4 {
@@ -300,7 +300,7 @@ pub(in crate::qwen_forward) struct RoutedWorkspaceOwner<'ctx> {
     failed: Cell<bool>,
 }
 impl<'ctx> RoutedWorkspaceOwner<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         let workspace = context.routed_group_workspace().map_err(driver_error)?;
         if workspace.allocated_bytes() != 46_596 {
@@ -380,7 +380,7 @@ pub(in crate::qwen_forward) struct RoutedResidentOwner<'ctx> {
     completions: Cell<u64>,
 }
 impl<'ctx> RoutedResidentOwner<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new(context: &'ctx Context<'ctx>) -> Result<Self> {
         let workspace = context.routed_resident_queue().map_err(driver_error)?;
         if workspace.allocated_bytes() != 46_612 {
@@ -540,21 +540,21 @@ pub(crate) struct MoeWeightCache<'ctx> {
     main: HashMap<MoeWeightDescriptor, Entry<'ctx>>,
     main_bytes: usize,
     lru: Option<LruIndex>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pinned: Option<cache_profile::PinnedPool>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     learned_main: bool,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     learned_metadata_bytes: usize,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     adaptive: Option<cache_strata_adaptive::AdaptiveCache<'ctx>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     cpu_miss: Option<Rc<RefCell<super::cpu_expert_miss::CpuMissWorkspace>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     routed_outputs: Option<Rc<cache_routed_outputs::RoutedOutputBank<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     ephemeral_routed: Option<Rc<RefCell<cache_ephemeral_routed::EphemeralRoutedOwner<'ctx>>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     adaptive_shared: Option<cache_profile::SharedPermanentPool>,
     age: u64,
     failed: Cell<bool>,
@@ -569,24 +569,24 @@ pub(crate) struct MoeWeightCache<'ctx> {
     mtp_kv: RefCell<Option<MtpKvResident<'ctx>>>,
     mtp_experts: RefCell<Option<super::mtp_experts::fixed_workspace::MtpExpertWorkspace<'ctx>>>,
     target_shared: Option<super::shared_expert_workspace::TargetSharedWorkspace<'ctx>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     native_prefill: Option<RefCell<super::moe_prefill_batch::MoePrefillResources<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_prompt_device: Option<leleka_cuda_driver::OriginalMoePromptDevice<'ctx>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_expert_bank: Option<Rc<leleka_cuda_driver::MappedExpertBank<'ctx>>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_copy_schedule: Option<leleka_cuda_driver::OriginalMmqCopySchedule<'ctx>>,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_prompt_metadata_bytes: usize,
     /// One bit per (layer, routed expert) of `original_expert_bank` whose three encoded matrices passed the
     /// whole finite admission (`mapped_span`). The bank bytes are immutable for its lifetime, so a later
     /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_finite_experts: [u64; 48 * 512 / 64],
     /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     prompt_routing: Option<(Vec<f32>, f32)>,
     routed_finite: Option<Rc<RoutedFiniteOwner<'ctx>>>,
     routed_workspace: Option<Rc<RoutedWorkspaceOwner<'ctx>>>,
@@ -606,7 +606,7 @@ pub(crate) struct MoeWeightCache<'ctx> {
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Source-only experimental candidate: preserve a reusable 1 GiB spill floor.
     /// Root must bind this policy in fixture/serving identity before selection.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_profile_mtp_input_spill_floor(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -624,21 +624,21 @@ impl<'ctx> MoeWeightCache<'ctx> {
             main: HashMap::new(),
             main_bytes: 0,
             lru: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             pinned: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             learned_main: false,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             learned_metadata_bytes: 0,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             adaptive: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             cpu_miss: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             routed_outputs: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             ephemeral_routed: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             adaptive_shared: None,
             age: 0,
             failed: Cell::new(false),
@@ -653,19 +653,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
             mtp_kv: RefCell::new(None),
             mtp_experts: RefCell::new(None),
             target_shared: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             native_prefill: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_prompt_device: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_expert_bank: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_copy_schedule: None,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_prompt_metadata_bytes: 0,
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_finite_experts: [0; 48 * 512 / 64],
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             prompt_routing: None,
             routed_finite: None,
             routed_workspace: None,
@@ -835,14 +835,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Explicit candidate-only target tail. The fixed owner is admitted while
     /// main LRU is still empty; all default/Native/draft factories stay exact.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
         Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(binding, context, false)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_with_prompt(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -884,14 +884,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Only this private changed-model candidate creates bounded host index
     /// metadata. Every prior constructor retains its original unindexed policy.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
     ) -> Result<Self> {
         Self::new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru_with_prompt(binding, context, false)
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new_native_integer_iq3_mmq_retained_mtp_kv_shared_tail_lru_with_prompt(
         binding: &ModelBinding,
         context: &'ctx Context<'ctx>,
@@ -934,17 +934,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
             .ok_or(Error::IdentityMismatch)?
             .metadata_bytes()
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(crate) fn profile_preload_upload_bytes(&self) -> u64 {
         self.pinned
             .as_ref()
             .map_or(0, |pool| pool.preload_upload_bytes)
     }
     pub(super) fn uses_direct_native_down_packets(&self) -> bool {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         return (self.pinned.is_some() || self.adaptive.is_some())
             && self.requires_iq3_mmq_admission();
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         false
     }
     pub(super) fn routed_finite_owner(
@@ -976,7 +976,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             .ok_or(Error::IdentityMismatch)
     }
     fn is_pinned(&self, key: MoeWeightDescriptor) -> bool {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if self
             .adaptive_shared
             .as_ref()
@@ -984,21 +984,21 @@ impl<'ctx> MoeWeightCache<'ctx> {
         {
             return true;
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         return self.pinned.as_ref().is_some_and(|pool| {
             pool.shared
                 .as_ref()
                 .is_some_and(|shared| shared.contains(key))
                 || (!self.learned_main && pool.plan.contains(key.layer, key.expert, key.role))
         });
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         {
             let _ = key;
             false
         }
     }
     fn spill_len(&self) -> Result<usize> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(pool) = &self.pinned {
             return self
                 .main
@@ -1017,7 +1017,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 })
                 .ok_or(Error::IdentityMismatch);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = &self.adaptive_shared {
             return self
                 .main
@@ -1028,7 +1028,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         Ok(self.main.len())
     }
     fn note_profile_request(&mut self, key: MoeWeightDescriptor, hit: bool) {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(pool) = &mut self.pinned {
             let counter = if (!self.learned_main
                 && pool.plan.contains(key.layer, key.expert, key.role))
@@ -1045,13 +1045,13 @@ impl<'ctx> MoeWeightCache<'ctx> {
             };
             *counter = counter.saturating_add(1);
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         {
             let _ = (key, hit);
         }
     }
     fn reserve_main(&mut self, additional: usize) -> Result<()> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(pool) = &self.pinned {
             if self
                 .main
@@ -1103,9 +1103,9 @@ impl<'ctx> MoeWeightCache<'ctx> {
         index.prepare_updates(&spill[..count]).map(Some)
     }
     fn pinned_updates_allowed(&self) -> bool {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         return self.pinned.is_some() || self.adaptive_shared.is_some();
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         false
     }
     fn commit_lru_updates(&mut self, updates: Option<PreparedUpdates>, count: u64) -> Result<()> {
@@ -1178,7 +1178,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         }
         Ok(())
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn native_prefill_resources(
         &self,
         binding: &ModelBinding,
@@ -1196,7 +1196,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Genuine binding-resolved whole immutable shared weights, held through
     /// the closed native producer. Descriptors never authenticate arbitrary bytes.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn with_native_shared_weights<T>(
         &mut self,
         binding: &ModelBinding,
@@ -1552,7 +1552,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     pub(super) fn has_original_prompt_mmq(&self) -> bool { self.original_prompt_mmq }
     /// Root's selected adaptive capacity factory calls this before any routed
     /// prefix/adaptive publication. Same actual workspace, no second experiment.
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(crate) fn admit_original_expert_groups(&mut self,binding:&ModelBinding,
         context:&Context<'_>,capacity:u32)->Result<()> {
         self.validate(binding,context)?;
@@ -1583,7 +1583,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             || self.mmq_workspace.is_none() || (original_prompt && !self.original_prompt_mmq) {
             return Err(Error::IdentityMismatch);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if self.adaptive.is_some() && !original_prompt {
             return Ok(None);
         }
@@ -1912,15 +1912,15 @@ impl<'ctx> MoeWeightCache<'ctx> {
         {
             return Err(Error::CudaExecution);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(binding)?;
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(outputs) = &self.routed_outputs {
             outputs.validate(&binding.identity(), context)?;
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = &self.ephemeral_routed {
             owner
                 .try_borrow()
@@ -2181,7 +2181,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Selected scoped cold GU only. The genuine final source block transfers
     /// its storage at the original role point; hits keep the original policy.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn main_entry_owned_gate_up(
         &mut self,
         key: MoeWeightDescriptor,
@@ -2283,7 +2283,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Fill through the original cache policy, then retain actual immutable
     /// cache/weight/failure-cell loans for the complete closed consumer.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn with_matrix_routed_source<'source, 'group, T>(
         &mut self,
         binding: &ModelBinding,
@@ -2354,7 +2354,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let key = binding
             .moe_weight_descriptor(weights, selection, role)
             .map_err(binding_error)?;
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if self.adaptive.is_some() && key.expert.is_some() {
             return self
                 .adaptive
@@ -2388,7 +2388,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Only the explicit new profile factory calls this before PrefixPlan/preload.
     /// Eligibility uses immutable already-loaded metadata, not a hoisted source check.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn admit_mtp_input_workspace(&mut self, binding: &ModelBinding) -> Result<()> {
         self.validate(binding, self.context)?;
         if !self.main.is_empty() || self.main_bytes != 0 || self.mtp_input_workspace.is_some() {
@@ -2505,26 +2505,26 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     pub(crate) fn close(mut self) -> Result<()> {
         let mut failed = self.failed.get();
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.original_copy_schedule.take() {
             failed |= owner.close().is_err();
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.original_prompt_device.take() {
             failed |= owner.close().is_err();
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             self.original_finite_experts = [0; 48 * 512 / 64];
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(bank) = self.original_expert_bank.take() {
             failed |= match Rc::try_unwrap(bank) {
                 Ok(bank) => bank.close().is_err(),
                 Err(bank) => { drop(bank); true }
             };
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.ephemeral_routed.take() {
             failed |= match Rc::try_unwrap(owner) {
                 Ok(owner) => owner.into_inner().close().is_err(),
@@ -2534,7 +2534,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 }
             };
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.routed_outputs.take() {
             failed |= match Rc::try_unwrap(owner) {
                 Ok(owner) => owner.close().is_err(),
@@ -2544,7 +2544,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 }
             };
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(adaptive) = self.adaptive.take() {
             failed |= adaptive.close().is_err();
         }
@@ -2584,7 +2584,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 }
             };
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(owner) = self.native_prefill.take() {
             failed |= owner.into_inner().close().is_err();
         }
@@ -2759,13 +2759,13 @@ mod cache_policy_sdet {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) struct RoutedSourceHealth<'cache, 'ctx> {
     binding: &'cache BindingIdentity,
     context: &'ctx Context<'ctx>,
     failed: &'cache Cell<bool>,
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl RoutedSourceHealth<'_, '_> {
     pub(super) fn validate(&self, binding: &ModelBinding, context: &Context<'_>) -> Result<()> {
         if self.failed.get() || self.context.is_poisoned() {
@@ -2780,7 +2780,7 @@ impl RoutedSourceHealth<'_, '_> {
 
 impl MoeWeightCache<'_> {
     fn note_permanent_lookup(&mut self, key: MoeWeightDescriptor, hit: bool) {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if (self
             .pinned
             .as_ref()
@@ -2794,48 +2794,48 @@ impl MoeWeightCache<'_> {
                 self.note_permanent_fill(key, key.bytes, charged);
             }
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let _ = (key, hit);
     }
     fn note_permanent_hit(&mut self, key: MoeWeightDescriptor) {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.pinned.as_mut().and_then(|pool| pool.shared.as_mut()) {
             shared.hit(key);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.adaptive_shared.as_mut() {
             shared.hit(key);
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let _ = key;
     }
     fn note_permanent_fill(&mut self, key: MoeWeightDescriptor, read: usize, upload: usize) {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.pinned.as_mut().and_then(|pool| pool.shared.as_mut()) {
             shared.fill(key, read, upload);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.adaptive_shared.as_mut() {
             shared.fill(key, read, upload);
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let _ = (key, read, upload);
     }
     fn note_permanent_eviction(&mut self, key: MoeWeightDescriptor, bytes: usize) {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.pinned.as_mut().and_then(|pool| pool.shared.as_mut()) {
             shared.evict(key, bytes);
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(shared) = self.adaptive_shared.as_mut() {
             shared.evict(key, bytes);
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]
         let _ = (key, bytes);
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 impl<'ctx> MoeWeightCache<'ctx> {
     pub(super) fn routed_output_owner(
         &self,
@@ -2888,7 +2888,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
     /// Loan the three actual immutable whole buffers from one completed slot.
     /// No fill, polling or mutable cache access occurs while this callback runs.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn with_adaptive_triplet_routed_source<'source, 'group, T>(
         &self,
         binding: &ModelBinding,
@@ -3097,8 +3097,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
     }
 }
 
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 #[path="cache_original_mtp_weights.rs"]
 mod original_mtp_weights;
-#[cfg(all(target_os="linux",target_arch="x86_64"))]
+#[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 pub(in crate::qwen_forward) use original_mtp_weights::RetainedOriginalMtpWeights;

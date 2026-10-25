@@ -11,9 +11,9 @@ use std::{
 
 const EXTENTS: [usize; 5] = [10240, 2048, 2048, 40, 40];
 const MATRIX_BYTES: usize = 512 * 2560 * 2;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 const RESERVE: usize = 128 * 1024 * 1024;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub(super) const ROUTER_BYTES: usize = 14416;
 
 // Numeric storage has no model certificate. Only the outer authenticated loan
@@ -24,7 +24,7 @@ struct RouterBuffers<'ctx> {
     failed: Rc<Cell<bool>>,
 }
 impl<'ctx> RouterBuffers<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     fn new(context: &'ctx Context<'ctx>, failed: Rc<Cell<bool>>) -> Result<Self> {
         if failed.get() || context.is_poisoned() {
             return Err(Error::CudaExecution);
@@ -211,7 +211,7 @@ pub(super) struct RouterLease<'loan, 'ctx> {
     routed: bool,
 }
 impl<'ctx> RouterScratch<'ctx> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn new(
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,
@@ -258,7 +258,7 @@ impl<'ctx> RouterScratch<'ctx> {
             routed: false,
         })
     }
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     pub(super) fn completed(&self) -> u64 {
         self.completed
     }

@@ -320,7 +320,7 @@ fn compose_inner(
             .map_err(ple_driver_error)
     })?;
     let normalized_index = transport.validate(&normalized, Role::Normalized)?;
-    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     if super::super::oracle_capture::enabled() {
         super::super::oracle_capture::stage_f32(1, "ple_normalized", &normalized.values)?;
     }
@@ -394,7 +394,7 @@ fn compose_observed(
     Ok((output, observations))
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "ple_key_retained_gpu.rs"]
 mod ple_key_retained_gpu;
 

@@ -316,7 +316,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
     /// Complete actual FFN arithmetic on the same physical arena, then the
     /// actual following GR injection. Every current row must have passed the
     /// chronological session validation, exactly as for attention consumers.
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn complete_original_moe(
         self, binding:&ModelBinding, dense:&DenseWeightCache<'ctx>,
         cache:&mut super::moe_weight_cache::MoeWeightCache<'ctx>,
@@ -334,7 +334,7 @@ impl<'source,'arena,'loan,'ctx> PromptDeviceRead<'source,'arena,'loan,'ctx>{
     }
     /// Original fused injection carries the next gamma norm on device. PLE
     /// layer-one and final-head boundaries use the plain variant above.
-    #[cfg(all(target_os="linux",target_arch="x86_64"))]
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
     pub(in crate::qwen_forward) fn complete_original_moe_normed<'weight>(
         self, binding:&ModelBinding, dense:&'weight DenseWeightCache<'ctx>,
         cache:&mut super::moe_weight_cache::MoeWeightCache<'ctx>,

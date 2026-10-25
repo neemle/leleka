@@ -217,7 +217,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
             }
             let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;
             let ids = select_with_keys(context, &entry.buffer, &next.0.dead, iq, p, true)?;
-            #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             combined_qsa_observer::action(match action {
                 Update::Reload => 0,
                 Update::Append(_) => 1,
@@ -392,7 +392,7 @@ mod late_cpu {
         );
     }
 }
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod gpu {
     use super::*;
     use crate::qwen_forward::contract::{Dimension, TokenId};

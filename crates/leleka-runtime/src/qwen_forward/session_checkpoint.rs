@@ -110,7 +110,7 @@ impl QwenSession<'_> {
     /// recurrence, complete QSA pages/index pool/tail/dead block, and PLE.
     /// Callers retain at most the accepted prefix plus four draft checkpoints.
     pub(in crate::qwen_forward) fn checkpoint(&mut self) -> Result<SessionCheckpoint> {
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
         if self.owner_thread != std::thread::current().id() {
             return Err(Error::IdentityMismatch);
@@ -137,7 +137,7 @@ impl QwenSession<'_> {
         &mut self,
         prior: &SessionCheckpoint,
     ) -> Result<()> {
-        #[cfg(all(target_os="linux",target_arch="x86_64"))]
+        #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
         if self.resident_qsa_states.iter().any(Option::is_some){return Err(Error::Unsupported(super::Stage::Session));}
         if self.owner_thread != std::thread::current().id()
             || !self.binding.matches(&prior.binding)

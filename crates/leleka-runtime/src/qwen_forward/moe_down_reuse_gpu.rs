@@ -1,5 +1,5 @@
 //! New genuine Down/closed scalar/packed DOUBLE combine transport proof.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 use super::super::{upload_bytes, upload_f32};
 use super::*;
 use leleka_cuda_driver::{DenseFormat, Driver, ProjectionKind, ProjectionSpec};
