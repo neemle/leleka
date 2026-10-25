@@ -459,3 +459,15 @@ alternating. p32: replay of the first 40 requests of the capture `9e3-crm-tail-r
 (8,704 slots, 21.58 GiB), profile `baseline/profile.bin`, adaptation / seed / spec window at their defaults, prefix cache 20,000 MiB with the reply tail, cold page cache not controlled. Warm-up: pass 0
 of a process pays the one-time expert finite admission (~0.8 s). The arena carve differs structurally below 1,024 rows (72 spans for capacity <= 512, 448 above; 0.72 GB at 512 rows against
 2.2 GB at 2048 and 4.6 GB at 8192 with synthetic blob sizes), which is why the 512-row rung of the ladder is part of the p34 identity gate.
+
+### Pending gates (queued in holder2 behind the owner's `000-disk-maintenance`; run in this order)
+
+Copy of the job files: `scripts/perf3/` (`common.sh`, `p30`-`p36`); binaries `~/work/leleka-perf3/bin/rt-a7`. After a job: `scp` is not needed, the logs are on the server.
+
+| job | question | read with | decision |
+| --- | --- | --- | --- |
+| `p34-loan-tiers-identity` | does the loan ladder change any chunk's arithmetic? (arms `N` full loan, `T` ladder; static tier; R hash per chunk) | `python3 scripts/perf3/cmp_rhash.py ~/work/leleka-ttft-runs/loan-tiers-id.full N T` | IDENTICAL on all chunks -> the ladder may be defaulted (`loan_tiers_enabled`); any difference or a failed request (a missing span of the 512-row layout) -> keep off |
+| `p36-chain-down-ab` | window time per round and bit identity of the tiled down projection in the real window (arms `D P P D`, `P` = `!w8`) | `parse_spans.py ~/work/leleka-ttft-runs/chain-down-ab.full round.run_window window.verifier` and `parse_replay.py` | same rounds / tokens per round / agreement in D and P (bit-identical work) and `round.run_window` per round lower in D -> keep the tiled default; otherwise `LELEKA_CHAIN_DOWN=w8` |
+| `p35-loan-tiers-ab` | warm-turn TTFT and cold-read speed of the ladder at chunk 8192 (arms `T N N T`) | `parse_replay.py ~/work/leleka-ttft-runs/loan-tiers-ab.full` | warm-turn TTFT of T at or below the 2048 arms of p32 (~770 ms) with the cold reads of 8192 (~4.4k tok/s) -> set `prefill_capacity: 8192` in the `rtx5090-32g` profile with the ladder on |
+
+The jobs were written to be short (<= 25 min of work plus the model load); p35 is dated two hours ahead so that p34 and p36 run first.
