@@ -15,6 +15,13 @@
 //!   `LELEKA_REPLAY_MAX_CONTEXT` (262144), `LELEKA_REPLAY_PREFIX_MIB` (`auto` | MiB: the prefix cache instead of the
 //!   conversation cache), `LELEKA_ORIGINAL_SERVE_BUDGET_GIB` (24) and the VRAM expert tier environment of the smoke.
 //!
+//! * `LELEKA_REPLAY_REPS` (default 1) passes over the selected requests; with `LELEKA_SPEC_ARMS` (window policies, see
+//!   `OriginalServeSettings::arms_from_environment`) a warm-up pass runs first (arm 0, labelled `warm`, to be discarded)
+//!   and then `REPS x arms` passes, pass q of repetition r served by arm (q + r) mod arms, so every arm meets every
+//!   cache state; each pass prints `REPLAY PASS`;
+//! * `LELEKA_REPLAY_FORCE=1`  teacher forcing (`quality_force`): every arm decodes exactly the recorded text, so arms do
+//!   identical work and differ only in how they speculate (acceptance is measured against the recording).
+//!
 //! A recorded request with non-greedy sampling is replayed greedily (said in the output). Captures are private data
 //! (the user's conversation) and stay out of Git.
 //!
@@ -110,6 +117,25 @@ fn original_serve_replay_smoke() {
         Ok(stack) => stack,
         Err(failure) => panic!("the Original serve stack did not open: {}", failure.describe()),
     };
+    let spec_arms = stack.spec_arms();
+    let reps = number("LELEKA_REPLAY_REPS", 1).max(1);
+    let force = env::var("LELEKA_REPLAY_FORCE").is_ok_and(|v| v == "1");
+    // (label, arm) of every pass: a warm-up with arm 0, then reps x arms rotated per repetition
+    let mut passes: Vec<(String, Option<String>)> = Vec::new();
+    if spec_arms.is_empty() {
+        passes.extend((0..reps).map(|r| (format!("p{r}"), None)));
+    } else {
+        passes.push(("warm".to_owned(), Some(spec_arms[0].clone())));
+        for r in 0..reps {
+            for q in 0..spec_arms.len() {
+                passes.push((format!("r{r}"), Some(spec_arms[(q + r) % spec_arms.len()].clone())));
+            }
+        }
+    }
+    for (pass_no, (pass_label, arm)) in passes.iter().enumerate() {
+    if let Some(arm) = arm {
+        assert!(stack.select_spec_arm(arm), "unknown spec arm {arm}");
+    }
     let (mut tokens, mut decode_ms, mut rounds_total, mut prefill_tokens, mut prefill_ms) = (0usize, 0f64, 0usize, 0usize, 0f64);
     for (n, file) in files.iter().enumerate() {
         let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(file).expect("capture unreadable")).expect("capture is not JSON");
@@ -121,17 +147,15 @@ fn original_serve_replay_smoke() {
         if !greedy {
             eprintln!("REPLAY #{n}: recorded sampling is not greedy; replayed greedily");
         }
+        crate::qwen_forward::quality_force::set(force.then(|| prompt.iter().copied().chain(recorded.iter().copied()).collect()));
         if force {
-            let mut path = prompt.clone();
-            path.extend_from_slice(&recorded);
-            crate::qwen_forward::quality_force::set(Some(path));
             eprintln!("DBG corpus {n} pass={arm_index} begin forced=true");
         }
         let started = std::time::Instant::now();
         let mut first: Option<std::time::Duration> = None;
         let mut out: Vec<i32> = Vec::new();
         let served = stack.serve(
-            &ServeRequest::new(prompt.clone(), max_new, None, 7, min_p, vec![eos as i32]),
+            &ServeRequest::new(prompt.clone(), max_new, None, 7, stack.spec_arm_min_p().unwrap_or(min_p), vec![eos as i32]),
             &mut |round| {
                 if first.is_none() {
                     first = Some(started.elapsed());
@@ -163,7 +187,8 @@ fn original_serve_replay_smoke() {
                     prompt.len(), prompt.len().saturating_sub(reused), ttft.as_secs_f64() * 1e3, m[0], m[1], m[2], m[3], m[0], m[1] - m[0], m[2] - m[1], m[3] - m[2]
                 );
                 eprintln!(
-                    "REPLAY #{n} file={} prompt={} reused={reused} reprefill={} ttft_ms={:.1} produced={} rounds={} tok_per_round={:.2} decode_ms={decode:.1} decode_tok_s={:.1} engine_prompt_ms={p_ms:.1} engine_decode_ms={d_ms:.1} agree={agree}/{}",
+                    "REPLAY #{n} pass={pass_no} {pass_label} arm={} file={} prompt={} reused={reused} reprefill={} ttft_ms={:.1} produced={} rounds={} tok_per_round={:.2} decode_ms={decode:.1} decode_tok_s={:.1} engine_prompt_ms={p_ms:.1} engine_decode_ms={d_ms:.1} agree={agree}/{}",
+                    stack.spec_arm(),
                     file.file_name().and_then(|f| f.to_str()).unwrap_or("?"),
                     prompt.len(),
                     prompt.len().saturating_sub(reused),
@@ -186,13 +211,16 @@ fn original_serve_replay_smoke() {
             Err(e) => eprintln!("REPLAY #{n} FAILED {e:?} health={:?}", stack.health()),
         }
     }
+    crate::qwen_forward::quality_force::set(None);
     eprintln!(
-        "REPLAY SUMMARY requests={} weighted_decode_tok_s={:.2} (tokens {tokens} / decode {:.1} s) rounds={rounds_total} reprefilled_tokens={prefill_tokens} sum_ttft_s={:.1}",
+        "REPLAY PASS {pass_no} {pass_label} arm={} requests={} weighted_decode_tok_s={:.2} (tokens {tokens} / decode {:.1} s) rounds={rounds_total} reprefilled_tokens={prefill_tokens} sum_ttft_s={:.1}",
+        stack.spec_arm(),
         files.len(),
         if decode_ms > 0.0 { tokens as f64 * 1e3 / decode_ms } else { 0.0 },
         decode_ms / 1e3,
         prefill_ms / 1e3
     );
+    }
     stack.close().expect("stack cleanup failed");
     }
     Rc::try_unwrap(context).ok().expect("context still borrowed").close().expect("context cleanup failed");

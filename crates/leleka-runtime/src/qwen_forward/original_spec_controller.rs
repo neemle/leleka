@@ -3,8 +3,20 @@
 use super::contract::{Error,Result};
 use std::rc::Rc;
 use super::original_spec_draft::{DraftBatch,DraftPreparation,OriginalDraftEngine};
+use super::original_spec_adaptive::{AdaptiveConfig,AdaptivePolicy,Choice,DraftPlan,Offer,Origin,SpecStats};
 use super::original_spec_policy::{DraftPolicy,MAX_T};
 use super::original_spec_suffix::SuffixDrafter;
+
+/// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's expectation).
+pub(crate) fn trace_enabled()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||std::env::var("LELEKA_SPEC_TRACE").is_ok_and(|v|!v.is_empty()&&v!="0"))
+}
+/// `LELEKA_SPEC_STATS`: one `DBG spec-stats` line per request (rounds, tokens per round, T and accepted histograms, ms per T).
+pub(crate) fn stats_enabled()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||std::env::var("LELEKA_SPEC_STATS").is_ok_and(|v|!v.is_empty()&&v!="0"))
+}
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(crate) enum SpecError {Cancelled,Forward(Error)}
@@ -47,13 +59,20 @@ pub(crate) trait OriginalSpecEngine:OriginalDraftEngine<Self::Verified> {
 pub(crate) struct SpecConfig {
     max_t:usize,mtp_t:usize,max_context:i64,vocabulary:u32,
     suffix_min_match:usize,coupled:bool,
+    /// `LELEKA_SPEC_ADAPTIVE`: the adaptive window policy replaces the fixed `mtp_t` / min_p / DraftPolicy choice.
+    adaptive:Option<AdaptiveConfig>,
 }
 impl SpecConfig {
     pub(crate) fn new(max_t:usize,mtp_max_t:usize,max_context:i64,vocabulary:u32,suffix_min_match:usize,coupled:bool)->Result<Self> {
         if !(1..=MAX_T).contains(&max_t)||max_context<1||max_context>crate::qwen_forward::contract::serving_cells() as i64||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
         // Original --mtp-max-t<=0 means S; public usize zero carries that case.
         let mtp_t=if mtp_max_t==0 {max_t} else {mtp_max_t.min(max_t)};
-        Ok(Self{max_t,mtp_t,max_context,vocabulary,suffix_min_match,coupled})
+        Ok(Self{max_t,mtp_t,max_context,vocabulary,suffix_min_match,coupled,adaptive:None})
+    }
+    /// Select the adaptive window policy (`max_t` is the widest verify window, `mtp_t - 1` the longest MTP chain).
+    pub(crate) fn with_adaptive(mut self,adaptive:Option<AdaptiveConfig>)->Self {
+        self.adaptive=adaptive.map(|mut a|{a.max_t=a.max_t.min(self.max_t);a.max_drafts=a.max_drafts.min(self.mtp_t.saturating_sub(1)).min(a.max_t.saturating_sub(1));a});
+        self
     }
 }
 struct Request {
@@ -66,13 +85,14 @@ pub(crate) struct OriginalSpecController {
     /// Draft the window after the LAST round too (generate.cpp skips it on EOS/length), so the draft ring stands at the session's
     /// position when the request ends and a checkpoint of both can be taken there. Off unless the caller asks, per request.
     final_draft:bool,
+    adaptive:Option<AdaptivePolicy>,plan:Option<DraftPlan>,stats:SpecStats,
 }
 /// Holds the authentic complete verification receipt until MTP catch-up has
 /// consumed all T residuals. It cannot be cloned or used as a state checkpoint.
 /// The caller emits only tokens() AFTER verify_commit returned successfully.
 pub(crate) struct CommittedRound<V,A> {
     verified:V,outputs:[i32;MAX_T],emitted:usize,t:usize,accepted:usize,
-    position:i64,from_lookup:bool,matched:usize,timed:bool,eos:bool,
+    position:i64,from_lookup:bool,matched:usize,timed:bool,eos:bool,choice:Option<Choice>,
     next_position:i64,round_number:u64,work:Option<A>,owner:Rc<()>,bookkeeping_error:Option<Error>,
 }
 impl<V,A> CommittedRound<V,A> {
@@ -102,7 +122,8 @@ impl OriginalSpecController {
         let cap=(config.max_context as usize).checked_add(4096).ok_or(Error::Overflow)?;
         let suffix=SuffixDrafter::new(config.suffix_min_match.max(1),64,cap)?;
         let policy=DraftPolicy::new(config.max_t,0.03)?;
-        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false})
+        let adaptive=config.adaptive.map(AdaptivePolicy::new);
+        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false,adaptive,plan:None,stats:SpecStats::default()})
     }
     /// See `final_draft`; set before `begin_request`.
     pub(crate) fn set_final_draft(&mut self,on:bool) {self.final_draft=on;}
@@ -125,6 +146,11 @@ impl OriginalSpecController {
         // Reserve/admit before resetting the previous suffix state.
         self.suffix.reserve_reset(prompt.len())?;
         self.suffix.reset();if self.config.suffix_min_match>0 {self.suffix.append(prompt)?;}
+        self.plan=None;
+        if let Some(pol)=self.adaptive.as_mut() {
+            pol.begin_request(min_p);
+            self.plan=Some(pol.draft_plan());
+        }
         self.request=Some(Request{consumed,input:prompt[prompt.len()-1],position:prompt.len() as i64-1,
             first_window:true,produced:0,max_new,min_p,eos,drafts:DraftBatch::empty(),pending_draft:false,finished:max_new==0});
         Ok(())
@@ -139,6 +165,9 @@ impl OriginalSpecController {
     pub(crate) fn consumed(&self)->Result<&[i32]> {Ok(&self.request.as_ref().ok_or(Error::IdentityMismatch)?.consumed)}
     pub(crate) fn finished(&self)->bool {self.request.as_ref().is_none_or(|r|r.finished)}
     pub(crate) fn policy(&self)->&DraftPolicy {&self.policy}
+    pub(crate) fn adaptive(&self)->Option<&AdaptivePolicy> {self.adaptive.as_ref()}
+    /// The round counters since the last call (per request in the serve loop), for every window policy.
+    pub(crate) fn take_stats(&mut self)->SpecStats {std::mem::take(&mut self.stats)}
     pub(crate) fn is_failed(&self)->bool {self.failed}
 
     fn abort<E:OriginalSpecEngine>(&mut self,engine:&mut E,target:&E::TargetCheckpoint,draft:&E::DraftCheckpoint,primary:SpecError)->SpecError {
@@ -158,7 +187,22 @@ impl OriginalSpecController {
         if r.min_p>0.0 {t=1;while t<self.config.mtp_t&&r.drafts.probabilities()[t-1]>=r.min_p {t+=1;}}
         if r.first_window {t=1;}
         let mut suffix_tokens=[0;MAX_T];let(mut lookup,mut matched)=(false,0);
-        if self.config.suffix_min_match>0&&!r.first_window {
+        let mut choice=None;
+        if let Some(pol)=self.adaptive.as_mut() {
+            // Adaptive window: every offered row (MTP chain up to its plan, suffix continuation of any agreement) is a
+            // candidate; the policy verifies the prefix with the best expected tokens per ms.
+            t=1;
+            if !r.first_window {
+                let (mut k,mut agrees)=(0,false);
+                if self.config.suffix_min_match>0 {
+                    k=self.suffix.propose(&mut suffix_tokens[..self.config.max_t-1]);matched=self.suffix.last_match();
+                    agrees=k>0&&r.drafts.produced()>0&&suffix_tokens[0]==r.drafts.ids()[0];
+                }
+                let n=r.drafts.produced().min(self.config.max_t-1);
+                let c=pol.choose(&Offer{mtp_probs:&r.drafts.probabilities()[..n],suffix_k:k,suffix_match:matched,suffix_agrees:agrees});
+                t=c.t;lookup=c.origin==Origin::Suffix&&t>1;choice=Some(c);
+            }
+        } else if self.config.suffix_min_match>0&&!r.first_window {
             let k=self.suffix.propose(&mut suffix_tokens[..self.config.max_t-1]);matched=self.suffix.last_match();
             if k>0&&suffix_tokens[0]==r.drafts.ids()[0] {
                 let pick=self.policy.choose(t,k,matched);if pick.lookup {t=pick.t;lookup=true;}
@@ -214,7 +258,7 @@ impl OriginalSpecController {
         r.input=outputs[accepted];r.position=next;r.pending_draft=true;r.finished=eos||r.produced>=r.max_new;
         self.rounds=next_round;
         // Store the actual pending adaptive owner with the committed receipt.
-        Ok(Some(CommittedRound{verified,outputs,emitted,t,accepted,position:p,from_lookup:lookup,matched,timed,eos,
+        Ok(Some(CommittedRound{verified,outputs,emitted,t,accepted,position:p,from_lookup:lookup,matched,timed,eos,choice,
             next_position:next,round_number:next_round,work:Some(work),owner:Rc::clone(&self.owner),bookkeeping_error}))
     }
 }
@@ -243,11 +287,14 @@ impl OriginalSpecController {
                 if let Some(e)=round.bookkeeping_error {Err(e.into())}
                 else if r.finished&&!self.final_draft {Ok(None)}
                 else {
-                    let preparation=DraftPreparation::new(self.config.max_t,self.config.mtp_t-1,self.config.vocabulary);
-                    match preparation {
-                        Err(e)=>Err(e.into()),
-                        Ok(preparation)=>preparation.after_verified(engine,&round.verified,round.position,round.accepted,
-                            &round.outputs[..round.t],&r.consumed,r.min_p,self.config.coupled).map(Some).map_err(Into::into),
+                    // the chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan
+                    let (chain,floor)=match self.plan {Some(p)=>(p.max_drafts,p.min_p),None=>(self.config.mtp_t-1,r.min_p)};
+                    let planned=if self.plan.is_some() {engine.set_draft_plan(chain,floor)} else {Ok(())};
+                    let preparation=DraftPreparation::new(self.config.max_t,chain,self.config.vocabulary);
+                    match (planned,preparation) {
+                        (Err(e),_)|(_,Err(e))=>Err(e.into()),
+                        (Ok(()),Ok(preparation))=>preparation.after_verified(engine,&round.verified,round.position,round.accepted,
+                            &round.outputs[..round.t],&r.consumed,floor,self.config.coupled).map(Some).map_err(Into::into),
                     }
                 }
             }
@@ -268,11 +315,31 @@ impl OriginalSpecController {
             }
             Ok(next)=> {
                 let r=self.request.as_mut().ok_or(Error::IdentityMismatch)?;
+                let drafts_after=next.as_ref().map_or(0,|b|b.produced());
                 if let Some(batch)=next {r.drafts=batch;}
                 r.pending_draft=false;
                 let ms=round_ms();
                 if round.timed&&!round.eos {
-                    if let Err(e)=self.policy.observe(round.from_lookup,round.t,round.accepted,round.matched,ms) {r.finished=true;return Err(e.into());}
+                    match (self.adaptive.as_mut(),round.choice.as_ref()) {
+                        (Some(pol),Some(c))=>{
+                            pol.observe(c,round.accepted,ms,drafts_after);
+                            self.plan=Some(pol.draft_plan());
+                            if trace_enabled() {
+                                let plan=self.plan.unwrap_or(DraftPlan{max_drafts:0,min_p:0.0});
+                                eprintln!("DBG spec-trace r={} t={} src={:?} acc={} ms={:.2} E={:.2} rate={:.4} explored={} drafts={} next_plan={}/{:.2}",
+                                    round.round_number,round.t,c.origin,round.accepted,ms,c.expected,c.rate,c.explored as u8,drafts_after,plan.max_drafts,plan.min_p);
+                            }
+                        }
+                        _=>{
+                            if self.adaptive.is_none() {
+                                if let Err(e)=self.policy.observe(round.from_lookup,round.t,round.accepted,round.matched,ms) {r.finished=true;return Err(e.into());}
+                            }
+                            if trace_enabled() {
+                                eprintln!("DBG spec-trace r={} t={} src={} acc={} ms={:.2} drafts={}",round.round_number,round.t,if round.from_lookup {"Lookup"} else {"Mtp"},round.accepted,ms,drafts_after);
+                            }
+                        }
+                    }
+                    self.stats.record(round.t,round.accepted,round.from_lookup,round.choice.is_some_and(|c|c.explored),ms);
                 }
                 if cancel() {r.finished=true;return Err(SpecError::Cancelled);}
                 Ok(())
@@ -412,6 +479,45 @@ mod tests {
         // the final prompt token is the first verify input, not yet consumed
         assert_eq!(c.consumed().unwrap(),&[1,2]);
         assert_eq!(c.begin_request(&[1],4,0.0,&[]),Err(Error::IdentityMismatch));
+    }
+
+    #[test]
+    fn the_adaptive_window_emits_the_same_text_as_a_fixed_one_under_any_drafter() {
+        use super::super::original_spec_adaptive::AdaptiveConfig;
+        for bad in [None,Some(0),Some(1),Some(3)] {
+            for probs in [vec![0.95;8],vec![0.3;8],vec![0.9,0.8,0.6,0.5,0.4,0.9,0.9,0.9]] {
+                for suffix in [0usize,3] {
+                    let p=prompt(6);let mut e=Fake::new(&p[..5]);
+                    e.bad_draft=bad;e.probs=probs.clone();
+                    let mut c=OriginalSpecController::new(config(6,6,suffix).with_adaptive(Some(AdaptiveConfig::new(6,5)))).unwrap();
+                    begin(&mut c,&p,70,&[]);
+                    let out=drive(&mut c,&mut e,&mut||false).unwrap();
+                    c.finish_request(&mut e).unwrap();
+                    assert_eq!(out,expected(&p,70),"bad {bad:?} probs {probs:?} suffix {suffix}");
+                    let stats=c.take_stats();
+                    assert!(stats.rounds>=2&&stats.tokens as usize>=stats.rounds as usize,"{}",stats.line());
+                    assert!(c.adaptive().is_some_and(|a|a.rounds()>=stats.rounds-1));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_adaptive_window_learns_to_verify_wide_when_the_drafter_is_perfect() {
+        use super::super::original_spec_adaptive::AdaptiveConfig;
+        let p=prompt(6);let mut e=Fake::new(&p[..5]);
+        let mut c=OriginalSpecController::new(config(6,6,0).with_adaptive(Some(AdaptiveConfig::new(6,5)))).unwrap();
+        begin(&mut c,&p,200,&[]);
+        let mut widths=Vec::new();
+        while let Some(round)=c.verify_commit(&mut e,&mut||false).unwrap() {
+            widths.push(round.offered()+1);
+            // a wider window costs a little more in this fake clock
+            let ms=30.0+1.0*(round.offered() as f64);
+            c.finish_round(&mut e,round,move||ms,&mut||false).unwrap();
+        }
+        c.finish_request(&mut e).unwrap();
+        let tail=&widths[widths.len()-8..];
+        assert!(tail.iter().all(|&t|t>=5),"{widths:?}");
     }
 
     #[test]

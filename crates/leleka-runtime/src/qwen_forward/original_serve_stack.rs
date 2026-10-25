@@ -241,6 +241,12 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     full_policy: OriginalMtpFullPolicy,
     scalar_policy: OriginalMtpScalarPolicy,
     controller: OriginalSpecController,
+    /// Window policies other than the live one (`LELEKA_SPEC_ARMS`), parked with their controllers (each keeps its learned
+    /// state across requests), and the live one's label. The verifier is built for `verifier_max_t`, the widest arm.
+    parked: Vec<(String, OriginalServeSettings, OriginalSpecController)>,
+    arm_label: String,
+    arm_order: Vec<String>,
+    verifier_max_t: usize,
     /// Why the stack can serve no more (a lost physical owner); `None` while healthy.
     broken: Option<Error>,
     // The empty-prompt lineage taken at load: the reset target of every request.
@@ -345,7 +351,19 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             });
         }
         let max_cells = usize::try_from(super::contract::serving_cells()).map_err(|_| failure(Error::Overflow))?;
-        let settings = OriginalServeSettings::mode17(config.max_context, VOCABULARY, config.coupled);
+        let mut settings = OriginalServeSettings::from_environment(config.max_context, VOCABULARY, config.coupled);
+        let mut arm_label = String::from("env");
+        let arm_order: Vec<String> = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled).into_iter().map(|(l, _)| l).collect();
+        let mut parked = Vec::new();
+        let arms = OriginalServeSettings::arms_from_environment(config.max_context, VOCABULARY, config.coupled);
+        let verifier_max_t = arms.iter().map(|(_, s)| s.max_t).chain([settings.max_t]).max().unwrap_or(settings.max_t);
+        if let Some(((label, first), rest)) = arms.split_first() {
+            settings = *first;
+            arm_label = label.clone();
+            for (label, s) in rest {
+                parked.push((label.clone(), *s, s.controller().map_err(at("settings.controller"))?));
+            }
+        }
         let controller = settings.controller().map_err(at("settings.controller"))?;
         let rope = RopeConstants::from_serving_context();
         let blobs = ExpertBlobSizes::from_binding(binding).map_err(at("ExpertBlobSizes::from_binding"))?;
@@ -363,7 +381,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let moe = staged!("MoE arena cache", context, MoeWeightCache::new_original_prompt_arena(binding, context, layout).map_err(at("MoeWeightCache::new_original_prompt_arena"))?);
         vram_note(context, "after embedding, output, kar, dense, moe arena");
         let mut session = QwenSession::for_binding_on_shared_device(binding, shared);
-        let request = OriginalMtpRequest::ring_int8(settings.mtp_load_t(), config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
+        let request = OriginalMtpRequest::ring_int8(verifier_max_t, config.capacity, settings.coupled, MTP_RESIDENT_CELLS);
         let executor_stage = crate::memory_governor::begin("prompt executor + MTP drafter", Some(context));
         let (executor, draft) = match &config.rt_directory {
             Some(directory) => OriginalPromptExecutor::select_rt_mtp(
@@ -372,7 +390,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             .map_err(|e| ServeFailure { error: e.error, detail: e.message })?,
             None => {
                 let mut executor = OriginalPromptExecutor::new(
-                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, settings.mtp_load_t(), true,
+                    binding, &dense, &mut session, context, &moe, &embedding, config.capacity, verifier_max_t, true,
                 ).map_err(at("OriginalPromptExecutor::new"))?;
                 let assembly = OriginalMtpFullOwner::assemble(binding, &session, context, &moe, &embedding, &output, &request)
                     .map_err(|e| ServeFailure { error: e.error, detail: e.message })?;
@@ -481,6 +499,10 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             blobs,
             formats,
             controller,
+            parked,
+            arm_label,
+            arm_order,
+            verifier_max_t,
             broken: None,
             empty_session,
             empty_draft,
@@ -631,6 +653,35 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 0,
             );
         }
+    }
+
+    /// Labels of the window policies of `LELEKA_SPEC_ARMS` in the order given (empty when unset), the live one included.
+    #[allow(dead_code)]
+    pub(crate) fn spec_arms(&self) -> Vec<String> {
+        self.arm_order.clone()
+    }
+    /// Make `label` the window policy of the following requests (between requests only). Returns false for an unknown label.
+    #[allow(dead_code)]
+    pub(crate) fn select_spec_arm(&mut self, label: &str) -> bool {
+        if self.arm_label == label {
+            return true;
+        }
+        let Some(at) = self.parked.iter().position(|(l, _, _)| l == label) else { return false };
+        let (new_label, new_settings, new_controller) = self.parked.swap_remove(at);
+        let old_label = std::mem::replace(&mut self.arm_label, new_label);
+        let old_settings = std::mem::replace(&mut self.settings, new_settings);
+        let old_controller = std::mem::replace(&mut self.controller, new_controller);
+        self.parked.push((old_label, old_settings, old_controller));
+        true
+    }
+    /// The live arm's own request floor, if its label pinned one (`fixed4@0`).
+    #[allow(dead_code)]
+    pub(crate) fn spec_arm_min_p(&self) -> Option<f32> {
+        self.settings.request_min_p
+    }
+    #[allow(dead_code)]
+    pub(crate) fn spec_arm(&self) -> &str {
+        &self.arm_label
     }
 
     /// Wall-clock milliseconds of the last request's prompt phase and decode phase.
@@ -812,6 +863,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             formats,
             full_policy,
             controller,
+            arm_label,
+            verifier_max_t,
             history,
             ple_history,
             ple_scratch,
@@ -882,7 +935,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             Ok(())
         };
         let assembled = assemble(
-            binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, settings.max_t, *max_cells,
+            binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, *verifier_max_t, *max_cells,
             pcie_mode, &mut queue_refill,
         );
         drop(p);
@@ -993,6 +1046,13 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                             )
                         });
                         drop(serve_span);
+                        {
+                            // the controller's round counters belong to this request in every window policy
+                            let stats = controller.take_stats();
+                            if super::original_spec_controller::stats_enabled() {
+                                eprintln!("DBG spec-stats arm={} {}", arm_label, stats.line());
+                            }
+                        }
                         if let Err(e) = &result { crate::bringup_trace!("DBG[{:.0}s] serve_request err {e:?}", dbg_el()); }
                         let (mut verifier, mut host) = engine.into_port().0.into_parts();
                         // STRATA_VERIFY_PROFILE=1: the GPU stage times of the request's windows (empty otherwise)
