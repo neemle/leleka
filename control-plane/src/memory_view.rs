@@ -64,7 +64,7 @@ impl MemoryView {
     pub fn hardware(&self) -> (Value, Value, Value, Value) {
         let document = self.telemetry_status();
         if document.is_null() {
-            return (Value::Null, json!({}), json!({}), self.series.snapshot());
+            return (json!({}), json!({}), Value::Null, self.series.snapshot());
         }
         (
             crate::hardware_view::hardware_now(&document),

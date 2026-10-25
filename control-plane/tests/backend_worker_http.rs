@@ -1593,6 +1593,11 @@ async fn the_request_monitor_is_off_by_default_and_keeps_nothing() {
     assert!(stack.state.monitor.summaries().is_empty());
     let metrics: Value = serde_json::from_str(&stack.get("/metrics").await.1).unwrap();
     assert_eq!(metrics["engine"]["api_monitor"], false);
+    // an engine that publishes no telemetry (yet): empty hardware blocks, no raw document, the rest of the document intact
+    assert_eq!(metrics["hardware"], json!({}));
+    assert_eq!(metrics["hardware_static"], json!({}));
+    assert!(metrics["telemetry"].is_null());
+    assert_eq!(metrics["requests_kept"], 1);
     stack.finish().await;
 }
 
