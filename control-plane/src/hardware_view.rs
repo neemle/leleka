@@ -9,8 +9,9 @@ use std::{collections::VecDeque, sync::Mutex, time::{Duration, Instant}};
 
 use serde_json::{Map, Value, json};
 
-/// Seconds of history per series, one sample per second (the Monitor's minute).
-pub const HISTORY_SECONDS: usize = 60;
+/// Samples kept per series. The worker copies the telemetry document on its health tick (2 s by default), so 60 samples are about two
+/// minutes (the Python Monitor samples every second and keeps a minute).
+pub const HISTORY_SAMPLES: usize = 60;
 /// Samples closer than this are the same second.
 const MIN_GAP: Duration = Duration::from_millis(900);
 const MIB: f64 = 1_048_576.0;
@@ -83,7 +84,7 @@ pub fn hardware_static(document: &Value) -> Value {
     })
 }
 
-/// A minute of the headline series, one sample a second, oldest first. A sample the engine did not report is `null`.
+/// The last [`HISTORY_SAMPLES`] samples of the headline series, oldest first. A sample the engine did not report is `null`.
 #[derive(Default)]
 pub struct Series {
     inner: Mutex<Inner>,
@@ -96,7 +97,7 @@ struct Inner {
 }
 
 impl Series {
-    /// Add the sample `now` (the result of [`hardware_now`]) unless the previous one is less than a second old.
+    /// Add the sample `now` (the result of [`hardware_now`]) unless the previous one is less than a second old (a burst of ticks is one sample).
     pub fn push(&self, now: &Value) {
         let Ok(mut inner) = self.inner.lock() else { return };
         let at = Instant::now();
@@ -106,7 +107,7 @@ impl Series {
         inner.last = Some(at);
         for key in SERIES {
             let row = inner.rows.entry(key).or_default();
-            if row.len() == HISTORY_SECONDS {
+            if row.len() == HISTORY_SAMPLES {
                 row.pop_front();
             }
             row.push_back(now.get(key).cloned().unwrap_or(Value::Null));
@@ -169,7 +170,7 @@ mod tests {
     }
 
     #[test]
-    fn the_series_keeps_a_minute_and_one_sample_per_second() {
+    fn the_series_keeps_the_last_sixty_samples_and_drops_a_burst() {
         let series = Series::default();
         let now = hardware_now(&document("idle"));
         series.push(&now);
@@ -177,13 +178,13 @@ mod tests {
         let snapshot = series.snapshot();
         assert_eq!(snapshot["gpu_util"].as_array().unwrap().len(), 1);
         // fill past the bound by rewinding the gate between pushes
-        for _ in 0..HISTORY_SECONDS + 5 {
+        for _ in 0..HISTORY_SAMPLES + 5 {
             series.inner.lock().unwrap().last = None;
             series.push(&now);
         }
         let snapshot = series.snapshot();
         for key in SERIES {
-            assert_eq!(snapshot[key].as_array().unwrap().len(), HISTORY_SECONDS, "{key}");
+            assert_eq!(snapshot[key].as_array().unwrap().len(), HISTORY_SAMPLES, "{key}");
         }
         // a series the engine did not report is null, not zero
         assert!(snapshot["gpu_temp"].as_array().unwrap().iter().all(|v| v == 61));
