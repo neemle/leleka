@@ -50,16 +50,16 @@ UP / PREFLIGHT OPTIONS
                             its RAM is not required (foreground / --mode none only)
   --service-user NAME       system unit only: account the service runs as (default leleka, created if missing)
 
-RECONFIGURE OPTIONS (any of them; the engine reopens its serve stack in tens of seconds, the weights stay loaded; a refused change
-keeps the previous settings; the VRAM budget and the preset need a restart: `leleka up`)
+RECONFIGURE OPTIONS (any of them; the call waits for the request in flight, the engine reopens its serve stack in a few seconds, the weights stay
+loaded; a refused change keeps the previous settings; the VRAM budget, the preset and --kv-resident need a restart: `leleka up`)
   --context-tokens N        tokens of context (1..262144)
   --prefill-capacity N      prefill chunk: 256 512 1024 2048 3072 4096 6144 8192
-  --kv-resident N           K/V cells kept in VRAM per layer (0 = all, else >= 20480)
+  --kv-resident N           only the value in force is accepted (the K/V window is fixed per process; restart to change it)
   --prefix-cache-mib auto|off|N   host-RAM budget of the cross-session prefix cache
   --prefix-cache-tail off|prompt|reply   request-end checkpoints
   --prefix-cache-block N    tokens per prefix block (multiple of 256; 0 = the prefill chunk)
   --prefix-retention-min N  minutes an idle cached session is kept (0 = no limit)
-  --cpu-workers N           CPU expert workers (1..64)
+  --cpu-workers N           CPU expert workers (1..15)
   --spec-min-p P            draft-probability floor (0..1)
   --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 

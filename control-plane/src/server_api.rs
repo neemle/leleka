@@ -525,9 +525,10 @@ pub async fn v1_load(State(state): State<AppState>, headers: HeaderMap, body: By
 
 /// `POST /v1/reconfigure`: change the inference settings of the running engine without reloading the model (context length,
 /// prefix cache, prefill chunk, CPU workers...). The body is a JSON object with any of: `context_tokens`, `prefill_capacity`,
-/// `kv_resident`, `prefix_cache_mib`, `prefix_cache_tail`, `prefix_cache_block`, `prefix_retention_min`, `cpu_workers`,
-/// `spec_min_p`. The engine reopens its serve stack (tens of seconds; requests meanwhile wait in the queue) and the answer
-/// carries the effective settings; a refused change leaves the previous settings in place.
+/// `kv_resident` (only the value in force), `prefix_cache_mib`, `prefix_cache_tail`, `prefix_cache_block`, `prefix_retention_min`,
+/// `cpu_workers` (1..=15), `spec_min_p`. The call waits for the request in flight, the engine reopens its serve stack (about 7 s on
+/// the 5090; requests meanwhile wait in the queue) and the answer carries the effective settings; a refused change leaves the
+/// previous settings in place.
 pub async fn v1_reconfigure(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     if let Err(response) = own_page_check(&state, &headers, "the engine settings can be changed") {
         return *response;

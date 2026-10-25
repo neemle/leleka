@@ -3,14 +3,17 @@
 //!
 //! The document is a JSON object whose members are all optional; an absent member keeps its current value. What can change without
 //! reloading the model: the context length, the prefill chunk, the resident K/V window, the prefix cache (host RAM budget, request-end
-//! checkpoints, block, retention), the CPU expert workers and the draft-probability floor. What cannot (it is fixed when the CUDA
-//! context is created): the VRAM budget; that takes a restart (`leleka up`).
+//! checkpoints, block, retention), the CPU expert workers (1..=15, the native pool's limit) and the draft-probability floor. What cannot:
+//! the VRAM budget (fixed when the CUDA context is created) and the resident K/V window (`kv_resident`, configured once per process,
+//! live job 9r1); those take a restart (`leleka up`).
 use crate::backend::{OriginalServeOptions, PrefixCacheOptions, PrefixTail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// The admitted prefill chunk sizes of the Original path (`OriginalServeOptions::validate`).
 const CAPACITIES: [usize; 8] = [256, 512, 1024, 2048, 3072, 4096, 6144, 8192];
+/// QSA K/V cells per layer kept in VRAM when `--kv-resident` is not given.
+const DEFAULT_KV_RESIDENT: usize = 32_768;
 /// The context ceiling of the Original serve path.
 pub const MAX_CONTEXT_TOKENS: u32 = 262_144;
 
@@ -21,7 +24,8 @@ pub struct Tuning {
     pub context_tokens: Option<u32>,
     /// Prompt chunk of the batched prefill; also the default prefix-cache block.
     pub prefill_capacity: Option<usize>,
-    /// QSA K/V cells kept in VRAM per layer (0 = the whole context; at least 20480 otherwise).
+    /// QSA K/V cells kept in VRAM per layer (0 = the whole context; at least 20480 otherwise). Fixed for the life of the process:
+    /// only the value already in force is accepted; a different one needs a restart.
     pub kv_resident: Option<usize>,
     /// Host-RAM budget of the prefix cache: `"auto"`, `"off"` (or `"0"`), or a size in MiB.
     pub prefix_cache_mib: Option<String>,
@@ -31,7 +35,7 @@ pub struct Tuning {
     pub prefix_cache_block: Option<usize>,
     /// Minutes an unused cached session is kept (0 = no time limit).
     pub prefix_retention_min: Option<u64>,
-    /// CPU expert workers (1..=64).
+    /// CPU expert workers (1..=15: the native pool refuses more).
     pub cpu_workers: Option<i32>,
     /// Draft-probability floor of a speculative window (0..=1).
     pub spec_min_p: Option<f32>,
@@ -73,14 +77,14 @@ impl Tuning {
             if cells != 0 && cells < 20_480 {
                 return Err("kv_resident must be 0 (the whole context) or at least 20480".into());
             }
-            if Some(cells) != next.kv_resident {
-                changed.push("kv_resident");
+            let in_force = next.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT);
+            if cells != in_force {
+                return Err(format!("kv_resident is fixed for the life of the process (now {in_force}); change it with a restart (`leleka up --kv-resident`)"));
             }
-            next.kv_resident = Some(cells);
         }
         if let Some(workers) = self.cpu_workers {
-            if !(1..=64).contains(&workers) {
-                return Err("cpu_workers must be 1..=64".into());
+            if !(1..=15).contains(&workers) {
+                return Err("cpu_workers must be 1..=15 (the native expert pool refuses more)".into());
             }
             if Some(workers) != next.cpu_workers {
                 changed.push("cpu_workers");
@@ -167,7 +171,7 @@ pub fn describe(options: &OriginalServeOptions, context_tokens: u32, cpu_workers
     json!({
         "context_tokens": context_tokens,
         "prefill_capacity": options.prefill_capacity.unwrap_or(2048),
-        "kv_resident": options.kv_resident.unwrap_or(32_768),
+        "kv_resident": options.kv_resident.unwrap_or(DEFAULT_KV_RESIDENT),
         "cpu_workers": cpu_workers_effective,
         "spec_min_p": options.spec_min_p,
         "prefix_cache": prefix,
@@ -219,7 +223,9 @@ mod tests {
             r#"{"context_tokens":300000}"#,
             r#"{"prefill_capacity":5000}"#,
             r#"{"kv_resident":1000}"#,
+            r#"{"kv_resident":0}"#,      // fixed per process: only the value in force is accepted
             r#"{"cpu_workers":0}"#,
+            r#"{"cpu_workers":16}"#,
             r#"{"spec_min_p":1.5}"#,
             r#"{"prefix_cache_tail":"always"}"#,
             r#"{"prefix_cache_mib":"lots"}"#,
@@ -232,6 +238,16 @@ mod tests {
             assert!(result.is_err(), "{bad}");
             assert_eq!((options.prefill_capacity, context), before, "{bad} must change nothing");
         }
+    }
+
+    #[test]
+    fn the_resident_kv_window_is_accepted_only_at_the_value_in_force() {
+        let (mut options, mut context) = base();
+        let changed = Tuning::parse(r#"{"kv_resident":32768,"context_tokens":100000}"#).unwrap().apply(&mut options, &mut context).unwrap();
+        assert_eq!(changed, vec!["context_tokens"]);
+        options.kv_resident = Some(40_960);
+        assert!(Tuning::parse(r#"{"kv_resident":32768}"#).unwrap().apply(&mut options, &mut context).unwrap_err().contains("restart"));
+        assert!(Tuning::parse(r#"{"kv_resident":40960,"prefill_capacity":4096}"#).unwrap().apply(&mut options, &mut context).is_ok());
     }
 
     #[test]

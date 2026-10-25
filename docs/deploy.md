@@ -148,8 +148,8 @@ Prefill rate counts the tokens actually prefilled (prompt minus reused). Rates a
 ## 4d. Changing the runtime settings (`leleka reconfigure`)
 
 The engine can be re-initialised while it runs: it closes its serve stack and opens a new one with other settings, **without reloading the
-weights, the CUDA context or the sealed archive** (about 25 s on the 5090 instead of the 3-5 minute start). Requests that arrive meanwhile wait in the
-gateway queue; a request in flight makes the call fail with HTTP 409 (nothing changes). If the new stack cannot open (for example the VRAM
+weights, the CUDA context or the sealed archive** (**7 s** on the 5090 instead of the 3-5 minute start, live job 9r1). The call waits for the request in flight; requests that arrive meanwhile wait in the
+gateway queue. If the new stack cannot open (for example the VRAM
 does not hold a larger context) the previous settings are reopened and the call answers `reconfigure refused: ...; the previous settings are back`.
 
 ```sh
@@ -161,11 +161,11 @@ leleka status            # prints "settings in force" with the engine telemetry
 | --- | --- | --- |
 | `--context-tokens N` | context length (prompt plus output of one request) | 1..262144; bounded by the VRAM left for the K/V window |
 | `--prefill-capacity N` | prefill chunk (256 ... 8192) | 8192 prefills a cold 100k prompt about twice as fast as 2048; takes VRAM from the expert cache |
-| `--kv-resident N` | K/V cells per layer kept in VRAM | 0 = all, else at least 20480 |
+| `--kv-resident N` | K/V cells per layer kept in VRAM | fixed for the life of the process: only the value in force is accepted (a different one needs a restart; 9r1 showed the engine refuses it) |
 | `--prefix-cache-mib auto\|off\|N` | host-RAM budget of the cross-session prefix cache | `off` drops the cache |
 | `--prefix-cache-tail off\|prompt\|reply` | request-end checkpoints | `docs/prefix-cache.md` |
 | `--prefix-cache-block N`, `--prefix-retention-min N` | block / grid size, minutes an idle session is kept | |
-| `--cpu-workers N` | CPU expert workers | the resources the engine takes on the host |
+| `--cpu-workers N` | CPU expert workers (1..=15, the native pool's limit; the engine default is 15) | the resources the engine takes on the host |
 | `--spec-min-p P` | draft-probability floor | |
 
 The same call is `POST /v1/reconfigure` with the JSON document (`{"context_tokens": 131072, ...}`; same bearer key; the answer carries the

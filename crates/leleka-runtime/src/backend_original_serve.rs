@@ -163,9 +163,9 @@ impl Default for OriginalServeOptions {
 impl OriginalServeOptions {
     /// `validate` for the run-time tuning (`serve_tuning.rs`), which reports a plain message.
     pub fn validate_for_tuning(&self) -> Result<(), String> {
-        let workers_ok = self.cpu_workers.is_none_or(|w| (1..=64).contains(&w));
+        let workers_ok = self.cpu_workers.is_none_or(|w| (1..=15).contains(&w));
         if !workers_ok {
-            return Err("cpu_workers must be 1..=64".into());
+            return Err("cpu_workers must be 1..=15".into());
         }
         self.validate().map_err(|error| error.message)
     }
