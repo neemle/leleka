@@ -13,6 +13,7 @@ Status: tables of section 2 are measured (ledger CUPTI traces, jobs 9062/9004). 
   copy from mapped host memory, the GDN alpha/beta gates, the QSA decode attention chunk, the hyper-connection up projection.
 * `chain_window.cu` holds bit-identical variants of those kernels (same operations, same order, loads issued ahead), plus a few fusions; all behind `LELEKA_CHAIN` (off by default).
 * Draft vocabulary: section 7.
+* Second pass on the hyper-connection read (section 8, `claude/perf3`): the down projection is re-tiled over rows and tokens, 16.8 -> 9.7 us per read at 4 rows (bit-identical, byte-compared against the Original's kernels), 29.3 -> 22.0 us for the whole read; the window-level A/B is queued (job p36).
 
 ## 1. Tools
 

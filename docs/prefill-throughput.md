@@ -448,3 +448,14 @@ session, 87.8k in B1 where the prefix store evicted differently).
 
 Not done: the Original reads tails of at most 64 tokens through verify windows (`short_read: 64` in `PromptOptions`; the port forces the batched read), while the port pays ~0.45 s of expert streaming
 for any chunk, even 10 tokens (TTFT median 0.57-0.65 s for 0-64 re-prefilled tokens in 9e3/9e4; 38 of 85 requests of 9e4 are in that class). That is the largest remaining TTFT item of live agent sessions.
+
+### Conditions of the perf3 measurements
+
+RTX 5090 (driver 595.99.02, CUDA 13.2.2 toolchain, cuBLAS 12.9.1.4), Ryzen 9 9950X3D, kernel 7.0.0-38, 121 GB RAM; model Qwen3.8-Flash-Next IQ3_S + KAR level 2 (`qwen-iq3-s-l2-v4.kar`, archive sha256
+`536d612c...afa5`, provenance file sha256 prefix `3edceb51`), MTP pack `data/mtp-rt`; binaries `rt-a2` (p30/p31, sha256 prefix 247af7ea), `rt-a3` (p32, 2d3b0a81), `rt-a7` (p34-p36 queued, 7024fc54), all
+`cargo test --release --no-run -p leleka-runtime --lib` builds of `claude/perf3` (commits in `git log`). p30/p31: long-context smoke, chunk 8192, INT8 KV resident 20,480, ceiling 262,144, budget 30 GiB, tier
+2048 slots per layer + the 98x profile (`baseline/profile.bin`, PCIe fraction 0.55), default expert stream, prompt = the smoke's code filler (token counts exact), 16 greedy tokens, one process, passes
+alternating. p32: replay of the first 40 requests of the capture `9e3-crm-tail-reply` (64 real Codex requests of 17-113k tokens, recorded prompts and replies, teacher forced), auto-sized per-layer tier
+(8,704 slots, 21.58 GiB), profile `baseline/profile.bin`, adaptation / seed / spec window at their defaults, prefix cache 20,000 MiB with the reply tail, cold page cache not controlled. Warm-up: pass 0
+of a process pays the one-time expert finite admission (~0.8 s). The arena carve differs structurally below 1,024 rows (72 spans for capacity <= 512, 448 above; 0.72 GB at 512 rows against
+2.2 GB at 2048 and 4.6 GB at 8192 with synthetic blob sizes), which is why the 512-row rung of the ladder is part of the p34 identity gate.
