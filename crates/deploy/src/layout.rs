@@ -109,6 +109,14 @@ impl Paths {
     pub fn status_file(&self) -> PathBuf {
         self.run_dir().join("status.json")
     }
+    /// A pending `leleka reconfigure` for the supervisor (`reconfigure.rs`); consumed by it.
+    pub fn reconfigure_request(&self) -> PathBuf {
+        self.run_dir().join("reconfigure-request.json")
+    }
+    /// The supervisor's answer to the request with the same id.
+    pub fn reconfigure_result(&self) -> PathBuf {
+        self.run_dir().join("reconfigure-result.json")
+    }
     pub fn stamps(&self) -> PathBuf {
         self.dirs.state.join("stamps")
     }

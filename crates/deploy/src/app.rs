@@ -1,6 +1,6 @@
 //! Command implementations behind `main`: `up`, `preflight`, `status`, `down`, `profiles`.
 use crate::{
-    cli::{Command, Environment, USAGE, UpOptions, parse},
+    cli::{Command, Environment, ReconfigureArgs, USAGE, UpOptions, parse},
     plan::{Context, Mode, Step, StepState, UnitScopeTag, gather, plan_steps, render_plan},
     preflight::Report,
     profile::{BUILTIN, Profile},
@@ -69,7 +69,7 @@ pub async fn main_with(args: Vec<String>) -> i32 {
         Command::Up(opts) => up(opts).await,
         Command::Status(opts) => status(opts).await,
         Command::Down(opts) => down(opts).await,
-        Command::Reconfigure(opts, settings) => reconfigure(opts, settings).await,
+        Command::Reconfigure(opts, args) => reconfigure(opts, args).await,
         Command::Verify(opts) => verify(opts).await,
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
@@ -407,9 +407,18 @@ async fn status(opts: UpOptions) -> i32 {
     i32::from(!ready)
 }
 
-/// `leleka reconfigure`: POST the settings to the running gateway (same API key as every request).
-async fn reconfigure(opts: UpOptions, settings: String) -> i32 {
+/// `leleka reconfigure`.
+///
+/// Runtime settings go to the running engine through the gateway (`POST /v1/reconfigure`, same API key as every request). A
+/// budget or preset change cannot be made that way: it is handed to the supervisor, which restarts only the engine process.
+/// `--persist` then writes the result into `leleka.json` (through the supervisor when one runs, directly otherwise).
+async fn reconfigure(opts: UpOptions, args: ReconfigureArgs) -> i32 {
     let paths = opts.dirs.paths();
+    let supervised = crate::plan::service_running(&paths);
+    if args.needs_restart() {
+        return reconfigure_by_restart(&opts, &args, supervised).await;
+    }
+    let settings = serde_json::Value::Object(args.settings.clone()).to_string();
     let api = crate::config::RunConfig::read(&paths.run_config())
         .map(|config| config.ports.api)
         .unwrap_or_else(|_| opts.ports.api.clone());
@@ -426,22 +435,141 @@ async fn reconfigure(opts: UpOptions, settings: String) -> i32 {
     match response {
         Ok(response) => {
             let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+            let mut persisted = None;
+            if response.status == 200 && args.persist {
+                persisted = Some(persist_settings(&paths, &args.settings, supervised).await);
+            }
             if opts.json {
-                println!("{}", serde_json::to_string_pretty(&document).unwrap_or(response.body));
+                let mut shown = document.clone();
+                if let (Some(object), Some(result)) = (shown.as_object_mut(), &persisted) {
+                    object.insert("persisted".into(), json!(result.is_ok()));
+                }
+                println!("{}", serde_json::to_string_pretty(&shown).unwrap_or(response.body));
             } else if response.status == 200 {
                 println!("reconfigured; the engine runs with:");
                 print!("{}", render_settings(&document["settings"]));
+                match &persisted {
+                    Some(Ok(note)) => println!("persisted: {note}"),
+                    Some(Err(why)) => eprintln!("leleka: the engine runs with the new settings, but they were not persisted: {why}"),
+                    None => {}
+                }
             } else {
                 let message = document["error"]["message"].as_str().unwrap_or(&response.body);
                 eprintln!("leleka: the change was refused (HTTP {}): {message}", response.status);
             }
-            i32::from(response.status != 200)
+            i32::from(response.status != 200 || persisted.is_some_and(|result| result.is_err()))
         }
         Err(message) => {
             eprintln!("leleka: {message}");
             1
         }
     }
+}
+
+/// `--persist` after a runtime change: the supervisor records it in the configuration it holds (so that a restart of the engine
+/// keeps it) and writes the file; with no supervisor the file is edited directly.
+async fn persist_settings(paths: &crate::layout::Paths, settings: &serde_json::Map<String, Value>, supervised: bool) -> Result<String, String> {
+    if !supervised {
+        let changed = crate::reconfigure::persist_offline(paths, settings)?;
+        return Ok(format!("leleka.json updated ({} changed; no supervisor was running)", changed.len()));
+    }
+    let request = crate::reconfigure::Request {
+        id: crate::reconfigure::new_request_id(),
+        settings: settings.clone(),
+        persist: true,
+        ..Default::default()
+    };
+    let outcome = ask_supervisor(paths, &request, std::time::Duration::from_secs(60), false).await?;
+    if outcome.state == crate::reconfigure::State::Done && outcome.persisted {
+        Ok(outcome.message)
+    } else {
+        Err(outcome.message)
+    }
+}
+
+/// Leave `request` for the supervisor and wait for its answer (`running` answers are progress, not the end).
+async fn ask_supervisor(
+    paths: &crate::layout::Paths,
+    request: &crate::reconfigure::Request,
+    limit: std::time::Duration,
+    show_progress: bool,
+) -> Result<crate::reconfigure::Outcome, String> {
+    use crate::reconfigure::{State, read_outcome, write_request};
+    write_request(paths, request)?;
+    let started = std::time::Instant::now();
+    let mut last = String::new();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        match read_outcome(paths, &request.id) {
+            Some(outcome) if outcome.state != State::Running => return Ok(outcome),
+            Some(outcome) if show_progress && outcome.message != last => {
+                eprintln!("leleka: {}", outcome.message);
+                last = outcome.message;
+            }
+            _ => {}
+        }
+        if !crate::plan::service_running(paths) {
+            return Err("the supervisor stopped before it answered; see the service log".into());
+        }
+        if started.elapsed() > limit {
+            let _ = std::fs::remove_file(paths.reconfigure_request());
+            return Err(format!("the supervisor did not answer within {} s", limit.as_secs()));
+        }
+    }
+}
+
+/// A budget or preset change: the supervisor restarts the engine process with the new numbers.
+async fn reconfigure_by_restart(opts: &UpOptions, args: &ReconfigureArgs, supervised: bool) -> i32 {
+    let paths = opts.dirs.paths();
+    if !supervised {
+        eprintln!(
+            "leleka: --gpu-budget-gib and --preset restart the engine process under the supervisor, and no supervisor runs for {}; start the service first (`leleka up`), or change the budget there: `leleka up --gpu-budget-gib N --preset P`",
+            paths.dirs.state.display()
+        );
+        return 1;
+    }
+    let load_timeout = crate::config::RunConfig::read(&paths.run_config()).map_or(1800, |config| config.load_timeout_s);
+    let request = crate::reconfigure::Request {
+        id: crate::reconfigure::new_request_id(),
+        gpu_budget_gib: args.gpu_budget_gib,
+        preset: args.preset,
+        settings: args.settings.clone(),
+        persist: args.persist,
+    };
+    eprintln!("leleka: asking the supervisor to restart the engine with the new settings (the model loads again; the gateway and the API keep their ports)");
+    // two engine starts at worst (the new one fails, the previous one is restored), plus the stop and the host checks
+    let limit = std::time::Duration::from_secs(2 * load_timeout + 300);
+    let outcome = match ask_supervisor(&paths, &request, limit, !opts.json).await {
+        Ok(outcome) => outcome,
+        Err(why) => {
+            eprintln!("leleka: {why}");
+            return 1;
+        }
+    };
+    let done = outcome.state == crate::reconfigure::State::Done;
+    if opts.json {
+        println!("{}", serde_json::to_string_pretty(&outcome).unwrap_or_default());
+    } else if done {
+        println!("reconfigured: {}", outcome.message);
+        if let Some(effective) = &outcome.effective {
+            print!("{}", render_effective(effective));
+        }
+    } else {
+        eprintln!("leleka: the change was not made: {}", outcome.message);
+    }
+    i32::from(!done)
+}
+
+/// The numbers in force after a restart-in-place, one line each.
+pub fn render_effective(effective: &Value) -> String {
+    let Some(object) = effective.as_object() else { return String::new() };
+    let mut out = String::new();
+    for (key, value) in object {
+        if !value.is_null() {
+            out.push_str(&format!("  {key:20} {value}\n"));
+        }
+    }
+    out
 }
 
 /// The settings block of the engine, one line per member.

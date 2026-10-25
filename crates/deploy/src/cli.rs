@@ -51,7 +51,7 @@ UP / PREFLIGHT OPTIONS
   --service-user NAME       system unit only: account the service runs as (default leleka, created if missing)
 
 RECONFIGURE OPTIONS (any of them; the engine reopens its serve stack in tens of seconds, the weights stay loaded; a refused change
-keeps the previous settings; the VRAM budget and the preset need a restart: `leleka up`)
+keeps the previous settings)
   --context-tokens N        tokens of context (1..262144)
   --prefill-capacity N      prefill chunk: 256 512 1024 2048 3072 4096 6144 8192
   --kv-resident N           K/V cells kept in VRAM per layer (0 = all, else >= 20480)
@@ -61,6 +61,10 @@ keeps the previous settings; the VRAM budget and the preset need a restart: `lel
   --prefix-retention-min N  minutes an idle cached session is kept (0 = no limit)
   --cpu-workers N           CPU expert workers (1..64)
   --spec-min-p P            draft-probability floor (0..1)
+  --gpu-budget-gib N        VRAM budget of the engine (1..1024). Fixed when the CUDA context is created: the supervisor restarts
+                            the engine process (the model loads again, minutes), the gateway and the API keep their ports
+  --preset dedicated|workstation   resource preset (same restart); refused when the host cannot hold it
+  --persist                 keep the change across restarts of the service (writes leleka.json)
   --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 
 ENVIRONMENT
@@ -104,6 +108,26 @@ pub struct UpOptions {
     pub kar_fd: Option<u32>,
 }
 
+/// What `leleka reconfigure` was asked to change.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReconfigureArgs {
+    /// Runtime settings (the members of `POST /v1/reconfigure`): the engine reopens its serve stack.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    /// New VRAM budget: needs a new engine process.
+    pub gpu_budget_gib: Option<u64>,
+    /// New resource preset: needs a new engine process.
+    pub preset: Option<crate::resources::Preset>,
+    /// Keep the change across restarts of the service (`leleka.json`).
+    pub persist: bool,
+}
+
+impl ReconfigureArgs {
+    /// The budget and the preset are fixed when the CUDA context is created.
+    pub fn needs_restart(&self) -> bool {
+        self.gpu_budget_gib.is_some() || self.preset.is_some()
+    }
+}
+
 #[derive(Debug)]
 pub enum Command {
     Up(UpOptions),
@@ -115,8 +139,8 @@ pub enum Command {
     ExecInherit(Vec<String>),
     Status(UpOptions),
     Down(UpOptions),
-    /// The options locate the running service; the document is the JSON object of settings to change.
-    Reconfigure(UpOptions, String),
+    /// The options locate the running service; the arguments are what to change.
+    Reconfigure(UpOptions, ReconfigureArgs),
     Verify(UpOptions),
     Profiles(Option<String>),
     Version,
@@ -377,6 +401,7 @@ const RECONFIGURE_FLAGS: &[(&str, &str)] = &[
 fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, String> {
     let mut rest: Vec<String> = Vec::new();
     let mut document = serde_json::Map::new();
+    let mut extra = ReconfigureArgs::default();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
@@ -384,6 +409,38 @@ fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, St
             Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
             _ => (arg.as_str(), None),
         };
+        if name == "--persist" {
+            if inline.is_some() {
+                return Err("--persist takes no value".into());
+            }
+            extra.persist = true;
+            index += 1;
+            continue;
+        }
+        if name == "--gpu-budget-gib" || name == "--preset" {
+            let value = match inline {
+                Some(value) => value,
+                None => {
+                    index += 1;
+                    args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                }
+            };
+            if name == "--preset" {
+                if extra.preset.replace(crate::resources::Preset::parse(&value)?).is_some() {
+                    return Err(format!("{name} given twice"));
+                }
+            } else {
+                let gib: u64 = value.parse().map_err(|_| format!("{name} needs a whole number of GiB"))?;
+                if !(1..=1024).contains(&gib) {
+                    return Err(format!("{name} must be 1..1024"));
+                }
+                if extra.gpu_budget_gib.replace(gib).is_some() {
+                    return Err(format!("{name} given twice"));
+                }
+            }
+            index += 1;
+            continue;
+        }
         if let Some((_, member)) = RECONFIGURE_FLAGS.iter().find(|(flag, _)| *flag == name) {
             let value = match inline {
                 Some(value) => value,
@@ -405,11 +462,12 @@ fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, St
         }
         index += 1;
     }
-    if document.is_empty() {
+    if document.is_empty() && !extra.needs_restart() {
         return Err("leleka reconfigure needs at least one setting; see `leleka --help`".into());
     }
+    extra.settings = document;
     let options = up_options(&rest, env)?;
-    Ok(Command::Reconfigure(options, serde_json::Value::Object(document).to_string()))
+    Ok(Command::Reconfigure(options, extra))
 }
 
 pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
@@ -545,14 +603,15 @@ mod tests {
 
     #[test]
     fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags() {
-        let Ok(Command::Reconfigure(options, document)) = parse_as(
+        let Ok(Command::Reconfigure(options, args)) = parse_as(
             false,
             &["reconfigure", "--context-tokens", "65536", "--prefix-cache-tail=reply", "--prefix-cache-mib", "20480", "--spec-min-p", "0.5", "--state-dir", "/var/lib/leleka/state"],
         ) else {
             panic!("reconfigure did not parse");
         };
         assert_eq!(options.dirs.state, std::path::PathBuf::from("/var/lib/leleka/state"));
-        let value: serde_json::Value = serde_json::from_str(&document).unwrap();
+        assert!(!args.needs_restart() && !args.persist);
+        let value = serde_json::Value::Object(args.settings);
         assert_eq!(value["context_tokens"], 65536);
         assert_eq!(value["prefix_cache_tail"], "reply");
         assert_eq!(value["prefix_cache_mib"], "20480");
@@ -560,6 +619,33 @@ mod tests {
         assert!(parse_as(false, &["reconfigure"]).unwrap_err().contains("at least one setting"));
         assert!(parse_as(false, &["reconfigure", "--cpu-workers", "many"]).unwrap_err().contains("whole number"));
         assert!(parse_as(false, &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]).unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn reconfigure_takes_the_budget_the_preset_and_persist_out_of_the_up_flags() {
+        let Ok(Command::Reconfigure(options, args)) = parse_as(
+            false,
+            &["reconfigure", "--gpu-budget-gib", "24", "--preset=workstation", "--persist", "--context-tokens", "65536", "--state-dir", "/s"],
+        ) else {
+            panic!("reconfigure did not parse");
+        };
+        assert!(args.needs_restart() && args.persist);
+        assert_eq!(args.gpu_budget_gib, Some(24));
+        assert_eq!(args.preset, Some(crate::resources::Preset::Workstation));
+        assert_eq!(args.settings["context_tokens"], 65536);
+        // they are the restart request, not `up` options: the service is located by the remaining flags only
+        assert_eq!(options.dirs.state, std::path::PathBuf::from("/s"));
+        assert_eq!(options.gpu_budget_gib, None);
+        assert_eq!(options.preset, crate::resources::Preset::Dedicated);
+        // the budget or the preset alone is a request; nothing at all is not
+        assert!(matches!(parse_as(false, &["reconfigure", "--preset", "dedicated"]), Ok(Command::Reconfigure(..))));
+        assert!(matches!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "20"]), Ok(Command::Reconfigure(..))));
+        assert!(parse_as(false, &["reconfigure", "--persist"]).unwrap_err().contains("at least one setting"));
+        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "0"]).unwrap_err().contains("1..1024"));
+        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "many"]).unwrap_err().contains("whole number"));
+        assert!(parse_as(false, &["reconfigure", "--preset", "shared"]).unwrap_err().contains("unknown preset"));
+        assert!(parse_as(false, &["reconfigure", "--persist=yes", "--cpu-workers", "2"]).unwrap_err().contains("no value"));
+        assert!(parse_as(false, &["reconfigure", "--gpu-budget-gib", "20", "--gpu-budget-gib", "21"]).unwrap_err().contains("twice"));
     }
 
     #[test]

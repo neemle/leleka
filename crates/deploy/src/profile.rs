@@ -94,6 +94,13 @@ pub struct MemoryBudget {
     /// where the agent's next turn resumes: the slot-equivalent resume, `docs/prefix-cache.md`). Absent: the engine's default (off).
     #[serde(default)]
     pub prefix_cache_tail: Option<String>,
+    /// `--prefix-cache-block`: tokens per prefix block and chunk-grid step (a multiple of 256, at most 8192; 0 = the prefill chunk).
+    /// Only passed while the prefix cache is on.
+    #[serde(default)]
+    pub prefix_cache_block: Option<u32>,
+    /// Minutes an idle cached session is kept (`LELEKA_PREFIX_RETENTION_S`; 0 = no time limit). Only passed while the cache is on.
+    #[serde(default)]
+    pub prefix_retention_min: Option<u64>,
     /// Below this much available host memory the caches shed (`LELEKA_MEMORY_SOFT_FLOOR_MIB`).
     #[serde(default)]
     pub soft_floor_mib: Option<u64>,
@@ -130,6 +137,11 @@ impl MemoryBudget {
         {
             return Err("memory.prefix_cache_tail must be off, prompt or reply".into());
         }
+        if let Some(block) = self.prefix_cache_block
+            && (block % 256 != 0 || block > 8192)
+        {
+            return Err("memory.prefix_cache_block must be a multiple of 256, at most 8192 (0 = the prefill chunk)".into());
+        }
         if let (Some(soft), Some(hard)) = (self.soft_floor_mib, self.hard_floor_mib)
             && hard >= soft
         {
@@ -157,7 +169,17 @@ impl MemoryBudget {
         if let Some(tail) = &self.prefix_cache_tail {
             args.extend(["--prefix-cache-tail".to_owned(), tail.clone()]);
         }
+        if let Some(block) = self.prefix_cache_block
+            && self.prefix_cache_on()
+        {
+            args.extend(["--prefix-cache-block".to_owned(), block.to_string()]);
+        }
         args
+    }
+
+    /// The prefix cache is configured and not switched off (`0`).
+    pub fn prefix_cache_on(&self) -> bool {
+        self.prefix_cache_mib.as_deref().is_some_and(|mib| mib != "0")
     }
 
     /// The engine environment this section adds.
@@ -185,6 +207,9 @@ impl MemoryBudget {
             self.cache_share_percent.map(|v| v.to_string()),
         );
         put("LELEKA_MEMORY_LOCK", self.lock.clone());
+        if self.prefix_cache_on() {
+            put("LELEKA_PREFIX_RETENTION_S", self.prefix_retention_min.map(|minutes| minutes.saturating_mul(60).to_string()));
+        }
         put(
             "LELEKA_MEMORY_HEAL",
             self.heal.map(|v| if v { "1" } else { "0" }.to_owned()),

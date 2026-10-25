@@ -247,6 +247,7 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
         Ok(p) => {
             needs.expert_profile = expert_profile_state(p, &opts.dirs.assets);
             let mut engine_env = BTreeMap::new();
+            let base_profile = p.clone();
             let resources = crate::resources::compute(&facts, gpu, p, opts.preset);
             crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
             needs.resources = Some(resources);
@@ -270,6 +271,7 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
                 engine_env,
             );
             config.preset = opts.preset;
+            config.base_profile = Some(base_profile);
             let report = evaluate(&facts, p, &needs);
             (Some(config), Some(report))
         }
