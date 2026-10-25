@@ -249,11 +249,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Transport starts closed for model admission. Loading is an explicit typed
     // lifecycle command; successful configuration parsing is never model ready.
     server
-        .serve(listener, async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .serve(listener, stop_signal())
         .await?;
     Ok(())
+}
+
+/// Ctrl-C everywhere; on Windows also Ctrl-Break, which is how `leleka run` asks a child (they run in their own process
+/// groups, where Ctrl-C is not delivered) to drain and stop.
+async fn stop_signal() {
+    #[cfg(windows)]
+    if let Ok(mut break_signal) = tokio::signal::windows::ctrl_break() {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = break_signal.recv() => {}
+        }
+        return;
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Remove `--name VALUE` from `args` and return the value (`None` if absent, an error if it is repeated or has none).

@@ -35,12 +35,11 @@ const LOG_ROTATE_BYTES: u64 = 64 << 20;
 /// Set by `--hidden` (the Windows logon task): the children get no console window.
 pub static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `CREATE_NO_WINDOW` for a child of a hidden supervisor (a no-op elsewhere).
-pub fn no_window(command: &mut Command) {
+/// Windows: the long-lived children (engine, gateway, API) get their own process group, so that Ctrl-C typed in the
+/// supervisor's terminal reaches only the supervisor, which then stops them in order with Ctrl-Break (`interrupt`). No-op elsewhere.
+pub fn own_group(command: &mut Command) {
     #[cfg(windows)]
-    if HIDDEN.load(std::sync::atomic::Ordering::Relaxed) {
-        command.creation_flags(0x0800_0000);
-    }
+    command.creation_flags(0x0000_0200);
     #[cfg(not(windows))]
     let _ = command;
 }
@@ -554,7 +553,7 @@ impl Supervisor {
             Err(message) => return fail(1, message),
         };
         let mut command = Command::new(program);
-        no_window(&mut command);
+        own_group(&mut command);
         command
             .args(args)
             .stdout(Stdio::from(out))
@@ -952,7 +951,6 @@ impl Supervisor {
 
     async fn cli(&self, args: &[&str]) -> Result<(bool, String), String> {
         let mut command = Command::new(self.paths.bin("leleka-cli"));
-        no_window(&mut command);
         command
             .arg("--config")
             .arg(self.paths.daemon_config())
@@ -1322,7 +1320,15 @@ fn interrupt(child: &Child) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn interrupt(child: &Child) {
+    // The child leads its own process group (`own_group`), so its pid is the group id Ctrl-Break is aimed at.
+    if let Some(pid) = child.id() {
+        let _ = crate::winsys::send_ctrl_break(pid);
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn interrupt(_child: &Child) {}
 
 #[cfg(test)]

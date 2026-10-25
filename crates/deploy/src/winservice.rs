@@ -229,7 +229,7 @@ pub async fn run_wsl(action: ServiceAction, bridge: &Bridge, hidden: bool) -> i3
         ServiceAction::Hold => {
             if hidden {
                 #[cfg(windows)]
-                crate::winsys::detach_console();
+                crate::winsys::hide_console();
             }
             let _ = bridge.capture("systemctl", &["--user", "start", WSL_UNIT]);
             // A wsl.exe process that never ends keeps the VM (and with it the unit) alive; it ends when the task is stopped.

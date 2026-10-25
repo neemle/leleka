@@ -344,7 +344,8 @@ async fn forward(command: &str, args: &[String]) -> i32 {
     }
     match status {
         Ok(status) => {
-            if command == "up" && status.success() && !json && !args.iter().any(|a| a == "--dry-run") {
+            let prepare_only = args.windows(2).any(|w| w[0] == "--mode" && w[1] == "none") || args.iter().any(|a| a == "--mode=none");
+            if command == "up" && status.success() && !json && !prepare_only && !args.iter().any(|a| a == "--dry-run") {
                 // A service started under systemd keeps running after `up` returns: say how to reach it.
                 print_windows_summary(&session.bridge.distro, &state_dir, &api);
             }

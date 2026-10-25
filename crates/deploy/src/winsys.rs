@@ -7,8 +7,9 @@ use windows_sys::Win32::{
     Foundation::{CloseHandle, STILL_ACTIVE},
     Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
     Storage::FileSystem::GetDiskFreeSpaceExW,
+    UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
     System::{
-        Console::{CTRL_BREAK_EVENT, FreeConsole, GenerateConsoleCtrlEvent},
+        Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleWindow},
         Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
@@ -49,10 +50,16 @@ pub fn process_alive(pid: u32) -> bool {
     ok != 0 && code == STILL_ACTIVE as u32
 }
 
-/// Give up the console (the process was started by the logon task and must not show a window).
-pub fn detach_console() {
-    // SAFETY: no arguments; a process without a console is a valid state.
-    unsafe { FreeConsole() };
+/// Hide the console window (the process was started by the logon task and must not show a window). The console itself stays:
+/// the supervisor needs it to send Ctrl-Break to its children.
+pub fn hide_console() {
+    // SAFETY: no arguments; a missing console window is a valid state (null handle).
+    unsafe {
+        let window = GetConsoleWindow();
+        if !window.is_null() {
+            ShowWindow(window, SW_HIDE);
+        }
+    }
 }
 
 /// Send Ctrl-Break to the process group `group` (a child created with CREATE_NEW_PROCESS_GROUP): what a test or a tool

@@ -1075,7 +1075,16 @@ async fn shutdown_signal() {
             _ = terminate.recv() => {},
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // Ctrl-Break is how `leleka run` stops its children on Windows (they run in their own process groups).
+        let mut break_signal = tokio::signal::windows::ctrl_break().expect("install Ctrl-Break handler");
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => { result.expect("install Ctrl-C handler"); },
+            _ = break_signal.recv() => {},
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     tokio::signal::ctrl_c()
         .await
         .expect("install Ctrl-C handler");

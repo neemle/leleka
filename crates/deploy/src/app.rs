@@ -47,12 +47,12 @@ fn home_dir() -> Option<PathBuf> {
 
 /// The commands on this host itself: systemd or foreground on Linux, foreground on Windows (`--native`).
 pub async fn main_native(mut args: Vec<String>) -> i32 {
-    // `--hidden` (the logon task): no console window for this process and none for its children.
+    // `--hidden` (the logon task): hide the console window (the console itself stays, children stop through it).
     if let Some(index) = args.iter().position(|a| a == "--hidden") {
         args.remove(index);
         crate::supervisor::HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
         #[cfg(windows)]
-        crate::winsys::detach_console();
+        crate::winsys::hide_console();
     }
     let var = env_var;
     let environment = Environment {
