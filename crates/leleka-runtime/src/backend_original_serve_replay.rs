@@ -89,9 +89,18 @@ fn original_serve_replay_smoke() {
     // `scripts/quality/q_tail_gate.py` compares (the arm index plays the corpus pass).
     let force = env::var_os("LELEKA_REPLAY_FORCE").is_some();
     for (arm_index, (label, arm)) in arms.iter().enumerate() {
-    eprintln!("REPLAY-ARM start label={label} mode={arm}");
+    // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
+    let (arm_mode, arm_capacity, arm_block): (String, usize, usize) = match arm.split_once('@') {
+        Some((mode, shape)) => {
+            let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
+            (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"))
+        }
+        None => (arm.clone(), number("LELEKA_REPLAY_CAPACITY", 2048), 0),
+    };
+    let arm = &arm_mode;
+    eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block}");
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
-    config.capacity = number("LELEKA_REPLAY_CAPACITY", 2048);
+    config.capacity = arm_capacity;
     // the Original's draft vocabulary (the MTP pack directory); unset = the full head, as the daemon did without --mtp-rt-dir
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
@@ -105,6 +114,7 @@ fn original_serve_replay_smoke() {
                 Ok(other) => panic!("replay arm mode: conv | off | prompt | reply, not {other}"),
             },
             budget: if mib == "auto" { PrefixBudget::Auto } else { PrefixBudget::Bytes(mib.parse::<u64>().expect("LELEKA_REPLAY_PREFIX_MIB: auto or MiB") << 20) },
+            block_tokens: arm_block,
             ..PrefixConfig::auto()
         });
     }
