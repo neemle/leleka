@@ -77,6 +77,8 @@ if ($have + $already -lt $need) {
 function Copy-Tree([string]$from, [string]$to, [string[]]$files = @(), [switch]$Recurse) {
     $arguments = @($from, $to) + $files + @("/J", "/R:3", "/W:5", "/NJH", "/NJS", "/NDL")
     if ($Recurse) { $arguments += "/E" }
+    # Redirected to a file, robocopy would write one line per percent point: drop the progress there.
+    if ([Console]::IsOutputRedirected) { $arguments += "/NP" }
     Say "copying $from -> $to"
     & robocopy.exe @arguments
     if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE) for $from" }
