@@ -400,7 +400,7 @@ expert finite admission):
 
 The QSA stage is 2.8-3.1 % shorter in every pair (-110 ms at 100k, -250 ms at 180k, -14 ms per late chunk); the prefill wall time differs by -1.6 % (180k) and +1.0 % (100k, passes 1-3) with
 the pass-to-pass noise of the expert stream (the moe and gdn sums move by +-250 ms between passes of one arm), i.e. **not measurable end to end**. Default on (exact, never slower at stage
-level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The measured gain is the synthetic one (-21 % per launch, 0.07 ms x 384 launches per late chunk).
+level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The measured stage gain (-14 ms per late chunk) is half the synthetic one (-21 % per launch = -27 ms per late chunk: 0.07 ms x 384 launches).
 
 What grows with the position is therefore `tc scores` (the Original's tensor-core score kernel, 0.34 ms per launch at 147k: ~7 TFLOP/s on 2.4 GFLOP, a kernel of the sealed Original asset) and the
 per-chunk copy of the whole prior KV prefix into the arena stage (`kv copy_prefix`, 37 ms at 147k, DMA-bound at ~50 GB/s). Both are open (a bit-identical rewrite of the score kernel is the
@@ -432,8 +432,8 @@ VRAM taken from the expert tier". **It is not.**
    The decode is the same machine: **22.05-22.46 ms per verify round in all four arms**. The tok/s differences are the number of rounds for the same 64,288 forced tokens
    (17,668 ... 18,060), and the two 2048 arms alone differ by 3.6 % (140.6 vs 135.6), i.e. the arm-to-arm noise of this replay (tier adaptation and prefix retention are timing dependent) is larger than the
    2048 / 8192 difference (138.1 vs 136.6 pooled, -1.1 %). The live "-2 %" is context depth plus that noise, not a cost of the 8192 chunk.
-   What the chunk does cost is TTFT of warm turns: **+90 ms per warm request** (+11 %, the 60 ms of refill plus larger tail checkpoints: `prefix.export_kv` + `park_tail` 0.30 s per 40 requests
-   against 0.10 s) and what it earns is the cold reads: the two requests that re-prefilled 57.9k tokens took 31.2 s at 2048 (1,857 tok/s) and 13.1 s at 8192 (4,422 tok/s), TTFT sum -24 % at equal
+   What the chunk does cost is TTFT of warm turns: **+90 ms per warm request** (+11 %: 60 ms more refill plus larger tail checkpoints, `prefix.export_kv` + `park_tail` 0.59 s per 40 requests
+   against 0.29 s) and what it earns is the cold reads: the two requests that re-prefilled 57.9k tokens took 31.2 s at 2048 (1,857 tok/s) and 13.1 s at 8192 (4,422 tok/s), TTFT sum -24 % at equal
    re-prefill volume (B2 vs A2: 45.7 vs 60.4 s).
 
 **The loan ladder** (`original_serve_stack.rs`, `LoanTier`, `tier_for`): a chunk of at most 512 / 2048 rows borrows (and so refills) the slots of an arena laid out for that many rows instead of the full
