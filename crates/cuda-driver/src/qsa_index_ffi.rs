@@ -107,7 +107,7 @@ impl Launch {
         };if x==0||y==0{return Err(Error::InvalidQwenShape);}Ok((entry,x,y,threads,shared))
     }
 }
-#[cfg(all(feature="cuda-driver",target_os="linux",target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
 mod enabled {
     use super::*;use libc::{c_int,c_uint,c_void};
     type Load=unsafe extern "C" fn(*mut *mut c_void,*const c_void)->c_int;
@@ -177,15 +177,15 @@ mod enabled {
     }
     impl Drop for Module {fn drop(&mut self){let _=self.close_inner();}}
 }
-#[cfg(all(feature="cuda-driver",target_os="linux",target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
 pub(crate) use enabled::{Module,theta};
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 pub(crate) struct Module;
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 impl Module {
     pub(crate) fn load(_:&'static[u8],_:&'static[u8],_:&'static[u8],_:&'static[u8])->Result<Self>{Err(Error::UnsupportedPlatform)}
     pub(crate) fn launch(&self,_:Launch,_:usize,_:&mut Arguments)->Result<()>{Err(Error::UnsupportedPlatform)}
     pub(crate) fn close(self)->Result<()>{Ok(())}
 }
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 pub(crate) fn theta()->f32 {0.0} // unsupported platform refuses before any producer.

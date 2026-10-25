@@ -1032,7 +1032,7 @@ impl<R: OriginalGraphResources> Drop for OriginalGraphRegistry<'_, R> {
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "original_gpu_head_bridge.rs"]
@@ -1040,7 +1040,7 @@ mod native_head_bridge;
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "original_gpu_verify_bridge.rs"]

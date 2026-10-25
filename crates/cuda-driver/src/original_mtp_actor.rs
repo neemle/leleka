@@ -23,14 +23,14 @@
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "original_mtp_actor_loaded.rs"]
 mod loaded;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use loaded::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};

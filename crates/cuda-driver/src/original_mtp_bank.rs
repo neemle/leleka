@@ -294,6 +294,6 @@ pub fn original_mtp_draft_vocab_bytes(directory: &Path) -> Option<u64> {
     rt::observed_draft_vocab_bytes(directory)
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "original_mtp_bank_gpu.rs"]
 mod gpu_tests;

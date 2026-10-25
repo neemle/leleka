@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod mapped_enabled {
@@ -273,19 +273,19 @@ mod mapped_enabled {
 }
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub(crate) use mapped_enabled::MappedOwner;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 pub(crate) struct MappedOwner;
 #[cfg(not(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 )))]
 impl MappedOwner {

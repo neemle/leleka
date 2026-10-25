@@ -31,7 +31,7 @@ fn batch_layout(operation: Operation, tokens: usize) -> Result<qwen_ffi::Layout>
     layout.grid_y = tokens as u32;
     Ok(layout)
 }
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 mod installed {
     use super::*;
     fn slot(operation: Operation) -> Result<usize> {
@@ -215,7 +215,7 @@ impl Context<'_> {
         inject: &DeviceBuffer<'_>,
         candidate: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;
             let result = dispatcher.run(
@@ -226,7 +226,7 @@ impl Context<'_> {
             let cleanup = dispatcher.close();
             combine(result, cleanup)
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
         {
             let _ = (tokens, residual, output, inject, candidate);
             Err(Error::UnsupportedPlatform)
@@ -244,7 +244,7 @@ impl Context<'_> {
         epsilon: f32,
         output: &mut DeviceBuffer<'_>,
     ) -> Result<()> {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+        #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
         {
             let dispatcher = installed::GrBatchPreview::new(self)?;
             let result = dispatcher.run_with_epsilon(
@@ -255,7 +255,7 @@ impl Context<'_> {
             );
             combine(result, dispatcher.close())
         }
-        #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver")))]
+        #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
         {
             let _ = (tokens, residual, gamma, epsilon, output);
             Err(Error::UnsupportedPlatform)
@@ -263,5 +263,5 @@ impl Context<'_> {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use installed::GrBatchPreview as GrBatchModule;

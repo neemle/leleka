@@ -1,7 +1,7 @@
 //! Closed unified CUDA copy ABI for actual private resident checkpoint/stage owners.
 //! No public address/range API. All source owners remain borrowed until drain.
 use crate::{Context,Error,NativeBatchWorkspace,Result,combine};
-#[cfg(all(feature="cuda-driver",target_os="linux",target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64"))]
 mod enabled {
  use super::*; use std::ffi::c_void;
  type Copy=unsafe extern "C" fn(u64,u64,usize,*mut c_void)->i32;
@@ -51,6 +51,6 @@ mod enabled {
 // every `Transfer::copy*` drains its stream before returning, so no enqueued copy outlives the dlclose.
 impl Drop for Transfer{fn drop(&mut self){if !self.library.is_null(){unsafe{libc::dlclose(self.library)};self.library=std::ptr::null_mut();}}}
 }
-#[cfg(not(all(feature="cuda-driver",target_os="linux",target_pointer_width="64")))]
+#[cfg(not(all(feature="cuda-driver",any(target_os = "linux", target_os = "windows"),target_pointer_width="64")))]
 mod enabled{use super::*;pub(crate) struct Transfer;impl Transfer{pub(crate) fn new()->Result<Self>{Err(Error::LibraryUnavailable)}pub(crate) fn copy<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}pub(crate) fn copy_fenced<'ctx>(&self,_:&'ctx Context<'ctx>,_:&mut NativeBatchWorkspace<'ctx>,_:&[(u64,u64,usize)])->Result<()>{Err(Error::LibraryUnavailable)}}}
 pub(crate) use enabled::Transfer;

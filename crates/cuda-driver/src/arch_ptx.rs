@@ -73,7 +73,7 @@ pub(crate) fn companion_for(ptx: &[u8]) -> Option<&'static [u8]> {
     pinned
 }
 
-#[cfg(all(feature = "sm86", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "sm86", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod imp {
     use std::ffi::{c_int, c_void};
 
@@ -130,7 +130,7 @@ mod imp {
 
 #[cfg(all(
     feature = "sm86",
-    not(all(target_os = "linux", target_pointer_width = "64"))
+    not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))
 ))]
 mod imp {
     pub(super) fn current_cc() -> Option<(i32, i32)> {

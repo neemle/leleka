@@ -267,5 +267,5 @@ pub use prompt_device::{OriginalQsaResidentSelection,OriginalQsaResidentPromptDe
 mod resident_scalar_index;
 pub use resident_scalar_index::{OriginalQsaResidentScalarIndex,OriginalQsaResidentScalarSelection};
 
-#[cfg(all(feature="cuda-driver", target_os="linux", target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width="64"))]
 pub use resident_index::verification_commit::{OriginalVerifyQsaJournal,OriginalVerifyRope};

@@ -316,8 +316,14 @@ impl<'ctx> QsaPromptKv<'ctx> {
             // Asset fails closed before host allocation. Root charges mapped AND immutable
             // snapshot payload as separate actual host owners, never transient-cap credit.
             o.resolver = Some(Resolver::new(c, slots)?);
+            #[cfg(windows)]
+            let available = libc::physical_memory()
+                .and_then(|(_, available)| usize::try_from(available).ok())
+                .ok_or(Error::HostAllocation)?;
+            #[cfg(unix)]
             let text =
                 std::fs::read_to_string("/proc/meminfo").map_err(|_| Error::HostAllocation)?;
+            #[cfg(unix)]
             let available = text
                 .lines()
                 .find_map(|line| {

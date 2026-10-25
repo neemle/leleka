@@ -34,7 +34,7 @@ impl Context<'_> {
         let result = (|| {
             status.copy_from(&[0; 4])?;
             handles[5] = status.handle.ok_or(Error::ContextPoisoned)?;
-            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
             {
                 let guard = self.enter()?;
                 let kernel = match self.fixed_kernel(FixedOperation::GrReadFinite) {
@@ -57,11 +57,11 @@ impl Context<'_> {
                 }
                 combine(combine(launch, sync), pop)?;
             }
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver")))]
+            #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver")))]
             {
                 return Err(Error::UnsupportedPlatform);
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
             {
                 let mut bytes = [0; 4];
                 status.copy_to(&mut bytes)?;
@@ -95,7 +95,7 @@ mod tests {
 
 #[cfg(all(
     test,
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64",
     feature = "cuda-driver"
 ))]

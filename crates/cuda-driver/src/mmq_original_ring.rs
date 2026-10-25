@@ -16,18 +16,18 @@ fn skip_expert_dma() -> bool {
     *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_DIAG_SKIP_EXPERT_DMA").is_some_and(|v| v == "1"))
 }
 use host_stage::{HostStage, Job};
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "mmq_original_chunk_stream.rs"]
 mod chunk_stream;
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 use chunk_stream::{ChunkStream, Entry as StreamEntry};
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub(crate) use chunk_stream::prefetch_point;
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 pub(crate) fn prefetch_point() {}
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 struct ChunkStream;
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 impl ChunkStream {
     fn entry(&self, _: u8, _: u32) -> Option<usize> {
         None
@@ -210,7 +210,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) -> Result<()> {
         self.begin_stream_inner(read, bank, first, bytes_per_second)
     }
-    #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+    #[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
     fn begin_stream_inner(
         &mut self,
         _: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
@@ -220,7 +220,7 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
     ) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
-    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+    #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
     fn begin_stream_inner(
         &mut self,
         read: &crate::OriginalDeviceGrRead<'_, '_, 'ctx>,
@@ -369,11 +369,11 @@ impl<'ctx> OriginalMmqCopySchedule<'ctx> {
         self.stream_bank.take();
         result
     }
-    #[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+    #[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
     fn destroy_stream_events(&self, _: &[usize]) -> Result<()> {
         Ok(())
     }
-    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+    #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
     fn destroy_stream_events(&self, events: &[usize]) -> Result<()> {
         let api = crate::ffi::original_stager::Api::load()?;
         let guard = self.context.enter()?;

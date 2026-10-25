@@ -164,7 +164,7 @@ impl Context<'_> {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod installed_tests {
@@ -292,7 +292,7 @@ mod installed_tests {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "grouped_gu21_gu23_gpu.rs"]
@@ -301,7 +301,7 @@ mod grouped_gu21_gu23_gpu;
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "grouped_gu21_gu23_nc4_gpu.rs"]

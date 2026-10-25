@@ -1,0 +1,23 @@
+[package]
+name = "leleka-libc-shim"
+version = "0.1.0"
+description = "Windows stand-in for the handful of libc symbols the CUDA-facing crates use (dlopen family, mlock, page size, rlimit). Consumers rename it to `libc` on Windows only."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "leleka_libc_shim"
+path = "src/lib.rs"
+
+[target.'cfg(windows)'.dependencies]
+libc = "=0.2.190"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_Security", "Win32_Storage_FileSystem"] }
+
+# Unsafe is the point of this crate: every block carries a SAFETY comment.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

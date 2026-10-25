@@ -23,6 +23,10 @@ sm86 = []
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 libc = "=0.2.190"
 
+# Windows: the dlopen family and friends come from a shim; lib.rs aliases it to `libc` so the call sites stay identical.
+[target.'cfg(windows)'.dependencies]
+leleka-libc-shim = { path = "../libc-shim" }
+
 [dev-dependencies]
 serde_json = "1"
 

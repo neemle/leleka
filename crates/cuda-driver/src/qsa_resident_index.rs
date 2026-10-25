@@ -178,6 +178,6 @@ impl Drop for OriginalQsaIndexBatch<'_, '_, '_>{fn drop(&mut self){if let Some(b
 // whole batch never runs Drop and leaves in_flight latched.
 self.owner.in_flight=false;}}
 
-#[cfg(all(feature="cuda-driver", target_os="linux", target_pointer_width="64"))]
+#[cfg(all(feature="cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width="64"))]
 #[path="qsa_verification_commit.rs"]
 pub(crate) mod verification_commit;

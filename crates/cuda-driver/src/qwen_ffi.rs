@@ -2000,7 +2000,7 @@ pub(super) fn mock_asset(operation: Operation) -> Asset {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub(crate) fn q6_batch_preview_ptx() -> Result<&'static [u8]> {
     const PTX: &[u8] = concat!(include_str!("q6_batch_preview.ptx"), "\0").as_bytes();
     const PIN: [u8; 32] = [

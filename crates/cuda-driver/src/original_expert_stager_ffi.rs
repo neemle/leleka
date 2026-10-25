@@ -382,6 +382,7 @@ impl ExpertFileMap {
     pub(crate) fn open(
         owner: &leleka_model_format::qwen4exp::FileExpertSourceLease,
     ) -> Result<Self> {
+        #[cfg(unix)]
         use std::os::fd::AsRawFd;
         owner.validate_current().map_err(|_| Error::InvalidSize)?;
         let bytes = usize::try_from(owner.indexed_bytes()).map_err(|_| Error::InvalidSize)?;
@@ -392,6 +393,7 @@ impl ExpertFileMap {
         // all workers and DMA. Published stable-source contract forbids in-place writes.
         // Audit RISK: a file truncated after the `validate_current` checks faults (SIGBUS) on the
         // missing pages; this is the same contract as `VerifiedGgufFile`, not detectable here.
+        #[cfg(unix)]
         let ptr = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
@@ -402,9 +404,22 @@ impl ExpertFileMap {
                 0,
             )
         };
+        #[cfg(unix)]
         if ptr == libc::MAP_FAILED {
             return Err(Error::HostAllocation);
         }
+        // Windows: a read-only view of the whole file (CreateFileMapping + MapViewOfFile); the same contract as the Linux mmap above.
+        #[cfg(windows)]
+        let ptr = {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: the admitted regular-file handle, retained by Source through all workers and DMA.
+            unsafe { libc::map_file_readonly(owner.file().as_raw_handle().cast(), 0, bytes) }
+        };
+        #[cfg(windows)]
+        if ptr.is_null() {
+            return Err(Error::HostAllocation);
+        }
+        #[cfg(unix)]
         if ptr.is_null() {
             // SAFETY: `ptr` is the mapping (at address 0) that `mmap` just returned, `bytes` the length mapped; nothing references it yet.
             unsafe {
@@ -432,8 +447,13 @@ impl Drop for ExpertFileMap {
     fn drop(&mut self) {
         // SAFETY: exact base/length `mmap` returned. Every `&[u8]` from `part` borrows `&self`; the raw addresses copied into worker `CopyJob`s
         // are only dereferenced until the stager has joined its workers (`close_inner`), which happens before the `Source` holding this map drops.
+        #[cfg(unix)]
         unsafe {
             libc::munmap(self.address as *mut c_void, self.bytes);
+        }
+        #[cfg(windows)]
+        unsafe {
+            libc::unmap_file(self.address as *mut c_void);
         }
     }
 }
@@ -485,6 +505,19 @@ mod tests {
     /// `part` is the only way a worker source slice is made from the mapping.
     #[test]
     fn expert_file_map_part_is_bounded_by_the_mapping() {
+        #[cfg(windows)]
+        let ptr = {
+            use std::os::windows::io::AsRawHandle;
+            let path = std::env::temp_dir().join(format!("leleka-expert-map-{}.bin", std::process::id()));
+            std::fs::write(&path, vec![7u8; 8192]).unwrap();
+            let file = std::fs::File::open(&path).unwrap();
+            // SAFETY: a live handle; the view is unmapped by the map's own Drop (the file may be deleted afterwards).
+            let view = unsafe { libc::map_file_readonly(file.as_raw_handle().cast(), 0, 8192) };
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            view
+        };
+        #[cfg(unix)]
         // SAFETY: anonymous private mapping; unmapped by the map's own Drop.
         let ptr = unsafe {
             libc::mmap(
@@ -496,7 +529,10 @@ mod tests {
                 0,
             )
         };
+        #[cfg(unix)]
         assert_ne!(ptr, libc::MAP_FAILED);
+        #[cfg(windows)]
+        assert!(!ptr.is_null());
         let map = ExpertFileMap { address: ptr as usize, bytes: 8192 };
         assert_eq!(map.part(0, 8192).unwrap().len(), 8192);
         assert_eq!(map.part(8191, 1).unwrap().len(), 1);

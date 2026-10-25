@@ -349,8 +349,12 @@ impl<'ctx> NativeParity<'ctx> {
         }
         first(admit, pop)?;
         let old = std::env::var_os("STRATA_OLD_IQ_MMVQ").is_some_and(|x| {
+            #[cfg(unix)]
             use std::os::unix::ffi::OsStrExt;
+            #[cfg(unix)]
             let b = x.as_bytes();
+            #[cfg(not(unix))]
+            let b = x.as_encoded_bytes();
             !b.is_empty() && b[0] != b'0'
         });
         Ok(Self {

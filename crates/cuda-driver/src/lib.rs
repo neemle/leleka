@@ -9,6 +9,10 @@
 #![deny(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+// Windows: `libc::dlopen` and friends resolve to the shim (Linux keeps the real libc crate).
+#[cfg(windows)]
+extern crate leleka_libc_shim as libc;
+
 
 /// Bring-up tracing: `LELEKA_BRINGUP_TRACE` set (any value) enables the `DBG`/`PROBE` diagnostics on stderr.
 /// Off by default so production serving prints nothing extra.
@@ -95,19 +99,19 @@ pub use original_mtp_loader::{
 };
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_mtp_actor::{OriginalMtpActor, OriginalMtpLoadEvidence, OriginalMtpLoadMeter};
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod original_mtp_draft_head;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_mtp_draft_head::OriginalMtpDraftHead;
@@ -141,14 +145,14 @@ pub mod experimental;
 pub mod command_profile;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub mod experimental_gpu;
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "experimental_gpu_smoke.rs"]
@@ -168,30 +172,30 @@ pub mod s_gemv_legacy;
 pub mod closed_kernels;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub mod closed_kernels_gpu;
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "closed_kernels_gpu_smoke.rs"]
 mod closed_kernels_gpu_smoke;
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod original_prefill_schedule_crosscheck;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub mod kar_decode_levels_gpu;
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_arch = "x86_64"
 ))]
 #[path = "kar_decode_levels_gpu_smoke.rs"]
@@ -2424,17 +2428,17 @@ impl Drop for DeviceBuffer<'_> {
     }
 }
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "moe_down_pack_gpu.rs"]
 mod moe_down_pack_gpu_tests;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "ple_value_full_gpu.rs"]
 mod ple_value_full_gpu_tests;
 
 #[cfg(test)]
 mod tests {
-    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     #[test]
     #[ignore = "Root-only original-first owned whole-buffer readback proof"]
     fn owned_readback_original_first_preserves_gdn_extents_and_raw_words() {
@@ -2511,7 +2515,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     #[test]
     #[ignore = "Root-only installed driver partial-copy guard proof"]
     fn checked_subspan_real_copy_preserves_untouched_bytes() {
@@ -2684,7 +2688,7 @@ mod tests {
     }
     #[cfg(all(
         feature = "cuda-driver",
-        not(all(target_os = "linux", target_pointer_width = "64"))
+        not(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))
     ))]
     #[test]
     fn unsupported_load_rejects_before_driver_use() {
@@ -2923,7 +2927,7 @@ mod family_tests {
 
     #[cfg(all(
         feature = "cuda-driver",
-        target_os = "linux",
+        any(target_os = "linux", target_os = "windows"),
         target_pointer_width = "64"
     ))]
     #[test]
@@ -3039,16 +3043,16 @@ mod family_tests {
 }
 
 // Isolated preview only; absent from the serving qualification map.
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub mod q6_layer_preview;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::batch_gr_preview::GrBatchModule;
 
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "grouped_down_columns_gpu.rs"]
@@ -3063,18 +3067,18 @@ pub use qwen_dispatch::qwen_shared_tail::{
 pub use qwen_dispatch::gdn_closed_queue::{
     GdnQueueStage, GdnRowCompletion, GdnRowPrefix, GdnRowQueue,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_fused_t1::{
     GDN_FUSED_T1_PERSISTENT_BYTES, GDN_FUSED_T1_STATE_BYTES, GdnFusedCompletion, GdnFusedPrefix,
     GdnFusedStage, GdnFusedT1,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gdn_native_batch::{
     GDN_BATCH_EPSILON, GDN_BATCH_MAX_TOKENS, GdnBatchCompletion, GdnBatchPrefix, GdnBatchStage,
     GdnGemm, GdnNativeFormat, GdnPrefillBatch, GdnStream, GemmShape, OriginalGdnPromptDevice,
     OriginalGdnPromptWeights,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::moe_prefill_batch::{
     MOE_BATCH_MAX_TOKENS, MOE_BATCH_SCRATCH_BYTES, MoeBatchCompletion, MoeBatchPrefix,
     MoeBatchStage, MoePrefillBatch, MoeRouteBatch,
@@ -3083,7 +3087,7 @@ pub use qwen_dispatch::mtp_input_workspace::{
     MtpInputCompletion, MtpInputPrefix, MtpInputRefusal, MtpInputWorkspace,
 };
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "cuda-driver"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64", feature = "cuda-driver"))]
 pub use qwen_dispatch::gr_batch_inject_workspace::{
     GR_BATCH_INJECT_WORKSPACE_BYTES, GrBatchInjectShape, GrBatchInjectWorkspace,
 };
@@ -3123,26 +3127,26 @@ pub use ple_batch_queue::{
 
 mod native_batch_workspace;
 pub use native_batch_workspace::{NATIVE_BATCH_WORKSPACE_BYTES, NativeBatchWorkspace};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod gdn_batch_gemm;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use gdn_batch_gemm::NativeGdnGemm;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_native_batch;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_native_batch::{
     QSA_NATIVE_BATCH_BYTES, QsaNativeBatchWorkspace, QsaNativeKind, QsaNativePacking,
     QsaNativeProjections,
 };
 
 // Literal Original QSA prompt index assets share the admitted native stream.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unsafe_code)]
 mod qsa_index_ffi;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prompt_index;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_index::{
     OriginalQsaDeviceSelection, OriginalQsaPromptDevice, OriginalQsaPromptWeights,
     QSA_PROMPT_INDEX_BYTES, QsaPromptIndexPrefix, QsaPromptIndexState, QsaPromptIndexWorkspace,
@@ -3150,53 +3154,53 @@ pub use qsa_prompt_index::{
 };
 
 // Genuine page4 INT8 owners and literal Original prompt/decode programs.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_native_decode;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prompt_attention;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unsafe_code)]
 mod qsa_prompt_attention_ffi;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[allow(unsafe_code)]
 mod qsa_prompt_host_ffi;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prompt_kv;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod qsa_prompt_resolver;
 pub use qsa_prompt_resolver::KvStreamCounters;
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod kv_stream_gpu;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_native_decode::{QSA_NATIVE_DECODE_BYTES, QsaNativeDecode, QsaNativeDecodeCompletion};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_attention::{
     QSA_PROMPT_ATTENTION_BYTES, QsaAttentionInputs, QsaPromptAttention,
     QsaPromptAttentionCompletion,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_kv::{
     CompletedQsaKvAppend, QSA_PROMPT_MAPPED_HOST_BYTES, QSA_PROMPT_MAX_SNAPSHOT_METADATA_BYTES,
     QSA_PROMPT_MAX_SNAPSHOT_PAYLOAD_BYTES, QSA_PROMPT_RESIDENT_BYTES, QSA_PROMPT_STAGE_BYTES,
     QsaKvInputs, QsaKvOwnerId, QsaKvSnapshot, QsaPromptKv, QsaPromptStage,
 };
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_native_decode::OriginalQsaResidentDecodeCompletion;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_attention::OriginalQsaResidentAttention;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_index::{
     OriginalQsaIndexBatch, OriginalQsaIndexCheckpoint, OriginalQsaResidentIndex,
     OriginalQsaResidentPromptDevice, OriginalQsaResidentScalarIndex,
     OriginalQsaResidentScalarSelection, OriginalQsaResidentSelection,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 pub use qsa_prompt_kv::{
     OriginalQsaMappedAppend, OriginalQsaMappedJournal, OriginalQsaMappedPrefix,
     OriginalQsaResidentTransport,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 mod moe_prompt_packet_copy;
 mod qsa_native_gate;
 pub use qsa_native_gate::QsaNativeGate;
@@ -3223,7 +3227,7 @@ pub use native_prompt_device::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use mtp_dense_kv::OriginalMtpSkippedPrefix;
@@ -3233,7 +3237,7 @@ pub use mtp_dense_kv::{
 };
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use mtp_dense_kv::{
@@ -3244,13 +3248,13 @@ pub use mtp_dense_kv::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod original_expert_stager;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_expert_stager::{
@@ -3261,20 +3265,20 @@ pub use original_expert_stager::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod native_parity;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[allow(unsafe_code)]
 mod native_parity_ffi;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use native_parity::{
@@ -3284,7 +3288,7 @@ pub use native_parity::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use mtp_dense_kv::{
@@ -3294,17 +3298,17 @@ pub use mtp_dense_kv::{
 
 /// `LELEKA_CHAIN` selects the chain-kernel group `mtp` (claude/chain-kernels): the draft step reads the hyper-connections with the
 /// staged variant the Original runs on this card (bit-identical to the plain one) and uses the load-hoisted attention kernels.
-#[cfg(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 pub fn chain_selects_mtp() -> bool {
     original_verify::chain::flags().mtp
 }
-#[cfg(not(all(feature = "cuda-driver", target_os = "linux", target_pointer_width = "64")))]
+#[cfg(not(all(feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64")))]
 pub fn chain_selects_mtp() -> bool {
     false
 }
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_gpu_schedule::OriginalStreamDrained;
@@ -3312,13 +3316,13 @@ pub use original_gpu_schedule::capture_timing as original_capture_timing;
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod native_head;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use native_head::{
@@ -3330,13 +3334,13 @@ pub use native_head::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod original_file_expert_source;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_file_expert_source::{
@@ -3346,13 +3350,13 @@ pub use original_file_expert_source::{
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub(crate) mod original_verify;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
@@ -3366,7 +3370,7 @@ pub use original_verify::{
 // Live verifier release/diagnostic owner, profile report and completed-logit readout.
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
@@ -3379,7 +3383,7 @@ pub use original_verify::{
 };
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_verify::{
@@ -3394,14 +3398,14 @@ pub use original_verify::{
 };
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use qsa_prompt_index::{OriginalVerifyQsaJournal, OriginalVerifyRope};
 #[cfg(all(
     feature = "cuda-driver",
     feature = "expert-tier-probe",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_verify::{OriginalExpertTierProbe, expert_probe_geometry};
@@ -3409,13 +3413,13 @@ pub use original_verify::{OriginalExpertTierProbe, expert_probe_geometry};
 // Which compiled assets the Original serve stack needs, and which of them are sealed in this build.
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod original_serve_assets;
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 pub use original_serve_assets::{
@@ -3425,7 +3429,7 @@ pub use original_serve_assets::{
 // Session-lineage reads over the verifier QSA journal (see the file header).
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 mod original_serve_access;

@@ -269,6 +269,6 @@ impl Command {
     }
 }
 
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "ple_closed_queue_gpu.rs"]
 mod gpu;

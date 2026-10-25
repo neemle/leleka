@@ -337,7 +337,7 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
 /// Model-free GPU proof of the one-token-prompt fix: a journal no prompt append has touched refuses the window
 /// capture until `ensure_resolver`, which initialises the resolver WITHOUT changing the epoch (prefixes minted
 /// before stay valid, unlike `reset`) and is idempotent.
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod resolver_tests {
     use super::*;
 
@@ -379,7 +379,7 @@ mod resolver_tests {
 /// Model-free GPU proof of the prefix-cache transfer (`docs/prefix-cache.md`): parked host K/V pages and index rows
 /// written back into a journal / index come out byte for byte, the ends and coverage follow, the resolver is reset
 /// when cells were written, and a span can be written back in pieces.
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 mod parked_tests {
     use super::*;
     use crate::OriginalQsaResidentIndex;

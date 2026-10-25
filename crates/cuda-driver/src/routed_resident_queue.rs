@@ -485,7 +485,7 @@ impl Command {
 #[cfg(all(
     test,
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[path = "routed_resident_queue_gpu.rs"]

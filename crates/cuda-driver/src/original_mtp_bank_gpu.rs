@@ -120,7 +120,7 @@ fn rt_bank_places_every_tensor_and_the_expert_chunks_exactly() {
 
 #[cfg(all(
     feature = "cuda-driver",
-    target_os = "linux",
+    any(target_os = "linux", target_os = "windows"),
     target_pointer_width = "64"
 ))]
 #[test]

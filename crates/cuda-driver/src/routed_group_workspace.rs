@@ -109,7 +109,7 @@ impl Drop for RoutedGroupWorkspace<'_> {
     fn drop(&mut self) { let _ = self.release(); }
 }
 
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
 #[path = "routed_group_workspace_gpu.rs"]
 mod gpu;
 
@@ -480,6 +480,6 @@ impl RoutedColumnsLoan<'_, '_, '_, '_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda-driver", target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "routed_columns_loan_gpu.rs"]
 mod loan_gpu;
