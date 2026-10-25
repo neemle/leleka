@@ -133,6 +133,30 @@
    "sm86_sha256": "54a33146558ef76c817fc8e556f709228f90e2ccd6565f57c4f8ec4646e6c442"
   },
   {
+   "entries": 19,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "chain_window.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    },
+    {
+     "rule": "min_relu",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 2336313,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/chain_window.ptx",
+   "sm120_sha256": "624235394b7454b5649227ad0f704cfa110b007376b5e3b4d0ac225ae18e4a87",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 2336332,
+   "sm86_sha256": "3b27942cb9121af1a8c58453709d1d64527399c52948727505fdcc3b9980e698"
+  },
+  {
    "entries": 1,
    "isa": "9.2",
    "method": "retarget",
@@ -1624,7 +1648,7 @@
    "ptxas": "ok",
    "recipe": "precise",
    "recipe_confidence": "entries+flag-mode",
-   "retarget_rejected": "ptxas /home/para/laptop/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/laptop/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
+   "retarget_rejected": "ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
    "rules": [],
    "sm120_bytes": 1343875,
    "sm120_nvcc": "13.0.88",
@@ -2026,6 +2050,46 @@
    "entries": 1,
    "isa": "9.2",
    "method": "retarget",
+   "name": "original_verify_window_pcie.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 7687,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_pcie.ptx",
+   "sm120_sha256": "cbeb323f7647682fee9ed3f12fb7b7a5b3eb192f2166c6ec96b81d55c3bab9d1",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 7686,
+   "sm86_sha256": "985bbfc87791bd96a2cf6132ce7e499b90ebfe7a310ee1c5781c49afd1964f67"
+  },
+  {
+   "entries": 6,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "original_verify_window_pcie_fast.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 71051,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/original_verify_window_pcie_fast.ptx",
+   "sm120_sha256": "7407859f8d8881663f3a646ebe288c31138cce3227c1c5d9e2e592648ed77aea",
+   "sm120_stored_nul": true,
+   "sm86_bytes": 71050,
+   "sm86_sha256": "23481b50af2c501b04edc1e9d4a38535cf838846aa57d44f0bcf2c2dc7f3d1a3"
+  },
+  {
+   "entries": 1,
+   "isa": "9.2",
+   "method": "retarget",
    "name": "original_verify_window_qsa_gate.ptx",
    "ptxas": "ok",
    "rules": [
@@ -2150,8 +2214,8 @@
    "ptxas": "ok",
    "rules": [
     {
-     "count": 1,
-     "rule": "target"
+     "rule": "target",
+     "count": 1
     }
    ],
    "sm120_bytes": 112485,
@@ -2321,6 +2385,26 @@
    "sm120_stored_nul": true,
    "sm86_bytes": 12389,
    "sm86_sha256": "5ff2931901099c2cfdb6039456522a1e1c26ae32b61fdf69fbeed9c2ca02dd1e"
+  },
+  {
+   "entries": 2,
+   "isa": "9.2",
+   "method": "retarget",
+   "name": "qsa_late.ptx",
+   "ptxas": "ok",
+   "rules": [
+    {
+     "rule": "target",
+     "count": 1
+    }
+   ],
+   "sm120_bytes": 26496,
+   "sm120_nvcc": "13.2.86",
+   "sm120_path": "crates/cuda-driver/src/qsa_late.ptx",
+   "sm120_sha256": "6168e052bb23c0544ff29e941006dd873a0bf1c0aef19828091f5663430aeb91",
+   "sm120_stored_nul": false,
+   "sm86_bytes": 26495,
+   "sm86_sha256": "e41db0830ffffd967a142efc0d4cd78efb24ecae7e96f32008f116a7595066e8"
   },
   {
    "entries": 3,

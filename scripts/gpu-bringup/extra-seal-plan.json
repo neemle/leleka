@@ -759,6 +759,34 @@
       },
       "group": "chain-window",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/qsa_late.cu",
+      "ptx": "crates/cuda-driver/src/qsa_late.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--ftz=false",
+        "--prec-div=true",
+        "--prec-sqrt=true",
+        "--fmad=true"
+      ],
+      "policy": "precise (integer and comparison arithmetic only; the recipe of prefill_stage)",
+      "entries": [
+        "leleka_qsa_topk_fast",
+        "leleka_qsa_score_scan_fast"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "qsa_late.rs": [
+          "PIN.source_sha256",
+          "PIN.ptx_sha256"
+        ]
+      },
+      "group": "qsa-late",
+      "optional": false
     }
   ]
 }

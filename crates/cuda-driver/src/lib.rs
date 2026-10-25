@@ -3220,6 +3220,8 @@ pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
 
 mod native_prompt_device;
 mod prefill_stage;
+mod qsa_late;
+pub use qsa_late::set_override as set_qsa_late_override;
 pub use native_prompt_device::{
     OriginalDeviceBlock, OriginalDeviceGrRead, OriginalDeviceNormedResidual,
     OriginalDeviceResidual, OriginalPleHistory, OriginalPromptDevice, PromptInputStage,
@@ -3357,6 +3359,19 @@ pub(crate) mod original_verify;
 #[cfg(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+pub use original_verify::chain::set_down_override as set_chain_down_override;
+/// Without the Linux driver there is no chain window: the override is a no-op.
+#[cfg(not(all(
+    feature = "cuda-driver",
+    target_os = "linux",
+    target_pointer_width = "64"
+)))]
+pub fn set_chain_down_override(_: i8) {}
+#[cfg(all(
+    feature = "cuda-driver",
+    target_os = "linux",
     target_pointer_width = "64"
 ))]
 pub use original_verify::{

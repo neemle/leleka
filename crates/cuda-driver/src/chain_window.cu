@@ -598,6 +598,90 @@ CHAIN_GR_DOWN(4, 3)
 CHAIN_GR_DOWN(8, 2) CHAIN_GR_DOWN(8, 3) CHAIN_GR_DOWN(8, 4)
 
 // ------------------------------------------------------------------------------------------------------------------
+// hyper-connection DOWN projection tiled over rows AND tokens: a block handles W rows (one per warp) and TPB tokens (grid.y = ceil(T / TPB)),
+// so the 324 rows x T tokens spread over every SM instead of 41 (the per-block cost is the instruction stream of 8 rows x all tokens plus
+// the staging of every token's activations).  Per (row, token) the arithmetic is the one above (bit-identical).
+// ------------------------------------------------------------------------------------------------------------------
+namespace {
+template <int W>
+__device__ __forceinline__ void stage_tile_tp(const GrMulti& m, int k0, int Tn, int h, float4* buf, int t) {
+    for (int i = t; i < Tn * (H_TILE / 4); i += W * 32) {
+        const int k = i / (H_TILE / 4), s4 = i - k * (H_TILE / 4);
+        const float* src = m.xn + (size_t) (k0 + k) * D + (size_t) h * H_TILE + (size_t) s4 * 4;
+        cp_async16(buf + (size_t) k * (H_TILE / 4) + (s4 & 1) * (H_TILE / 8) + (s4 >> 1), src);
+    }
+}
+
+template <int W, int NB, int TPB>
+__device__ __forceinline__ void gr_down_tp_body(const GrMulti& m) {
+    extern __shared__ __align__(16) float4 hbuf[];  // NB x [Tn][2][160] float4
+    const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const int k0 = blockIdx.y * TPB;
+    const int Tn = min(TPB, m.T - k0);
+    const int row = blockIdx.x * W + warp;
+    const bool inject = row >= LR;
+    const bool active = row < DOWN_ROWS && !(inject && m.a[0].w_inject == nullptr);
+    const uint16_t* wrow = (inject ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (active ? (inject ? row - LR : row) : 0) * D;
+    const uint4* w4 = reinterpret_cast<const uint4*>(wrow);
+    const size_t buf_f4 = (size_t) Tn * (H_TILE / 4);
+    float acc[TPB];
+#pragma unroll
+    for (int k = 0; k < TPB; ++k) acc[k] = 0.0f;
+    uint4 wv[N_HTILES][HQ];
+    if (active) {
+#pragma unroll
+        for (int h = 0; h < N_HTILES; ++h)
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) wv[h][q] = __ldg(w4 + h * (H_TILE / 8) + lane + 32 * q);
+    }
+#pragma unroll
+    for (int b = 0; b < NB - 1; ++b) {
+        stage_tile_tp<W>(m, k0, Tn, b, hbuf + b * buf_f4, t);
+        cp_async_commit();
+    }
+#pragma unroll
+    for (int h = 0; h < N_HTILES; ++h) {
+        cp_async_wait<NB - 2>();
+        __syncthreads();
+        const float4* cur = hbuf + (h % NB) * buf_f4;
+        if (active) {
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) {
+                const int j = lane + 32 * q;
+#pragma unroll
+                for (int k = 0; k < TPB; ++k) {
+                    if (k < Tn) {
+                        const float4* pk = cur + (size_t) k * (H_TILE / 4);
+                        acc[k] += dot8v(wv[h][q], pk[j], pk[H_TILE / 8 + j]);
+                    }
+                }
+            }
+        }
+        __syncthreads();
+        if (h + NB - 1 < N_HTILES) stage_tile_tp<W>(m, k0, Tn, h + NB - 1, hbuf + ((h + NB - 1) % NB) * buf_f4, t);
+        cp_async_commit();
+    }
+    if (!active) return;
+    float s[TPB];
+#pragma unroll
+    for (int k = 0; k < TPB; ++k) s[k] = k < Tn ? warp_sum(acc[k]) : 0.0f;
+#pragma unroll
+    for (int k = 0; k < TPB; ++k) {
+        if (k >= Tn || lane != k) continue;
+        if (inject) {
+            m.a[k0 + k].inject_out[row - LR] = s[k];
+        } else {
+            const float x = s[k] / (float) HC;
+            m.a[k0 + k].lo[row] = x / (1.0f + __expf(-x));
+        }
+    }
+}
+}  // namespace
+
+extern "C" __global__ void __launch_bounds__(256) chain_gr_down_t2w8_nb4(GrMulti m) { gr_down_tp_body<8, 4, 2>(m); }
+
+
+// ------------------------------------------------------------------------------------------------------------------
 // small fusions (group `tiny`)
 // ------------------------------------------------------------------------------------------------------------------
 namespace {

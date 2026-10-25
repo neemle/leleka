@@ -278,15 +278,16 @@ static void test_gr() {
     }
 
     // ---- the new down projection shapes: exactness against the Original's staged kernel, then timing
-    struct DV { const char* name; int W, NB; CUfunction f; };
-    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 0}, {"w8_nb2", 8, 2, 0}, {"w8_nb3", 8, 3, 0}, {"w8_nb4", 8, 4, 0}};
+    struct DV { const char* name; int W, NB, R; CUfunction f; int TP = 0; };
+    std::vector<DV> dvs = {{"w4_nb3", 4, 3, 1, 0}, {"w8_nb2", 8, 2, 1, 0}, {"w8_nb3", 8, 3, 1, 0}, {"w8_nb4", 8, 4, 1, 0}, {"t2w8_nb4", 8, 4, 1, 0, 2}};
     for (auto& v : dvs) {
         char nm[64]; snprintf(nm, sizeof nm, "chain_gr_down_%s", v.name);
         v.f = get_fn(mChain, nm);
         CU(cuFuncSetAttribute(v.f, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
     }
-    auto dshared = [](int T, int NB) { return (unsigned)(NB * T * 5120); };
-    for (int T : {1, 4, 6, 8}) {
+    auto dshared = [](int T, int NB, int TP = 0) { return (unsigned)(NB * (TP ? std::min(TP, T) : T) * 5120); };
+    auto dgy = [](int T, int TP) { return (unsigned)(TP ? (T + TP - 1) / TP : 1); };
+    for (int T : {1, 2, 3, 4, 5, 6, 7, 8}) {
         for (int apply = 0; apply < 2; ++apply) {
             GrState base, a; gr_alloc(base, T); gr_alloc(a, T);
             std::vector<float> rh((size_t)T * 10240), bh((size_t)T * 2560), ih((size_t)T * 4);
@@ -296,11 +297,11 @@ static void test_gr() {
             auto wa = multi_words(a, W[0], apply); void* pa[] = {wa.data()};
             launch(fSplit, T, 4, 256, 0, pa); launch(fStaged, 41, 1, 256, T * 2 * 1280 * 4, pa); launch(fUp, 160, 1, 256, 0, pa);
             for (auto& v : dvs) {
-                if (dshared(T, v.NB) > 99 * 1024) continue;
+                if (dshared(T, v.NB, v.TP) > 99 * 1024) continue;
                 GrState d; gr_alloc(d, T); gr_copy_in(d, base);
                 auto wd = multi_words(d, W[0], apply); void* pd[] = {wd.data()};
                 launch(fSplit, T, 4, 256, 0, pd);
-                launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), pd);
+                launch(v.f, (324 + v.W * v.R - 1) / (v.W * v.R), dgy(T, v.TP), v.W * 32, dshared(T, v.NB, v.TP), pd);
                 launch(fUp, 160, 1, 256, 0, pd);
                 CU(cuStreamSynchronize(g_s));
                 char tag[96]; snprintf(tag, sizeof tag, "gr_down %s T=%d apply=%d", v.name, T, apply);
@@ -317,8 +318,8 @@ static void test_gr() {
         double t0 = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(fStaged, 41, 1, 256, T * 2 * 1280 * 4, p); }, 96);
         printf("RESULT gr_down_time T=%d old_staged us=%.3f\n", T, t0);
         for (auto& v : dvs) {
-            if (dshared(T, v.NB) > 99 * 1024) continue;
-            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(v.f, (324 + v.W - 1) / v.W, 1, v.W * 32, dshared(T, v.NB), p); }, 96);
+            if (dshared(T, v.NB, v.TP) > 99 * 1024) continue;
+            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(v.f, (324 + v.W * v.R - 1) / (v.W * v.R), dgy(T, v.TP), v.W * 32, dshared(T, v.NB, v.TP), p); }, 96);
             printf("RESULT gr_down_time T=%d %s us=%.3f\n", T, v.name, t);
         }
     }
@@ -339,6 +340,15 @@ static void test_gr() {
         run("new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nUp8, 320, 1, 256, 0, p); });
         run("new_split+old_down+new_up16", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(fStaged, 41, 1, 256, shared, p); launch(nUp16, 160, 1, 256, 0, p); });
         run("new_split+old_down+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(fStaged, 41, 1, 256, shared, p); launch(nUp8, 320, 1, 256, 0, p); });
+        {
+            // the shipped chain: split + tiled down + up8 (the prefetching split variant of job p33 measured 20.7 us for the split alone and was dropped)
+            CUfunction nDown = get_fn(mChain, "chain_gr_down_t2w8_nb4");
+            unsigned dsh = 4 * std::min(2, T) * 5120, gy = (T + 1) / 2;
+            CUfunction nDownW8 = get_fn(mChain, "chain_gr_down_w8_nb3");
+            CU(cuFuncSetAttribute(nDownW8, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
+            run("new_split+w8_nb3+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(nDownW8, 41, 1, 256, 3 * T * 5120, p); launch(nUp8, 320, 1, 256, 0, p); });
+            run("new_split+t2w8+new_up8", [&](int i) { void* p[] = {ws[i % NS].data()}; launch(nSplit, T, 4, 256, 0, p); launch(nDown, 41, gy, 256, dsh, p); launch(nUp8, 320, 1, 256, 0, p); });
+        }
     }
 }
 
@@ -576,6 +586,35 @@ static void test_grprof(const std::string& dir) {
     }
 }
 
+static void test_grdiag(const std::string& dir) {
+    CUmodule m = load_module(dir + "/gr_prof.ptx");
+    const int NS = 12;
+    std::vector<GrWeights> W(NS);
+    {
+        std::vector<float> nh(10240); for (auto& v : nh) v = 0.5f + fabsf(rndf());
+        std::vector<uint16_t> dh((size_t)320 * 10240), uh((size_t)10240 * 320), ih((size_t)4 * 10240);
+        for (auto& v : dh) v = bf16_of(rndf() * 0.02f); for (auto& v : uh) v = bf16_of(rndf() * 0.2f); for (auto& v : ih) v = bf16_of(rndf() * 0.02f);
+        for (int s = 0; s < NS; ++s) {
+            W[s].norm.alloc(10240 * 4); W[s].down.alloc(dh.size() * 2); W[s].up.alloc(uh.size() * 2); W[s].inject.alloc(ih.size() * 2);
+            W[s].norm.put(nh.data(), 10240 * 4); W[s].down.put(dh.data(), dh.size() * 2); W[s].up.put(uh.data(), uh.size() * 2); W[s].inject.put(ih.data(), ih.size() * 2);
+        }
+    }
+    for (int T : {4, 6}) {
+        GrState s; gr_alloc(s, T);
+        std::vector<float> rh((size_t)T * 10240); for (auto& v : rh) v = rndf() * 3; s.R.put(rh.data(), rh.size() * 4);
+        std::vector<std::vector<uint64_t>> ws(NS);
+        for (int i = 0; i < NS; ++i) ws[i] = multi_words(s, W[i], false);
+        const char* names[] = {"m0_full", "m1_no_weight_loads", "m2_no_activations", "m3_neither"};
+        for (int d = 0; d < 4; ++d) {
+            char nm[32]; snprintf(nm, sizeof nm, "gr_diag_m%d", d);
+            CUfunction f = get_fn(m, nm);
+            CU(cuFuncSetAttribute(f, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 99 * 1024));
+            double t = time_graph([&](int i) { void* p[] = {ws[i % NS].data()}; launch(f, 41, 1, 256, 3 * T * 5120, p); }, 96);
+            printf("RESULT gr_diag T=%d %s us=%.3f\n", T, names[d], t);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: chain_probe PTXDIR [tests...]\n"); return 2; }
     std::string dir = argv[1];
@@ -606,6 +645,7 @@ int main(int argc, char** argv) {
         else if (t == "sampler") test_sampler();
         else if (t == "qsaprof") test_qsaprof(dir);
         else if (t == "grprof") test_grprof(dir);
+        else if (t == "grdiag") test_grdiag(dir);
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

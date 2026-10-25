@@ -164,7 +164,83 @@ __device__ __forceinline__ void gr_down_body(const GrMulti& m, unsigned long lon
         }
     }
 }
+
+// ---- diagnostics: the same kernel with the weight loads (MODE & 1) and/or the activation staging + shared reads (MODE & 2) removed
+template <int W, int NB, int MODE>
+__device__ __forceinline__ void gr_down_diag(const GrMulti& m) {
+    extern __shared__ __align__(16) float4 hbuf[];
+    const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const int T = m.T;
+    const int row = blockIdx.x * W + warp;
+    const bool inject = row >= LR;
+    const bool active = row < DOWN_ROWS && !(inject && m.a[0].w_inject == nullptr);
+    const uint16_t* wrow = (inject ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (active ? (inject ? row - LR : row) : 0) * D;
+    const uint4* w4 = reinterpret_cast<const uint4*>(wrow);
+    const size_t buf_f4 = (size_t) T * (H_TILE / 4);
+    float acc[kFusedGrMaxT];
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) acc[k] = 0.0f;
+    uint4 wv[N_HTILES][HQ];
+    if (active) {
+#pragma unroll
+        for (int h = 0; h < N_HTILES; ++h)
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) {
+                if (MODE & 1) wv[h][q] = make_uint4(0x3f803f80u + h, 0x3f803f80u + q, 0x3f803f80u + lane, 0x3f803f80u);
+                else wv[h][q] = __ldg(w4 + h * (H_TILE / 8) + lane + 32 * q);
+            }
+    }
+    if (!(MODE & 2)) {
+#pragma unroll
+        for (int b = 0; b < NB - 1; ++b) {
+            stage_tile<W>(m, T, b, hbuf + b * buf_f4, t);
+            cp_async_commit();
+        }
+    }
+#pragma unroll
+    for (int h = 0; h < N_HTILES; ++h) {
+        if (!(MODE & 2)) {
+            cp_async_wait<NB - 2>();
+            __syncthreads();
+        }
+        const float4* cur = hbuf + (h % NB) * buf_f4;
+        if (active) {
+#pragma unroll
+            for (int q = 0; q < HQ; ++q) {
+                const int j = lane + 32 * q;
+#pragma unroll
+                for (int k = 0; k < kFusedGrMaxT; ++k) {
+                    if (k < T) {
+                        float4 x0, x1;
+                        if (MODE & 2) { x0 = make_float4(1.0f + j, 2.0f + k, 3.0f, 4.0f + h); x1 = make_float4(0.5f, 0.25f + j, 0.125f, 1.5f + k); }
+                        else { const float4* pk = cur + (size_t) k * (H_TILE / 4); x0 = pk[j]; x1 = pk[H_TILE / 8 + j]; }
+                        acc[k] += dot8v(wv[h][q], x0, x1);
+                    }
+                }
+            }
+        }
+        if (!(MODE & 2)) {
+            __syncthreads();
+            if (h + NB - 1 < N_HTILES) stage_tile<W>(m, T, h + NB - 1, hbuf + ((h + NB - 1) % NB) * buf_f4, t);
+            cp_async_commit();
+        }
+    }
+    if (!active) return;
+    float s[kFusedGrMaxT];
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) s[k] = k < T ? warp_sum(acc[k]) : 0.0f;
+#pragma unroll
+    for (int k = 0; k < kFusedGrMaxT; ++k) {
+        if (k >= T || lane != k) continue;
+        if (inject) m.a[k].inject_out[row - LR] = s[k];
+        else { const float x = s[k] / (float) HC; m.a[k].lo[row] = x / (1.0f + __expf(-x)); }
+    }
+}
 }  // namespace
 
 
 extern "C" __global__ void __launch_bounds__(256) gr_down_prof_w8_nb3(GrMulti m, unsigned long long* st) { gr_down_body<8, 3>(m, st); }
+extern "C" __global__ void __launch_bounds__(256) gr_diag_m0(GrMulti m) { gr_down_diag<8, 3, 0>(m); }
+extern "C" __global__ void __launch_bounds__(256) gr_diag_m1(GrMulti m) { gr_down_diag<8, 3, 1>(m); }
+extern "C" __global__ void __launch_bounds__(256) gr_diag_m2(GrMulti m) { gr_down_diag<8, 3, 2>(m); }
+extern "C" __global__ void __launch_bounds__(256) gr_diag_m3(GrMulti m) { gr_down_diag<8, 3, 3>(m); }

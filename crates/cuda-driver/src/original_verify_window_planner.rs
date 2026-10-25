@@ -522,7 +522,7 @@ mod tests {
         // every hc read: split norm -> (unchanged staged down) -> up; 96 reads per window
         assert_eq!(on.iter().filter(|s| *s == "chain_gr_split").count(), 96 + 0);
         assert_eq!(on.iter().filter(|s| *s == "chain_gr_up8").count(), 96);
-        assert_eq!(on.iter().filter(|s| s.starts_with("chain_gr_down_w8_nb")).count(), 96, "the down projection is the 8-warp register-row kernel");
+        assert_eq!(on.iter().filter(|s| s.starts_with("chain_gr_down_t2w8_nb") || s.starts_with("chain_gr_down_w8_nb")).count(), 96, "the down projection is the 8-warp register-row kernel");
         assert!(!on.iter().any(|s| s == "mtp_scalar_gr_staged"));
         assert!(!on.iter().any(|s| s == "mtp_scalar_gr_split" || s == "mtp_scalar_gr_up"));
         assert_eq!(on.iter().filter(|s| *s == "chain_qsa_decode_chunk").count(), 12);

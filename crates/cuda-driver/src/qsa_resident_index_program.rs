@@ -9,7 +9,11 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         let mut steps=Vec::new();steps.try_reserve_exact(n*16).map_err(|_|Error::HostAllocation)?;
         for row in 0..n{let pos=p+row;for x in [pos,pos+1,(pos+1)/4,(pos+1).min(CAP)]{steps.extend((x as i32).to_le_bytes());}}
         let zero=vec![0u8;64];let mut flags=vec![0u8;64];let status=self.handle(10,64)?;let mut commands:Vec<(Launch,Arguments)>=Vec::new();commands.try_reserve_exact(32+4*n.div_ceil(256)).map_err(|_|Error::HostAllocation)?;
-        let mut push=|shape,args|->Result<()>{commands.push((shape,Arguments::for_launch(shape,args)?));Ok(())};
+        // (position in `commands` it runs before, grid, qsa_late entry, arguments)
+        let mut late:Vec<(usize,u32,usize,crate::ple_batch_ffi::KernelArguments)>=Vec::new();
+        let fast_select=!decode&&crate::qsa_late::usable(self.context);
+        let pushed=std::cell::Cell::new(0usize);
+        let mut push=|shape,args|->Result<()>{commands.push((shape,Arguments::for_launch(shape,args)?));pushed.set(pushed.get()+1);Ok(())};
         let theta=crate::qsa_index_ffi::theta();if !theta.is_finite()||theta<=0.0{return Err(Error::InvalidDriverValue("QSA theta"));}
         let mut decode_positions=Vec::new();
         let positions=if decode {
@@ -73,16 +77,38 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
                 push(Launch::Tc{t:ct,reach:tile_reach as u32},vec![A::Address(pooled_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(count as i64),A::I64(max_blocks() as i64),A::I64(tile_reach as i64),A::Address(scores)])?;
                 push(Launch::ScoreTail(ct),vec![A::Address(dead_h),A::Address(iq_tile),A::Address(steps_tile),A::I64(max_blocks() as i64),A::Address(scores)])?;
             }
+            if fast_select&&!decode{
+                // qsa_late.cu: the same flag over the blocks the tile can hold, and the same ids from coalesced reads
+                late.push((pushed.get(),(count*tile_reach).div_ceil(256)as u32,crate::qsa_late::SCORE_SCAN_FAST,crate::ple_batch_ffi::KernelArguments::new(vec![
+                    crate::ple_batch_ffi::BatchArg::Address(scores),crate::ple_batch_ffi::BatchArg::Address(steps_tile),crate::ple_batch_ffi::BatchArg::I32(count as i32),
+                    crate::ple_batch_ffi::BatchArg::I64(max_blocks() as i64),crate::ple_batch_ffi::BatchArg::I64(tile_reach as i64),crate::ple_batch_ffi::BatchArg::Address(status),crate::ple_batch_ffi::BatchArg::U32(4)])));
+                late.push((pushed.get(),ct,crate::qsa_late::TOPK_FAST,crate::ple_batch_ffi::KernelArguments::new(vec![
+                    crate::ple_batch_ffi::BatchArg::Address(scores),crate::ple_batch_ffi::BatchArg::Address(steps_tile),crate::ple_batch_ffi::BatchArg::I64(max_blocks() as i64),
+                    crate::ple_batch_ffi::BatchArg::I64(CAP as i64),crate::ple_batch_ffi::BatchArg::Address(ids_tile)])));
+            }else{
             push(Launch::ScoreScan((count*max_blocks())as u32),vec![A::Address(scores),A::Address(steps_tile),A::I32(count as i32),A::I64(max_blocks() as i64),A::Address(status),A::U32(4)])?;
             push(Launch::Topk(ct),vec![A::Address(scores),A::Address(steps_tile),A::I64(max_blocks() as i64),A::I64(CAP as i64),A::Address(ids_tile)])?;
+            }
         }
         push(Launch::Scan((n*128)as u32),vec![A::Address(raw_h),A::I64((n*128)as i64),A::Address(status),A::U32(5)])?;
         let context=self.context;let guard=match context.enter(){Ok(guard)=>guard,Err(error)=>{self.failed=true;ws.mark_failed();context.poison();context.retain_driver();return Err(error);}};let blas=ws.blas()?;
         let operation=(||{context.driver.api.copy_from(status,&zero)?;context.driver.api.copy_from(out[4],&steps)?;
             if let Some(positions)=positions{context.driver.api.copy_from(positions,&decode_positions)?;}
             // Pageable uploads/status have a real dependency before the nonblocking shared stream.
-            context.driver.api.synchronize()?;let module=self.module.as_ref().ok_or(Error::ContextPoisoned)?;
-            for(shape,args)in &mut commands{module.launch(*shape,blas.stream(),args)?;}Ok(())})();
+            context.driver.api.synchronize()?;
+            // LELEKA_PREFILL_PROFILE_SYNC: every launch drained on its own and charged to its kind (qsa-index#kind)
+            let timed=crate::command_profile::enabled();
+            if !late.is_empty()&&self.late.is_none(){self.late=Some(crate::ple_batch_ffi::KernelModule::load(crate::qsa_late::PTX,crate::qsa_late::ENTRIES)?);}
+            let module=self.module.as_ref().ok_or(Error::ContextPoisoned)?;
+            let mut next=0usize;
+            let mut run_late=|upto:usize,late:&mut Vec<(usize,u32,usize,crate::ple_batch_ffi::KernelArguments)>,next:&mut usize|->Result<()>{
+                while *next<late.len()&&late[*next].0<=upto{let started=std::time::Instant::now();let(_,grid,entry,args)=&mut late[*next];
+                    self.late.as_ref().ok_or(Error::ContextPoisoned)?.launch(*entry,*grid,256,blas.stream(),args)?;
+                    if timed{blas.synchronize()?;crate::command_profile::add("qsa-index",if *entry==crate::qsa_late::TOPK_FAST{22}else{21},if *entry==crate::qsa_late::TOPK_FAST{"topk (fast)"}else{"score scan (fast)"},started.elapsed());}
+                    *next+=1;}Ok(())};
+            for(i,(shape,args))in commands.iter_mut().enumerate(){run_late(i,&mut late,&mut next)?;let started=std::time::Instant::now();module.launch(*shape,blas.stream(),args)?;
+                if timed{blas.synchronize()?;let(i,l)=launch_label(shape);crate::command_profile::add("qsa-index",i,l,started.elapsed());}}
+            run_late(usize::MAX,&mut late,&mut next)?;Ok(())})();
         let sync=blas.synchronize();let read=if sync.is_ok(){context.driver.api.copy_to(status,&mut flags)}else{Ok(())};let pop=guard.finish();
         if operation.is_err()||sync.is_err()||read.is_err()||pop.is_err(){self.failed=true;ws.mark_failed();context.poison();context.retain_driver();
             std::mem::forget((commands,steps,zero,flags,decode_positions));return combine(combine(combine(operation,sync),read),pop);}
@@ -116,3 +142,9 @@ impl<'ctx> QsaPromptIndexWorkspace<'ctx>{
         if flags[0]!=0{return Err(Error::NonFiniteMmqOutput("QSA accepted index replay"))}Ok(())
     }
 }
+
+fn launch_label(launch:&Launch)->(usize,&'static str){match launch{
+    Launch::First=>(1,"first"),Launch::Blocks(_)=>(2,"blocks (pool)"),Launch::Tail=>(3,"tail"),Launch::Rms(_)=>(4,"rms"),Launch::Rope(_)=>(5,"rope"),
+    Launch::Split(_)=>(6,"split"),Launch::Scan(_)=>(7,"finite scan"),Launch::ScoreScan(_)=>(8,"score scan"),Launch::Round(_)=>(9,"round"),
+    Launch::Tc{..}=>(10,"tc scores"),Launch::ScoreTail(_)=>(11,"score tail"),Launch::Topk(_)=>(12,"topk"),
+    Launch::DecodeAppend=>(13,"decode append"),Launch::DecodeScores=>(14,"decode scores"),Launch::DecodeRms(_)=>(15,"decode rms"),Launch::DecodeRope(_)=>(16,"decode rope")}}

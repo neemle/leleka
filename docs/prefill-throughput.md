@@ -366,3 +366,110 @@ Open: runs of consecutive experts per role in one copy / `cuMemcpyBatchAsync` (5
   57 ms, memset 523 / 2 ms, drains 1,536 / 12 ms, stream/event syncs 668 / 860 ms (the real waits for the GPU's
   work). Removing all remaining small copies is therefore worth at most ~90 ms of a ~1.55 s chunk; what is left of
   the chunk is stage compute (gdn 460, qsa 250 growing with position, ring 434 for ~330 of kernel work).
+
+## Late-chunk QSA selection (branch `claude/perf3`, jobs p30/p31, RTX 5090)
+
+Goal: the per-chunk time of a long cold prompt grows from 2.07 to 2.23 s over 100k tokens at chunk 8192 (job 97z), of which the QSA stage goes 253 -> 296 ms (100k) and
+267 -> 507 ms (180k). Per-command profile of the 180k prompt (job 97z, position 147k, ms per chunk): `tc scores` 17 -> 131, `topk` 12 -> 94, `kv copy_prefix` (host -> arena
+stage, the whole prior prefix every chunk) 2 -> 37, `score scan` 13.6 flat, `kv append` 13 flat, `attend` 104 flat.
+
+`crates/cuda-driver/src/qsa_late.cu` (sealed, `extra-seal-plan.json` group `qsa-late`, the work of the `claude/qsa-late` worktree, imported here) replaces two launches of the resident
+prompt indexer with identical results: `leleka_qsa_topk_fast` for the Original's `qsa_topk_ref` (coalesced score reads, same weighted radix threshold, ids in the same order) and
+`leleka_qsa_score_scan_fast` for `qsa_score_scan` over the `reach` blocks a tile can hold. Wired into `QsaPromptIndexWorkspace::run_resident_arena` (prompt only; the decode window keeps
+the Original's launches); `LELEKA_QSA_LATE=0` keeps the original launches, `LELEKA_QSA_LATE_SEQ=1,0,0,1` switches per pass inside the long smoke. A build with `sm86` and no companion
+image (the sealed asset is sm_120) keeps the original launches (`qsa_late::usable`). The sm_86 companions of `qsa_late.ptx` and `chain_window.ptx` were built with `sm86_assets.py build` (the full
+set: it also refreshed the two stale `original_verify_window_pcie*` companions; `cargo test -p leleka-cuda-driver --features cuda-driver,sm86` is green again, 388 tests), but the fast path stays opt-in on a
+pre-Blackwell card (`LELEKA_QSA_LATE_SM86=1`) because its identity probe has not run on sm_86 hardware (the probe needs the pinned cuBLAS, absent from the WSL image).
+
+Model-free probe (`LELEKA_QSA_LATE_GPU=yes`, `qsa_late::gpu_tests`, ids equal to the Original's in every case; rerun here on the 5090, `bin/drv-a6`, 9 cases): at position 180,000 with
+256 rows the Original's `qsa_topk_ref` takes 0.328 ms (continuous scores) / 0.323 ms (16 tied levels) and the fast kernel 0.258 / 0.257 ms (-21 %); at 100,003: 0.143 -> 0.138; at 261,000:
+0.348 -> 0.333; below 65k the fast kernel is 1.5-3.5x faster in absolute terms but those launches are 0.02-0.12 ms. **The 4.245 ms of the first run of this probe (`97z-qsa-aprobe`, case 0)
+was the first launch of the process (module and clock warm-up), not a property of the kernel**: the branch's headline "4.2 -> 0.26 ms" does not reproduce; the honest synthetic gain is
+-0.07 ms per launch at 180k, which over 384 launches per chunk is -27 ms of a 2.2 s chunk.
+
+Agreement (job p31, `LELEKA_TRACE_PREFILL_R=1`, passes late on / off in one process, 100,000 and 180,000 tokens, chunk 8192, tier on): the FNV-1a hash of every row of the final residual R of
+**all 13 and 22 chunks is identical**, and the 16 greedy ids are identical (`271,248068,198,760,...`). Bit-identical, so no tolerance applies.
+
+Paired A/B (job p30, `rt-a2`, one process, passes `1,0,0,1` per prompt, default stream, tier 2048 slots per layer + profile, PREFILL-PROFILE per chunk; pass 0 of the process pays the one-time
+expert finite admission):
+
+| prompt | arm | prefill s (passes) | QSA stage, sum over the chunks (ms) | QSA per chunk, last quarter (ms) |
+| --- | --- | --- | --- | --- |
+| 100,000 | late off | 22.71, 22.55 | 4,004, 4,012 | 303, 303 |
+| 100,000 | late on | 24.91 (warm-up), 22.86 | 3,890, 3,898 | 296, 296 |
+| 180,000 | late off | 37.96, 38.87 | 8,588, 8,622 | 507, 507 |
+| 180,000 | late on | 38.27, 37.36 | 8,372, 8,335 | 492, 493 |
+
+The QSA stage is 2.8-3.1 % shorter in every pair (-110 ms at 100k, -250 ms at 180k, -14 ms per late chunk); the prefill wall time differs by -1.6 % (180k) and +1.0 % (100k, passes 1-3) with
+the pass-to-pass noise of the expert stream (the moe and gdn sums move by +-250 ms between passes of one arm), i.e. **not measurable end to end**. Default on (exact, never slower at stage
+level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The measured stage gain (-14 ms per late chunk) is half the synthetic one (-21 % per launch = -27 ms per late chunk: 0.07 ms x 384 launches).
+
+What grows with the position is therefore `tc scores` (the Original's tensor-core score kernel, 0.34 ms per launch at 147k: ~7 TFLOP/s on 2.4 GFLOP, a kernel of the sealed Original asset) and the
+per-chunk copy of the whole prior KV prefix into the arena stage (`kv copy_prefix`, 37 ms at 147k, DMA-bound at ~50 GB/s). Both are open (a bit-identical rewrite of the score kernel is the
+remaining ~100 ms per late chunk).
+
+## Prefill chunk 8192 in live sessions: where the VRAM goes, and the loan ladder (branch `claude/perf3`, jobs p32 done, p34/p35 queued)
+
+Question: a live Codex run with `--original-prefill-capacity 8192 --prefix-cache-block 8192` (e2e job 9e4) lost 2 % decode against the 2048 run (127.9 vs 130.7 tok/s, job 9e3), "presumably
+VRAM taken from the expert tier". **It is not.**
+
+1. VRAM. The two engine logs open with the same numbers: `DBG vram after prompt executor and draft: free 23103 MiB` (2048) / `23101 MiB` (8192), and
+   `expert cache 8704 slots (21.58 GiB, per layer)` in both. The prompt path's chunk buffers are not an allocation of its own once the tier is on: the stack *lends the cache's last slots*
+   to every chunk (`lend_prefill_tail`) and refills them before the decode (`refill_lent`). What the chunk size changes is how many slots are lent: **891 at 2048, 1,895 at 8192** (3.9 GB;
+   the arena is ~1.15 GB fixed plus ~0.33 MB per row). The tier the decode sees is the same 8,704 slots.
+2. The price of a bigger loan is paid per request, in the time to first token: `refill.queue` 94 ms (1,895 slots) against 33 ms (891) in the engine's own profile lines of 9e4 / 9e3, because
+   every request that reads at least one chunk refills the whole loan (DMA-bound, ~48 us per slot). Warm Codex turns re-read 60-500 tokens, so they pay it for nothing.
+3. Decode. The two live sessions are not a pair: 9e4 reached 128k tokens of context (33 of 85 requests above 96k) and 9e3 113k (15 of 64); decode falls with context (130 -> 107 tok/s medians
+   in both). A **paired replay** on the same recorded prompts and replies is the A/B (job p32, `rt-a3`, one process, fresh stack per arm, teacher forced, first 40 requests of 9e3, auto-sized
+   per-layer tier, profile, adaptation and seed at their defaults, prefix cache 20 GiB with the reply tail; arms A B B A = chunk/grid 2048, 8192, 8192, 2048; `scripts/perf3/parse_replay.py`,
+   `parse_spans.py`):
+
+| arm | chunk / grid | decode tok/s | rounds | window ms per round (`round.run_window`) | TTFT sum (s) | re-prefilled tokens | `prefill.refill` per request (ms) | warm-turn TTFT (ms, n) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 2048 / 2048 | 140.6 | 17,668 | 22.22 | 60.2 | 67,906 | 188 | 763 (38) |
+| B1 | 8192 / 8192 | 136.2 | 18,060 | 22.29 | 54.8 | 87,841 | 249 | 866 (35) |
+| B2 | 8192 / 8192 | 137.0 | 18,049 | 22.05 | 45.7 | 67,916 | 248 | 858 (38) |
+| A2 | 2048 / 2048 | 135.6 | 18,020 | 22.46 | 60.4 | 68,855 | 190 | 781 (37) |
+
+   The decode is the same machine: **22.05-22.46 ms per verify round in all four arms**. The tok/s differences are the number of rounds for the same 64,288 forced tokens
+   (17,668 ... 18,060), and the two 2048 arms alone differ by 3.6 % (140.6 vs 135.6), i.e. the arm-to-arm noise of this replay (tier adaptation and prefix retention are timing dependent) is larger than the
+   2048 / 8192 difference (138.1 vs 136.6 pooled, -1.1 %). The live "-2 %" is context depth plus that noise, not a cost of the 8192 chunk.
+   What the chunk does cost is TTFT of warm turns: **+90 ms per warm request** (+11 %: 60 ms more refill plus larger tail checkpoints, `prefix.export_kv` + `park_tail` 0.59 s per 40 requests
+   against 0.29 s) and what it earns is the cold reads: the two requests that re-prefilled 57.9k tokens took 31.2 s at 2048 (1,857 tok/s) and 13.1 s at 8192 (4,422 tok/s), TTFT sum -24 % at equal
+   re-prefill volume (B2 vs A2: 45.7 vs 60.4 s).
+
+**The loan ladder** (`original_serve_stack.rs`, `LoanTier`, `tier_for`): a chunk of at most 512 / 2048 rows borrows (and so refills) the slots of an arena laid out for that many rows instead of the full
+8192-row loan; the lent slots are the last ones, so the rungs nest, and the refill is driven by the per-slot `NeedsRefill` state, so a small loan refills less with no other change. The stack opens with the
+rungs it can afford (`prompt loan ladder: ...` in the operator log). The arithmetic of a chunk does not depend on the arena capacity (buffers only); the gate is the hash of the final residual R of
+every chunk with and without the ladder (job p34: 24 requests of 9e3, arms `N = !notiers`, `T = !tiers`, static tier so the arms do identical work) and the paired A/B of TTFT (job p35, arms T N N T).
+**Off by default** (`LELEKA_PREFILL_LOAN_TIERS=1`, replay arm flag `!tiers`) until p34 passes; both jobs are queued behind the owner's disk-maintenance job (see the status in the report).
+
+Recommended once p34/p35 pass: `prefill_capacity: 8192` in the `rtx5090-32g` profile with the ladder on (cold re-reads at 4.4k tok/s, warm turns unchanged); the grid follows the capacity
+(`--prefix-cache-block` 0 = the chunk), the trade being the reuse granularity after a fork (up to 8192 tokens re-read instead of 2048: 67.9k vs 67.9k re-prefilled tokens in B2 vs A2, equal on this
+session, 87.8k in B1 where the prefix store evicted differently).
+
+Not done: the Original reads tails of at most 64 tokens through verify windows (`short_read: 64` in `PromptOptions`; the port forces the batched read), while the port pays ~0.45 s of expert streaming
+for any chunk, even 10 tokens (TTFT median 0.57-0.65 s for 0-64 re-prefilled tokens in 9e3/9e4; 38 of 85 requests of 9e4 are in that class). That is the largest remaining TTFT item of live agent sessions.
+
+### Conditions of the perf3 measurements
+
+RTX 5090 (driver 595.99.02, CUDA 13.2.2 toolchain, cuBLAS 12.9.1.4), Ryzen 9 9950X3D, kernel 7.0.0-38, 121 GB RAM; model Qwen3.8-Flash-Next IQ3_S + KAR level 2 (`qwen-iq3-s-l2-v4.kar`, archive sha256
+`536d612c...afa5`, provenance file sha256 prefix `3edceb51`), MTP pack `data/mtp-rt`; binaries `rt-a2` (p30/p31, sha256 prefix 247af7ea), `rt-a3` (p32, 2d3b0a81), `rt-a7` (p34-p36 queued, 7024fc54), all
+`cargo test --release --no-run -p leleka-runtime --lib` builds of `claude/perf3` (commits in `git log`). p30/p31: long-context smoke, chunk 8192, INT8 KV resident 20,480, ceiling 262,144, budget 30 GiB, tier
+2048 slots per layer + the 98x profile (`baseline/profile.bin`, PCIe fraction 0.55), default expert stream, prompt = the smoke's code filler (token counts exact), 16 greedy tokens, one process, passes
+alternating. p32: replay of the first 40 requests of the capture `9e3-crm-tail-reply` (64 real Codex requests of 17-113k tokens, recorded prompts and replies, teacher forced), auto-sized per-layer tier
+(8,704 slots, 21.58 GiB), profile `baseline/profile.bin`, adaptation / seed / spec window at their defaults, prefix cache 20,000 MiB with the reply tail, cold page cache not controlled. Warm-up: pass 0
+of a process pays the one-time expert finite admission (~0.8 s). The arena carve differs structurally below 1,024 rows (72 spans for capacity <= 512, 448 above; 0.72 GB at 512 rows against
+2.2 GB at 2048 and 4.6 GB at 8192 with synthetic blob sizes), which is why the 512-row rung of the ladder is part of the p34 identity gate.
+
+### Pending gates (queued in holder2 behind the owner's `000-disk-maintenance`; run in this order)
+
+Copy of the job files: `scripts/perf3/` (`common.sh`, `p30`-`p36`); binaries `~/work/leleka-perf3/bin/rt-a7`. After a job: `scp` is not needed, the logs are on the server.
+
+| job | question | read with | decision |
+| --- | --- | --- | --- |
+| `p34-loan-tiers-identity` | does the loan ladder change any chunk's arithmetic? (arms `N` full loan, `T` ladder; static tier; R hash per chunk) | `python3 scripts/perf3/cmp_rhash.py ~/work/leleka-ttft-runs/loan-tiers-id.full N T` | IDENTICAL on all chunks -> the ladder may be defaulted (`loan_tiers_enabled`); any difference or a failed request (a missing span of the 512-row layout) -> keep off |
+| `p36-chain-down-ab` | window time per round and bit identity of the tiled down projection in the real window (arms `D P P D`, `P` = `!w8`) | `parse_spans.py ~/work/leleka-ttft-runs/chain-down-ab.full round.run_window window.verifier` and `parse_replay.py` | same rounds / tokens per round / agreement in D and P (bit-identical work) and `round.run_window` per round lower in D -> keep the tiled default; otherwise `LELEKA_CHAIN_DOWN=w8` |
+| `p35-loan-tiers-ab` | warm-turn TTFT and cold-read speed of the ladder at chunk 8192 (arms `T N N T`) | `parse_replay.py ~/work/leleka-ttft-runs/loan-tiers-ab.full` | warm-turn TTFT of T at or below the 2048 arms of p32 (~770 ms) with the cold reads of 8192 (~4.4k tok/s) -> set `prefill_capacity: 8192` in the `rtx5090-32g` profile with the ladder on |
+
+The jobs were written to be short (<= 25 min of work plus the model load); p35 is dated two hours ahead so that p34 and p36 run first.
