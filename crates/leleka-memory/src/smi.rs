@@ -145,6 +145,18 @@ mod tests {
     }
 
     #[test]
+    fn output_captured_from_real_drivers_parses() {
+        // `nvidia-smi --query-gpu=<QUERY> --format=csv,noheader,nounits` on the RTX 5090 server (driver 595.99.02, Linux)
+        let server = parse_csv("0, 94, 21, 31606, 32607, 271.40, 2887, 58, NVIDIA GeForce RTX 5090\n", 0).unwrap();
+        assert_eq!((server.util_pct, server.vram_used_mib, server.vram_total_mib), (94, 31606, 32607));
+        assert_eq!((server.power_w, server.sm_clock_mhz, server.temp_c), (Some(271.4), Some(2887), Some(58)));
+        // and on the RTX 3080 Laptop through the Windows driver (the path WSL2 takes)
+        let laptop = parse_csv("0, 0, 100, 0, 16384, 32.83, 1545, 59, NVIDIA GeForce RTX 3080 Laptop GPU\n", 0).unwrap();
+        assert_eq!((laptop.vram_used_mib, laptop.vram_total_mib, laptop.temp_c), (0, 16384, Some(59)));
+        assert_eq!(laptop.name.as_deref(), Some("NVIDIA GeForce RTX 3080 Laptop GPU"));
+    }
+
+    #[test]
     fn placeholders_become_missing_values_not_zeros() {
         // a laptop board under WSL2: power and clock are not reported
         let text = "0, 3, 1, 1420, 16384, [N/A], [Not Supported], 47, NVIDIA GeForce RTX 3080 Laptop GPU\n";
