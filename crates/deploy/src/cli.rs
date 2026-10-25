@@ -10,6 +10,7 @@ USAGE
   leleka preflight [OPTIONS]     only the host checks (exit 1 when one fails)
   leleka run --config FILE       the foreground supervisor that systemd starts (engine + gateway + API)
   leleka status [OPTIONS]        service state and readiness
+  leleka reconfigure [OPTIONS]   change the inference settings of the running engine without reloading the model
   leleka down [OPTIONS]          stop the systemd service
   leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
                                  verification stamps that let a restart skip the hashing (needs a prepared state)
@@ -48,6 +49,19 @@ UP / PREFLIGHT OPTIONS
   --kar-fd N                an already sealed KAR memfd inherited from the parent process: not copied again,
                             its RAM is not required (foreground / --mode none only)
   --service-user NAME       system unit only: account the service runs as (default leleka, created if missing)
+
+RECONFIGURE OPTIONS (any of them; the engine reopens its serve stack in tens of seconds, the weights stay loaded; a refused change
+keeps the previous settings; the VRAM budget and the preset need a restart: `leleka up`)
+  --context-tokens N        tokens of context (1..262144)
+  --prefill-capacity N      prefill chunk: 256 512 1024 2048 3072 4096 6144 8192
+  --kv-resident N           K/V cells kept in VRAM per layer (0 = all, else >= 20480)
+  --prefix-cache-mib auto|off|N   host-RAM budget of the cross-session prefix cache
+  --prefix-cache-tail off|prompt|reply   request-end checkpoints
+  --prefix-cache-block N    tokens per prefix block (multiple of 256; 0 = the prefill chunk)
+  --prefix-retention-min N  minutes an idle cached session is kept (0 = no limit)
+  --cpu-workers N           CPU expert workers (1..64)
+  --spec-min-p P            draft-probability floor (0..1)
+  --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 
 ENVIRONMENT
   HF_TOKEN                  optional Hugging Face token for the model download (sent only to huggingface.co)
@@ -101,6 +115,8 @@ pub enum Command {
     ExecInherit(Vec<String>),
     Status(UpOptions),
     Down(UpOptions),
+    /// The options locate the running service; the document is the JSON object of settings to change.
+    Reconfigure(UpOptions, String),
     Verify(UpOptions),
     Profiles(Option<String>),
     Version,
@@ -343,6 +359,59 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
     })
 }
 
+/// The settings flags of `leleka reconfigure` (member of the settings document, takes a value).
+const RECONFIGURE_FLAGS: &[(&str, &str)] = &[
+    ("--context-tokens", "context_tokens"),
+    ("--prefill-capacity", "prefill_capacity"),
+    ("--kv-resident", "kv_resident"),
+    ("--prefix-cache-mib", "prefix_cache_mib"),
+    ("--prefix-cache-tail", "prefix_cache_tail"),
+    ("--prefix-cache-block", "prefix_cache_block"),
+    ("--prefix-retention-min", "prefix_retention_min"),
+    ("--cpu-workers", "cpu_workers"),
+    ("--spec-min-p", "spec_min_p"),
+];
+
+/// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives), and build the
+/// document the engine validates. Numbers stay numbers; the two cache members stay text.
+fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, String> {
+    let mut rest: Vec<String> = Vec::new();
+    let mut document = serde_json::Map::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        let (name, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        if let Some((_, member)) = RECONFIGURE_FLAGS.iter().find(|(flag, _)| *flag == name) {
+            let value = match inline {
+                Some(value) => value,
+                None => {
+                    index += 1;
+                    args.get(index).ok_or_else(|| format!("{name} needs a value"))?.clone()
+                }
+            };
+            let json = match *member {
+                "prefix_cache_mib" | "prefix_cache_tail" => serde_json::Value::String(value),
+                "spec_min_p" => serde_json::Value::from(value.parse::<f64>().map_err(|_| format!("{name} needs a number"))?),
+                _ => serde_json::Value::from(value.parse::<i64>().map_err(|_| format!("{name} needs a whole number"))?),
+            };
+            if document.insert((*member).to_owned(), json).is_some() {
+                return Err(format!("{name} given twice"));
+            }
+        } else {
+            rest.push(arg.clone());
+        }
+        index += 1;
+    }
+    if document.is_empty() {
+        return Err("leleka reconfigure needs at least one setting; see `leleka --help`".into());
+    }
+    let options = up_options(&rest, env)?;
+    Ok(Command::Reconfigure(options, serde_json::Value::Object(document).to_string()))
+}
+
 pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
     let Some((command, rest)) = args.split_first() else {
         return Ok(Command::Help);
@@ -354,6 +423,7 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
         "preflight" => up_options(rest, env).map(Command::Preflight),
         "status" => up_options(rest, env).map(Command::Status),
         "down" => up_options(rest, env).map(Command::Down),
+        "reconfigure" => reconfigure_command(rest, env),
         "verify" => up_options(rest, env).map(Command::Verify),
         "profiles" => match rest {
             [] => Ok(Command::Profiles(None)),
@@ -471,6 +541,25 @@ mod tests {
         assert_eq!(preset(&["up"]), Ok(Preset::Dedicated));
         assert_eq!(preset(&["up", "--preset", "workstation"]), Ok(Preset::Workstation));
         assert!(preset(&["up", "--preset", "shared"]).unwrap_err().contains("unknown preset"));
+    }
+
+    #[test]
+    fn reconfigure_collects_the_settings_and_locates_the_service_with_the_up_flags() {
+        let Ok(Command::Reconfigure(options, document)) = parse_as(
+            false,
+            &["reconfigure", "--context-tokens", "65536", "--prefix-cache-tail=reply", "--prefix-cache-mib", "20480", "--spec-min-p", "0.5", "--state-dir", "/var/lib/leleka/state"],
+        ) else {
+            panic!("reconfigure did not parse");
+        };
+        assert_eq!(options.dirs.state, std::path::PathBuf::from("/var/lib/leleka/state"));
+        let value: serde_json::Value = serde_json::from_str(&document).unwrap();
+        assert_eq!(value["context_tokens"], 65536);
+        assert_eq!(value["prefix_cache_tail"], "reply");
+        assert_eq!(value["prefix_cache_mib"], "20480");
+        assert_eq!(value["spec_min_p"], 0.5);
+        assert!(parse_as(false, &["reconfigure"]).unwrap_err().contains("at least one setting"));
+        assert!(parse_as(false, &["reconfigure", "--cpu-workers", "many"]).unwrap_err().contains("whole number"));
+        assert!(parse_as(false, &["reconfigure", "--cpu-workers", "4", "--cpu-workers", "5"]).unwrap_err().contains("twice"));
     }
 
     #[test]

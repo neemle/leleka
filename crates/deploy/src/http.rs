@@ -22,6 +22,28 @@ pub async fn get(
     bearer: Option<&str>,
     limit: Duration,
 ) -> Result<Response, String> {
+    request(address, "GET", path, bearer, None, limit).await
+}
+
+/// `POST path` with a JSON body.
+pub async fn post_json(
+    address: SocketAddr,
+    path: &str,
+    bearer: Option<&str>,
+    body: &str,
+    limit: Duration,
+) -> Result<Response, String> {
+    request(address, "POST", path, bearer, Some(body), limit).await
+}
+
+async fn request(
+    address: SocketAddr,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    body: Option<&str>,
+    limit: Duration,
+) -> Result<Response, String> {
     if !address.ip().is_loopback() {
         return Err("readiness probes talk to loopback addresses only".into());
     }
@@ -33,12 +55,18 @@ pub async fn get(
             .await
             .map_err(|e| e.to_string())?;
         let mut request = format!(
-            "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n"
+            "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n"
         );
         if let Some(token) = bearer {
             request.push_str(&format!("Authorization: Bearer {token}\r\n"));
         }
+        if let Some(body) = body {
+            request.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
+        }
         request.push_str("\r\n");
+        if let Some(body) = body {
+            request.push_str(body);
+        }
         stream
             .write_all(request.as_bytes())
             .await

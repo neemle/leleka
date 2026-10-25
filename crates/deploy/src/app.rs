@@ -69,6 +69,7 @@ pub async fn main_with(args: Vec<String>) -> i32 {
         Command::Up(opts) => up(opts).await,
         Command::Status(opts) => status(opts).await,
         Command::Down(opts) => down(opts).await,
+        Command::Reconfigure(opts, settings) => reconfigure(opts, settings).await,
         Command::Verify(opts) => verify(opts).await,
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
@@ -406,6 +407,66 @@ async fn status(opts: UpOptions) -> i32 {
     i32::from(!ready)
 }
 
+/// `leleka reconfigure`: POST the settings to the running gateway (same API key as every request).
+async fn reconfigure(opts: UpOptions, settings: String) -> i32 {
+    let paths = opts.dirs.paths();
+    let api = crate::config::RunConfig::read(&paths.run_config())
+        .map(|config| config.ports.api)
+        .unwrap_or_else(|_| opts.ports.api.clone());
+    let Ok(key) = std::fs::read_to_string(paths.api_key()) else {
+        eprintln!("leleka: no API key in {} (is the service prepared?)", paths.api_key().display());
+        return 1;
+    };
+    let Some(address) = crate::config::probe_address(&api) else {
+        eprintln!("leleka: cannot reach the API address {api}");
+        return 1;
+    };
+    eprintln!("leleka: reconfiguring {settings}; the engine reopens its serve stack (tens of seconds, requests wait meanwhile)");
+    let response = crate::http::post_json(address, "/v1/reconfigure", Some(key.trim_end()), &settings, std::time::Duration::from_secs(1900)).await;
+    match response {
+        Ok(response) => {
+            let document: Value = serde_json::from_str(&response.body).unwrap_or(Value::Null);
+            if opts.json {
+                println!("{}", serde_json::to_string_pretty(&document).unwrap_or(response.body));
+            } else if response.status == 200 {
+                println!("reconfigured; the engine runs with:");
+                print!("{}", render_settings(&document["settings"]));
+            } else {
+                let message = document["error"]["message"].as_str().unwrap_or(&response.body);
+                eprintln!("leleka: the change was refused (HTTP {}): {message}", response.status);
+            }
+            i32::from(response.status != 200)
+        }
+        Err(message) => {
+            eprintln!("leleka: {message}");
+            1
+        }
+    }
+}
+
+/// The settings block of the engine, one line per member.
+pub fn render_settings(settings: &Value) -> String {
+    let Some(object) = settings.as_object() else { return String::new() };
+    let mut out = String::new();
+    for (key, value) in object {
+        if key == "prefix_cache" && value.is_object() {
+            out.push_str(&format!(
+                "  prefix cache  {} MiB requested {}, tail {}, block {} tokens, kept {} min\n",
+                value["budget_mib"].as_u64().map_or("?".to_owned(), |m| m.to_string()),
+                value["requested"],
+                value["tail"].as_str().unwrap_or("?"),
+                value["block_tokens"],
+                value["retention_min"]
+            ));
+        } else if key == "prefix_cache" {
+            out.push_str("  prefix cache  off\n");
+        } else {
+            out.push_str(&format!("  {key:13} {value}\n"));
+        }
+    }
+    out
+}
+
 /// The human view of the engine telemetry document (`machine` of `/v1/status`): GPU, CPU, RAM, throughput, cache, context.
 pub fn render_machine(machine: &Value) -> String {
     let gib = |mib: &Value| mib.as_f64().map_or("?".to_owned(), |m| format!("{:.1}", m / 1024.0));
@@ -456,6 +517,10 @@ pub fn render_machine(machine: &Value) -> String {
         context["live_tokens"], context["max_tokens"],
         context["used_pct"].as_f64().map_or(String::new(), |p| format!(" ({p:.1}%)"))
     ));
+    if machine["settings"].is_object() {
+        out.push_str("settings in force:\n");
+        out.push_str(&render_settings(&machine["settings"]));
+    }
     out
 }
 
@@ -626,6 +691,19 @@ mod machine_tests {
             assert!(text.contains(needle), "{needle}\
 {text}");
         }
+    }
+
+    #[test]
+    fn the_settings_block_lists_every_member_and_the_prefix_cache_on_one_line() {
+        let text = super::render_settings(&json!({
+            "context_tokens": 65536, "prefill_capacity": 8192, "cpu_workers": 8,
+            "prefix_cache": {"budget_mib": 20480, "requested": 20480, "tail": "reply", "block_tokens": 8192, "retention_min": 60}
+        }));
+        for needle in ["context_tokens", "65536", "prefill_capacity", "cpu_workers", "prefix cache  20480 MiB requested 20480, tail reply, block 8192 tokens, kept 60 min"] {
+            assert!(text.contains(needle), "{needle}
+{text}");
+        }
+        assert!(super::render_settings(&json!({"prefix_cache": null})).contains("prefix cache  off"));
     }
 
     #[test]

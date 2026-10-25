@@ -145,6 +145,35 @@ gRPC `Snapshot.telemetry_json` -> the gateway -> `GET /v1/status` `machine` -> `
 
 Prefill rate counts the tokens actually prefilled (prompt minus reused). Rates are `null` until a request has been measured.
 
+## 4d. Changing the runtime settings (`leleka reconfigure`)
+
+The engine can be re-initialised while it runs: it closes its serve stack and opens a new one with other settings, **without reloading the
+weights, the CUDA context or the sealed archive** (about 25 s on the 5090 instead of the 3-5 minute start). Requests that arrive meanwhile wait in the
+gateway queue; a request in flight makes the call fail with HTTP 409 (nothing changes). If the new stack cannot open (for example the VRAM
+does not hold a larger context) the previous settings are reopened and the call answers `reconfigure refused: ...; the previous settings are back`.
+
+```sh
+leleka reconfigure --context-tokens 131072 --prefix-cache-mib 20480 --prefix-cache-tail reply --cpu-workers 8
+leleka status            # prints "settings in force" with the engine telemetry
+```
+
+| setting | meaning | note |
+| --- | --- | --- |
+| `--context-tokens N` | context length (prompt plus output of one request) | 1..262144; bounded by the VRAM left for the K/V window |
+| `--prefill-capacity N` | prefill chunk (256 ... 8192) | 8192 prefills a cold 100k prompt about twice as fast as 2048; takes VRAM from the expert cache |
+| `--kv-resident N` | K/V cells per layer kept in VRAM | 0 = all, else at least 20480 |
+| `--prefix-cache-mib auto\|off\|N` | host-RAM budget of the cross-session prefix cache | `off` drops the cache |
+| `--prefix-cache-tail off\|prompt\|reply` | request-end checkpoints | `docs/prefix-cache.md` |
+| `--prefix-cache-block N`, `--prefix-retention-min N` | block / grid size, minutes an idle session is kept | |
+| `--cpu-workers N` | CPU expert workers | the resources the engine takes on the host |
+| `--spec-min-p P` | draft-probability floor | |
+
+The same call is `POST /v1/reconfigure` with the JSON document (`{"context_tokens": 131072, ...}`; same bearer key; the answer carries the
+effective settings) and gRPC `Runtime.Reconfigure`. The prefix cache is rebuilt empty (its host images belong to the old stack), so the
+next request of every session reads its prompt again once. Run-time changes do not survive a restart: to keep them, change the profile
+(`--context-tokens`, `memory.prefix_cache_*`) or the preset and run `leleka up` again. What cannot change at run time is fixed when the CUDA
+context is created: the VRAM budget (`--gpu-budget-gib`) and the preset; those take a restart.
+
 ## 5. Flags
 
 `leleka up [OPTIONS]` (also accepted by `preflight`, `status`, `down`):
