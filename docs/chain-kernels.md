@@ -77,3 +77,39 @@ DRAFTVOCAB
   flips 1.45 %. The chain kernels deviate less than that, so they are within the rounding noise of any change in the order of the arithmetic
   (the rule of `scripts/quality/q_tail_gate.py`: each of p99, max and flip rate at most 1.25 x the control's). They are enabled by the
   `rtx5090-32g` profile (`engine_env`).
+
+## 8. Hyper-connection read, second pass (`claude/perf3`, probe jobs run model-free on the 5090, A/B job p36 queued)
+
+The 3.4 ms (96 reads of 33.8 us, `old_chain`) were split 2.5 + staged down 18.6 + up 8.9 us; the first chain pass (section 0) took the split to 2.2 and the up to 5.7 us and the down to 16.8 us
+(`chain_gr_down_w8_nb3`): 31.3 us. The down projection is the long pole and it was a placement problem, not a bandwidth one.
+
+**Where the 16.9 us went** (`tools/chain-probe` `grdiag`, T = 4, cold weights, one kernel at a time, graph timing): full 16.9; without the weight loads (constant weights) 13.0; without the activation
+staging and shared reads (constant activations) 11.5; neither 5.5 us. Both halves cost and even the bare instruction stream is 5.5 us, because the kernel ran 41 blocks of 8 warps (one weight row per
+warp, every warp walking all T tokens): 41 of 170 SMs, 2 warps per scheduler, each SM ingesting 320 KB (160 KB of weights, 160 KB of activations through `cp.async`).
+
+**Fix: tile the work over rows AND tokens** (`chain_gr_down_t2w8_nb4`): a block is 8 rows x 2 tokens, grid `(41, ceil(T/2))`, the same whole-row weight preload, four tile buffers of two tokens (40 KB of shared
+memory at any T). Per (row, token) the arithmetic is the one of `gr_down_staged_kernel` (lane l accumulates chunks `h*160 + l + 32q` ascending with `dot8`, then the xor warp reduction), so every output
+is bit-identical: `chain_probe gr` compares **every output byte** (`lo`, `rs`, `R`, `inject`, `mixed`, `xn`) against the Original's split / staged / up kernels at T = 1, 4, 6, 8 with and without the
+injection (`gr_down_exact`, 44 comparisons, 0 mismatches, job p33 final).
+
+| per call, cold weights (us) | T = 4 | T = 6 | T = 8 |
+| --- | ---: | ---: | ---: |
+| Original staged down (`old_staged`) | 18.4 | 23.3 | 30.6 |
+| first chain pass `w8_nb3` | 16.8 | 20.0 | - (`w8_nb2` 28.9) |
+| **tiled `t2w8_nb4`** | **9.2-9.7** | **11.3-12.0** | **15.0-15.3** |
+| whole read, Original (split + staged + up) | 33.8 | 40.3 | - |
+| whole read, first chain pass (split + `w8_nb3` + up8) | 31.3 | 36.7 | - |
+| **whole read, now (split + `t2w8_nb4` + up8)** | **22.0** | **25.2** | - |
+
+Per window (96 reads): 3.25 -> 2.11 ms of GR at 4 rows against the Original's kernels (-1.14 ms), -0.89 ms against the first chain pass (4 rows), -1.1 ms (6 rows); of a ~12.6 ms window that is
+-7 % (synthetic, kernel level: the end-to-end number is job p36). `LELEKA_CHAIN_DOWN=w8` selects the previous shape (the window graph records per request, so the A/B arms can live in one process:
+replay arm flag `!w8`); default on inside `LELEKA_CHAIN`'s `gr` group. Sealed with the other chain kernels (`chain_window.ptx` re-sealed, 17 entries); the launch geometry is the pure function
+`tiled_down_geometry` (unit tested), and `chain_probe` launches with the same formulas.
+
+Sweep (T = 4 / 6 / 8, us): rows x tokens per block: 8 x 2 with 3 / **4** / 5 / 6 tile buffers 10.1 / **9.74** / 9.68 / 9.85 (T = 4), 12.3 / **11.3** / 11.7 / 12.4 (T = 6); 8 x 1: 11.4 / 16.8 / 20.5; 8 x 3: 11.4-11.6 /
+11.7-11.9 / 15.1; 8 x 4: 13.3 / 14.2 / 16.9; 4 rows x 2 tokens (164 blocks of 4 warps): 15.9 / 20.0 / 24.9 (the SM spread alone is not enough: the per-block pipeline needs the 8 warps' weight preload).
+
+**Rejected, measured**: (1) R rows per warp (the activation tile read once for 2 or 4 rows, weights streamed tile by tile through registers): exact, but 23.7-28.8 us at T = 4 (slower than the 16.8 it was
+meant to beat: the just-in-time weight tiles expose the L2/HBM latency 8 times); (2) bulk L2 prefetch (`cp.async.bulk.prefetch.L2`) of the down and up weights from extra blocks of the split kernel:
+the split alone grew from 2.2 to 20.7 us (chain 35.6 us); (3) deeper tile buffers than 4 (no gain). What remains of the read at T = 4 (22 us in the chain against 17.6 us summed in isolation, floor
+~9 us for the 13.1 MB at 1.69 TB/s) is the dependent launches (split -> down -> up, ~1 us each) and the cold first touch of the activations; fusing split into the previous kernel is the next step.
