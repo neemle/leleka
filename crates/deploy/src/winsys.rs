@@ -1,0 +1,94 @@
+//! The few Win32 calls the deployment tool makes: kernel random bytes, "is this pid alive", and the free space of a
+//! volume. Everything else on Windows is plain `std`. The only module of this crate that contains `unsafe`.
+#![allow(unsafe_code)]
+
+use std::{os::windows::ffi::OsStrExt, path::Path};
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, STILL_ACTIVE},
+    Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
+    Storage::FileSystem::GetDiskFreeSpaceExW,
+    System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+};
+
+/// `n` bytes from the system-preferred CNG random number generator.
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = vec![0u8; n];
+    let len = u32::try_from(n).map_err(|_| "too many random bytes requested".to_owned())?;
+    // SAFETY: `bytes` is a live buffer of exactly `len` bytes; a null algorithm handle with
+    // BCRYPT_USE_SYSTEM_PREFERRED_RNG is the documented form that needs no provider.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(bytes)
+    } else {
+        Err(format!("BCryptGenRandom failed (NTSTATUS {status:#x})"))
+    }
+}
+
+/// Is a process with this id running? (`false` when it cannot be opened: gone, or not ours to query.)
+pub fn process_alive(pid: u32) -> bool {
+    // SAFETY: OpenProcess takes plain integers; a returned handle is closed below on every path.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut code: u32 = 0;
+    // SAFETY: `handle` is a valid process handle with query rights; `code` is a live u32.
+    let ok = unsafe { GetExitCodeProcess(handle, &mut code) };
+    // SAFETY: closing the handle opened above, once.
+    unsafe { CloseHandle(handle) };
+    ok != 0 && code == STILL_ACTIVE as u32
+}
+
+/// Bytes available to the calling user on the volume that holds `path` (the nearest existing ancestor is used).
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    let mut current = path.to_path_buf();
+    while !current.exists() {
+        if !current.pop() {
+            return None;
+        }
+    }
+    let wide: Vec<u16> = current.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut available: u64 = 0;
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the call; the out-pointers are live u64s or null
+    // (the two optional totals).
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(available)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_bytes_differ_and_have_the_requested_length() {
+        let (a, b) = (random_bytes(24).unwrap(), random_bytes(24).unwrap());
+        assert_eq!((a.len(), b.len()), (24, 24));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn this_process_is_alive_and_an_unused_pid_is_not() {
+        assert!(process_alive(std::process::id()));
+        assert!(!process_alive(0x7fff_fff0));
+    }
+
+    #[test]
+    fn the_temp_volume_reports_free_space_even_below_a_missing_directory() {
+        let missing = std::env::temp_dir().join("leleka-does-not-exist").join("deeper");
+        assert!(free_bytes(&missing).is_some_and(|bytes| bytes > 0));
+    }
+}

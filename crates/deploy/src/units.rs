@@ -94,6 +94,8 @@ pub fn unit_path(
 mod tests {
     use super::*;
 
+    // systemd unit files exist on Linux hosts only: the paths in them are Unix paths.
+    #[cfg(unix)]
     #[test]
     fn system_unit_is_complete_and_bounded() {
         let unit = render(
@@ -119,6 +121,7 @@ mod tests {
         assert!(!unit.contains("Password") && !unit.contains("TOKEN"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn user_unit_has_no_user_line_and_targets_default() {
         let unit = render(
@@ -131,6 +134,7 @@ mod tests {
         assert!(!unit.contains("User=") && unit.contains("WantedBy=default.target"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn dangerous_paths_and_users_are_refused() {
         assert!(

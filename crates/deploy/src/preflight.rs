@@ -4,7 +4,7 @@
 //! no cuBLAS, full disk). `leleka up` refuses to start a step that changes anything while a check fails.
 use crate::{
     facts::{Facts, Gpu, is_slow_foreign_fs},
-    profile::{ARCHIVE_BYTES, KarSource, Profile},
+    profile::{ARCHIVE_BYTES, ExpertSource, KarSource, Profile},
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -136,18 +136,23 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     let mut checks = Vec::new();
 
     // 1. platform
-    if facts.os == "linux" && facts.arch == "x86_64" {
-        checks.push(pass("platform", "platform", "linux x86_64".into()));
+    let windows = facts.os == "windows";
+    if (facts.os == "linux" || windows) && facts.arch == "x86_64" {
+        checks.push(pass(
+            "platform",
+            "platform",
+            if windows { "windows x86_64 (native engine)" } else { "linux x86_64" }.into(),
+        ));
     } else {
         checks.push(check(
             "platform",
             Level::Fail,
             "platform",
             format!(
-                "{}/{} is not supported; the CUDA runtime is Linux x86_64 only",
+                "{}/{} is not supported; the CUDA runtime is Linux x86_64 (or WSL2) and Windows x86_64 only",
                 facts.os, facts.arch
             ),
-            Some("run on a Linux x86_64 host, or inside WSL2 on Windows".into()),
+            Some("run on a Linux or Windows x86_64 host".into()),
         ));
         // Nothing else can be judged on another OS.
         return Report {
@@ -419,7 +424,32 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     }
 
     // 4. KAR source prerequisites
-    if profile.kar_source == KarSource::Memfd {
+    if windows {
+        if profile.kar_source == KarSource::Memfd {
+            checks.push(check(
+                "memfd",
+                Level::Fail,
+                "KAR source",
+                format!("the profile {} holds the archive in a sealed memfd, which Windows does not have", profile.name),
+                Some("use a profile with kar_source=file (rtx3080-16g), or the WSL2 route".into()),
+            ));
+        } else {
+            checks.push(pass(
+                "memfd",
+                "KAR file mode",
+                "the archive is opened read-only (shared for reading only) from the model volume".into(),
+            ));
+        }
+        if profile.expert_source == ExpertSource::Resident {
+            checks.push(check(
+                "expert-source",
+                Level::Fail,
+                "expert source",
+                format!("the profile {} copies the experts into locked RAM; the Windows engine serves them from memory-mapped shards only", profile.name),
+                Some("use a profile with expert_source=mapped (rtx3080-16g)".into()),
+            ));
+        }
+    } else if profile.kar_source == KarSource::Memfd {
         if facts.proc_fd && facts.memfd_ok {
             checks.push(pass(
                 "memfd",
@@ -458,19 +488,24 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     // 5. cuBLAS 12
     let blas = facts.lib("libcublas.so.12");
     let blas_lt = facts.lib("libcublasLt.so.12");
+    let (blas_name, blas_lt_name, cuda_name) = if windows {
+        ("cublas64_12.dll", "cublasLt64_12.dll", "nvcuda.dll")
+    } else {
+        ("libcublas.so.12", "libcublasLt.so.12", "libcuda.so.1")
+    };
     match (blas, blas_lt) {
         (Some(path), Some(_)) => checks.push(pass(
             "cublas",
             "cuBLAS 12",
-            format!("libcublas.so.12 and libcublasLt.so.12 found ({})", path.display()),
+            format!("{blas_name} and {blas_lt_name} found ({})", path.display()),
         )),
         _ if needs.may_install_cublas => {
             let mut missing = Vec::new();
             if blas.is_none() {
-                missing.push("libcublas.so.12");
+                missing.push(blas_name);
             }
             if blas_lt.is_none() {
-                missing.push("libcublasLt.so.12");
+                missing.push(blas_lt_name);
             }
             let tools_ok = (facts.tool("curl") || facts.tool("wget")) && facts.tool("tar") && facts.tool("xz");
             checks.push(check(
@@ -490,8 +525,12 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             "cublas",
             Level::Fail,
             "cuBLAS 12",
-            "libcublas.so.12 / libcublasLt.so.12 not found; leleka-inference loads them by name".into(),
-            Some("pass --cublas-dir DIR (CUDA 12 cuBLAS), drop --no-install-cublas to let `up` download the pinned 12.9.1.4 redistributable, or apt install libcublas12".into()),
+            format!("{blas_name} / {blas_lt_name} not found; leleka-inference loads them by name"),
+            Some(if windows {
+                "pass --cublas-dir DIR with the two CUDA 12 cuBLAS DLLs (from a CUDA 12.x toolkit's bin folder or the NVIDIA cuBLAS 12.x redistributable zip); they are copied next to the engine".into()
+            } else {
+                "pass --cublas-dir DIR (CUDA 12 cuBLAS), drop --no-install-cublas to let `up` download the pinned 12.9.1.4 redistributable, or apt install libcublas12".into()
+            }),
         )),
     }
     match facts.lib("libcuda.so.1") {
@@ -500,8 +539,10 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
             "libcuda",
             Level::Warn,
             "CUDA driver library",
-            "libcuda.so.1 was not found by the library search (the engine dlopens it)".into(),
-            Some(if facts.wsl {
+            format!("{cuda_name} was not found by the library search (the engine loads it)"),
+            Some(if windows {
+                "install the NVIDIA display driver (nvcuda.dll comes with it)".into()
+            } else if facts.wsl {
                 "WSL2 provides it in /usr/lib/wsl/lib; make sure that directory is not removed from the loader path".into()
             } else {
                 "install the NVIDIA driver's libcuda (nvidia-utils / libnvidia-compute packages)".into()
@@ -1030,13 +1071,71 @@ mod tests {
     fn other_platforms_stop_at_the_first_check() {
         let profile = Profile::builtin("rtx5090-32g").unwrap();
         let facts = Facts {
-            os: "windows".into(),
-            arch: "x86_64".into(),
+            os: "macos".into(),
+            arch: "aarch64".into(),
             ..Facts::default()
         };
         let report = evaluate(&facts, &profile, &needs());
         assert!(report.failed());
         assert_eq!(report.checks.len(), 1);
+    }
+
+    /// The RTX 3080 laptop as `facts::probe` sees it natively on Windows (nvidia-smi.exe, Win32 memory, DLL search).
+    fn windows_laptop() -> Facts {
+        let mut facts = Facts {
+            os: "windows".into(),
+            arch: "x86_64".into(),
+            gpus: vec![Gpu {
+                index: 0,
+                name: "NVIDIA GeForce RTX 3080 Laptop GPU".into(),
+                driver: "617.42".into(),
+                vram_total_mib: 16384,
+                vram_free_mib: 15234,
+                sm: Some(86),
+            }],
+            memory: crate::facts::Memory { total: 48 << 30, available: 30 << 30, swap_total: 8 << 30 },
+            cpu_cores: 16,
+            nvidia_smi_found: true,
+            ..Facts::default()
+        };
+        for key in ["assets", "state", "prefix"] {
+            facts.dirs.insert(
+                key.into(),
+                crate::facts::DirFact { path: format!("C:/{key}").into(), free_bytes: Some(1 << 40), fs_type: None },
+            );
+        }
+        for name in crate::layout::BINARIES {
+            facts.binaries.insert(name.into(), true);
+        }
+        facts
+    }
+
+    #[test]
+    fn a_windows_laptop_is_judged_natively_with_dll_names_and_no_systemd_or_memfd() {
+        let profile = Profile::builtin("rtx3080-16g").unwrap();
+        let mut facts = windows_laptop();
+        let mut needs = needs();
+        needs.binary_has_sm86 = Some(true);
+        needs.may_install_cublas = false;
+        (needs.wants_systemd, needs.shard_bytes_missing, needs.kar_bytes_missing) = (false, 0, 0);
+        // cuBLAS DLLs missing: a failure that names the DLLs and the remedy, never a download of the Linux tarball.
+        let report = evaluate(&facts, &profile, &needs);
+        let cublas = report.checks.iter().find(|c| c.id == "cublas").unwrap();
+        assert_eq!(cublas.level, Level::Fail);
+        assert!(cublas.detail.contains("cublas64_12.dll") && cublas.fix.as_deref().unwrap().contains("--cublas-dir"), "{cublas:?}");
+        assert_eq!(level_of(&report, "platform"), Level::Pass);
+        assert_eq!(level_of(&report, "gpu"), Level::Pass);
+        assert_eq!(level_of(&report, "memfd"), Level::Pass);
+        facts.libs.insert("libcublas.so.12".into(), Some("C:/cuda/cublas64_12.dll".into()));
+        facts.libs.insert("libcublasLt.so.12".into(), Some("C:/cuda/cublasLt64_12.dll".into()));
+        facts.libs.insert("libcuda.so.1".into(), Some("C:/Windows/System32/nvcuda.dll".into()));
+        let report = evaluate(&facts, &profile, &needs);
+        assert!(!report.failed(), "{}", report.render());
+        // The server profile holds the archive in a sealed memfd: refused with the reason.
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        let report = evaluate(&facts, &server, &needs);
+        assert_eq!(level_of(&report, "memfd"), Level::Fail);
+        assert!(report.checks.iter().any(|c| c.id == "expert-source" && c.level == Level::Fail));
     }
 
     #[test]

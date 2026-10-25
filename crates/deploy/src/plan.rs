@@ -144,8 +144,18 @@ pub fn service_running(paths: &Paths) -> bool {
     };
     let pid = value.get("supervisor_pid").and_then(|v| v.as_u64());
     let phase = value.get("phase").and_then(|v| v.as_str()).unwrap_or("");
-    matches!(pid, Some(pid) if Path::new(&format!("/proc/{pid}")).exists())
+    matches!(pid, Some(pid) if process_alive(pid))
         && !matches!(phase, "stopped" | "failed")
+}
+
+#[cfg(not(windows))]
+fn process_alive(pid: u64) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u64) -> bool {
+    u32::try_from(pid).is_ok_and(crate::winsys::process_alive)
 }
 
 fn user_session_available(var: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -220,10 +230,11 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
         assets_dir: opts.dirs.assets.clone(),
         state_dir: opts.dirs.state.clone(),
         prefix_dir: opts.dirs.prefix.clone(),
-        shard_bytes_missing: if opts.fetch { shards } else { 0 },
-        kar_bytes_missing: if opts.fetch { kar } else { 0 },
+        // Windows never fetches or builds: the model volume is copied in (the plan blocks with the reason when it is not).
+        shard_bytes_missing: if opts.fetch && facts.os != "windows" { shards } else { 0 },
+        kar_bytes_missing: if opts.fetch && facts.os != "windows" { kar } else { 0 },
         install_binaries: !installed_same_dir,
-        may_install_cublas: opts.install_cublas && opts.cublas_dir.is_none(),
+        may_install_cublas: opts.install_cublas && opts.cublas_dir.is_none() && facts.os != "windows",
         cublas_download_bytes: CUBLAS_BYTES,
         wants_systemd: matches!(mode, Mode::Systemd(_)),
         service_ports: vec![
@@ -375,6 +386,7 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     let opts = &ctx.opts;
     let sn = paths.bin("strata-next").display().to_string();
     let manifest_name = MANIFEST;
+    let windows = ctx.facts.os == "windows";
     let mut steps = Vec::new();
 
     let pre_state = match &ctx.report {
@@ -392,7 +404,11 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         "preflight",
         "host checks",
         pre_state,
-        vec!["nvidia-smi, /proc/meminfo, statvfs, ldconfig, memfd_create".into()],
+        vec![if windows {
+            "nvidia-smi.exe, GlobalMemoryStatusEx, GetDiskFreeSpaceEx, DLL search, loopback ports".into()
+        } else {
+            "nvidia-smi, /proc/meminfo, statvfs, ldconfig, memfd_create".into()
+        }],
     ));
 
     steps.push(step(
@@ -447,7 +463,15 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         "cublas",
         "CUDA 12 cuBLAS for the PLE batch GEMM",
         if fs.cublas_ready {
-            StepState::Done("libcublas.so.12 and libcublasLt.so.12 found".into())
+            StepState::Done(if windows {
+                "cublas64_12.dll and cublasLt64_12.dll found".into()
+            } else {
+                "libcublas.so.12 and libcublasLt.so.12 found".into()
+            })
+        } else if windows {
+            StepState::Blocked(
+                "cublas64_12.dll and cublasLt64_12.dll (CUDA 12.x) were not found; pass --cublas-dir DIR that holds them (a CUDA 12 toolkit's bin folder, or the NVIDIA cuBLAS 12 redistributable)".into(),
+            )
         } else if opts.cublas_dir.is_some() {
             StepState::Blocked(
                 "--cublas-dir does not contain libcublas.so.12 and libcublasLt.so.12".into(),
@@ -478,7 +502,16 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     ));
 
     let trusted = opts.trust_archive && fs.kar_present;
-    let kar_state = if fs.kar_stamp_ok && !opts.reverify {
+    let kar_state = if windows {
+        if fs.kar_present {
+            StepState::Done(format!("{} bytes with its provenance file (the engine checks SHA-256 and CRCs at each load)", ARCHIVE_BYTES))
+        } else {
+            StepState::Blocked(format!(
+                "{} (pinned length {ARCHIVE_BYTES}) and its .provenance.json must already be on the model volume; the Windows tool does not build the archive (build it in WSL and copy it, see docs/windows.md)",
+                paths.kar().display()
+            ))
+        }
+    } else if fs.kar_stamp_ok && !opts.reverify {
         StepState::Done(format!("{} bytes, verified earlier", ARCHIVE_BYTES))
     } else if trusted {
         StepState::Todo(
@@ -508,7 +541,16 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
     steps.push(step(
         "model",
         "fetch and verify the two IQ3_S GGUF shards",
-        if fs.shards_stamp_ok && !opts.reverify {
+        if windows {
+            if ctx.needs.shard_bytes_missing == 0 && windows_shards_present(paths) {
+                StepState::Done("both shards are present with the pinned sizes (the engine hashes them at each load, or skips it with a verification stamp)".into())
+            } else {
+                StepState::Blocked(format!(
+                    "the two shards must already be in {} with their pinned sizes (the Windows tool does not download or build; copy them from the WSL volume, see docs/windows.md)",
+                    paths.model_dir().display()
+                ))
+            }
+        } else if fs.shards_stamp_ok && !opts.reverify {
             StepState::Done(
                 "verified earlier; sizes and mtimes unchanged (--reverify hashes again)".into(),
             )
@@ -693,6 +735,14 @@ pub fn plan_steps(ctx: &Context, fs: &FsState) -> Vec<Step> {
         vec![format!("GET http://{}/ready", opts.ports.api)],
     ));
     steps
+}
+
+/// Both shards exist with their pinned sizes.
+fn windows_shards_present(paths: &Paths) -> bool {
+    crate::profile::SHARD_BYTES
+        .iter()
+        .enumerate()
+        .all(|(index, expected)| std::fs::metadata(paths.shard(index)).is_ok_and(|m| m.len() == *expected))
 }
 
 fn gib_text(bytes: u64) -> String {
@@ -904,7 +954,7 @@ mod tests {
                 state_of(&steps, id)
             );
         }
-        let text = render_plan(&ctx, &steps);
+        let text = render_plan(&ctx, &steps).replace('\\', "/");
         assert!(text.contains("model ensure-sharded-streamed qwen-iq3-s --source-dir /data/leleka/model --output /data/leleka/qwen-iq3-s-l2-v4.kar --levels 2"), "{text}");
         assert!(text.contains("--kar-archive-fd {FD}"), "{text}");
     }
@@ -1073,7 +1123,7 @@ mod tests {
             86,
         );
         let steps = plan_steps(&ctx, &FsState::default());
-        let text = render_plan(&ctx, &steps);
+        let text = render_plan(&ctx, &steps).replace('\\', "/");
         assert!(
             text.contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar")
                 && text.contains("--context-tokens 8192"),

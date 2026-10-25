@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
     System::{
         LibraryLoader::{
-            GetModuleHandleA, GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            AddDllDirectory, GetModuleHandleA, GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
             LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
         },
         Memory::{VirtualLock, VirtualUnlock},
@@ -40,6 +40,29 @@ pub fn windows_library_name(unix_name: &str) -> &str {
     }
 }
 
+/// Environment variable naming extra directories (`;`-separated) that `dlopen` may load DLLs from, next to the
+/// application directory and System32. `leleka run` sets it from `runtime.env` (`LD_LIBRARY_PATH`) so that the CUDA 12
+/// cuBLAS DLLs can stay where the operator keeps them; `PATH` itself is not searched by the safe loader flags used here.
+pub const DLL_DIRS_ENV: &str = "LELEKA_DLL_DIRS";
+
+/// Register the directories of [`DLL_DIRS_ENV`] with the loader once per process.
+fn register_extra_dll_directories() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(list) = std::env::var_os(DLL_DIRS_ENV) else {
+            return;
+        };
+        for dir in std::env::split_paths(&list).filter(|d| d.is_absolute()) {
+            let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(dir.as_os_str())
+                .chain(Some(0))
+                .collect();
+            // SAFETY: `wide` is a NUL-terminated UTF-16 absolute path that outlives the call; the returned cookie is
+            // not needed because the directory stays registered for the life of the process.
+            let _ = unsafe { AddDllDirectory(wide.as_ptr()) };
+        }
+    });
+}
+
 /// `dlopen`: loads the DLL that stands for `filename` from the application directory or the system directories.
 /// `RTLD_NOLOAD` only looks for an already loaded module. Returns null on failure (there is no `dlerror`).
 ///
@@ -63,6 +86,7 @@ pub unsafe fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void {
         let handle = unsafe { GetModuleHandleA(c_name.as_ptr().cast()) };
         return handle as *mut c_void;
     }
+    register_extra_dll_directories();
     // SAFETY: valid NUL-terminated name; no file handle is passed (reserved, must be null).
     let handle = unsafe {
         LoadLibraryExA(

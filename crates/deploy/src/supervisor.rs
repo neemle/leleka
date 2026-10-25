@@ -365,7 +365,7 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     })?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
-    spawn_signal_task(stop_tx);
+    spawn_signal_task(stop_tx, paths.run_dir());
     let mut supervisor = Supervisor {
         status_path: paths.status_file(),
         config,
@@ -403,7 +403,41 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
     result
 }
 
-fn spawn_signal_task(stop: watch::Sender<bool>) {
+#[cfg(windows)]
+fn leleka_libc_shim_dll_dirs_env() -> &'static str {
+    "LELEKA_DLL_DIRS"
+}
+
+/// The file `leleka down` creates on Windows (there is no signal to send to a supervisor in another console).
+pub const STOP_REQUEST_FILE: &str = "stop.request";
+
+fn spawn_signal_task(stop: watch::Sender<bool>, run_dir: PathBuf) {
+    // Windows: Ctrl-C / Ctrl-Break / console close in this terminal, or `leleka down` from another one (a stop file).
+    #[cfg(windows)]
+    {
+        let request = run_dir.join(STOP_REQUEST_FILE);
+        let _ = std::fs::remove_file(&request);
+        tokio::spawn(async move {
+            let mut ctrl_break = tokio::signal::windows::ctrl_break().ok();
+            let mut ctrl_close = tokio::signal::windows::ctrl_close().ok();
+            loop {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => break,
+                    _ = async { match ctrl_break.as_mut() { Some(s) => { s.recv().await; } None => std::future::pending::<()>().await } } => break,
+                    _ = async { match ctrl_close.as_mut() { Some(s) => { s.recv().await; } None => std::future::pending::<()>().await } } => break,
+                    _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                        if request.exists() {
+                            let _ = std::fs::remove_file(&request);
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = stop.send(true);
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = run_dir;
     #[cfg(unix)]
     tokio::spawn(async move {
         use tokio::signal::unix::{SignalKind, signal};
@@ -419,7 +453,7 @@ fn spawn_signal_task(stop: watch::Sender<bool>) {
         }
         let _ = stop.send(true);
     });
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     drop(stop);
 }
 
@@ -468,6 +502,15 @@ impl Supervisor {
                 command.env(key, value);
             }
         }
+        #[cfg(windows)]
+        if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH").filter(|p| !p.is_empty()) {
+            // The loader flags of the engine search the application directory and System32 plus the directories named
+            // here (`leleka-libc-shim` registers them), so the cuBLAS DLLs can stay where the operator keeps them.
+            command.env(leleka_libc_shim_dll_dirs_env(), extra_path);
+            let existing = std::env::var("PATH").unwrap_or_default();
+            command.env("PATH", format!("{extra_path};{existing}"));
+        }
+        #[cfg(not(windows))]
         if let Some(extra_path) = self.env.get("LD_LIBRARY_PATH") {
             let existing = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
             let joined = if existing.is_empty() {

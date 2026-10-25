@@ -63,6 +63,17 @@ keeps the previous settings; the VRAM budget and the preset need a restart: `lel
   --spec-min-p P            draft-probability floor (0..1)
   --assets/--state-dir/--prefix/--api-port/--json as for `up`; `leleka status` prints the settings in force
 
+WINDOWS
+  leleka.exe runs the engine in one of two ways (docs/windows.md):
+  --wsl / --native          route for up, preflight, verify, status, reconfigure, down: `--wsl` (the default for `up`) runs the Linux
+                            `leleka` inside WSL2 through wsl.exe and talks to it over loopback HTTP; `--native` runs engine, gateway
+                            and API as Windows processes (the model volume must already be on a Windows disk)
+  --wsl-distro NAME         WSL2 distribution to use (default: the default one that is not Docker's) [$LELEKA_WSL_DISTRO]
+  --wsl-bin PATH            the Linux `leleka` inside the distribution (default: searched in the usual places)
+  leleka doctor             what this Windows machine offers: GPU, RAM, .wslconfig advice, WSL distributions, the Linux leleka
+  Paths for the WSL route may be Linux paths (/home/me/leleka), \\\\wsl.localhost\\Ubuntu\\... paths or Windows paths (C:\\...; they become
+  /mnt/c/..., which is far too slow for the model, so --assets is refused there). Native defaults live in %LOCALAPPDATA%\\leleka.
+
 ENVIRONMENT
   HF_TOKEN                  optional Hugging Face token for the model download (sent only to huggingface.co)
 ";
@@ -249,12 +260,17 @@ pub struct Environment<'a> {
     pub var: &'a dyn Fn(&str) -> Option<String>,
 }
 
+/// An absolute path; on Windows also a rooted one without a drive (`\data` or `/data`, relative to the current drive).
+fn is_absolute(path: &std::path::Path) -> bool {
+    path.is_absolute() || (cfg!(windows) && path.has_root())
+}
+
 fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
     let flags = parse_flags(args, UP_FLAGS)?;
     let defaults = Dirs::defaults(env.root, env.home.as_deref(), env.var);
     let abs = |name: &str, fallback: PathBuf| -> Result<PathBuf, String> {
         let path = text(&flags, name).map(PathBuf::from).unwrap_or(fallback);
-        if !path.is_absolute() {
+        if !is_absolute(&path) {
             return Err(format!(
                 "{name} must be an absolute path (got {})",
                 path.display()
@@ -301,6 +317,9 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
             Some(fd)
         }
     };
+    if cfg!(windows) && matches!(mode, ModeChoice::System | ModeChoice::User) {
+        return Err("--mode system/user need systemd; on Windows use --foreground (or --mode none to only prepare)".into());
+    }
     if mode == ModeChoice::System && !env.root {
         return Err("--mode system needs root (use sudo), or --mode user / --foreground".into());
     }
@@ -319,7 +338,7 @@ fn up_options(args: &[String], env: &Environment) -> Result<UpOptions, String> {
     }
     let cublas_dir = text(&flags, "--cublas-dir").map(PathBuf::from);
     if let Some(dir) = &cublas_dir
-        && !dir.is_absolute()
+        && !is_absolute(dir)
     {
         return Err("--cublas-dir must be an absolute path".into());
     }
@@ -372,9 +391,9 @@ const RECONFIGURE_FLAGS: &[(&str, &str)] = &[
     ("--spec-min-p", "spec_min_p"),
 ];
 
-/// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives), and build the
+/// The settings flags of a `reconfigure` command line: returns the other arguments (they locate the service) and the JSON
 /// document the engine validates. Numbers stay numbers; the two cache members stay text.
-fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, String> {
+pub fn split_reconfigure(args: &[String]) -> Result<(Vec<String>, String), String> {
     let mut rest: Vec<String> = Vec::new();
     let mut document = serde_json::Map::new();
     let mut index = 0;
@@ -408,8 +427,14 @@ fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, St
     if document.is_empty() {
         return Err("leleka reconfigure needs at least one setting; see `leleka --help`".into());
     }
+    Ok((rest, serde_json::Value::Object(document).to_string()))
+}
+
+/// `leleka reconfigure`: pull the settings flags out, let `up_options` read the rest (where the service lives).
+fn reconfigure_command(args: &[String], env: &Environment) -> Result<Command, String> {
+    let (rest, document) = split_reconfigure(args)?;
     let options = up_options(&rest, env)?;
-    Ok(Command::Reconfigure(options, serde_json::Value::Object(document).to_string()))
+    Ok(Command::Reconfigure(options, document))
 }
 
 pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
@@ -466,6 +491,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     #[test]
     fn up_defaults_for_a_user() {
         let Command::Up(options) = parse_as(false, &["up"]).unwrap() else {
@@ -574,6 +600,21 @@ mod tests {
         assert!(parse_as(false, &["up", "--api-bind", "::"]).is_err());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_has_no_systemd_modes_and_defaults_to_the_profile() {
+        assert!(parse_as(false, &["up", "--mode", "system"]).unwrap_err().contains("--foreground"));
+        assert!(parse_as(false, &["up", "--mode=user"]).is_err());
+        let Command::Up(options) = parse_as(false, &["up"]).unwrap() else {
+            panic!()
+        };
+        assert!(options.dirs.state.ends_with("leleka/state"), "{:?}", options.dirs);
+        assert_eq!(options.mode, ModeChoice::Auto);
+        assert!(parse_as(false, &["up", "--assets", "D:\\models"]).is_ok());
+        assert!(parse_as(false, &["up", "--assets", "models"]).is_err());
+    }
+
+    #[cfg(unix)]
     #[test]
     fn system_mode_needs_root() {
         assert!(
