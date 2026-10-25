@@ -3,10 +3,11 @@ use leleka_runtime::backend::{
     CacheCounts, EvaluationMeasurement, EvaluationObserver, MeasurementFailure, WindowWitness,
 };
 use serde::Serialize;
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -107,12 +108,17 @@ fn observer_output(
         return Err("invalid_evaluation_output");
     }
     let parent = path.parent().ok_or("invalid_evaluation_output")?;
+    #[cfg(unix)]
     let owner = std::fs::metadata("/proc/self").map_err(|_| "evaluation_owner_unavailable")?;
     let metadata =
         std::fs::symlink_metadata(parent).map_err(|_| "evaluation_directory_required")?;
+    // Windows has no owner/mode bits to read: the directory is required to be a real (non-link) directory.
+    #[cfg(unix)]
+    let private = metadata.uid() == owner.uid() && metadata.mode() & 0o077 == 0;
+    #[cfg(not(unix))]
+    let private = !metadata.file_type().is_symlink();
     if !metadata.is_dir()
-        || metadata.uid() != owner.uid()
-        || metadata.mode() & 0o077 != 0
+        || !private
         || parent
             .canonicalize()
             .map_err(|_| "invalid_evaluation_directory")?
@@ -121,10 +127,11 @@ fn observer_output(
         return Err("invalid_evaluation_directory");
     }
     // create_new rejects an existing file or final symlink; no truncation/append.
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options
         .open(path)
         .map_err(|_| "fresh_evaluation_output_required")?;
     let output = Arc::new(Mutex::new(Output {

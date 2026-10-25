@@ -2175,6 +2175,7 @@ dependencies = [
  "axum",
  "cc",
  "futures-core",
+ "getrandom 0.3.4",
  "hex",
  "http-body",
  "http-body-util",
@@ -2201,6 +2202,7 @@ dependencies = [
  "tokio",
  "uuid",
  "webpki-root-certs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

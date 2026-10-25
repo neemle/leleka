@@ -119,6 +119,8 @@ mod tests {
         assert!(checked_path(&missing, false).is_err());
     }
 
+    #[cfg(unix)] // systemd unit text
+
     #[test]
     fn render_does_not_require_or_launch_an_engine() {
         let executable = std::env::current_exe().unwrap();
