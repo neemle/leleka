@@ -366,3 +366,41 @@ Open: runs of consecutive experts per role in one copy / `cuMemcpyBatchAsync` (5
   57 ms, memset 523 / 2 ms, drains 1,536 / 12 ms, stream/event syncs 668 / 860 ms (the real waits for the GPU's
   work). Removing all remaining small copies is therefore worth at most ~90 ms of a ~1.55 s chunk; what is left of
   the chunk is stage compute (gdn 460, qsa 250 growing with position, ring 434 for ~330 of kernel work).
+
+## Late-chunk QSA selection (branch `claude/perf3`, jobs p30/p31, RTX 5090)
+
+Goal: the per-chunk time of a long cold prompt grows from 2.07 to 2.23 s over 100k tokens at chunk 8192 (job 97z), of which the QSA stage goes 253 -> 296 ms (100k) and
+267 -> 507 ms (180k). Per-command profile of the 180k prompt (job 97z, position 147k, ms per chunk): `tc scores` 17 -> 131, `topk` 12 -> 94, `kv copy_prefix` (host -> arena
+stage, the whole prior prefix every chunk) 2 -> 37, `score scan` 13.6 flat, `kv append` 13 flat, `attend` 104 flat.
+
+`crates/cuda-driver/src/qsa_late.cu` (sealed, `extra-seal-plan.json` group `qsa-late`, the work of the `claude/qsa-late` worktree, imported here) replaces two launches of the resident
+prompt indexer with identical results: `leleka_qsa_topk_fast` for the Original's `qsa_topk_ref` (coalesced score reads, same weighted radix threshold, ids in the same order) and
+`leleka_qsa_score_scan_fast` for `qsa_score_scan` over the `reach` blocks a tile can hold. Wired into `QsaPromptIndexWorkspace::run_resident_arena` (prompt only; the decode window keeps
+the Original's launches); `LELEKA_QSA_LATE=0` keeps the original launches, `LELEKA_QSA_LATE_SEQ=1,0,0,1` switches per pass inside the long smoke. A build with `sm86` and no companion
+image (the sealed asset is sm_120) keeps the original launches (`qsa_late::usable`).
+
+Model-free probe (`LELEKA_QSA_LATE_GPU=yes`, earlier job 97z-qsa-aprobe, all ids equal to the Original's): continuous scores at position 180,000, 256 rows: 4.245 -> 0.258 ms; heavily tied
+scores: 0.325 -> 0.258 ms; 100k: 0.145 -> 0.139 ms. **The 4.2 ms case is the continuous-score pathology; the real scores behave like the tied case** (the profile's average `topk` launch is
+0.25 ms at 147k), so the real gain is small.
+
+Agreement (job p31, `LELEKA_TRACE_PREFILL_R=1`, passes late on / off in one process, 100,000 and 180,000 tokens, chunk 8192, tier on): the FNV-1a hash of every row of the final residual R of
+**all 13 and 22 chunks is identical**, and the 16 greedy ids are identical (`271,248068,198,760,...`). Bit-identical, so no tolerance applies.
+
+Paired A/B (job p30, `rt-a2`, one process, passes `1,0,0,1` per prompt, default stream, tier 2048 slots per layer + profile, PREFILL-PROFILE per chunk; pass 0 of the process pays the one-time
+expert finite admission):
+
+| prompt | arm | prefill s (passes) | QSA stage, sum over the chunks (ms) | QSA per chunk, last quarter (ms) |
+| --- | --- | --- | --- | --- |
+| 100,000 | late off | 22.71, 22.55 | 4,004, 4,012 | 303, 303 |
+| 100,000 | late on | 24.91 (warm-up), 22.86 | 3,890, 3,898 | 296, 296 |
+| 180,000 | late off | 37.96, 38.87 | 8,588, 8,622 | 507, 507 |
+| 180,000 | late on | 38.27, 37.36 | 8,372, 8,335 | 492, 493 |
+
+The QSA stage is 2.8-3.1 % shorter in every pair (-110 ms at 100k, -250 ms at 180k, -14 ms per late chunk); the prefill wall time differs by -1.6 % (180k) and +1.0 % (100k, passes 1-3) with
+the pass-to-pass noise of the expert stream (the moe and gdn sums move by +-250 ms between passes of one arm), i.e. **not measurable end to end**. Default on (exact, never slower at stage
+level); expected gain 0.1-0.25 s of a 22-38 s cold prefill. The synthetic gain (4.2 -> 0.26 ms per launch) does not reach the agent workload because the pathological score
+distribution does not occur.
+
+What grows with the position is therefore `tc scores` (the Original's tensor-core score kernel, 0.34 ms per launch at 147k: ~7 TFLOP/s on 2.4 GFLOP, a kernel of the sealed Original asset) and the
+per-chunk copy of the whole prior KV prefix into the arena stage (`kv copy_prefix`, 37 ms at 147k, DMA-bound at ~50 GB/s). Both are open (a bit-identical rewrite of the score kernel is the
+remaining ~100 ms per late chunk).
