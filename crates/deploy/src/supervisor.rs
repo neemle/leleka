@@ -1225,7 +1225,14 @@ impl Supervisor {
         // Refused on the stopped host, or the new engine did not come up: put the previous engine back.
         self.config = previous;
         self.log.line(&format!("reconfigure {id}: {refusal}; restoring the previous settings"));
-        let child = self.start_engine(gateway).await?;
+        let child = match self.start_engine(gateway).await {
+            Ok(child) => child,
+            Err(flow) => {
+                let why = format!("{refusal}; the previous settings could not be restored either");
+                self.answer(&id, reconfigure::State::Failed, why, false);
+                return Err(flow);
+            }
+        };
         *engine = child;
         self.set_phase(Phase::Ready, "ready (previous settings restored)");
         self.answer(&id, reconfigure::State::Refused, format!("{refusal}; the previous settings are back"), false);

@@ -1189,4 +1189,18 @@ mod reconfigure_flow {
         assert!(!stopped.status.success());
         assert!(String::from_utf8_lossy(&stopped.stderr).contains("no supervisor runs"), "{}", String::from_utf8_lossy(&stopped.stderr));
     }
+
+    #[test]
+    fn when_not_even_the_previous_engine_comes_back_the_service_fails_with_an_answer() {
+        let mut service = start("reconf-lost");
+        let fixture = &service.fixture;
+        // from now on no engine starts at all: the new one fails, and so does the restored one
+        fs::write(fixture.fake_dir().join("fail-engine"), "").unwrap();
+        let outcome = ask(fixture, &request("lost", Some(4), None, json!({}), false), Duration::from_secs(120));
+        assert_eq!(outcome.state, State::Failed, "{}\n{}", outcome.message, fixture.logs());
+        assert!(outcome.message.contains("could not be restored"), "{}", outcome.message);
+        let status = wait_exit(&mut service.supervisor, Duration::from_secs(60)).expect("the supervisor must give up");
+        assert_eq!(status.code(), Some(1));
+        assert_eq!(fixture.status().unwrap()["phase"], "failed");
+    }
 }
