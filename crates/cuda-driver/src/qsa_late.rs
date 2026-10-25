@@ -21,8 +21,18 @@ pub(crate) const PIN: PtxPin = PtxPin {
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
     admit_ptx(PTX, &PIN)
 }
+/// Per-pass override of the switch for paired A/B passes inside one process (-1: none, 0: original launches, 1: fast).
+static OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_override(value: i8) {
+    OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
 /// `LELEKA_QSA_LATE=0` keeps the original selection launches (the A/B arm).
 pub(crate) fn enabled() -> bool {
+    match OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_QSA_LATE").map_or(true, |v| v != "0"))
 }

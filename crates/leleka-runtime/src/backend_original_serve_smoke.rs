@@ -516,7 +516,15 @@ fn original_serve_long_context_streamed_kv_smoke() {
             let mut parts = t.trim().splitn(2, ':');
             Some((parts.next()?.parse().ok()?, parts.next().and_then(|d| d.parse().ok()).unwrap_or(0)))
         }).collect()).unwrap_or_default();
+    // LELEKA_QSA_LATE_SEQ=1,0,0,1: the QSA late-selection kernels per pass (paired A/B inside one process)
+    let late_seq: Vec<i8> = env::var("LELEKA_QSA_LATE_SEQ")
+        .map(|v| v.split(',').filter_map(|t| t.trim().parse().ok()).collect()).unwrap_or_default();
     for pass in 0..repeat {
+        if !late_seq.is_empty() {
+            let v = late_seq[pass % late_seq.len()];
+            leleka_cuda_driver::set_qsa_late_override(v);
+            eprintln!("long-smoke pass={pass} qsa_late={v}");
+        }
         crate::qwen_forward::quality_force::set(forced_answer.as_ref().map(|answer| {
             prompt.iter().map(|&t| t as i32).chain(answer.iter().copied()).collect()
         }));
