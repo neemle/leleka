@@ -258,8 +258,11 @@ fn leleka_down_stops_the_supervisor_through_the_stop_file() {
     let mut supervisor = fixture.start();
     ready(&fixture);
     let engine = fixture.engine_pid().unwrap();
+    let asked = Instant::now();
     let (code, out, err) = fixture.cli(&["down"]);
     assert_eq!(code, 0, "{out}{err}\n{}", fixture.logs());
+    // The children are stopped with Ctrl-Break in order; none has to be killed after its grace period (30 s each).
+    assert!(asked.elapsed() < Duration::from_secs(25), "stopping took {:?}", asked.elapsed());
     let exit = wait_exit(&mut supervisor, Duration::from_secs(60));
     if exit.is_none() {
         kill_tree(&mut supervisor);
