@@ -20,6 +20,7 @@ fn main() {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("")
+        .trim_end_matches(".exe")
         .to_owned();
     let args: Vec<String> = args.collect();
     let bin_dir = Path::new(&invoked)
@@ -348,9 +349,26 @@ fn api(fake: &Path, config: &str) {
 }
 
 fn respond(mut stream: TcpStream, fake: &Path, engine_address: &str, key: &str) {
+    // The head and the body of a POST may arrive in separate segments: read until Content-Length bytes of body are in.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut raw: Vec<u8> = Vec::new();
     let mut buffer = [0u8; 4096];
-    let count = stream.read(&mut buffer).unwrap_or(0);
-    let request = String::from_utf8_lossy(&buffer[..count]).into_owned();
+    loop {
+        let count = stream.read(&mut buffer).unwrap_or(0);
+        raw.extend_from_slice(&buffer[..count]);
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let complete = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+            let wanted = head
+                .lines()
+                .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()))
+                .unwrap_or(0);
+            body.len() >= wanted
+        });
+        if count == 0 || complete {
+            break;
+        }
+    }
+    let request = String::from_utf8_lossy(&raw).into_owned();
     let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
     let authorized = request.contains(&format!("Authorization: Bearer {key}\r\n"));
     let ready = alive(engine_address) && fake.join("loaded").exists();
@@ -368,6 +386,17 @@ fn respond(mut stream: TcpStream, fake: &Path, engine_address: &str, key: &str) 
             "503 Service Unavailable",
             "{\"service\":\"strata-control\",\"ready\":false}".to_owned(),
         ),
+        // The gateway status document with an engine telemetry block, as `leleka status` renders it.
+        "/v1/status" if ready => (
+            "200 OK",
+            "{\"machine\":{\"phase\":\"idle\",\"gpu\":null,\"cpu\":null,\"ram\":null,\"throughput\":{},\"cache\":{},\"context\":{\"live_tokens\":0,\"max_tokens\":8192}},\"prefix_cache\":null}".to_owned(),
+        ),
+        // `POST /v1/reconfigure`: accept and echo the settings the way the real gateway answers.
+        "/v1/reconfigure" if request.starts_with("POST") && ready => {
+            let body = request.split("\r\n\r\n").nth(1).unwrap_or("{}");
+            let settings: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+            ("200 OK", serde_json::json!({"settings": settings}).to_string())
+        }
         _ => ("404 Not Found", "{}".to_owned()),
     };
     let _ = write!(
