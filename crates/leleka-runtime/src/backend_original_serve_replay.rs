@@ -90,17 +90,20 @@ fn original_serve_replay_smoke() {
     let force = env::var_os("LELEKA_REPLAY_FORCE").is_some();
     for (arm_index, (label, arm)) in arms.iter().enumerate() {
     // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
-    let (arm_mode, arm_capacity, arm_block): (String, usize, usize) = match arm.split_once('@') {
+    let (arm_mode, arm_capacity, arm_block, arm_tiers): (String, usize, usize, bool) = match arm.split_once('@') {
         Some((mode, shape)) => {
+            // `!notiers` after the shape: every chunk borrows the full loan (the loan ladder off)
+            let (shape, tiers) = shape.split_once('!').map_or((shape, true), |(s, flag)| (s, flag != "notiers"));
             let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
-            (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"))
+            (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"), tiers)
         }
-        None => (arm.clone(), number("LELEKA_REPLAY_CAPACITY", 2048), 0),
+        None => (arm.clone(), number("LELEKA_REPLAY_CAPACITY", 2048), 0, true),
     };
     let arm = &arm_mode;
-    eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block}");
+    eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block} tiers={arm_tiers}");
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = arm_capacity;
+    config.loan_tiers = arm_tiers && config.loan_tiers;
     // the Original's draft vocabulary (the MTP pack directory); unset = the full head, as the daemon did without --mtp-rt-dir
     config.rt_directory = env::var_os("LELEKA_ORIGINAL_SERVE_RT_DIR").map(PathBuf::from);
     config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()

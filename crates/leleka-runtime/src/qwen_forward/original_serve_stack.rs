@@ -142,6 +142,8 @@ pub(crate) struct StackConfig {
     /// The VRAM expert tier (`--expert-cache`, `--expert-cache-per-layer`, `--expert-profile`, `--pcie-frac`,
     /// `--adapt-every/--adapt-swaps`). Off by default: every routed expert on the CPU pool.
     pub(crate) expert_tier: ExpertTierConfig,
+    /// Smaller prompt loans for smaller chunks (`LELEKA_PREFILL_LOAN_TIERS=0` or false: every chunk borrows the full loan of `capacity`).
+    pub(crate) loan_tiers: bool,
 }
 impl StackConfig {
     pub(crate) fn new(max_context: i64) -> Self {
@@ -158,6 +160,7 @@ impl StackConfig {
             conversation: Some(ConversationConfig::original()),
             prefix: None,
             expert_tier: ExpertTierConfig::off(),
+            loan_tiers: loan_tiers_enabled(),
         }
     }
     /// The streamed KV of this configuration (`None` when the window is not servable).
@@ -191,6 +194,21 @@ impl StackConfig {
 fn prefill_bytes(options: PrefillLayoutOptions) -> Result<usize> {
     let carve = options.carve().map_err(|e| super::original_serve_verifier::driver_error(&e))?;
     Ok(carve.borrowed_bytes.max(carve.source_bytes_needed))
+}
+
+/// One rung of the loan ladder: the arena layout for chunks of at most `rows` rows and the slots it needs.
+#[derive(Clone, Copy, Debug)]
+struct LoanTier {
+    rows: usize,
+    layout: PrefillLayoutOptions,
+    slots: usize,
+}
+
+/// Chunk sizes (rows) that get their own, smaller loan below the configured capacity.
+const LOAN_TIER_ROWS: [usize; 2] = [512, 2048];
+
+fn loan_tiers_enabled() -> bool {
+    std::env::var("LELEKA_PREFILL_LOAN_TIERS").map_or(true, |v| v != "0")
 }
 
 /// One conversation checkpoint of the stack: the session's Original checkpoint and the draft ring's snapshot,
@@ -273,6 +291,10 @@ pub(crate) struct OriginalServeStack<'a, 'ctx> {
     /// that survive requests.
     expert_cache: Option<OriginalExpertCache<'ctx>>,
     loan: Option<usize>,
+    /// Smaller loans for smaller chunks, ascending by rows (`LELEKA_PREFILL_LOAN_TIERS=0` leaves only `loan`): a chunk of at most
+    /// `rows` rows borrows `slots` slots instead of the full loan, so a request that reads a few hundred tokens refills a few
+    /// hundred slots, not the 1.9 GB of an 8192-row arena.
+    loan_tiers: Vec<LoanTier>,
     residency: ResidencyState,
     /// The (layer, expert) pairs the tier held right after the profile fill (`reset_expert_tier`).
     initial_owners: Vec<Option<(usize, usize)>>,
@@ -475,6 +497,23 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             None => None,
         };
         vram_note(context, "after expert tier");
+        let mut loan_tiers: Vec<LoanTier> = Vec::new();
+        if let (Some(full), Some(cache), true) = (loan, expert_cache.as_ref(), config.loan_tiers) {
+            for rows in LOAN_TIER_ROWS.into_iter().filter(|&r| r < config.capacity) {
+                let tier_layout = PrefillLayoutOptions { capacity: rows, ..layout };
+                let slots = original_serve_residency::loan_slots(cache, prefill_bytes(tier_layout).map_err(at("prefill bytes (tier)"))?).map_err(at("expert-cache loan (tier)"))?;
+                if let Some(slots) = slots.filter(|&s| s < full && loan_tiers.last().is_none_or(|t| s > t.slots)) {
+                    loan_tiers.push(LoanTier { rows, layout: tier_layout, slots });
+                }
+            }
+            if !loan_tiers.is_empty() {
+                operator_note(&format!(
+                    "prompt loan ladder: {}, up to {} rows {full} slots",
+                    loan_tiers.iter().map(|t| format!("up to {} rows {} slots", t.rows, t.slots)).collect::<Vec<_>>().join(", "),
+                    config.capacity
+                ));
+            }
+        }
         let initial_owners: Vec<Option<(usize, usize)>> = expert_cache
             .as_ref()
             .map(|cache| (0..cache.slots()).map(|slot| cache.slot_owner(slot)).collect())
@@ -513,6 +552,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             layout,
             expert_cache,
             loan,
+            loan_tiers,
             residency,
             initial_owners,
             seed_report: None,
@@ -1329,7 +1369,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         cancel: &mut dyn FnMut() -> bool,
     ) -> std::result::Result<(), SpecError> {
         let Self {
-            binding, moe, arena, layout, expert_cache, loan, executor, draft, session, kar, dense, embedding,
+            binding, moe, arena, layout, expert_cache, loan, loan_tiers, executor, draft, session, kar, dense, embedding,
             scalar_policy, ..
         } = self;
         let mut chunk = PromptChunk {
@@ -1349,7 +1389,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let ran = match (*loan, expert_cache.as_mut(), arena.as_mut()) {
             (Some(slots), Some(cache), _) => match {
                 let _span = super::prefill_profile::span(super::prefill_profile::Stage::Lend, None);
-                cache.lend_prefill_tail(slots, *layout)
+                // the smallest rung of the ladder that holds the chunk
+                let (slots, options) = loan_tiers.iter().find(|t| count <= t.rows).map_or((slots, *layout), |t| (t.slots, t.layout));
+                cache.lend_prefill_tail(slots, options)
             } {
                 Ok(mut lent) => chunk.run(count, &mut lent, cancel),
                 Err(e) => Err(SpecError::Forward(super::original_serve_verifier::driver_error(&e))),
