@@ -20,7 +20,7 @@ use crate::{
     config::{RunConfig, to_file_text},
     facts::{Facts, Gpu},
     layout::Paths,
-    profile::{ARCHIVE_BYTES, Profile},
+    profile::Profile,
     resources::{self, CPU_WORKERS_ENV, Preset, ResourcePlan},
 };
 
@@ -342,10 +342,7 @@ pub fn plan(
     base.validate()?;
     let mut profile = base.clone();
 
-    let mut seen = facts.clone();
-    if archive_resident {
-        seen.memory.available = seen.memory.available.saturating_add(ARCHIVE_BYTES);
-    }
+    let seen = if archive_resident { resources::with_resident_archive(facts) } else { facts.clone() };
     let gpu = gpu_of(&seen, config.gpu).cloned();
     let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
     if !resources.problems.is_empty() {

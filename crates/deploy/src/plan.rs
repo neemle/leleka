@@ -248,7 +248,9 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
             needs.expert_profile = expert_profile_state(p, &opts.dirs.assets);
             let mut engine_env = BTreeMap::new();
             let base_profile = p.clone();
-            let resources = crate::resources::compute(&facts, gpu, p, opts.preset);
+            // An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
+            let planned_host = if opts.kar_fd.is_some() { crate::resources::with_resident_archive(&facts) } else { facts.clone() };
+            let resources = crate::resources::compute(&planned_host, gpu, p, opts.preset);
             crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
             needs.resources = Some(resources);
             if needs.expert_profile == Some(ExpertProfileState::Valid)
