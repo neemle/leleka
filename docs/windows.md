@@ -420,3 +420,13 @@ Cold prefill is about 105 tokens/s here; the 6,144 cached tokens cut the second 
 Changes behind it: `EmptyWorkingSet` on Windows while the pressure level is above normal (`Governor::relieve_working_set`, at most every 2 s, called by the sampler and by the
 shed directive), and a Windows workstation soft floor of 8 GiB (hard 4 GiB). The trim fired 66 times in this run; its effect on decode speed (the trimmed pages come back with
 soft faults) is not measured yet. Still open: a decode-speed A/B with and without the trim, and the same test with a real agent-sized context (tens of thousands of tokens).
+
+#### Longer contexts on the laptop (2026-10-26): open defect STRA-235
+
+The real workload is 256k tokens (owner); the laptop profile has a ceiling of 8,192 and nothing above 7k had run on the 3080 until today.
+
+* `leleka reconfigure --context-tokens 32768` echoes `kv_resident 32768` but the gateway keeps the 8,192 ceiling (`context_length_exceeded`, "the model's context is 8192 tokens"); only `leleka up --context-tokens 32768` (a restart) raises it.
+* With the ceiling raised, a 28,567-token request prefills (~180 s, about 160 tok/s on the laptop; the 5090 does 1,781 tok/s) and the first forward after the prefill fails: `forward layer 25 ... ffn-validate ok`, then `forward operation failed: CudaExecution`; HTTP 502 `generation_failed`, the stack loses an owner and the worker is not ready until a restart. The per-layer `attn-read / mixer / ffn-validate / moe` lines are checks after each stage, so the failure is inside the MoE stage of layer 25 of the first decode window.
+* The same 28,000-token request on the 5090 with a 13 GiB budget works (job 9w0, prefill 1,781 tok/s, output ok), so the VRAM budget alone is not the cause. QSA-late is already off on sm_86 and the chain kernels are not in the laptop profile.
+* `CUDA_LAUNCH_BLOCKING=1` is not usable: at 12k tokens the engine hung at the first decode window (GPU 100 % at 42 W for 16 minutes, stopped by hand).
+* Not yet known: which kernel fails (CUDA errors are asynchronous). Next: a launch-name trace for the MoE stage without blocking launches, then fix, then the 256k build-up in pieces of about 30k tokens that extend one prefix and hit the prefix cache (a 256k prefill is ~27 min at this speed, beyond the 12-minute GPU rule).
