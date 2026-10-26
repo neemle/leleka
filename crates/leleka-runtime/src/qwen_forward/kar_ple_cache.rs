@@ -679,6 +679,51 @@ mod slot_tests {
         }
     }
 
+    /// Upstream 41cf05a0 `36381540` (`gather_batch` matched the prefetched rows by position): here rows are looked up by row
+    /// id, so a reordered, shifted, repeated or partly new chunk finds each row in the slot it was given, and a hit never moves.
+    #[test]
+    fn rows_are_matched_by_row_id_never_by_position_in_the_chunk() {
+        let mut entries = RowMap::<Entry>::default();
+        let first: Vec<u64> = (1..=32).map(|r| r * 1000).collect();
+        let lookup = lookup_rows(&mut entries, &chunk(&first), 1).unwrap();
+        let (slot, victims, _) = assign_slots(&entries, 0, 64, 1, lookup.miss_rows.len()).unwrap();
+        apply(&mut entries, &lookup, &slot, &victims, 1);
+        let given: std::collections::HashMap<u64, u32> = entries.iter().map(|(r, e)| (*r, e.slot)).collect();
+        let slot_of = |row: u64| given[&row];
+        let expect = |rows: &[u64]| -> Vec<u32> { rows.iter().map(|&r| slot_of(r)).collect() };
+        let flat = |lookup: &Lookup| lookup.slots.clone();
+        // a permutation (halves swapped), a reversal, a shift by one position, a repeat of one row and a subset
+        let mut swapped = first.clone();
+        swapped.rotate_left(16);
+        let mut reversed = first.clone();
+        reversed.reverse();
+        let mut shifted = first.clone();
+        shifted.rotate_left(1);
+        for (name, rows) in [
+            ("swapped", swapped),
+            ("reversed", reversed),
+            ("shifted", shifted),
+            ("one row repeated", vec![first[5]; 16]),
+            ("subset", (0..16).map(|i| first[(i * 7) % 32]).collect()),
+        ] {
+            let lookup = lookup_rows(&mut entries, &chunk(&rows), 2).unwrap();
+            assert!(lookup.miss_rows.is_empty() && lookup.pending.is_empty(), "{name}: a cached row is a miss");
+            assert_eq!(flat(&lookup), expect(&rows), "{name}: a position got another row's slot");
+        }
+        // a chunk of known and new rows: the known keep their slots wherever they stand, each new row is one miss however often it repeats
+        let mixed: Vec<u64> = vec![first[3], 77_001, first[0], 77_001, 77_002, first[3], first[31], 77_002];
+        let lookup = lookup_rows(&mut entries, &chunk(&mixed), 3).unwrap();
+        assert_eq!(lookup.miss_rows, vec![77_001, 77_002]);
+        for (at, &row) in mixed.iter().enumerate() {
+            let want = if row >= 77_000 { u32::MAX } else { slot_of(row) };
+            // `chunk` pads a short chunk by repeating its rows: the first `mixed.len()` positions are the rows themselves
+            assert_eq!(lookup.slots[at], want, "mixed position {at}");
+        }
+        // 77_001 stands at 2 of the 8 rows and 77_002 at 2: with the padding of the chunk, 4 positions name each
+        let named = |m: u32| lookup.pending.iter().filter(|(_, miss)| *miss == m).count();
+        assert_eq!((named(0), named(1)), (4, 4));
+    }
+
     #[test]
     fn a_chunk_that_needs_more_slots_than_the_untouched_rows_hold_is_refused() {
         let mut entries = RowMap::<Entry>::default();

@@ -480,7 +480,10 @@ reports (`docs/experiments/2026-10-03-ordinary-strata-stability-ab.md`) record t
    repeats of the Original). Record per case `usage` prompt/completion tokens (in `pairs[*].baseline_usage/candidate_usage`).
    On a mismatch, keep both raw reports, find the first differing case, and (Original side only) re-run it with the `strata`
    CLI `--tokens ... --greedy --max-new N --dump-logits PATH` to see where the logits diverge; there is no equivalent token-level
-   tool on the Rust side yet.
+   tool on the Rust side yet. Check the dump with `scripts/quality/logits_dump_check.py PATH` before comparing anything: a build older
+   than upstream `504579da` (the pinned reference `stra169-ladder` is one) wrote the header at open, so on a native pack the file holds a
+   header that promises rows and no row at all, and elsewhere a row count one too high; a reader that trusts the header reports "0
+   differing positions". For token-level quality use the serve-mode `STRATA_LOGPOS` rows (`docs/quality-gate.md`), which are not affected.
 6. Ledger: add an entry to `docs/performance-ledger.md` with everything its "Required record" lists: date and commits (harness,
    engine, control plane), model name/quantisation/file digest, GPU/driver/CUDA/power limit, context mode/KV format/slots/batch/
    speculation policy and every other setting, workload identity and token counts, cold or warm, and the report digests. Keep the

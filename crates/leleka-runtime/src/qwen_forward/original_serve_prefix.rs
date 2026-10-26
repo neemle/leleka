@@ -990,6 +990,79 @@ mod tests {
         assert_eq!(digest, full_digest(&a), "restored from the 3-block checkpoint, finished, and equal to a full read");
     }
 
+    /// Upstream 41cf05a0 `8824e217`: a request cancelled before its first window lost the conversation it had restored. Here the
+    /// restore is the request's own `begin`: after a cancel right behind it the store still has every node, the buffer is claimed
+    /// up to the restored point (the import wrote exactly those cells) and the retry of the same session needs no copy.
+    #[test]
+    fn a_request_cancelled_right_after_restoring_its_session_keeps_it() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let mut a = session(1, 0, 6, 10);
+        request(&mut s, &mut d, &a, None);
+        let nodes = s.node_count();
+        // another session scribbles over the buffer, then A's next turn restores its checkpoint and is cancelled before reading
+        let b = session(2, 0, 6, 10);
+        request(&mut s, &mut d, &b, None);
+        a.extend(doc(777, 1, 40));
+        let (start, _) = request(&mut s, &mut d, &a, Some(0));
+        let start = start.unwrap();
+        assert_eq!(start.resume, 6 * G);
+        assert!(start.switched && start.copied_tokens > 0, "the buffer held B: A's cells were written back");
+        assert_eq!(s.live_tokens(), 6 * G, "the restore is claimed");
+        assert!(s.node_count() >= nodes, "no node was lost to the cancel");
+        // the retry resumes at the same point and copies nothing: the claim was honest
+        let (start, digest) = request(&mut s, &mut d, &a, None);
+        let start = start.unwrap();
+        assert_eq!((start.resume, start.switched, start.copied_tokens), (6 * G, false, 0));
+        assert_eq!(digest, full_digest(&a));
+    }
+
+    /// Upstream 41cf05a0 `940011da`: a full cache dropped the snapshot instead of evicting. Three sessions into a store with room
+    /// for about two chains: the newest is cached (the session idle longest pays for it), the store stays inside its budget, and
+    /// every later resume is exact.
+    #[test]
+    fn a_full_store_evicts_the_session_idle_longest_so_the_newest_request_is_cached() {
+        let mut s = PrefixServe::new(cfg(), 1024, 9 * 100 + 9 * 1024, "test");
+        let mut d = Fake::new();
+        let (a, b, c) = (session(1, 0, 4, 10), session(2, 0, 4, 10), session(3, 0, 4, 10));
+        for p in [&a, &b, &c] {
+            let (_, digest) = request(&mut s, &mut d, p, None);
+            assert_eq!(digest, full_digest(p));
+            assert!(s.bytes() <= s.budget_bytes(), "{} > {}", s.bytes(), s.budget_bytes());
+        }
+        assert!(s.stats().evicted > 0, "the store was full, so something went");
+        let deepest = |p: &[i32], s: &PrefixServe<State, Block>| s.store().longest_match(p, p.len() - 1).map_or(0, |m| m.tokens);
+        assert_eq!(deepest(&c, &s), 4 * G, "the newest request's deepest checkpoint is cached, not dropped");
+        assert!(deepest(&a, &s) < 4 * G, "the session idle longest gave way");
+        // whatever was evicted, every session resumes to exactly the full read's state
+        for p in [&a, &b, &c, &a] {
+            let (_, digest) = request(&mut s, &mut d, p, None);
+            assert_eq!(digest, full_digest(p));
+            assert!(s.bytes() <= s.budget_bytes());
+        }
+    }
+
+    /// Upstream 41cf05a0 `aece46db` (a 1-token prompt with `--spec`): the prompt has no token to read (the single token is the first
+    /// verify input), so nothing is looked up, read or checkpointed and no claim is made on the buffer.
+    #[test]
+    fn a_one_token_prompt_reads_nothing_and_claims_nothing() {
+        let mut s = serve();
+        let mut d = Fake::new();
+        let long = session(1, 0, 4, 10);
+        request(&mut s, &mut d, &long, None);
+        let nodes = s.node_count();
+        let one = [4242];
+        assert_eq!(s.begin(&mut d, &one).unwrap(), None, "no checkpoint is a prefix of a one-token prompt");
+        assert_eq!(s.live_tokens(), 0, "the owners are reset: no cell is claimed");
+        assert_eq!(s.after_prefill(&mut d, &one).unwrap(), ChunkOutcome::Nothing);
+        s.finish(true);
+        assert_eq!(s.node_count(), nodes, "the other session's checkpoints are untouched");
+        // and it does not break the session that was cached
+        let (start, digest) = request(&mut s, &mut d, &long, None);
+        assert_eq!(start.unwrap().resume, 4 * G);
+        assert_eq!(digest, full_digest(&long));
+    }
+
     #[test]
     fn a_failed_import_is_an_error_for_the_caller_and_invalidate_forgets_everything() {
         let mut s = serve();

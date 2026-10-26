@@ -148,13 +148,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 2336313,
+   "sm120_bytes": 2336918,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/chain_window.ptx",
-   "sm120_sha256": "624235394b7454b5649227ad0f704cfa110b007376b5e3b4d0ac225ae18e4a87",
+   "sm120_sha256": "a3abdc4186b66d51a80c8ef52f636f1893a2136b887cd6548786fea279ef71ba",
    "sm120_stored_nul": false,
-   "sm86_bytes": 2336332,
-   "sm86_sha256": "3b27942cb9121af1a8c58453709d1d64527399c52948727505fdcc3b9980e698"
+   "sm86_bytes": 2336937,
+   "sm86_sha256": "361e1100ad58b9a21be3d958ef5559e70b72f2d04e15db5e9dbc14d121e0ee43"
   },
   {
    "entries": 1,
@@ -1156,13 +1156,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 115740,
+   "sm120_bytes": 115865,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/mtp_original_full_checks.ptx",
-   "sm120_sha256": "da0475854d7cd5664399600a0f18dee50c9e3cc32d853b39375579b44ae54975",
+   "sm120_sha256": "16cb9f01e54b0533439937dd09aea4ccf98df73676eb2b796298ac72e127a591",
    "sm120_stored_nul": true,
-   "sm86_bytes": 115739,
-   "sm86_sha256": "91db4a421aba05c5642b29ccdc73e8b34df0ff4de9281550993481e2b7ccad84"
+   "sm86_bytes": 115864,
+   "sm86_sha256": "707ad0ce70a32b33348b2648fdfe44aae0d1fa1c430a97e739642e4bc3381e62"
   },
   {
    "entries": 2,
@@ -1316,13 +1316,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 792363,
+   "sm120_bytes": 792488,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
-   "sm120_sha256": "3c5f13d5747f78a04be4155f0824b91f7e4b10ca3796add24912228fab5a4520",
+   "sm120_sha256": "e57452ccac772a8a8a77253bc6c964ebb7bc61fdb2e97527a9775f8ccf3c3b9f",
    "sm120_stored_nul": true,
-   "sm86_bytes": 792362,
-   "sm86_sha256": "2a0696f44dc282076c835d95eddd9976780cdd7af77cd6ff7706e75b2349d4d0"
+   "sm86_bytes": 792487,
+   "sm86_sha256": "ea983e2b8fceaebba0addb296284a1f2fa546e2604fe8d6a1017029aaf7e18ae"
   },
   {
    "entries": 232,
@@ -1336,13 +1336,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 7457890,
+   "sm120_bytes": 7459176,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
-   "sm120_sha256": "2b1d3eb6921930025d709418096aa2437723f25f5e7c87e7cdd4dbd92044de8d",
+   "sm120_sha256": "f8209e1c9fbf978bc57b60b0b5f6edcab1905e49a4ab3aa982604e3e680fa437",
    "sm120_stored_nul": true,
-   "sm86_bytes": 7457889,
-   "sm86_sha256": "08072539f1291328d71f04925e27e0d537a94ad59dbd2b6c7f0f0570888b992c"
+   "sm86_bytes": 7459175,
+   "sm86_sha256": "6b0a233372b7513f8c6eefd7aa7e663499b7e2386cd87c8273de22d726a984e5"
   },
   {
    "entries": 8,
@@ -1648,7 +1648,7 @@
    "ptxas": "ok",
    "recipe": "precise",
    "recipe_confidence": "entries+flag-mode",
-   "retarget_rejected": "ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/sm86-work/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
+   "retarget_rejected": "ptxas /home/para/work/q8merge/sm86/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/work/q8merge/sm86/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
    "rules": [],
    "sm120_bytes": 1343875,
    "sm120_nvcc": "13.0.88",
@@ -1750,13 +1750,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 115740,
+   "sm120_bytes": 115865,
    "sm120_nvcc": "13.0.88",
    "sm120_path": "crates/cuda-driver/src/mtp_original_tail.ptx",
-   "sm120_sha256": "da0475854d7cd5664399600a0f18dee50c9e3cc32d853b39375579b44ae54975",
+   "sm120_sha256": "16cb9f01e54b0533439937dd09aea4ccf98df73676eb2b796298ac72e127a591",
    "sm120_stored_nul": true,
-   "sm86_bytes": 115739,
-   "sm86_sha256": "91db4a421aba05c5642b29ccdc73e8b34df0ff4de9281550993481e2b7ccad84"
+   "sm86_bytes": 115864,
+   "sm86_sha256": "707ad0ce70a32b33348b2648fdfe44aae0d1fa1c430a97e739642e4bc3381e62"
   },
   {
    "entries": 5,
@@ -1830,13 +1830,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 752985,
+   "sm120_bytes": 753628,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/native_head_iq.ptx",
-   "sm120_sha256": "6438f7931a94a9ed3a9ba419afc0e0028263339c4aecc9bdd5538a93e02a01e6",
+   "sm120_sha256": "66d3e622ee4fb8b671928a73dae70385e4415db47ad5342d5eb0d2507beab5e4",
    "sm120_stored_nul": false,
-   "sm86_bytes": 752984,
-   "sm86_sha256": "fbe16bce1c507e533b8d608a3cc1cbbdbf0f0631ab463a1282cb1432ea27bd7f"
+   "sm86_bytes": 753627,
+   "sm86_sha256": "90da6369f0509e6ca641b0a47dce0381e88c27f00eb4181982d9422216972a2c"
   },
   {
    "entries": 232,
@@ -1850,13 +1850,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 7397247,
+   "sm120_bytes": 7398533,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/native_head_native.ptx",
-   "sm120_sha256": "095652c5670efc80282f5f752d0eb5599360fc01a5c0e72921c319c721a371e3",
+   "sm120_sha256": "81a3990c143e451dac794862cf733f5f4121f52aa07050c56e061c1763d1479a",
    "sm120_stored_nul": false,
-   "sm86_bytes": 7397246,
-   "sm86_sha256": "0bc160d3295f0daa99b527332960d169cac5fa0ad6265ecb45799fb20849d16c"
+   "sm86_bytes": 7398532,
+   "sm86_sha256": "e54490c36e5cd5bf1f3c77c1aaf0db211c060d53fa930a7ad0d4e9a51cb93389"
   },
   {
    "entries": 8,

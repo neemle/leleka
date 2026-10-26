@@ -501,6 +501,8 @@ pub(crate) struct SpecStats {
     pub(crate) offered: u64,
     pub(crate) accepted: u64,
     pub(crate) total_ms: f64,
+    /// Windows the NaN guard ran again from their checkpoint and that then passed.
+    pub(crate) healed: u64,
 }
 impl SpecStats {
     pub(crate) fn record(&mut self, t: usize, accepted: usize, lookup: bool, explored: bool, ms: f64) {
@@ -521,10 +523,10 @@ impl SpecStats {
             .map(|t| if self.by_t[t] > 0 { format!("{:.1}", self.ms_by_t[t] / self.by_t[t] as f64) } else { "-".into() })
             .collect();
         format!(
-            "rounds={} tokens={} tok_per_round={:.3} lookup_rounds={} explored={} accepted={}/{} round_ms={:.2} T_hist[0..={}]={} acc_hist={} ms_by_T={}",
+            "rounds={} tokens={} tok_per_round={:.3} lookup_rounds={} explored={} accepted={}/{} round_ms={:.2} T_hist[0..={}]={} acc_hist={} ms_by_T={} healed={}",
             self.rounds, self.tokens,
             self.tokens as f64 / self.rounds.max(1) as f64, self.lookup_rounds, self.explored, self.accepted, self.offered,
-            self.total_ms / self.rounds.max(1) as f64, MAX_T, hist(&self.by_t), hist(&self.acc_hist), mean_ms.join(",")
+            self.total_ms / self.rounds.max(1) as f64, MAX_T, hist(&self.by_t), hist(&self.acc_hist), mean_ms.join(","), self.healed
         )
     }
 }

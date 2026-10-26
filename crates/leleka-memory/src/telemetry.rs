@@ -78,6 +78,10 @@ struct State {
     decode_ema: Option<f64>,
     context_live: u64,
     context_max: u64,
+    /// Non-finite verify windows (upstream's NaN guard): retried from the round's checkpoint and then fine, or given up on.
+    nan_healed: u64,
+    nan_unhealed: u64,
+    nan_last: Option<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -128,6 +132,23 @@ pub fn tokens_delivered(count: u64) {
         }
         s.produced_now += count;
         s.context_live += count;
+    });
+}
+
+/// The NaN guard retried a window whose logits or stage outputs were not finite from the round's checkpoint, and the retry was good.
+/// `what` names it for the operator (position, rows, attempt, the error class); the last one is kept in the document.
+pub fn nan_guard_healed(what: &str) {
+    with_state(|s| {
+        s.nan_healed += 1;
+        s.nan_last = Some(format!("healed: {what}"));
+    });
+}
+
+/// The NaN guard gave up on a non-finite window (no retry left, or the checkpoint could not be restored): the request fails as before.
+pub fn nan_guard_unhealed(what: &str) {
+    with_state(|s| {
+        s.nan_unhealed += 1;
+        s.nan_last = Some(format!("unhealed: {what}"));
     });
 }
 
@@ -275,6 +296,13 @@ struct Cache {
 }
 
 #[derive(Debug, Serialize)]
+struct NanGuard {
+    healed_windows: u64,
+    unhealed_windows: u64,
+    last: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
 struct Context {
     live_tokens: u64,
     max_tokens: u64,
@@ -302,6 +330,7 @@ struct Document {
     throughput: Rates,
     cache: Cache,
     context: Context,
+    nan_guard: NanGuard,
     settings: Option<serde_json::Value>,
 }
 
@@ -381,6 +410,7 @@ fn render(state: &State, measured: &Measured) -> String {
             max_tokens: state.context_max,
             used_pct: ratio(state.context_live, state.context_max).map(|r| (r * 1e4).round() / 1e2),
         },
+        nan_guard: NanGuard { healed_windows: state.nan_healed, unhealed_windows: state.nan_unhealed, last: state.nan_last.clone() },
         settings: lock(&SETTINGS).clone(),
     };
     serde_json::to_string(&document).unwrap_or_default()
@@ -483,6 +513,22 @@ mod tests {
         let after = CpuReading { process_ticks: 1740, system_busy: 150, system_total: 1000 };
         let (process, system) = cpu_usage(&before, &after, Duration::from_secs(1));
         assert!((process - 7.4).abs() < 1e-9 && (system - 15.0).abs() < 1e-9, "{process} {system}");
+    }
+
+    #[test]
+    fn the_nan_guard_reports_each_healed_and_unhealed_window() {
+        let _serial = lock(&SERIAL);
+        *lock(&STATE) = None;
+        let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert_eq!((doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()), (Some(0), Some(0)));
+        assert!(doc["nan_guard"]["last"].is_null());
+        nan_guard_healed("position 4096, 4 rows, retry 1 of 2: NonFinite");
+        nan_guard_healed("position 4100, 2 rows, retry 1 of 2: NonFinite");
+        nan_guard_unhealed("position 8000, 4 rows, retry 2 of 2: NonFinite");
+        let doc: serde_json::Value = serde_json::from_str(&render_now(&measured())).unwrap();
+        assert_eq!((doc["nan_guard"]["healed_windows"].as_u64(), doc["nan_guard"]["unhealed_windows"].as_u64()), (Some(2), Some(1)));
+        assert_eq!(doc["nan_guard"]["last"], "unhealed: position 8000, 4 rows, retry 2 of 2: NonFinite");
+        *lock(&STATE) = None;
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! `OriginalMtpDrafter::draft_from_verifier` owners. No default port exists:
 //! a missing owner is `Error::Unsupported`, never a synthesized result.
 use super::contract::{Error,Result};
-use super::original_spec_controller::{OriginalSpecController,OriginalSpecEngine,SpecConfig,SpecError};
+use super::original_spec_controller::{NanGuard,OriginalSpecController,OriginalSpecEngine,SpecConfig,SpecError};
 use super::original_spec_draft::{DraftPick,OriginalDraftEngine,OriginalFirstDraftEngine};
 use super::original_spec_adaptive::AdaptiveConfig;
 use super::original_spec_policy::MAX_T;
@@ -352,13 +352,15 @@ pub(crate) struct OriginalServeSettings {
     pub(crate) suffix_min_match:usize,pub(crate) coupled:bool,
     /// `LELEKA_SPEC_ADAPTIVE`: the adaptive window policy (`original_spec_adaptive.rs`).
     pub(crate) adaptive:Option<AdaptiveConfig>,
+    /// Re-run a verify window with non-finite output from its round's checkpoint (`NanGuard`); off in mode17 itself.
+    pub(crate) nan_guard:NanGuard,
     /// An arm's own `spec_min_p` for the requests it serves (`fixed4@0`), overriding the harness default; `None` = the harness's.
     pub(crate) request_min_p:Option<f32>,
 }
 impl OriginalServeSettings {
     pub(crate) fn mode17(max_context:i64,vocabulary:u32,coupled:bool)->Self {
         const SPEC:usize=4;const SUFFIX:usize=3;
-        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled,adaptive:None,request_min_p:None}
+        Self{max_t:(SPEC+2).min(MAX_T),mtp_max_t:SPEC,max_context,vocabulary,suffix_min_match:SUFFIX,coupled,adaptive:None,nan_guard:NanGuard::off(),request_min_p:None}
     }
     /// Mode17 with the operator's overrides from the environment (read once per stack):
     /// `LELEKA_SPEC` (the Original's `--spec`: MTP window, verify windows up to `spec + 2`, at most 8),
@@ -368,6 +370,7 @@ impl OriginalServeSettings {
     pub(crate) fn from_environment(max_context:i64,vocabulary:u32,coupled:bool)->Self {
         let num=|name:&str|std::env::var(name).ok().and_then(|v|v.trim().parse::<usize>().ok());
         let mut s=Self::mode17(max_context,vocabulary,coupled);
+        s.nan_guard=NanGuard::from_environment();
         if let Some(spec)=num("LELEKA_SPEC") {
             let spec=spec.clamp(2,MAX_T);s.max_t=(spec+2).min(MAX_T);s.mtp_max_t=spec;
         }
@@ -429,7 +432,7 @@ impl OriginalServeSettings {
     /// The one production call of `OriginalSpecController::new`.
     pub(crate) fn controller(&self)->Result<OriginalSpecController> {
         OriginalSpecController::new(SpecConfig::new(self.max_t,self.mtp_max_t,self.max_context,self.vocabulary,
-            self.suffix_min_match,self.coupled)?.with_adaptive(self.adaptive))
+            self.suffix_min_match,self.coupled)?.with_adaptive(self.adaptive).with_nan_guard(self.nan_guard))
     }
 }
 
@@ -529,7 +532,7 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::original_spec_controller::{OriginalSpecController,SpecConfig,SpecError};
+    use super::super::original_spec_controller::{NanGuard,OriginalSpecController,SpecConfig,SpecError};
     use super::super::original_spec_draft::DraftPreparation;
     use std::cell::RefCell;
 
@@ -543,6 +546,8 @@ mod tests {
         fail:Option<&'static str>,fail_restore:Option<&'static str>,
         /// tokens the "MTP" drafts: chain of the model, shifted by `skew` to force rejections
         skew:i32,sampler_cell:i64,
+        /// the highest cell (+1) a verify window row or a draft touched
+        max_end:i64,
     }
     struct Win {inputs:Vec<i32>,outputs:Vec<i32>,position:i64}
     struct Fake {w:Rc<RefCell<World>>,pending_commit:Option<usize>,pending_position:i64}
@@ -582,6 +587,7 @@ mod tests {
             // the window must see the committed branch (async commit already published)
             let outputs:Vec<i32>=inputs.iter().map(|&x|model(x)).collect();
             self.w.borrow_mut().sampler_cell=position+inputs.len() as i64;
+            {let mut w=self.w.borrow_mut();w.max_end=w.max_end.max(position+inputs.len() as i64);}
             Ok(Win{inputs:inputs.to_vec(),outputs,position})
         }
         fn validate_window(&self,w:&Win,position:i64,inputs:&[i32])->Result<()> {
@@ -615,7 +621,9 @@ mod tests {
             while ids.len()<max_drafts.max(1)&&probs[ids.len()-1]>=min_p {
                 let last=*ids.last().unwrap();ids.push(model(last));probs.push(0.9);
             }
-            let _=w;Ok(DraftCompletion{ids,probabilities:probs,first_cell:position+a as i64,accepted_row:a})
+            let _=w;
+            {let mut wd=self.w.borrow_mut();wd.max_end=wd.max_end.max(position+a as i64+ids.len() as i64);}
+            Ok(DraftCompletion{ids,probabilities:probs,first_cell:position+a as i64,accepted_row:a})
         }
         fn drain_draft(&mut self)->Result<()> {self.log("drain-draft");Ok(())}
         fn draft_first(&mut self,_:&i32,_t:usize,cell:i64,token:i32,max_drafts:usize,min_p:f32,_c:bool)->Result<DraftCompletion> {
@@ -1052,10 +1060,14 @@ mod tests {
         assert!(OriginalServeSettings{vocabulary:0,..s}.controller().is_err());
     }
 
-    fn serve(p:&[i32],max_new:usize,eos:&[i32],mut cancel:impl FnMut()->bool,fail_emit_after:Option<usize>)
+    fn serve(p:&[i32],max_new:usize,eos:&[i32],cancel:impl FnMut()->bool,fail_emit_after:Option<usize>)
         ->(std::result::Result<ServeOutcome,SpecError>,Vec<i32>,OriginalSpecController,OriginalServeEngine<Fake>) {
+        let (r,out,c,e,_)=serve_in(p,max_new,eos,cancel,fail_emit_after,4096);(r,out,c,e)
+    }
+    fn serve_in(p:&[i32],max_new:usize,eos:&[i32],mut cancel:impl FnMut()->bool,fail_emit_after:Option<usize>,max_context:i64)
+        ->(std::result::Result<ServeOutcome,SpecError>,Vec<i32>,OriginalSpecController,OriginalServeEngine<Fake>,Rc<RefCell<World>>) {
         let (f,w)=Fake::new(p);
-        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context:4096,vocabulary:VOCAB,suffix_min_match:0,coupled:false,adaptive:None,request_min_p:None};
+        let s=OriginalServeSettings{max_t:4,mtp_max_t:0,max_context,vocabulary:VOCAB,suffix_min_match:0,coupled:false,adaptive:None,nan_guard:NanGuard::off(),request_min_p:None};
         let mut e=OriginalServeEngine::new(f,VOCAB,s.max_t,s.max_t-1).unwrap();
         let mut c=s.controller().unwrap();
         let mut out=Vec::new();
@@ -1064,7 +1076,24 @@ mod tests {
             if fail_emit_after.is_some_and(|n|out.len()>=n) {return Err(Error::InputRead);}
             out.extend_from_slice(t);wc.borrow_mut().committed.extend_from_slice(t);Ok(())
         },&mut cancel,||0.0);
-        (r,out,c,e)
+        (r,out,c,e,w)
+    }
+
+    /// Upstream 41cf05a0 `e85567b6`: through the real engine (plan, cap and cross-check of the chain), a request that runs to the
+    /// context's end never touches a cell past it, whatever the distance of the last windows to it.
+    #[test]
+    fn serve_request_to_the_context_end_stays_inside_the_cells_and_ends_as_context() {
+        let p=prompt_long();
+        for k in 1..=9i64 {
+            let max_context=p.len() as i64-1+k;
+            let (r,out,c,e,w)=serve_in(&p,1000,&[],||false,None,max_context);
+            let r=r.unwrap_or_else(|err|panic!("k {k}: {err:?}"));
+            assert_eq!(r.stop,ServeStop::Context,"k {k}");
+            assert_eq!(out.len() as i64,k,"k {k}: one token per row that fits");
+            let mut x=*p.last().unwrap();for &t in &out {x=model(x);assert_eq!(t,x);}
+            assert!(w.borrow().max_end<=max_context,"k {k}: touched cell {} of {max_context}",w.borrow().max_end);
+            assert!(c.finished()&&!c.is_failed()&&!e.is_poisoned()&&!e.commit_pending(),"k {k}");
+        }
     }
 
     #[test]
@@ -1078,6 +1107,19 @@ mod tests {
         let mut x=*p.last().unwrap();for &t in &out {x=model(x);assert_eq!(t,x);}
         // the controller is reusable for the next request
         assert!(c.begin_request(&p,1,0.0,&[]).is_ok());
+    }
+
+    /// Upstream 41cf05a0 `aece46db`: a 1-token prompt (position 0 is the first verify input) speculates like any other.
+    #[test]
+    fn serve_request_with_a_one_token_prompt_speculates() {
+        let p=vec![11];
+        let (r,out,_c,e)=serve(&p,30,&[],||false,None);
+        let r=r.unwrap();
+        assert_eq!((r.stop,r.produced),(ServeStop::Length,out.len()));
+        assert!(out.len()>=30);
+        let mut x=11;for &t in &out {x=model(x);assert_eq!(t,x);}
+        assert!(r.rounds<out.len(),"speculation accepted drafts: {} rounds for {} tokens",r.rounds,out.len());
+        assert!(!e.is_poisoned()&&!e.commit_pending());
     }
 
     #[test]

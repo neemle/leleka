@@ -557,3 +557,90 @@ fn probe_reads_an_aligned_page_and_reports_failures() {
     assert!(!probe_aligned_read(src.as_ref(), 0));
     assert!(!probe_aligned_read(Mem::new(vec![]).as_ref(), 0));
 }
+
+/// Upstream 41cf05a0 `36381540` (`ngram/ple_reader_test.cpp` `prefetched_keys_are_reused`, issue #2622): `gather_batch` matched
+/// the prefetched tokens by position, so a prefetch of A..F gathered as D,E,F,A,B,C (or A gathered as A,A,A) read rows that were
+/// already in flight a second time. Here a ticket owns its rows and the row cache is keyed by row, so there is no position to
+/// match; this pins that: every output slot holds the bytes of ITS row whatever the order, duplication or overlap of the tickets
+/// in flight, and a row already fetched is not read again.
+#[test]
+fn prefetched_keys_are_matched_by_row_never_by_position() {
+    struct Case {
+        name: &'static str,
+        pre: Vec<u32>,
+        want: Vec<u32>,
+        /// every wanted row is among the prefetched ones: with the cache on, it needs no read of its own
+        covered: bool,
+    }
+    // rows 2 pages apart (90-byte rows: 45 to a page) so that no two rows share a page and reads count rows
+    let row = |i: u32| i * 90;
+    let seventeen: Vec<u32> = (0..17).map(row).collect();
+    let cases = vec![
+        Case { name: "ordered", pre: vec![row(0), row(1)], want: vec![row(0), row(1)], covered: true },
+        Case {
+            name: "permutation",
+            pre: (0..6).map(row).collect(),
+            want: [3, 4, 5, 0, 1, 2].map(row).to_vec(),
+            covered: true,
+        },
+        Case { name: "subset", pre: (0..6).map(row).collect(), want: vec![row(4), row(1)], covered: true },
+        Case { name: "duplicates", pre: vec![row(0)], want: vec![row(0), row(0), row(0)], covered: true },
+        Case { name: "duplicate prefetch", pre: vec![row(0), row(0), row(1)], want: vec![row(0), row(1)], covered: true },
+        Case { name: "missing key", pre: vec![row(0), row(1)], want: vec![row(0), row(2)], covered: false },
+        Case { name: "extra prefetch", pre: (0..3).map(row).collect(), want: vec![row(1)], covered: true },
+        Case { name: "none", pre: vec![row(0)], want: vec![], covered: true },
+        Case { name: "over the window", pre: vec![row(0), row(1)], want: seventeen.clone(), covered: false },
+        Case { name: "window overflow", pre: seventeen, want: vec![row(16)], covered: true },
+        Case { name: "out of range among them", pre: vec![row(1), 9_999_999], want: vec![9_999_999, row(1)], covered: false },
+    ];
+    for cache_rows in [0u64, 8192] {
+        for io_threads in [Some(0usize), None, Some(3)] {
+            for case in &cases {
+                let c = {
+                    let mut c = cfg(100, 2000 * 90);
+                    c.cache_rows = cache_rows;
+                    c.io_threads = io_threads;
+                    c
+                };
+                let tag = format!("{} (cache {cache_rows}, io {io_threads:?})", case.name);
+                let src = Mem::new(table(100, 2000 * 90, 90));
+                let reader = PleReader::open(src.clone(), c.clone()).unwrap();
+                // everything below is in flight at once; the wanted ticket is issued last, collected first, the others in
+                // reverse order of issue
+                let tickets: Vec<_> = case.pre.iter().map(|&r| reader.issue(&[r])).collect();
+                let wanted = reader.issue(&case.want);
+                assert_eq!(reader.collect(wanted).unwrap(), oracle(&src.bytes, &c, &case.want), "{tag}: wanted");
+                for (ticket, &r) in tickets.into_iter().zip(&case.pre).rev() {
+                    assert_eq!(reader.collect(ticket).unwrap(), oracle(&src.bytes, &c, &[r]), "{tag}: prefetched {r}");
+                }
+                // the same keys again, one batch in the reverse order: slot i is row want[i]
+                let mut rev = case.want.clone();
+                rev.reverse();
+                let before = reader.snapshot();
+                let again = reader.read_rows(&rev).unwrap();
+                assert_eq!(again, oracle(&src.bytes, &c, &rev), "{tag}: reversed");
+                if cache_rows > 0 && !case.want.is_empty() {
+                    // every in-range row was fetched above, so none is read again
+                    let after = reader.snapshot();
+                    let in_range = rev.iter().filter(|&&r| u64::from(r) < c.n_rows).count() as u64;
+                    assert_eq!(after.reads, before.reads, "{tag}: a row already fetched is read again");
+                    assert_eq!(after.cache_hits - before.cache_hits, in_range, "{tag}: cache hits");
+                }
+                // prefetch collected first, then the wanted rows: a covered batch costs no read when the cache is on
+                let reader = PleReader::open(src.clone(), c.clone()).unwrap();
+                for &r in &case.pre {
+                    reader.read_rows(&[r]).unwrap();
+                }
+                let before = reader.snapshot();
+                assert_eq!(reader.read_rows(&case.want).unwrap(), oracle(&src.bytes, &c, &case.want), "{tag}: after prefetch");
+                let after = reader.snapshot();
+                if cache_rows > 0 && case.covered {
+                    assert_eq!(after.reads, before.reads, "{tag}: a prefetched row is read again");
+                }
+                // a batch never reads more pages than it has distinct rows
+                let distinct: std::collections::HashSet<_> = case.want.iter().collect();
+                assert!(after.reads - before.reads <= distinct.len() as u64, "{tag}: reads {}", after.reads - before.reads);
+            }
+        }
+    }
+}

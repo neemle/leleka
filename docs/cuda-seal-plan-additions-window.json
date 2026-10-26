@@ -96,11 +96,11 @@
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
-      "sha256": "3c5f13d5747f78a04be4155f0824b91f7e4b10ca3796add24912228fab5a4520"
+      "sha256": "e57452ccac772a8a8a77253bc6c964ebb7bc61fdb2e97527a9775f8ccf3c3b9f"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
-      "sha256": "2b1d3eb6921930025d709418096aa2437723f25f5e7c87e7cdd4dbd92044de8d"
+      "sha256": "f8209e1c9fbf978bc57b60b0b5f6edcab1905e49a4ab3aa982604e3e680fa437"
     },
     {
       "ptx": "crates/cuda-driver/src/mtp_original_full_router.ptx",

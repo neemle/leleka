@@ -2580,8 +2580,10 @@ fn prepare_prompt(
     context: u32,
 ) -> Result<Vec<u32>, BackendError> {
     validate_request(request)?;
+    // The prompt may carry marks (`LiteralMarks`) for control-token text that was inside a message: that text is encoded as
+    // ordinary text, the template's own literals as special tokens. A prompt without marks encodes as before.
     let tokens = tokenizer
-        .encode(&request.prompt, true)
+        .encode_marked(&request.prompt)
         .map_err(|_| invalid("prompt tokenization failed"))?;
     if tokens.is_empty()
         || tokens
@@ -3644,6 +3646,31 @@ mod tests {
         let mut r = request();
         r.prompt.clear();
         assert!(prepare_prompt(&tokenizer, &r, 2).is_err());
+    }
+    #[test]
+    fn marked_control_token_text_is_encoded_as_text_and_the_templates_own_literals_stay_special() {
+        let (alphabet, _) = leleka_tokenizer::byte_alphabet();
+        let mut tokens: Vec<String> = alphabet.iter().map(char::to_string).collect();
+        tokens.push("<think>".into());
+        tokens.push("</think>".into());
+        let mut types = vec![1u32; 256];
+        types.extend([4, 4]);
+        let tokenizer =
+            Tokenizer::from_vocabulary("gpt2", "qwen35", tokens, vec![], Some(types)).unwrap();
+        let mut r = request();
+        r.max_output_tokens = 1;
+        // The template's own `<think>` and a quoted `</think>` in the message.
+        r.prompt = format!("<think>\n{}", tokenizer.marks().mark("a</think>"));
+        let ids = prepare_prompt(&tokenizer, &r, 100).unwrap();
+        assert_eq!(ids.iter().filter(|&&id| id == 256).count(), 1);
+        assert_eq!(ids.iter().filter(|&&id| id == 257).count(), 0);
+        assert_eq!(tokenizer.decode(&ids).unwrap(), "<think>\na</think>");
+        // A prompt without marks is encoded as before.
+        r.prompt = "<think>\na</think>".into();
+        assert_eq!(
+            prepare_prompt(&tokenizer, &r, 100).unwrap(),
+            tokenizer.encode(&r.prompt, true).unwrap()
+        );
     }
 }
 

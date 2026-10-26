@@ -1471,6 +1471,20 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         self.prefix = Some(prefix);
     }
 
+    /// A cancel between two prompt chunks leaves the session at the last published one: that is still the request's conversation
+    /// (`ServeConversation::note_cancelled_prefill`). The claim needs the same state a live continuation needs at the next
+    /// request: nothing lost, the recurrent state settled and the draft ring at the session's position.
+    fn keep_conversation_after_cancelled_prefill(&mut self, request: &ServeRequest) {
+        let Some(mut conversation) = self.conversation.take() else { return };
+        if let Ok(position) = ResumeDevice::position(self) {
+            let in_step = ResumeDevice::live_in_step(self);
+            if conversation.note_cancelled_prefill(&request.prompt, position, in_step) {
+                operator_text(&format!("cancelled request keeps its conversation: {position} tokens live"));
+            }
+        }
+        self.conversation = Some(conversation);
+    }
+
     /// The conversation cache's bookkeeping after a published chunk. A checkpoint that cannot be saved costs
     /// the cache, never the request: the cache is dropped and the request goes on.
     fn after_prompt_action(&mut self, prompt: &[i32], action: &crate::backend::original_prompt::PromptAction) {
@@ -1786,6 +1800,9 @@ impl<'a, 'ctx> RequestOwners for OriginalServeStack<'a, 'ctx> {
         self.timing = (0.0, 0.0);
         self.marks.resumed = self.marks.since();
         let result = self.prefill_phase(request, resume, cancel);
+        if matches!(result, Err(SpecError::Cancelled)) {
+            self.keep_conversation_after_cancelled_prefill(request);
+        }
         self.marks.prefilled = self.marks.since();
         self.timing.0 = started.elapsed().as_secs_f64() * 1e3;
         result

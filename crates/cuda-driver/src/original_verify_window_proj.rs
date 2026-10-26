@@ -100,14 +100,14 @@ const BF16_ENTRIES:&[&str]=&[
 pub(crate) static HEAD_NATIVE: AssetSpec = AssetSpec {
     name: "mtp_original_full_head_native.ptx",
     ptx: include_bytes!("mtp_original_full_head_native.ptx"),
-    sha: [43,29,62,182,146,25,48,2,93,112,148,24,9,106,162,67,119,35,242,95,94,124,135,231,205,212,219,217,32,68,222,141],
+    sha: [248,32,158,28,159,191,151,139,197,123,96,176,181,246,237,202,177,144,94,73,164,171,58,169,130,96,78,62,104,15,164,55],
     entries: HEAD_NATIVE_ENTRIES,
     unsealed: "Original verifier asset unsealed: mtp_original_full_head_native.ptx (native MMVQ / q8_1 quantize)",
 };
 pub(crate) static HEAD_IQ: AssetSpec = AssetSpec {
     name: "mtp_original_full_head_iq.ptx",
     ptx: include_bytes!("mtp_original_full_head_iq.ptx"),
-    sha: [60,95,19,213,116,127,120,160,75,228,21,95,8,36,185,31,126,75,16,202,55,150,173,210,73,18,34,143,171,90,69,32],
+    sha: [229,116,82,204,172,119,42,138,138,119,37,59,198,201,100,235,183,188,97,253,178,233,117,39,169,119,95,140,207,60,59,159],
     entries: HEAD_IQ_ENTRIES,
     unsealed: "Original verifier asset unsealed: mtp_original_full_head_iq.ptx (IQ-type MMVQ)",
 };

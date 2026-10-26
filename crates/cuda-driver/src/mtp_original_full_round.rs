@@ -102,7 +102,7 @@ impl<'ctx> OriginalMtpDraftProgram<'ctx>{
   if self.j!=0||self.rows!=window.rows()||a>=self.rows{return Err(Error::InvalidQwenShape);}
   window.validate_context(self.program.context)?;window.validate_selection(&selection)?;window.validate_mtp_geometry()?;
   let o=&self.program.tail;
-  if selection.vocabulary()!=o.weights.id_vocab||window.first_position().checked_add(self.rows.max(a+o.max_t.saturating_sub(1))).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS){return Err(Error::InvalidProjectionShape);}
+  if selection.vocabulary()!=o.weights.id_vocab||window.first_position().checked_add(self.rows.max(a+1)).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS){return Err(Error::InvalidProjectionShape);}
   let source=window.residuals()?;
   if let Some(captured)=&self.direct_window{
    // Original bind uses Verifier::final_R_all(), a real DEVICE span.
@@ -149,7 +149,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx>{
  /// verifier window of repeated rows is constructed.
  pub(crate) fn stage_first_residual(&self,window:Rc<OriginalVerifyWindow<'ctx>>,selection:NativeHeadSelection,rows:usize)->Result<()>{
   self.validate_context(self.inner.context)?;window.validate_context(self.inner.context)?;window.validate_mtp_geometry()?;window.validate_selection(&selection)?;
-  if window.rows()!=1||rows==0||rows>self.inner.max_t||window.first_position().checked_add(rows.max(self.inner.max_t.saturating_sub(1))).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS)||selection.vocabulary()!=self.inner.weights.id_vocab{return Err(Error::InvalidQwenShape);}
+  if window.rows()!=1||rows==0||rows>self.inner.max_t||window.first_position().checked_add(rows.max(1)).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS)||selection.vocabulary()!=self.inner.weights.id_vocab{return Err(Error::InvalidQwenShape);}
   let source=window.residuals()?;let o=&self.inner;
   if source.qwen_address()%16!=0{return Err(Error::InvalidSize);}
   let dest=o.mapped_address(o.mapped_window_offset(),rows*40960)?;
@@ -236,7 +236,7 @@ impl<'ctx> OriginalMtpFullForward<'ctx>{
  /// before capture. Repeated scratch rows do not become verification results.
  pub(super) fn stage_first_residual_direct(&self,window:Rc<OriginalVerifyWindow<'ctx>>,selection:NativeHeadSelection,rows:usize)->Result<()>{
   let o=&self.inner;o.validate(o.context)?;window.validate_context(o.context)?;window.validate_mtp_geometry()?;window.validate_selection(&selection)?;
-  if window.rows()!=1||rows==0||rows>o.max_t||window.first_position().checked_add(rows.max(o.max_t.saturating_sub(1))).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS)||selection.vocabulary()!=o.weights.id_vocab{return Err(Error::InvalidQwenShape);}
+  if window.rows()!=1||rows==0||rows>o.max_t||window.first_position().checked_add(rows.max(1)).is_none_or(|n|n>MTP_ORIGINAL_MAX_CELLS)||selection.vocabulary()!=o.weights.id_vocab{return Err(Error::InvalidQwenShape);}
   let src=window.residuals()?.qwen_address();let dst=window.actual_mtp_residual_bank(rows)?.qwen_address();
   // Exact row0 self-copy is Original; all later rows are disjoint, whole-owned.
   if src!=dst||src%16!=0{return Err(Error::InvalidProjectionShape);}

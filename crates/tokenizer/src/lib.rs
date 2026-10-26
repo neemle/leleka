@@ -14,8 +14,10 @@ use serde::Deserialize;
 
 mod cache;
 mod fast;
+mod marks;
 
 pub use cache::{DEFAULT_BUDGET as DEFAULT_SEGMENT_CACHE_BYTES, MIN_SEGMENT_BYTES};
+pub use marks::LiteralMarks;
 
 /// Pre-tokenization expression pinned to the Qwen35 GGUF vocabulary oracle.
 pub const QWEN35_PATTERN: &str = concat!(
@@ -142,6 +144,7 @@ pub struct Tokenizer {
     pattern: Regex,
     always: Option<LiteralMatcher>,
     special: Option<LiteralMatcher>,
+    marks: LiteralMarks,
     byte_chars: [char; 256],
     decode_table: DecodeTable,
     /// Table-driven pre-tokenizer and BPE; `None` for a vocabulary it cannot reproduce exactly.
@@ -256,6 +259,13 @@ impl Tokenizer {
         let types = token_types.unwrap_or_default();
         let always = literal_matcher(&tokens, &types, false)?;
         let special = literal_matcher(&tokens, &types, true)?;
+        let marks = LiteralMarks::new(
+            types
+                .iter()
+                .enumerate()
+                .filter(|(_, kind)| matches!(**kind, 3 | 4))
+                .map(|(id, _)| tokens[id].as_str()),
+        )?;
         let pattern = Regex::new(QWEN35_PATTERN)?;
         let (byte_chars, char_bytes) = byte_alphabet();
         let pairs: Vec<(String, String)> = merges
@@ -283,6 +293,7 @@ impl Tokenizer {
             pattern,
             always,
             special,
+            marks,
             byte_chars,
             decode_table,
             fast,
@@ -308,6 +319,48 @@ impl Tokenizer {
 
     pub fn special_id(&self, token: &str) -> Option<u32> {
         self.vocab.get(token).copied()
+    }
+
+    /// The marks that keep a special literal inside a message from becoming a special token (see [`LiteralMarks`]).
+    pub fn marks(&self) -> &LiteralMarks {
+        &self.marks
+    }
+
+    /// Token ids of a rendered prompt whose message text went through [`LiteralMarks::mark`] before the chat template ran:
+    /// the literals the template wrote parse as special tokens, exactly as `encode(prompt, true)` does, and every mark
+    /// is turned back into its literal and encoded as ordinary text. For a prompt without marks this is
+    /// `encode(prompt, true)`. The token count of a prompt is the length of this, never of `encode(.., true)` on the
+    /// marked text and never of the unmarked one.
+    pub fn encode_marked(&self, text: &str) -> Result<Vec<u32>> {
+        let mut ids = Vec::with_capacity(text.len() / 3 + 16);
+        self.encode_marked_into(text, &mut ids)?;
+        Ok(ids)
+    }
+
+    /// [`Tokenizer::encode_marked`] appending to `ids`.
+    pub fn encode_marked_into(&self, text: &str, ids: &mut Vec<u32>) -> Result<()> {
+        let Some(matcher) = &self.special else {
+            let plain = self.marks.unmark(text);
+            return self.encode_segment(&plain, ids, &mut fast::Scratch::default());
+        };
+        let mut scratch = fast::Scratch::default();
+        let mut offset = 0;
+        for found in matcher.search.find_iter(text) {
+            let plain = self.marks.unmark(&text[offset..found.start()]);
+            self.encode_segment(&plain, ids, &mut scratch)?;
+            ids.push(matcher.ids[found.pattern().as_usize()]);
+            offset = found.end();
+        }
+        let plain = self.marks.unmark(&text[offset..]);
+        self.encode_segment(&plain, ids, &mut scratch)
+    }
+
+    /// Token ids of `text` as ordinary text: no literal is parsed, not even the user-defined ones that
+    /// `encode(text, false)` still matches.
+    pub fn encode_plain_text(&self, text: &str) -> Result<Vec<u32>> {
+        let mut ids = Vec::with_capacity(text.len() / 3 + 16);
+        self.encode_segment(text, &mut ids, &mut fast::Scratch::default())?;
+        Ok(ids)
     }
 
     /// Token ids of `text`. Text between special tokens is looked up in the segment cache first; whatever the cache or the
@@ -656,6 +709,7 @@ mod tests {
             pattern: Regex::new(QWEN35_PATTERN).unwrap(),
             always: None,
             special: None,
+            marks: LiteralMarks::none(),
             byte_chars,
             decode_table: DecodeTable::empty(),
             fast: None,

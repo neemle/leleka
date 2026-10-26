@@ -26,6 +26,7 @@
 // Fixed Original MTP Q8_0 specialization. Compile --use_fast_math (native_mmvq/native_qsa/native_rope).
 #include "strata/kernels/dp4a.hpp"
 #include "strata/kernels/mrope.hpp"
+#include "strata/kernels/q8_1_finite.hpp"
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <cstdint>
@@ -75,10 +76,10 @@ extern "C" __global__ __launch_bounds__(QUANT_THREADS, 1) void mtp_original_quan
     const float xi = x[i];
     const float amax = warp_max(fabsf(xi));
     const float sum = warp_sum(xi);
-    const float d = amax / 127.0f;
-    const int8_t q = amax == 0.0f ? 0 : roundf(xi / d);
+    const float d = q8_1_finite(amax / 127.0f);   // #606: q8_1_finite.hpp - the same bits for every finite block
+    const int8_t q = q8_1_quant(xi, d, amax);
     y[i / Q8K].qs[i % Q8K] = q;
-    if (i % Q8K == 0) y[i / Q8K].ds = make_half2(d, sum);
+    if (i % Q8K == 0) y[i / Q8K].ds = q8_1_ds(d, sum);
 }
 template<typename Weight, int Qi>
 struct SmallTraits {

@@ -193,12 +193,26 @@ async fn prepare(
         Some(text) if config.tokenizer.decodes_to(&request.token_ids, text.as_bytes()) => {
             text.to_string()
         }
-        _ => {
+        // Control-token text inside a message travels marked (`LiteralMarks`), and the engine reads the marks
+        // (`encode_marked`): the text is handed over if that encoding is exactly the ids that were counted.
+        // Anything else is decoded and must be the canonical encoding of its own text, or it is refused.
+        other => {
             let tokenizer = Arc::clone(&config.tokenizer);
             let ids = request.token_ids.clone();
-            tokio::task::spawn_blocking(move || prompt_text(&tokenizer, &ids))
-                .await
-                .map_err(|error| error.to_string())??
+            let marked = other.clone();
+            tokio::task::spawn_blocking(move || match marked {
+                Some(text)
+                    if tokenizer.marks().has_marks(&text)
+                        && tokenizer
+                            .encode_marked(&text)
+                            .is_ok_and(|encoded| encoded == ids) =>
+                {
+                    Ok(text.to_string())
+                }
+                _ => prompt_text(&tokenizer, &ids),
+            })
+            .await
+            .map_err(|error| error.to_string())??
         }
     };
     drop(prompt_span);

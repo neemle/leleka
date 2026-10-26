@@ -112,7 +112,7 @@ const E_QUANTIZE_Q8_1: &str =
 pub(crate) static HEAD_IQ_EXPERT: AssetSpec = AssetSpec {
     name: "mtp_original_full_head_iq.ptx#window-moe",
     ptx: include_bytes!("mtp_original_full_head_iq.ptx"),
-    sha: [60,95,19,213,116,127,120,160,75,228,21,95,8,36,185,31,126,75,16,202,55,150,173,210,73,18,34,143,171,90,69,32],
+    sha: [229,116,82,204,172,119,42,138,138,119,37,59,198,201,100,235,183,188,97,253,178,233,117,39,169,119,95,140,207,60,59,159],
     entries: &[E_SWIGLU_ENTRIES, E_QUANTIZE_Q8_1],
     unsealed: "Original verifier asset unsealed: mtp_original_full_head_iq.ptx (expert swiglu / q8_1 quantize)",
 };
