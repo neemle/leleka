@@ -481,3 +481,32 @@ The four A failures: `cuLaunchKernel(mul_mat_q<IQ4_NL,128>)` returning 700 in la
 **Mitigation, on by default only for sm_86-class devices** (`mmq_original_group.rs`, `OriginalGroupBank::avoid_stream_k`): a device that is not a native sm_120 launches the group MMQ with one block per tile. `LELEKA_MMQ_STREAMK=1` restores the stream-K grid. The 5090 path is untouched (grid and fixup identical, the code path is not entered). Numerically the per-tile arithmetic is the same; only the float summation order of the K split disappears (gate/up differ by under 1e-6 of their range, see the stress). With the default build and no switch, two cold 28.4k-token requests passed on the laptop (209 s and 205 s, 62 C), after 28,466-29,653-token requests had also passed with the stream-K grid in the earlier runs: the 28k result alone does not prove anything. Not verified: the 256k build-up, decode at depth, that the mitigation removes the failures (0 of 23 is the evidence), and the root cause. Next steps if the failure returns with the mitigation on: arm C at 30+ requests (ring serialization), then drain the copy stream only (`copy.synchronize()` after each DMA) and the compute stream only, to separate a copy/compute hazard from a compute-only one; and a harness that drives `execute_original_copy_ring` with a synthetic pageable bank (the stager, gather and event ordering are the parts the stress does not cover).
 
 * compute-sanitizer 13.2.87 (NVIDIA redistributable, sha256 664570679f04d7ca1a124e1fcf1a84f0d9f511c857b01bae188a1d783025a15c) is installed on the 5090 at `~/cuda-toolkits/sanitizer-13.2.87/compute-sanitizer/compute-sanitizer` (2026-10-26); the Linux toolkit 13.2.2 on the server does not ship it.
+
+#### Upstream speed items for the laptop (2026-10-26, prepared on the server, NOT yet run on the 3080): route tail skip and the worker plan
+
+Branch `claude/upstream-speed` (docs/upstream-port-plan.md rows 3.1, 2.3, 0.6). Nothing below was run on this laptop; the numbers on the 5090 are in the port plan. Three switches, all off or neutral by default:
+
+| switch | what it does | default |
+|---|---|---|
+| `LELEKA_ROUTE_TAIL_SKIP=N` (1..9) | **EXPERIMENTAL, changes the output.** A missed expert that every token of a verify window routes at rank N or lower is neither copied over PCIe nor computed on the CPU (its row is zero; the other route weights are not renormalised). Upstream claims +10..20 % decode on 12-16 GB cards. Off while at least `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED` percent (90) of the experts are in VRAM; the engine log says `EXPERIMENTAL route tail skip is ON ...` or `... is OFF: x% of the experts are in VRAM` once per process | unset = off |
+| `LELEKA_CPU_POOL_PLAN=on` | the CPU expert worker count when `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` is not set: physical cores but the host's (7 on the i9-11900H, 8 cores / 16 threads) instead of the constant 15; the 7 workers beyond the 8 cores of a 15-worker pool run unpinned and spin | unset = 15 |
+| `LELEKA_CB_WARMUP=off` | Linux only; Windows has no such code path (CPU sets are per thread) | n/a here |
+
+Build (the `sm86` companions as in the Build section; the branch only adds Rust and docs): `powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1`, or for the replay harness
+`cargo test --release -p leleka-runtime --features sm86 --lib --no-run` and use the printed `leleka_runtime-*.exe` as `TEST_BIN`.
+
+Paired A/B on the laptop (one variable at a time, same model digest, same cache state, same prompts; ABBA order, at least 6 requests per arm, record tokens, tok/s per request, the `expert tier:` line and the
+engine's `leleka-serve: ... route tail skip` line):
+
+```powershell
+# arm A (control) and arm B, each a separate engine start, alternating A B B A; the 8-core laptop's tier (slots from the memory plan) decides how many experts miss
+$env:LELEKA_ROUTE_TAIL_SKIP = ""        # arm A: unset
+$env:LELEKA_ROUTE_TAIL_SKIP = "7"       # arm B
+# worker plan arm: leave LELEKA_ORIGINAL_SERVE_CPU_WORKERS unset and set LELEKA_CPU_POOL_PLAN=on for B; A runs the constant 15 (or set LELEKA_ORIGINAL_SERVE_CPU_WORKERS=7 to separate "7 workers" from "the plan")
+```
+
+With the replay harness (`backend::original_serve_replay::original_serve_replay_smoke`, needs a capture directory: captures are private data, copy one by hand) both arms live in ONE process:
+`LELEKA_SPEC_ARMS=adaptive@0,adaptive@0+tail7 LELEKA_REPLAY_REPS=5 LELEKA_REPLAY_FORCE=1` (see the job `upspeed-31-ab-9e3` for the full environment); the report line is `REPLAY PASS ... arm=... weighted_decode_tok_s=`.
+The quality gate (teacher-forced top-16 log-probabilities, `scripts/quality/q_tail_gate.py LOG CAPTURE --ref 0 --control LOG2`) needs the same capture: arms `G=off@2048,T=off@2048!tail7` and a control run with `G=off@4096`
+(`LELEKA_REPLAY_ARMS`, `LELEKA_TRACE_LOGPROBS=16`, `LELEKA_BRINGUP_TRACE=1`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`, `LELEKA_ORIGINAL_SERVE_SEED=off`). The laptop's small tier is where the skip drops the most experts, so its own
+gate run matters more than the 5090's.
