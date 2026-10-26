@@ -56,19 +56,67 @@ pub(crate) trait OriginalSpecEngine:OriginalDraftEngine<Self::Verified> {
     fn wait_commit(&mut self)->Result<()>;
 }
 
+/// Upstream's NaN guard with self-healing (`STRATA_NAN_GUARD`, f332a855 / 894f133b): how many times a verify window whose logits or stage
+/// outputs are not finite (`Error::NonFinite`) is run again from its round's checkpoint before the request fails. Upstream ends the request
+/// and lets its gateway send it again from token 0; here the window itself is repeated, which costs one window and keeps the request.
+/// `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on|off` (a profile `engine_env` key), `..._NAN_GUARD_RETRIES=N` (default 2),
+/// `..._NAN_INJECT=n[xK]` (debug: the n-th checked window reads as non-finite K times, default 1, to exercise the path).
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) struct NanGuard {pub(crate) retries:u32,inject_at:u64,inject_times:u32}
+impl NanGuard {
+    /// Whether an unset switch means on. Off until the replay with the guard on showed no change of normal output.
+    pub(crate) const DEFAULT_ON:bool=false;
+    pub(crate) const DEFAULT_RETRIES:u32=2;
+    pub(crate) const fn off()->Self {Self{retries:0,inject_at:0,inject_times:0}}
+    pub(crate) const fn with_retries(retries:u32)->Self {Self{retries,inject_at:0,inject_times:0}}
+    /// The injection (tests and the live proof): the `at`-th checked window fails `times` times in a row.
+    pub(crate) const fn with_injection(mut self,at:u64,times:u32)->Self {self.inject_at=at;self.inject_times=times;self}
+    /// From the three values; a malformed one is refused with its name (a guard that silently differs from what the operator wrote is worse than none).
+    pub(crate) fn parse(switch:Option<&str>,retries:Option<&str>,inject:Option<&str>)->std::result::Result<Self,String> {
+        let on=match switch.map(|v|v.trim().to_ascii_lowercase()).as_deref() {
+            None|Some("")=>Self::DEFAULT_ON,
+            Some("on"|"1"|"yes"|"true")=>true,
+            Some("off"|"0"|"no"|"false")=>false,
+            Some(other)=>return Err(format!("LELEKA_ORIGINAL_SERVE_NAN_GUARD={other}: expected on or off")),
+        };
+        let retries=match retries.map(str::trim).filter(|v|!v.is_empty()) {
+            None=>Self::DEFAULT_RETRIES,
+            Some(v)=>v.parse::<u32>().ok().filter(|&n|n<=8).ok_or_else(||format!("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES={v}: expected 0..=8"))?,
+        };
+        let mut guard=if on {Self::with_retries(retries)} else {Self::off()};
+        if let Some(v)=inject.map(str::trim).filter(|v|!v.is_empty()) {
+            let (at,times)=match v.split_once('x') {Some((a,k))=>(a,k),None=>(v,"1")};
+            let bad=||format!("LELEKA_ORIGINAL_SERVE_NAN_INJECT={v}: expected n or nxK");
+            let (at,times)=(at.parse::<u64>().ok().filter(|&n|n>0).ok_or_else(bad)?,times.parse::<u32>().ok().filter(|&n|n>0).ok_or_else(bad)?);
+            guard=guard.with_injection(at,times);
+        }
+        Ok(guard)
+    }
+    /// Read once per stack from the process environment; a malformed value is reported and the guard stays at its default.
+    pub(crate) fn from_environment()->Self {
+        let get=|k:&str|std::env::var(k).ok();
+        Self::parse(get("LELEKA_ORIGINAL_SERVE_NAN_GUARD").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_GUARD_RETRIES").as_deref(),get("LELEKA_ORIGINAL_SERVE_NAN_INJECT").as_deref())
+            .unwrap_or_else(|why|{eprintln!("leleka-serve nan-guard: {why}; the guard keeps its default");if Self::DEFAULT_ON {Self::with_retries(Self::DEFAULT_RETRIES)} else {Self::off()}})
+    }
+    /// The injected failure applies to window number `window` (1-based, per controller) on attempt `attempt` (0-based).
+    fn injects(&self,window:u64,attempt:u32)->bool {self.retries>0&&self.inject_at==window&&attempt<self.inject_times}
+}
 pub(crate) struct SpecConfig {
     max_t:usize,mtp_t:usize,max_context:i64,vocabulary:u32,
     suffix_min_match:usize,coupled:bool,
     /// `LELEKA_SPEC_ADAPTIVE`: the adaptive window policy replaces the fixed `mtp_t` / min_p / DraftPolicy choice.
     adaptive:Option<AdaptiveConfig>,
+    /// See [`NanGuard`]; off unless the caller asks (the controller's own tests rely on the first failure aborting).
+    nan_guard:NanGuard,
 }
 impl SpecConfig {
     pub(crate) fn new(max_t:usize,mtp_max_t:usize,max_context:i64,vocabulary:u32,suffix_min_match:usize,coupled:bool)->Result<Self> {
         if !(1..=MAX_T).contains(&max_t)||max_context<1||max_context>crate::qwen_forward::contract::serving_cells() as i64||vocabulary==0||vocabulary>262144 {return Err(Error::InvalidDimension);}
         // Original --mtp-max-t<=0 means S; public usize zero carries that case.
         let mtp_t=if mtp_max_t==0 {max_t} else {mtp_max_t.min(max_t)};
-        Ok(Self{max_t,mtp_t,max_context,vocabulary,suffix_min_match,coupled,adaptive:None})
+        Ok(Self{max_t,mtp_t,max_context,vocabulary,suffix_min_match,coupled,adaptive:None,nan_guard:NanGuard::off()})
     }
+    pub(crate) fn with_nan_guard(mut self,guard:NanGuard)->Self {self.nan_guard=guard;self}
     /// Select the adaptive window policy (`max_t` is the widest verify window, `mtp_t - 1` the longest MTP chain).
     pub(crate) fn with_adaptive(mut self,adaptive:Option<AdaptiveConfig>)->Self {
         self.adaptive=adaptive.map(|mut a|{a.max_t=a.max_t.min(self.max_t);a.max_drafts=a.max_drafts.min(self.mtp_t.saturating_sub(1)).min(a.max_t.saturating_sub(1));a});
@@ -88,6 +136,8 @@ pub(crate) struct OriginalSpecController {
     adaptive:Option<AdaptivePolicy>,plan:Option<DraftPlan>,stats:SpecStats,
     /// The last draft stage ran a chain shortened by the context's end: the next stage restores the full chain in the engine's plan.
     chain_clamped:bool,
+    /// Verify windows checked by the NaN guard so far (the injection counts them).
+    windows_checked:u64,
 }
 /// Holds the authentic complete verification receipt until MTP catch-up has
 /// consumed all T residuals. It cannot be cloned or used as a state checkpoint.
@@ -125,7 +175,7 @@ impl OriginalSpecController {
         let suffix=SuffixDrafter::new(config.suffix_min_match.max(1),64,cap)?;
         let policy=DraftPolicy::new(config.max_t,0.03)?;
         let adaptive=config.adaptive.map(AdaptivePolicy::new);
-        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false,adaptive,plan:None,stats:SpecStats::default(),chain_clamped:false})
+        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false,adaptive,plan:None,stats:SpecStats::default(),chain_clamped:false,windows_checked:0})
     }
     /// See `final_draft`; set before `begin_request`.
     pub(crate) fn set_final_draft(&mut self,on:bool) {self.final_draft=on;}
@@ -229,15 +279,62 @@ impl OriginalSpecController {
         for i in 1..t {inputs[i]=if lookup {suffix_tokens[i-1]} else {r.drafts.ids()[i-1]};}
         let next_round=self.rounds.checked_add(1).ok_or(Error::Overflow)?;
         let target=engine.checkpoint_target()?;let draft=engine.checkpoint_draft()?;
-        let prepare=(||{engine.apply_pending()?;engine.verify(p,&inputs[..t],&r.consumed)})();
-        let mut verified=match prepare {Ok(v)=>v,Err(e)=>return Err(self.abort(engine,&target,&draft,e.into()))};
-        let admission=(|| {
-            engine.validate_verified(&verified,p,&inputs[..t])?;
-            let out=engine.outputs(&verified);
-            if out.len()!=t {return Err(Error::IdentityMismatch);}
-            if out.iter().any(|&v|v<0||v as u32>=self.config.vocabulary) {return Err(Error::InvalidToken);}Ok(())
-        })();
-        if let Err(e)=admission {let _=engine.drain_verified(verified);return Err(self.abort(engine,&target,&draft,e.into()));}
+        // NaN guard (upstream STRATA_NAN_GUARD, f332a855 / 894f133b): a window whose logits or stage outputs are not finite is run again from
+        // this round's checkpoints instead of failing the request. Nothing of the window is committed or emitted before it passed, and the
+        // restore is the one `abort` does. Off: the first failure aborts, exactly as before.
+        let guard=self.config.nan_guard;
+        self.windows_checked=self.windows_checked.saturating_add(1);
+        let mut attempt=0u32;
+        let mut verified=loop {
+            let prepared=(||{engine.apply_pending()?;engine.verify(p,&inputs[..t],&r.consumed)})();
+            let judged=match prepared {
+                Err(e)=>Err((e,None)),
+                Ok(v)=>{
+                    let admission=(|| {
+                        engine.validate_verified(&v,p,&inputs[..t])?;
+                        let out=engine.outputs(&v);
+                        if out.len()!=t {return Err(Error::IdentityMismatch);}
+                        if out.iter().any(|&x|x<0||x as u32>=self.config.vocabulary) {return Err(Error::InvalidToken);}Ok(())
+                    })();
+                    match admission {
+                        Err(e)=>Err((e,Some(v))),
+                        // the debug injection of upstream's STRATA_NAN_INJECT: the n-th checked window (first `times` attempts) reads as non-finite
+                        Ok(())=>if guard.injects(self.windows_checked,attempt) {Err((Error::NonFinite,Some(v)))} else {Ok(v)},
+                    }
+                }
+            };
+            match judged {
+                Ok(v)=>break v,
+                Err((e,leftover))=>{
+                    if let Some(v)=leftover {let _=engine.drain_verified(v);}
+                    let what=format!("position {p}, {t} rows, attempt {} of {}: {e:?}",attempt+1,guard.retries);
+                    if guard.retries>attempt&&matches!(e,Error::NonFinite)&&!cancel() {
+                        let restored=(engine.restore_target(&target),engine.restore_draft(&draft));
+                        if restored.0.is_ok()&&restored.1.is_ok() {
+                            attempt+=1;
+                            eprintln!("leleka-serve nan-guard: a non-finite window ({what}); the round restarts from its checkpoint");
+                            continue;
+                        }
+                        // the checkpoint could not be restored: the state is unknown, nothing to retry on
+                        self.failed=true;
+                        if let Some(rq)=self.request.as_mut() {rq.finished=true;}
+                        leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the checkpoint could not be restored"));
+                        eprintln!("leleka-serve nan-guard: a non-finite window ({what}) and its checkpoint could not be restored");
+                        return Err(e.into());
+                    }
+                    if guard.retries>0&&matches!(e,Error::NonFinite) {
+                        leleka_memory::telemetry::nan_guard_unhealed(&what);
+                        eprintln!("leleka-serve nan-guard: a non-finite window ({what}) was not healed; the request fails");
+                    }
+                    return Err(self.abort(engine,&target,&draft,e.into()));
+                }
+            }
+        };
+        if attempt>0 {
+            self.stats.healed+=1;
+            leleka_memory::telemetry::nan_guard_healed(&format!("position {p}, {t} rows, after {attempt} restart(s)"));
+            eprintln!("leleka-serve nan-guard: healed the window at position {p} ({t} rows) after {attempt} restart(s)");
+        }
         if cancel() {let _=engine.drain_verified(verified);return Err(self.abort(engine,&target,&draft,SpecError::Cancelled));}
         let mut outputs=[0;MAX_T];outputs[..t].copy_from_slice(engine.outputs(&verified));
         let mut accepted=0;while accepted<t-1&&inputs[accepted+1]==outputs[accepted] {accepted+=1;}
@@ -389,12 +486,16 @@ mod tests {
         bad_output:Option<(usize,i32)>,cancel_after_verify:bool,
         /// the highest cell a window row or a draft touched (+1), and the chain lengths the controller asked for
         max_end:i64,plans:Vec<(usize,f32)>,
+        /// how many times the named failure repeats (0 = once)
+        fail_n:u32,
+        /// every restore of the target fails (the checkpoint cannot be reached)
+        fail_restore_target:bool,
     }
     impl Fake {
         fn new(prompt_prefix:&[i32])->Self {Self{committed:prompt_prefix.to_vec(),probs:vec![0.9;8],..Default::default()}}
         fn trip(&mut self,op:&'static str)->Result<()> {
             self.log.push(op.to_string());
-            if let Some((name,e))=self.fail {if name==op {self.fail=None;return Err(e);}}
+            if let Some((name,e))=self.fail {if name==op {if self.fail_n>1 {self.fail_n-=1;} else {self.fail=None;}return Err(e);}}
             Ok(())
         }
         fn count(&self,op:&str)->usize {self.log.iter().filter(|l|l.as_str()==op).count()}
@@ -427,7 +528,7 @@ mod tests {
         }
         fn checkpoint_target(&self)->Result<usize> {Ok(self.committed.len())}
         fn checkpoint_draft(&self)->Result<u8> {Ok(7)}
-        fn restore_target(&mut self,c:&usize)->Result<()> {self.trip("restore_target")?;self.committed.truncate(*c);Ok(())}
+        fn restore_target(&mut self,c:&usize)->Result<()> {self.trip("restore_target")?;if self.fail_restore_target {return Err(Error::CudaExecution);}self.committed.truncate(*c);Ok(())}
         fn restore_draft(&mut self,c:&u8)->Result<()> {assert_eq!(*c,7);self.trip("restore_draft")}
         fn apply_pending(&mut self)->Result<()> {self.trip("apply_pending")}
         fn verify(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<Verif> {
@@ -736,6 +837,155 @@ mod tests {
         begin(&mut c,&p,40,&[]);
         let out=drive(&mut c,&mut e,&mut||false).unwrap();
         assert_eq!(out,expected(&p,40));
+    }
+
+    /// Upstream 41cf05a0 `f332a855` / `894f133b` (STRATA_NAN_GUARD, #879): a window whose output is not finite is not emitted; upstream ends the
+    /// request and its gateway repeats it. Here the window itself is run again from its round's checkpoint.
+    fn guarded(guard:NanGuard,max_new:usize)->(Fake,OriginalSpecController,Vec<i32>) {
+        let p=prompt(6);let e=Fake::new(&p[..5]);
+        let c=OriginalSpecController::new(config(4,4,0).with_nan_guard(guard)).unwrap();
+        let _=max_new;
+        (e,c,p)
+    }
+
+    #[test]
+    fn the_guard_reads_its_three_switches_and_refuses_a_malformed_one() {
+        assert_eq!(NanGuard::parse(None,None,None),Ok(if NanGuard::DEFAULT_ON {NanGuard::with_retries(NanGuard::DEFAULT_RETRIES)} else {NanGuard::off()}));
+        assert_eq!(NanGuard::parse(Some("on"),None,None),Ok(NanGuard::with_retries(2)));
+        assert_eq!(NanGuard::parse(Some(" ON "),Some("5"),None),Ok(NanGuard::with_retries(5)));
+        assert_eq!(NanGuard::parse(Some("off"),Some("5"),None),Ok(NanGuard::off()));
+        assert_eq!(NanGuard::parse(Some("1"),Some("0"),None),Ok(NanGuard::with_retries(0)));
+        assert_eq!(NanGuard::parse(Some("on"),None,Some("3")),Ok(NanGuard::with_retries(2).with_injection(3,1)));
+        assert_eq!(NanGuard::parse(Some("on"),None,Some("4x2")),Ok(NanGuard::with_retries(2).with_injection(4,2)));
+        for bad in [(Some("maybe"),None,None),(Some("on"),Some("9"),None),(Some("on"),Some("x"),None),(Some("on"),None,Some("0")),(Some("on"),None,Some("2x0")),(Some("on"),None,Some("a"))] {
+            assert!(NanGuard::parse(bad.0,bad.1,bad.2).is_err(),"{bad:?}");
+        }
+        // an injection under a guard that is off does nothing: the guard has to be on to heal what it injects
+        let off=NanGuard::parse(Some("off"),None,Some("2")).unwrap();
+        assert!(!off.injects(2,0));
+        assert!(NanGuard::with_retries(2).with_injection(2,1).injects(2,0));
+        assert!(!NanGuard::with_retries(2).with_injection(2,1).injects(2,1),"only the first attempt");
+        assert!(!NanGuard::with_retries(2).with_injection(2,1).injects(3,0));
+    }
+
+    #[test]
+    fn a_non_finite_window_is_run_again_from_its_checkpoint_and_the_request_completes() {
+        let want=expected(&prompt(6),20);
+        for retries in [1u32,2,5] {
+            let (mut e,mut c,p)=guarded(NanGuard::with_retries(retries),20);
+            e.fail=Some(("verify",Error::NonFinite));
+            c.begin_request(&p,20,0.0,&[]).unwrap();
+            let out=drive(&mut c,&mut e,&mut||false).unwrap();
+            c.finish_request(&mut e).unwrap();
+            assert_eq!(out,want,"retries {retries}: the text is the greedy one, nothing lost or repeated");
+            assert!(!c.is_failed()&&c.finished());
+            // one restore of each checkpoint, and the window was run twice: one more verify than a clean run
+            assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+            let (mut clean,mut cc,p2)=guarded(NanGuard::with_retries(retries),20);
+            cc.begin_request(&p2,20,0.0,&[]).unwrap();
+            drive(&mut cc,&mut clean,&mut||false).unwrap();
+            assert_eq!(e.count("verify"),clean.count("verify")+1);
+            assert_eq!(c.take_stats().healed,1);
+            // what the session committed is exactly what the clean run committed
+            assert_eq!(e.committed,clean.committed);
+        }
+    }
+
+    #[test]
+    fn the_guard_costs_nothing_when_nothing_is_wrong() {
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2),30);
+        c.begin_request(&p,30,0.0,&[]).unwrap();
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        assert_eq!(out,expected(&prompt(6),30));
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(0,0));
+        assert_eq!(c.take_stats().healed,0);
+        // and the same request with the guard off runs the identical sequence of engine calls
+        let mut off=Fake::new(&prompt(6)[..5]);
+        let mut co=OriginalSpecController::new(config(4,4,0)).unwrap();
+        co.begin_request(&prompt(6),30,0.0,&[]).unwrap();
+        drive(&mut co,&mut off,&mut||false).unwrap();
+        assert_eq!(e.log,off.log);
+    }
+
+    #[test]
+    fn a_window_that_stays_non_finite_fails_the_request_after_the_retries() {
+        for retries in [1u32,2] {
+            let (mut e,mut c,p)=guarded(NanGuard::with_retries(retries),20);
+            e.fail=Some(("verify",Error::NonFinite));e.fail_n=retries+1;
+            c.begin_request(&p,20,0.0,&[]).unwrap();
+            let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+            assert_eq!(err,SpecError::Forward(Error::NonFinite));
+            assert!(c.finished()&&!c.is_failed(),"the request ends, the controller stays usable (the checkpoints were restored)");
+            // retries restores for the retries, one more for the abort that gives up
+            assert_eq!((e.count("restore_target"),e.count("restore_draft")),(retries as usize+1,retries as usize+1));
+            assert_eq!(e.count("verify"),retries as usize+1);
+        }
+    }
+
+    #[test]
+    fn only_a_non_finite_failure_is_retried_and_a_guard_that_is_off_retries_nothing() {
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(3),20);
+        e.fail=Some(("verify",Error::CudaExecution));
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert_eq!(c.verify_commit(&mut e,&mut||false).err(),Some(SpecError::Forward(Error::CudaExecution)));
+        assert_eq!((e.count("verify"),e.count("restore_target")),(1,1),"not retried");
+        let (mut e,mut c,p)=guarded(NanGuard::off(),20);
+        e.fail=Some(("verify",Error::NonFinite));
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert_eq!(c.verify_commit(&mut e,&mut||false).err(),Some(SpecError::Forward(Error::NonFinite)));
+        assert_eq!((e.count("verify"),e.count("restore_target")),(1,1),"guard off: the first failure aborts as before");
+        // a failed apply_pending of the adaptive tier is not a window either
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(3),20);
+        e.fail=Some(("apply_pending",Error::CudaExecution));
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert!(c.verify_commit(&mut e,&mut||false).is_err());
+        assert_eq!(e.count("verify"),0);
+    }
+
+    #[test]
+    fn a_checkpoint_that_cannot_be_restored_ends_the_healing_with_the_original_error() {
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(3),20);
+        e.fail=Some(("verify",Error::NonFinite));
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        // the restore the guard asks for fails: the state is unknown
+        e.fail_restore_target=true;
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::NonFinite),"the primary error is kept");
+        assert!(c.is_failed()&&c.finished(),"the controller is unusable: its state is unknown");
+        assert_eq!(e.count("verify"),1);
+    }
+
+    #[test]
+    fn the_injection_exercises_the_same_path_on_a_good_window_and_counts_windows_across_requests() {
+        // the 3rd checked window fails once: healed, text unchanged
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2).with_injection(3,1),20);
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        assert_eq!(out,expected(&prompt(6),20));
+        assert_eq!(c.take_stats().healed,1);
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        // the window that was injected was a real, good one: it was drained before the retry
+        assert_eq!(e.count("drain_verified"),e.count("verify"));
+        // two failures in a row on one window, two retries: healed after two restarts
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2).with_injection(2,2),20);
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert_eq!(drive(&mut c,&mut e,&mut||false).unwrap(),expected(&prompt(6),20));
+        assert_eq!((e.count("restore_target"),e.count("restore_draft")),(2,2));
+        // three failures, two retries: the request fails and says why
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2).with_injection(2,3),20);
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert_eq!(drive(&mut c,&mut e,&mut||false).err(),Some(SpecError::Forward(Error::NonFinite)));
+        // windows are counted across the requests of one controller
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2).with_injection(4,1),6);
+        c.begin_request(&p,6,0.0,&[]).unwrap();
+        drive(&mut c,&mut e,&mut||false).unwrap();
+        c.finish_request(&mut e).unwrap();
+        let first_request_windows=e.count("verify");
+        assert!(first_request_windows<4,"{first_request_windows}");
+        let mut e2=Fake::new(&p[..5]);
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        assert_eq!(drive(&mut c,&mut e2,&mut||false).unwrap(),expected(&p,20));
+        assert_eq!(e2.count("restore_target"),1,"the injected window was one of the second request's");
     }
 
     #[test]
