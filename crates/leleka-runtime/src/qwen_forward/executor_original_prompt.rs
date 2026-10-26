@@ -279,6 +279,7 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         self.validate(binding,dense,session)?;
         let tokens=source.window(binding,session.target_origin()?.next_position(),count)?;
         crate::bringup_trace!("DBG[{:.0}s] forward: tokens={} self.capacity={} arena.capacity={} count={count}",crate::qwen_forward::original_serve_stack::dbg_el(),tokens.len(),self.capacity,arena.capacity());
+        let _launch_sync=leleka_cuda_driver::PromptSyncTrace::enter();
         if tokens.is_empty()||tokens.len()>self.capacity||arena.capacity()!=self.capacity{return Err(Error::InvalidDimension);}
         let checkpoint=session.original_checkpoint(binding)?;
         let draft_checkpoint=draft.checkpoint(binding,session)?;
@@ -583,7 +584,7 @@ pub(in crate::qwen_forward) fn run_original_prompt(plan:crate::backend::original
         DriveError::Runner(e)=>e,
     })
 }
-fn driver_error(error:leleka_cuda_driver::Error)->Error{if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
+fn driver_error(error:leleka_cuda_driver::Error)->Error{if crate::bringup_trace_enabled()||std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     match error{
         leleka_cuda_driver::Error::NonFiniteMmqOutput(_)=>Error::NonFinite,
         leleka_cuda_driver::Error::BudgetExceeded|leleka_cuda_driver::Error::HostAllocation=>Error::InputAllocation,

@@ -26,7 +26,7 @@ const H: usize = 320;
 const FUSED_PEAK: usize = 14 * 1024 * 1024;
 const FINAL_PEAK: usize = 2 * 1024 * 1024;
 
-fn driver_error(error: leleka_cuda_driver::Error) -> Error {if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
+fn driver_error(error: leleka_cuda_driver::Error) -> Error {if crate::bringup_trace_enabled()||std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     match shared_driver_error(error) {
         Error::Unsupported(_) => Error::Unsupported(Stage::Gr),
         other => other,

@@ -29,6 +29,25 @@ macro_rules! bringup_trace {
 }
 pub(crate) use bringup_trace;
 
+/// Bring-up: with `LELEKA_BRINGUP_TRACE` and `LELEKA_CUDA_TRACE_SYNC` set (Windows), every kernel launched while a guard
+/// is alive is followed by a `cuStreamSynchronize`, so a device fault is named by the launch that caused it (the
+/// non-blocking replacement of `CUDA_LAUNCH_BLOCKING`, scoped to the prompt forward because the decode windows would
+/// deadlock). Elsewhere the guard does nothing.
+pub struct PromptSyncTrace(());
+impl PromptSyncTrace {
+    pub fn enter() -> Self {
+        #[cfg(windows)]
+        libc::cuda_trace_set_sync(true);
+        Self(())
+    }
+}
+impl Drop for PromptSyncTrace {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        libc::cuda_trace_set_sync(false);
+    }
+}
+
 use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 
 #[allow(unsafe_code)]
