@@ -40,6 +40,8 @@ const WINDOWS_WORKSTATION_DESKTOP_RESERVE_BYTES: u64 = 18 * GIB;
 /// Hot part of the file-mapped expert bank the workstation preset plans for on Windows, instead of `min(MemTotal / 2, bank)`: the pages beyond it are
 /// read from disk when the desktop takes the RAM (estimate; decode speed against this value is not measured yet).
 const WINDOWS_WORKSTATION_WORKING_SET_GIB: u32 = 8;
+/// RAM the Windows workstation preset keeps available (memory-governor soft floor; the hard floor is half of it).
+const WINDOWS_WORKSTATION_RAM_TARGET_BYTES: u64 = 8 * GIB;
 const MAPPED_WORKING_SET_ENV: &str = "LELEKA_MAPPED_WORKING_SET_GIB";
 /// Host memory of the file-backed engine besides its page-locked expert complement (pinned K/V, rings, pools, mapped working set; 11 GiB measured natively).
 const MAPPED_ENGINE_FIXED_BYTES: u64 = 11 * GIB;
@@ -194,6 +196,9 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
     let ram = &facts.memory;
     if ram.total > 0 {
         let target = match preset {
+            // Windows reclaims standby and trimmed mapped pages on its own (the engine trims its working set under pressure), so a
+            // free-RAM target above 8 GiB only starves the prefix cache: live 48 GB run 2026-10-26, 12 GiB left it a budget of 0.
+            Preset::Workstation if facts.os == "windows" => workstation_ram_target(ram.total).min(WINDOWS_WORKSTATION_RAM_TARGET_BYTES),
             Preset::Workstation => workstation_ram_target(ram.total),
             Preset::Dedicated => profile.memory.soft_floor_mib.map_or(4 * GIB, |mib| mib * MIB),
         };
@@ -501,7 +506,8 @@ mod tests {
         let mut profile = laptop();
         let mut env = BTreeMap::new();
         apply(&plan, &mut profile, &mut env, false);
-        assert_eq!(profile.memory.soft_floor_mib, Some(12 * 1024), "48 GiB host: the workstation preset keeps 12 GiB free");
+        assert_eq!(profile.memory.soft_floor_mib, Some(8 * 1024), "Windows workstation keeps 8 GiB available (12 GiB left the prefix cache no budget)");
+        assert_eq!(profile.memory.hard_floor_mib, Some(4 * 1024));
         assert_eq!(env.get(MAPPED_WORKING_SET_ENV).map(String::as_str), Some("8"));
         // the dedicated preset on the same host is unchanged
         let dedicated = compute(&windows, None, &laptop(), Preset::Dedicated);
