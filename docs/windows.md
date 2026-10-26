@@ -403,3 +403,20 @@ file-backed form the planner now differs by preset (`crates/deploy/src/resources
 Without the smaller hot-set estimate the start check could not pass on 48 GB (29.4 GiB fixed + 12 GiB floor > 34 GiB free). The value is accounting only:
 the OS decides what stays resident. The 18 GiB and 8 GiB are estimates; the first workstation run must measure decode speed, disk reads and the
 desktop's real footprint, and replace them. Unit test: `the_windows_workstation_preset_leaves_the_desktop_more_and_keeps_its_floors`.
+
+#### First native workstation run (2026-10-26, 48 GB laptop, agent and browser running, WSL off, 32 GiB available at start)
+
+One 7,113-token request (instructions of about 7k tokens plus a one-line task, 30 output tokens), then two more with the same instructions and another one-line task.
+Single runs, not repeats; short requests, so read the times as an existence proof of the memory behaviour, not as throughput.
+
+| Build | Start | Request A (cold) | B, C (same prefix) | What happened |
+|---|---|---|---|---|
+| workstation planner only (`2d704e3`) | ready in 83 s | 92.4 s | 503 `memory_pressure` | the working set grew to 30 GiB (mapped expert pages count as in use on Windows); available fell to 5.4 GiB, under the 6 GiB hard floor |
+| + working-set trim in the sampler | ready in 82 s | 69.4 s | 58.7 s, 59.5 s, `cached_tokens` 0 | no rejections (available 11.1 -> 16.3 GiB per trim), but the shed directive had set the prefix budget to 0 at every request end |
+| + soft floor 8 GiB (12 GiB left no budget) | ready in 80 s | 67.0 s | 57.1 s, 58.8 s, `cached_tokens` 0 | same: the budget is shed while a prefill runs |
+| + trim also on the shed directive | ready in 80 s | 67.5 s | **20.8 s, 19.9 s, `cached_tokens` 6,144** | budget 4,940 MiB, 2 hits, 12,288 reused tokens, 0 rejected |
+
+Cold prefill is about 105 tokens/s here; the 6,144 cached tokens cut the second and third request to under a third of the cold time.
+Changes behind it: `EmptyWorkingSet` on Windows while the pressure level is above normal (`Governor::relieve_working_set`, at most every 2 s, called by the sampler and by the
+shed directive), and a Windows workstation soft floor of 8 GiB (hard 4 GiB). The trim fired 66 times in this run; its effect on decode speed (the trimmed pages come back with
+soft faults) is not measured yet. Still open: a decode-speed A/B with and without the trim, and the same test with a real agent-sized context (tens of thousands of tokens).
