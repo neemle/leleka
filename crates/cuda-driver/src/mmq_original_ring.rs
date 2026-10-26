@@ -83,6 +83,33 @@ struct Events<'ctx> {
     copied: Option<OriginalGpuEvent<'ctx>>,
     used: Option<OriginalGpuEvent<'ctx>>,
 }
+/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_RING_SERIALIZE=1`, or the existence of the file named by
+/// `LELEKA_RING_SERIALIZE_FILE` (checked at every use, so an A/B can switch arms inside one engine), drains the copy stream after
+/// every expert DMA and the compute stream after every queued MMQ command of the prompt copy ring: no overlap between copies,
+/// kernels and the host's lookahead. Same work, same order; slower. Off by default.
+fn serialize_ring() -> bool {
+    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+    static PRESENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::Relaxed;
+    if *FIXED.get_or_init(|| std::env::var_os("LELEKA_RING_SERIALIZE").is_some_and(|v| v != "0")) {
+        return true;
+    }
+    let Some(path) = FILE.get_or_init(|| std::env::var_os("LELEKA_RING_SERIALIZE_FILE").map(std::path::PathBuf::from)).as_ref() else {
+        return false;
+    };
+    // the file is looked at most every 250 ms: a stat per launch would slow the launching thread
+    let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let last = LAST_MS.load(Relaxed);
+    if last == u64::MAX || now.saturating_sub(last) >= 250 {
+        LAST_MS.store(now, Relaxed);
+        PRESENT.store(path.exists(), Relaxed);
+    }
+    PRESENT.load(Relaxed)
+}
+
 /// Persistent Original Prefill copy/compute streams and copied/used event arrays.
 /// The caller supplies the actual physical arena's ring count, not a guessed
 /// device/queue capacity. Its exclusive borrow spans every whole layer drain.
@@ -768,11 +795,16 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
         self.drained = false;
         let api = self.schedule.api.as_ref().ok_or(Error::ContextPoisoned)?;
         let command = self.commands.last_mut().ok_or(Error::ContextPoisoned)?;
-        self.schedule
+        let queued = self
+            .schedule
             .compute
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
-            .with_enqueue(|stream| api.enqueue(command, stream))
+            .with_enqueue(|stream| api.enqueue(command, stream));
+        if queued.is_ok() && serialize_ring() {
+            return self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize();
+        }
+        queued
     }
     pub(super) fn flag(&self, group: usize, stage: usize) -> Result<ffi::BufferHandle> {
         if stage >= 4 {
@@ -903,6 +935,9 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
             .record(copy)?;
+        if serialize_ring() {
+            copy.synchronize()?;
+        }
         slot.live = true;
         slot.gathered = false;
         self.sources[index].slot = Some(sl);
