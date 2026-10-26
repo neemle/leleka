@@ -122,3 +122,22 @@ adaptive @ 0.7 154.43 (+3.8 %). On the tic-tac-toe replay (job 9b5) the same arm
 fixed window. `spec_min_p` is the ceiling of the adaptive policy's floor (0 = 0.9), so the `rtx5090-32g` profile now sets `spec_min_p: 0` (the adaptive
 window is the default of the serve stack). The speculative controller only chooses window shapes and drafts; the verified tokens are the verifier's, and
 window shapes are inside the Original's own envelope in `docs/quality-gate.md` (R3, `--spec 2`).
+
+## Final formal paired A/B (job 9f0, 2026-10-26) and quality gate (job 9q1)
+
+Workload: the live CRM Codex session capture 9e3 (first 24 requests, 34,443 recorded tokens per pass), RTX 5090, binary `rt-final`, expert slots auto, adapt-every 2.
+Ten rounds, each a process of arm A and a process of arm B with 3 passes each, interleaved (30 passes per arm).
+
+| Arm | Configuration | passes | weighted decode tok/s (mean) | sd | 95% CI |
+|---|---|---|---|---|---|
+| A | fixed window 4 at min_p 0.5, no chain kernels | 30 | 148.93 | 0.24 | +-0.08 |
+| B | adaptive window (ceiling 0 = 0.9 floor) + `LELEKA_CHAIN=all` | 30 | 166.81 | 0.39 | +-0.14 |
+
+Gain of B over A: **+12.0 %** decode (end-to-end replay of an agent session, not a kernel microbenchmark); the intervals are far apart. TTFT and reprefill were not the
+variable of this A/B.
+
+Quality gate on the same binary (9q1, `q_analyze.py`, Original-envelope rule of `docs/quality-gate.md`): P1-final (plain) and P6-final-chain (chain kernels) against the
+Original: d_top1 p99 0.216 / 0.223 (tolerance 0.238), flip rate 2.29 % / 2.29 % (tolerance 4.81 %), flip margin max 0.405. The strict rule still reports `top1 max` outside for
+both (1.759, one row of prompt p1), as it does for every earlier port arm including the pre-merge static one (P1-static 1.152, P1-merged 1.759): the same row, unchanged by
+this work. Chain kernels give the same rows and the same 14 flips as the plain arm. Run-to-run noise of the port itself (job 9n0) is of the same size, so this reads as
+"no change against the previous merged state", not as a new pass of the strict envelope.
