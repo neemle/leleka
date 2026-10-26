@@ -41,6 +41,7 @@ pub mod rust_general_pool;
 #[allow(unsafe_code)]
 pub mod rust_expert_layout;
 pub mod rust_dequant;
+pub mod pool_plan;
 mod rust_weight_quant;
 pub mod rust_model_quant;
 pub mod rust_bench;

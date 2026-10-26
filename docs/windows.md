@@ -497,3 +497,34 @@ The four A failures: `cuLaunchKernel(mul_mat_q<IQ4_NL,128>)` returning 700 in la
 **Code reading for a missing dependency (nothing found).** The loan path: every `lend_prefill_tail` first runs `sync_queued` (`wait_swaps` on the swap stream, then the legacy default stream and the refill stream), so no seed/adaptive swap or lent-slot refill is in flight when a chunk takes the tail; the lent slots are refilled by `refill_lent` only after `prefill_actions` ended (`LELEKA_REFILL_DEFER` is off), through `fill_slot_queued` on the default stream with a drain at `settle_refill`; a slot lent to the prompt is `NeedsRefill`, never a hit, until that refill is fenced. Inside a layer the copy ring orders slot reuse with `used.wait_on(copy)` before each DMA and `copied.wait_on(compute)` before each gather, drains both streams in `finish_statuses`, and the host staging ring releases a buffer to the helpers only after the DMA's event completed (`LELEKA_STAGE_VERIFY` found no corrupted buffer in a failing run). The MTP record runs on the dense workspace's stream behind a context synchronize and ends with a synchronization. The pageable expert copies (`cuMemcpyHtoDAsync` from a file mapping) are staged by the driver before the call returns, so the source cannot change under them. I could not construct a deterministic repro (a delay in the copy path) because no hazard was identified; the drain switches above are in place to test the hypothesis directly (arms with stream-K forced on plus a drain), which needs 30+ requests per arm at the observed 13 % rate and was not run.
 
 **Not verified:** the root cause of the stream-K fault (it needs sm_86 and the live neighbourhood; the stream-K grid itself, the fixup kernel and the TMP sizing are correct stand-alone), that the mitigation is complete beyond the 224k session and 15 + 38 requests, the 256k limit itself (the 5-turn session ends at 224k by design), quality against the 5090 (greedy outputs of the laptop were not compared).
+
+#### Upstream speed items for the laptop (2026-10-26, prepared on the server, NOT yet run on the 3080): route tail skip and the worker plan
+
+Branch `claude/upstream-speed` (docs/upstream-port-plan.md rows 3.1, 2.3, 0.6). Nothing below was run on this laptop; the numbers on the 5090 are in the port plan. Three switches, all off or neutral by default:
+
+| switch | what it does | default |
+|---|---|---|
+| `LELEKA_ROUTE_TAIL_SKIP=N` (1..9) | **EXPERIMENTAL, changes the output.** A missed expert that every token of a verify window routes at rank N or lower is neither copied over PCIe nor computed on the CPU (its row is zero; the other route weights are not renormalised). Upstream claims +10..20 % decode on 12-16 GB cards. Off while at least `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED` percent (90) of the experts are in VRAM; the engine log says `EXPERIMENTAL route tail skip is ON ...` or `... is OFF: x% of the experts are in VRAM` once per process | unset = off |
+| `LELEKA_CPU_POOL_PLAN=on` | the CPU expert worker count when `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` is not set: physical cores but the host's (7 on the i9-11900H, 8 cores / 16 threads) instead of the constant 15; 8 of the 15 workers of the constant have no core of their own (the pool pins to the 7 physical cores left after the host's) and spin unpinned | unset = 15 |
+| `LELEKA_CB_WARMUP=off` | Linux only; Windows has no such code path (CPU sets are per thread) | n/a here |
+
+Build (the `sm86` companions as in the Build section; the branch only adds Rust and docs): `powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1`, or for the replay harness
+`cargo test --release -p leleka-runtime --features sm86 --lib --no-run` and use the printed `leleka_runtime-*.exe` as `TEST_BIN`.
+
+Paired A/B on the laptop (one variable at a time, same model digest, same cache state, same prompts; ABBA order, at least 6 requests per arm, record tokens, tok/s per request, the `expert tier:` line and the
+engine's `leleka-serve: ... route tail skip` line):
+
+```powershell
+# arm A (control) and arm B, each a separate engine start, alternating A B B A; the 8-core laptop's tier (slots from the memory plan) decides how many experts miss
+$env:LELEKA_ROUTE_TAIL_SKIP = ""        # arm A: unset
+$env:LELEKA_ROUTE_TAIL_SKIP = "7"       # arm B
+# worker plan arm: leave LELEKA_ORIGINAL_SERVE_CPU_WORKERS unset and set LELEKA_CPU_POOL_PLAN=on for B; A runs the constant 15 (or set LELEKA_ORIGINAL_SERVE_CPU_WORKERS=7 to separate "7 workers" from "the plan")
+```
+
+With the replay harness (`backend::original_serve_replay::original_serve_replay_smoke`, needs a capture directory: captures are private data, copy one by hand) both arms live in ONE process:
+`LELEKA_SPEC_ARMS=adaptive@0,adaptive@0+tail7 LELEKA_REPLAY_REPS=5 LELEKA_REPLAY_FORCE=1` (see the job `upspeed-31-ab-9e3` for the full environment); the report line is `REPLAY PASS ... arm=... weighted_decode_tok_s=`.
+The quality gate (teacher-forced top-16 log-probabilities, `scripts/quality/q_tail_gate.py LOG CAPTURE --ref 0 --control LOG2`) needs the same capture: arms `G=off@2048,T=off@2048!tail7` and a control run with `G=off@4096`
+(`LELEKA_REPLAY_ARMS`, `LELEKA_TRACE_LOGPROBS=16`, `LELEKA_BRINGUP_TRACE=1`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`, `LELEKA_ORIGINAL_SERVE_SEED=off`). The laptop's small tier is where the skip drops the most experts, so its own
+gate run matters more than the 5090's.
+
+On the 5090 (auto tier, 9e3 replay) the skip measured +15.2 % decode but FAILED the teacher-forced gate (p99 1.005 against a limit of 0.499), so a laptop speed number alone proves nothing: run its gate too, and keep the switch out of every profile until one passes.
