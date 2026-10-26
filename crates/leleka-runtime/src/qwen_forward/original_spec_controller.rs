@@ -707,6 +707,37 @@ mod tests {
         assert_eq!(e2.plans.first().map(|x|x.0),Some(3),"{:?}",e2.plans);
     }
 
+    /// Upstream 41cf05a0 `aece46db`: position 0 was the CLI's "speculation not started" value, so a 1-token prompt on a native pack
+    /// (its only token is the first verify input, at position 0) never speculated. Here position 0 is a real start.
+    #[test]
+    fn a_one_token_prompt_speculates_from_position_zero() {
+        for (suffix,adaptive) in [(0usize,false),(3,false),(0,true)] {
+            use super::super::original_spec_adaptive::AdaptiveConfig;
+            let p=prompt(1);
+            let mut e=Fake::new(&[]);
+            let mut cfg=config(4,4,suffix);
+            if adaptive {cfg=cfg.with_adaptive(Some(AdaptiveConfig::new(4,3)));}
+            let mut c=OriginalSpecController::new(cfg).unwrap();
+            begin(&mut c,&p,40,&[]);
+            assert_eq!(c.consumed().unwrap().len(),0);
+            let mut widths=Vec::new();
+            while let Some(round)=c.verify_commit(&mut e,&mut||false).unwrap() {
+                widths.push(round.offered()+1);
+                c.finish_round(&mut e,round,||1.0,&mut||false).unwrap();
+            }
+            c.finish_request(&mut e).unwrap();
+            assert_eq!(widths[0],1,"the first window has nothing drafted yet");
+            assert!(widths[1..].iter().any(|&t|t>1),"suffix {suffix} adaptive {adaptive}: no window ever speculated: {widths:?}");
+            assert!(e.count("verify")<40,"suffix {suffix} adaptive {adaptive}: one window per token: {widths:?}");
+            assert_eq!(e.committed.len(),widths.iter().sum::<usize>(),"every round committed its accepted rows only: windows {widths:?}");
+        }
+        let p=prompt(1);let mut e=Fake::new(&[]);
+        let mut c=OriginalSpecController::new(config(4,4,0)).unwrap();
+        begin(&mut c,&p,40,&[]);
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        assert_eq!(out,expected(&p,40));
+    }
+
     #[test]
     fn verify_failure_restores_both_checkpoints_and_poisons_nothing_else() {
         let p=prompt(5);let mut e=Fake::new(&p[..4]);

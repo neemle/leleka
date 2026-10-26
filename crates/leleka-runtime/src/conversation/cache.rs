@@ -736,6 +736,38 @@ mod tests {
         );
     }
 
+    /// Upstream 41cf05a0 `940011da`: a full cache dropped the new snapshot instead of evicting for it. Full by slots or by bytes, the
+    /// oldest conversation goes and the new one is parked; only an image that cannot fit at all is refused, and then nothing is dropped.
+    #[test]
+    fn a_full_cache_evicts_the_oldest_for_the_new_snapshot_by_slots_and_by_bytes() {
+        let one = image(&[1, 2, 3]).bytes();
+        // full by bytes (slots to spare): three images do not fit in 2.5
+        let mut cache = ConversationCache::new(one * 5 / 2, 8);
+        cache.put(image(&[1, 1, 1]), 0).unwrap();
+        cache.put(image(&[2, 2, 2]), 0).unwrap();
+        assert_eq!((cache.size(), cache.evictions()), (2, 0));
+        cache.put(image(&[3, 3, 3]), 0).unwrap();
+        assert_eq!((cache.size(), cache.evictions()), (2, 1), "the oldest went, the new one stayed");
+        assert_eq!(cache.best(&[1, 1, 1, 0], &[], true).tokens, 0);
+        assert_eq!(cache.best(&[2, 2, 2, 0], &[], true).tokens, 3);
+        assert_eq!(cache.best(&[3, 3, 3, 0], &[], true).tokens, 3);
+        assert!(cache.bytes() <= cache.budget());
+        // full by slots (bytes to spare), the same
+        let mut cache = ConversationCache::new(one * 100, 2);
+        for k in 1..=5 {
+            cache.put(image(&[k, k, k]), 0).unwrap();
+            assert!(cache.size() <= 2);
+            assert_eq!(cache.best(&[k, k, k, 0], &[], true).tokens, 3, "the newest is always parked: {k}");
+        }
+        assert_eq!(cache.evictions(), 3);
+        // an image bigger than the whole budget is refused up front and evicts nothing
+        let mut huge = image(&[9]);
+        huge.live.gdn = vec![0; one * 200];
+        let evictions = cache.evictions();
+        assert!(cache.put(huge, 0).is_err());
+        assert_eq!((cache.size(), cache.evictions()), (2, evictions));
+    }
+
     #[test]
     fn superseded_copies_of_one_conversation_do_not_push_out_another() {
         // #342: MAIN -> SUB (9 turns) -> MAIN with 4 slots.

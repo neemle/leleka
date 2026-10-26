@@ -1105,6 +1105,19 @@ mod tests {
         assert!(c.begin_request(&p,1,0.0,&[]).is_ok());
     }
 
+    /// Upstream 41cf05a0 `aece46db`: a 1-token prompt (position 0 is the first verify input) speculates like any other.
+    #[test]
+    fn serve_request_with_a_one_token_prompt_speculates() {
+        let p=vec![11];
+        let (r,out,_c,e)=serve(&p,30,&[],||false,None);
+        let r=r.unwrap();
+        assert_eq!((r.stop,r.produced),(ServeStop::Length,out.len()));
+        assert!(out.len()>=30);
+        let mut x=11;for &t in &out {x=model(x);assert_eq!(t,x);}
+        assert!(r.rounds<out.len(),"speculation accepted drafts: {} rounds for {} tokens",r.rounds,out.len());
+        assert!(!e.is_poisoned()&&!e.commit_pending());
+    }
+
     #[test]
     fn serve_request_stops_on_eos() {
         let p=prompt_long();
