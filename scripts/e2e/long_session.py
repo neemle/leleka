@@ -107,6 +107,7 @@ def main():
     ap.add_argument("--turns", type=int, default=5)
     ap.add_argument("--target-tokens", type=int, default=215000)
     ap.add_argument("--max-output", type=int, default=700)
+    ap.add_argument("--context", type=int, default=262144, help="the engine's context; the last turn is cut to fit under it")
     a = ap.parse_args()
     base, model, key = os.environ["E2E_BASE_URL"], os.environ["E2E_MODEL"], os.environ["E2E_API_KEY"]
     out_dir = os.environ.get("E2E_OUT_DIR", ".")
@@ -114,8 +115,12 @@ def main():
     items, results, pos = [], [], 0
     chars_per_token = 3.3
     per_turn = a.target_tokens // a.turns
+    used_tokens = 0
     for turn in range(a.turns):
-        chunk, pos = take(files, pos, int(per_turn * chars_per_token))
+        # the last turn takes what is left under the context (prompt + output budget + 8 tokens of margin), 4% under for the estimate's error
+        room = int((a.context - a.max_output - 8 - used_tokens - 400) * 0.96)
+        want = per_turn if turn < a.turns - 1 else min(max(a.target_tokens - used_tokens, per_turn), room)
+        chunk, pos = take(files, pos, int(min(want, room) * chars_per_token))
         items.append({"role": "user", "content": [{"type": "input_text", "text": chunk + "\n\n" + QUESTIONS[turn % len(QUESTIONS)]}]})
         info, reply = stream(base, key, model, items, a.max_output)
         info["turn"] = turn + 1
@@ -124,6 +129,7 @@ def main():
         if "error" in info:
             break
         if info.get("input_tokens"):
+            used_tokens = info["input_tokens"] + (info.get("output_tokens") or 0)
             chars_per_token = sum(len(i["content"][0]["text"]) for i in items) / info["input_tokens"]
         items.append({"role": "assistant", "content": [{"type": "output_text", "text": reply}]})
     with open(os.path.join(out_dir, "long-session.json"), "w") as f:
