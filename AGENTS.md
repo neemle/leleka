@@ -31,4 +31,10 @@ reference (the "Original"); the product is the Rust/CUDA port of its Original mo
   `docs/deploy.md`, `docs/roofline.md`); the RTX 3080 laptop is a secondary, experimental target (`docs/laptop-profile.md`).
 * The port is complete for the 5090 serve path; open work is listed in `docs/port-remaining.md` and the ledger. Nothing is merged to `main` yet.
 
+## Worktrees
+
+- Create worktrees inside the main repository's git directory, never as sibling folders of `~/work`: `scripts/dev/worktree.sh new <name> [<branch>]` makes `.git/wt/<name>`. The files are ordinary; only the location is hidden from the file listing.
+- Clean up when a branch has been merged: `scripts/dev/worktree.sh clean` lists the clean, merged worktrees and `--yes` removes them. Uncommitted changes block the removal; commit them to the branch first. Do this at the end of every task that created a worktree and before starting a new batch, so no more than a handful exist at a time.
+- Build output (`target/`, `dist/`) lives in the worktree and goes with it; a removed worktree never deletes its branch.
+
 Read `engine/strata/AGENTS.md` before modifying imported engine code.
