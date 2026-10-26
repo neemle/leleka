@@ -489,7 +489,7 @@ Branch `claude/upstream-speed` (docs/upstream-port-plan.md rows 3.1, 2.3, 0.6). 
 | switch | what it does | default |
 |---|---|---|
 | `LELEKA_ROUTE_TAIL_SKIP=N` (1..9) | **EXPERIMENTAL, changes the output.** A missed expert that every token of a verify window routes at rank N or lower is neither copied over PCIe nor computed on the CPU (its row is zero; the other route weights are not renormalised). Upstream claims +10..20 % decode on 12-16 GB cards. Off while at least `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED` percent (90) of the experts are in VRAM; the engine log says `EXPERIMENTAL route tail skip is ON ...` or `... is OFF: x% of the experts are in VRAM` once per process | unset = off |
-| `LELEKA_CPU_POOL_PLAN=on` | the CPU expert worker count when `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` is not set: physical cores but the host's (7 on the i9-11900H, 8 cores / 16 threads) instead of the constant 15; the 7 workers beyond the 8 cores of a 15-worker pool run unpinned and spin | unset = 15 |
+| `LELEKA_CPU_POOL_PLAN=on` | the CPU expert worker count when `LELEKA_ORIGINAL_SERVE_CPU_WORKERS` is not set: physical cores but the host's (7 on the i9-11900H, 8 cores / 16 threads) instead of the constant 15; 8 of the 15 workers of the constant have no core of their own (the pool pins to the 7 physical cores left after the host's) and spin unpinned | unset = 15 |
 | `LELEKA_CB_WARMUP=off` | Linux only; Windows has no such code path (CPU sets are per thread) | n/a here |
 
 Build (the `sm86` companions as in the Build section; the branch only adds Rust and docs): `powershell -ExecutionPolicy Bypass -File scripts\windows\build-release.ps1`, or for the replay harness
