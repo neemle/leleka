@@ -91,6 +91,7 @@ fn original_serve_replay_smoke() {
     for (arm_index, (label, arm)) in arms.iter().enumerate() {
     // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
     let mut down_override: i8 = -1;
+    let mut tail_flag: Option<u32> = None;
     let (arm_mode, arm_capacity, arm_block, arm_tiers): (String, usize, usize, Option<bool>) = match arm.split_once('@') {
         Some((mode, shape)) => {
             // flags after the shape, each introduced by `!`: `tiers` / `notiers` (the prompt loan ladder on / off; default: the stack's), `w8` (the previous
@@ -98,6 +99,8 @@ fn original_serve_replay_smoke() {
             let (shape, flags) = shape.split_once('!').map_or((shape, ""), |(s, f)| (s, f));
             let tiers = if flags.split('!').any(|f| f == "notiers") { Some(false) } else if flags.split('!').any(|f| f == "tiers") { Some(true) } else { None };
             down_override = if flags.split('!').any(|f| f == "w8") { 0 } else { -1 };
+            // `tailN`: the experimental route tail skip (docs/upstream-port-plan.md 3.1) at rank N for this arm (`tail0` = off); without it the environment decides
+            tail_flag = flags.split('!').find_map(|f| f.strip_prefix("tail")).map(|n| n.parse::<u32>().expect("arm flag !tailN"));
             let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
             (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"), tiers)
         }
@@ -105,6 +108,7 @@ fn original_serve_replay_smoke() {
     };
     let arm = &arm_mode;
     leleka_cuda_driver::set_chain_down_override(down_override);
+    crate::qwen_forward::original_serve_residency::set_tail_skip_arm(tail_flag);
     eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block} tiers={}", arm_tiers.map_or("default", |on| if on { "on" } else { "off" }));
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
     config.capacity = arm_capacity;
@@ -155,6 +159,11 @@ fn original_serve_replay_smoke() {
     for (pass_no, (pass_label, arm)) in passes.iter().enumerate() {
     if let Some(arm) = arm {
         assert!(stack.select_spec_arm(arm), "unknown spec arm {arm}");
+        // `+tailN` in an arm label (`adaptive@0+tail7`): the experimental route tail skip of this pass (docs/upstream-port-plan.md 3.1); without it the environment decides
+        if spec_arms.iter().any(|a| a.contains("+tail")) {
+            let tail = arm.split('+').skip(1).find_map(|f| f.strip_prefix("tail")).map(|n| n.parse::<u32>().expect("arm flag +tailN"));
+            crate::qwen_forward::original_serve_residency::set_tail_skip_arm(tail);
+        }
     }
     let (mut tokens, mut decode_ms, mut rounds_total, mut prefill_tokens, mut prefill_ms) = (0usize, 0f64, 0usize, 0usize, 0f64);
     for (n, file) in files.iter().enumerate() {

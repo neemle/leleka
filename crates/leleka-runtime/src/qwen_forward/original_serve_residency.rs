@@ -34,7 +34,11 @@ use leleka_cuda_driver::{
     Context, MappedExpertBank, ORIGINAL_VERIFY_MAX_PCIE_FETCHES, OriginalExpertCache, OriginalGpuStream,
     OriginalVerifyCpuRows, OriginalVerifyCpuSink, OriginalVerifyGpuPlan, OriginalVerifyPcieSource,
 };
-use std::{path::PathBuf, rc::Rc};
+use std::{
+    path::PathBuf,
+    rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 const LAYERS: usize = 48;
 const EXPERTS: usize = 512;
@@ -43,6 +47,48 @@ const TOP_K: usize = 10;
 const MAX_WINDOW_ENTRIES: usize = 128;
 /// generate.cpp: a loan keeps at least this many slots for the decode tier.
 const LOAN_FLOOR: usize = 128;
+
+/// **EXPERIMENTAL, changes the output** (docs/upstream-port-plan.md row 3.1; upstream `STRATA_ROUTE_TAIL_SKIP`):
+/// `LELEKA_ROUTE_TAIL_SKIP=N` (1..=9, unset or 0 = off): a missed expert that every token of the window routes at rank `N` or
+/// lower (the rank of the router's descending top-10, 0 = the heaviest) is neither copied over PCIe nor computed on the CPU;
+/// its contribution is zero and the other weights are not renormalised. Off while at least `LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED`
+/// percent (default 90) of the experts are in VRAM. Not a default of any profile until its own quality gate passes.
+const TAIL_UNRESOLVED: u32 = u32::MAX;
+static TAIL_SKIP_RANK: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
+/// The tail-skip rank in force (0 = off): the environment, read once, unless a replay arm set it.
+pub(crate) fn tail_skip_rank() -> u32 {
+    let rank = TAIL_SKIP_RANK.load(Ordering::Relaxed);
+    if rank != TAIL_UNRESOLVED {
+        return rank;
+    }
+    let rank = std::env::var("LELEKA_ROUTE_TAIL_SKIP").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|r| (1..TOP_K as u32).contains(r)).unwrap_or(0);
+    TAIL_SKIP_RANK.store(rank, Ordering::Relaxed);
+    rank
+}
+/// Set the rank of an A/B arm of the replay harness (`adaptive@0+tail7`; 0 or out of range = off); `None` goes back to the environment.
+pub(crate) fn set_tail_skip_arm(rank: Option<u32>) {
+    TAIL_SKIP_RANK.store(rank.map_or(TAIL_UNRESOLVED, |r| if (1..TOP_K as u32).contains(&r) { r } else { 0 }), Ordering::Relaxed);
+}
+/// The rank this decode phase uses: `tail_skip_rank()` unless the cache holds at least the configured share of all experts.
+pub(crate) fn effective_tail_rank(cache: &OriginalExpertCache<'_>) -> u32 {
+    let rank = tail_skip_rank();
+    if rank == 0 {
+        return 0;
+    }
+    let cached: usize = (0..LAYERS).map(|l| (0..EXPERTS).filter(|&e| cache.resident_slot(l, e).is_some()).count()).sum();
+    let percent = 100.0 * cached as f64 / (LAYERS * EXPERTS) as f64;
+    let limit = std::env::var("LELEKA_ROUTE_TAIL_SKIP_MAX_CACHED").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(90.0);
+    let effective = if percent >= limit { 0 } else { rank };
+    static ANNOUNCED: AtomicU32 = AtomicU32::new(TAIL_UNRESOLVED);
+    if ANNOUNCED.swap(effective, Ordering::Relaxed) != effective {
+        if effective == 0 {
+            eprintln!("leleka-serve: route tail skip {rank} is OFF: {percent:.1}% of the experts are in VRAM (limit {limit:.0}%)");
+        } else {
+            eprintln!("leleka-serve: EXPERIMENTAL route tail skip is ON (LELEKA_ROUTE_TAIL_SKIP={rank}, {percent:.1}% of the experts in VRAM): a missed expert every token of a window routes at rank {rank} or lower is skipped; the OUTPUT CHANGES");
+        }
+    }
+    effective
+}
 
 /// generate.cpp `--pcie-mode auto|dma|kernel` (`direct`, the mapped arena, is not ported): how a window stages its
 /// PCIe share. `Auto` is DMA on the copy stream (job 981/982, RTX 5090, 6 prompts x 2 passes: +16 % static and +12-15 %
@@ -235,18 +281,21 @@ impl ExpertTierConfig {
     }
 }
 
-/// One window group's split: the GPU plan, the kind of every entry (-1 CPU, 0 VRAM, 1 PCIe) and the expert
-/// of every PCIe group (staging slot order).
+/// One window group's split: the GPU plan, the kind of every entry (-2 skipped by the route tail skip, -1 CPU, 0 VRAM,
+/// 1 PCIe) and the expert of every PCIe group (staging slot order).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::qwen_forward) struct GroupSplit {
     pub(in crate::qwen_forward) plan: OriginalVerifyGpuPlan,
     pub(in crate::qwen_forward) kinds: Vec<i8>,
     pub(in crate::qwen_forward) pcie_experts: Vec<u32>,
+    /// Distinct experts the route tail skip left out (their entries are kind -2).
+    pub(in crate::qwen_forward) skipped_experts: usize,
 }
 
 /// expert_source.cpp `expert_pool_dispatch_multi`, the GPU share: `ids` are the group's `rows * k` routed
 /// ids, `resident(e)` the VRAM slot of expert `e` of this layer, `pcie_num` the PCIe share in 256ths (0: no
 /// PCIe), `staging` the group's staging blobs. `cap` is the window's plan capacity (`max_t * k`).
+#[cfg(test)]
 pub(in crate::qwen_forward) fn split_group(
     ids: &[i32],
     k: usize,
@@ -254,6 +303,21 @@ pub(in crate::qwen_forward) fn split_group(
     resident: impl Fn(u32) -> Option<usize>,
     pcie_num: u32,
     staging: usize,
+) -> Result<GroupSplit> {
+    split_group_tail(ids, k, cap, resident, pcie_num, staging, 0)
+}
+
+/// `split_group` with the route tail skip: `tail_rank > 0` (1..k) leaves out every missed expert whose best rank over the
+/// entries that route it is at least `tail_rank` (expert_source.cpp `STRATA_ROUTE_TAIL_SKIP`); its entries are kind -2: not
+/// in the plan, not staged, not computed. They are taken out of the miss count before the PCIe share is rounded.
+pub(in crate::qwen_forward) fn split_group_tail(
+    ids: &[i32],
+    k: usize,
+    cap: usize,
+    resident: impl Fn(u32) -> Option<usize>,
+    pcie_num: u32,
+    staging: usize,
+    tail_rank: u32,
 ) -> Result<GroupSplit> {
     let n = ids.len();
     if k == 0 || n == 0 || n % k != 0 || n > MAX_WINDOW_ENTRIES || n > cap || pcie_num > 256 {
@@ -273,6 +337,22 @@ pub(in crate::qwen_forward) fn split_group(
             }
         }
     }
+    // the route tail skip: a missed expert no token of the window routes above rank `tail_rank` is dropped
+    let mut skip = vec![false; n];
+    let mut skipped_experts = 0usize;
+    if tail_rank > 0 {
+        let mut best = vec![usize::MAX; n];
+        for i in 0..n {
+            best[first_of[i]] = best[first_of[i]].min(i % k);
+        }
+        for &i0 in &distinct {
+            if valid(ids[i0]) && resident(ids[i0] as u32).is_none() && best[i0] >= tail_rank as usize {
+                skip[i0] = true;
+                skipped_experts += 1;
+                nmiss -= 1;
+            }
+        }
+    }
     let m = if pcie_num > 0 { (nmiss * pcie_num as usize) >> 8 } else { 0 };
     let mut kinds = vec![-1i8; n];
     let mut plan = OriginalVerifyGpuPlan::new();
@@ -283,7 +363,9 @@ pub(in crate::qwen_forward) fn split_group(
         let e = ids[i0];
         let mut kind = -1i8;
         let mut slot = None;
-        if valid(e) {
+        if skip[i0] {
+            kind = -2;
+        } else if valid(e) {
             match resident(e as u32) {
                 Some(s) => {
                     kind = 0;
@@ -313,7 +395,7 @@ pub(in crate::qwen_forward) fn split_group(
     for members in pcie_groups {
         plan.push_pcie(members);
     }
-    Ok(GroupSplit { plan, kinds, pcie_experts })
+    Ok(GroupSplit { plan, kinds, pcie_experts, skipped_experts })
 }
 
 /// One adaptive swap: in layer `layer`, expert `incoming` takes the slot of `outgoing`.
@@ -385,12 +467,16 @@ pub(crate) struct ResidencyStats {
     pub(crate) cpu_entries: u64,
     pub(crate) adaptations: u64,
     pub(crate) swaps: u64,
+    /// Route tail skip (experimental): entries and distinct experts left out.
+    pub(crate) tail_entries: u64,
+    pub(crate) tail_experts: u64,
 }
 impl ResidencyStats {
     pub(crate) fn describe(&self) -> String {
         let all = (self.vram_entries + self.pcie_entries + self.cpu_entries).max(1) as f64;
+        let tail = if self.tail_entries > 0 { format!(", route tail skip {} entries / {} experts", self.tail_entries, self.tail_experts) } else { String::new() };
         format!(
-            "expert tier: {} layer groups, entries vram {} ({:.1}%) pcie {} ({:.1}%) cpu {} ({:.1}%), {} adaptations, {} swaps",
+            "expert tier: {} layer groups, entries vram {} ({:.1}%) pcie {} ({:.1}%) cpu {} ({:.1}%), {} adaptations, {} swaps{}",
             self.groups,
             self.vram_entries,
             100.0 * self.vram_entries as f64 / all,
@@ -399,7 +485,8 @@ impl ResidencyStats {
             self.cpu_entries,
             100.0 * self.cpu_entries as f64 / all,
             self.adaptations,
-            self.swaps
+            self.swaps,
+            tail
         )
     }
 }
@@ -672,6 +759,8 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) pcie_num: u32,
     pub(in crate::qwen_forward) adapt_every: u32,
     pub(in crate::qwen_forward) adapt_swaps: usize,
+    /// The route tail skip rank of this decode phase (0 = off; `effective_tail_rank`).
+    pub(in crate::qwen_forward) tail_rank: u32,
 }
 impl GpuExpertPool<'_, '_, '_> {
     fn source_spans(&mut self, layer: usize, experts: &[u32]) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
@@ -753,16 +842,17 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         }
         let profile_split = super::original_serve_profile::span("pool.split");
         let cache = &*self.cache;
-        let split = split_group(
+        let split = split_group_tail(
             rows.ids,
             TOP_K,
             sink.plan_capacity(),
             |e| cache.resident_slot(layer, e as usize),
             self.state.pcie_lag.as_ref().map(PcieLag::pcie_num).or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num)).unwrap_or(self.pcie_num),
             sink.staging_capacity(),
+            self.tail_rank,
         )?;
         if let Some(auto) = self.state.pcie_auto.as_mut() {
-            auto.add_misses(split.kinds.iter().filter(|&&k| k != 0).count());
+            auto.add_misses(split.kinds.iter().filter(|&&k| k == -1 || k == 1).count());
         }
         super::original_serve_pool::window_trace::lap(super::original_serve_pool::window_trace::GPU_SPLIT, &mut clock);
         drop(profile_split);
@@ -775,13 +865,17 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         let pcie = (self.pcie_num > 0).then_some(OriginalVerifyPcieSource { bank: &self.bank, spans: &spans });
         sink.publish_gpu_plan(&split.plan, cache, pcie, copy).map_err(|e| driver_error(&e))?;
         drop(profile_publish);
-        let include: Vec<bool> = split.kinds.iter().map(|&k| k < 0).collect();
+        // only the CPU's own entries are computed; the GPU's and the skipped ones are written as zeros (the window's copy kernel
+        // takes a skipped entry from the mapped sink, so its zero row is its contribution)
+        let include: Vec<bool> = split.kinds.iter().map(|&k| k == -1).collect();
         let stats = &mut self.state.stats;
         stats.groups += 1;
+        stats.tail_experts += split.skipped_experts as u64;
         for &kind in &split.kinds {
             match kind {
                 0 => stats.vram_entries += 1,
                 1 => stats.pcie_entries += 1,
+                -2 => stats.tail_entries += 1,
                 _ => stats.cpu_entries += 1,
             }
         }
@@ -1087,6 +1181,55 @@ mod tests {
         // 8 misses (2, 4, 20..=25), m = 8 * 128 >> 8 = 4: the last four misses in routing order
         assert_eq!(s.pcie_experts, vec![22, 23, 24, 25]);
         assert_eq!(s.plan.vram().len(), 2);
+    }
+
+    #[test]
+    fn the_tail_skip_drops_missed_experts_every_token_routes_at_or_below_the_rank() {
+        // row 0 ranks: 12 at 6, 30 at 7, 31 at 8, 40 (resident) at 9; row 1 ranks: 15 at 7, 12 at 8, 30 at 9
+        let mut ids = row([1, 2, 3, 4, 5, 6, 12, 30, 31, 40]);
+        ids.extend(row([7, 8, 9, 10, 11, 13, 14, 15, 12, 30]));
+        let resident = |e: u32| (e == 40).then_some(3usize);
+        let off = split_group_tail(&ids, 10, 20, resident, 0, 16, 0).unwrap();
+        assert_eq!(off.skipped_experts, 0);
+        assert!(off.kinds.iter().all(|&k| k != -2));
+        let on = split_group_tail(&ids, 10, 20, resident, 0, 16, 7).unwrap();
+        // 30: best rank min(7, 9) = 7 -> skipped (entries 7 and 19); 31: rank 8 -> skipped (entry 8); 15: rank 7 -> skipped (entry 17);
+        // 12: best rank min(6, 8) = 6 < 7 -> kept in both rows (entries 6 and 18)
+        assert_eq!(on.skipped_experts, 3);
+        assert_eq!(on.kinds.iter().enumerate().filter(|&(_, &k)| k == -2).map(|(i, _)| i).collect::<Vec<_>>(), vec![7, 8, 17, 19]);
+        assert_eq!((on.kinds[6], on.kinds[18]), (-1, -1));
+        assert_eq!(on.kinds[9], 0, "a resident expert is never skipped");
+        // everything else is exactly what the skip-off split produced
+        for i in 0..20 {
+            if on.kinds[i] != -2 {
+                assert_eq!(on.kinds[i], off.kinds[i], "entry {i}");
+            }
+        }
+        assert_eq!(on.plan.vram(), off.plan.vram());
+        // rank 8: only expert 31 (rank 8 in its only row); rank 9: nothing (the rank-9 entries are resident 40 and 30, best rank 7)
+        assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 8).unwrap().skipped_experts, 1);
+        assert_eq!(split_group_tail(&ids, 10, 20, resident, 0, 16, 9).unwrap().skipped_experts, 0);
+    }
+
+    #[test]
+    fn the_tail_skip_shrinks_the_miss_count_before_the_pcie_share_is_taken() {
+        // ten misses, rank 7..9 are three experts: 7 misses remain, pcie_num 141 -> m = 7 * 141 >> 8 = 3 (instead of 5 of ten)
+        let ids = row([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+        let none = |_: u32| None;
+        let s = split_group_tail(&ids, 10, 40, none, 141, 16, 7).unwrap();
+        assert_eq!(s.skipped_experts, 3);
+        assert_eq!(s.kinds, vec![-1, -1, -1, -1, 1, 1, 1, -2, -2, -2]);
+        assert_eq!(s.pcie_experts, vec![14, 15, 16]);
+        // a rank past the last slot skips nothing
+        let off = split_group_tail(&ids, 10, 40, none, 141, 16, 10).unwrap();
+        assert_eq!(off.skipped_experts, 0);
+    }
+
+    #[test]
+    fn the_tail_skip_leaves_invalid_ids_to_the_cpu_check() {
+        let ids = row([600, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let s = split_group_tail(&ids, 10, 40, |_| None, 0, 16, 1).unwrap();
+        assert_eq!(s.kinds[0], -1, "an out-of-range id is never a skip: the CPU path reports it");
     }
 
     #[test]

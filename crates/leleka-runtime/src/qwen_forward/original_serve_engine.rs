@@ -402,10 +402,11 @@ impl OriginalServeSettings {
         let base=Self::from_environment(max_context,vocabulary,coupled);
         let mut arms=Vec::new();
         for entry in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
-            // `name@MIN_P` pins the arm's request floor
-            let (label,min_p)=match entry.split_once('@') {
+            // `name@MIN_P` pins the arm's request floor; `+flag` suffixes (`adaptive@0+tail7`) are the replay harness's, the label keeps them
+            let main=entry.split_once('+').map_or(entry,|(m,_)|m);
+            let (label,min_p)=match main.split_once('@') {
                 Some((l,p))=>(l,p.parse::<f32>().ok()),
-                None=>(entry,None),
+                None=>(main,None),
             };
             let mut s=base;s.adaptive=None;s.request_min_p=min_p;
             if let Some(n)=label.strip_prefix("fixed").and_then(|n|n.parse::<usize>().ok()) {

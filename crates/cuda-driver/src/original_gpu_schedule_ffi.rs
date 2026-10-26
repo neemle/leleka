@@ -74,6 +74,15 @@ mod platform {
         let word = unsafe { &*(raise.word as *const std::sync::atomic::AtomicU32) };
         word.fetch_max(raise.value, std::sync::atomic::Ordering::SeqCst);
     }
+    /// The no-op host function of the callback-thread warm-up.
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" fn noop_host_fn(_: *mut c_void) {}
+    /// `LELEKA_CB_WARMUP=off|0|no` skips the warm-up of [`Api::warm_callback_thread`] (A/B arm; docs/upstream-port-plan.md row 0.6).
+    #[cfg(target_os = "linux")]
+    fn callback_warmup_enabled() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| !matches!(std::env::var("LELEKA_CB_WARMUP").as_deref(), Ok("off" | "0" | "no")))
+    }
     pub(crate) struct Api {
         _library: Library,
         create: StreamCreate,
@@ -180,8 +189,33 @@ mod platform {
                 return Err(Error::InvalidDriverValue("cuStreamCreate"));
             }
             crate::compute_drain::register(s as usize);
+            self.warm_callback_thread(s);
             Ok(s as usize)
         }
+        /// Linux: the driver creates the thread that runs host functions lazily, at the first `cuLaunchHostFunc` of the process, and the
+        /// new thread inherits the CPU mask of the thread that made the call. The CPU expert pool later pins the host thread to one
+        /// core (`rust_platform::pin`); a callback thread created after that would share the core with the host's spin-wait (upstream
+        /// measured 985 us instead of 4 us per callback, `0e20d9ae`/`c08fd902`, `STRATA_ADAPT_CALLBACK_WARMUP`). One no-op host function and a
+        /// stream synchronize at the first stream's creation start the thread while the host thread is still unpinned. Windows CPU
+        /// sets are per thread and not inherited, so nothing is done there. A failure is ignored: the first real callback creates the thread.
+        #[cfg(target_os = "linux")]
+        fn warm_callback_thread(&self, s: Handle) {
+            static WARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !callback_warmup_enabled() || WARMED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            // SAFETY: `s` is the stream just created through this Api in the entered Context; the host function ignores its argument.
+            let launched = unsafe { (self.host_fn)(s, noop_host_fn, std::ptr::null_mut()) };
+            // SAFETY: C ABI call on the live handle; no host memory is passed.
+            let synced = if launched == 0 { unsafe { (self.sync)(s) } } else { launched };
+            if synced == 0 {
+                eprintln!("leleka-serve: GPU host-callback thread started before host-core pinning (LELEKA_CB_WARMUP=off skips it)");
+            } else {
+                eprintln!("leleka-serve: could not warm up the GPU host-callback thread (driver code {synced}); continuing");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        fn warm_callback_thread(&self, _: Handle) {}
         pub(crate) fn stream_destroy(&self, s: usize) -> Result<()> {
             crate::compute_drain::unregister(s);
             // SAFETY: stream created through this Api; `Stream::close` destroys it once, after `stream_sync` succeeded (host functions included).

@@ -153,7 +153,11 @@ impl StackConfig {
             rt_directory: None,
             coupled: OriginalServeSettings::coupled_from_environment(),
             // LELEKA_ORIGINAL_SERVE_CPU_WORKERS: experiment knob (the Original's default on this host is 15)
-            cpu_workers: std::env::var("LELEKA_ORIGINAL_SERVE_CPU_WORKERS").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).unwrap_or(CPU_WORKERS),
+            // LELEKA_CPU_POOL_PLAN=on: when the count is not set, the plan of `native-cpu-expert::pool_plan` (physical cores but the host's, hybrid and quota aware;
+            // docs/upstream-port-plan.md row 2.3) instead of the constant 15 (opt-in: the same 15 on the server's 16-core CPU, not measured on any other)
+            cpu_workers: std::env::var("LELEKA_ORIGINAL_SERVE_CPU_WORKERS").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=64).contains(n)).unwrap_or_else(|| {
+                if std::env::var("LELEKA_CPU_POOL_PLAN").is_ok_and(|v| v == "on") { leleka_native_cpu_expert::pool_plan::default_workers() } else { CPU_WORKERS }
+            }),
             settle_state: false,
             kv_format: KvFormat::Int8,
             kv_resident: leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS,
@@ -1023,6 +1027,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let pool: &mut dyn OriginalServePool<'ctx> = match (expert_cache.as_mut(), moe.original_expert_bank()) {
             (Some(cache), Some(bank)) => {
                 let pcie_num = config.expert_tier.pcie_num_for(bank.pageable());
+                let tail_rank = original_serve_residency::effective_tail_rank(&*cache);
                 gpu_pool = GpuExpertPool {
                     binding,
                     moe: &*moe,
@@ -1033,6 +1038,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     pcie_num,
                     adapt_every: config.expert_tier.adapt_every,
                     adapt_swaps: config.expert_tier.adapt_swaps as usize,
+                    tail_rank,
                 };
                 &mut gpu_pool
             }
