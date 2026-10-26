@@ -21,6 +21,12 @@ use std::thread::{self, JoinHandle};
 /// Jobs of one layer at most (every routed expert).
 const MAX_JOBS: usize = 512;
 
+/// Bring-up: `LELEKA_BRINGUP_TRACE` and `LELEKA_STAGE_VERIFY` compare every staged buffer with its source when its DMA is released.
+fn verify_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::bringup_trace_enabled() && std::env::var_os("LELEKA_STAGE_VERIFY").is_some())
+}
+
 /// One expert's three role slices (address, length, raw GGUF kind), copied back to back into one buffer.
 #[derive(Clone, Copy)]
 pub(super) struct Job {
@@ -171,6 +177,9 @@ pub(super) struct HostStage {
     sizes: Vec<usize>,
     issued: usize,
     poisoned: bool,
+    /// `LELEKA_STAGE_VERIFY` (bring-up): the layer's jobs, kept to compare each buffer with its source before the buffer is released
+    job_list: Option<Arc<[Job]>>,
+    verified: usize,
 }
 impl HostStage {
     /// `ring` page-locked buffers of `buffer_bytes`, `threads` helpers (prefill.cpp: 4 threads and 16 buffers,
@@ -215,6 +224,8 @@ impl HostStage {
             sizes: Vec::new(),
             issued: 0,
             poisoned: false,
+            job_list: None,
+            verified: 0,
         };
         owner.api = Some(api::MappedApi::load()?);
         let mut buffers = Vec::with_capacity(ring);
@@ -271,7 +282,12 @@ impl HostStage {
         self.issued = 0;
         self.shared.released.store(0, Ordering::Release);
         let mut wake = self.shared.wake.lock().map_err(|_| Error::ContextPoisoned)?;
-        wake.jobs = Arc::from(jobs);
+        let list: Arc<[Job]> = Arc::from(jobs);
+        if verify_enabled() {
+            self.job_list = Some(Arc::clone(&list));
+            self.verified = 0;
+        }
+        wake.jobs = list;
         wake.generation = self.generation;
         self.shared.head.store(
             (u64::from(self.generation) << 32) | ((self.jobs as u64) << 16),
@@ -298,6 +314,7 @@ impl HostStage {
             }
             let done = release()?;
             if done > self.shared.released.load(Ordering::Acquire) {
+                self.verify_released(done);
                 self.shared.released.store(done, Ordering::Release);
             }
             thread::yield_now();
@@ -306,6 +323,36 @@ impl HostStage {
         // SAFETY: the helper finished writing this buffer (Acquire above) and no helper writes it again before the
         // DMA the caller queues from it completed (`released`); the allocation outlives this borrow.
         Ok(unsafe { std::slice::from_raw_parts(base as *const u8, length) })
+    }
+    /// `LELEKA_STAGE_VERIFY`: jobs below `done` finished their DMA; their buffers must still hold exactly the source bytes
+    /// (nothing may write a buffer between its fill and the release), else a helper or a reuse raced the DMA.
+    fn verify_released(&mut self, done: usize) {
+        let Some(list) = self.job_list.as_ref() else { return };
+        let ring = self.ring();
+        while self.verified < done.min(list.len()) {
+            let j = self.verified;
+            self.verified += 1;
+            let base = self.shared.buffers[j % ring];
+            let mut offset = 0usize;
+            for (piece, (address, length, _)) in list[j].pieces.iter().copied().enumerate() {
+                // SAFETY: same contract as the helpers' copy: the source lies in the bank the ring retains, the buffer is
+                // this job's (not yet released, so no helper has been allowed to reuse it).
+                let (source, buffer) = unsafe {
+                    (
+                        std::slice::from_raw_parts(address as *const u8, length),
+                        std::slice::from_raw_parts((base + offset) as *const u8, length),
+                    )
+                };
+                if source != buffer {
+                    let at = source.iter().zip(buffer).position(|(a, b)| a != b).unwrap_or(0);
+                    eprintln!(
+                        "STAGE-VERIFY MISMATCH generation {} job {j} piece {piece} (of {} bytes): first differing byte {at}, source {:#04x} buffer {:#04x}",
+                        self.generation, length, source[at], buffer[at]
+                    );
+                }
+                offset += length;
+            }
+        }
     }
     /// The caller queued job `j`'s DMA (and recorded its completion event).
     pub(super) fn issued(&mut self, j: usize) {
@@ -419,6 +466,8 @@ mod tests {
             sizes: Vec::new(),
             issued: 0,
             poisoned: false,
+            job_list: None,
+            verified: 0,
         }
     }
     /// Three Q2_0/IQ4_NL-sized (kind 20, 18-byte) blocks with a finite FP16 scale (1.0) and `fill` payload.

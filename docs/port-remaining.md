@@ -228,7 +228,9 @@ code): no `DBG` / `PROBE` / `PREFILL-*` print fires without an explicit opt-in. 
 | `DBG ple` (`input.rs`) | `LELEKA_TRACE_PLE` |
 | `DBG residual*`, the logprobs line (`original_serve_native.rs`) | `LELEKA_TRACE_RESIDUAL=<dir>`, `LELEKA_TRACE_LOGPROBS=<k>` |
 | `PREFILL-R` (`executor_original_prompt.rs`) | `LELEKA_TRACE_PREFILL_R` |
-| `driver error: ...` (nine `driver_error` helpers) | `LELEKA_TRACE_DRIVER_ERRORS` |
+| `driver error: ...` (nine `driver_error` helpers) | `LELEKA_TRACE_DRIVER_ERRORS` or `LELEKA_BRINGUP_TRACE` |
+| `CUDA-TRACE ...` (`libc-shim/src/cuda_trace.rs`, Windows), `STAGE-VERIFY` (`mmq_original_host_stage.rs`) | `LELEKA_BRINGUP_TRACE`; `LELEKA_CUDA_TRACE_SYNC`, `LELEKA_CUDA_TRACE_CALLBACKS`, `LELEKA_STAGE_VERIFY` for the heavier modes |
+| `LELEKA_MMQ_NO_STREAMK` / `_FILE`, `LELEKA_MMQ_STREAMK`, `LELEKA_RING_SERIALIZE` / `_FILE` (STRA-235 diagnostics, no output) | opt-in switches of the group MMQ grid and the prompt copy ring; sm_86-class devices avoid the stream-K grid by default |
 | `PREFILL-PROFILE`, `PREFILL-COMMANDS` (`prefill_profile.rs`) | `LELEKA_BRINGUP_TRACE` (its own `enabled()`) |
 | cpu pool notices and the router-lookahead summary (`original_serve_pool.rs`) | the non-default pool modes (`LELEKA_CPU_POOL`, `LELEKA_CPU_POOL_FENCE=job`, `LELEKA_CPU_POOL_LOOKAHEAD=on`) |
 | `OriginalNativeOutput::load: ... refused`, `DenseWeightCache::new_original_prompt_capacity: ... refused`, `leleka-ple-reader-unavailable`, `native embedding: cannot pin`, `resident RAM budget ...` | operator-facing notices on a refusal or a fallback, not diagnostics (kept) |

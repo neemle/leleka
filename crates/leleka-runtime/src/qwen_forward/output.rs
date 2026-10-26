@@ -806,7 +806,7 @@ fn binding_error(error: OutputBindingError) -> Error {
     }
 }
 
-fn driver_error(error: leleka_cuda_driver::Error) -> Error {if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
+fn driver_error(error: leleka_cuda_driver::Error) -> Error {if crate::bringup_trace_enabled()||std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {error:?}");}
     use leleka_cuda_driver::Error as DriverError;
 
     match error {

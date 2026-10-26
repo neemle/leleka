@@ -1271,7 +1271,7 @@ pub(super) fn binding_error(e: InputBindingError) -> Error {
         _ => Error::InvalidDimension,
     }
 }
-pub(super) fn driver_error(e: DriverError) -> Error {if std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {e:?}");}
+pub(super) fn driver_error(e: DriverError) -> Error {if crate::bringup_trace_enabled()||std::env::var_os("LELEKA_TRACE_DRIVER_ERRORS").is_some(){eprintln!("driver error: {e:?}");}
     #[cfg(test)]
     eprintln!("PUBLIC CUDA raw adapter=qsa error={e:?}");
     match e {

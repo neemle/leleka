@@ -9,6 +9,9 @@
 
 pub use libc::*;
 
+mod cuda_trace;
+pub use cuda_trace::set_sync as cuda_trace_set_sync;
+
 use std::ffi::CStr;
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
@@ -108,7 +111,11 @@ pub unsafe fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void {
     }
     // SAFETY: a live module handle and a NUL-terminated symbol name, per the contract.
     match unsafe { GetProcAddress(handle as HMODULE, symbol.cast()) } {
-        Some(function) => function as usize as *mut c_void,
+        Some(function) => {
+            let address = function as usize as *mut c_void;
+            // SAFETY: the caller guarantees a NUL-terminated symbol name.
+            cuda_trace::interpose(handle, unsafe { CStr::from_ptr(symbol) }, address)
+        }
         None => std::ptr::null_mut(),
     }
 }
