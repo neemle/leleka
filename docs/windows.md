@@ -510,3 +510,5 @@ With the replay harness (`backend::original_serve_replay::original_serve_replay_
 The quality gate (teacher-forced top-16 log-probabilities, `scripts/quality/q_tail_gate.py LOG CAPTURE --ref 0 --control LOG2`) needs the same capture: arms `G=off@2048,T=off@2048!tail7` and a control run with `G=off@4096`
 (`LELEKA_REPLAY_ARMS`, `LELEKA_TRACE_LOGPROBS=16`, `LELEKA_BRINGUP_TRACE=1`, `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`, `LELEKA_ORIGINAL_SERVE_SEED=off`). The laptop's small tier is where the skip drops the most experts, so its own
 gate run matters more than the 5090's.
+
+On the 5090 (auto tier, 9e3 replay) the skip measured +15.2 % decode but FAILED the teacher-forced gate (p99 1.005 against a limit of 0.499), so a laptop speed number alone proves nothing: run its gate too, and keep the switch out of every profile until one passes.
