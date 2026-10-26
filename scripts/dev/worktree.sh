@@ -38,8 +38,7 @@ case "$cmd" in
         *) echo "unknown argument: $1" >&2; exit 2 ;;
       esac
     done
-    git worktree list --porcelain | awk '/^worktree /{w=$2} /^branch /{print w" "$2} /^detached/{print w" DETACHED"}' | while read -r w b; do
-      [ "$w" = "$main" ] && continue
+    git worktree list --porcelain | awk '/^worktree /{n++; w=$2} n>1 && /^branch /{print w" "$2} n>1 && /^detached/{print w" DETACHED"}' | while read -r w b; do
       dirty=$(git -C "$w" status --porcelain 2>/dev/null | grep -vc '^$' || true)
       if [ "$b" = DETACHED ]; then merged=detached; else git merge-base --is-ancestor "${b#refs/heads/}" "$base" 2>/dev/null && merged=merged || merged=unmerged; fi
       echo "$w ${b#refs/heads/} dirty=$dirty $merged"
