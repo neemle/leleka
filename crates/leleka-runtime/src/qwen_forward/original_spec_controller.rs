@@ -86,6 +86,8 @@ pub(crate) struct OriginalSpecController {
     /// position when the request ends and a checkpoint of both can be taken there. Off unless the caller asks, per request.
     final_draft:bool,
     adaptive:Option<AdaptivePolicy>,plan:Option<DraftPlan>,stats:SpecStats,
+    /// The last draft stage ran a chain shortened by the context's end: the next stage restores the full chain in the engine's plan.
+    chain_clamped:bool,
 }
 /// Holds the authentic complete verification receipt until MTP catch-up has
 /// consumed all T residuals. It cannot be cloned or used as a state checkpoint.
@@ -123,7 +125,7 @@ impl OriginalSpecController {
         let suffix=SuffixDrafter::new(config.suffix_min_match.max(1),64,cap)?;
         let policy=DraftPolicy::new(config.max_t,0.03)?;
         let adaptive=config.adaptive.map(AdaptivePolicy::new);
-        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false,adaptive,plan:None,stats:SpecStats::default()})
+        Ok(Self{config,policy,suffix,request:None,rounds:0,failed:false,owner:Rc::new(()),final_draft:false,adaptive,plan:None,stats:SpecStats::default(),chain_clamped:false})
     }
     /// See `final_draft`; set before `begin_request`.
     pub(crate) fn set_final_draft(&mut self,on:bool) {self.final_draft=on;}
@@ -210,10 +212,16 @@ impl OriginalSpecController {
         }
         let r=self.request.as_ref().ok_or(Error::IdentityMismatch)?;
         let p=r.position;
-        if p.checked_add(t as i64).ok_or(Error::Overflow)?>self.config.max_context {
-            // Original serve breaks its loop as length; it never silently
-            // shrinks the configured verify window to fit remaining context.
+        // Rows p .. p+t-1 each need a cell: past `max_context` there is none. Upstream 41cf05a0 (`e85567b6`, generate.cpp
+        // `room`): near the context's end the window takes only the rows that fit (the admission checked the prompt, `max_new`
+        // and 8 cells of margin, which a full window of up to 8 rows can overrun). No room at all ends the request as length.
+        let room=self.config.max_context.checked_sub(p).ok_or(Error::Overflow)?;
+        if room<1 {
             self.request.as_mut().ok_or(Error::IdentityMismatch)?.finished=true;return Ok(None);
+        }
+        if (t as i64)>room {
+            // A shrunk window is not the policy's offer: its observation would teach the wrong width.
+            t=room as usize;choice=None;if t==1 {lookup=false;}
         }
         if r.consumed.len().checked_add(t).ok_or(Error::Overflow)?>r.consumed.capacity() {return Err(Error::InputAllocation.into());}
         if self.config.suffix_min_match>0 {self.suffix.reserve_append(t)?;}
@@ -289,7 +297,16 @@ impl OriginalSpecController {
                 else {
                     // the chain of this round: the request's (`mtp_t - 1` drafts down to `min_p`) or the adaptive plan
                     let (chain,floor)=match self.plan {Some(p)=>(p.max_drafts,p.min_p),None=>(self.config.mtp_t-1,r.min_p)};
-                    let planned=if self.plan.is_some() {engine.set_draft_plan(chain,floor)} else {Ok(())};
+                    // Draft j writes its K/V at the cell p+a+j, and cells end at `max_context`: near the context's end the
+                    // round drafts only the cells that exist (upstream `max_steps = min(.., max_cells - (p + a))`, mtp.cpp).
+                    // Draft 0 always fits: the window's rows did, and a < t.
+                    let cell=round.position.saturating_add(round.accepted as i64);
+                    let room=usize::try_from(self.config.max_context.saturating_sub(cell)).unwrap_or(0).max(1);
+                    let clamped=chain>room;
+                    let chain=chain.min(room);
+                    // A fixed chain never needed a plan; a clamped one does (and restores the full chain on the next round).
+                    let planned=if self.plan.is_some()||clamped||self.chain_clamped {engine.set_draft_plan(chain,floor)} else {Ok(())};
+                    self.chain_clamped=clamped;
                     let preparation=DraftPreparation::new(self.config.max_t,chain,self.config.vocabulary);
                     match (planned,preparation) {
                         (Err(e),_)|(_,Err(e))=>Err(e.into()),
@@ -370,6 +387,8 @@ mod tests {
         log:Vec<String>,committed:Vec<i32>,fail:Option<(&'static str,Error)>,
         bad_draft:Option<usize>,probs:Vec<f32>,drafted:usize,
         bad_output:Option<(usize,i32)>,cancel_after_verify:bool,
+        /// the highest cell a window row or a draft touched (+1), and the chain lengths the controller asked for
+        max_end:i64,plans:Vec<(usize,f32)>,
     }
     impl Fake {
         fn new(prompt_prefix:&[i32])->Self {Self{committed:prompt_prefix.to_vec(),probs:vec![0.9;8],..Default::default()}}
@@ -389,12 +408,14 @@ mod tests {
         fn replay_target_kv(&mut self,v:&Verif,p:i64,outputs:&[i32])->Result<()> {
             self.trip("replay")?;assert_eq!(v.position,p);assert_eq!(v.outputs,outputs);Ok(())
         }
+        fn set_draft_plan(&mut self,max_drafts:usize,min_p:f32)->Result<()> {self.plans.push((max_drafts,min_p));Ok(())}
         fn full_target_seed(&mut self,v:&Verif,row:usize,cell:i64,token:i32,_coupled:bool)->Result<DraftPick> {
             self.trip("seed")?;assert_eq!(cell,v.position+row as i64);assert_eq!(token,v.outputs[row]);
+            self.max_end=self.max_end.max(cell+1);
             Ok(self.pick(0,next(token)))
         }
         fn full_chain_step(&mut self,cell:i64,j:usize,previous_token:i32,_coupled:bool)->Result<DraftPick> {
-            self.trip("chain")?;assert!(cell>0);Ok(self.pick(j,next(previous_token)))
+            self.trip("chain")?;assert!(cell>0);self.max_end=self.max_end.max(cell+1);Ok(self.pick(j,next(previous_token)))
         }
         fn stage_coupled_history(&mut self,_:&[i32],_:i32)->Result<()> {self.trip("stage_history")}
         fn drain_draft(&mut self)->Result<()> {self.trip("drain_draft")}
@@ -411,6 +432,7 @@ mod tests {
         fn apply_pending(&mut self)->Result<()> {self.trip("apply_pending")}
         fn verify(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<Verif> {
             self.trip("verify")?;assert_eq!(consumed,self.committed.as_slice());
+            self.max_end=self.max_end.max(position+inputs.len() as i64);
             let mut outputs:Vec<i32>=inputs.iter().map(|&x|next(x)).collect();
             if let Some((i,v))=self.bad_output {if i<outputs.len() {outputs[i]=v;}}
             Ok(Verif{inputs:inputs.to_vec(),outputs,position})
@@ -606,16 +628,83 @@ mod tests {
         assert!(c.verify_commit(&mut e,&mut||false).unwrap().is_none());
     }
 
+    /// Upstream 41cf05a0 `e85567b6`: the window and the MTP chain near the context's end must stay inside `max_context` cells
+    /// (before: the whole request died with "ran out of context", or the draft wrote cells that do not exist).
+    fn run_to_the_end(max_context:i64,prompt_len:usize,max_new:usize,max_t:usize,mtp:usize,suffix:usize,min_p:f32,adaptive:bool)->(Fake,Vec<i32>,OriginalSpecController) {
+        use super::super::original_spec_adaptive::AdaptiveConfig;
+        let p=prompt(prompt_len);let mut e=Fake::new(&p[..prompt_len-1]);
+        let mut cfg=SpecConfig::new(max_t,mtp,64,VOCAB,suffix,false).unwrap();cfg.max_context=max_context;
+        if adaptive {cfg=cfg.with_adaptive(Some(AdaptiveConfig::new(max_t,max_t-1)));}
+        let mut c=OriginalSpecController::new(cfg).unwrap();
+        c.begin_request(&p,max_new,min_p,&[]).unwrap();
+        let out=drive(&mut c,&mut e,&mut||false).unwrap();
+        c.finish_request(&mut e).unwrap();
+        (e,out,c)
+    }
+
     #[test]
-    fn a_window_that_would_pass_the_context_ends_the_request_as_length() {
+    fn a_window_near_the_context_end_takes_only_the_rows_that_fit() {
         let p=prompt(4);let mut e=Fake::new(&p[..3]);
         let mut cfg=SpecConfig::new(4,4,6,VOCAB,0,false).unwrap();cfg.max_context=6;
         let mut c=OriginalSpecController::new(cfg).unwrap();
         begin(&mut c,&p,100,&[]);
         let out=drive(&mut c,&mut e,&mut||false).unwrap();
-        // position 3 + T=1 fits, then 4 + 4 > 6 ends the loop without shrinking T
-        assert!(out.len()<100&&c.finished());
-        assert!(e.committed.len()<=6);
+        // position 3: T=1; position 4: T=4 does not fit (4 + 4 > 6), so the window shrinks to the 2 rows left, not to "length"
+        assert!(c.finished());
+        assert_eq!(e.committed.len(),6,"every cell of the context is used");
+        assert_eq!(out,expected(&p,3),"the tokens of rows 3, 4 and 5 are all emitted");
+        assert!(e.max_end<=6,"no row or draft past the context: {}",e.max_end);
+    }
+
+    #[test]
+    fn spec_windows_and_drafts_never_pass_max_context_at_any_distance_from_the_end() {
+        // every distance k of the first window from the end, every window shape: fixed, min_p, suffix lookup, adaptive
+        for max_t in [2usize,4,6,8] {
+            for k in 1..=(max_t as i64+3) {
+                for (suffix,min_p,adaptive) in [(0usize,0.0f32,false),(3,0.0,false),(0,0.5,false),(3,0.5,true),(0,0.0,true)] {
+                    let prompt_len=10usize;
+                    let max_context=prompt_len as i64-1+k;
+                    let (e,out,c)=run_to_the_end(max_context,prompt_len,1000,max_t,max_t,suffix,min_p,adaptive);
+                    let tag=format!("max_t {max_t} k {k} suffix {suffix} min_p {min_p} adaptive {adaptive}");
+                    assert!(e.max_end<=max_context,"{tag}: touched cell {} of {max_context}",e.max_end);
+                    // the request ended because the context is full, with the greedy text of every row that fits
+                    assert_eq!(e.committed.len() as i64,max_context,"{tag}");
+                    assert_eq!(out,expected(&prompt(prompt_len),k as usize),"{tag}");
+                    assert!(c.finished()&&!c.is_failed(),"{tag}");
+                    assert_eq!(e.count("begin_adaptation"),e.count("join_adaptation"),"{tag}");
+                    assert_eq!(e.count("drain_verified"),e.count("verify"),"{tag}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_chain_is_shortened_near_the_end_and_restored_after_it() {
+        // fixed window, perfect drafter: 4-wide windows, 3 drafts. The last round before the end drafts only the cells left.
+        let (e,_,_)=run_to_the_end(30,10,1000,4,4,0,0.0,false);
+        assert!(e.max_end<=30);
+        // plans: a clamped chain is asked for explicitly, never longer than the cells left
+        assert!(e.plans.iter().all(|&(n,_)|(1..=3).contains(&n)),"{:?}",e.plans);
+        assert!(e.plans.iter().any(|&(n,_)|n<3),"the last rounds draft fewer than the full chain: {:?}",e.plans);
+        // a request that never gets near the end never sets a plan (the fixed chain needs none)
+        let (e,_,_)=run_to_the_end(4096,10,40,4,4,0,0.0,false);
+        assert!(e.plans.is_empty(),"{:?}",e.plans);
+    }
+
+    #[test]
+    fn a_chain_clamped_by_one_request_is_restored_for_the_next() {
+        let p=prompt(10);
+        let mut e=Fake::new(&p[..9]);
+        let mut cfg=SpecConfig::new(4,4,64,VOCAB,0,false).unwrap();cfg.max_context=20;
+        let mut c=OriginalSpecController::new(cfg).unwrap();
+        c.begin_request(&p,1000,0.0,&[]).unwrap();
+        drive(&mut c,&mut e,&mut||false).unwrap();c.finish_request(&mut e).unwrap();
+        assert!(e.plans.last().is_some_and(|&(n,_)|n<3),"the request ended on a clamped chain: {:?}",e.plans);
+        // a short request on the same controller: its first drafting round puts the full chain back
+        let mut e2=Fake::new(&p[..9]);
+        c.begin_request(&p,3,0.0,&[]).unwrap();
+        drive(&mut c,&mut e2,&mut||false).unwrap();
+        assert_eq!(e2.plans.first().map(|x|x.0),Some(3),"{:?}",e2.plans);
     }
 
     #[test]

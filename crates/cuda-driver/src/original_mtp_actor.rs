@@ -103,6 +103,15 @@ impl DraftSettings {
     }
 }
 
+/// Upstream 41cf05a0 (`mtp.cpp`, `max_steps = min(.., max_cells - (p + a))`): draft `j` writes its K/V at cell `draft_cell + j`
+/// and the cells end at `max_cells` (the page table has no page past it), so near the context's end a round drafts only the
+/// cells that exist. `continuation_end` is [`DraftSettings::continuation_end`] (the loop runs while `j < end`, draft 0 always
+/// runs); the result is never above it, and at least 1 for any `draft_cell < max_cells`.
+pub fn chain_end_within_cells(continuation_end: i32, draft_cell: usize, max_cells: usize) -> i32 {
+    let room = i32::try_from(max_cells.saturating_sub(draft_cell)).unwrap_or(i32::MAX);
+    continuation_end.min(room)
+}
+
 pub fn validate_max_t(max_t: i32) -> ActorResult<()> {
     if (1..=VERIFY_MAX_T).contains(&max_t) {
         Ok(())
@@ -234,6 +243,26 @@ mod tests {
             assert_eq!(s.continuation_end(bad), Err(ActorRefusal::MaxTOutOfRange));
             assert_eq!(validate_max_t(bad), Err(ActorRefusal::MaxTOutOfRange));
         }
+    }
+
+    #[test]
+    fn the_chain_stops_at_the_last_cell_that_exists() {
+        // far from the end: unchanged
+        for end in [-5, 0, 1, 3, 7] {
+            assert_eq!(chain_end_within_cells(end, 1000, 262_144), end);
+        }
+        // draft j writes cell c + j: with c = max_cells - k only k drafts fit (cells c .. max_cells - 1)
+        for k in 1..=10usize {
+            let c = 262_144 - k;
+            assert_eq!(chain_end_within_cells(7, c, 262_144), (k as i32).min(7), "k {k}");
+            // the last draft's cell is inside
+            let n = chain_end_within_cells(7, c, 262_144) as usize;
+            assert!(c + n - 1 < 262_144);
+        }
+        // a cell at or past the end leaves no draft (the callers refuse such a cell before this); no overflow
+        assert_eq!(chain_end_within_cells(7, 262_144, 262_144), 0);
+        assert_eq!(chain_end_within_cells(7, usize::MAX, 262_144), 0);
+        assert_eq!(chain_end_within_cells(7, 0, usize::MAX), 7);
     }
 
     #[test]

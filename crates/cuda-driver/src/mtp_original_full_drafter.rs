@@ -232,7 +232,7 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
             || a >= rows
             || first > prior.0.end
             || first
-                .checked_add(rows.max(a + self.max_t.saturating_sub(1)))
+                .checked_add(rows.max(a + 1))
                 .is_none_or(|n| n > MTP_ORIGINAL_MAX_CELLS)
         {
             return Err(Error::InvalidQwenShape);
@@ -409,7 +409,12 @@ impl<'ctx> OriginalMtpDrafter<'ctx> {
         ids[0] = output.token;
         probabilities[0] = output.probability;
         count = 1;
-        let limit = (self.max_t as i32 - 1).min(max_drafts);
+        // draft j writes the cell first + a + j, and the ring ends at MTP_ORIGINAL_MAX_CELLS (upstream `max_steps`)
+        let limit = crate::original_mtp_actor::chain_end_within_cells(
+            (self.max_t as i32 - 1).min(max_drafts),
+            first.saturating_add(a),
+            MTP_ORIGINAL_MAX_CELLS,
+        );
         let mut j = 1usize;
         while (j as i32) < limit && probabilities[j - 1] >= min_p {
             let _span_chain = crate::host_profile::span("mtp.chain_step");
