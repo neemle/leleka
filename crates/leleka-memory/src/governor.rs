@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 const NONE: u64 = u64::MAX;
-/// Windows: at most one working-set trim per this long while the pressure level is above normal.
-const WORKING_SET_TRIM_EVERY: Duration = Duration::from_secs(2);
+/// Windows: at most one working-set trim per this long while the host reads below the soft floor.
+const WORKING_SET_TRIM_EVERY: Duration = Duration::from_millis(250);
 
 /// Operator-visible settings; every one has an environment override (`LELEKA_MEMORY_*`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -210,8 +210,10 @@ struct Inner {
     prefix_target: AtomicU64,
     prefix_used: AtomicU64,
     last_shed_ms: AtomicU64,
-    /// Windows: when the working set was last trimmed (`NONE` = never).
+    /// Windows: when the working set was last trimmed (`NONE` = never), when that was last logged, and how many trims happened.
     last_trim_ms: AtomicU64,
+    last_trim_log_ms: AtomicU64,
+    trims: AtomicU64,
     since_ms: AtomicU64,
     transitions: Mutex<VecDeque<TransitionRecord>>,
     counters: Counters,
@@ -263,6 +265,8 @@ impl Governor {
                 prefix_used: AtomicU64::new(0),
                 last_shed_ms: AtomicU64::new(0),
                 last_trim_ms: AtomicU64::new(NONE),
+                last_trim_log_ms: AtomicU64::new(0),
+                trims: AtomicU64::new(0),
                 since_ms: AtomicU64::new(0),
                 transitions: Mutex::new(VecDeque::new()),
                 counters: Counters::default(),
@@ -458,7 +462,7 @@ impl Governor {
     }
 
     pub fn sample_at(&self, at_ms: u64) -> Option<Transition> {
-        let facts = self.probe();
+        let facts = self.relieve_working_set(self.probe());
         let sample = Sample {
             at_ms,
             available: facts.effective_available(),
@@ -538,29 +542,43 @@ impl Governor {
         Admission::Admit
     }
 
-    /// Windows keeps touched mapped pages in the working set, where they count as used: while the pressure level is above normal hand them
-    /// back to the standby list (rate limited), then sample again so that a level only the mapped pages caused is lifted at once.
-    pub fn relieve_working_set(&self) {
-        if !cfg!(windows) || self.level() == Level::Normal {
-            return;
+    /// Windows keeps touched mapped pages in the working set, where they count as used. When the host reads below the soft floor, hand them back to
+    /// the standby list (at most every 250 ms) and read the host again, so that a dip caused only by trimmable mapped pages never reaches the monitor:
+    /// a shed evicts prefix-cache blocks, and live runs showed it firing every few seconds at the floor (laptop 256k session, 2026-10-26: 113 blocks
+    /// evicted, the fourth turn re-read 223k tokens in 32 minutes).
+    fn relieve_working_set(&self, facts: HostFacts) -> HostFacts {
+        if !cfg!(windows) {
+            return facts;
+        }
+        let Some(available) = facts.effective_available() else { return facts };
+        if available >= self.policy().soft_floor {
+            return facts;
         }
         let now = self.now_ms();
         let last = self.inner.last_trim_ms.load(Ordering::Acquire);
         if last != NONE && now.saturating_sub(last) < WORKING_SET_TRIM_EVERY.as_millis() as u64 {
-            return;
+            return facts;
         }
         self.inner.last_trim_ms.store(now, Ordering::Release);
-        let before = self.inner.available.load(Ordering::Acquire);
-        if crate::winproc::trim_working_set() {
-            self.sample_now();
-            self.log(&format!("working set trimmed under pressure: available {} -> {} MiB", before >> 20, self.inner.available.load(Ordering::Acquire) >> 20));
+        if !crate::winproc::trim_working_set() {
+            return facts;
         }
+        let after = self.probe();
+        let trims = self.inner.trims.fetch_add(1, Ordering::Relaxed) + 1;
+        if trims == 1 || now.saturating_sub(self.inner.last_trim_log_ms.load(Ordering::Relaxed)) >= 10_000 {
+            self.inner.last_trim_log_ms.store(now, Ordering::Relaxed);
+            self.log(&format!(
+                "working set trimmed (#{trims}): available {} -> {} MiB",
+                available >> 20,
+                after.effective_available().unwrap_or(0) >> 20
+            ));
+        }
+        after
     }
 
     /// What the cache owners must do at this level. The prefix target steps down by a quarter per second while shedding.
     pub fn directive(&self, prefix_used: u64) -> ShedDirective {
         self.ensure_fresh();
-        self.relieve_working_set();
         let level = self.level();
         let planned = self.inner.prefix_planned.load(Ordering::Acquire);
         self.inner.prefix_used.store(prefix_used, Ordering::Release);
@@ -866,7 +884,6 @@ impl Governor {
                     // a panic in one round (a malformed /proc read, a poisoned state) must not end the thread that lifts a pressure level
                     let round = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         me.sample_now();
-                        me.relieve_working_set();
                         me.publish();
                     }));
                     if round.is_err() {
