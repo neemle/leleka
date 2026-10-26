@@ -874,6 +874,9 @@ impl<'ctx> OriginalExpertCache<'ctx> {
         slots: usize,
         options: PrefillLayoutOptions,
     ) -> Result<OriginalPrefillArena<'loan, 'ctx>> {
+        if crate::arch_ptx::chunk_drain() {
+            self.context.synchronize()?;
+        }
         self.sync_queued()?;
         let (offset, bytes) = self.table.loan_span(slots)?;
         if options.carve()?.source_bytes_needed > bytes {

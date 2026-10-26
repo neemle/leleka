@@ -186,7 +186,7 @@ mod enabled {
             // `Context::enter` (module load / geometry probes are never called without it).
             check("cuDeviceGetAttribute(shared optin)",unsafe{attr(&mut shared,97,d)})?;
             if sms<=0||sms>4096||shared<=0{return Err(Error::InvalidDriverValue("MTP MMQ device geometry"));}
-            Ok((sms as usize,shared as u32))
+            Ok((crate::arch_ptx::forced_sms(sms as u32) as usize,shared as u32))
         }
         pub(crate) fn launch(
             &self,

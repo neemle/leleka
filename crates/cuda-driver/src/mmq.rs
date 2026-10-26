@@ -797,6 +797,7 @@ impl<'ctx> MmqExperiment<'ctx> {
             original_fixups: None,
         };
         let guard = context.enter()?;
+        crate::arch_ptx::latch_stream_k_policy();
         let result = (|| {
             owner.sms = context.driver.api.mmq_capabilities()?;
             owner.modules[0] = Some(context.driver.api.load_mmq(0)?);
@@ -1017,7 +1018,7 @@ impl<'ctx> MmqExperiment<'ctx> {
         let efficiency = 100 * tiles / (self.sms * tiles.div_ceil(self.sms));
         let grid = match profile {
             MmqProfile::CompleteTiles => tiles,
-            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive if efficiency >= 90 => tiles,
+            MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive if efficiency >= 90 || crate::arch_ptx::stream_k_off() => tiles,
             MmqProfile::OriginalStreamK | MmqProfile::OriginalAdaptive => self.sms,
         };
         let fixup = tiles % grid != 0;

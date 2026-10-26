@@ -48,47 +48,6 @@ pub(crate) fn asset(kind: u32) -> Result<&'static [u8]> {
     }
     Ok(bytes)
 }
-/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_MMQ_NO_STREAMK=1`, or the existence of the file named by
-/// `LELEKA_MMQ_NO_STREAMK_FILE` (checked at every launch, so an A/B can switch arms inside one engine), launches the group MMQ
-/// with one block per tile (`grid = tiles`, no stream-K split and no fixup kernel) instead of the stream-K grid of `sms`
-/// blocks used when a wave of tiles would be less than 90 % full. Same kernels, same per-tile arithmetic; off by default.
-fn no_stream_k() -> bool {
-    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
-    static PRESENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    use std::sync::atomic::Ordering::Relaxed;
-    if *FIXED.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0")) {
-        return true;
-    }
-    let Some(path) = FILE.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK_FILE").map(std::path::PathBuf::from)).as_ref() else {
-        return false;
-    };
-    // the file is looked at most every 250 ms: a stat per launch would slow the launching thread
-    let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
-    let last = LAST_MS.load(Relaxed);
-    if last == u64::MAX || now.saturating_sub(last) >= 250 {
-        LAST_MS.store(now, Relaxed);
-        PRESENT.store(path.exists(), Relaxed);
-    }
-    PRESENT.load(Relaxed)
-}
-/// STRA-235: on an sm_86-class device (not a native sm_120) the group MMQ uses one block per tile unless `LELEKA_MMQ_STREAMK=1`.
-/// Needs the owner context current. The stream-K grid of `sms` blocks stays in force on the 5090, bit-identical to before.
-fn device_avoids_stream_k() -> bool {
-    if std::env::var_os("LELEKA_MMQ_STREAMK").is_some_and(|v| v != "0") {
-        return false;
-    }
-    #[cfg(feature = "sm86")]
-    {
-        !crate::arch_ptx::native_sm120()
-    }
-    #[cfg(not(feature = "sm86"))]
-    {
-        false
-    }
-}
 fn sizes(capacity: u32, sms: u32) -> Result<[usize; 12]> {
     if !(1..=8192).contains(&capacity) || !(1..=4096).contains(&sms) {
         return Err(Error::InvalidProjectionShape);
@@ -129,9 +88,6 @@ pub(crate) struct OriginalGroupBank<'ctx> {
     functions: [[Option<ffi::FunctionHandle>; 11]; 7],
     fixups: [[Option<ffi::FunctionHandle>; 11]; 7],
     failed: bool,
-    /// sm_86-class device (the sealed sm_120 PTX runs as retargeted companions): launch one block per tile, never the stream-K grid
-    /// (STRA-235); `LELEKA_MMQ_STREAMK=1` restores the stream-K grid. Always false on a native sm_120 device.
-    avoid_stream_k: bool,
 }
 impl<'ctx> OriginalGroupBank<'ctx> {
     fn new(
@@ -177,11 +133,10 @@ impl<'ctx> OriginalGroupBank<'ctx> {
             functions: [[None; 11]; 7],
             fixups: [[None; 11]; 7],
             failed: false,
-            avoid_stream_k: false,
         };
         let result = (|| {
             let guard = context.enter()?;
-            bank.avoid_stream_k = device_avoids_stream_k();
+            crate::arch_ptx::latch_stream_k_policy();
             let operation = (|| {
                 let limit = context.driver.api.mmq_original_group_shared_limit()?;
                 for k in 0..3 {
@@ -1181,7 +1136,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             .ok_or(Error::ContextPoisoned)?
             .sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
-        let grid = if efficiency >= 90 || no_stream_k() || b.avoid_stream_k { tiles } else { sms };
+        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
         let needs_fix = !tiles.is_multiple_of(grid);
         let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
         let ph = self.handle(packed, 0, l.packed, 16)?;
@@ -1739,7 +1694,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             .ok_or(Error::ContextPoisoned)?
             .sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
-        let grid = if efficiency >= 90 || no_stream_k() || b.avoid_stream_k { tiles } else { sms };
+        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
         let needs_fix = !tiles.is_multiple_of(grid);
         let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
         let ph = self.handle(packed, 0, l.packed, 16)?;

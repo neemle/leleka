@@ -442,6 +442,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
                 owner.modules[3] = Some(Mod::load(assets[3], symbols::PROJECT)?);
                 owner.modules[4] = Some(Mod::load(assets[4], symbols::FIXUP)?);
                 let (sms, limit) = owner.module(0)?.info()?;
+                crate::arch_ptx::latch_stream_k_policy();
                 owner.sms = sms;
                 owner.shared_limit = limit;
                 Ok(())
@@ -614,7 +615,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
         let (index, j, shared) = best.ok_or(Error::UnsupportedProjection)?;
         let tiles = (out / 128) * ntx;
         let efficiency = 100 * tiles / (self.sms * tiles.div_ceil(self.sms));
-        let grid = if efficiency >= 90 { tiles } else { self.sms };
+        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { self.sms };
         let fix = !tiles.is_multiple_of(grid);
         if tiles.checked_mul(80).is_none_or(|n| n >= 1 << 30) {
             return Err(Error::InvalidProjectionShape);

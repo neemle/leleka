@@ -493,7 +493,7 @@ impl<'layer, 'ctx> OriginalMmqLayer<'layer, 'ctx> {
             .ok_or(Error::ContextPoisoned)?
             .sms;
         let efficiency = 100 * tiles / (sms * tiles.div_ceil(sms));
-        let grid = if efficiency >= 90 { tiles } else { sms };
+        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { sms };
         let needs_fix = !tiles.is_multiple_of(grid);
         let wh = self.handle(weights, 0, l.raw_weight * experts as usize + 4096, 4)?;
         let ph = self.handle(packed, 0, l.packed, 16)?;

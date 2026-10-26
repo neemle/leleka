@@ -83,31 +83,47 @@ struct Events<'ctx> {
     copied: Option<OriginalGpuEvent<'ctx>>,
     used: Option<OriginalGpuEvent<'ctx>>,
 }
-/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_RING_SERIALIZE=1`, or the existence of the file named by
-/// `LELEKA_RING_SERIALIZE_FILE` (checked at every use, so an A/B can switch arms inside one engine), drains the copy stream after
-/// every expert DMA and the compute stream after every queued MMQ command of the prompt copy ring: no overlap between copies,
-/// kernels and the host's lookahead. Same work, same order; slower. Off by default.
-fn serialize_ring() -> bool {
+/// EXPERIMENTAL diagnostic (STRA-235): drain the copy stream after every expert DMA (`Copies`) and / or the compute stream after
+/// every queued MMQ command (`Commands`) of the prompt copy ring: less overlap between copies, kernels and the host's lookahead.
+/// `LELEKA_RING_SERIALIZE=1` switches both on; so does the existence of the file named by `LELEKA_RING_SERIALIZE_FILE`; the files
+/// named by `LELEKA_RING_SERIALIZE_COPY_FILE` / `LELEKA_RING_SERIALIZE_CMD_FILE` switch one side each. The files are looked at
+/// most every 250 ms, so an A/B can switch arms inside one engine. Same work, same order; slower. Off by default.
+#[derive(Clone, Copy)]
+enum Drain {
+    Copies,
+    Commands,
+}
+fn serialize_ring(which: Drain) -> bool {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
     static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
-    static PRESENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    use std::sync::atomic::Ordering::Relaxed;
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 3]> = std::sync::OnceLock::new();
+    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+    static PRESENT: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
     if *FIXED.get_or_init(|| std::env::var_os("LELEKA_RING_SERIALIZE").is_some_and(|v| v != "0")) {
         return true;
     }
-    let Some(path) = FILE.get_or_init(|| std::env::var_os("LELEKA_RING_SERIALIZE_FILE").map(std::path::PathBuf::from)).as_ref() else {
+    let paths = PATHS.get_or_init(|| {
+        ["LELEKA_RING_SERIALIZE_FILE", "LELEKA_RING_SERIALIZE_COPY_FILE", "LELEKA_RING_SERIALIZE_CMD_FILE"]
+            .map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
+    });
+    if paths.iter().all(Option::is_none) {
         return false;
-    };
-    // the file is looked at most every 250 ms: a stat per launch would slow the launching thread
-    let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    }
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
     let last = LAST_MS.load(Relaxed);
     if last == u64::MAX || now.saturating_sub(last) >= 250 {
         LAST_MS.store(now, Relaxed);
-        PRESENT.store(path.exists(), Relaxed);
+        for (path, present) in paths.iter().zip(&PRESENT) {
+            present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
+        }
     }
-    PRESENT.load(Relaxed)
+    let both = PRESENT[0].load(Relaxed);
+    both || PRESENT[match which {
+        Drain::Copies => 1,
+        Drain::Commands => 2,
+    }]
+    .load(Relaxed)
 }
 
 /// Persistent Original Prefill copy/compute streams and copied/used event arrays.
@@ -801,7 +817,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
             .with_enqueue(|stream| api.enqueue(command, stream));
-        if queued.is_ok() && serialize_ring() {
+        if queued.is_ok() && serialize_ring(Drain::Commands) {
             return self.schedule.compute.as_ref().ok_or(Error::ContextPoisoned)?.synchronize();
         }
         queued
@@ -935,7 +951,7 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
             .as_mut()
             .ok_or(Error::ContextPoisoned)?
             .record(copy)?;
-        if serialize_ring() {
+        if serialize_ring(Drain::Copies) {
             copy.synchronize()?;
         }
         slot.live = true;

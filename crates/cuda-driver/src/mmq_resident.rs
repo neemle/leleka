@@ -587,7 +587,7 @@ impl<'ctx> MmqWorkspace<'ctx> {
         e.check()?;
         let tiles = l.rows / 128;
         let efficiency = 100 * tiles / (e.sms * tiles.div_ceil(e.sms));
-        let grid = if efficiency >= 90 { tiles } else { e.sms };
+        let grid = if efficiency >= 90 || crate::arch_ptx::stream_k_off() { tiles } else { e.sms };
         let fixup = !tiles.is_multiple_of(grid);
         let temp = if fixup {
             let n = grid as usize * l.tile.width() as usize * 128 * 4;

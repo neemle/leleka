@@ -11,6 +11,86 @@
 //! companion, a companion that fails its pin, an unknown device or any driver query error leaves the sealed image in
 //! place, so the driver refuses the load; nothing unpinned is ever loaded.
 
+/// STRA-235: the grouped / MTP / resident MMQ launch one block per tile instead of the stream-K grid of `sms` blocks (no split of
+/// the K loop, no fixup kernel). On by default for an sm_86-class device (latched by `latch_stream_k_policy`, called where the
+/// owners of those kernels are built with the device's context current); `LELEKA_MMQ_STREAMK=1` restores the stream-K grid there;
+/// `LELEKA_MMQ_NO_STREAMK=1` forces it everywhere, and so does the existence of the file named by `LELEKA_MMQ_NO_STREAMK_FILE`
+/// (looked at most every 250 ms, so an A/B can switch arms inside one engine). On a native sm_120 device with none of these set it
+/// is false and every grid is exactly the one of the sealed code.
+pub(crate) fn stream_k_off() -> bool {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PATHS: std::sync::OnceLock<[Option<std::path::PathBuf>; 2]> = std::sync::OnceLock::new();
+    static CHECKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+    static PRESENT: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+    let fixed = *FIXED.get_or_init(|| std::env::var_os("LELEKA_MMQ_NO_STREAMK").is_some_and(|v| v != "0"));
+    let paths = PATHS.get_or_init(|| {
+        ["LELEKA_MMQ_NO_STREAMK_FILE", "LELEKA_MMQ_STREAMK_FILE"].map(|name| std::env::var_os(name).map(std::path::PathBuf::from))
+    });
+    if paths.iter().any(Option::is_some) {
+        let now = CHECKED.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+        let last = LAST_MS.load(Relaxed);
+        if last == u64::MAX || now.saturating_sub(last) >= 250 {
+            LAST_MS.store(now, Relaxed);
+            for (path, present) in paths.iter().zip(&PRESENT) {
+                present.store(path.as_ref().is_some_and(|p| p.exists()), Relaxed);
+            }
+        }
+        // the file of `LELEKA_MMQ_STREAMK_FILE` forces the stream-K grid back on (an A/B control inside one engine)
+        if PRESENT[1].load(Relaxed) {
+            return false;
+        }
+        if PRESENT[0].load(Relaxed) {
+            return true;
+        }
+    }
+    fixed || STREAM_K_AVOIDED.load(Relaxed)
+}
+static STREAM_K_AVOIDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_FORCE_SMS=N` makes the MMQ and MTP-prefill owners plan their stream-K grids (and size
+/// their fixup workspaces) for N SMs instead of the device's count, e.g. 48 on a 5090 to run the laptop's decomposition there.
+pub(crate) fn forced_sms(real: u32) -> u32 {
+    std::env::var("LELEKA_FORCE_SMS").ok().and_then(|v| v.parse::<u32>().ok()).filter(|n| (1..=4096).contains(n)).unwrap_or(real)
+}
+
+/// EXPERIMENTAL diagnostic (STRA-235): `LELEKA_CHUNK_DRAIN=1`, or the existence of the file named by `LELEKA_CHUNK_DRAIN_FILE`
+/// (looked at most every 250 ms), drains the whole context before the expert cache lends its tail to a prompt chunk and again
+/// when the chunk's arena is released: nothing of one chunk (or of the refill / decode before it) can overlap the next.
+pub(crate) fn chunk_drain() -> bool {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    static FIXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static LAST_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+    static PRESENT: AtomicBool = AtomicBool::new(false);
+    if *FIXED.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN").is_some_and(|v| v != "0")) {
+        return true;
+    }
+    let Some(path) = PATH.get_or_init(|| std::env::var_os("LELEKA_CHUNK_DRAIN_FILE").map(std::path::PathBuf::from)).as_ref() else {
+        return false;
+    };
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let last = LAST_MS.load(Relaxed);
+    if last == u64::MAX || now.saturating_sub(last) >= 250 {
+        LAST_MS.store(now, Relaxed);
+        PRESENT.store(path.exists(), Relaxed);
+    }
+    PRESENT.load(Relaxed)
+}
+
+/// Decide the default of [`stream_k_off`] for the device that is current on this thread (needs a current context).
+pub(crate) fn latch_stream_k_policy() {
+    if std::env::var_os("LELEKA_MMQ_STREAMK").is_some_and(|v| v != "0") {
+        return;
+    }
+    #[cfg(feature = "sm86")]
+    if !native_sm120() {
+        STREAM_K_AVOIDED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Accept the compute-capability major of the scalar-MTP and prefill modules (sm_120 sealed, or an sm_86-class
 /// device when the companions are built in).
 #[inline]

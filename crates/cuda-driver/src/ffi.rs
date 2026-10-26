@@ -745,7 +745,7 @@ mod enabled {
             {
                 return Err(Error::InvalidDriverValue("MMQ SM120 capabilities"));
             }
-            Ok(values[3] as u32)
+            Ok(crate::arch_ptx::forced_sms(values[3] as u32))
         }
         pub(crate) fn load_mmq(&self, kind: u32) -> Result<ModuleHandle> {
             let ptx = crate::mmq::asset(kind)?;
