@@ -105,7 +105,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=os.path.expanduser("~/work/leleka-head/src/crates"))
     ap.add_argument("--turns", type=int, default=5)
-    ap.add_argument("--target-tokens", type=int, default=245000)
+    ap.add_argument("--target-tokens", type=int, default=215000)
     ap.add_argument("--max-output", type=int, default=700)
     a = ap.parse_args()
     base, model, key = os.environ["E2E_BASE_URL"], os.environ["E2E_MODEL"], os.environ["E2E_API_KEY"]
