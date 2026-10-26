@@ -182,3 +182,16 @@ The expected differences from the synthetic runs (many short suffix prefills aft
 Where the next prefill time is (180k prompt, last quarter, per 8192-row chunk): `tc scores` 131 ms at 147k (the Original's 3xTF32 `qsa_score_tc`, which re-splits the query operand into hi/lo for every
 key tile), `kv copy_prefix` 37 ms, `topk` ~70 ms after this branch; for live sessions the 0.45-0.6 s fixed cost of every batched chunk, even of 10 tokens (the Original reads tails of up to 64
 tokens through verify windows), and the 131 ms/request `prefill.seed` of the prompt-routing seed.
+
+## 256k reference on the 5090 (job 9w1, 2026-10-26)
+
+Long-context smoke (`original_serve_long_context_streamed_kv_smoke`, one process per length): final build `rt-final`, rtx5090 tier (30 GiB budget, 2048 expert slots per layer, PCIe fraction 0.55), `LELEKA_CHAIN=all`, KV resident and max context 262,144, 64 generated tokens, single runs. It exercises prefill and a short decode, not the serve loop with speculation.
+
+| prompt tokens | prefill s | prefill tok/s | 64-token decode s |
+|---|---|---|---|
+| 28,000 (job 9w0, 13 GiB budget / 30 GiB budget) | 15.7 / 15.8 | 1,781 / 1,775 | 0.7 / 0.8 (4 tokens) |
+| 100,000 | 53.8 | 1,857 | 3.2 |
+| 180,000 | 99.3 | 1,813 | 3.1 |
+| 250,000 | 141.5 | 1,767 | 3.1 |
+
+Prefill throughput stays flat (about 1.8k tok/s) from 28k to 250k, so a 256k prompt is a two-and-a-half-minute prefill on the 5090. This is the reference for the laptop (about 160 tok/s there, STRA-235). Not measured here: decode speed with speculation at depth, the prefix-cache hit at 256k, quality at depth (the teacher-forced gate runs at 128-token corpus lengths).
