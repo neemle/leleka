@@ -405,7 +405,8 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_l2(float* _
 
 // gdn_out_norm_kernel for two (t, head) items per block + the guards of z (read), the readout oc (read), y and its FP16
 // image (written). Grid: ceil(T * 48 / 2).
-extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
+template <bool STORE_Y>
+__device__ __forceinline__ void gdn_out_norm_body(
     const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
     uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
     unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
@@ -424,7 +425,7 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
         const float ss = wsum[half * 4] + wsum[half * 4 + 1] + wsum[half * 4 + 2] + wsum[half * 4 + 3];
         const float zz = z[t * GHV * GS + head * GS + col];
         const float v = oc * rsqrtf(ss / (float) GS + eps) * gamma[col] * sigm(zz);
-        y[at] = v;
+        if (STORE_Y) y[at] = v;
         const uint16_t hv = hf(v);
         y16[at] = hv;
         if (nonfinite(zz)) atomicOr(status_z, 1u);
@@ -432,6 +433,23 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
         if (nonfinite(v)) atomicOr(status_y, 1u);
         if ((hv & 0x7c00u) == 0x7c00u) atomicOr(status_y16, 1u);
     }
+}
+
+extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
+    const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
+    uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
+    unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
+    gdn_out_norm_body<true>(z, gamma, eps, y, y16, T, status_z, status_readout, status_y, status_y16);
+}
+// Row 2.4 (upstream 4e69f974, "no dead FP32 store in the output norm"): the same kernel without the store of the normalised FP32 values back
+// into `y`. Nothing reads them after this launch (the output projection takes the FP16 image y16; the guard of y is taken from the register
+// value, status_y), so it writes y16 and the four status words, bit for bit what leleka_prefill_gdn_out_norm writes there, and leaves `y`
+// holding the readout. 201 MB less written per layer and 8192 tokens.
+extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm_y16(
+    const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
+    uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
+    unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
+    gdn_out_norm_body<false>(z, gamma, eps, y, y16, T, status_z, status_readout, status_y, status_y16);
 }
 
 // gdn_rec_cols_pipe_kernel (the Original's prompt recurrence, interface edits of offline_gdn_prefill_kernel.cu:
@@ -460,8 +478,6 @@ leleka_prefill_gdn_rec(const float* __restrict__ state_in, float* __restrict__ s
 #pragma unroll
     for (int r = 0; r < RPG; ++r) s[r] = base_in[r * rs];
     unsigned bad = 0;
-#pragma unroll
-    for (int r = 0; r < RPG; ++r) bad |= (__float_as_uint(s[r]) & 0x7f800000u) == 0x7f800000u;
     float nq = 0.0f, nk = 0.0f, nv = 0.0f, ng = 0.0f, nb = 0.0f;
     auto fetch = [&](int64_t t) {
         const float* ht = h + t * GC;
@@ -493,13 +509,137 @@ leleka_prefill_gdn_rec(const float* __restrict__ state_in, float* __restrict__ s
             s[r] = fmaf(g, s[r], sk[par][rg][r] * delta);
             o = fmaf(s[r], sq[par][rg][r], o);
         }
-#pragma unroll
-        for (int r = 0; r < RPG; ++r) bad |= (__float_as_uint(s[r]) & 0x7f800000u) == 0x7f800000u;
         red2[rg][c] = o;
         __syncthreads();
         if (rg == 0) oc_out[t * GHV * GS + head * GS + col] = (red2[0][c] + red2[1][c] + red2[2][c] + red2[3][c]) * rsqrtf((float) GS);
     }
+    // the witness is read from the FINAL state: a non-finite state value never becomes finite again (see leleka_prefill_gdn_rec_kh)
 #pragma unroll
-    for (int r = 0; r < RPG; ++r) base_out[r * rs] = s[r];
+    for (int r = 0; r < RPG; ++r) {
+        base_out[r * rs] = s[r];
+        bad |= (__float_as_uint(s[r]) & 0x7f800000u) == 0x7f800000u;
+    }
+    if (bad) atomicOr(witness, 1u);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// gdn_rec_kh_kernel (Strata 41cf05a0 `src/prefill/kernels.cu`, upstream 4e69f974): the recurrence with ONE thread for the
+// three value heads that share a key head (head % GHK): column c of heads qh, qh + 16 and qh + 32, row group rg. The
+// kernel above spends its time in shared memory, not in arithmetic (every thread of a warp needs the same 32 q and k values
+// per token and a warp receives one broadcast value per clock); here every q/k value a thread loads feeds three heads and a
+// token's k row goes into registers once for both of its uses. The inputs come in blocks of GDN_TB tokens, copied to shared
+// memory by cp.async while the block before computes, and the two cross-row-group sums have their own arrays, so a token
+// needs 2 __syncthreads instead of 5. 64 blocks instead of 192 (grid 64, block 128 = 4 warps = the 4 row groups): each
+// block walks the whole chunk, so it is launched only when the card holds all 64 blocks at once (the host checks the SM
+// count). Per value head and column the SAME arithmetic in the SAME order as leleka_prefill_gdn_rec: the same bits
+// (state_out, readout and the witness). Interface edits as there: state_in -> state_out and the state witness. The witness
+// is read from the FINAL state only: a non-finite state value never becomes finite again (s = fma(g, s, c) with g >= 0:
+// inf stays inf or turns NaN, NaN stays NaN), so "non-finite at some token" and "non-finite at the end" are the same
+// predicate, and the per-token check of the kernel above (96 extra integer ops per thread and token) is not needed.
+__device__ __forceinline__ void gdn_cp4(float* smem, const float* gmem) {
+    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n" ::"r"((unsigned) __cvta_generic_to_shared(smem)), "l"(gmem));
+}
+__device__ __forceinline__ void gdn_cp16(float* smem, const float* gmem) {
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"((unsigned) __cvta_generic_to_shared(smem)), "l"(gmem));
+}
+__device__ __forceinline__ void gdn_cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
+__device__ __forceinline__ void gdn_cp_wait_prev() { asm volatile("cp.async.wait_group 1;\n" ::); }   // every group but the newest has landed
+
+extern "C" __global__ void __launch_bounds__(128)
+leleka_prefill_gdn_rec_kh(const float* __restrict__ state_in, float* __restrict__ state_out, const float* __restrict__ h,
+                          const float* __restrict__ gate, const float* __restrict__ beta, float* __restrict__ oc_out,
+                          int64_t T, unsigned* __restrict__ witness) {
+    constexpr int RG = 4, RPG = GS / RG, CB = 32, NCB = GS / CB, TB = 8, VPK = GHV / GHK, NT = CB * RG, QKP = GS / 4, VP = CB / 4;
+    __shared__ __align__(16) float sq[2][TB][GS];
+    __shared__ __align__(16) float sk[2][TB][GS];
+    __shared__ __align__(16) float sv[2][TB][VPK][CB];
+    __shared__ float sg[2][TB][VPK], sb[2][TB][VPK], rkv[VPK][RG][CB], ro[VPK][RG][CB];
+    const int qh = blockIdx.x / NCB, cb = blockIdx.x % NCB;
+    const int c = threadIdx.x & 31, rg = threadIdx.x >> 5, tid = threadIdx.x, col = cb * CB + c;
+    float s[VPK][RPG];
+    const size_t rs = (size_t) GHV * GS;
+    unsigned bad = 0;
+#pragma unroll
+    for (int j = 0; j < VPK; ++j) {
+        const float* base = state_in + ((size_t) (rg * RPG) * GHV + qh + j * GHK) * GS + col;
+#pragma unroll
+        for (int r = 0; r < RPG; ++r) s[j][r] = base[r * rs];
+    }
+    const int64_t nblk = (T + TB - 1) / TB;
+    auto stage = [&](int64_t k) {   // tokens [k * TB, k * TB + TB) into buffer k & 1
+        const int bb = (int) (k & 1);
+        const int64_t t0 = k * TB;
+        for (int p = tid; p < TB * 2 * QKP; p += NT) {
+            const int i = p / (2 * QKP), w = p % (2 * QKP), isk = w / QKP, jj = (w % QKP) * 4;
+            if (t0 + i < T)
+                gdn_cp16(isk ? &sk[bb][i][jj] : &sq[bb][i][jj], h + (t0 + i) * GC + (isk ? GHK * GS : 0) + qh * GS + jj);
+        }
+        for (int p = tid; p < TB * VPK * VP; p += NT) {
+            const int i = p / (VPK * VP), w = p % (VPK * VP), j = w / VP, jj = (w % VP) * 4;
+            if (t0 + i < T)
+                gdn_cp16(&sv[bb][i][j][jj], h + (t0 + i) * GC + 2 * GHK * GS + (qh + j * GHK) * GS + cb * CB + jj);
+        }
+        for (int p = tid; p < 2 * TB * VPK; p += NT) {
+            const int isb = p / (TB * VPK), w = p % (TB * VPK), i = w / VPK, j = w % VPK;
+            if (t0 + i < T)
+                gdn_cp4(isb ? &sb[bb][i][j] : &sg[bb][i][j], (isb ? beta : gate) + (t0 + i) * GHV + qh + j * GHK);
+        }
+    };
+    if (nblk > 0) stage(0);
+    gdn_cp_commit();
+    for (int64_t k = 0; k < nblk; ++k) {
+        // buffer (k + 1) & 1 was read by block k - 1, whose last token's second __syncthreads every thread has passed
+        if (k + 1 < nblk) stage(k + 1);
+        gdn_cp_commit();
+        gdn_cp_wait_prev();
+        __syncthreads();
+        const int bb = (int) (k & 1);
+        const int n = (int) ((T - k * TB) < TB ? (T - k * TB) : TB);
+        for (int i = 0; i < n; ++i) {
+            const int64_t t = k * TB + i;
+            float kc[RPG];
+#pragma unroll
+            for (int r = 0; r < RPG; ++r) kc[r] = sk[bb][i][rg * RPG + r];
+            float g[VPK], kv[VPK], delta[VPK], o[VPK];
+#pragma unroll
+            for (int j = 0; j < VPK; ++j) { g[j] = __expf(sg[bb][i][j]); kv[j] = 0.0f; o[j] = 0.0f; }
+#pragma unroll
+            for (int r = 0; r < RPG; ++r)
+#pragma unroll
+                for (int j = 0; j < VPK; ++j) kv[j] = fmaf(s[j][r], kc[r], kv[j]);
+#pragma unroll
+            for (int j = 0; j < VPK; ++j) rkv[j][rg][c] = kv[j];
+            __syncthreads();
+#pragma unroll
+            for (int j = 0; j < VPK; ++j) {
+                const float kv_col = rkv[j][0][c] + rkv[j][1][c] + rkv[j][2][c] + rkv[j][3][c];
+                delta[j] = (sv[bb][i][j][c] - g[j] * kv_col) * sb[bb][i][j];
+            }
+#pragma unroll
+            for (int r = 0; r < RPG; ++r) {
+                const float qr = sq[bb][i][rg * RPG + r];
+#pragma unroll
+                for (int j = 0; j < VPK; ++j) {
+                    s[j][r] = fmaf(g[j], s[j][r], kc[r] * delta[j]);
+                    o[j] = fmaf(s[j][r], qr, o[j]);
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < VPK; ++j) ro[j][rg][c] = o[j];
+            __syncthreads();
+            if (rg < VPK)   // row group j writes head j's output
+                oc_out[t * GHV * GS + (qh + rg * GHK) * GS + col] =
+                    (ro[rg][0][c] + ro[rg][1][c] + ro[rg][2][c] + ro[rg][3][c]) * rsqrtf((float) GS);
+        }
+    }
+#pragma unroll
+    for (int j = 0; j < VPK; ++j) {
+        float* base = state_out + ((size_t) (rg * RPG) * GHV + qh + j * GHK) * GS + col;
+#pragma unroll
+        for (int r = 0; r < RPG; ++r) {
+            base[r * rs] = s[j][r];
+            bad |= (__float_as_uint(s[j][r]) & 0x7f800000u) == 0x7f800000u;
+        }
+    }
     if (bad) atomicOr(witness, 1u);
 }

@@ -28,6 +28,9 @@ use std::rc::Rc;
 const PLE_HISTORY_VALUES: usize = 9 * 10240;
 pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
 
+/// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates, docs/upstream-port-plan.md row 2.5).
+const QSA_CLUSTER_DEFAULT: bool = true;
+
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServeFailure {
@@ -265,6 +268,9 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         // `Verifier::set_pcie_mode`: the copy kernel stages the PCIe share inside the graph (2), or DMA (0).
         let mut policy = OriginalVerifyWindowPolicy::mode17();
         policy.pcie_mode = pcie_mode;
+        // docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+, the driver
+        // turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
+        policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
         let recorded = verifier.record_all(
             policy,
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),

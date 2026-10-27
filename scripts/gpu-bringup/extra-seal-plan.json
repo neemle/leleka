@@ -776,7 +776,10 @@
       "policy": "precise (integer and comparison arithmetic only; the recipe of prefill_stage)",
       "entries": [
         "leleka_qsa_topk_fast",
-        "leleka_qsa_score_scan_fast"
+        "leleka_qsa_score_scan_fast",
+        "leleka_qsa_topk_wide",
+        "leleka_qsa_topk_wide_failed",
+        "leleka_qsa_topk_sample"
       ],
       "encoding": "concat_include_str",
       "rust_fields_to_fill": {
@@ -786,6 +789,33 @@
         ]
       },
       "group": "qsa-late",
+      "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/qsa_cluster.cu",
+      "ptx": "crates/cuda-driver/src/qsa_cluster.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--ftz=false",
+        "--prec-div=true",
+        "--prec-sqrt=true",
+        "--fmad=true"
+      ],
+      "policy": "precise (integer and comparison arithmetic only; sm_90+ cluster barriers, no sm_86 companion)",
+      "entries": [
+        "leleka_qsa_topk_cluster"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "qsa_cluster.rs": [
+          "PIN.source_sha256",
+          "PIN.ptx_sha256"
+        ]
+      },
+      "group": "qsa-cluster",
       "optional": false
     }
   ]
