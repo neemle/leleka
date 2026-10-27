@@ -259,6 +259,8 @@ impl kernels::ArenaMap for OriginalVerifyGdnJournal<'_, '_>{fn span(&self,name:&
 impl resources::Sealed for OriginalVerifyGdnJournal<'_, '_>{}
 impl OriginalGraphResources for OriginalVerifyGdnJournal<'_, '_>{fn validate_context(&self,c:&Context<'_>)->Result<()>{self.physical.validate(c)?;self.canonical.validate_context(c)}}
 impl<'ctx> OriginalVerifyGdnJournal<'_, 'ctx>{
+ /// The device history image the window rows advance (and the commit graph sets from `hist_snap`): the one buffer all aggregates share.
+ pub(crate) fn ple_buffer(&self)->Option<&DeviceBuffer<'ctx>>{self.ple}
  pub(crate) fn submit(&self,capture:&mut OriginalCapture<'_, 'ctx>,commands:Vec<Command>)->Result<()>{capture.validate_context(self.physical.context)?;let stream=capture.stream_handle(self.physical.context)?;let module=self.physical.module.as_ref().ok_or(Error::ContextPoisoned)?;for c in &commands{module.admit(c)?}let mut retained=self.commands.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;retained.try_reserve_exact(commands.len()).map_err(|_|Error::HostAllocation)?;let first=retained.len();retained.extend(commands);check_commands(&retained)?;for c in &mut retained[first..]{if let Err(e)=module.launch(stream,c){if transport(&e){self.physical.failed.set(true);poison(self.physical.context)}return Err(e)}}Ok(())}
  pub(crate) fn submit_qsa(&self,capture:&mut OriginalCapture<'_, 'ctx>,commands:Vec<Command>)->Result<()>{
   capture.validate_context(self.physical.context)?;let stream=capture.stream_handle(self.physical.context)?;let module=self.physical.qsa_module.as_ref().ok_or(Error::ContextPoisoned)?;

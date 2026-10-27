@@ -138,6 +138,23 @@ impl<'ctx,R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<
  /// follows), for another stream to wait on the device. `None` when no commit is outstanding.
  pub fn pending_commit_event(&mut self)->Option<&mut OriginalGpuEvent<'ctx>>{if !self.commit_pending||self.failed{return None}self.event.as_mut()}
  pub fn wait_commit(&mut self)->Result<()>{if !self.commit_pending{return Ok(())}let _span_wait=crate::host_profile::span("drv.commit_event_wait");let operation=(||{self.event.as_ref().ok_or(Error::ContextPoisoned)?.synchronize()?;self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_event(self.event.as_ref().ok_or(Error::ContextPoisoned)?)?;self.commit.as_ref().ok_or(Error::ContextPoisoned)?.verifier_complete_commit(self.bank()?)?;self.commits=self.commits.checked_add(1).ok_or(Error::InvalidSize)?;Ok(())})();self.commit_pending=false;if let Err(primary)=operation{self.failed=true;return combine(Err(primary),self.abort_gpu_waits())}Ok(())}
+ /// Take back a completed window that no commit was enqueued for, so that `run` can stage the same rows again (the serve loop's
+ /// NaN guard: the window read as non-finite, both checkpoints were restored, the round starts over). The GDN canonical state is not
+ /// written before a commit (the commit graph recomputes it from the journal); the QSA journal writes back the index state and the PLE
+ /// history (the window advances it row by row) as they were when the window began (`discard_window` there, which needs
+ /// `OriginalVerifyQsaJournal::set_window_snapshots(true)`). No window outstanding is
+ /// not an error unless the verifier already failed or was released (then there is nothing to run the rows on). After an error
+ /// here the verifier is failed.
+ pub fn discard_window(&mut self)->Result<()>{
+  if !self.window_ready{return if self.failed||self.released||self.active||self.commit_pending{Err(Error::InvalidQwenShape)}else{Ok(())}}
+  if self.failed||self.released||self.active||self.commit_pending{return Err(Error::InvalidQwenShape)}
+  let operation={
+   let bank=self.bank.as_ref().ok_or(Error::ContextPoisoned)?;
+   let resources=self.commit.as_mut().ok_or(Error::ContextPoisoned)?.resources_after_wait()?;
+   resources.verifier_qsa().discard_window(bank,resources.verifier_journal().ple_buffer())
+  };
+  match operation{Ok(())=>{self.window_ready=false;self.completed_generation=None;Ok(())},Err(primary)=>{self.failed=true;combine(Err(primary),self.abort_gpu_waits())}}
+ }
  /// Original final_R row, minted only after a genuine completed window.
  pub fn final_row(&self,row:usize)->Result<OriginalVerifyRow<'ctx>>{self.require_completed_window()?;self.bank()?.completed_row(row)}
  fn require_completed_window(&self)->Result<()>{if self.failed||self.active||self.completed_generation!=Some(self.bank()?.generation){return Err(Error::InvalidQwenShape)}self.bank()?.staged_window()?;Ok(())}

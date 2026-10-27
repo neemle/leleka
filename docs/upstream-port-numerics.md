@@ -38,6 +38,26 @@ request fails. With the guard on, the same restore is followed by running the ro
 `NonFinite` is retried, a restore that fails ends the healing with the original error, and a window that stays non-finite fails the request
 as before. Nothing of a window is committed or emitted before it passed, so a healed round is indistinguishable from a clean one.
 
+A window that completed on the device and was refused afterwards (the injection, or an admission refusal) leaves the driver's verifier
+with a ready, uncommitted window: its `run` refuses the next window (`InvalidQwenShape`, which the serve error map calls `InvalidDimension`,
+the failure of the first live attempt, `Failed(InvalidDimension)` at the second verify), and its QSA journal stays armed with the index state
+the window changed. After both checkpoints are restored the controller therefore calls `OriginalSpecEngine::discard_window` (port
+`discard_window`, driver `OriginalVerifier::discard_window`): `window_ready` is cleared and the QSA journal writes back what the window began
+with and the accepted-prefix graph would not put back, the four pieces of an index checkpoint (tail, `dead`, the pooled row of the block in
+progress, the block position) and the PLE history (every window row advances it, `ple_history_advance`; only the commit graph sets it from
+the kept row's snapshot), un-arms itself and marks the indices published again. That state is read from the device when a window begins
+(`OriginalVerifyQsaJournal::set_window_snapshots`, switched on by the stack only when the guard has retries: twelve small reads and one
+360 KB read per window, nothing when the guard is off). Restoring the index state alone was not enough: the rerun of window 122 completed
+but differed from the refused window (`-0.000392` against `-0.000368` on the first row, a different value for every further rerun, the same
+values in four processes), which pointed to state the window leaves behind; the PLE history was it, and with it restored the rerun is bit-equal. The GDN canonical state and the PLE history are not written before a commit, and the K/V cells and pooled
+keys the window wrote above the block in progress lie beyond every coverage, as after a rejected suffix, so the rerun at the same position
+rewrites them before it reads them. A discard that fails leaves the verifier failed and the controller failed with the original `NonFinite`.
+
+Not healed: a non-finite value that the driver detects inside `run` (`NonFiniteMmqOutput` from the window's stage checks or the logits scan)
+aborts the window with `abort_gpu_waits`, which releases the verifier for good; the retry's discard then fails and the request ends with the
+original `NonFinite` as before (without a second attempt on a released verifier). Healing those needs a soft path in `run` after the drain,
+which was not built and cannot be provoked on the live stack.
+
 Upstream (`STRATA_NAN_GUARD`, #879) ends the request and has its gateway repeat it from token 0; here the window is repeated, so a request
 keeps its place. Not covered: non-finite output in a prefill chunk (the deferred prompt guards poison the CUDA context by design, so there is
 nothing to retry on) and a failure after the commit was enqueued.

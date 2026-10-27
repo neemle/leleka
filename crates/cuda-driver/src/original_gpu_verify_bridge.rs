@@ -66,7 +66,13 @@ impl<'ctx, R: OriginalVerifyGraphResources<'ctx> + OriginalNativeHeadGraphResour
         }
         let r = self.resources.as_ref().ok_or(Error::ContextPoisoned)?;
         r.verifier_journal().validate_bank(bank)?;
-        r.verifier_qsa().begin_window(bank)
+        r.verifier_qsa().begin_window(bank)?;
+        // the window advances the PLE history row by row and only the commit graph sets it from the kept row's snapshot: the NaN guard's
+        // undo (`OriginalVerifyQsaJournal::discard_window`) needs it as it stood before the window (no-op unless the snapshots are on)
+        if let Some(ple) = r.verifier_journal().ple_buffer() {
+            r.verifier_qsa().snapshot_ple(ple)?;
+        }
+        Ok(())
     }
     pub(crate) fn verifier_complete_commit(
         &self,

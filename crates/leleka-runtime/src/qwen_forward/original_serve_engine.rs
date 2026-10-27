@@ -64,6 +64,9 @@ pub(crate) trait OriginalServePort {
     /// Wait the commit event and publish the session. Idempotent when nothing is pending.
     fn wait_commit(&mut self)->Result<()>;
     fn drain_window(&mut self,window:Self::Window)->Result<()>;
+    /// Take back the physical effects of a window nothing was committed for (it was drained, both checkpoints restored): afterwards
+    /// `run_window` can stage rows at the same position again. Nothing outstanding is not an error. The NaN guard's retry needs it.
+    fn discard_window(&mut self)->Result<()>;
     fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive>;
     fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()>;
     /// Stage the coupled draft sampler's history (`set_draft_history`).
@@ -281,6 +284,13 @@ impl<P:OriginalServePort> OriginalSpecEngine for OriginalServeEngine<P> {
         self.commit_pending=true;
         if let Err(e)=self.port.commit_window(&mut verified.window,input_rows) {self.poisoned=true;return Err(e);}
         verified.committed=Some(input_rows);Ok(())
+    }
+    fn discard_window(&mut self)->Result<()> {
+        // after the drain of the refused window, before the checkpoints' round starts again: no window may be alive, no commit outstanding
+        if self.live_windows!=0||self.commit_pending {return Err(Error::IdentityMismatch);}
+        let discarded=self.port.discard_window();
+        if discarded.is_err() {self.poisoned=true;}
+        discarded
     }
     fn drain_verified(&mut self,verified:Self::Verified)->Result<()> {
         if !Rc::ptr_eq(&self.owner,&verified.owner) {return Err(Error::IdentityMismatch);}
@@ -514,6 +524,7 @@ impl<P: OriginalServePort> OriginalServePort for TracePort<P> {
     fn commit_window(&mut self, window: &mut Self::Window, keep: usize) -> Result<()> { tr_port("commit_window", || self.0.commit_window(window, keep)) }
     fn wait_commit(&mut self) -> Result<()> { tr_port("wait_commit", || self.0.wait_commit()) }
     fn drain_window(&mut self, window: Self::Window) -> Result<()> { tr_port("drain_window", || self.0.drain_window(window)) }
+    fn discard_window(&mut self) -> Result<()> { tr_port("discard_window", || self.0.discard_window()) }
     fn begin_adaptation(&mut self, next_round: u64) -> Result<Self::Adaptive> { tr_port("begin_adaptation", || self.0.begin_adaptation(next_round)) }
     fn join_adaptation(&mut self, work: Self::Adaptive) -> Result<()> { tr_port("join_adaptation", || self.0.join_adaptation(work)) }
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()> { tr_port("stage_draft_history", || self.0.stage_draft_history(consumed, next)) }
@@ -610,6 +621,7 @@ mod tests {
             Ok(())
         }
         fn drain_window(&mut self,_:Win)->Result<()> {self.log("drain-window");if self.fails("drain") {Err(Error::CudaExecution)} else {Ok(())}}
+        fn discard_window(&mut self)->Result<()> {self.log("discard-window");if self.fails("discard") {Err(Error::CudaExecution)} else {Ok(())}}
         fn begin_adaptation(&mut self,r:u64)->Result<u64> {self.log(format!("begin-adapt {r}"));if self.fails("begin") {Err(Error::CudaExecution)} else {Ok(r)}}
         fn join_adaptation(&mut self,r:u64)->Result<()> {self.log(format!("join-adapt {r}"));if self.fails("join") {Err(Error::CudaExecution)} else {Ok(())}}
         fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()> {self.log(format!("history {} {next}",consumed.len()));Ok(())}
@@ -944,6 +956,24 @@ mod tests {
         // a poisoned engine still performs rollbacks (fail closed for new work only)
         e.restore_draft(&dc).unwrap();
         assert_eq!(e.verify(2,&[1],&p[..2]).err(),Some(Error::IdentityMismatch));
+    }
+
+    #[test]
+    fn a_refused_window_is_taken_back_only_after_it_drained_and_a_failed_take_back_poisons() {
+        let p=prompt();let (mut e,w)=engine(&p,4);
+        let v=e.verify(2,&[p[2]],&p[..2]).unwrap();
+        // the window is still alive: nothing may be taken back under it
+        assert_eq!(e.discard_window().err(),Some(Error::IdentityMismatch));
+        assert!(!events(&w).iter().any(|s|s=="discard-window"));
+        e.drain_verified(v).unwrap();
+        e.discard_window().unwrap();
+        assert!(idx(&events(&w),"drain-window")<idx(&events(&w),"discard-window"));
+        assert!(!e.is_poisoned());
+        // the rows can be staged again at the same position
+        let v=e.verify(2,&[p[2]],&p[..2]).unwrap();e.drain_verified(v).unwrap();
+        w.borrow_mut().fail=Some("discard");
+        assert_eq!(e.discard_window().err(),Some(Error::CudaExecution));
+        assert!(e.is_poisoned(),"a window that could not be taken back leaves the engine unusable");
     }
 
     #[test]

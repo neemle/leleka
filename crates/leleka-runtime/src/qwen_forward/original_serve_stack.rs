@@ -1021,6 +1021,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
         };
         let DecodeResources { verifier, qsa, slots } = resources;
+        // the NaN guard's retry takes a refused window back from these (OriginalVerifier::discard_window)
+        qsa.set_window_snapshots(settings.nan_guard.retries > 0);
         let committed = request.prompt[..n - 1].to_vec();
         // The window's expert tier: the GPU share first and the CPU pool on the rest, or the CPU pool alone.
         let mut gpu_pool;
