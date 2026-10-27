@@ -102,13 +102,13 @@ pub(crate) fn timed<T>(kind: usize, f: impl FnOnce() -> T) -> T {
     // LELEKA_PREFILL_STALL_TRACE=1: every blocking call over 2 ms (first 40 per chunk) with its callers, and a
     // per-call-site histogram of the host-to-device / device-to-host / memset / device-to-device calls
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if matches!(kind, 2 | 3 | 4 | 6) && *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1")) {
+    if *ON.get_or_init(|| std::env::var_os("LELEKA_PREFILL_STALL_TRACE").is_some_and(|v| v == "1")) {
         let trace = std::backtrace::Backtrace::force_capture().to_string();
         let frames: Vec<&str> = trace
             .lines()
             .filter(|l| l.contains("leleka_cuda_driver::") || l.contains("leleka_runtime::"))
             .skip(1)
-            .take(4)
+            .take(6)
             .collect();
         let key = format!("kind={kind} {}", frames.join(" <- "));
         let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
@@ -136,8 +136,8 @@ pub(crate) fn take_blocking_report() -> String {
     SHOWN.store(0, Ordering::Relaxed);
     let sites = std::mem::take(&mut *SITES.lock().unwrap_or_else(|e| e.into_inner()));
     let mut ranked: Vec<_> = sites.into_iter().collect();
-    ranked.sort_by_key(|(_, v)| std::cmp::Reverse(v.0));
-    for (site, (n, ns)) in ranked.iter().take(16) {
+    ranked.sort_by_key(|(_, v)| std::cmp::Reverse(v.1));
+    for (site, (n, ns)) in ranked.iter().take(48) {
         eprintln!("PREFILL-SITE n={n} ms={:.1} {site}", *ns as f64 / 1e6);
     }
     let names = ["alloc", "free", "h2d", "d2h", "memset", "drain", "d2d", "streamsync"];
