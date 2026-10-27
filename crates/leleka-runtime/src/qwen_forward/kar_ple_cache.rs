@@ -3,10 +3,12 @@
 #![allow(dead_code)]
 use super::contract::{Error, Result};
 use crate::model_binding::qwen4exp_input::{BindingIdentity, PLE_ROWS};
-use crate::model_binding::qwen4exp_kar_ple::KarPleBinding;
+use crate::model_binding::qwen4exp_kar_ple::{KarPleBinding, KarRowPacket, KarRowReader};
 use leleka_cuda_driver::{Context, DeviceBuffer};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 const CACHE_BYTES: usize = 64 * 1024 * 1024;
 const SLOTS: u32 = (CACHE_BYTES / 64) as u32;
 const OUTPUT_BYTES: usize = 16 * 160 * 4;
@@ -141,7 +143,43 @@ struct Miss {
     payload: [u8; 50],
     part: u16,
 }
+/// `LELEKA_PLE_AHEAD=on|off` (read once) turns the read-ahead of the next chunk's PLE packets on or off. Unset: on for Windows, where the
+/// archive is a file the rows are read from at 20-45 k random reads a second (5 to 12 s of every 6144-token chunk); off elsewhere, where
+/// the server profile keeps the archive in a memfd and its rows are a memory read (not measured, so not changed).
+fn ahead_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("LELEKA_PLE_AHEAD").ok().as_deref() {
+        Some("on" | "1" | "yes") => true,
+        Some("off" | "0" | "no") => false,
+        _ => cfg!(windows),
+    })
+}
+/// Threads of the read-ahead: the positional reads are latency-bound (three random pages per row), not CPU-bound.
+const AHEAD_THREADS: usize = 24;
+/// Packets read ahead and not used yet are dropped past this many (a chunk of 8192 tokens is 131,072 rows).
+const AHEAD_KEEP: usize = 1 << 20;
+/// The packets of the rows a chunk about to be read will miss, fetched on a thread of their own while the chunk
+/// before it computes. A packet is a function of the archive's bytes only, so reading it early changes nothing the
+/// device sees; a failed read-ahead is dropped and the rows are read at their use, which reports the error as before.
+#[derive(Default)]
+struct Ahead {
+    reader: Option<Arc<KarRowReader>>,
+    reader_failed: bool,
+    pending: Option<JoinHandle<Vec<(u64, KarRowPacket)>>>,
+    ready: RowMap<KarRowPacket>,
+}
+impl Ahead {
+    /// Wait for the outstanding read-ahead and keep what it read.
+    fn collect(&mut self) {
+        if let Some(handle) = self.pending.take() {
+            if let Ok(rows) = handle.join() {
+                self.ready.extend(rows);
+            }
+        }
+    }
+}
 pub(crate) struct KarPleCache<'ctx> {
+    ahead: Ahead,
     context: &'ctx Context<'ctx>,
     cache: DeviceBuffer<'ctx>,
     books: DeviceBuffer<'ctx>,
@@ -193,6 +231,7 @@ impl<'ctx> KarPleCache<'ctx> {
             .allocate(OUTPUT_BYTES)
             .map_err(|_| Error::CudaExecution)?;
         Ok(Self {
+            ahead: Ahead::default(),
             context,
             cache,
             books,
@@ -250,9 +289,58 @@ impl<'ctx> KarPleCache<'ctx> {
         let packets = if miss_rows.is_empty() {
             Vec::new()
         } else {
-            binding
-                .read_rows_batch(&miss_rows)
-                .map_err(super::input::binding_error)?
+            self.ahead.collect();
+            // the rows the read-ahead already holds come from it; the others are read now, as before
+            let mut packets = Vec::<Option<KarRowPacket>>::new();
+            packets
+                .try_reserve_exact(miss_rows.len())
+                .map_err(|_| Error::InputAllocation)?;
+            let mut rest_at = Vec::<usize>::new();
+            let mut rest_rows = Vec::<u64>::new();
+            let mut from_ahead = Vec::<(usize, u64)>::new();
+            for (at, row) in miss_rows.iter().enumerate() {
+                match self.ahead.ready.remove(row) {
+                    Some(packet) => {
+                        from_ahead.push((at, *row));
+                        packets.push(Some(packet));
+                    }
+                    None => {
+                        packets.push(None);
+                        rest_at.push(at);
+                        rest_rows.push(*row);
+                    }
+                }
+            }
+            if !rest_rows.is_empty() {
+                let read = binding
+                    .read_rows_batch(&rest_rows)
+                    .map_err(super::input::binding_error)?;
+                if read.len() != rest_rows.len() {
+                    return Err(Error::InvalidDimension);
+                }
+                for (at, packet) in rest_at.into_iter().zip(read) {
+                    packets[at] = Some(packet);
+                }
+            }
+            // LELEKA_PLE_AHEAD_VERIFY=1: every packet taken from the read-ahead is compared with a direct read of its row
+            if !from_ahead.is_empty() && std::env::var("LELEKA_PLE_AHEAD_VERIFY").is_ok_and(|v| v == "1") {
+                let rows: Vec<u64> = from_ahead.iter().map(|(_, row)| *row).collect();
+                let direct = binding
+                    .read_rows_batch(&rows)
+                    .map_err(super::input::binding_error)?;
+                for ((at, row), direct) in from_ahead.iter().zip(&direct) {
+                    let held = packets[*at].as_ref().ok_or(Error::InvalidDimension)?;
+                    if held.payload() != direct.payload() || held.partition() != direct.partition() {
+                        eprintln!("leleka-ple-ahead: MISMATCH row {row}");
+                        return Err(Error::IdentityMismatch);
+                    }
+                }
+                eprintln!("leleka-ple-ahead: {} of {} missed rows came from the read-ahead, all equal to a direct read", from_ahead.len(), miss_rows.len());
+            }
+            packets
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .ok_or(Error::InvalidDimension)?
         };
         let misses = miss_rows.len();
         let (miss_slot, victims, next_slot) =
@@ -281,6 +369,47 @@ impl<'ctx> KarPleCache<'ctx> {
             next_slot,
             stamp,
         })
+    }
+    /// Start reading, on a thread of its own, the packets of the PLE `rows` (the sixteen rows of each token of the
+    /// chunk after the one being computed) that neither the device cache nor an earlier read-ahead holds. Call it
+    /// after `commit` of the current chunk. The result is used by the next `stage_batch`; nothing here can fail a request.
+    pub(super) fn read_ahead(&mut self, binding: &KarPleBinding, rows: &[u64]) {
+        if self.failed || rows.is_empty() || !ahead_enabled() {
+            return;
+        }
+        self.ahead.collect();
+        if self.ahead.ready.len() > AHEAD_KEEP {
+            self.ahead.ready.clear();
+        }
+        if self.ahead.reader.is_none() && !self.ahead.reader_failed {
+            match binding.row_reader() {
+                Ok(reader) => self.ahead.reader = Some(Arc::new(reader)),
+                Err(_) => self.ahead.reader_failed = true,
+            }
+        }
+        let Some(reader) = self.ahead.reader.clone() else { return };
+        let mut seen = RowMap::<()>::default();
+        let mut wanted = Vec::<u64>::new();
+        for &row in rows {
+            if row >= PLE_ROWS || self.entries.contains_key(&row) || self.ahead.ready.contains_key(&row) {
+                continue;
+            }
+            if seen.insert(row, ()).is_none() {
+                wanted.push(row);
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        let spawned = std::thread::Builder::new().name("ple-ahead".into()).spawn(move || {
+            match reader.read_rows(&wanted, AHEAD_THREADS) {
+                Ok(packets) if packets.len() == wanted.len() => wanted.into_iter().zip(packets).collect(),
+                _ => Vec::new(),
+            }
+        });
+        if let Ok(handle) = spawned {
+            self.ahead.pending = Some(handle);
+        }
     }
     /// Publish the mapping of a chunk the device decoded and found finite.
     pub(super) fn commit(&mut self, staged: KarPleStaged) {
