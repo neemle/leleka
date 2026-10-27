@@ -39,4 +39,45 @@ One 2048-token chunk at the old setting (job ab2, 18.9 s): `moe` 14.5 s of which
 
 ## 3. Gaps, ranked by expected gain on the 256k session (about 85 % of a turn is prefill)
 
-(filled in with measurements below)
+
+| # | Gap | Evidence | Explains | State |
+| --- | --- | --- | --- | --- |
+| 1 | **Prompt chunk 2048 against 8192.** The prefix grid (`block_tokens`) caps every chunk, and 8192 needs a loan of about 2,450 cache slots while the `workstation` preset (13 GiB budget) leaves 2,234. | `PREFILL-PROFILE`: 108-113 tok/s at 2048, 185-197 at 6144 (same machine, same session). `reconfigure --prefill-capacity 8192` is refused (`original_prefill_arena: InputAllocation`); 6144 borrows 2,016 of 2,234 slots, 4096 borrows 1,585, 3072 1,369, 2048 1,154. | prefill 110 -> 176 tok/s | **done by configuration**: `leleka reconfigure --prefill-capacity 6144 --prefix-cache-block 6144`. It changes the chunk-order rounding, so it is not a default (section 5). 8192 needs about 0.6 GiB more VRAM (`--gpu-budget-gib 14`, not tried) |
+| 2 | **PLE rows on the prompt's critical path.** 16 rows per token, 3 random 4 KiB reads each, read before every chunk through clones of ONE synchronous handle: the I/O manager runs the requests of one file object one at a time, so 32 threads gave a queue depth of 1 (100 k reads in 10 s). | `input.ple` was 5-12 s of every 6144-token chunk (31 %), 39-77 s per turn. After the change (own file objects through `ReOpenFile`, and the next chunk's rows read on a thread while the chunk computes) it is 0.47-0.9 s per chunk (run d, GPU power-capped). Decode paid 8-10 ms per window for it (`window.ple`, 48 sequential reads per token). | prefill, about 25 % of a chunk | **done** (`ee4cb59`, `3461b86`), default on for Windows |
+| 3 | **CPU pool: 12 workers on 8 cores** (the preset counts logical processors); 5 spin unpinned and take cycles from the pinned ones. Vanilla: 7, pinned one per physical core. | decode 7.98 / 7.75 tok/s (7 workers, run c turns 1-2) against 7.57 / 6.58 (12 workers, run b): +5 to +18 %, two turns, not a clean A/B (run c also had the PLE read-ahead). | decode, about 10 % | **done** (`449b7a1`): 7 on this laptop, 15 on the 16-core server |
+| 4 | **Decode is dominated by the CPU misses' page-in, not by their compute.** Per 2-row window (BRINGUP_TRACE): 216 distinct experts, `fetch` (`will_need` on 3 ranges each, then a touching phase) 58.7 ms, compute `join` 35 ms, of 117 ms in the verifier. `cpu.open` is 2.2 ms per layer against 1.3 ms of compute. | run c profile: round 203 ms = GPU chain about 106 ms + `pool.cpu` 3.6 ms x 48 (open 2.2, compute 1.3). Vanilla's 107 ms round has 25-30 % of the misses removed by its default route tail skip. | decode 2.2x | open. Candidates: skip the prefetch pass when the pages are resident, more RAM for the page cache (pinned 8 GiB + about 10 GiB standby against vanilla's 27.5 GiB), `PcieAuto` |
+| 5 | **Route tail skip is ON by default in vanilla** (`STRATA_ROUTE_TAIL_SKIP=7`): 25-30 % of the missed experts are never computed and the answer differs. Ours stays off (quality gate failed: p99 d_top1 1.005 against a limit of 0.499). | engine-vanilla.log: 25,065 missed experts skipped in turn 1 (168,623 lookups). | part of decode | **not taken**. The fair decode comparison is vanilla with `STRATA_ROUTE_TAIL_SKIP=0`, not yet run |
+| 6 | Page cache churn of the expert scan: every chunk reads all experts the GPU does not hold (about 37 GiB), layer 0 to 47, through about 10 GiB of cache, so a cyclic LRU scan finds nothing again. | `wsrun-lvv\iobench.ps1`: a cyclic scan of 12 GiB through about 7 GiB of cache took 3.0-3.7 s per pass; with the first half read at memory priority 1 and the second at 5, 0.8 s per pass. | `moe.ring` (14.3 s of 33 s per chunk) | implemented, **opt-in** `LELEKA_STAGE_PRIORITY=on` (`73c67a6`). Run d had it on, but the GPU was capped, so its effect is not measured |
+| 7 | VRAM left to the desktop: 2.8 GiB (`workstation`) against 459 MiB (vanilla). Cache 2,234 against 2,661 slots. The dGPU shows 0 MiB in use at idle on this Optimus laptop. | engine logs | decode hit rate, the 8192 loan | owner's policy; `--gpu-budget-gib 14` is the knob |
+| 8 | Experts in one packed layer-major file (vanilla) against three tensors per expert in the GGUF. | disk microbench: page-fault touch with 32 threads reaches 4.2 GB/s on 640 KiB pieces, the same as `PrefetchVirtualMemory` first (4.3) and unbuffered 8 MiB reads (4.9); the ring runs at about 3 GB/s | none measured | not pursued |
+
+Which gap explains what: **prefill 110 against 199 tok/s** is gap 1 (chunk 2048, about three quarters of it) and gap 2 (PLE, a quarter); **decode 6.5-7.5 against 15-17.6** is mostly gap 4 plus gap 5 (the lossy default), with gap 3 and the sm_86 kernel switches (port plan rows 2.1 / 2.2) behind them.
+
+## 4. Measurements (5-turn 245k session, `workstation`, native, WSL off)
+
+Prefill tok/s is tokens read (input minus reused) over the sum of the chunk times in the engine's `PREFILL-PROFILE` lines.
+
+| run | build / settings | TTFT per turn (s) | decode tok/s | wall (s) |
+| --- | --- | --- | --- | --- |
+| vanilla 0.2.6 | defaults (tail skip on) | 230 / 260 / 279 / 236 / 243 | 15.8 / 17.5 / 16.1 / 15.0 / 17.1 | 1,341 |
+| ours before | `c40531f`, chunk 2048, tail reply | 432-449 / 490-528 / 707-743 / 514-611 / 360 | 5.9-7.5 | about 2,500 |
+| b | same build, `reconfigure` to chunk 6144 / grid 6144 / tail prompt | 262.6 / 291.8 / 301.2 / 276.7 / 286.3 (sum 1,419) | 7.57 / 6.58 / 7.38 / 7.40 / 8.41 | 1,621 |
+| c | + PLE read-ahead (shared handle), 7 workers | 244.4 / 277.4 / - | 7.98 / 7.75 | stopped after turn 2 |
+| d | + own file objects, stage priority on | not a valid run | - | - |
+
+Run b: prefill 182 / 176 / 183 / 175 / 164 tok/s (vanilla 199 / 193 / 191 / 199 / 188), `input.ple` 75 / 77 / 60 / 47 / 39 s per turn, `moe.ring` 114-132 s, `qsa` 18 -> 82 s from 46k to 240k tokens. The prompt-end checkpoint (`tail prompt`) reuses 45,761 of 45,766 tokens; the old setting re-read about 1.7k tokens per turn.
+
+**Run d was stopped by the guard at 20:18 and is not a measurement.** The GPU sat at P5, 285-1545 MHz and 25-47 W with `SW Power Cap` and `SW Thermal Slowdown` active at a 30 W power limit (default 115 W), at 52-55 C, while Windows reports the battery as discharging with the power plan on Turbo. The earlier runs drew 70-90 W. Under that cap the same chunks took 47 s instead of 30 s (`gdn` 10.3 s against 3.8, `moe.ring` 24 s against 13), so no comparison with vanilla is valid. The 30 W profile is also the one that blue-screened this laptop (0x19C), so no further GPU run was started. The machine has to be back in its full-power state (charger, OEM performance mode) before the next run.
+
+## 5. Quality
+
+* PLE read-ahead and own file objects: non-lossy. A packet is a function of the archive bytes; `LELEKA_PLE_AHEAD_VERIFY=1` compares every packet taken from the read-ahead with a direct read: 605,716 rows (run c, shared handle) and 754,127 rows (run d, own file objects), 0 mismatches. The device sees the same bytes, so the tensors are bit-identical by construction.
+* CPU workers 7 and the stage priority change no value (thread count; which pages stay cached).
+* **Chunk 6144 changes the rounding order of the prompt path** (docs/prefill-throughput.md: 16,000 tokens answered identically at 2048, 4096 and 6144 and differently at 8192 on one prompt). It stays an explicit setting and is not the default until `scripts/quality/q_pair.py` (or the `LELEKA_TRACE_PREFILL_R` residual hashes) has been run with 2048 / 6144 arms and a control. Not run.
+* Route tail skip stays off.
+
+## 6. Not verified / next
+
+* A paired full run of the final build against vanilla (blocked by the power state); the effect of `LELEKA_STAGE_PRIORITY`; 8192 with `--gpu-budget-gib 14`.
+* Vanilla with `STRATA_ROUTE_TAIL_SKIP=0` for an exact-for-exact decode comparison.
+* Next gap: gap 4 (decode page-in: the `will_need` pass, and the working-set trims the governor does every 13 s at the 8 GiB soft floor), then `PcieAuto`.
