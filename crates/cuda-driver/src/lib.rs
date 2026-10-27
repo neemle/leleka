@@ -219,6 +219,10 @@ pub mod kar_decode_levels_gpu;
 ))]
 #[path = "kar_decode_levels_gpu_smoke.rs"]
 mod kar_decode_levels_gpu_smoke;
+// Model-free stress of DMA out of a read-only file mapping that is page-locked in place, under working-set trimming (Windows only).
+#[cfg(all(test, windows, feature = "cuda-driver", target_pointer_width = "64"))]
+#[path = "mapped_file_dma_stress_gpu.rs"]
+mod mapped_file_dma_stress_gpu;
 
 /// Errors retain CUDA operation names/codes and any subsequent cleanup errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
