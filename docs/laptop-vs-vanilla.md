@@ -135,10 +135,10 @@ The first attempt (23:24) overlapped a Balanced OEM profile and was stopped in t
 | turn | TTFT (s) exact / default vanilla / our A3 | decode tok/s exact / default / A3 | wall (s) exact / default |
 | --- | --- | --- | --- |
 | 1 | 238.1 / 230 / 171.7 | 9.03 / 15.8 / 6.97 | 271.3 / 249.0 |
-| 2 | 261.9 / 260 / 191.0 | 10.97 / 17.5 / 6.67 | 289.2 / 277.8 |
-| 3 | 297.8 / 279 / 239.7 | 12.02 / 16.1 / 7.88 | 322.7 / 295.4 |
-| 4 | 238.5 / 236 / 231.7 | 11.23 / 15.0 / 8.86 | 265.2 / 255.4 |
-| 5 | 245.3 / 243 / 249.3 | 13.00 / 17.1 / 8.19 | 268.3 / 262.5 |
+| 2 | 261.9 / 260 / 191.0 | 10.97 / 17.5 / 6.67 | 289.2 / 277.4 |
+| 3 | 297.8 / 279 / 239.7 | 12.02 / 16.1 / 7.88 | 322.7 / 297.8 |
+| 4 | 238.5 / 236 / 231.7 | 11.23 / 15.0 / 8.86 | 265.2 / 256.0 |
+| 5 | 245.3 / 243 / 249.3 | 13.00 / 17.1 / 8.19 | 268.3 / 260.3 |
 | sum | 1,281.6 / 1,248 / 1,083 | | **1,416.6** / 1,341 / 1,281 (A3), 1,226 (A) |
 
 Vanilla's prefill is the same with or without the skip (192 / 192 / 179 / 197 / 186 tok/s; the skip only acts in decode). **Its decode is 9.0-13.0 tok/s without the skip against 15.0-17.6 with it: the lossy default is worth 30-40 % of its decode speed** (about 33 s instead of 18-20 s per 300 tokens), and the expert-cache hit rate it reports falls from 62-70 % to 53-60 % (more lookups: 178-189 k per turn against 150-168 k). Against this exact vanilla: our wall 1,226 s (run A) / 1,281 s (A3, GPU power-limited from turn 3) is 10-13 % lower than 1,417 s, TTFT sum 998-1,083 s against 1,282 s; decode is still behind (ours 6.1-8.9, vanilla exact 9.0-13.0, 1.4-1.5x).
