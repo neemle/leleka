@@ -642,6 +642,9 @@ impl CpuExpertPool<'_> {
         drop(sink_span);
         if any_mapped && failure.is_none() && !plan.is_empty() {
             tier.prefetch.record(use_pass, group_started.elapsed().as_secs_f64() * 1e3 / plan.len() as f64);
+            if let Some(line) = tier.prefetch.status_line() {
+                eprintln!("{line}");
+            }
         }
         sink_result(written, failure)
     }

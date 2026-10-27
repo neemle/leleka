@@ -91,6 +91,22 @@ impl PrefetchPolicy {
         }
     }
 
+    /// One line about the choice, on every 64th group of an adaptive policy (for the engine log), else `None`.
+    pub(super) fn status_line(&self) -> Option<String> {
+        if self.mode != Mode::Adaptive || self.groups == 0 || !self.groups.is_multiple_of(64) {
+            return None;
+        }
+        Some(format!(
+            "leleka-serve cpu expert pool: page-touch pass {} (groups {}; ms per expert: pass {:.3} over {} groups, skip {:.3} over {})",
+            if self.preferred == PASS { "preferred" } else { "skipped" },
+            self.groups,
+            self.cost[PASS],
+            self.samples[PASS],
+            self.cost[SKIP],
+            self.samples[SKIP]
+        ))
+    }
+
     #[cfg(test)]
     fn preferred_is_pass(&self) -> bool {
         self.preferred == PASS
@@ -183,6 +199,23 @@ mod tests {
         for _ in 0..50 {
             drive(&mut p, 160, 1.0, 0.98); // 2 % cheaper is inside the margin
             assert_eq!(p.preferred_is_pass(), before);
+        }
+    }
+
+    #[test]
+    fn the_status_line_appears_every_64_groups_of_an_adaptive_policy_only() {
+        let mut p = PrefetchPolicy::new(Mode::Adaptive);
+        let mut lines = 0;
+        for _ in 0..640 {
+            let used = p.decide(false);
+            p.record(used, if used { 1.0 } else { 0.5 });
+            lines += usize::from(p.status_line().is_some());
+        }
+        assert_eq!(lines, 10);
+        let mut fixed = PrefetchPolicy::new(Mode::Off);
+        for _ in 0..128 {
+            fixed.decide(false);
+            assert!(fixed.status_line().is_none());
         }
     }
 
