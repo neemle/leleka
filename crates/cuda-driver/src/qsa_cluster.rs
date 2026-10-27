@@ -42,3 +42,18 @@ pub(crate) const PIN: PtxPin = PtxPin {
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
     admit_ptx(PTX, &PIN)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_asset_is_the_sealed_one_and_the_dynamic_shared_memory_holds_one_eighth_of_the_keys() {
+        assert!(super::admit().is_ok(), "qsa_cluster.ptx does not match its pin (reseal with scripts/gpu-bringup/reseal_own.py)");
+        let text = std::str::from_utf8(&super::PTX[..super::PTX.len() - 1]).expect("PTX is text");
+        assert!(text.contains(".visible .entry leleka_qsa_topk_cluster("));
+        assert!(text.contains("barrier.cluster.arrive") && text.contains("mapa.u64"), "the kernel must use cluster barriers and distributed shared memory");
+        // 65,538 blocks of a 262,144-cell context: 8,193 keys of 4 bytes per CTA
+        assert_eq!(super::dynamic_smem(65_538), 8_193 * 4);
+        assert_eq!(super::dynamic_smem(8), 4);
+        assert_eq!(super::dynamic_smem(9), 8);
+    }
+}

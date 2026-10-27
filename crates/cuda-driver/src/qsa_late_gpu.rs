@@ -163,7 +163,12 @@ fn topk_variants_equal_the_original_and_are_timed() {
     guard.finish().expect("finish");
     let mut rng = Rng(0x9e3779b97f4a7c15);
     // (first position, rows, style, label): style 0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy tail (relu-sum like)
-    let cases: [(usize, usize, u8, &str); 19] = [
+    let cases: [(usize, usize, u8, &str); 24] = [
+        (100, 4, 3, "decode"),
+        (2_040, 4, 3, "decode"),
+        (2_049, 5, 1, "decode"),
+        (3_000, 4, 3, "decode"),
+        (9_999, 3, 2, "decode"),
         (2_040, 256, 3, "prompt"),
         (8_000, 256, 3, "prompt"),
         (24_000, 256, 3, "prompt"),
@@ -262,5 +267,58 @@ fn topk_variants_equal_the_original_and_are_timed() {
             line.push_str(&format!(" {name} {us:.1} us;"));
         }
         eprintln!("{line} ids equal");
+    }
+}
+
+/// Timing only (row 2.5 follow-up): the decode window's block scores (`qsa_decode_scores`, the Original's multi-query kernel, 256 CTAs) next to its
+/// top-k at the same shape, to see what the select costs per QSA layer at depth. Prints `QSA-DECODE-SCORES`.
+#[test]
+#[ignore = "Root-only: needs a CUDA device"]
+fn decode_scores_are_timed_next_to_the_topk() {
+    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device");
+    let context = device.create_context(6usize << 30).expect("context");
+    let workspace = context.native_batch_workspace().expect("workspace");
+    let stream = workspace.blas().expect("blas").stream();
+    let max_blocks = crate::serving_context::geometry().max_blocks();
+    let guard = context.enter().expect("enter");
+    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_decode_scores", c"qsa_topk_ref"]).expect("select module");
+    guard.finish().expect("finish");
+    let mut rng = Rng(0x1234_5678_9abc_def1);
+    for (pos, nq) in [(131_072usize, 4usize), (245_000, 1), (245_000, 4), (245_000, 5)] {
+        let n_bid_max = (pos + nq) / 4;
+        let pooled: Vec<f32> = (0..(max_blocks + 1) * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
+        let dead: Vec<f32> = (0..128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
+        let qidx: Vec<f32> = (0..nq * 4 * 128).map(|_| ((rng.next() % 2001) as f32 - 1000.0) / 1000.0).collect();
+        let mut steps = Vec::new();
+        for r in 0..nq {
+            let p = pos + r;
+            for x in [p, p + 1, (p + 1) / 4, (p + 1).min(CAP)] {
+                steps.extend_from_slice(&(x as i32).to_le_bytes());
+            }
+        }
+        let f = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let (pooled_d, dead_d, qidx_d, steps_d) = (upload(&context, &f(&pooled)), upload(&context, &f(&dead)), upload(&context, &f(&qidx)), upload(&context, &steps));
+        let scores_d = upload(&context, &vec![0u8; nq * max_blocks * 4]);
+        let ids_d = upload(&context, &vec![0xffu8; nq * CAP * 4]);
+        let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
+        let guard = context.enter().expect("enter");
+        let time = |run: &mut dyn FnMut()| -> f64 {
+            run();
+            context.driver.api.synchronize().expect("sync");
+            let t0 = std::time::Instant::now();
+            for _ in 0..20 {
+                run();
+            }
+            context.driver.api.synchronize().expect("sync");
+            t0.elapsed().as_secs_f64() * 1e6 / 20.0
+        };
+        let mut sa = KernelArguments::new(vec![A::Address(h(&pooled_d)), A::Address(h(&dead_d)), A::Address(h(&qidx_d)), A::Address(h(&steps_d)), A::I32(nq as i32), A::I64(max_blocks as i64), A::Address(h(&scores_d))]);
+        let scores_us = time(&mut || select.launch(0, 256, 256, stream, &mut sa).expect("scores"));
+        let mut ta = KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(&ids_d))]);
+        let topk_us = time(&mut || select.launch(1, nq as u32, 256, stream, &mut ta).expect("topk"));
+        guard.finish().expect("finish");
+        eprintln!("QSA-DECODE-SCORES pos={pos} nq={nq} n_bid={n_bid_max}: qsa_decode_scores {scores_us:.1} us, qsa_topk_ref {topk_us:.1} us (per layer, warm)");
     }
 }

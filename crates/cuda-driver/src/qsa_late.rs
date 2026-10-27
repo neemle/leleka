@@ -69,6 +69,9 @@ pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
             None => TOPK_DEFAULT_WIDE,
         }),
     };
+    topk_choice(wide, tile_reach)
+}
+fn topk_choice(wide: bool, tile_reach: usize) -> (usize, u32) {
     if wide && tile_reach >= TOPK_WIDE_MIN_BLOCKS { (TOPK_WIDE, 1024) } else { (TOPK_FAST, 256) }
 }
 /// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with `sm86` on a pre-Blackwell
@@ -93,6 +96,18 @@ pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_wide_topk_takes_only_the_long_tiles_and_only_when_asked() {
+        assert_eq!(super::topk_choice(false, 60_000), (super::TOPK_FAST, 256));
+        assert_eq!(super::topk_choice(true, super::TOPK_WIDE_MIN_BLOCKS - 1), (super::TOPK_FAST, 256));
+        assert_eq!(super::topk_choice(true, super::TOPK_WIDE_MIN_BLOCKS), (super::TOPK_WIDE, 1024));
+        assert_eq!(super::topk_choice(true, 65_538), (super::TOPK_WIDE, 1024));
+        // the entry indices are the positions in ENTRIES
+        for (i, name) in [(super::TOPK_FAST, "leleka_qsa_topk_fast"), (super::SCORE_SCAN_FAST, "leleka_qsa_score_scan_fast"), (super::TOPK_WIDE, "leleka_qsa_topk_wide"), (super::TOPK_WIDE_FAILED, "leleka_qsa_topk_wide_failed"), (super::TOPK_SAMPLE, "leleka_qsa_topk_sample")] {
+            assert_eq!(super::ENTRIES[i].to_str().unwrap(), name);
+        }
+    }
+
     #[test]
     fn the_asset_is_the_sealed_one_and_exports_its_entries() {
         assert!(super::admit().is_ok(), "qsa_late.ptx does not match its pin (re-seal with scripts/gpu-bringup/seal_pins.py)");

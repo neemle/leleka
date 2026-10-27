@@ -90,6 +90,24 @@ Diff list above; no implementation, nothing measured.
 ### Not verified / not done
 The 30-pass A/Bs (3 repetitions for 3.1, none for 0.6 because the mechanism is absent), the 256k-class A/B, the 2048-slot quality gate, anything on the laptop GPU. `cargo build/test` was not run on this laptop (by instruction); all builds and unit tests ran on the server from a tarball of the worktree.
 
+## Rows 2.4 / 2.5: analysis (2026-10-27, branch `claude/upstream-rest`, from `claude/port-gpu-bringup` c40531f)
+
+Method: read the upstream sources (`engine/strata/src/prefill/kernels.cu`, `src/kernels/cuda/qsa_select.cu`, `moe_mmq.cu`, `prefill.cpp`) against ours (`crates/cuda-driver/src/prefill_stage.cu`,
+`qsa_late.cu`, `qsa_resident_index_program.rs`, the sealed `qsa_prompt_select.ptx` that the decode window launches as `qsa_topk_ref`). The upstream repository has no history in our tree, so the
+commits are identified by content. Where the 256k workload stands (`night5-long-256k`, job on 2026-10-27, 5090): a 5-turn session to 243k tokens has TTFT 25.2-30.6 s per turn (chunk 2048,
+per-layer ring: expert DMA dominates, 0.8-1.1 s of a ~1.2 s chunk) and decode 80-103 tok/s against 130-170 at short context. Two different things can move at depth: the prompt stages whose
+cost grows with the position (QSA index: scores, top-k) and the decode window's QSA select (one `qsa_topk_ref` CTA per query, 12 layers).
+
+| Item | Upstream | What we have | Verdict |
+|---|---|---|---|
+| GDN recurrence, 3 value heads per thread (`4e69f974`) | `gdn_rec_kh_kernel`: 64 blocks, cp.async blocks of 8 tokens, 2 barriers per token | the Original's `gdn_rec_cols_pipe` (192 blocks, 5 barriers) and our opt-in two-barrier `leleka_prefill_gdn_rec` | **ported** (`leleka_prefill_gdn_rec_kh`, opt-in): bit-identical, but only -6 % per launch on the 5090 (see Results); 64 blocks on 170 SMs leaves the card two thirds idle |
+| no dead FP32 store in the GDN output norm | `gdn_out_norm` without the `y` store | `leleka_prefill_gdn_out_norm` writes `y` (nothing reads it afterwards: the projection takes `y16`) | **ported** as `leleka_prefill_gdn_out_norm_y16`, bit-identical y16 and status words |
+| quantize each token's MoE input once, scatter to the K rows (`c675f5b7`) | `quantize_scatter_mmq_q8_1_cuda` instead of a gather over T*K rows | ggml `quantize_mmq_q8_1` with the id gather over T*K rows (sealed Original MMQ asset) | **not ported**: upstream's own number is 77.5 -> 58.1 ms for a 32K prompt on a 5090, i.e. at most ~5 ms of an 8192-token chunk (0.3 %), and it needs a new kernel in the MMQ q8_1 layout plus the inverse slot map |
+| `DEQUANT_WIDE` (`5f843a92`) | wide dequantization of Q4_K/Q5_K/Q6_K/IQ4_XS, default on sm_86/sm_61 only | our `leleka_prefill_dequant_*` already run one thread per element (9 ms per chunk on the 5090, 36 ms per 2048-token chunk on the 3080) | **not applicable** to sm_120; a thread-per-8-values variant could only matter on the 3080 (not measured) |
+| QSA top-k, 1,024-thread kernel past ~135K cells (`586367cb`) | `block_topk_wide_kernel` (per-warp histograms, 4 radix passes + count + emit) | `qsa_topk_ref` (Original, 256 threads, 704-byte stride between lanes) and our `leleka_qsa_topk_fast` (256 threads, coalesced, 6 passes) | **ported**, faster than `fast` from ~10k blocks (-45 % at 180k, -49 % at 245k per 256-row tile); upstream's one-read `sample` kernel measured and not used |
+| QSA top-k on a thread-block cluster, sm_90+ (`d05d26e9`) | `block_topk_cluster_kernel`: 8 CTAs of 1,024 threads per query, histograms pushed through distributed shared memory | the decode window launches `qsa_topk_ref` with one 256-thread CTA per query (12 layers per window) | **ported** (`qsa_cluster.cu`, `cuLaunchKernelEx` inside the captured window): 183 -> 19.5 us per call at 245k tokens (4 queries) in the model-free probe |
+| cluster greedy argmax (`6ef23b89`) | `sampler.cu` | one block per token, 79 us per window (`docs/chain-kernels.md`) | row 2.1/2.2 item, tier 2 |
+
 ## Not taken (reasons in the digest)
 
 Qwen3.6-35B-A3B path, Metal/SYCL/HIP-only changes, K8V4 streaming and elastic KV (`--kv-grow`; our serve path excludes K8V4), the installers and host app.
