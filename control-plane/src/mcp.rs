@@ -1425,6 +1425,7 @@ mod tests {
 
     #[test]
     fn results_read_as_text_with_other_blocks_named() {
+        // serde_json keeps object key order (`preserve_order`, enabled by leleka-harmony), so an unknown block prints as written.
         let result = json!({"content": [
             {"type": "text", "text": "hello"},
             {"type": "resource", "resource": {"uri": "file:///a", "mimeType": "image/png"}},
@@ -1436,7 +1437,7 @@ mod tests {
         ]});
         assert_eq!(
             result_text(&result),
-            "hello\n[resource file:///a (image/png), not shown]\ninline\n[resource link: doc http://x]\n[image (image/png, 6 bytes): not shown to the model]\n{\"k\":1,\"type\":\"weird\"}"
+            "hello\n[resource file:///a (image/png), not shown]\ninline\n[resource link: doc http://x]\n[image (image/png, 6 bytes): not shown to the model]\n{\"type\":\"weird\",\"k\":1}"
         );
         assert_eq!(
             result_text(&json!({"structuredContent": {"a": 1}})),
