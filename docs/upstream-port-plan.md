@@ -225,6 +225,29 @@ GPU time of the chunk, summed over its commands (`PREFILL-COMMANDS`, includes th
 
 The "floor of 18 ms per pass" quoted before counted only one read of R: `mix_r` also reads the 335 MB gate tensor `g` and writes three images of `mixed`, `write_norm_rs` reads and writes R. Against their real traffic the kernels run at 84-89 % of the DRAM peak, so no re-tiling or fusion of these kernels can buy more than ~10 % of their 180 ms per chunk (about 5-8 ms), and the three GEMMs of `readn` (72 ms) are cuBLAS calls whose algorithm cannot change without changing bits. Same for the other large passes: the GDN convolution reads and writes the 335 MB `h` (0.47 ms per call against a 0.4 ms floor). The 8192-token prompt chunk is therefore bound by the memory traffic of fp32 activations 10,240 wide plus the serial host/GPU chain measured above; the only remaining bit-identical savings are the host trims (20-30 ms) and the launch latency of the small-kernel chains. Reducing the bytes (bf16/f16 activations, fused int8 prompt experts) changes numerics and is row 3.2 territory. No code changed for this item.
 
+### GPU idle-gap anatomy of one steady chunk (CUPTI, job `rest-cupti-chunk`, chunk 8192 at position 139,264, 2026-10-27 22:35)
+
+Method: `tools/cupti-trace` injected into the replay (`night5-long-256k`, production env, branch defaults), a 7 s window opened when the previous chunk finished, `scripts/profile/lct_report.py --stamps ... --chunk 1` for the window and the new `scripts/upstream-rest/gap_anatomy.py` for the causes (a gap = no kernel of ANY stream runs, at least 20 us; the cause is the first that applies: an expert copy completing within 4 us before the gap's end = **copy-wait**, a blocking host call covering 30 % of it = **host-sync**, launch calls covering 30 % = **launch-bound**, else **host-gap**). The traced chunk takes 1,841 ms (1,631 ms untraced: CUPTI adds ~12 %), 52,097 kernel launches, 47,944 copies. Port only: no Original trace of this chunk exists (the ledger's old 16k / 180k traces of the Original are from before the stream and the sized cache).
+
+* GPU busy (union of all streams) **1,411.5 ms = 78.3 %**, idle 392.0 ms = 21.7 %; gaps >= 20 us: 1,698, 373.6 ms (smaller gaps 18.4 ms). H2D copy engine busy 738 ms (40 %) at 46.4 GB/s over 32.5 GB in 46,746 copies, 69 % of the copy time overlaps kernels.
+* By cause: **host-gap 177.0 ms (9.8 %)**, **host-sync 105.4 ms (5.8 %)**, **copy-wait 75.2 ms (4.2 %)**, launch-bound 16.1 ms (0.9 %).
+* Top sites by total idle ms (previous kernel family -> next, cause; per chunk):
+
+| # | idle ms | gaps | site | cause | what it is |
+|---|---:|---:|---|---|---|
+| 1 | 56.2 (+6.4) | 33 | `gdn_prefill_finite_f32 -> gr_scan` | host-gap | end of every GDN layer: seal, 3.1 MB state download, host finite scan, mirror adopt, stage (`gdn.state_out`) |
+| 2 | 51.1 (+5.6 sync) | 47 | `moe_prefill_finite_f32 -> mmq_zero` | host-gap | between a MoE layer's router/finite kernels and its first MMQ launch: route readback, host grouping, the finite-span walk (`moe.prepare` + `moe.spans`) |
+| 3 | 50.1 | 769 | `mmq_gather -> mmq_gather` | copy-wait | the compute stream waits for the `copied` event of the next expert (the DMA is behind compute for ~1/3 of the layer's entries) |
+| 4 | 36.4 + 16.0 + 9.9 | 12 + 16 + 9 | `qsa_index_scan -> kv_guard / qsa_scan_half / rms_rows` | host-sync / host-gap | per QSA layer (12): the stage copy of the whole prior KV prefix (147 MB at 46 GB/s = 3.2 ms) and its drains, `kv copy_prefix` in `append_resident_arena`, in the compute stream between the indexer and the attention |
+| 5 | 20.8 + 12.3 + 10.9 | 306 + 48 + 44 | `mmq_gather -> mmq_gather`, `mmq_finite -> mmq_gather` | host-gap | host issue of the per-expert gather launches (24,014 gather kernels of 2.8 us) |
+| 6 | 17.7 + 10.5 | 13 + 4 | `mmq_finite -> moe_prefill_combine` | host-sync / copy-wait | the layer's status drain before the combine |
+| 7 | 14.3 (+7.7 +6.6) | 31 | `gr_mix_r -> gdn_prefill_zero` | copy-wait / host | start of a GDN layer: chunk start, row keys, 8.4 ms of state upload / alloc |
+| 8 | 5.4 | 8 | `gr_mix_r -> qsa_scan_half` [cuMemAlloc] | host-sync | allocations in the QSA layer start |
+
+Blocking calls overlapping the gaps: `cuMemcpyDtoH_v2` 229 gaps / 137 ms (498 calls per chunk: route ids, flags, the GDN state), `cuStreamSynchronize` 166 / 97 ms, `cuMemcpyHtoD_v2` 32 / 27 ms, `cuMemAlloc_v2` 20 / 18 ms.
+
+Verdict. **Launch latency inside chains of small kernels is not the problem** (launch-bound 16 ms = 0.9 %; 52k launches cost the CPU 157 ms at 3 us but they are queued ahead of the GPU), so capturing per-layer small-kernel chains as CUDA graphs buys at most that 0.9 %; graph capture is not worth the ownership changes. The idle time is **host work between dependent GPU phases** (about 280 ms of 392 ms in the traced chunk, ~250 ms untraced, 15 %): GDN layer boundary 62 ms, MoE route readback + grouping + gather issue 100 ms, QSA prefix stage copy and drains 65 ms, status drains 28 ms, plus **expert copy waits of 75 ms**. None of them is a single removable item above the 3 % bar that is bit-identical without restructuring: the largest candidates are each 3-4 % and each needs a double-buffered owner (a second KV stage for the QSA prefix copy, which the Original lays out once in the shared arena; a second GDN state / row-key set; an asynchronous route-id readback with the grouping of layer k overlapping the kernels of layer k-1).
+
 ## Not taken (reasons in the digest)
 
 Qwen3.6-35B-A3B path, Metal/SYCL/HIP-only changes, K8V4 streaming and elastic KV (`--kv-grow`; our serve path excludes K8V4), the installers and host app.
