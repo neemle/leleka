@@ -162,7 +162,15 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
             Preset::Workstation if cores <= 16 => 4,
             Preset::Workstation => 8,
         };
-        plan.cpu_workers = Some(cores.saturating_sub(leave).clamp(1, MAX_USEFUL_WORKERS));
+        let mut workers = cores.saturating_sub(leave).clamp(1, MAX_USEFUL_WORKERS);
+        // The pool's workers spin while they wait: one without a core of its own steals cycles from one that has it, so a
+        // bigger count is slower, not just useless (docs/upstream-port-plan.md row 2.3). Where the platform reports the
+        // physical cores (Windows), the count never exceeds every physical core but the host thread's: 7 on the 8-core
+        // laptop instead of 12 (the workstation preset's logical-core count); the 16-core server is unchanged (15).
+        if facts.cpu_physical_cores > 0 {
+            workers = workers.min(facts.cpu_physical_cores.saturating_sub(1).max(1));
+        }
+        plan.cpu_workers = Some(workers);
         if preset == Preset::Workstation && cores < leave + 1 {
             plan.warnings.push(format!(
                 "only {cores} CPU cores: the workstation preset cannot leave {leave} of them free (1 worker)"
@@ -364,6 +372,20 @@ mod tests {
     }
     fn laptop() -> Profile {
         Profile::builtin("rtx3080-16g").unwrap()
+    }
+
+    #[test]
+    fn workers_never_exceed_the_physical_cores_but_the_hosts_where_those_are_known() {
+        let mut laptop_host = host(16, 48, 36);
+        laptop_host.cpu_physical_cores = 8;
+        assert_eq!(compute(&laptop_host, None, &laptop(), Preset::Workstation).cpu_workers, Some(7), "8c/16t: 12 workers would put 5 of them on SMT siblings");
+        assert_eq!(compute(&host(16, 48, 36), None, &laptop(), Preset::Workstation).cpu_workers, Some(12), "physical cores unknown: unchanged");
+        let mut server_host = host(32, 121, 100);
+        server_host.cpu_physical_cores = 16;
+        assert_eq!(compute(&server_host, Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).cpu_workers, Some(15), "the 16-core server is unchanged");
+        let mut small = host(2, 16, 8);
+        small.cpu_physical_cores = 1;
+        assert_eq!(compute(&small, None, &laptop(), Preset::Dedicated).cpu_workers, Some(1));
     }
 
     #[test]
