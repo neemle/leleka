@@ -1431,11 +1431,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let _span = profile::span("prefix.after_prefill");
         match prefix.after_prefill(self, prompt) {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
-                if std::env::var_os("LELEKA_PREFIX_TRACE").is_some() {
-                    operator_text(&format!("prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
-                }
+                operator_text(&format!("prefix tail admit (prompt end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
             }
-            Ok(_) => {}
+            Ok(other) => operator_text(&format!("prefix tail (prompt end) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default())),
             Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the prefill; skipped")),
         }
         self.prefix = Some(prefix);
@@ -1450,7 +1448,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             Ok(ChunkOutcome::Admitted { tokens, new_blocks, bytes, park_ms }) => {
                 operator_text(&format!("prefix tail admit (decode end): tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
             }
-            Ok(other) => operator_text(&format!("prefix tail (decode end) not taken: {other:?}")),
+            Ok(other) => operator_text(&format!("prefix tail (decode end) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default())),
             Err(error) => operator_text(&format!("prefix cache: {error:?} while checkpointing the end of the decode; skipped")),
         }
         self.prefix = Some(prefix);
@@ -1467,7 +1465,11 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     operator_text(&format!("prefix admit: tokens={tokens} new_blocks={new_blocks} mib={} park_ms={park_ms:.1}", bytes >> 20));
                 }
             }
-            Ok(_) => {}
+            Ok(other) => {
+                if std::env::var_os("LELEKA_PREFIX_TRACE").is_some() && !matches!(other, ChunkOutcome::Nothing) {
+                    operator_text(&format!("prefix admit (grid point {end}) not taken: {other:?}: {}", prefix.take_note().unwrap_or_default()));
+                }
+            }
             Err(error) => {
                 operator_text(&format!("prefix cache: {error:?} while checkpointing; dropping the cache"));
                 prefix.invalidate();

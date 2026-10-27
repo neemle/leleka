@@ -547,6 +547,18 @@ impl Governor {
     /// a shed evicts prefix-cache blocks, and live runs showed it firing every few seconds at the floor (laptop 256k session, 2026-10-26: 113 blocks
     /// evicted, the fourth turn re-read 223k tokens in 32 minutes).
     fn relieve_working_set(&self, facts: HostFacts) -> HostFacts {
+        self.relieve_working_set_below(facts, self.policy().soft_floor)
+    }
+
+    /// The available memory after handing the engine's trimmable working-set pages back, for a cache owner that needs `needed` bytes of it
+    /// (a prefix-cache checkpoint must leave the admit floor free: a reading of 8.9 GiB against a floor of 9.2 GiB refused a 0.2 GiB checkpoint
+    /// that the very next trim would have admitted, because the periodic trim only runs below the soft floor). At most one trim per 250 ms.
+    pub fn available_after_relief(&self, needed: u64) -> Option<u64> {
+        let facts = self.probe();
+        self.relieve_working_set_below(facts, needed).effective_available()
+    }
+
+    fn relieve_working_set_below(&self, facts: HostFacts, threshold: u64) -> HostFacts {
         if !cfg!(windows) {
             return facts;
         }
@@ -556,7 +568,7 @@ impl Governor {
             return facts;
         }
         let Some(available) = facts.effective_available() else { return facts };
-        if available >= self.policy().soft_floor {
+        if available >= threshold {
             return facts;
         }
         let now = self.now_ms();
