@@ -225,6 +225,38 @@ pub fn physical_memory() -> Option<(u64, u64)> {
     Some((status.ullTotalPhys, status.ullAvailPhys))
 }
 
+/// A new handle on the same file with its own file object (`ReOpenFile`, read access, shared with readers): positional reads through
+/// two such handles run in parallel, while two `try_clone`s of one synchronous handle share one file object and the I/O manager runs
+/// their requests one at a time, whatever the thread count.
+pub fn reopen_file_read(file: &std::fs::File) -> std::io::Result<std::fs::File> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, ReOpenFile};
+    // SAFETY: the raw handle belongs to `file`, which outlives the call; ReOpenFile returns a new handle (or INVALID_HANDLE_VALUE).
+    let handle = unsafe { ReOpenFile(file.as_raw_handle().cast(), GENERIC_READ, FILE_SHARE_READ, 0) };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `handle` is a valid, owned file handle that nothing else closes.
+    Ok(unsafe { std::fs::File::from_raw_handle(handle.cast()) })
+}
+
+/// Memory priority of the calling thread (1 very low .. 5 normal, the default): the standby-list priority the file pages it faults in
+/// get, which decides what the memory manager repurposes first when it needs RAM. `false` when the call is refused.
+pub fn set_thread_memory_priority(priority: u32) -> bool {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, MEMORY_PRIORITY_INFORMATION, SetThreadInformation, ThreadMemoryPriority};
+    let info = MEMORY_PRIORITY_INFORMATION { MemoryPriority: priority };
+    // SAFETY: the current-thread pseudo handle and a live MEMORY_PRIORITY_INFORMATION of exactly the size passed.
+    unsafe {
+        SetThreadInformation(
+            GetCurrentThread(),
+            ThreadMemoryPriority,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of::<MEMORY_PRIORITY_INFORMATION>() as u32,
+        ) != 0
+    }
+}
+
 pub const PTHREAD_STACK_MIN: usize = 16384;
 
 pub const MADV_WILLNEED: c_int = 3;
