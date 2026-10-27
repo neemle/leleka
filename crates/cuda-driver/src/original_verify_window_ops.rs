@@ -628,6 +628,8 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         if policy.qsa.cluster_topk {
             let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
             policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
         }
         let ple = resources.verifier_journal().has_ple();
         let roles = if policy.pcie_mode == 2 {

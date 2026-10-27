@@ -69,6 +69,8 @@ pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
             None => TOPK_DEFAULT_WIDE,
         }),
     };
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| eprintln!("leleka-serve qsa prompt top-k: {} (tiles of {} blocks and more), override {}", if wide { "wide" } else { "fast" }, TOPK_WIDE_MIN_BLOCKS, TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed)));
     topk_choice(wide, tile_reach)
 }
 fn topk_choice(wide: bool, tile_reach: usize) -> (usize, u32) {
