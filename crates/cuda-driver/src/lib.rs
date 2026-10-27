@@ -3233,6 +3233,8 @@ mod original_sampler_params;
 mod sealed_ptx;
 #[allow(unsafe_code)]
 mod arch_ptx;
+mod gpu_report;
+pub use gpu_report::gpu_kernel_report;
 #[cfg(feature = "sm86")]
 mod sm86_table;
 #[allow(unsafe_code)]
