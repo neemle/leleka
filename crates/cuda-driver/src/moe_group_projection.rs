@@ -1,0 +1,308 @@
+//! Closed genuine grouped-column GU18/GU22 and experimental GU21/GU23 projections; scalar arithmetic unchanged.
+use super::*;
+impl Context<'_> {
+    pub fn project_routed_gate_up_columns(
+        &self,
+        weights: &DeviceBuffer<'_>,
+        columns: &[&RoutedGateUpQ8<'_>],
+        output: &mut DeviceBuffer<'_>,
+        format: RoutedFormat,
+    ) -> Result<()> {
+        self.project_routed_gate_up_columns_weight(
+            NativeWeights::Raw(weights),
+            columns,
+            output,
+            format,
+        )
+    }
+    pub(super) fn project_routed_gate_up_columns_weight(
+        &self,
+        weight_owner: NativeWeights<'_, '_>,
+        columns: &[&RoutedGateUpQ8<'_>],
+        output: &mut DeviceBuffer<'_>,
+        format: RoutedFormat,
+    ) -> Result<()> {
+        let weights = weight_owner.buffer()?;
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        let operation = match format {
+            RoutedFormat::IQ3_XXS => FixedOperation::GroupedIq3,
+            RoutedFormat::IQ2_S => FixedOperation::GroupedIq2,
+            RoutedFormat::IQ3_S if columns.len() > 1 => FixedOperation::GroupedIq3SNc4,
+            RoutedFormat::IQ3_S => FixedOperation::GroupedIq3S,
+            RoutedFormat::IQ4_XS if columns.len() > 1 => FixedOperation::GroupedIq4XsNc4,
+            RoutedFormat::IQ4_XS => FixedOperation::GroupedIq4Xs,
+            _ => return Err(Error::UnsupportedProjection),
+        };
+        if !(1..=64).contains(&columns.len()) {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let shape = projection_shape(ProjectionSpec {
+            kind: ProjectionKind::Routed(format),
+            rows: 640,
+            columns: 2560,
+        })?;
+        weight_owner.validate(
+            ProjectionSpec {
+                kind: ProjectionKind::Routed(format),
+                rows: 640,
+                columns: 2560,
+            },
+            shape.weight_bytes,
+        )?;
+        if output.bytes != columns.len() * 2560 {
+            return Err(Error::InvalidProjectionShape);
+        }
+        if !std::ptr::eq(self, weights.context) || !std::ptr::eq(self, output.context) {
+            return Err(Error::ContextMismatch);
+        }
+        let weight = weights.handle.ok_or(Error::ContextPoisoned)?;
+        let out = output.handle.ok_or(Error::ContextPoisoned)?;
+        weight.validate_projection_extent(
+            shape.weight_bytes,
+            ProjectionKind::Routed(format).weight_alignment(),
+        )?;
+        out.validate_projection_extent(output.bytes, 4)?;
+        if out.overlaps(output.bytes, weight, weights.bytes) {
+            return Err(Error::OutputAliasesInput);
+        }
+        let mut pointers = Vec::new();
+        pointers
+            .try_reserve_exact(columns.len() * 8)
+            .map_err(|_| Error::BudgetExceeded)?;
+        for column in columns {
+            let scratch = column.scratch.as_ref().ok_or(Error::ContextPoisoned)?;
+            for buffer in [column.activation, scratch] {
+                if !std::ptr::eq(self, buffer.context) {
+                    return Err(Error::ContextMismatch);
+                }
+                let handle = buffer.handle.ok_or(Error::ContextPoisoned)?;
+                handle.validate_projection_extent(buffer.bytes, 4)?;
+                if out.overlaps(output.bytes, handle, buffer.bytes) {
+                    return Err(Error::OutputAliasesInput);
+                }
+            }
+            if column.activation.bytes != 10240
+                || scratch.bytes != 2880
+                || self.common_quantizer.get().is_none()
+            {
+                return Err(Error::InvalidProjectionShape);
+            }
+            pointers.extend_from_slice(
+                &scratch
+                    .handle
+                    .ok_or(Error::ContextPoisoned)?
+                    .qwen_address()
+                    .to_le_bytes(),
+            );
+        }
+        let mut table = self.allocate(pointers.len())?;
+        let result = (|| {
+            table.copy_from(&pointers)?;
+            let table_handle = table.handle.ok_or(Error::ContextPoisoned)?;
+            table_handle.validate_projection_extent(pointers.len(), 8)?;
+            if table_handle.overlaps(pointers.len(), out, output.bytes)
+                || table_handle.overlaps(pointers.len(), weight, weights.bytes)
+            {
+                return Err(Error::OutputAliasesInput);
+            }
+            let kernel = {
+                let guard = self.enter()?;
+                let kernel = match self.fixed_kernel(operation) {
+                    Ok(value) => value,
+                    Err(error) => return combine(Err(error), guard.finish()),
+                };
+                combine(Ok(kernel), guard.finish())?
+            };
+            let mut arguments = ffi::ProjectionArguments::new(weight, table_handle, out, 640, 2560);
+            let guard = self.enter()?;
+            let launch = self.driver.api.launch_grouped_projection(
+                kernel.function,
+                160,
+                columns.len() as u32,
+                &mut arguments,
+            );
+            self.complete_launch(launch, arguments, guard)
+        })();
+        combine(result, table.release())
+    }
+    pub fn copy_routed_gate_up_column(
+        &self,
+        source: &DeviceBuffer<'_>,
+        total: usize,
+        index: usize,
+        output: &mut DeviceBuffer<'_>,
+    ) -> Result<()> {
+        if self.poisoned.get() || self.handle.is_none() {
+            return Err(Error::ContextPoisoned);
+        }
+        if !std::ptr::eq(self, source.context) || !std::ptr::eq(self, output.context) {
+            return Err(Error::ContextMismatch);
+        }
+        if !(1..=64).contains(&total) || source.bytes != total * 2560 || output.bytes != 2560 {
+            return Err(Error::InvalidProjectionShape);
+        }
+        let source_handle = source.handle.ok_or(Error::ContextPoisoned)?;
+        let destination = output.handle.ok_or(Error::ContextPoisoned)?;
+        destination.validate_projection_extent(2560, 4)?;
+        if destination.overlaps(2560, source_handle, source.bytes) {
+            return Err(Error::OutputAliasesInput);
+        }
+        let column = source_handle.moe_group_column(total, index)?;
+        let guard = self.enter()?;
+        let copy = self.driver.api.copy_moe_group_column(destination, column);
+        let sync = self.driver.api.synchronize();
+        let restore = guard.finish();
+        if copy.is_err() || sync.is_err() || restore.is_err() {
+            self.poisoned.set(true);
+        }
+        combine(combine(copy, sync), restore)
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+mod installed_tests {
+    use super::*;
+    fn upload<'a>(context: &'a Context<'_>, bytes: &[u8]) -> DeviceBuffer<'a> {
+        let mut output = context.allocate(bytes.len()).unwrap();
+        output.copy_from(bytes).unwrap();
+        output
+    }
+    fn read(buffer: &DeviceBuffer<'_>, length: usize) -> Vec<u8> {
+        let mut values = vec![0; length];
+        buffer.copy_to(&mut values).unwrap();
+        values
+    }
+    #[test]
+    #[ignore = "root-only installed CUDA grouped projection gate"]
+    fn installed_grouped_native_gu18_gu22_matches_actual_scalar_columns() {
+        assert_eq!(
+            std::env::var("LELEKA_STRA169_RUN_MOE_GROUP").unwrap(),
+            "yes"
+        );
+        let driver = Driver::load().unwrap();
+        let context = driver
+            .device(0)
+            .unwrap()
+            .create_context(8 * 1024 * 1024)
+            .unwrap();
+        let mut words = 0;
+        for (format, block_bytes) in [(RoutedFormat::IQ3_XXS, 98), (RoutedFormat::IQ2_S, 82)] {
+            let stride = 10 * block_bytes;
+            let mut raw = vec![0; 640 * stride];
+            for (row, bytes) in raw.chunks_exact_mut(stride).enumerate() {
+                for (block, bytes) in bytes.chunks_exact_mut(block_bytes).enumerate() {
+                    for (i, byte) in bytes.iter_mut().enumerate() {
+                        *byte = ((row * 17 + block * 29 + i * 37 + 11) % 256) as u8;
+                    }
+                    bytes[..2].copy_from_slice(&0x3c00u16.to_le_bytes());
+                }
+            }
+            let weights = upload(&context, &raw);
+            for total in [4, 16, 64] {
+                let inputs: Vec<_> = (0..total)
+                    .map(|column| {
+                        let bytes: Vec<_> = (0..2560)
+                            .flat_map(|i| {
+                                let value = if column % 11 == 0 {
+                                    if i % 2 == 0 { -0.0f32 } else { 0.0 }
+                                } else {
+                                    ((i % 31) as f32 - 15.0) / 8.0 + (column as f32) / 64.0
+                                };
+                                value.to_le_bytes()
+                            })
+                            .collect();
+                        upload(&context, &bytes)
+                    })
+                    .collect();
+                let prepared: Vec<_> = inputs
+                    .iter()
+                    .map(|input| context.prepare_routed_gate_up_q8(input).unwrap())
+                    .collect();
+                let refs: Vec<_> = prepared.iter().collect();
+                let mut grouped = upload(&context, &vec![0xa5; total * 2560]);
+                let allocated = context.allocated_bytes();
+                context
+                    .project_routed_gate_up_columns(&weights, &refs, &mut grouped, format)
+                    .unwrap();
+                assert_eq!(context.allocated_bytes(), allocated);
+                let actual = read(&grouped, total * 2560);
+                let mut scalar = context.allocate(2560).unwrap();
+                let mut copied = context.allocate(2560).unwrap();
+                for column in 0..total {
+                    context
+                        .project_routed_gate_up_prepared(
+                            &weights,
+                            refs[column],
+                            &mut scalar,
+                            format,
+                        )
+                        .unwrap();
+                    let expected = read(&scalar, 2560);
+                    for word in expected.as_chunks::<4>().0 {
+                        assert!(f32::from_le_bytes(*word).is_finite());
+                    }
+                    assert_eq!(
+                        &actual[column * 2560..(column + 1) * 2560],
+                        expected,
+                        "{format:?} T{total} col{column}"
+                    );
+                    context
+                        .copy_routed_gate_up_column(&grouped, total, column, &mut copied)
+                        .unwrap();
+                    assert_eq!(read(&copied, 2560), expected);
+                    words += 640;
+                }
+                let saved = read(&grouped, total * 2560);
+                assert_eq!(
+                    context.project_routed_gate_up_columns(&weights, &[], &mut grouped, format),
+                    Err(Error::InvalidProjectionShape)
+                );
+                assert_eq!(read(&grouped, total * 2560), saved);
+                assert_eq!(
+                    context.copy_routed_gate_up_column(&grouped, total, total, &mut copied),
+                    Err(Error::InvalidProjectionShape)
+                );
+                scalar.release().unwrap();
+                copied.release().unwrap();
+                grouped.release().unwrap();
+                for owner in prepared {
+                    owner.close().unwrap();
+                }
+                for input in inputs {
+                    input.release().unwrap();
+                }
+                assert_eq!(context.allocated_bytes(), raw.len());
+            }
+            assert_eq!(read(&weights, raw.len()), raw);
+            weights.release().unwrap();
+        }
+        assert_eq!(context.allocated_bytes(), 0);
+        context.close().unwrap();
+        println!("MOE_GROUP PASS exact_words={words} formats=18,22 groups=4,16,64 no_model");
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+#[path = "grouped_gu21_gu23_gpu.rs"]
+mod grouped_gu21_gu23_gpu;
+
+#[cfg(all(
+    test,
+    feature = "cuda-driver",
+    any(target_os = "linux", target_os = "windows"),
+    target_pointer_width = "64"
+))]
+#[path = "grouped_gu21_gu23_nc4_gpu.rs"]
+mod grouped_gu21_gu23_nc4_gpu;

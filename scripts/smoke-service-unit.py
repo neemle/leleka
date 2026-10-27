@@ -50,7 +50,14 @@ def main():
         generated = run(str(binary), 'service-unit', '--config', str(config),
                         '--working-dir', str(odd), '--env-file', str(env_file)).stdout
         unit.write_text(generated)
-        verify = run('systemd-analyze', '--user', 'verify', str(unit), check=False)
+        # Offline verification still initializes a user manager context. CI's
+        # runner container has no login session or /run/user directory; provide
+        # only this invocation with a private runtime directory, not a live bus.
+        verify_runtime = root / 'verify-runtime'
+        verify_runtime.mkdir(mode=0o700)
+        verify_env = dict(os.environ, XDG_RUNTIME_DIR=str(verify_runtime))
+        verify = run('systemd-analyze', '--user', 'verify', str(unit),
+                     check=False, env=verify_env)
         assert verify.returncode == 0, verify.stderr
         # The renderer must fail closed, before printing any installable unit.
         bad = run(str(binary), 'service-unit', '--config', 'relative.json',

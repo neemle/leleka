@@ -20,4 +20,24 @@ Read `PROJECT_CHARTER.md` before changing architecture, performance policy, or s
 
 ## Repository state
 
-The Strata source is present under `engine/strata/` at the commit recorded in `docs/upstream.md`. The Rust control plane exposes health, readiness, status, and a `/v1/responses` validation stub, and can supervise one configured worker. A synthetic offline Responses replay exists, but live inference, project benchmark results, and deployment assets are not yet present. Read `engine/strata/AGENTS.md` before modifying imported engine code.
+The Strata source is present under `engine/strata/` at the commit recorded in `docs/upstream.md` and is not modified. `engine/strata` is the
+reference (the "Original"); the product is the Rust/CUDA port of its Original mode17 serve path:
+
+* `crates/leleka-runtime` (engine: prefill, MTP speculative decode, expert tiers, KV streaming, cross-session prefix cache), `crates/cuda-driver`
+  (CUDA Driver API, sealed PTX, NVML sampler), `crates/leleka-memory` (memory governor, pressure gate, telemetry), `desktop-core` and
+  `crates/runtime-client` (the gRPC contract between the engine process and the gateway), `control-plane` (HTTP/Responses gateway), `crates/deploy`
+  (the `leleka` binary: `up/run/status/verify`, memory profiles, resource presets).
+* Measured on an RTX 5090 server with real Codex CLI sessions (`docs/e2e-run.md`, `docs/ledger.md`, `docs/quality-gate.md`, `docs/prefix-cache.md`,
+  `docs/deploy.md`, `docs/roofline.md`); the RTX 3080 laptop is a secondary, experimental target (`docs/laptop-profile.md`).
+* The port is complete for the 5090 serve path; open work is listed in `docs/port-remaining.md` and the ledger.
+* The CPU/iGPU/NPU runtime for gpt-oss (`crates/cpu-*`, `gptoss*`, `harmony`, `igpu*`, `npu-*`, `gguf`, `kar-codec`; `docs/cpu-runtime.md`) is served through the same
+  control plane: `codec::TextCodec` selects the family (Qwen3.5 or gpt-oss/Harmony) and `engine.extra_workers` runs a worker pool (`docs/worker-pool.md`).
+  The pool, `lazy_load`/`idle_unload_s`, `vision` and the `runtime` block are separate modes; the config rejects combining them (`docs/api-contract.md`).
+
+## Worktrees
+
+- Create worktrees inside the main repository's git directory, never as sibling folders of `~/work`: `scripts/dev/worktree.sh new <name> [<branch>]` makes `.git/wt/<name>`. The files are ordinary; only the location is hidden from the file listing.
+- Clean up when a branch has been merged: `scripts/dev/worktree.sh clean` lists the clean, merged worktrees and `--yes` removes them. Uncommitted changes block the removal; commit them to the branch first. Do this at the end of every task that created a worktree and before starting a new batch, so no more than a handful exist at a time.
+- Build output (`target/`, `dist/`) lives in the worktree and goes with it; a removed worktree never deletes its branch.
+
+Read `engine/strata/AGENTS.md` before modifying imported engine code.

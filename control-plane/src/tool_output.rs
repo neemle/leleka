@@ -1,7 +1,7 @@
 //! Complete Qwen tool-call parsing for the pinned Strata chat-template format.
 //! A call is publishable only after its function and outer call delimiters close.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 #[derive(Debug, PartialEq)]
 pub enum Segment {
@@ -135,8 +135,14 @@ fn parse_call(text: &str, tools: &[Value]) -> Result<(Segment, usize), String> {
     }
     let tool = tools
         .iter()
-        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
-        .ok_or_else(|| format!("undeclared function in tool call: {name}"))?;
+        .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name));
+    // The model sometimes calls `apply_patch` as a function although the agent declared none (Codex runs patches as
+    // `apply_patch <<'PATCH'` through its shell tool): run it that way instead of failing the stream, which the agent
+    // would only retry into the same call until the turn dies.
+    let patch_shell = if tool.is_none() && name == "apply_patch" { patch_shell(tools) } else { None };
+    if tool.is_none() && patch_shell.is_none() {
+        return Err(format!("undeclared function in tool call: {name}"));
+    }
     offset += "<function=".len() + name_end + 1;
     let mut arguments = Map::new();
     loop {
@@ -149,6 +155,10 @@ fn parse_call(text: &str, tools: &[Value]) -> Result<(Segment, usize), String> {
                 return Err("tool call is missing </tool_call>".to_owned());
             }
             offset += "</tool_call>".len();
+            if let Some(shell) = &patch_shell {
+                let (name, arguments) = shell.rewrite(&arguments);
+                return Ok((Segment::Call { name, arguments }, offset));
+            }
             return Ok((
                 Segment::Call {
                     name: name.to_owned(),
@@ -172,7 +182,7 @@ fn parse_call(text: &str, tools: &[Value]) -> Result<(Segment, usize), String> {
         value = value.strip_prefix('\n').unwrap_or(value);
         value = value.strip_suffix('\n').unwrap_or(value);
         let declared = tool
-            .get("parameters")
+            .and_then(|tool| tool.get("parameters"))
             .and_then(|value| value.get("properties"))
             .and_then(|value| value.get(parameter))
             .and_then(|value| value.get("type"));
@@ -181,6 +191,44 @@ fn parse_call(text: &str, tools: &[Value]) -> Result<(Segment, usize), String> {
             return Err(format!("duplicate tool parameter: {parameter}"));
         }
         offset += value_end + "</parameter>".len();
+    }
+}
+
+/// How to run a shell command through the shell tool the agent declared.
+struct PatchShell {
+    tool: String,
+    /// The argument that carries the command, and whether it is an argv array (`["bash","-lc",script]`) or the script text.
+    argument: &'static str,
+    argv: bool,
+}
+
+/// The shell tool of a Codex-style agent: `exec_command {cmd}`, `shell_command {command}` or `shell {command: [..]}`.
+fn patch_shell(tools: &[Value]) -> Option<PatchShell> {
+    let property = |tool: &Value, name: &str| tool.get("parameters")?.get("properties")?.get(name).and_then(|p| p.get("type")).cloned();
+    for (tool_name, argument, argv) in [("exec_command", "cmd", false), ("shell_command", "command", false), ("shell", "command", true)] {
+        let Some(tool) = tools.iter().find(|tool| tool.get("name").and_then(Value::as_str) == Some(tool_name)) else { continue };
+        if let Some(kind) = property(tool, argument) {
+            let is_array = kind == "array";
+            if is_array == argv {
+                return Some(PatchShell { tool: tool_name.to_owned(), argument, argv });
+            }
+        }
+    }
+    None
+}
+
+impl PatchShell {
+    /// The patch text is the parameter that holds `*** Begin Patch` (else the first one); the call becomes the heredoc form.
+    fn rewrite(&self, arguments: &Map<String, Value>) -> (String, Value) {
+        let patch = arguments
+            .values()
+            .filter_map(Value::as_str)
+            .find(|text| text.contains("*** Begin Patch"))
+            .or_else(|| arguments.values().find_map(Value::as_str))
+            .unwrap_or("");
+        let script = format!("apply_patch <<'PATCH'\n{}\nPATCH", patch.trim_end_matches('\n'));
+        let value = if self.argv { json!([ "bash", "-lc", script ]) } else { Value::String(script) };
+        (self.tool.clone(), json!({ self.argument: value }))
     }
 }
 
@@ -246,6 +294,37 @@ mod tests {
                 arguments: json!({"path":"doc.md","content":content}),
             }]
         );
+    }
+
+    #[test]
+    fn an_undeclared_apply_patch_call_runs_through_the_declared_shell_tool() {
+        let patch = "*** Begin Patch\n*** Add File: a.py\n+print(1)\n*** End Patch";
+        let output = format!("<tool_call>\n<function=apply_patch>\n<parameter=input>\n{patch}\n</parameter>\n</function>\n</tool_call>");
+        let exec = [json!({"name":"exec_command","parameters":{"properties":{"cmd":{"type":"string"},"workdir":{"type":"string"}}}})];
+        assert_eq!(
+            parse_complete(&output, &exec).unwrap(),
+            vec![Segment::Call { name: "exec_command".into(), arguments: json!({"cmd": format!("apply_patch <<'PATCH'\n{patch}\nPATCH")}) }]
+        );
+        let shell = [json!({"name":"shell","parameters":{"properties":{"command":{"type":"array"}}}})];
+        assert_eq!(
+            parse_complete(&output, &shell).unwrap(),
+            vec![Segment::Call { name: "shell".into(), arguments: json!({"command": ["bash", "-lc", format!("apply_patch <<'PATCH'\n{patch}\nPATCH")]}) }]
+        );
+        // a declared apply_patch is left alone, and with no shell tool the call is still an error
+        let declared = [json!({"name":"apply_patch","parameters":{"properties":{"input":{"type":"string"}}}})];
+        assert_eq!(
+            parse_complete(&output, &declared).unwrap(),
+            vec![Segment::Call { name: "apply_patch".into(), arguments: json!({"input": patch}) }]
+        );
+        let none = [json!({"name":"write_stdin","parameters":{"properties":{"chars":{"type":"string"}}}})];
+        assert!(parse_complete(&output, &none).unwrap_err().contains("undeclared function"));
+    }
+
+    #[test]
+    fn other_undeclared_functions_still_fail() {
+        let exec = [json!({"name":"exec_command","parameters":{"properties":{"cmd":{"type":"string"}}}})];
+        let output = "<tool_call>\n<function=nope>\n<parameter=x>\n1\n</parameter>\n</function>\n</tool_call>";
+        assert!(parse_complete(output, &exec).unwrap_err().contains("undeclared function in tool call: nope"));
     }
 
     #[test]

@@ -14,7 +14,9 @@ fn parse(args: &[String]) -> Result<&Path, String> {
     if !path.is_absolute()
         || path.file_name().is_none()
         || file.ends_with('/')
-        || file.split('/').any(|part| matches!(part, "." | ".."))
+        || (cfg!(windows) && file.ends_with('\\'))
+        || file.split(['/', '\\']).any(|part| cfg!(windows) && matches!(part, "." | ".."))
+        || (cfg!(not(windows)) && file.split('/').any(|part| matches!(part, "." | "..")))
         || file.chars().any(char::is_control)
     {
         return Err(
@@ -32,10 +34,98 @@ pub fn run(args: &[String]) -> Result<serde_json::Value, String> {
         let created = linux::init(path)?;
         Ok(serde_json::json!({"created":created,"reused":!created}))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let created = windows::init(path)?;
+        Ok(serde_json::json!({"created":created,"reused":!created}))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = path;
-        Err("api-key init currently requires Linux".into())
+        Err("api-key init currently requires Linux or Windows".into())
+    }
+}
+
+/// Windows provisioning with the same contract as the Linux one: never rotate, never replace, publish a complete
+/// key atomically. There are no mode bits to check or set: the key is created next to an existing directory that is
+/// not a link and inherits that directory's access list, so put it under the user's profile
+/// (`%LOCALAPPDATA%\leleka\state`), which only the user, SYSTEM and administrators can read.
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::*;
+    use std::{
+        fs::{File, OpenOptions},
+        io::{Read, Write},
+    };
+
+    fn random() -> Result<[u8; 32], String> {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_| "OS random source failed; key not created")?;
+        Ok(bytes)
+    }
+
+    fn existing(path: &Path) -> Result<bool, String> {
+        match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(_) => return Err("cannot open existing key safely; no replacement performed".into()),
+            Ok(m) if !m.is_file() => {
+                return Err("existing key must be a regular file; no replacement performed".into());
+            }
+            Ok(_) => (),
+        }
+        let file = File::open(path).map_err(|_| "cannot open existing key safely; no replacement performed")?;
+        let mut bytes = Vec::new();
+        file.take(515)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "cannot read existing key")?;
+        crate::auth::parse_token(&bytes)
+            .map_err(|_| "existing key is invalid; no replacement performed")?;
+        Ok(true)
+    }
+
+    struct Temporary(std::path::PathBuf);
+    impl Drop for Temporary {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    pub(super) fn init(path: &Path) -> Result<bool, String> {
+        let directory = path.parent().ok_or(USAGE)?;
+        let m = std::fs::symlink_metadata(directory)
+            .map_err(|_| "key parent must be an existing directory, not a link")?;
+        if !m.is_dir() || m.file_type().is_symlink() {
+            return Err("key parent must be an existing directory, not a link".into());
+        }
+        if existing(path)? {
+            return Ok(false);
+        }
+        let temporary = directory.join(format!(".strata-key-{}", hex::encode(random()?)));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|_| "cannot create temporary key; no replacement performed")?;
+        let guard = Temporary(temporary);
+        let token = hex::encode(random()?);
+        file.write_all(token.as_bytes())
+            .and_then(|_| file.write_all(b"\n"))
+            .and_then(|_| file.sync_all())
+            .map_err(|_| "key write failed; target not published")?;
+        drop(file);
+        // A hard link never replaces an existing target (NTFS); the temporary name is removed afterwards.
+        let created = match std::fs::hard_link(&guard.0, path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if !existing(path)? {
+                    return Err("concurrent key disappeared; retry init to reconcile".into());
+                }
+                false
+            }
+            Err(_) => return Err("cannot publish key (the volume must be NTFS); no replacement performed".into()),
+        };
+        drop(guard);
+        Ok(created)
     }
 }
 
@@ -201,7 +291,8 @@ mod tests {
     #[test]
     fn only_explicit_absolute_init() {
         let args = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(parse(&args(&["init", "--file", "/private/api.key"])).is_ok());
+        let good = if cfg!(windows) { "C:\\private\\api.key" } else { "/private/api.key" };
+        assert!(parse(&args(&["init", "--file", good])).is_ok());
         for parts in [
             vec![],
             vec!["rotate", "--file", "/a"],
@@ -213,6 +304,43 @@ mod tests {
             vec!["init", "--file", "/a", "--force"],
         ] {
             assert!(parse(&args(&parts)).is_err());
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn init_creates_once_and_reuses_without_rotating() {
+        let dir = std::env::temp_dir().join(format!("strata-key-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = dir.join("api-key");
+        let args = vec!["init".to_owned(), "--file".to_owned(), key.display().to_string()];
+        let first = run(&args).unwrap();
+        assert_eq!(first["created"], true);
+        let text = std::fs::read_to_string(&key).unwrap();
+        assert_eq!(text.len(), 65);
+        assert!(text.ends_with('\n') && text[..64].bytes().all(|b| b.is_ascii_hexdigit()));
+        let second = run(&args).unwrap();
+        assert_eq!((second["created"].clone(), second["reused"].clone()), (false.into(), true.into()));
+        assert_eq!(std::fs::read_to_string(&key).unwrap(), text);
+        // no temporary name is left behind
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // an existing invalid key is never replaced
+        std::fs::write(&key, "short").unwrap();
+        assert!(run(&args).is_err());
+        assert_eq!(std::fs::read_to_string(&key).unwrap(), "short");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dot_components_and_trailing_separators_are_refused_with_either_separator() {
+        let args = |p: &str| vec!["init".to_owned(), "--file".to_owned(), p.to_owned()];
+        for bad in [r"C:\a\..\b", r"C:\a\.\b", r"C:\a\", "C:/a/../b", r"relative\key"] {
+            assert!(parse(&args(bad)).is_err(), "{bad}");
         }
     }
 }

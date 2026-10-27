@@ -1,0 +1,460 @@
+{
+ "source": "serve/frontend.py openai_to_messages / anthropic_to_messages + chat_template.jinja",
+ "cases": [
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "what is this?"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoB",
+         "detail": "high"
+        }
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\nwhat is this?<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoB"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoC"
+        }
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoC"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": "data:image/png;base64,iVBORw0KGgoD"
+       },
+       {
+        "type": "text",
+        "text": "after"
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>after<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoD"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "a"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoE"
+        }
+       },
+       {
+        "type": "text",
+        "text": "b"
+       },
+       {
+        "type": "image_url",
+        "image_url": "data:image/png;base64,iVBORw0KGgoF"
+       },
+       {
+        "type": "text",
+        "text": "c"
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\na<|vision_start|><|image_pad|><|vision_end|>b<|vision_start|><|image_pad|><|vision_end|>c<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoE",
+    "data:image/png;base64,iVBORw0KGgoF"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "be brief"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoG"
+        }
+       },
+       {
+        "type": "text",
+        "text": "x"
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>system\nbe brief<|im_end|>\n<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>x<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoG"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "first"
+     },
+     {
+      "role": "assistant",
+      "content": "ok"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "again"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoH"
+        }
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\nfirst<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nok<|im_end|>\n<|im_start|>user\nagain<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoH"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoI"
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "a cat"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoJ"
+        }
+       },
+       {
+        "type": "text",
+        "text": "and?"
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\na cat<|im_end|>\n<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>and?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoI",
+    "data:image/png;base64,iVBORw0KGgoJ"
+   ]
+  },
+  {
+   "dialect": "chat",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "the docs say <|image_pad|> marks an image"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgoK"
+        }
+       }
+      ]
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "prompt": "<|im_start|>user\nthe docs say <|image_pad|> marks an image<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoK"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgoL"
+        }
+       },
+       {
+        "type": "text",
+        "text": "describe"
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>describe<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoL"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "describe"
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/jpeg",
+         "data": "iVBORw0KGgoM"
+        }
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    },
+    "system": "be brief"
+   },
+   "prompt": "<|im_start|>system\nbe brief<|im_end|>\n<|im_start|>user\ndescribe<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/jpeg;base64,iVBORw0KGgoM"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgoN"
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgoO"
+        }
+       },
+       {
+        "type": "text",
+        "text": "compare"
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|><|vision_start|><|image_pad|><|vision_end|>compare<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoN",
+    "data:image/png;base64,iVBORw0KGgoO"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "look"
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "url",
+         "url": "data:image/png;base64,iVBORw0KGgoP"
+        }
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "prompt": "<|im_start|>user\nlook<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoP"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image",
+        "source": {
+         "type": "url",
+         "url": "data:image/png;base64,iVBORw0KGgoQ"
+        }
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "prompt": "<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoQ"
+   ]
+  },
+  {
+   "dialect": "messages",
+   "request": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "first"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBORw0KGgoR"
+        }
+       },
+       {
+        "type": "text",
+        "text": "now this"
+       }
+      ]
+     }
+    ],
+    "thinking": {
+     "type": "disabled"
+    }
+   },
+   "prompt": "<|im_start|>user\nfirst<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nok<|im_end|>\n<|im_start|>user\n<|vision_start|><|image_pad|><|vision_end|>now this<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+   "images": [
+    "data:image/png;base64,iVBORw0KGgoR"
+   ]
+  }
+ ]
+}

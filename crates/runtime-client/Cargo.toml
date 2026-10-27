@@ -1,0 +1,28 @@
+[package]
+name = "leleka-runtime-client"
+version = "0.1.0"
+description = "Client side of the leleka.runtime.v1 gRPC contract: wire messages, validated client, and a Backend that attaches to a running leleka-inference"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-backend-api = { path = "../backend-api" }
+prost = "0.14"
+tokio = { version = "1", features = ["rt", "time", "sync", "net"] }
+tonic = "0.14.6"
+tonic-prost = "0.14.6"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+protoc-bin-vendored = "3"
+tonic-prost-build = "0.14.6"
+
+[dev-dependencies]
+futures-util = "0.3"
+leleka-backend-api = { path = "../backend-api", features = ["scripted"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "net"] }
+tokio-stream = { version = "0.1", features = ["net", "sync"] }
+
+[lints]
+workspace = true

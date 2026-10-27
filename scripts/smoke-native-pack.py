@@ -130,7 +130,8 @@ def main():
         source = root / 'failure.gguf'
         cases = []
         t = fixtures(); t[0] = (*t[0][:3], struct.pack('<f', 1.00001) * 512); cases.append(t)
-        t = fixtures(); t[3] = (*t[3][:3], struct.pack('<2f', 1.00001, -2)); cases.append(t)
+        # (an inexact F32 ple_conv1d is NOT a failure: iq_pack.py narrows it and records exact=false; see
+        #  scripts/offline/diff_native_pack.py, which compares the two on every such case)
         t = fixtures(); t.pop(); cases.append(t)  # missing expert role
         t = fixtures(); t[-1] = (t[-1][0], [512, 128, 2], *t[-1][2:]); cases.append(t)
         t = fixtures(); t[0] = (*t[0][:3], struct.pack('<f', float('inf')) * 512); cases.append(t)

@@ -10,6 +10,7 @@ rust-version.workspace = true
 aho-corasick = "1.1"
 fancy-regex = "0.19"
 leleka-gguf = { path = "../gguf" }
+regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

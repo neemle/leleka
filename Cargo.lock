@@ -1252,6 +1252,13 @@ name = "leleka-backend-api"
 version = "0.1.0"
 
 [[package]]
+name = "leleka-context"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "leleka-cpu-kernels"
 version = "0.1.0"
 dependencies = [
@@ -1274,6 +1281,40 @@ dependencies = [
  "leleka-gguf",
  "leleka-gptoss",
  "leleka-tokenizer",
+]
+
+[[package]]
+name = "leleka-cuda-driver"
+version = "0.1.0"
+dependencies = [
+ "leleka-context",
+ "leleka-experimental-ref",
+ "leleka-libc-shim",
+ "leleka-model-format",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "leleka-deploy"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "leleka-memory",
+ "leleka-model-format",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "leleka-experimental-ref"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -1358,6 +1399,45 @@ dependencies = [
 [[package]]
 name = "leleka-kar-codec"
 version = "0.1.0"
+dependencies = [
+ "leleka-quant-core",
+]
+
+[[package]]
+name = "leleka-libc-shim"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "leleka-memory"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "leleka-model-format"
+version = "0.1.0"
+dependencies = [
+ "leleka-libc-shim",
+ "rustix",
+ "sha2",
+]
+
+[[package]]
+name = "leleka-native-cpu-expert"
+version = "0.1.0"
+dependencies = [
+ "leleka-cuda-driver",
+ "leleka-libc-shim",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "leleka-npu-service"
@@ -1378,10 +1458,81 @@ dependencies = [
 ]
 
 [[package]]
+name = "leleka-offline-tools"
+version = "0.1.0"
+dependencies = [
+ "leleka-model-format",
+ "leleka-tokenizer",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "leleka-openvino"
 version = "0.1.0"
 dependencies = [
  "libloading",
+]
+
+[[package]]
+name = "leleka-quant-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2",
+]
+
+[[package]]
+name = "leleka-runtime"
+version = "0.1.0"
+dependencies = [
+ "leleka-backend-api",
+ "leleka-context",
+ "leleka-cuda-driver",
+ "leleka-experimental-ref",
+ "leleka-memory",
+ "leleka-model-format",
+ "leleka-native-cpu-expert",
+ "leleka-quant-core",
+ "leleka-sampler-ref",
+ "leleka-tokenizer",
+ "minijinja",
+ "minijinja-contrib",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "leleka-runtime-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "leleka-backend-api",
+ "prost",
+ "protoc-bin-vendored",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "uuid",
+]
+
+[[package]]
+name = "leleka-sampler-ref"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "leleka-serving-policy"
+version = "0.1.0"
+dependencies = [
+ "leleka-sampler-ref",
+ "serde_json",
 ]
 
 [[package]]
@@ -1395,6 +1546,7 @@ dependencies = [
  "aho-corasick",
  "fancy-regex",
  "leleka-gguf",
+ "regex-syntax",
  "serde",
  "serde_json",
 ]
@@ -1482,6 +1634,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "memo-map"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5449c8c750f1a07ea702bbd212bd999fceece9b3d1508b17023b3e174583124b"
+
+[[package]]
 name = "metal"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1507,6 +1665,27 @@ name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
+
+[[package]]
+name = "minijinja"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
+dependencies = [
+ "indexmap",
+ "memo-map",
+ "serde",
+]
+
+[[package]]
+name = "minijinja-contrib"
+version = "2.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd3e5f077bc2379f0f7d911e7cfdd921114ed99fc884533dca502944cb355b11"
+dependencies = [
+ "minijinja",
+ "serde",
+]
 
 [[package]]
 name = "mio"
@@ -2571,15 +2750,26 @@ dependencies = [
  "axum",
  "cc",
  "futures-core",
+ "getrandom 0.3.4",
  "hex",
  "http-body",
  "http-body-util",
  "jsonschema",
+ "leleka-backend-api",
  "leleka-gguf",
  "leleka-harmony",
  "leleka-kar-codec",
+ "leleka-memory",
+ "leleka-model-format",
+ "leleka-offline-tools",
+ "leleka-quant-core",
+ "leleka-runtime-client",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
  "leleka-tokenizer",
  "libc",
+ "minijinja",
+ "minijinja-contrib",
  "regex",
  "regex-syntax",
  "reqwest",
@@ -2588,7 +2778,9 @@ dependencies = [
  "sha2",
  "subtle",
  "tokio",
+ "uuid",
  "webpki-root-certs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2598,12 +2790,25 @@ dependencies = [
  "async-stream",
  "axum",
  "futures-util",
+ "hex",
+ "jsonschema",
+ "leleka-backend-api",
+ "leleka-runtime",
+ "leleka-runtime-client",
+ "leleka-sampler-ref",
+ "leleka-serving-policy",
+ "minijinja",
+ "minijinja-contrib",
  "prost",
  "protoc-bin-vendored",
+ "regex",
+ "regex-syntax",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
+ "strata-control",
  "subtle",
  "sysinfo",
  "tokio",

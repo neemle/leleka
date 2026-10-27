@@ -30,13 +30,44 @@ pub(crate) fn publish(source: &Path, destination: &Path) -> io::Result<()> {
             Err(io::Error::last_os_error())
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    // Windows: MoveFileExW without MOVEFILE_REPLACE_EXISTING never replaces anything (std::fs::rename may replace an
+    // empty directory), which is the same atomic no-replace guarantee.
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let (from, to) = (wide(source), wide(destination));
+        // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         let _ = (source, destination);
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "atomic no-replace directory publication requires Linux or macOS",
         ))
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_publication_onto_the_same_destination_is_refused() {
+        let root = std::env::temp_dir().join(format!("strata-publish-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        publish(&root.join("a"), &root.join("dest")).unwrap();
+        assert!(publish(&root.join("b"), &root.join("dest")).is_err());
+        assert!(root.join("b").is_dir() && root.join("dest").is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
 

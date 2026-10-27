@@ -80,6 +80,7 @@ done
             assert code == 200, result
             return result
 
+        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             def start():
                 proc = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs)

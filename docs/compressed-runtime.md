@@ -15,6 +15,25 @@ still checks payload CRCs. The feature is off in ordinary builds.
 `strata_next_kar_ple_probe ARCHIVE 2 ROW...` prints FNV-1a checksums for
 comparison with `strata-next model checksum-kar-row` on the matching part.
 
+### Static CUDA PLE package profile
+
+`scripts/build-static-cuda.sh` accepts only `STRATA_KAR_PLE=0|1`; it defaults
+to `0`. The script always resets the cached PLE, expert-KAR, and PLE-trace
+CMake options explicitly, so reusing a build directory cannot accidentally
+retain those experimental arms. `STRATA_KAR_PLE=1` compiles the existing PLE
+implementation from `gpu/kar`; it does not select a model, archive, PLE level,
+or runtime profile. The private Gitea `hosted_cuda_package` workflow exposes
+this build capability as a separate boolean, defaulting off, and binds the
+selected flags and CUDA architecture into the checksummed package provenance.
+
+The CUDA runtime and C++ runtime are statically linked for the engine build.
+The NVIDIA driver and host glibc remain system dependencies; this is not a
+fully static CUDA executable and does not eliminate driver compatibility.
+The combined outer CLI is separately built for musl. Neither static linking
+nor a PLE-enabled package proves GPU inference, model quality, or a speedup;
+the serving profile must still explicitly select the model's PLE archive,
+level, and cache budget after the separate GPU gates pass.
+
 This arm measures whether PLE transcoding changes whole-model output and task
 quality. It does not load the full compressed model, stage sparse PLE packets
 to CUDA, or establish a model throughput gain. Use the same engine source,
@@ -167,3 +186,8 @@ Record the model digest, archive digest, cache profile, KV format, context lengt
 ## Test-runtime switch
 
 The testing runtime can first receive shadow traffic after a real Linux GPU smoke test proves model loading and a complete text response. Replacing the current test endpoint requires live Responses streaming, cancellation and tool-call integrity, sanitized Codex replay, a verified compressed GPU path, both cache profiles labeled accurately, and a one-step rollback to the current runtime. `without-key` can be tested separately before it is eligible as a default.
+
+## KAR level-decode CUDA port (status)
+
+The Rust runtime now carries an unbuilt CUDA path for decoding NESTED KAR records at runtime levels 2..=5 (kernel source, a fail-closed unpinned driver wrapper, a macOS-verified CPU model of the kernel's addressing, and a pure level/overlay/scratch selection module). Only the CPU model and pure planning code are verified; the nvcc build, PTX pins and GPU smoke are open and there is no performance or quality result. See `docs/experiments/2026-10-14-kar-levels-gpu-port.md`.
+

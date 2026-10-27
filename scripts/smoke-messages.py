@@ -153,6 +153,7 @@ done
         tool = {'name': 'lookup', 'input_schema': {'type': 'object', 'properties': {'key': {'type': 'string'}}}}
         native_tool = {'type': 'function', 'name': 'lookup', 'parameters': tool['input_schema']}
         tool_text = '<tool_call>\n<function=lookup>\n<parameter=key>\nvalue\n</parameter>\n</function>\n</tool_call>'
+        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             try:
@@ -296,12 +297,17 @@ done
                     code, events = request('POST', path, {**base, **extra, 'stream': True})
                     assert code == 200 and events[-1]['type'] == 'error' and not any(e['type'] == 'message_stop' for e in events)
                 before = wire()
-                for extra in [{'thinking': {'type': 'enabled', 'budget_tokens': 10}}, {'stop_sequences': ['END']}, {'top_k': 1},
+                for extra in [{'thinking': {'type': 'enabled', 'budget_tokens': 10}}, {'stop_sequences': ['END']}, {'top_k': -1},
                               {'messages': [{'role': 'assistant', 'content': 'prefix'}]}, {'system': [{'type': 'text', 'text': 'secret', 'cache_control': {'type': 'ephemeral'}}]},
                               {'tools': [{'type': 'web_search', 'name': 'web_search'}]}, {'messages': [{'role': 'user', 'content': [{'type': 'image', 'source': {}}]}]}]:
                     code, value = request('POST', path, {**base, **extra})
                     assert code == 400 and value['type'] == 'error', value
-                    count({**base, **extra}, 400)
+                    # Since the vision port a picture block is countable (one pad per picture, nothing is encoded),
+                    # while generation without an encoder still refuses it.
+                    has_image = any(isinstance(block, dict) and block.get('type') == 'image'
+                                    for message in extra.get('messages', []) if isinstance(message.get('content'), list)
+                                    for block in message['content'])
+                    count({**base, **extra}, 200 if has_image else 400)
                 assert wire() == before and not list((root / 'history').glob('*.json'))
                 (root / 'hold').touch()
                 conn, response = open_request('POST', path, {**base, 'stream': True})

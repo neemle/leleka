@@ -1,0 +1,6133 @@
+{
+ "assets": {
+  "crates/cuda-driver/assets/qwen_qsa_attention.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.964,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.036,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 26737,
+   "committed_ftz_ratio": 0.036,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/assets/qwen_qsa_attention.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/assets/qwen_qsa_attention.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/assets/qwen_qsa_attention_native.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.071,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.929,
+     "ok": true
+    }
+   },
+   "committed_bytes": 3139,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/assets/qwen_qsa_attention_native.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/assets/qwen_qsa_attention_native.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/assets/qwen_qsa_native.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.009,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.991,
+     "ok": true
+    }
+   },
+   "committed_bytes": 31598,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/assets/qwen_qsa_native.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/assets/qwen_qsa_native.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/assets/qwen_qsa_select.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 41468,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/assets/qwen_qsa_select.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/assets/qwen_qsa_select.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/bf16_f32_mmvf.ptx": {
+   "committed_bytes": 5980,
+   "committed_isa": "9.0",
+   "committed_nvcc": null,
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/bf16_f32_mmvf.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/device_poison.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120"
+     ],
+     "ftz_ratio": null,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 870,
+   "committed_ftz_ratio": null,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/device_poison.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/device_poison.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_cvec.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 28943,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_cvec.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_cvec.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_keyless.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 3760,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_keyless.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_keyless.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_kv_q4.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 36319,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_kv_q4.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_kv_q4.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_kv_q8.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 32973,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_kv_q8.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_kv_q8.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_kv_stream.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": null,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 34329,
+   "committed_ftz_ratio": null,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_kv_stream.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_kv_stream.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/experimental_qsa_attn.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 128247,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/experimental_qsa_attn.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/experimental_qsa_attn.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/gdn_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 35268,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_gdn_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/gdn_fixed.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/gr_batch_preview.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.012,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.988,
+     "ok": true
+    }
+   },
+   "committed_bytes": 24701,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": null,
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_gr_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/gr_batch_preview.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/gr_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.012,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.988,
+     "ok": true
+    }
+   },
+   "committed_bytes": 22739,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": null,
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_gr_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/gr_fixed.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/gr_native_batch.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 29664,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/gr_native_batch.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/gr_native_batch.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/gr_prompt_device.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 46298,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/gr_prompt_device.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/gr_prompt_device.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/head_greedy.ptx": {
+   "committed_bytes": 4291,
+   "committed_isa": "8.7",
+   "committed_nvcc": null,
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/head_greedy.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/iq2_s_q8_1.ptx": {
+   "committed_bytes": 46912,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/iq2_s_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/iq3_native_integer_mma.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 17927,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/iq3_native_integer_mma.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/iq3_native_integer_mma.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/iq3_s_q8_1.ptx": {
+   "committed_bytes": 24712,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/iq3_s_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/iq3_xxs_q8_1.ptx": {
+   "committed_bytes": 15564,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/iq3_xxs_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/iq4_nl_q8_1.ptx": {
+   "committed_bytes": 38554,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/iq4_nl_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/iq4_xs_q8_1.ptx": {
+   "committed_bytes": 62854,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/iq4_xs_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/kar_decode_levels.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--ftz=false",
+      "--prec-div=true",
+      "--prec-sqrt=true",
+      "--fmad=true"
+     ],
+     "ftz_ratio": 0.02,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 18428,
+   "committed_ftz_ratio": 0.02,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/kar_decode_levels.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--ftz=false",
+    "--prec-div=true",
+    "--prec-sqrt=true",
+    "--fmad=true"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/kar_decode_levels.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/kar_ple_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 5210,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_kar_ple_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/kar_ple_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mmq-adaptive-fixup.ptx": {
+   "committed_bytes": 445570,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mmq-adaptive-fixup.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/mmq-adaptive-selected.ptx": {
+   "committed_bytes": 3249625,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mmq-adaptive-selected.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/mmq-fixup-selected.ptx": {
+   "committed_bytes": 183342,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mmq-fixup-selected.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/mmq-original-formats-fixup.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 309892,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mmq_original_formats_fixup.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mmq-original-formats-fixup.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/mmq-original-formats.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 2072448,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mmq_original_formats.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mmq-original-formats.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/mmq-selected.ptx": {
+   "committed_bytes": 955352,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mmq-selected.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/mmq_native_resident_d4.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 5199,
+   "committed_ftz_ratio": null,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mmq_native_resident_d4.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mmq_native_resident_d4.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mmq_original_prefill_misc.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120"
+     ],
+     "ftz_ratio": null,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 5267,
+   "committed_ftz_ratio": null,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mmq_original_prefill_misc.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mmq_original_prefill_misc.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mmq_resident_helpers.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 4045,
+   "committed_ftz_ratio": null,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mmq_resident_helpers.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mmq_resident_helpers.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/moe_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 24983,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_moe_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/moe_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/moe_group_down_iq4_nl.ptx": {
+   "committed_bytes": 8620,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_down_iq4_nl.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_down_q2_0.ptx": {
+   "committed_bytes": 13458,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_down_q2_0.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq2_s.ptx": {
+   "committed_bytes": 42048,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq2_s.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq3_s.ptx": {
+   "committed_bytes": 25114,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq3_s.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq3_s_nc4.ptx": {
+   "committed_bytes": 36382,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq3_s_nc4.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq3_xxs.ptx": {
+   "committed_bytes": 16161,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq3_xxs.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq4_xs.ptx": {
+   "committed_bytes": 63256,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq4_xs.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_iq4_xs_nc4.ptx": {
+   "committed_bytes": 74210,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_iq4_xs_nc4.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_group_swiglu.ptx": {
+   "committed_bytes": 4684,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/moe_group_swiglu.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/moe_route_top10.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.932,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.068,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 61900,
+   "committed_ftz_ratio": 0.068,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/moe_route_top10.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/moe_route_top10.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_attention_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 75847,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_mtp_attention_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_attention_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.038,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.962,
+     "ok": true
+    }
+   },
+   "committed_bytes": 15190,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_mtp_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_fixed.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/mtp_gr_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 103348,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_mtp_gr_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_gr_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_attention.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 54452,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_attention.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_attention.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_bf16.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 461120,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_bf16.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_bf16.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_checks.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.998,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.002,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 115740,
+   "committed_ftz_ratio": 0.002,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_checks.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_checks.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_combine.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 12958,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_combine.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_combine.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_coupled.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 482063,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_coupled.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_coupled.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_element.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.988,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.012,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 54956,
+   "committed_ftz_ratio": 0.012,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_element.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_element.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 422848,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/mtp_original_full_fused_gr.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_fused_gr.ptx",
+   "reason": "no candidate reproduced the sealed entry set: precise: entries differ; fast-math: entries differ"
+  },
+  "crates/cuda-driver/src/mtp_original_full_gr_norm.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 29069,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mtp_original_full_gr_norm.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_gr_norm.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mtp_original_full_gr_post.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 35821,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mtp_original_full_gr_post.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_gr_post.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mtp_original_full_gr_write.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.976,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.024,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 133910,
+   "committed_ftz_ratio": 0.024,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_gr_write.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_gr_write.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_head_iq.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 792363,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/mtp_original_full_head_iq.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_head_iq.ptx",
+   "reason": "no candidate reproduced the sealed entry set: precise: entries differ; fast-math: entries differ"
+  },
+  "crates/cuda-driver/src/mtp_original_full_head_native.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": false,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 7457890,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/mtp_original_full_head_native.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_head_native.ptx",
+   "reason": "no candidate reproduced the sealed entry set: plan: entries differ"
+  },
+  "crates/cuda-driver/src/mtp_original_full_head_sampler.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 504479,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/mtp_original_full_head_sampler.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_head_sampler.ptx",
+   "reason": "no candidate reproduced the sealed entry set: precise: entries differ; fast-math: entries differ"
+  },
+  "crates/cuda-driver/src/mtp_original_full_qnorm.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.995,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.005,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 36079,
+   "committed_ftz_ratio": 0.005,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_qnorm.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_qnorm.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_qsa_gate.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.984,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.016,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 26053,
+   "committed_ftz_ratio": 0.016,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_qsa_gate.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_qsa_gate.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_quant80.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 96194,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_quant80.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_quant80.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_router.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 107477,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mtp_original_full_router.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_router.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 159038,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_router_legacy.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_router_legacy.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_s2.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.997,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.003,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 408620,
+   "committed_ftz_ratio": 0.003,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_s2.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_s2.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_shared.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 45827,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_shared.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_shared.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_full_verify.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 179130,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_full_verify.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_full_verify.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_kv.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 16734,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_kv.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_kv.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_prefill.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.996,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.004,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 68280,
+   "committed_ftz_ratio": 0.004,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_prefill_embedding.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 847405,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill_embedding.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill_embedding.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_prefill_fixup.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 325813,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill_fixup.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill_fixup.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_prefill_mmq.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 1850087,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill_mmq.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill_mmq.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_prefill_quant.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 1343875,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_prefill_quant.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_prefill_quant.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_original_session_legacy_rope.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 12202,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mtp_original_session_legacy_rope.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_session_legacy_rope.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mtp_original_session_native_rope.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 10518,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/mtp_original_session_native_rope.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_session_native_rope.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/mtp_original_tail.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.998,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.002,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 115740,
+   "committed_ftz_ratio": 0.002,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/mtp_original_tail.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_original_tail.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/mtp_s2_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 103812,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/offline_mtp_s2_kernel.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/mtp_s2_fixed.ptx",
+   "reason": "no candidate reproduced the sealed entry set: precise: entries differ; fast-math: entries differ"
+  },
+  "crates/cuda-driver/src/mtp_s2_full_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 142044,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_mtp_s2_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/mtp_s2_full_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/native_flash_attn.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 208590,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/native_flash_attn.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/native_flash_attn.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/native_head_iq.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 752985,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/native_head_iq.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/native_head_iq.ptx",
+   "reason": "no candidate reproduced the sealed entry set: plan: entries differ"
+  },
+  "crates/cuda-driver/src/native_head_native.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 7397247,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/native_head_native.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/native_head_native.ptx",
+   "reason": "no candidate reproduced the sealed entry set: plan: entries differ"
+  },
+  "crates/cuda-driver/src/native_head_sampler.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 497891,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/native_head_sampler.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/native_head_sampler.ptx",
+   "reason": "no candidate reproduced the sealed entry set: plan: entries differ"
+  },
+  "crates/cuda-driver/src/offline_gdn_fused_t1.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 51663,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_gdn_fused_t1_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/offline_gdn_fused_t1.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/offline_gdn_prefill.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 52304,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_gdn_prefill_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/offline_gdn_prefill.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/offline_moe_prefill.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.938,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.062,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 71011,
+   "committed_ftz_ratio": 0.062,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_moe_prefill_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/offline_moe_prefill.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/offline_native_dequant_f16.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 58080,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_native_dequant_f16_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/offline_native_dequant_f16.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/original_sampler.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 475755,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/original_sampler.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/original_sampler.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/original_verify.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 154200,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/original_verify.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/original_verify.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/original_verify_qsa.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 19585,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/original_verify_qsa.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/original_verify_qsa.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/original_verify_window_moe_experts.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 991906,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/original_verify_window_moe_experts.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/original_verify_window_moe_experts.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/original_verify_window_qsa_gate.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 2232,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/original_verify_window_qsa_gate.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/original_verify_window_qsa_gate.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/ple_bf16_pack.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 8276,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/ple_bf16_pack.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/ple_bf16_pack.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/ple_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.98,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.02,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 30868,
+   "committed_ftz_ratio": 0.02,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_ple_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/ple_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/ple_native_batch.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 19699,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/ple_native_batch.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/ple_native_batch.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/ple_prompt_device.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.974,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.026,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 19418,
+   "committed_ftz_ratio": 0.026,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/ple_prompt_device.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/ple_prompt_device.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/ple_value_full_fixed.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 5199,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/offline_ple_value_full_kernel.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/ple_value_full_fixed.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/q2_0_q8_1.ptx": {
+   "committed_bytes": 18542,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q2_0_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q4_k_q8_1.ptx": {
+   "committed_bytes": 28282,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q4_k_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q5_k_q8_1.ptx": {
+   "committed_bytes": 33608,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q5_k_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q6_batch_preview.ptx": {
+   "committed_bytes": 28112,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q6_batch_preview.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q6_k_q8_1.ptx": {
+   "committed_bytes": 26986,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q6_k_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q8_0_q8_1.ptx": {
+   "committed_bytes": 21418,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q8_0_q8_1.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/q8_1_quantize.ptx": {
+   "committed_bytes": 7200,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/q8_1_quantize.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/qsa_decode_postops.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 12390,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/qsa_decode_postops.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_decode_postops.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/qsa_native_batch.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.909,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.091,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 4566,
+   "committed_ftz_ratio": 0.091,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_native_batch.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_native_batch.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/qsa_native_decode.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 55720,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_native_decode.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_native_decode.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/qsa_native_gate.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.1,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.9,
+     "ok": true
+    }
+   },
+   "committed_bytes": 1356,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_native_gate.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_native_gate.ptx",
+   "reason": null,
+   "recipe": "fast-math"
+  },
+  "crates/cuda-driver/src/qsa_prompt_attention.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.97,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.03,
+     "ok": true
+    }
+   },
+   "committed_bytes": 96184,
+   "committed_ftz_ratio": 0.03,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_prompt_attention.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_attention.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 216290,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/qsa_prompt_attention_variants.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_attention_variants.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/qsa_prompt_device_gate.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.9,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.1,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 2382,
+   "committed_ftz_ratio": 0.1,
+   "committed_isa": "9.0",
+   "committed_nvcc": "13.0.88",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_prompt_device_gate.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_device_gate.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/qsa_prompt_indexer.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 30560,
+   "committed_ftz_ratio": 1.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/qsa_prompt_indexer.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--use_fast_math"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_indexer.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/qsa_prompt_kv.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 12143,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_prompt_kv.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_kv.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/qsa_prompt_postops.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.007,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 21830,
+   "committed_ftz_ratio": 0.007,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_prompt_postops.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_postops.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/qsa_prompt_resolver.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "--ptx",
+      "-std=c++17",
+      "-O3",
+      "-arch=sm_120",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+     ],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 23782,
+   "committed_ftz_ratio": null,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/qsa_prompt_resolver.cu",
+   "flags": [
+    "--ptx",
+    "-std=c++17",
+    "-O3",
+    "-arch=sm_120",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_resolver.ptx",
+   "reason": null,
+   "recipe": "plan"
+  },
+  "crates/cuda-driver/src/qsa_prompt_select.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": 1.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 1.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": false,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 97179,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "cu": "crates/cuda-driver/src/qsa_prompt_select.cu",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/qsa_prompt_select.ptx",
+   "reason": "no candidate reproduced the sealed entry set: precise: entries differ; fast-math: entries differ"
+  },
+  "crates/cuda-driver/src/qsa_selected_kv.ptx": {
+   "candidates": {
+    "fast-math": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--use_fast_math"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    },
+    "precise": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120",
+      "-std=c++17",
+      "--fmad=true",
+      "--ftz=false"
+     ],
+     "ftz_ratio": null,
+     "includes": [
+      "engine/strata/include",
+      "engine/strata/third_party/ggml",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+      "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+      "engine/strata/src"
+     ],
+     "masked_exact": false,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 3842,
+   "committed_ftz_ratio": null,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "entries+flag-mode",
+   "cu": "crates/cuda-driver/src/qsa_selected_kv.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120",
+    "-std=c++17",
+    "--fmad=true",
+    "--ftz=false"
+   ],
+   "includes": [
+    "engine/strata/include",
+    "engine/strata/third_party/ggml",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-cuda",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-include",
+    "crates/cuda-driver/src/third_party/llamacpp/ggml-src",
+    "engine/strata/src"
+   ],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/qsa_selected_kv.ptx",
+   "reason": null,
+   "recipe": "precise"
+  },
+  "crates/cuda-driver/src/quantize-d4-selected.ptx": {
+   "committed_bytes": 102237,
+   "committed_isa": "8.7",
+   "committed_nvcc": "12.8.93",
+   "confidence": "-",
+   "method": "none",
+   "ptx": "crates/cuda-driver/src/quantize-d4-selected.ptx",
+   "reason": "no .cu for this PTX"
+  },
+  "crates/cuda-driver/src/s_gemv_legacy.ptx": {
+   "candidates": {
+    "plan": {
+     "entries_equal": true,
+     "flags": [
+      "-ptx",
+      "-O3",
+      "-arch=sm_120"
+     ],
+     "ftz_ratio": 0.0,
+     "includes": [],
+     "masked_exact": true,
+     "mode_error": 0.0,
+     "ok": true
+    }
+   },
+   "committed_bytes": 303521,
+   "committed_ftz_ratio": 0.0,
+   "committed_isa": "9.2",
+   "committed_nvcc": "13.2.86",
+   "confidence": "exact",
+   "cu": "crates/cuda-driver/src/s_gemv_legacy.cu",
+   "flags": [
+    "-ptx",
+    "-O3",
+    "-arch=sm_120"
+   ],
+   "includes": [],
+   "method": "recompile",
+   "ptx": "crates/cuda-driver/src/s_gemv_legacy.ptx",
+   "reason": null,
+   "recipe": "plan"
+  }
+ },
+ "nvcc": "Cuda compilation tools, release 13.2, V13.2.86",
+ "schema": 1,
+ "source_arch": "sm_120",
+ "tool": "scripts/gpu-bringup/sm86_assets.py infer"
+}

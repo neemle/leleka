@@ -35,6 +35,28 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pkg.snapshot(source, self.root / pin, pin)
 
+    def test_build_feature_receipt_is_pinned_strict_and_linkage_safe(self):
+        revision = 'a' * 40
+        features = {'schema_version': 1, 'source_revision': revision,
+                    'cuda_architectures': '120',
+                    'features': {'cuda': True, 'cuda_static_runtime': True, 'cxx_static_runtime': True, 'kar_ple': True,
+                                 'kar_experts': False, 'ple_trace': False}}
+        path = self.root / 'BUILD-FEATURES.json'
+        path.write_text(json.dumps(features, sort_keys=True, indent=2) + '\n')
+        parsed, digest = pkg.build_features(path, revision)
+        self.assertEqual(parsed, features)
+        self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, 'source-mismatched'):
+            pkg.build_features(path, 'b' * 40)
+        features['features']['kar_experts'] = True
+        path.write_text(json.dumps(features, sort_keys=True, indent=2) + '\n')
+        with self.assertRaisesRegex(ValueError, 'contract'):
+            pkg.build_features(path, revision)
+        path.unlink()
+        path.symlink_to('/dev/null')
+        with self.assertRaises(OSError):
+            pkg.build_features(path, revision)
+
     def test_snapshot_rejects_oversize_and_nonregular_without_block(self):
         source = self.root / 'engine'
         source.write_bytes(b'over limit')
@@ -116,6 +138,38 @@ class PackageTests(unittest.TestCase):
                 pkg.assemble(args)
             build.assert_not_called()
         self.assertEqual((output / 'old').read_text(), 'keep')
+
+    def test_assembly_records_workspace_lock_digest(self):
+        from types import SimpleNamespace
+        engine = self.root / 'engine'
+        engine.write_bytes(b'CPU package fixture')
+        workspace_lock = self.root / 'Cargo.lock'
+        workspace_lock.write_text('version = 4\n')
+        target = self.root / 'target'
+        binary = target / pkg.TARGET / 'release/strata-next'
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b'outer executable fixture')
+        args = SimpleNamespace(engine=engine, sha256=pkg.sha256(engine), revision='a' * 40,
+                               output=self.root / 'final', cargo_target_dir=target, cpu_fixture=True)
+        info = {'embedded': True, 'sha256': args.sha256, 'declared_source_revision': args.revision,
+                'bytes': engine.stat().st_size, 'target_os': 'linux', 'target_arch': 'x86_64'}
+        published = {}
+
+        def capture_publication(source, output):
+            published.update(json.loads((source / 'PROVENANCE.json').read_text()))
+
+        with (patch.object(pkg, 'REPO', self.root),
+              patch.object(pkg.platform, 'system', return_value='Linux'),
+              patch.object(pkg.platform, 'machine', return_value='x86_64'),
+              patch.object(pkg, 'source_check'), patch.object(pkg.subprocess, 'run'),
+              patch.object(pkg, 'static_outer', return_value={'fixture': True}),
+              patch.object(pkg, 'run', side_effect=[json.dumps(info), '', 'rustc fixture', 'cargo fixture']),
+              patch.object(pkg, 'publish', side_effect=capture_publication)):
+            pkg.assemble(args)
+        self.assertEqual(published['cargo_lock_sha256'], pkg.sha256(workspace_lock))
+        self.assertFalse(published['gpu_tested'])
+        self.assertFalse(published['model_tested'])
+        self.assertFalse(list(self.root.glob('.final.stage-*')))
 
 
 if __name__ == '__main__':

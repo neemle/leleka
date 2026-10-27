@@ -1,0 +1,33 @@
+// Trusted row-major serial binary32 recurrence, embedded with final NUL.
+.version 7.0
+.target sm_75
+.address_size 64
+
+.visible .entry leleka_matvec_f32(
+    .param .u64 matrix, .param .u64 vector, .param .u64 output,
+    .param .u32 rows, .param .u32 columns )
+{
+    .reg .pred %p<2>; .reg .b32 %r<4>;
+    .reg .b64 %rd<15>; .reg .f32 %f<4>;
+
+    ld.param.u64 %rd0, [matrix]; ld.param.u64 %rd1, [vector];
+    ld.param.u64 %rd2, [output]; ld.param.u32 %r2, [rows]; ld.param.u32 %r3, [columns];
+    mov.u32 %r0, %ctaid.x; mov.u32 %r1, %tid.x;
+    mul.wide.u32 %rd3, %r0, 128; cvt.u64.u32 %rd4, %r1;
+    add.u64 %rd3, %rd3, %rd4; cvt.u64.u32 %rd4, %r2;
+    setp.ge.u64 %p0, %rd3, %rd4; @%p0 bra DONE;
+
+    cvt.u64.u32 %rd5, %r3; mul.lo.u64 %rd6, %rd3, %rd5;
+    mov.u64 %rd7, 0; mov.f32 %f3, 0f00000000;
+LOOP:
+    add.u64 %rd8, %rd6, %rd7; shl.b64 %rd8, %rd8, 2;
+    add.u64 %rd9, %rd0, %rd8; shl.b64 %rd10, %rd7, 2;
+    add.u64 %rd11, %rd1, %rd10;
+    ld.global.f32 %f0, [%rd9]; ld.global.f32 %f1, [%rd11];
+    mul.rn.f32 %f2, %f0, %f1; add.rn.f32 %f3, %f3, %f2;
+    add.u64 %rd7, %rd7, 1; setp.lt.u64 %p1, %rd7, %rd5; @%p1 bra LOOP;
+
+    shl.b64 %rd12, %rd3, 2; add.u64 %rd13, %rd2, %rd12;
+    st.global.f32 [%rd13], %f3;
+DONE: ret;
+}

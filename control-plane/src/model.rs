@@ -93,21 +93,21 @@ pub async fn verify(manifest: &Manifest, output: &Path) -> Result<()> {
     for file in &manifest.files {
         let path = output.join(&file.name);
         verify_one(file, &path).await?;
-        eprintln!("verified {}", path.display());
+        crate::elog!("verified {}", path.display());
     }
     Ok(())
 }
 
-pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
-    fs::create_dir_all(output).await?;
-    preflight_space(manifest, output).await?;
+/// The HTTP client every acquisition path uses: HTTPS with the bundled root set, loopback HTTP for local mirrors and
+/// tests, no redirects to other schemes or with credentials.
+pub(crate) fn http_client() -> Result<Client> {
     // A scratch image and a standalone musl binary may have no host CA store.
     // Keep certificate and hostname verification, with a root set in the binary.
     let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
         .iter()
         .map(|der| reqwest::Certificate::from_der(der.as_ref()))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let client = Client::builder()
+    Ok(Client::builder()
         .tls_certs_only(roots)
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(120))
@@ -128,7 +128,13 @@ pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
                 attempt.error("refusing a non-HTTPS model redirect")
             }
         }))
-        .build()?;
+        .build()?)
+}
+
+pub async fn fetch(manifest: &Manifest, output: &Path) -> Result<()> {
+    fs::create_dir_all(output).await?;
+    preflight_space(manifest, output).await?;
+    let client = http_client()?;
     let hub_token = match std::env::var("HF_TOKEN") {
         Ok(token) if token.is_empty() => None,
         Ok(token) if token.chars().any(char::is_whitespace) => {
@@ -157,7 +163,7 @@ async fn fetch_one_with_retry(
             Ok(()) => return Ok(()),
             Err(error) if attempt < FETCH_ATTEMPTS && retryable_fetch_error(error.as_ref()) => {
                 let delay = Duration::from_secs(1 << (attempt - 1));
-                eprintln!(
+                crate::elog!(
                     "temporary download failure for {} (attempt {attempt}/{FETCH_ATTEMPTS}): {error}; retrying in {}s",
                     file.name,
                     delay.as_secs()
@@ -220,7 +226,7 @@ async fn fetch_one(
     match fs::metadata(&destination).await {
         Ok(_) => {
             verify_one(file, &destination).await?;
-            eprintln!("already verified {}", destination.display());
+            crate::elog!("already verified {}", destination.display());
             return Ok(());
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -282,7 +288,7 @@ async fn fetch_one(
         .await?;
     let mut received = offset;
     let mut progress_at = tokio::time::Instant::now();
-    eprintln!("fetching {}: {received}/{} bytes", file.name, file.size);
+    crate::elog!("fetching {}: {received}/{} bytes", file.name, file.size);
     while let Some(chunk) = response.chunk().await? {
         received = received
             .checked_add(chunk.len() as u64)
@@ -293,7 +299,7 @@ async fn fetch_one(
         writer.write_all(&chunk).await?;
         hasher.update(&chunk);
         if progress_at.elapsed() >= Duration::from_secs(10) {
-            eprintln!(
+            crate::elog!(
                 "fetching {}: {received}/{} bytes ({:.1}%)",
                 file.name,
                 file.size,
@@ -321,7 +327,7 @@ async fn fetch_one(
         return Err(format!("SHA-256 mismatch for {}", file.name).into());
     }
     fs::rename(&partial, &destination).await?;
-    eprintln!("downloaded {}", destination.display());
+    crate::elog!("downloaded {}", destination.display());
     Ok(())
 }
 
@@ -452,6 +458,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
     use tokio::{net::TcpListener, time::timeout};
 
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
+
     #[tokio::test]
     async fn insufficient_space_stops_before_network_or_partial_file() {
         let root = std::env::temp_dir().join(format!(
@@ -476,6 +484,8 @@ mod tests {
         assert!(!root.join("huge.gguf.part").exists());
         fs::remove_dir_all(root).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn interrupted_download_resumes_and_verifies() {
@@ -547,6 +557,8 @@ mod tests {
         fs::remove_dir_all(&base).await.unwrap();
     }
 
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
+
     #[tokio::test]
     async fn checksum_mismatch_never_publishes_download() {
         let base = std::env::temp_dir().join(format!(
@@ -604,6 +616,8 @@ mod tests {
         assert!(!base.join("sample.bin").exists());
         fs::remove_dir_all(base).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn transient_server_failure_retries_the_same_partial_download() {
@@ -674,6 +688,8 @@ mod tests {
         assert!(!base.join("sample.bin.part").exists());
         fs::remove_dir_all(base).await.unwrap();
     }
+
+    #[cfg(unix)] // model fetch is an offline tool that needs statvfs
 
     #[tokio::test]
     async fn short_response_resumes_from_new_partial_offset() {

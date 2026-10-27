@@ -20,6 +20,16 @@ class Tests(unittest.TestCase):
                 item=tarfile.TarInfo('component/lib/b');item.type=tarfile.SYMTYPE;item.linkname='a';t.addfile(item)
             out=m.extract(archive,root/'out','component')
             self.assertEqual((out/'lib/b').read_bytes(),b'a')
+    def test_safe_hardlink_and_archive_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);archive=root/'test.tar.xz'
+            with tarfile.open(archive,'w:xz') as t:
+                item=tarfile.TarInfo('component/lib/a');item.size=1;item.mode=0o777;t.addfile(item,io.BytesIO(b'a'))
+                item=tarfile.TarInfo('component/lib/b');item.type=tarfile.LNKTYPE;item.linkname='component/lib/a';t.addfile(item)
+            out=m.extract(archive,root/'out','component')
+            self.assertEqual((out/'lib/b').read_bytes(),b'a')
+            self.assertFalse((out/'lib/a').stat().st_mode & 0o7000)
+            self.assertFalse((out/'lib/a').stat().st_mode & 0o022)
     def test_bad_archive_paths_and_links(self):
         for name,link in [('../escape',None),('/escape',None),('other/file',None),('component/b','../../escape')]:
             with self.subTest(name=name),tempfile.TemporaryDirectory() as tmp:
@@ -30,6 +40,25 @@ class Tests(unittest.TestCase):
                     t.addfile(item)
                 with self.assertRaises((ValueError,tarfile.TarError)):m.extract(archive,root/'out','component')
                 self.assertFalse((root/'escape').exists())
+    def test_reject_link_ancestor_and_hardlink_escape(self):
+        for entries in [
+            [('component/link',tarfile.SYMTYPE,'lib'),('component/link/escape',tarfile.REGTYPE,'')],
+            [('component/file',tarfile.LNKTYPE,'../../escape')],
+        ]:
+            with self.subTest(entries=entries),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);archive=root/'test.tar.xz'
+                with tarfile.open(archive,'w:xz') as t:
+                    for name,kind,link in entries:
+                        item=tarfile.TarInfo(name);item.type=kind
+                        if kind==tarfile.REGTYPE:item.size=1;t.addfile(item,io.BytesIO(b'x'))
+                        else:item.linkname=link;t.addfile(item)
+                with self.assertRaises(ValueError):m.extract(archive,root/'out','component')
+    def test_reject_privileged_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);archive=root/'test.tar.xz'
+            with tarfile.open(archive,'w:xz') as t:
+                item=tarfile.TarInfo('component/file');item.size=1;item.mode=0o4755;t.addfile(item,io.BytesIO(b'x'))
+            with self.assertRaises(ValueError):m.extract(archive,root/'out','component')
     def test_component_merge_rejects_conflict(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);a=root/'a';b=root/'b';a.mkdir();b.mkdir()

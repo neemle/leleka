@@ -1,5 +1,32 @@
 # Build validation
 
+## 2026-10-07 — Gitea Python 3.11 archive validation
+
+- Exact-head Gitea run `2700` (`8ec9ab5bce6442acf3629b3b03967cdc42311918`) ran in
+  `node:24-bookworm` / Debian 12 with Python `3.11.2`. `verify` exposed that
+  `tarfile.extractall(filter="data")` requires Python 3.12; the CUDA bootstrap
+  now validates member paths, link containment, topology, types, and modes before
+  using the Python 3.11-compatible standard-library extractor. No PyPI packages
+  are added for this script.
+- The focused archive suite passed on the same `node:24-bookworm` image. It covers
+  valid file/symlink/hardlink trees, traversal and link-parent attacks, privileged
+  mode rejection, conflicting merges, download integrity, and lock validation.
+- The manual keyless-GPU path is now preceded by a CPU-side input gate and depends
+  on `verify`; a false selection must be resolved as skipped before any GPU runner
+  is eligible. This gate does not execute GPU checks or imply GPU availability.
+- Exact-head Gitea run `2703` (`712de0f6bc4f16686d52c3c98bed2643147178cc`)
+  passed `verify` and the CPU gate; both keyless GPU jobs were skipped. The hosted
+  PLE job exposed that the Docker daemon cannot bind-mount the runner container's
+  `$GITHUB_WORKSPACE`; the build now streams a tracked-source archive into a
+  private Docker volume and supplies the exact source SHA as provenance. The same
+  run found the static CLI target path mismatch and an incomplete scratch-image
+  workspace (missing the root lockfile and local tokenizer workspace crate); the
+  workflow and Dockerfile now use one explicit target directory and include the
+  complete Cargo workspace manifests/sources.
+- Run `2703` produced no hosted package artifact. The new fixes require one fresh
+  exact-head Gitea run; no GPU inference, model-quality or rollback claim follows
+  from these CPU/build checks.
+
 ## 2026-10-03 — experimental PLE quality arm
 
 The imported engine builds on Linux CUDA 13.2/sm_120 with the optional
@@ -834,8 +861,29 @@ invalid archives/receipts and do not require CUDA; only a successful manual
 actual-CUDA job qualifies compilation and packaging. GPU driver loading,
 full-model/MTP inference, quality and clean-node rollback remain separate gates.
 
+PLE-only packaging is selected with Gitea input `hosted_cuda_ple=true`; its job
+uses the CPU runner and hides all GPU devices inside the pinned build container.
+The workflow reads Gitea's raw dispatch inputs as strings and explicitly
+compares each opt-in to `true`, so a false string cannot enqueue GPU jobs.
+
+The Rust installer is pinned separately from the compiler toolchain:
+
+| Dependency | Pin |
+| --- | --- |
+| rustup-init | 1.29.0, SHA-256 `4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10` |
+| rustc / cargo | 1.99.0 from `rust-toolchain.toml` |
+| CUDA toolkit | 13.0.1 manifest; NVCC 13.0.88, component hashes in `deploy/cuda-toolkit.lock.json` |
+| CUDA build image | Ubuntu base digest `f610ab94648195aa356059f5b41d6085c9d4d903c072430cdd1af7bdb646106b`; GCC/G++ 13 |
+
+The runner's `ubuntu-latest` label and job container image are runner
+configuration, not immutable pins; actual OS and apt package versions are
+recorded in artifact provenance. Trigger a private build on a committed branch
+with the Gitea API (input values are strings):
+
 ```sh
-gh workflow run linux.yml --ref COMMITTED_REF -f hosted_cuda_package=true
+tea api --repo para/leleka --login git.vezha.io --method POST \
+  -d '{"ref":"refs/heads/BRANCH","inputs":{"hosted_cuda_ple":"true"}}' \
+  /repos/para/leleka/actions/workflows/linux.yml/dispatches
 ```
 
 ## Native per-user installation (STRA-72)

@@ -1,0 +1,73 @@
+//! Fixed asset `qsa_late.cu`: the prompt QSA selection kernels that replace the position-dependent launches of the indexer
+//! (`qsa_topk_ref`, `qsa_score_scan`) with identical results. Pure data: PTX bytes, entry names, pin, switch.
+use crate::kar_decode_levels::{KarDecodeError, PtxPin, admit_ptx};
+use std::ffi::CStr;
+
+pub(crate) static PTX: &[u8] = concat!(include_str!("qsa_late.ptx"), "\0").as_bytes();
+pub(crate) const ENTRIES: &[&CStr] = &[c"leleka_qsa_topk_fast", c"leleka_qsa_score_scan_fast"];
+pub(crate) const TOPK_FAST: usize = 0;
+pub(crate) const SCORE_SCAN_FAST: usize = 1;
+/// Frozen by `scripts/gpu-bringup/seal_pins.py` after `compile_assets.py` (extra-seal-plan.json, group qsa-late).
+pub(crate) const PIN: PtxPin = PtxPin {
+    source_sha256: [
+        208, 25, 80, 72, 16, 46, 129, 25, 154, 130, 37, 154, 17, 236, 229, 231, 131, 10, 223, 78,
+        195, 186, 51, 69, 96, 27, 62, 126, 194, 56, 225, 28,
+    ],
+    ptx_sha256: [
+        97, 104, 224, 82, 187, 35, 192, 84, 79, 242, 158, 148, 16, 6, 221, 135, 58, 11, 241, 192,
+        174, 241, 152, 40, 9, 31, 86, 99, 67, 10, 235, 145,
+    ],
+};
+pub(crate) fn admit() -> Result<(), KarDecodeError> {
+    admit_ptx(PTX, &PIN)
+}
+/// Per-pass override of the switch for paired A/B passes inside one process (-1: none, 0: original launches, 1: fast).
+static OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_override(value: i8) {
+    OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+/// `LELEKA_QSA_LATE=0` keeps the original selection launches (the A/B arm).
+pub(crate) fn enabled() -> bool {
+    match OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_QSA_LATE").map_or(true, |v| v != "0"))
+}
+/// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with `sm86` on a pre-Blackwell
+/// card loads the retargeted companion (docs/sm86-assets.md) only with `LELEKA_QSA_LATE_SM86=1` (its identity gate has not run on sm_86 hardware:
+/// the cuBLAS-dependent probe `qsa_late::gpu_tests` needs the pinned cuBLAS next to the card) and otherwise keeps the original launches.
+pub(crate) fn usable(context: &crate::Context<'_>) -> bool {
+    if !enabled() || admit().is_err() {
+        return false;
+    }
+    #[cfg(feature = "sm86")]
+    {
+        let Ok(guard) = context.enter() else { return false };
+        let loadable = crate::arch_ptx::loadable(PTX) && (crate::arch_ptx::native_sm120() || std::env::var("LELEKA_QSA_LATE_SM86").is_ok_and(|v| v == "1"));
+        return guard.finish().is_ok() && loadable;
+    }
+    #[cfg(not(feature = "sm86"))]
+    {
+        let _ = context;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_asset_is_the_sealed_one_and_exports_its_entries() {
+        assert!(super::admit().is_ok(), "qsa_late.ptx does not match its pin (re-seal with scripts/gpu-bringup/seal_pins.py)");
+        let text = std::str::from_utf8(&super::PTX[..super::PTX.len() - 1]).expect("PTX is text");
+        for entry in super::ENTRIES {
+            assert!(text.contains(entry.to_str().unwrap()), "entry {entry:?} missing");
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "qsa_late_gpu.rs"]
+mod gpu_tests;

@@ -1,0 +1,271 @@
+//! Closed real chunk route -> finite producer copy -> original ordered combine.
+//! No constructors are exported outside the private resident FFN stage.
+use super::super::moe_down::ResidentPackedDown;
+use super::*;
+
+pub(super) struct GroupOrigin {
+    owner: Rc<()>,
+    expert: u32,
+    pairs: Vec<Pair>,
+    origins: Vec<Rc<DownOrigin>>,
+}
+pub(super) struct SlotPacks<'source, 'session, 'ctx> {
+    owner: Rc<()>,
+    txn: &'source QwenChunkTxn<'session, 'ctx>,
+    binding: &'source ModelBinding,
+    layer: LayerId,
+    rows: &'source [ChunkFfnRow],
+    context: &'ctx Context<'ctx>,
+    scope: &'source DownScope<'ctx>,
+    origins: Vec<Rc<DownOrigin>>,
+    packets: Vec<ResidentPackedDown<'ctx>>,
+}
+fn validate_row(
+    txn: &QwenChunkTxn<'_, '_>,
+    binding: &ModelBinding,
+    layer: LayerId,
+    index: usize,
+    row: &ChunkFfnRow,
+    origin: &Rc<DownOrigin>,
+) -> Result<()> {
+    let global = txn.micro_row_index(index)?;
+    txn.validate_ffn_row(global, layer, row)?;
+    let (token, position) = txn.row_ids(global)?;
+    if !origin.binding.matches(&binding.identity()) || origin.identity != row.row().route.identity()
+    {
+        return Err(Error::IdentityMismatch);
+    }
+    origin.identity.validate(token, position, layer)?;
+    row.row()
+        .validate(&binding.identity(), token, position, layer)
+}
+impl<'source, 'session, 'ctx> SlotPacks<'source, 'session, 'ctx> {
+    pub(super) fn new(
+        txn: &'source QwenChunkTxn<'session, 'ctx>,
+        binding: &'source ModelBinding,
+        layer: LayerId,
+        rows: &'source [ChunkFfnRow],
+        context: &'ctx Context<'ctx>,
+        scope: &'source DownScope<'ctx>,
+    ) -> Result<Self> {
+        if rows.len() != txn.micro_len()?
+            || !(1..=64).contains(&rows.len())
+            || !std::ptr::eq(context, txn.context()?)
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        // Before allocating any private destinations, validate every actual
+        // sealed phase row. Immutable txn/row borrows forbid phase mutation.
+        for (index, row) in rows.iter().enumerate() {
+            let global = txn.micro_row_index(index)?;
+            txn.validate_ffn_row(global, layer, row)?;
+            let (token, position) = txn.row_ids(global)?;
+            row.row()
+                .validate(&binding.identity(), token, position, layer)?;
+        }
+        let mut origins = Vec::new();
+        origins
+            .try_reserve_exact(rows.len())
+            .map_err(|_| Error::InputAllocation)?;
+        let mut packets = Vec::new();
+        packets
+            .try_reserve_exact(rows.len())
+            .map_err(|_| Error::InputAllocation)?;
+        for row in rows {
+            origins.push(Rc::new(DownOrigin {
+                binding: binding.identity(),
+                identity: row.row().route.identity(),
+            }));
+            packets.push(ResidentPackedDown::new(scope)?);
+        }
+        Ok(Self {
+            owner: Rc::new(()),
+            txn,
+            binding,
+            layer,
+            rows,
+            context,
+            scope,
+            origins,
+            packets,
+        })
+    }
+    pub(super) fn group(&self, expert: u32, pairs: &[Pair]) -> Result<GroupOrigin> {
+        if expert >= 512 || !(1..=self.rows.len()).contains(&pairs.len()) {
+            return Err(Error::InvalidExpert);
+        }
+        let mut previous = None;
+        let mut actual = Vec::new();
+        actual
+            .try_reserve_exact(pairs.len())
+            .map_err(|_| Error::InputAllocation)?;
+        let mut origins = Vec::new();
+        origins
+            .try_reserve_exact(pairs.len())
+            .map_err(|_| Error::InputAllocation)?;
+        for pair in pairs {
+            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+            if pair.slot >= K
+                || previous.is_some_and(|old| old >= pair.row)
+                || row.row().route.experts()[pair.slot].get() != expert
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            previous = Some(pair.row);
+            actual.push(*pair);
+            origins.push(Rc::clone(origin));
+        }
+        Ok(GroupOrigin {
+            owner: Rc::clone(&self.owner),
+            expert,
+            pairs: actual,
+            origins,
+        })
+    }
+    fn validate_group(&self, group: &GroupOrigin) -> Result<()> {
+        if !Rc::ptr_eq(&self.owner, &group.owner)
+            || !(1..=self.rows.len()).contains(&group.pairs.len())
+            || group.origins.len() != group.pairs.len()
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        let mut previous = None;
+        for (column, pair) in group.pairs.iter().enumerate() {
+            let row = self.rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            let origin = self.origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+            if !Rc::ptr_eq(origin, &group.origins[column])
+                || pair.slot >= K
+                || previous.is_some_and(|old| old >= pair.row)
+                || row.row().route.experts()[pair.slot].get() != group.expert
+            {
+                return Err(Error::IdentityMismatch);
+            }
+            validate_row(self.txn, self.binding, self.layer, pair.row, row, origin)?;
+            previous = Some(pair.row);
+        }
+        Ok(())
+    }
+    pub(super) fn copy_group(
+        &mut self,
+        group: &GroupOrigin,
+        copy: impl FnOnce(&mut [(u32, &mut DeviceBuffer<'ctx>, u32)]) -> Result<()>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<()> {
+        self.validate_group(group)?;
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        // Iterating unique storage once supplies disjoint exclusive packets.
+        // Genuine group row order is strictly ascending, so producer column
+        // index remains its real inverse route mapping without raw buffer views.
+        let mut selected = Vec::new();
+        selected
+            .try_reserve_exact(group.pairs.len())
+            .map_err(|_| Error::InputAllocation)?;
+        let mut pairs = group.pairs.iter().peekable();
+        for (row, packet) in self.packets.iter_mut().enumerate() {
+            if pairs.peek().is_some_and(|pair| pair.row == row) {
+                let pair = pairs.next().ok_or(Error::IdentityMismatch)?;
+                selected.push((packet, pair.slot));
+            }
+        }
+        if pairs.next().is_some() || selected.len() != group.pairs.len() {
+            return Err(Error::IdentityMismatch);
+        }
+        let txn = self.txn;
+        let binding = self.binding;
+        let layer = self.layer;
+        let rows = self.rows;
+        let origins = &self.origins;
+        ResidentPackedDown::copy_group_with(self.scope, &mut selected, |destinations| {
+            copy(destinations)?;
+            for (column, pair) in group.pairs.iter().enumerate() {
+                let row = rows.get(pair.row).ok_or(Error::IdentityMismatch)?;
+                let origin = origins.get(pair.row).ok_or(Error::IdentityMismatch)?;
+                if !Rc::ptr_eq(origin, &group.origins[column])
+                    || row.row().route.experts()[pair.slot].get() != group.expert
+                {
+                    return Err(Error::IdentityMismatch);
+                }
+                validate_row(txn, binding, layer, pair.row, row, origin)?;
+            }
+            if cancelled() {
+                return Err(Error::Unsupported(Stage::Executor));
+            }
+            Ok(())
+        })
+    }
+    #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
+    pub(super) fn finish_native_micro(
+        &self,cache:&mut MoeWeightCache<'ctx>,
+        finish:&mut super::prompt_finish::NativePromptFinish<'_, 'ctx, '_>,
+        cancelled:&mut impl FnMut()->bool,
+    )->Result<Vec<ExpertReady>>{
+        let mut packets=Vec::new();
+        packets.try_reserve_exact(self.rows.len()).map_err(|_|Error::InputAllocation)?;
+        for(index,packet)in self.packets.iter().enumerate(){
+            validate_row(self.txn,self.binding,self.layer,index,&self.rows[index],&self.origins[index])?;
+            packet.complete(self.scope)?;packets.push(packet);
+        }
+        super::prompt_finish::finish(self.context,self.binding,self.layer,self.rows,
+            self.txn,self.scope,&packets,cache,finish,cancelled)
+    }
+    pub(super) fn finish_row(
+        &self,
+        index: usize,
+        activation: &DeviceBuffer<'_>,
+        cache: &mut MoeWeightCache<'_>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<ExpertReady> {
+        let row = self.rows.get(index).ok_or(Error::IdentityMismatch)?;
+        let origin = self.origins.get(index).ok_or(Error::IdentityMismatch)?;
+        validate_row(self.txn, self.binding, self.layer, index, row, origin)?;
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        let packed = self.packets.get(index).ok_or(Error::IdentityMismatch)?;
+        packed.complete(self.scope)?;
+        let values = if use_shared_tail(cache) {
+            packed.with_completed(self.scope, |packet| {
+                finish_shared_queued(
+                    self.context,
+                    self.binding,
+                    row.row(),
+                    activation,
+                    cache,
+                    self.scope,
+                    origin,
+                    packet,
+                )
+            })?
+        } else {
+            finish_shared_with(
+                self.context,
+                self.binding,
+                row.row(),
+                activation,
+                cache,
+                self.scope,
+                origin,
+                |weights, scaled| packed.combine(self.scope, weights, scaled),
+            )?
+        };
+        validate_row(self.txn, self.binding, self.layer, index, row, origin)?;
+        if cancelled() {
+            return Err(Error::Unsupported(Stage::Executor));
+        }
+        ExpertReady::from_completed(self.binding.identity(), row.row().route.identity(), values)
+    }
+    pub(super) fn close(self) -> Result<()> {
+        let mut result = Ok(());
+        for packet in self.packets {
+            let next = packet.close();
+            if result.is_ok() {
+                result = next;
+            }
+        }
+        result
+    }
+}

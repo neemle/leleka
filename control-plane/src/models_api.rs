@@ -9,10 +9,42 @@ use serde_json::{Value, json};
 
 use crate::app::AppState;
 
-fn record(id: &str) -> Value {
+fn record(id: &str, images: bool) -> Value {
     // No upstream creation/ownership metadata is supplied by the local config.
     // Zero is an explicit unknown timestamp sentinel; local names the deployment.
-    json!({"id":id,"object":"model","created":0,"owned_by":"local"})
+    let mut value = json!({"id":id,"object":"model","created":0,"owned_by":"local"});
+    if images {
+        // Only announced when the encoder runs: the text-only record keeps its documented shape.
+        value["architecture"] =
+            json!({"input_modalities": ["text", "image"], "output_modalities": ["text"]});
+    }
+    value
+}
+
+/// The model and each configured alias (`alias_of` names the model), like the Original; an engine
+/// that is unloaded on purpose says so (`status`) and still lists: it loads on use.
+async fn records(state: &AppState) -> Vec<Value> {
+    let unloaded = state.worker.read().await.state == crate::worker::WorkerState::Unloaded;
+    let mark = |mut value: Value| {
+        if unloaded {
+            value["status"] = json!({"value": "unloaded"});
+        }
+        value
+    };
+    let Some(model) = state.model.as_deref() else {
+        return Vec::new();
+    };
+    let images = state.vision.is_some();
+    let mut out = vec![mark(record(model, images))];
+    if !state.aliases.is_empty() {
+        out[0]["aliases"] = json!(*state.aliases);
+    }
+    for alias in state.aliases.iter() {
+        let mut value = mark(record(alias, images));
+        value["alias_of"] = json!(model);
+        out.push(value);
+    }
+    out
 }
 
 fn query_error(query: Option<String>) -> Option<Response> {
@@ -32,7 +64,7 @@ pub async fn list(State(state): State<AppState>, RawQuery(query): RawQuery) -> R
     if let Some(error) = query_error(query) {
         return error;
     }
-    let data: Vec<_> = state.model.as_deref().map(record).into_iter().collect();
+    let data = records(&state).await;
     Json(json!({"object":"list","data":data})).into_response()
 }
 
@@ -44,8 +76,12 @@ pub async fn retrieve(
     if let Some(error) = query_error(query) {
         return error;
     }
-    if state.model.as_deref() == Some(id.as_str()) {
-        return Json(record(&id)).into_response();
+    if let Some(found) = records(&state)
+        .await
+        .into_iter()
+        .find(|value| value["id"] == id.as_str())
+    {
+        return Json(found).into_response();
     }
     (
         StatusCode::NOT_FOUND,

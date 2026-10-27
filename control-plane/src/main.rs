@@ -1,4 +1,4 @@
-use std::{env, io::Read, path::Path, sync::Arc};
+use std::{env, io::Read, path::Path, sync::Arc, time::Duration};
 
 use tokio::sync::{mpsc, watch};
 
@@ -12,15 +12,36 @@ use strata_control::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
+        [command, sub, rest @ ..] if command == "tools" && sub == "mtp-fetch" => {
+            let code = strata_control::mtp_fetch::cli(rest).await?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
+        [command, rest @ ..] if command == "tools" => {
+            print!("{}", leleka_offline_tools::cli::run(rest)?);
+            Ok(())
+        }
         [command, rest @ ..] if command == "api-key" => {
             println!("{}", strata_control::key_init::run(rest)?);
             Ok(())
         }
-        [model, action, spec, source_flag, source, output_flag, output]
+        [model, action, spec, source_flag, source, output_flag, output, options @ ..]
             if model == "model" && action == "prepare-native-pack"
                 && source_flag == "--source-dir" && output_flag == "--output" => {
             let manifest = strata_control::model::Manifest::from_spec(spec).await?;
-            println!("{}", strata_control::native_pack::prepare(&manifest, Path::new(source), Path::new(output)).await?);
+            let mut pack = strata_control::native_pack::Options::default();
+            let mut options = options.iter();
+            while let Some(flag) = options.next() {
+                match flag.as_str() {
+                    "--compat-bf16" => pack.compat_bf16 = true,
+                    "--experts-bin" => pack.experts_bin = true,
+                    "--base" => pack.base = Some(options.next().ok_or("--base needs a pack directory")?.into()),
+                    _ => return Err(format!("unknown prepare-native-pack option {flag}").into()),
+                }
+            }
+            println!("{}", strata_control::native_pack::prepare_with(&manifest, Path::new(source), Path::new(output), &pack).await?);
             Ok(())
         }
         [command, flag, path, defer]
@@ -228,6 +249,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             println!("PLE maximum part elements: {limit}");
             println!("not eligible for serving without a full-model quality gate");
+            Ok(())
+        }
+        [model, action, path] if model == "model" && action == "inspect-metadata" => {
+            // Every key/value as one JSON object; non-finite floats are the strings "nan", "inf", "-inf".
+            let entries = gguf::metadata_entries(Path::new(path))?;
+            println!("{}", strata_control::gguf_json::metadata_json(entries));
             Ok(())
         }
         [model, action, path] if model == "model" && action == "inspect" => {
@@ -756,6 +783,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string(&tokenizer.decode(&ids)?)?);
             Ok(())
         }
+        // Batch forms for the differential harness (scripts/offline/diff_tokenizer.py): one JSON value per line.
+        [model, action] if model == "model" && action == "pre-tokenize-batch" => {
+            for line in std::io::stdin().lines() {
+                let text: String = serde_json::from_str(&line?)?;
+                let pieces = tokenizer::pre_tokenize(&text);
+                println!("{}", serde_json::to_string(&pieces.ok())?);
+            }
+            Ok(())
+        }
+        [model, action, path, rest @ ..]
+            if model == "model"
+                && action == "tokenize-batch"
+                && rest.iter().all(|flag| flag == "--special") =>
+        {
+            let tokenizer = tokenizer::Tokenizer::from_assets(Path::new(path))?;
+            for line in std::io::stdin().lines() {
+                let text: String = serde_json::from_str(&line?)?;
+                let ids = tokenizer.encode(&text, !rest.is_empty()).ok();
+                println!("{}", serde_json::to_string(&ids)?);
+            }
+            Ok(())
+        }
+        // JSON lines {"messages": [...], "tools": [...]|null, "add_generation_prompt": true, "kwargs": {...}} ->
+        // {"ok": "<prompt>"} or {"error": "<message>"}: the pinned chat template, for scripts/offline/diff_chat_template.py.
+        [model, action] if model == "model" && action == "render-chat" => {
+            use strata_control::prompt::{ChatInput, Json, pinned};
+            for line in std::io::stdin().lines() {
+                let request: Json = serde_json::from_str(&line?)?;
+                let array = |key: &str| match request.get(key) {
+                    Some(Json::Array(items)) => Some(items.as_slice()),
+                    _ => None,
+                };
+                let kwargs = match request.get("kwargs") {
+                    Some(Json::Object(fields)) => fields.iter().map(|(k, v)| (k.as_str(), v.clone())).collect(),
+                    _ => Vec::new(),
+                };
+                let rendered = pinned().render(&ChatInput {
+                    messages: array("messages").unwrap_or(&[]),
+                    tools: array("tools"),
+                    add_generation_prompt: !matches!(request.get("add_generation_prompt"), Some(Json::Bool(false))),
+                    kwargs,
+                });
+                println!(
+                    "{}",
+                    match rendered {
+                        Ok(text) => serde_json::json!({"ok": text}),
+                        Err(message) => serde_json::json!({"error": message}),
+                    }
+                );
+            }
+            Ok(())
+        }
+        [model, action, path] if model == "model" && action == "detokenize-batch" => {
+            let tokenizer = tokenizer::Tokenizer::from_assets(Path::new(path))?;
+            for line in std::io::stdin().lines() {
+                let ids: Vec<u32> = serde_json::from_str(&line?)?;
+                println!("{}", serde_json::to_string(&tokenizer.decode(&ids).ok())?);
+            }
+            Ok(())
+        }
         [version] if version == "--version" || version == "-V" => {
             println!("strata-next {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -765,7 +852,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             print!("{}", include_str!("../third_party/ggml/LICENSE"));
             Ok(())
         }
-        _ => Err("usage: strata-next [service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR|service-switch reconcile --catalog FILE --state-dir DIR --expected-journal-sha SHA256|api-key init --file ABSOLUTE_PATH|serve [--config FILE]|provision --config FILE [--defer-memory-check]|check-config [--config FILE]|wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]|service-control status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE]|service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] [--start|--start-ready --ready-url ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|doctor|engine-info|engine-help|--ggml-license|model prepare-native-pack MANIFEST --source-dir DIR --output DIR|model smoke-fixture --output FILE.kar|model fetch MANIFEST --output DIR|model verify MANIFEST --output DIR|model ensure-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model export-tensor-f32 FILE.gguf TENSOR --output FILE.f32|model inspect FILE.gguf|model index FILE.gguf [--hash]|model derive-iq3-identity FILE.gguf|model derive-mixed-identity FILE.gguf|model derive-sharded-identity MANIFEST --source-dir DIR|model prepare-f32-preview FILE.gguf --output FILE.kar --levels N|model prepare-iq3-preview FILE.gguf --output FILE.kar --levels N|model prepare-mixed-preview FILE.gguf --output FILE.kar --levels N|model prepare-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model inspect-kar FILE.kar|model plan-kar-memory FILE.kar --level N --budget-mib M|model plan-kar-overlay-memory --base BASE.kar --overlay OVERLAY.kar --base-level N --overlay-level N --budget-mib M|model resolve-kar-overlay --base FILE.kar --overlay FILE.kar|model checksum-kar-preview FILE.kar TENSOR LEVEL|model checksum-kar-row FILE.kar TENSOR LEVEL --row ROW_ID|model verify-kar FILE.kar [--manifest SPEC --source-dir DIR]|model verify-iq3-preview FILE.kar --source FILE.gguf|model verify-mixed-preview FILE.kar --source FILE.gguf|model verify-sharded-preview FILE.kar --manifest SPEC --source-dir DIR|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N --ple-part-elements E|model extract-tokenizer FILE.gguf --output DIR|model tokenize TOKENIZER_DIR TEXT [--special]|model tokenize TOKENIZER_DIR --stdin [--special]|model detokenize TOKENIZER_DIR IDS]".into()),
+        _ => Err("usage: strata-next [service-switch --catalog FILE [--from ID] --to ID --state-dir ABSOLUTE_DIR|service-switch reconcile --catalog FILE --state-dir DIR --expected-journal-sha SHA256|api-key init --file ABSOLUTE_PATH|serve [--config FILE]|provision --config FILE [--defer-memory-check]|check-config [--config FILE]|wait-ready --url LOOPBACK_ORIGIN --model ID [--key-file FILE] [--timeout-s N]|service-control status|start|stop|restart|enable|disable|start-ready|restart-ready|drain-stop|resume --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--ready-url LOOPBACK_ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|service-unit --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE]|service-install --config ABSOLUTE_FILE --working-dir ABSOLUTE_DIR [--env-file ABSOLUTE_FILE] [--unit strata-next[-NAME].service] [--enable] [--start|--start-ready --ready-url ORIGIN --ready-model ID [--ready-key-file FILE] [--ready-timeout-s N]]|doctor|engine-info|engine-help|--ggml-license|model prepare-native-pack MANIFEST --source-dir DIR --output DIR [--compat-bf16] [--experts-bin] [--base BASE_PACK_DIR]|model smoke-fixture --output FILE.kar|model fetch MANIFEST --output DIR|model verify MANIFEST --output DIR|model ensure-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model ensure-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model export-tensor-f32 FILE.gguf TENSOR --output FILE.f32|model inspect FILE.gguf|model inspect-metadata FILE.gguf|model index FILE.gguf [--hash]|model derive-iq3-identity FILE.gguf|model derive-mixed-identity FILE.gguf|model derive-sharded-identity MANIFEST --source-dir DIR|model prepare-f32-preview FILE.gguf --output FILE.kar --levels N|model prepare-iq3-preview FILE.gguf --output FILE.kar --levels N|model prepare-mixed-preview FILE.gguf --output FILE.kar --levels N|model prepare-sharded-preview MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N|model prepare-sharded-streamed MANIFEST --source-dir DIR --output FILE.kar --levels N --ple-part-elements E|model inspect-kar FILE.kar|model plan-kar-memory FILE.kar --level N --budget-mib M|model plan-kar-overlay-memory --base BASE.kar --overlay OVERLAY.kar --base-level N --overlay-level N --budget-mib M|model resolve-kar-overlay --base FILE.kar --overlay FILE.kar|model checksum-kar-preview FILE.kar TENSOR LEVEL|model checksum-kar-row FILE.kar TENSOR LEVEL --row ROW_ID|model verify-kar FILE.kar [--manifest SPEC --source-dir DIR]|model verify-iq3-preview FILE.kar --source FILE.gguf|model verify-mixed-preview FILE.kar --source FILE.gguf|model verify-sharded-preview FILE.kar --manifest SPEC --source-dir DIR|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N|model verify-sharded-streamed FILE.kar --manifest SPEC --source-dir DIR --levels N --ple-part-elements E|model extract-tokenizer FILE.gguf --output DIR|model tokenize TOKENIZER_DIR TEXT [--special]|model tokenize TOKENIZER_DIR --stdin [--special]|model pre-tokenize-batch|model tokenize-batch TOKENIZER_DIR [--special]|model detokenize-batch TOKENIZER_DIR|model render-chat|model detokenize TOKENIZER_DIR IDS|tools embd-bf16-pack --model DIR --out FILE.gguf|tools ple-fp8-pack --model DIR --out FILE.gguf|tools draft-vocab --gguf FIRST.gguf [--base IDS.bin] [--add han,kana,hangul,cjk_punct,cjk,cyrillic] [--out IDS.bin] [--stats]|tools make-profile [TRACE ...] (--base PROFILE.bin | --no-base) --out PROFILE.bin [--n-expert N]|tools mtp-rt --gguf mtp-q2_0.gguf --out DIR [--n-expert N]|tools mtp-fetch inventory|fetch|verify --out DIR [--only SUBSTR] [--repo URL] [--sha256-file FILE]]".into()),
     }
 }
 
@@ -822,48 +909,135 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
     };
     config.provision().await?;
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
+    let mut settings = strata_control::settings::Settings::new(config.sampling.clone())
+        .with_reasoning_budget(config.reasoning_budget_tokens.clone());
+    if let Some(path) = config.shared_settings_file.clone() {
+        settings = settings.with_shared_file(path);
+    }
     let mut state = app::AppState {
         queue_timeout: config.queue_timeout,
         lifecycle: strata_control::lifecycle::Lifecycle::new(config.max_in_flight_requests)?,
         response_history: Arc::new(tokio::sync::RwLock::new(response_history)),
         api_key: config.api_key.clone(),
         model: config.model.clone(),
+        settings: Arc::new(settings),
+        aliases: Arc::new(config.aliases.clone()),
+        cors: Arc::new(leleka_serving_policy::cors::Cors::new(
+            config.cors_origins.clone(),
+        )),
+        trusted_origins: Arc::new(config.trusted_origins.clone()),
+        monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(config.api_monitor)),
         ..Default::default()
     };
+    if !config.mcp_servers.is_empty() {
+        let hub = Arc::new(strata_control::mcp::Hub::new(
+            std::mem::take(&mut config.mcp_servers),
+            config.mcp_settings.clone(),
+        ));
+        state.mcp = Some(hub.clone());
+        // Servers start in the background (npx may download a package first); GET /mcp shows progress.
+        tokio::spawn(async move { hub.start().await });
+    }
+    if config.cors_origins.iter().any(|o| o == "*") && config.api_key.is_none() {
+        strata_control::elog!(
+            "CORS on /v1/*: WARNING: any web page may use the model (no API key)"
+        );
+    }
     if let Some(path) = config.tokenizer_dir.as_deref() {
         state.tokenizer = Some(Arc::new(strata_control::codec::qwen_codec(
             tokenizer::Tokenizer::from_assets(path)?,
         )));
+        state.chat_template = std::fs::read_to_string(path.join("chat_template.jinja"))
+            .ok()
+            .map(Arc::from);
     }
     if let Some(path) = config.gptoss_gguf.as_deref() {
         state.tokenizer = Some(Arc::new(
             strata_control::harmony_family::GptOssCodec::from_gguf(path)?,
         ));
     }
+    // The image encoder starts before the engine: a GPU encoder takes its VRAM first, and the engine sizes its
+    // cache from what is left.
+    if let Some(vision) = config.vision.take() {
+        strata_control::elog!("loading the vision encoder ...");
+        state.vision = Some(strata_control::vision::Vision::start(vision).await?);
+    }
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     if config.prompt_date != strata_control::responses::PromptDate::Utc {
-        eprintln!(
-            "strata-control: prompt date {:?} (the system message's Current date line; experimental unless a fixed date)",
+        strata_control::elog!(
+            "prompt date {:?} (the system message's Current date line; experimental unless a fixed date)",
             config.prompt_date
         );
     }
     strata_control::responses::set_prompt_date(config.prompt_date.clone());
+    let runtime_task = match config.runtime.take() {
+        Some(runtime) => {
+            // The runtime backend is the Qwen path: the gpt-oss family has no runtime block (config rejects the mix).
+            let tokenizer = state
+                .tokenizer
+                .as_ref()
+                .and_then(|codec| codec.qwen())
+                .cloned()
+                .ok_or("runtime requires the tokenizer assets (runtime.tokenizer_dir)")?;
+            let (sender, receiver) = mpsc::channel(16);
+            let (control_sender, control_receiver) = mpsc::channel(16);
+            state.generation = Some(sender);
+            state.control = Some(control_sender);
+            state.worker.write().await.known_max_context = Some(runtime.max_context);
+            let backend = leleka_runtime_client::backend::GrpcBackend::new(
+                tokio::runtime::Handle::current(),
+                runtime.address,
+                runtime.token,
+            );
+            let worker_config = strata_control::backend_worker::BackendWorkerConfig {
+                tokenizer,
+                model: runtime.model,
+                runtime: runtime.runtime,
+                max_context: runtime.max_context,
+                max_output_tokens: runtime.max_output_tokens,
+                generation_timeout: runtime.generation_timeout,
+                stall_timeout: runtime.stall_timeout,
+                attach_retry: runtime.attach_retry,
+                health_interval: runtime.health_interval,
+                cancel_drain_timeout: Duration::from_secs(20),
+                prefix_view: Some(state.prefix_cache.clone()),
+                memory_view: Some(state.memory.clone()),
+            };
+            Some(tokio::spawn(
+                strata_control::backend_worker::run_backend_worker(
+                    Box::new(backend),
+                    worker_config,
+                    state.worker.clone(),
+                    shutdown_rx.clone(),
+                    receiver,
+                    control_receiver,
+                ),
+            ))
+        }
+        None => None,
+    };
     let extra_workers = std::mem::take(&mut config.extra_workers);
     let mut dispatcher = None;
     let worker_tasks: Vec<_> = match config.worker {
         None => Vec::new(),
-        Some(main) if extra_workers.is_empty() => {
+        Some(mut main) if extra_workers.is_empty() => {
+            main.vision = state.vision.clone();
             let (sender, receiver) = mpsc::channel(16);
+            let (control_sender, control_receiver) = mpsc::channel(16);
             state.generation = Some(sender);
-            vec![tokio::spawn(worker::run_with_requests(
+            state.control = Some(control_sender);
+            vec![tokio::spawn(worker::run_supervised(
                 main,
                 state.worker.clone(),
                 shutdown_rx,
                 receiver,
+                control_receiver,
             ))]
         }
         Some(main) => {
-            // several workers behind one channel (experimental): the first reports the service status and metrics
+            // several workers behind one channel (experimental): the first reports the service status and metrics.
+            // The pool has no administrative channel (no load/unload/control vector) and no vision: config rejects
+            // those combinations.
             let (sender, receiver) = mpsc::channel(16);
             state.generation = Some(sender);
             let mut members = Vec::new();
@@ -884,34 +1058,64 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
                 )));
                 members.push(strata_control::pool::Member { requests, status });
             }
-            eprintln!("strata-control: {} workers in a pool", members.len());
+            strata_control::elog!("{} workers in a pool", members.len());
             dispatcher = Some(tokio::spawn(strata_control::pool::dispatch(
                 receiver, members,
             )));
             tasks
         }
     };
-    eprintln!("strata-control listening on {}", listener.local_addr()?);
+    if let (Some(idle), true) = (config.idle_unload, state.control.is_some()) {
+        strata_control::elog!(
+            "the model unloads after {} s without requests",
+            idle.as_secs_f64()
+        );
+        let poll = Duration::from_secs_f64(leleka_serving_policy::idle::poll_interval_s(
+            idle.as_secs_f64(),
+        ));
+        tokio::spawn(strata_control::server_api::idle_unload_loop(
+            state.clone(),
+            idle,
+            poll,
+        ));
+    }
+    strata_control::elog!("strata-control listening on {}", listener.local_addr()?);
     let server_shutdown = shutdown_tx.clone();
+    let state_mcp = state.mcp.clone();
+    let state_vision = state.vision.clone();
     let lifecycle = state.lifecycle.clone();
     let shutdown_grace = config.shutdown_grace;
+    // TCP_NODELAY: SSE events and small responses must not wait for the peer's delayed ACK (Nagle's algorithm).
+    use axum::serve::ListenerExt as _;
+    let listener = listener.tap_io(|tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     let result = axum::serve(listener, app::router(state))
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             lifecycle.begin_shutdown();
             if !shutdown_grace.is_zero() && !lifecycle.wait_drained(shutdown_grace).await {
-                eprintln!("Shutdown admission grace expired; stopping worker");
+                strata_control::elog!("Shutdown admission grace expired; stopping worker");
             }
             let _ = server_shutdown.send(true);
         })
         .await;
     let _ = shutdown_tx.send(true);
+    if let Some(hub) = &state_mcp {
+        hub.close().await;
+    }
+    if let Some(vision) = &state_vision {
+        vision.close().await;
+    }
     for task in worker_tasks {
         task.await?;
     }
     if let Some(dispatcher) = dispatcher {
         // its workers have stopped; requests still held by API handlers must not keep it waiting
         dispatcher.abort();
+    }
+    if let Some(task) = runtime_task {
+        task.await?;
     }
     result?;
     Ok(())
@@ -927,7 +1131,16 @@ async fn shutdown_signal() {
             _ = terminate.recv() => {},
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // Ctrl-Break is how `leleka run` stops its children on Windows (they run in their own process groups).
+        let mut break_signal = tokio::signal::windows::ctrl_break().expect("install Ctrl-Break handler");
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => { result.expect("install Ctrl-C handler"); },
+            _ = break_signal.recv() => {},
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     tokio::signal::ctrl_c()
         .await
         .expect("install Ctrl-C handler");

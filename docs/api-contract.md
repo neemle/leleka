@@ -29,7 +29,9 @@ Supported inputs:
 - assistant `tool_calls` (`id`, `type: function`, `function.name/arguments`) and
   tool `tool_call_id`/text; complete returned assistant messages can be reused;
 - function tools, `auto`/`none`/`required` or a forced function name,
-  `parallel_tool_calls`, temperature and top_p;
+  `parallel_tool_calls`, temperature and top_p, and the sampling controls listed under
+  "Sampling controls" below (`frequency_penalty`, `presence_penalty`, `seed`, `top_k`, `min_p`,
+  `repetition_penalty`, `penalty_last_n`);
 - `max_completion_tokens` or the older `max_tokens` alias (not both), `n: 1`;
 - `response_format` text, json_object, or json_schema containing name/schema/strict
   under `json_schema`; the same native schema subset and final validation apply.
@@ -40,7 +42,7 @@ Supported inputs:
 This first subset always uses `reasoning_effort: none` (also the default here)
 and `store: false`; no hidden reasoning is requested or returned. Other efforts,
 storage, multiple choices, multimodal input/output, custom/namespace tools,
-custom stop sequences, log probabilities, nonzero presence/frequency penalties,
+custom stop sequences, log probabilities,
 schema descriptions, non-null refusal text and unknown fields are rejected before
 worker generation. It does not implement the full upstream API or stored Chat
 retrieval. Omitted optional values use existing Responses defaults, including its
@@ -74,7 +76,7 @@ Claude model or an Anthropic cloud service.
 Inputs are `model`, required positive `max_tokens`, optional `system` text/blocks,
 user/assistant `messages`, `tools` with name/description/input_schema, `tool_choice`
 (`auto`, `any`, `tool` with name, `none`) and `disable_parallel_tool_use`, `stream`,
-temperature (0..1) and top_p. Text parts join with newlines; consecutive turns of
+temperature (0..1), top_p and top_k (plus the extension controls under "Sampling controls"). Text parts join with newlines; consecutive turns of
 the same role combine. This initial subset requires first and last user messages;
 assistant prefill is rejected. Assistant `tool_use` carries an object `input` and
 ID; user `tool_result` returns the same `tool_use_id` and text or text blocks.
@@ -90,7 +92,7 @@ Tool names, arguments, results and choice policies reuse native validation.
 
 Thinking is disabled (omitted or `{"type":"disabled"}`); requests are stateless.
 Thinking/redacted signatures, images/documents, cache_control, nonempty
-stop_sequences, server tools, top_k, metadata, structured-output options,
+stop_sequences, server tools, metadata, structured-output options,
 beta headers and unknown fields are rejected before GEN. This does not implement all Messages features or certify a Claude SDK agent.
 
 `POST /v1/messages/count_tokens` follows the [token count response shape](https://platform.claude.com/docs/en/api/messages/count_tokens)
@@ -137,6 +139,80 @@ Responses (tolerance zero), reconstructs ordered JSON from named SSE, and checks
 Unicode, system/combined turns, tools/continuation, usage, headers/errors,
 admission/drain and live disconnect→STOP→fresh generation. Existing Chat/auth
 regressions run alongside it; real-model/harness/GPU qualification remains open.
+
+## Sampling controls
+
+Every route that generates (Responses, Chat Completions, Messages) takes the Original server's
+sampling fields at the top level of the request body, with the Original's defaults (an absent field
+keeps the engine's greedy default) and ranges, and fails closed on a value outside them
+(`crates/sampler-ref` `RequestSampling`, `docs/sampler-reference.md`):
+
+| Field | Range | Notes |
+| --- | --- | --- |
+| `temperature` | 0..2 | `0` is greedy (Messages: 0..1) |
+| `top_p` | 0..1 | `1` disables nucleus filtering |
+| `top_k` | integer >= 0 | the sampler keeps at most 64: `0` and values above 64 use 64 |
+| `min_p` | 0..1 | |
+| `repetition_penalty` | > 0 | `1` is off |
+| `frequency_penalty`, `presence_penalty` | -2..2 | |
+| `penalty_last_n` | 0..2147483647 | a penalty without a window uses the last 64 tokens; the kernel caps the history at 4096 |
+| `seed` | unsigned integer | `0` or absent draws a fresh clock seed per request |
+| `strata_tune` | `{pcie_frac, spec_min_p}` in 0..1 | engine settings for this request only |
+| `experimental_speed_projection` | boolean | switches a loaded control vector for this request (`cvec=0|1`) |
+| `reasoning_budget_tokens` | whole number, `0` = none | see "Reasoning budget" |
+
+The worker `GEN` line is built by the same code the Python server's `StrataEngine.sampling_keys`
+is checked against (`control-plane/tests/fixtures/golden/gen_lines.json`, produced by running that
+code). The Chat route no longer refuses nonzero presence/frequency penalties.
+
+Server-wide defaults fill what a request leaves out: the config `sampling` block, then the Chat
+settings shared through `POST /settings`; the request always wins and an explicit `temperature: 0`
+stays greedy. A shared `max_tokens` and `reasoning_effort` apply to Responses requests that carry none
+(Chat and Messages fix their own effort).
+
+### Reasoning budget
+
+With thinking on, a request's `reasoning_budget_tokens` (else the config's) caps how long the model
+may think. At the budget, on a clean token boundary (no `</think>` prefix held back, no UTF-8
+character split), the worker stops the pass, appends the Original's wrap-up text
+(`"I have thought about this long enough; time to give my answer.\n</think>\n\n"`) to the output
+and continues from `prompt + generated + wrap-up`, so the engine keeps its cached prefix. If the
+wrap-up leaves no room to answer the request ends as `length`. The client sees one token stream and
+one `DONE`: `generated` counts delivered tokens, `prompt_tokens`/`reused` are the first pass's,
+timings are summed.
+
+## Operational surface
+
+Ported from `engine/strata/serve/server.py` and replayed against the real Python handlers in
+`control-plane/tests/http_surface.rs`:
+
+- `GET /props` (llama-server compatible: default generation settings from the config and shared
+  settings, chat template, `models_autoload`, `is_sleeping`), `GET /slots`, `GET /v1/status`,
+  `GET /api/health` (the Python `/health` body; `/health` keeps the minimal liveness body);
+- `GET|POST /settings` (shared Chat settings, persisted next to the config; JSON from the server's
+  own page or a `trusted_origins` origin only);
+- `POST /load`, `POST /unload`, `POST /v1/load`, `POST /v1/unload` (own page, JSON object, `409
+  model_busy` while a request runs or waits), lazy start (`engine.lazy_load`), idle unload
+  (`engine.idle_unload_s`), reload gates (`engine.before_load`, `engine.min_free_vram_mib`); the next
+  request after an unload loads the engine again;
+- CORS for `/v1/*` (`cors_origins`, `"*"` allowed) with the preflight answered before
+  authentication; model `aliases`; unknown paths answer `{"error":{"message":"not found"}}`;
+- engine stall watchdog (`engine.stall_timeout_s`): no engine line for that long during a request
+  ends the engine, fails the request with a clear error and uses the restart budget.
+- MCP hub (`control-plane/src/mcp.rs`, tested against `engine/strata/serve/mcp_fake_server.py` in
+  `control-plane/tests/mcp_hub.rs`): `mcp_servers` / Claude Desktop's `mcpServers` / `mcp_config_file`
+  and the `mcp` block (`timeout_s`, `max_result_chars`, `max_rounds`, `start_timeout_s`) are
+  validated at start; stdio and Streamable HTTP servers start in the background, tools are listed
+  (all pages) and namespaced `<server>__<tool>`, a server that stopped is started again by its next
+  call, results are text capped at `max_result_chars`, failures become `error:` text, a cancelled call
+  sends `notifications/cancelled`. `GET /mcp` (authenticated) reports servers, state and tools
+  (`{"servers":[],"tools":0}` when none). Not ported on purpose: the server-side tool loop
+  (`strata_mcp: true`, `run_with_mcp`) of the Python web page. Responses, Chat and Messages return
+  tool calls to the client, so no endpoint executes MCP tools on a client's behalf.
+
+Differences from the Python server: authentication is Bearer on every path except `/health` and
+`/api/health` (the Messages routes also take `x-api-key`), unknown paths need authentication too, and
+error bodies of the Rust authentication layer are its own.
 
 ## Model discovery
 
@@ -224,6 +300,45 @@ Updates happen at generation boundaries; no per-token metrics lock is added.
 Existing `T`/`PP`/`DONE` events are forwarded unchanged. These metrics support
 observation; paired workload and quality measurements remain necessary for any
 performance claim.
+
+### Monitor members, Prometheus text and `GET /api/requests`
+
+`/metrics` also carries the members of the Python service's Monitor (`engine/strata/serve/server.py` `Service.metrics`), added beside the
+native ones above, which are unchanged (`schema_version` stays 1):
+
+| member | content |
+| --- | --- |
+| `engine` | `model`, `max_context`, `images`, `version`, `api_monitor`, and `settings` (the settings the engine reports: context, prefill chunk, caches, workers) |
+| `live` | `state` (`idle`, `reading`, `generating`, or the worker state while it is not ready), `active`, `queued` (generations waiting for the engine), `phase`, `prompt_tokens`, `generated`, `elapsed_s`, `tok_s`, `tok_s_mean`, `prefill_tok_s_mean`; `prompt_read`, `prompt_total`, `max_tokens` and `tok_s_window_s` are `null` (the runtime does not report them) |
+| `requests`, `requests_kept` | the last 12 settled generations, newest first (`?requests=all`: every one kept, up to 500): `time`, `duration_s`, `finish` (`stop`, `length`, `cancel`, `disconnect`, `error`), `prompt_tokens`, `reused`, `output_tokens`, `engine_generated`, `prompt_ms`, `decode_ms`, `decode_tok_s`, `hit_rate`, `drafts_offered`, `drafts_accepted`; `null` where the engine did not say or the attempt had no DONE. Counts and timings only, no payload |
+| `totals` | since the process started: `requests`, `prompt_tokens`, `reused`, `output_tokens`, `prompt_ms`, `decode_ms`, `drafts_offered`, `drafts_accepted` |
+| `hardware`, `hardware_static`, `history` | the engine's telemetry document (GPU, host RAM, CPU, throughput) in the Python names and units (bytes, percent, watts, degrees Celsius): `gpu_util`, `gpu_mem_used`, `gpu_mem_total`, `gpu_temp`, `gpu_power`, `cpu`, `ram_used`, `ram_total`, `tok_s`, `prefill_tok_s_mean`, ...; `gpu_name`, `gpu_count`, `threads`; and `history`, the last 60 samples of the headline series (one per engine health tick, 2 s by default; a burst of ticks within a second counts once). A figure the engine does not report is absent, never zero; the three are empty while the engine publishes no telemetry (it publishes once the model is loaded) |
+| `telemetry`, `time` | the raw telemetry document (the same as `/v1/status` `machine`, without its age) and the wall-clock second |
+
+The GPU block comes from NVML; where `libnvidia-ml` cannot be loaded (WSL2, containers without the management library) the engine polls
+`nvidia-smi --query-gpu=...` instead (at most every 2 s, `leleka-memory/src/smi.rs`), so the block is present on those hosts too.
+
+**Prometheus.** `GET /metrics?format=prometheus`, or any request whose `Accept` asks for `text/plain` or OpenMetrics before JSON (what a
+Prometheus scraper sends), returns the text exposition (`text/plain; version=0.0.4`) of the same document under the same bearer-key rule:
+counters `leleka_generations_{started,completed,cancelled,failed}_total`, `leleka_prompt_tokens_total`,
+`leleka_prompt_tokens_reused_total`, `leleka_generated_tokens_total`, `leleka_{prefill,decode}_seconds_total`, draft counters,
+`leleka_memory_gate_rejections_total`; gauges `leleka_up`, `leleka_generation_active`, `leleka_requests_queued`, `leleka_queue_used`,
+`leleka_context_{max,live}_tokens`, `leleka_context_used_percent`, `leleka_gpu_{utilization_percent,memory_used_bytes,memory_total_bytes,temperature_celsius,power_watts,sm_clock_megahertz}`,
+`leleka_host_{memory_used_bytes,memory_total_bytes,swap_used_bytes,cpu_busy_percent}`, `leleka_engine_{resident_bytes,pinned_bytes,cpu_busy_cores}`,
+`leleka_decode_tokens_per_second{window=live|last|average|lifetime}`, `leleka_prefill_tokens_per_second{window=last|average|lifetime}`,
+`leleka_prefix_cache_*`, `leleka_engine_phase{phase=...}` and `leleka_info{model=...}`. Unmeasured figures are not exposed (no zeros for "unknown").
+The table in `control-plane/src/prometheus.rs` is the contract. JSON stays the default for every other client.
+
+**`GET /api/requests`** is the Python service's opt-in request monitor. It is off unless the config sets `"api_monitor": true` (then
+the route answers 404, as the Original's does): it keeps prompts and answers in memory. It records `/v1/chat/completions`,
+`/v1/messages` and `/v1/responses` (the Original: the first two), the last 100 of them, bounded to 256 KiB per captured text
+(`input_truncated`, `output_truncated`, `reasoning_truncated`, `response_truncated`). Without `id` it lists them newest first without
+payload (`{"requests": [...], "retention": 100, "persistent": false, "loaded": ..., "auto_load": ...}`); `?id=ID` returns one whole
+record (`input` as pretty JSON, `output`, `reasoning`, `response` of a buffered reply, `usage`, `error`, `http_status`,
+`first_token_s`, `wallclock_s`), or 404 `request no longer retained` once evicted. States: `queued` until the first generated text,
+`generating`, then `completed`, `error` (an error body or HTTP status >= 400) or `disconnected` (the consumer left before the stream
+ended). Headers and API keys are never captured. Differences from the Python monitor: `queue_s` and `load_s` are `null` (the wait for
+the engine is not attributed per request; `live.queued` shows the queue), and there is no `/api-monitor` HTML page.
 
 The Rust control plane has a `POST /v1/responses` route and a reusable response trace builder. The route parses a subset of Responses requests and returns OpenAI-shaped JSON errors. It returns `503 worker_not_ready` until the engine handshake completes. With a configured native tokenizer it can execute a text, function-call, reasoning and validated structured-output preview. It accepts string input or a text-only array of messages and paired function calls/results. Non-streaming and live SSE paths are connected to the resident worker; ordinary unstructured streams with effort none send text deltas and complete, schema-validated function calls before worker `DONE`. Reasoning streams send live reasoning deltas and buffer final answer/tool items; structured text is validated before publication. Unsupported live features return `501 unsupported_live_feature`; a ready worker without tokenizer returns `501 inference_adapter_missing`. Text/tool JSON and SSE, continuation, cancellation and crash recovery have passed small real-model Linux GPU checks; full recorded-agent qualification remains open.
 
@@ -412,6 +527,19 @@ report ready only when every member is ready; status and metrics otherwise descr
 fails is restarted by its own supervisor as above; while no member can come back, waiting requests fail. Measured use:
 `docs/worker-pool.md`.
 
+The pool feeds stdio engine children through `worker::run_with_requests`, which has no administrative channel, so the
+config rejects `extra_workers` together with `runtime` (a `leleka-inference` backend), `engine.lazy_load`,
+`engine.idle_unload_s` (no load/unload on demand) and `vision` (images are read by the single supervised worker).
+
+## Model families in one control plane
+
+`engine.tokenizer_dir` selects the Qwen3.5 family (ChatML template, control-token marks, pictures, reasoning budget, the
+`runtime` backend); `engine.gptoss_gguf` selects gpt-oss (Harmony prompt, tokenizer read from the GGUF) through the same
+`codec::TextCodec` seam, and the two exclude each other. The gpt-oss worker's `GEN` line carries `temperature`, `top_p` and
+`seed` only: a request that sets `top_k`, `min_p` or a repetition, frequency or presence penalty is refused with
+`400 unsupported_parameter`, and defaults for those from the `sampling` block or the shared settings are dropped for that
+family. The Qwen-only features (`vision`, `reasoning_budget_tokens` wrap-up, `runtime`) are not available for gpt-oss.
+
 ## Live structured text
 
 Requests may select `text.format.type` as
@@ -488,7 +616,11 @@ This local Qwen implementation does not provide OpenAI encrypted reasoning.
 ## Console request compatibility
 
 The native route accepts the console's `include`, `prompt_cache_key`, and
-string-valued `client_metadata` fields. Only `reasoning.encrypted_content` is
+string-valued `client_metadata` fields. It also accepts, validates and ignores the hosted-service hints a Codex
+configuration may add: `service_tier` (`auto`, `default`, `flex`, `priority`, `scale`), `user`, `text.verbosity` (`low`,
+`medium`, `high`; `text.format` may then be absent and means plain text), `reasoning.effort: minimal` (served as `low`, the template's
+brief-thinking instruction) and `reasoning.summary: none`. Still refused: `concise`/`detailed` summaries, `max_tool_calls`,
+other `include` values and unknown fields. Only `reasoning.encrypted_content` is
 accepted in `include`: it is an optional inclusion hint, and this runtime still
 returns **raw reasoning content, not encrypted content**. Metadata is not added
 to the model prompt or persisted by the runtime. The cache key is a routing hint;
@@ -768,3 +900,16 @@ connection cleanup follow it. The rendered systemd unit retains its 45-second
 hard stop; the 20-second grace cap reserves time for worker cleanup. Standalone
 execution has no new overall exit deadline. For longer maintenance, explicitly
 drain and wait before sending the stop signal.
+
+## Runtime backend (text-level engine)
+
+With a `runtime` block in the configuration (`control-plane/config.runtime.example.json`) the same Responses, Chat and Messages
+routes run in front of a `leleka-inference` process over the `leleka.runtime.v1` gRPC contract instead of a stdio engine child.
+The engine contract is text in, text out, so the surface differs from the stdio engine in these ways (see
+`docs/api-over-rust-engine.md`): the prompt is sent as the rendered template text after a round-trip check against the token ids
+that were counted; text deltas are re-tokenized for the HTTP layer with a byte-equality check, `<|im_end|>` / `<|endoftext|>`
+end the text and cancel the engine generation, `usage.output_tokens` is the engine's own count and `reasoning_tokens` an
+approximation bounded by it; images, `reasoning_budget_tokens`, `strata_tune` and `experimental_speed_projection` are
+refused with an error; a default `max_output_tokens` is clamped to `runtime.max_output_tokens` (4096, the runtime's cap) and a larger
+explicit value is refused; `/unload` is `unsupported` because the runtime's lifecycle belongs to its operator. A terminal event
+(`response.completed`, `response.incomplete` or `response.failed`) ends every stream, including when the engine dies.

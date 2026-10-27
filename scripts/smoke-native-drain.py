@@ -75,6 +75,7 @@ done
                 assert process.poll() is None and time.monotonic() < deadline, 'condition timed out'
                 time.sleep(0.02)
 
+        env = fixture.runtime_stack(env, root)  # no-op unless STRATA_TEST_FAKE_RUNTIME is set
         with tempfile.TemporaryFile() as logs:
             process = subprocess.Popen([binary, 'serve'], env=env, stdout=logs, stderr=logs, start_new_session=True)
             conn = None

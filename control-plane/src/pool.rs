@@ -172,8 +172,7 @@ mod tests {
                 request: Generate {
                     token_ids: prompt.to_vec(),
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result),
             },

@@ -323,19 +323,4 @@ pub fn f64_to_f16_bits(value: f64) -> u16 {
     sign | ((half_exponent as u16) << 10) | ((rounded >> 42) as u16)
 }
 
-pub fn f16_bits_to_f32(bits: u16) -> f32 {
-    let sign = (u32::from(bits & 0x8000)) << 16;
-    let exponent = (bits >> 10) & 0x1f;
-    let mantissa = u32::from(bits & 0x03ff);
-    let result = match exponent {
-        0 if mantissa == 0 => sign,
-        0 => {
-            let leading = mantissa.leading_zeros() - 21;
-            let normalized = mantissa << leading;
-            sign | ((113 - leading) << 23) | ((normalized & 0x03ff) << 13)
-        }
-        31 => sign | 0x7f80_0000 | (mantissa << 13),
-        _ => sign | ((u32::from(exponent) + 112) << 23) | (mantissa << 13),
-    };
-    f32::from_bits(result)
-}
+pub use leleka_quant_core::f16_bits_to_f32;

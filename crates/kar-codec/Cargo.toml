@@ -1,10 +1,13 @@
 [package]
 name = "leleka-kar-codec"
 version = "0.1.0"
-description = "KAR scalar calibration, bit-plane encoding and CPU decoding (koference KAR-2 nested codebooks); no dependencies"
+description = "KAR scalar calibration, bit-plane encoding and CPU decoding (koference KAR-2 nested codebooks); depends only on leleka-quant-core for the binary16 conversion"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+[dependencies]
+leleka-quant-core = { path = "../quant-core" }
 
 [lints]
 workspace = true

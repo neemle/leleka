@@ -104,8 +104,7 @@ mod tests {
                 request: Generate {
                     token_ids: vec![65],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: GenerationResult::Buffered(result),
             },

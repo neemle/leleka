@@ -1,0 +1,41 @@
+// Trusted fixed operation; byte image is embedded with a final NUL by ffi.rs.
+.version 7.0
+.target sm_75
+.address_size 64
+
+.visible .entry leleka_vector_add_f32(
+    .param .u64 input_a,
+    .param .u64 input_b,
+    .param .u64 output,
+    .param .u32 count
+)
+{
+    .reg .pred %p;
+    .reg .b32 %r<3>;
+    .reg .b64 %rd<8>;
+    .reg .f32 %f<3>;
+
+    ld.param.u64 %rd0, [input_a];
+    ld.param.u64 %rd1, [input_b];
+    ld.param.u64 %rd2, [output];
+    ld.param.u32 %r2, [count];
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %tid.x;
+    mul.wide.u32 %rd3, %r0, 128;
+    cvt.u64.u32 %rd4, %r1;
+    add.u64 %rd3, %rd3, %rd4;
+    cvt.u64.u32 %rd4, %r2;
+    setp.ge.u64 %p, %rd3, %rd4;
+    @%p bra DONE;
+
+    shl.b64 %rd4, %rd3, 2;
+    add.u64 %rd5, %rd0, %rd4;
+    add.u64 %rd6, %rd1, %rd4;
+    add.u64 %rd7, %rd2, %rd4;
+    ld.global.f32 %f0, [%rd5];
+    ld.global.f32 %f1, [%rd6];
+    add.rn.f32 %f2, %f0, %f1;
+    st.global.f32 [%rd7], %f2;
+DONE:
+    ret;
+}

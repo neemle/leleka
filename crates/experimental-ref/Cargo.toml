@@ -1,0 +1,13 @@
+[package]
+name = "leleka-experimental-ref"
+version = "0.1.0"
+description = "Pure Rust CPU references, cell layouts and planners of the experimental Strata modes (Q4_0/K8V4 KV, FWHT, keyless, control vectors, KV streaming, remote experts)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

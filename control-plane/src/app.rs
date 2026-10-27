@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, RawQuery, State},
     http::{HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
@@ -29,6 +29,28 @@ pub struct AppState {
     pub tokenizer: Option<Arc<dyn TextCodec>>,
     pub generation: Option<mpsc::Sender<GenerationCommand>>,
     pub response_history: Arc<RwLock<responses::ResponseHistory>>,
+    pub settings: Arc<crate::settings::Settings>,
+    /// Other names of the model (`aliases` in the config), answered like the model's own.
+    pub aliases: Arc<Vec<String>>,
+    /// Browser pages of these origins may call `/v1/*`.
+    pub cors: Arc<leleka_serving_policy::cors::Cors>,
+    /// Origins that count as this server's own page for `/settings` and `/v1/load|unload`.
+    pub trusted_origins: Arc<Vec<String>>,
+    /// Administrative channel to the worker supervisor (load/unload); `None` without a worker.
+    pub control: Option<mpsc::Sender<crate::worker::Control>>,
+    pub started_at: std::time::SystemTime,
+    /// Source of the model's chat template, served by `/props`.
+    pub chat_template: Option<Arc<str>>,
+    /// The MCP servers configured for the operator (`GET /mcp`).
+    pub mcp: Option<Arc<crate::mcp::Hub>>,
+    /// The resident image encoder (`vision` in the config); `None`: this server cannot read images.
+    pub vision: Option<Arc<crate::vision::Vision>>,
+    /// The engine's prefix-cache summary for a pool router (`GET /v1/status`, `POST /v1/prefix_match`).
+    pub prefix_cache: Arc<crate::prefix_view::PrefixView>,
+    /// The engine's memory-governor report: the pressure gate and the numbers behind `GET /v1/status` `memory` (`docs/memory-safety.md`).
+    pub memory: Arc<crate::memory_view::MemoryView>,
+    /// The API request monitor (`api_monitor` in the config; off by default): `GET /api/requests`.
+    pub monitor: Arc<crate::request_monitor::RequestMonitor>,
 }
 
 impl Default for AppState {
@@ -43,6 +65,18 @@ impl Default for AppState {
             tokenizer: None,
             generation: None,
             response_history: Arc::new(RwLock::new(responses::ResponseHistory::default())),
+            settings: Arc::new(crate::settings::Settings::default()),
+            aliases: Arc::new(Vec::new()),
+            cors: Arc::new(Default::default()),
+            trusted_origins: Arc::new(Vec::new()),
+            control: None,
+            started_at: std::time::SystemTime::now(),
+            chat_template: None,
+            mcp: None,
+            vision: None,
+            prefix_cache: Arc::new(Default::default()),
+            memory: Arc::new(Default::default()),
+            monitor: Arc::new(Default::default()),
         }
     }
 }
@@ -69,13 +103,34 @@ pub fn router(state: AppState) -> Router {
         .route("/ready", get(ready))
         .route("/status", get(status))
         .route("/metrics", get(metrics))
+        .route("/api/health", get(crate::server_api::api_health))
+        .route("/props", get(crate::server_api::props))
+        .route("/slots", get(crate::server_api::slots))
+        .route("/v1/status", get(crate::server_api::v1_status))
+        .route("/v1/prefix_match", post(crate::server_api::v1_prefix_match))
+        .route("/v1/reconfigure", post(crate::server_api::v1_reconfigure))
+        .route("/mcp", get(crate::server_api::mcp_status))
+        .route(
+            "/settings",
+            get(crate::server_api::settings_get).post(crate::server_api::settings_post),
+        )
+        .route("/load", post(crate::server_api::load_post))
+        .route("/unload", post(crate::server_api::unload_post))
+        .route("/v1/load", post(crate::server_api::v1_load))
+        .route("/v1/unload", post(crate::server_api::v1_unload))
+        .route("/models", get(crate::models_api::list))
         .route("/v1/models", get(crate::models_api::list))
         .route("/v1/models/{id}", get(crate::models_api::retrieve))
         .route(
             "/v1/responses",
-            post(responses::create).layer(middleware::from_fn_with_state(
-                state.lifecycle.clone(),
-                crate::lifecycle::admit,
+            post(responses::create_route)
+                .layer(middleware::from_fn_with_state(
+                    state.lifecycle.clone(),
+                    crate::lifecycle::admit,
+                ))
+                .layer(middleware::from_fn_with_state(
+                state.monitor.clone(),
+                crate::request_monitor::capture,
             )),
         )
         .route(
@@ -87,9 +142,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/v1/chat/completions",
-            post(crate::chat::create).layer(middleware::from_fn_with_state(
-                state.lifecycle.clone(),
-                crate::lifecycle::admit,
+            post(crate::chat::create)
+                .layer(middleware::from_fn_with_state(
+                    state.lifecycle.clone(),
+                    crate::lifecycle::admit,
+                ))
+                .layer(middleware::from_fn_with_state(
+                state.monitor.clone(),
+                crate::request_monitor::capture,
             )),
         )
         .route(
@@ -108,8 +168,13 @@ pub fn router(state: AppState) -> Router {
                     state.lifecycle.clone(),
                     crate::lifecycle::admit,
                 ))
-                .layer(middleware::from_fn(crate::messages::protocol)),
+                .layer(middleware::from_fn(crate::messages::protocol))
+                .layer(middleware::from_fn_with_state(
+                state.monitor.clone(),
+                crate::request_monitor::capture,
+            )),
         )
+        .route("/api/requests", get(crate::server_api::api_requests))
         .route("/admin/lifecycle", get(lifecycle_status))
         .route(
             "/v1/responses/{id}",
@@ -121,10 +186,16 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/admin/drain", post(drain))
         .route("/admin/resume", post(resume))
+        .fallback(crate::server_api::not_found)
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
             state.api_key.clone(),
             crate::auth::authorize,
+        ))
+        // Outermost: a browser's credential-less preflight is answered before authentication.
+        .layer(middleware::from_fn_with_state(
+            state.cors.clone(),
+            crate::server_api::cors_layer,
         ))
         .with_state(state)
 }
@@ -140,7 +211,10 @@ async fn lifecycle_status(State(state): State<AppState>) -> Json<serde_json::Val
         && lifecycle.requests_in_flight == 0
         && lifecycle.generation_jobs == 0
         && worker.metrics.active_since.is_none()
-        && matches!(worker.state, WorkerState::Ready | WorkerState::Unconfigured);
+        && matches!(
+            worker.state,
+            WorkerState::Ready | WorkerState::Unconfigured | WorkerState::Unloaded
+        );
     Json(
         serde_json::json!({"service":"strata-control", "server_pid":std::process::id(), "model":state.model,
         "draining":lifecycle.draining,
@@ -186,26 +260,105 @@ async fn resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
     lifecycle_status(State(state)).await.into_response()
 }
 
-async fn metrics(State(state): State<AppState>) -> Json<serde_json::Value> {
+/// `GET /metrics`: the native JSON document, or its Prometheus text exposition (`?format=prometheus`, or an `Accept` that asks
+/// for `text/plain` / OpenMetrics, as a Prometheus scraper sends). `?requests=all` lists every kept generation, not the last 12.
+async fn metrics(State(state): State<AppState>, RawQuery(query): RawQuery, headers: HeaderMap) -> Response {
+    let accept = headers.get(axum::http::header::ACCEPT).and_then(|v| v.to_str().ok());
+    let all = query.as_deref().is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
+    let document = metrics_document(&state, all).await;
+    if crate::prometheus::wanted(query.as_deref(), accept) {
+        let mut response = crate::prometheus::render(&document).into_response();
+        response.headers_mut().insert(
+            axum::http::header::CONTENT_TYPE,
+            axum::http::HeaderValue::from_static(crate::prometheus::CONTENT_TYPE),
+        );
+        return response;
+    }
+    Json(document).into_response()
+}
+
+/// The generations shown by default in `requests` (the Python Monitor shows twelve).
+const RECENT_REQUESTS: usize = 12;
+
+/// The `/metrics` document. `schema_version` stays 1: the members below `generation` are the Python Monitor's
+/// (`engine`, `live`, `requests`, `requests_kept`, `totals`, `hardware`, `hardware_static`, `history`, `time`) and were added
+/// beside the native ones, which are unchanged.
+pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_json::Value {
     let worker = *state.worker.read().await;
     let generation = worker.metrics;
+    let lifecycle = state.lifecycle.snapshot();
     let queue_capacity = state.generation.as_ref().map(mpsc::Sender::max_capacity);
     let queue_used = state
         .generation
         .as_ref()
         .map(|sender| sender.max_capacity() - sender.capacity());
-    Json(serde_json::json!({
+    let memory = state.memory.status();
+    let (hardware, hardware_static, telemetry, history) = state.memory.hardware();
+    let busy = generation.active_since.is_some();
+    let phase = telemetry["phase"].as_str();
+    let engine_state = if worker.state != WorkerState::Ready {
+        serde_json::to_value(worker.state).unwrap_or(serde_json::Value::Null)
+    } else if busy {
+        serde_json::json!(if phase == Some("prefill") { "reading" } else { "generating" })
+    } else {
+        serde_json::json!("idle")
+    };
+    let elapsed_ms = generation.active_since.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
+    let live = serde_json::json!({
+        "state": engine_state,
+        "active": busy,
+        "queued": lifecycle.generation_jobs.saturating_sub(usize::from(busy)),
+        "phase": if busy { phase.map_or(serde_json::Value::Null, |p| serde_json::json!(p)) } else { serde_json::Value::Null },
+        "prompt_tokens": if busy { telemetry["request"]["prompt_tokens"].clone() } else { serde_json::Value::Null },
+        "generated": if busy { telemetry["request"]["generated_tokens"].clone() } else { serde_json::Value::Null },
+        "elapsed_s": elapsed_ms.map(|ms| (ms as f64 / 100.0).round() / 10.0),
+        "tok_s": if busy { hardware["tok_s"].clone() } else { serde_json::Value::Null },
+        "tok_s_mean": if busy { hardware["tok_s_mean"].clone() } else { serde_json::Value::Null },
+        "prefill_tok_s_mean": if busy { hardware["prefill_tok_s_mean"].clone() } else { serde_json::Value::Null },
+        "prompt_read": null, "prompt_total": null, "max_tokens": null, "tok_s_window_s": null,
+    });
+    let engine = serde_json::json!({
+        "model": state.model, "max_context": worker.max_context.or(worker.known_max_context),
+        "images": state.vision.is_some(), "version": env!("CARGO_PKG_VERSION"),
+        "api_monitor": state.monitor.enabled(),
+        "settings": telemetry["settings"].clone(),
+    });
+    let (requests, requests_kept, totals) = match generation.history {
+        Some(history) => (
+            history.requests((!all_requests).then_some(RECENT_REQUESTS)),
+            history.kept(),
+            history.totals(),
+        ),
+        None => (Vec::new(), 0, serde_json::Value::Null),
+    };
+    serde_json::json!({
         "schema_version": 1,
         "scope": "control_plane_process",
         "model": state.model,
         "worker": worker.state,
-        "active": generation.active_since.is_some(),
-        "active_elapsed_ms": generation.active_since.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64),
+        "up": worker.state == WorkerState::Ready,
+        "active": busy,
+        "active_elapsed_ms": elapsed_ms,
         "queue_capacity": queue_capacity,
         "queue_used": queue_used,
+        "memory": {
+            "level": memory["gate"]["level"].clone(),
+            "gate_rejections": state.memory.gate_rejections(),
+            "available_bytes": memory["gate"]["available_bytes"].clone(),
+        },
         "generation": generation,
         "done_decode_tokens_per_second": crate::metrics::token_rate(generation.done_generated_tokens, generation.done_decode_ms),
-    }))
+        "engine": engine,
+        "live": live,
+        "requests": requests,
+        "requests_kept": requests_kept,
+        "totals": totals,
+        "hardware": hardware,
+        "hardware_static": hardware_static,
+        "history": history,
+        "telemetry": telemetry,
+        "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()),
+    })
 }
 
 async fn ready(State(state): State<AppState>) -> (StatusCode, Json<StatusResponse>) {
@@ -384,7 +537,7 @@ mod tests {
             ..Default::default()
         };
         let initial_status = serde_json::to_value(status(State(state.clone())).await.0).unwrap();
-        let initial_metrics = metrics(State(state.clone())).await.0;
+        let initial_metrics = metrics_document(&state, false).await;
         assert_eq!(initial_metrics["active"], false);
         assert!(initial_metrics["done_decode_tokens_per_second"].is_null());
         let (result, _rx) = tokio::sync::oneshot::channel();
@@ -395,8 +548,7 @@ mod tests {
                 request: crate::wire::Generate {
                     token_ids: vec![10],
                     max_new: 1,
-                    temperature: None,
-                    top_p: None,
+                    ..Default::default()
                 },
                 result: crate::worker::GenerationResult::Buffered(result),
             })
@@ -423,7 +575,7 @@ mod tests {
             initial_status
         );
         receiver.recv().await.unwrap();
-        assert_eq!(metrics(State(state)).await.0["queue_used"], 0);
+        assert_eq!(metrics_document(&state, false).await["queue_used"], 0);
         server.abort();
     }
 }

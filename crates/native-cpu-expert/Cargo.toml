@@ -1,0 +1,28 @@
+[package]
+name = "leleka-native-cpu-expert"
+version = "0.1.0"
+description = "Closed native CPU routed-miss numerical owner"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Runtime retains the workspace forbid. Only private instruction/platform/pool
+# leaves permit audited unsafe operations; the public coordinator is safe Rust.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))'.dependencies]
+leleka-cuda-driver = { path = "../cuda-driver", features = ["cuda-driver"] }
+
+[[bin]]
+name = "native_expert_parity"
+path = "src/bin/native_expert_parity.rs"
+
+# Windows: thread affinity, physical-core list and the read-ahead hint come from Win32 (`src/rust_platform_win.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+leleka-libc-shim = { path = "../libc-shim" }

@@ -1,0 +1,674 @@
+// Adapted from llama.cpp 3cf03257f219afbe7334045ff7c6a06ac68c627d:
+// ggml/src/ggml-cuda/{norm.cu,common.cuh}. Scope: contiguous weighted F32 RMSNorm.
+//
+// MIT License
+// Copyright (c) 2023-2026 The ggml authors
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+// Fixed GR assets derived from these pinned imported sources:
+// native_gr_norm.cu SHA256 494cb16ddcaf345972c1c05c406e2f4377733975ae35bfe0587bfe91bb75b228
+// native_gr_postops.cu SHA256 8c10274e8693bf8c3ddc85073731841d62a8467308f5a29ed3b07e441f63ca28
+// This is candidate regeneration source, never the independent native oracle.
+// Offline only: nvcc --ptx -std=c++17 -O3 -arch=sm_120 --use_fast_math
+//   --ftz=true --fmad=true offline_gr_kernel.cu -o PRIVATE_OUTPUT
+// Cargo neither compiles nor links this file; no Toolkit serving dependency.
+// Fixed topology N2560/HC4/H320. Norm grid4/block1024; other entries block256.
+// All pointers are aligned4, exact owned extents; no output/input overlap except
+// exact residual/output alias for inject. Runtime stage must validate finite
+// inputs/intermediates/candidates before publishing. Kernels have no status ABI.
+// No asset is admitted solely by this source or its generated PTX.
+// Failure-only qNaN0x7fc00000 guards preserve every valid arithmetic instruction.
+// Invalid partials propagate through the same warp/shared tree; staged finite
+// validation must discard the entire candidate before publishing any stream.
+
+// Authored trusted PTX candidate, not claimed byte-identical to nvcc output.
+// Primitive instruction semantics: NVIDIA PTX ISA, CUDA13.0.1 archive.
+// Fast exp candidate uses log2(e) scaling and ex2.approx.ftz; fast divide/rsqrt
+// use approximate FTZ primitives. Exact installed-profile interval qualification
+// remains required; prior original native outputs do not qualify these bytes.
+
+.version 9.0
+.target sm_120
+.address_size 64
+
+// Private read-only-by-contract storage; no host symbol/write API.
+.global .align 4 .u32 leleka_gr_norm_columns = 2560;
+
+.visible .entry leleka_gr_norm_f32(
+    .param .u64 residual,
+    .param .u64 gamma,
+    .param .u64 output,
+    .param .f32 epsilon
+)
+.reqntid 1024, 1, 1
+{
+    .reg .pred %p<4>;
+    .reg .b32 %r<16>;
+    .reg .b64 %rd<12>;
+    .reg .f32 %f<14>;
+    .shared .align 4 .b8 norm_sums[128];
+    ld.param.u64 %rd0, [residual];
+    ld.param.u64 %rd1, [gamma];
+    ld.param.u64 %rd2, [output];
+    ld.param.f32 %f11, [epsilon];
+    testp.finite.f32 %p3, %f11;
+    @!%p3 mov.f32 %f11, 0f7FC00000;
+    setp.lt.f32 %p3, %f11, 0f00000000;
+    @%p3 mov.f32 %f11, 0f7FC00000;
+    mov.u32 %r0, %ctaid.x;
+    mov.u32 %r1, %tid.x;
+    setp.ge.u32 %p0, %r0, 4;
+    @%p0 bra NORM_DONE;
+    mul.wide.u32 %rd3, %r0, 10240;
+    add.u64 %rd0, %rd0, %rd3;
+    add.u64 %rd1, %rd1, %rd3;
+    add.u64 %rd2, %rd2, %rd3;
+    mov.f32 %f0, 0f00000000;
+    mov.u32 %r2, %r1;
+NORM_SQUARE:
+    setp.ge.u32 %p1, %r2, 2560;
+    @%p1 bra NORM_WARP;
+    mul.wide.u32 %rd4, %r2, 4;
+    add.u64 %rd5, %rd0, %rd4;
+    ld.global.f32 %f1, [%rd5];
+    testp.finite.f32 %p3, %f1;
+    @!%p3 mov.f32 %f1, 0f7FC00000;
+    // Native partial+=value*value contracts under the pinned fmad=true profile.
+    fma.rn.ftz.f32 %f0, %f1, %f1, %f0;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    add.u32 %r2, %r2, 1024;
+    bra NORM_SQUARE;
+NORM_WARP:
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 16, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 8, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 4, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 2, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 1, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    and.b32 %r3, %r1, 31;
+    shr.u32 %r4, %r1, 5;
+    mov.u64 %rd6, norm_sums;
+    cvta.to.shared.u64 %rd6, %rd6;
+    setp.ne.u32 %p2, %r3, 0;
+    @%p2 bra NORM_STORED;
+    mul.wide.u32 %rd7, %r4, 4;
+    add.u64 %rd7, %rd6, %rd7;
+    st.shared.f32 [%rd7], %f0;
+NORM_STORED:
+    bar.sync 0;
+    // Every warp reads all 32 initialized warp sums and repeats the XOR tree.
+    mul.wide.u32 %rd7, %r3, 4;
+    add.u64 %rd7, %rd6, %rd7;
+    ld.shared.f32 %f0, [%rd7];
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 16, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 8, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 4, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 2, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    mov.b32 %r12, %f0;
+    shfl.sync.bfly.b32 %r13, %r12, 1, 31, -1;
+    mov.b32 %f10, %r13;
+    add.rn.ftz.f32 %f0, %f0, %f10;
+    testp.finite.f32 %p3, %f0;
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    div.approx.ftz.f32 %f2, %f0, 0f45200000;
+    testp.finite.f32 %p3, %f2;
+    @!%p3 mov.f32 %f2, 0f7FC00000;
+    // Keep rounded mean only for independent finite refusal, not denominator.
+    @!%p3 mov.f32 %f0, 0f7FC00000;
+    ld.volatile.global.u32 %r14, [leleka_gr_norm_columns];
+    cvt.rn.f32.s32 %f12, %r14;
+    rcp.approx.ftz.f32 %f13, %f12;
+    fma.rn.ftz.f32 %f2, %f0, %f13, %f11;
+    testp.finite.f32 %p3, %f2;
+    @!%p3 mov.f32 %f2, 0f7FC00000;
+    setp.le.f32 %p3, %f2, 0f00000000;
+    @%p3 mov.f32 %f2, 0f7FC00000;
+    rsqrt.approx.ftz.f32 %f3, %f2;
+    testp.finite.f32 %p3, %f3;
+    @!%p3 mov.f32 %f3, 0f7FC00000;
+    mov.u32 %r2, %r1;
+NORM_OUTPUT:
+    setp.ge.u32 %p3, %r2, 2560;
+    @%p3 bra NORM_DONE;
+    mul.wide.u32 %rd4, %r2, 4;
+    add.u64 %rd5, %rd0, %rd4;
+    ld.global.f32 %f4, [%rd5];
+    testp.finite.f32 %p3, %f4;
+    @!%p3 mov.f32 %f4, 0f7FC00000;
+    add.u64 %rd5, %rd1, %rd4;
+    ld.global.f32 %f5, [%rd5];
+    testp.finite.f32 %p3, %f5;
+    @!%p3 mov.f32 %f5, 0f7FC00000;
+    mul.rn.ftz.f32 %f6, %f3, %f4;
+    testp.finite.f32 %p3, %f6;
+    @!%p3 mov.f32 %f6, 0f7FC00000;
+    mul.rn.ftz.f32 %f6, %f6, %f5;
+    testp.finite.f32 %p3, %f6;
+    @!%p3 mov.f32 %f6, 0f7FC00000;
+    add.u64 %rd5, %rd2, %rd4;
+    st.global.f32 [%rd5], %f6;
+    add.u32 %r2, %r2, 1024;
+    bra NORM_OUTPUT;
+NORM_DONE:
+    ret;
+}
+
+// Regenerated NVCC12.8.93 postops; retained exact closed ABI/block256.
+.visible .entry leleka_gr_down_silu_hc_f32(
+	.param .u64 down,
+	.param .u64 output
+)
+.reqntid 256, 1, 1
+{
+	.reg .pred 	%p<7>;
+	.reg .b32 	%r<5>;
+	.reg .f32 	%f<18>;
+	.reg .b64 	%rd<8>;
+
+	ld.param.u64 	%rd1, [down];
+	ld.param.u64 	%rd2, [output];
+	mov.u32 	%r2, %ctaid.x;
+	shl.b32 	%r3, %r2, 8;
+	mov.u32 	%r4, %tid.x;
+	or.b32  	%r1, %r3, %r4;
+	setp.gt.u32 	%p1, %r1, 319;
+	@%p1 bra 	$L__BB1_2;
+	cvta.to.global.u64 	%rd3, %rd2;
+	cvta.to.global.u64 	%rd4, %rd1;
+	mul.wide.u32 	%rd5, %r1, 4;
+	add.s64 	%rd6, %rd4, %rd5;
+	ld.global.nc.f32 	%f1, [%rd6];
+	abs.ftz.f32 	%f2, %f1;
+	setp.equ.ftz.f32 	%p2, %f2, 0f7F800000;
+	selp.f32 	%f3, 0f7FC00000, %f1, %p2;
+	fma.rn.ftz.f32 	%f4, %f3, 0f3E800000, 0f00000000;
+	abs.ftz.f32 	%f5, %f4;
+	setp.equ.ftz.f32 	%p3, %f5, 0f7F800000;
+	selp.f32 	%f6, 0f7FC00000, %f4, %p3;
+	neg.ftz.f32 	%f7, %f6;
+	selp.f32 	%f8, 0f7FC00000, %f7, %p3;
+	mul.ftz.f32 	%f9, %f8, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f10, %f9;
+	setp.ltu.ftz.f32 	%p4, %f10, 0f00000000;
+	selp.f32 	%f11, 0f7FC00000, %f10, %p4;
+	mov.f32 	%f12, 0f3F800000;
+	add.rn.ftz.f32 	%f13, %f12, %f11;
+	setp.gt.ftz.f32 	%p5, %f13, 0f00000000;
+	selp.f32 	%f14, %f13, 0f7FC00000, %p5;
+	div.approx.ftz.f32 	%f15, %f6, %f14;
+	abs.ftz.f32 	%f16, %f15;
+	setp.equ.ftz.f32 	%p6, %f16, 0f7F800000;
+	selp.f32 	%f17, 0f7FC00000, %f15, %p6;
+	add.s64 	%rd7, %rd3, %rd5;
+	st.global.f32 	[%rd7], %f17;
+$L__BB1_2:
+	ret;
+
+}
+
+// Regenerated NVCC12.8.93 postops; retained exact closed ABI/block256.
+.visible .entry leleka_gr_gate_mean_layer_fused_f32(
+	.param .u64 xn,
+	.param .u64 gates,
+	.param .u64 products,
+	.param .u64 mixed
+)
+.reqntid 256, 1, 1
+{
+	.reg .pred 	%p<31>;
+	.reg .b32 	%r<5>;
+	.reg .f32 	%f<90>;
+	.reg .b64 	%rd<14>;
+
+	ld.param.u64 	%rd1, [xn];
+	ld.param.u64 	%rd2, [gates];
+	ld.param.u64 	%rd3, [products];
+	ld.param.u64 	%rd4, [mixed];
+	mov.u32 	%r2, %ctaid.x;
+	shl.b32 	%r3, %r2, 8;
+	mov.u32 	%r4, %tid.x;
+	add.s32 	%r1, %r3, %r4;
+	setp.gt.u32 	%p1, %r1, 2559;
+	@%p1 bra 	$L__BB2_2;
+	cvta.to.global.u64 	%rd5, %rd4;
+	cvta.to.global.u64 	%rd6, %rd1;
+	cvta.to.global.u64 	%rd7, %rd2;
+	cvta.to.global.u64 	%rd8, %rd3;
+	mul.wide.u32 	%rd9, %r1, 4;
+	add.s64 	%rd10, %rd6, %rd9;
+	ld.global.nc.f32 	%f1, [%rd10];
+	abs.ftz.f32 	%f2, %f1;
+	setp.equ.ftz.f32 	%p2, %f2, 0f7F800000;
+	selp.f32 	%f3, 0f7FC00000, %f1, %p2;
+	add.s64 	%rd11, %rd7, %rd9;
+	ld.global.nc.f32 	%f4, [%rd11];
+	neg.ftz.f32 	%f5, %f4;
+	abs.ftz.f32 	%f6, %f4;
+	setp.equ.ftz.f32 	%p3, %f6, 0f7F800000;
+	selp.f32 	%f7, 0f7FC00000, %f5, %p3;
+	mul.ftz.f32 	%f8, %f7, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f9, %f8;
+	setp.ltu.ftz.f32 	%p4, %f9, 0f00000000;
+	selp.f32 	%f10, 0f7FC00000, %f9, %p4;
+	mov.f32 	%f11, 0f3F800000;
+	add.rn.ftz.f32 	%f12, %f11, %f10;
+	setp.gt.ftz.f32 	%p5, %f12, 0f00000000;
+	selp.f32 	%f13, %f12, 0f7FC00000, %p5;
+	div.approx.ftz.f32 	%f14, %f11, %f13;
+	abs.ftz.f32 	%f15, %f14;
+	setp.equ.ftz.f32 	%p6, %f15, 0f7F800000;
+	selp.f32 	%f16, 0f7FC00000, %f14, %p6;
+	mul.rn.ftz.f32 	%f17, %f3, %f16;
+	abs.ftz.f32 	%f18, %f17;
+	setp.equ.ftz.f32 	%p7, %f18, 0f7F800000;
+	selp.f32 	%f19, 0f7FC00000, %f17, %p7;
+	add.s64 	%rd12, %rd8, %rd9;
+	st.global.f32 	[%rd12], %f19;
+	fma.rn.ftz.f32 	%f20, %f3, %f16, 0f00000000;
+	abs.ftz.f32 	%f21, %f20;
+	setp.equ.ftz.f32 	%p8, %f21, 0f7F800000;
+	selp.f32 	%f22, 0f7FC00000, %f20, %p8;
+	ld.global.nc.f32 	%f23, [%rd10+10240];
+	abs.ftz.f32 	%f24, %f23;
+	setp.equ.ftz.f32 	%p9, %f24, 0f7F800000;
+	selp.f32 	%f25, 0f7FC00000, %f23, %p9;
+	ld.global.nc.f32 	%f26, [%rd11+10240];
+	neg.ftz.f32 	%f27, %f26;
+	abs.ftz.f32 	%f28, %f26;
+	setp.equ.ftz.f32 	%p10, %f28, 0f7F800000;
+	selp.f32 	%f29, 0f7FC00000, %f27, %p10;
+	mul.ftz.f32 	%f30, %f29, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f31, %f30;
+	setp.ltu.ftz.f32 	%p11, %f31, 0f00000000;
+	selp.f32 	%f32, 0f7FC00000, %f31, %p11;
+	add.rn.ftz.f32 	%f33, %f11, %f32;
+	setp.gt.ftz.f32 	%p12, %f33, 0f00000000;
+	selp.f32 	%f34, %f33, 0f7FC00000, %p12;
+	div.approx.ftz.f32 	%f35, %f11, %f34;
+	abs.ftz.f32 	%f36, %f35;
+	setp.equ.ftz.f32 	%p13, %f36, 0f7F800000;
+	selp.f32 	%f37, 0f7FC00000, %f35, %p13;
+	mul.rn.ftz.f32 	%f38, %f25, %f37;
+	abs.ftz.f32 	%f39, %f38;
+	setp.equ.ftz.f32 	%p14, %f39, 0f7F800000;
+	selp.f32 	%f40, 0f7FC00000, %f38, %p14;
+	st.global.f32 	[%rd12+10240], %f40;
+	fma.rn.ftz.f32 	%f41, %f25, %f37, %f22;
+	abs.ftz.f32 	%f42, %f41;
+	setp.equ.ftz.f32 	%p15, %f42, 0f7F800000;
+	selp.f32 	%f43, 0f7FC00000, %f41, %p15;
+	ld.global.nc.f32 	%f44, [%rd10+20480];
+	abs.ftz.f32 	%f45, %f44;
+	setp.equ.ftz.f32 	%p16, %f45, 0f7F800000;
+	selp.f32 	%f46, 0f7FC00000, %f44, %p16;
+	ld.global.nc.f32 	%f47, [%rd11+20480];
+	neg.ftz.f32 	%f48, %f47;
+	abs.ftz.f32 	%f49, %f47;
+	setp.equ.ftz.f32 	%p17, %f49, 0f7F800000;
+	selp.f32 	%f50, 0f7FC00000, %f48, %p17;
+	mul.ftz.f32 	%f51, %f50, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f52, %f51;
+	setp.ltu.ftz.f32 	%p18, %f52, 0f00000000;
+	selp.f32 	%f53, 0f7FC00000, %f52, %p18;
+	add.rn.ftz.f32 	%f54, %f11, %f53;
+	setp.gt.ftz.f32 	%p19, %f54, 0f00000000;
+	selp.f32 	%f55, %f54, 0f7FC00000, %p19;
+	div.approx.ftz.f32 	%f56, %f11, %f55;
+	abs.ftz.f32 	%f57, %f56;
+	setp.equ.ftz.f32 	%p20, %f57, 0f7F800000;
+	selp.f32 	%f58, 0f7FC00000, %f56, %p20;
+	mul.rn.ftz.f32 	%f59, %f46, %f58;
+	abs.ftz.f32 	%f60, %f59;
+	setp.equ.ftz.f32 	%p21, %f60, 0f7F800000;
+	selp.f32 	%f61, 0f7FC00000, %f59, %p21;
+	st.global.f32 	[%rd12+20480], %f61;
+	fma.rn.ftz.f32 	%f62, %f46, %f58, %f43;
+	abs.ftz.f32 	%f63, %f62;
+	setp.equ.ftz.f32 	%p22, %f63, 0f7F800000;
+	selp.f32 	%f64, 0f7FC00000, %f62, %p22;
+	ld.global.nc.f32 	%f65, [%rd10+30720];
+	abs.ftz.f32 	%f66, %f65;
+	setp.equ.ftz.f32 	%p23, %f66, 0f7F800000;
+	selp.f32 	%f67, 0f7FC00000, %f65, %p23;
+	ld.global.nc.f32 	%f68, [%rd11+30720];
+	neg.ftz.f32 	%f69, %f68;
+	abs.ftz.f32 	%f70, %f68;
+	setp.equ.ftz.f32 	%p24, %f70, 0f7F800000;
+	selp.f32 	%f71, 0f7FC00000, %f69, %p24;
+	mul.ftz.f32 	%f72, %f71, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f73, %f72;
+	setp.ltu.ftz.f32 	%p25, %f73, 0f00000000;
+	selp.f32 	%f74, 0f7FC00000, %f73, %p25;
+	add.rn.ftz.f32 	%f75, %f11, %f74;
+	setp.gt.ftz.f32 	%p26, %f75, 0f00000000;
+	selp.f32 	%f76, %f75, 0f7FC00000, %p26;
+	div.approx.ftz.f32 	%f77, %f11, %f76;
+	abs.ftz.f32 	%f78, %f77;
+	setp.equ.ftz.f32 	%p27, %f78, 0f7F800000;
+	selp.f32 	%f79, 0f7FC00000, %f77, %p27;
+	mul.rn.ftz.f32 	%f80, %f67, %f79;
+	abs.ftz.f32 	%f81, %f80;
+	setp.equ.ftz.f32 	%p28, %f81, 0f7F800000;
+	selp.f32 	%f82, 0f7FC00000, %f80, %p28;
+	st.global.f32 	[%rd12+30720], %f82;
+	fma.rn.ftz.f32 	%f83, %f67, %f79, %f64;
+	abs.ftz.f32 	%f84, %f83;
+	setp.equ.ftz.f32 	%p29, %f84, 0f7F800000;
+	selp.f32 	%f85, 0f7FC00000, %f83, %p29;
+	mov.f32 	%f86, 0f3E800000;
+	mul.rn.ftz.f32 	%f87, %f86, %f85;
+	abs.ftz.f32 	%f88, %f87;
+	setp.equ.ftz.f32 	%p30, %f88, 0f7F800000;
+	selp.f32 	%f89, 0f7FC00000, %f87, %p30;
+	add.s64 	%rd13, %rd5, %rd9;
+	st.global.f32 	[%rd13], %f89;
+$L__BB2_2:
+	ret;
+
+}
+
+// Regenerated NVCC12.8.93 postops; retained exact closed ABI/block256.
+.visible .entry leleka_gr_gate_mean_final_unfused_f32(
+	.param .u64 xn,
+	.param .u64 gates,
+	.param .u64 products,
+	.param .u64 mixed
+)
+.reqntid 256, 1, 1
+{
+	.reg .pred 	%p<30>;
+	.reg .b32 	%r<5>;
+	.reg .f32 	%f<86>;
+	.reg .b64 	%rd<14>;
+
+	ld.param.u64 	%rd1, [xn];
+	ld.param.u64 	%rd2, [gates];
+	ld.param.u64 	%rd3, [products];
+	ld.param.u64 	%rd4, [mixed];
+	mov.u32 	%r2, %ctaid.x;
+	shl.b32 	%r3, %r2, 8;
+	mov.u32 	%r4, %tid.x;
+	add.s32 	%r1, %r3, %r4;
+	setp.gt.u32 	%p1, %r1, 2559;
+	@%p1 bra 	$L__BB3_2;
+	cvta.to.global.u64 	%rd5, %rd4;
+	cvta.to.global.u64 	%rd6, %rd1;
+	cvta.to.global.u64 	%rd7, %rd2;
+	cvta.to.global.u64 	%rd8, %rd3;
+	mul.wide.u32 	%rd9, %r1, 4;
+	add.s64 	%rd10, %rd6, %rd9;
+	ld.global.nc.f32 	%f1, [%rd10];
+	abs.ftz.f32 	%f2, %f1;
+	setp.equ.ftz.f32 	%p2, %f2, 0f7F800000;
+	selp.f32 	%f3, 0f7FC00000, %f1, %p2;
+	add.s64 	%rd11, %rd7, %rd9;
+	ld.global.nc.f32 	%f4, [%rd11];
+	neg.ftz.f32 	%f5, %f4;
+	abs.ftz.f32 	%f6, %f4;
+	setp.equ.ftz.f32 	%p3, %f6, 0f7F800000;
+	selp.f32 	%f7, 0f7FC00000, %f5, %p3;
+	mul.ftz.f32 	%f8, %f7, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f9, %f8;
+	setp.ltu.ftz.f32 	%p4, %f9, 0f00000000;
+	selp.f32 	%f10, 0f7FC00000, %f9, %p4;
+	mov.f32 	%f11, 0f3F800000;
+	add.rn.ftz.f32 	%f12, %f11, %f10;
+	setp.gt.ftz.f32 	%p5, %f12, 0f00000000;
+	selp.f32 	%f13, %f12, 0f7FC00000, %p5;
+	div.approx.ftz.f32 	%f14, %f11, %f13;
+	abs.ftz.f32 	%f15, %f14;
+	setp.equ.ftz.f32 	%p6, %f15, 0f7F800000;
+	selp.f32 	%f16, 0f7FC00000, %f14, %p6;
+	mul.rn.ftz.f32 	%f17, %f3, %f16;
+	abs.ftz.f32 	%f18, %f17;
+	setp.equ.ftz.f32 	%p7, %f18, 0f7F800000;
+	selp.f32 	%f19, 0f7FC00000, %f17, %p7;
+	add.s64 	%rd12, %rd8, %rd9;
+	st.global.f32 	[%rd12], %f19;
+	ld.global.nc.f32 	%f20, [%rd10+10240];
+	abs.ftz.f32 	%f21, %f20;
+	setp.equ.ftz.f32 	%p8, %f21, 0f7F800000;
+	selp.f32 	%f22, 0f7FC00000, %f20, %p8;
+	ld.global.nc.f32 	%f23, [%rd11+10240];
+	neg.ftz.f32 	%f24, %f23;
+	abs.ftz.f32 	%f25, %f23;
+	setp.equ.ftz.f32 	%p9, %f25, 0f7F800000;
+	selp.f32 	%f26, 0f7FC00000, %f24, %p9;
+	mul.ftz.f32 	%f27, %f26, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f28, %f27;
+	setp.ltu.ftz.f32 	%p10, %f28, 0f00000000;
+	selp.f32 	%f29, 0f7FC00000, %f28, %p10;
+	add.rn.ftz.f32 	%f30, %f11, %f29;
+	setp.gt.ftz.f32 	%p11, %f30, 0f00000000;
+	selp.f32 	%f31, %f30, 0f7FC00000, %p11;
+	div.approx.ftz.f32 	%f32, %f11, %f31;
+	abs.ftz.f32 	%f33, %f32;
+	setp.equ.ftz.f32 	%p12, %f33, 0f7F800000;
+	selp.f32 	%f34, 0f7FC00000, %f32, %p12;
+	mul.rn.ftz.f32 	%f35, %f22, %f34;
+	abs.ftz.f32 	%f36, %f35;
+	setp.equ.ftz.f32 	%p13, %f36, 0f7F800000;
+	selp.f32 	%f37, 0f7FC00000, %f35, %p13;
+	st.global.f32 	[%rd12+10240], %f37;
+	add.rn.ftz.f32 	%f38, %f19, %f37;
+	abs.ftz.f32 	%f39, %f38;
+	setp.equ.ftz.f32 	%p14, %f39, 0f7F800000;
+	selp.f32 	%f40, 0f7FC00000, %f38, %p14;
+	ld.global.nc.f32 	%f41, [%rd10+20480];
+	abs.ftz.f32 	%f42, %f41;
+	setp.equ.ftz.f32 	%p15, %f42, 0f7F800000;
+	selp.f32 	%f43, 0f7FC00000, %f41, %p15;
+	ld.global.nc.f32 	%f44, [%rd11+20480];
+	neg.ftz.f32 	%f45, %f44;
+	abs.ftz.f32 	%f46, %f44;
+	setp.equ.ftz.f32 	%p16, %f46, 0f7F800000;
+	selp.f32 	%f47, 0f7FC00000, %f45, %p16;
+	mul.ftz.f32 	%f48, %f47, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f49, %f48;
+	setp.ltu.ftz.f32 	%p17, %f49, 0f00000000;
+	selp.f32 	%f50, 0f7FC00000, %f49, %p17;
+	add.rn.ftz.f32 	%f51, %f11, %f50;
+	setp.gt.ftz.f32 	%p18, %f51, 0f00000000;
+	selp.f32 	%f52, %f51, 0f7FC00000, %p18;
+	div.approx.ftz.f32 	%f53, %f11, %f52;
+	abs.ftz.f32 	%f54, %f53;
+	setp.equ.ftz.f32 	%p19, %f54, 0f7F800000;
+	selp.f32 	%f55, 0f7FC00000, %f53, %p19;
+	mul.rn.ftz.f32 	%f56, %f43, %f55;
+	abs.ftz.f32 	%f57, %f56;
+	setp.equ.ftz.f32 	%p20, %f57, 0f7F800000;
+	selp.f32 	%f58, 0f7FC00000, %f56, %p20;
+	st.global.f32 	[%rd12+20480], %f58;
+	add.rn.ftz.f32 	%f59, %f40, %f58;
+	abs.ftz.f32 	%f60, %f59;
+	setp.equ.ftz.f32 	%p21, %f60, 0f7F800000;
+	selp.f32 	%f61, 0f7FC00000, %f59, %p21;
+	ld.global.nc.f32 	%f62, [%rd10+30720];
+	abs.ftz.f32 	%f63, %f62;
+	setp.equ.ftz.f32 	%p22, %f63, 0f7F800000;
+	selp.f32 	%f64, 0f7FC00000, %f62, %p22;
+	ld.global.nc.f32 	%f65, [%rd11+30720];
+	neg.ftz.f32 	%f66, %f65;
+	abs.ftz.f32 	%f67, %f65;
+	setp.equ.ftz.f32 	%p23, %f67, 0f7F800000;
+	selp.f32 	%f68, 0f7FC00000, %f66, %p23;
+	mul.ftz.f32 	%f69, %f68, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f70, %f69;
+	setp.ltu.ftz.f32 	%p24, %f70, 0f00000000;
+	selp.f32 	%f71, 0f7FC00000, %f70, %p24;
+	add.rn.ftz.f32 	%f72, %f11, %f71;
+	setp.gt.ftz.f32 	%p25, %f72, 0f00000000;
+	selp.f32 	%f73, %f72, 0f7FC00000, %p25;
+	div.approx.ftz.f32 	%f74, %f11, %f73;
+	abs.ftz.f32 	%f75, %f74;
+	setp.equ.ftz.f32 	%p26, %f75, 0f7F800000;
+	selp.f32 	%f76, 0f7FC00000, %f74, %p26;
+	mul.rn.ftz.f32 	%f77, %f64, %f76;
+	abs.ftz.f32 	%f78, %f77;
+	setp.equ.ftz.f32 	%p27, %f78, 0f7F800000;
+	selp.f32 	%f79, 0f7FC00000, %f77, %p27;
+	st.global.f32 	[%rd12+30720], %f79;
+	add.rn.ftz.f32 	%f80, %f61, %f79;
+	abs.ftz.f32 	%f81, %f80;
+	setp.equ.ftz.f32 	%p28, %f81, 0f7F800000;
+	selp.f32 	%f82, 0f7FC00000, %f80, %p28;
+	fma.rn.ftz.f32 	%f83, %f82, 0f3E800000, 0f00000000;
+	abs.ftz.f32 	%f84, %f83;
+	setp.equ.ftz.f32 	%p29, %f84, 0f7F800000;
+	selp.f32 	%f85, 0f7FC00000, %f83, %p29;
+	add.s64 	%rd13, %rd5, %rd9;
+	st.global.f32 	[%rd13], %f85;
+$L__BB3_2:
+	ret;
+
+}
+
+// Regenerated NVCC12.8.93 postops; retained exact closed ABI/block256.
+.visible .entry leleka_gr_inject_residual_f32(
+	.param .u64 residual,
+	.param .u64 block_output,
+	.param .u64 inject,
+	.param .u64 output
+)
+.reqntid 256, 1, 1
+{
+	.reg .pred 	%p<11>;
+	.reg .b16 	%rs<6>;
+	.reg .b32 	%r<7>;
+	.reg .f32 	%f<29>;
+	.reg .b64 	%rd<16>;
+
+	ld.param.u64 	%rd1, [residual];
+	ld.param.u64 	%rd2, [block_output];
+	ld.param.u64 	%rd3, [inject];
+	ld.param.u64 	%rd4, [output];
+	mov.u32 	%r2, %ctaid.x;
+	shl.b32 	%r3, %r2, 8;
+	mov.u32 	%r4, %tid.x;
+	or.b32  	%r1, %r3, %r4;
+	setp.gt.u32 	%p1, %r1, 10239;
+	@%p1 bra 	$L__BB4_2;
+	cvta.to.global.u64 	%rd5, %rd2;
+	cvta.to.global.u64 	%rd6, %rd1;
+	cvta.to.global.u64 	%rd7, %rd4;
+	cvta.to.global.u64 	%rd8, %rd3;
+	cvt.u16.u32 	%rs1, %r1;
+	mul.hi.u16 	%rs2, %rs1, -13107;
+	shr.u16 	%rs3, %rs2, 11;
+	mul.lo.s16 	%rs4, %rs3, 2560;
+	sub.s16 	%rs5, %rs1, %rs4;
+	cvt.u32.u16 	%r5, %rs3;
+	mul.wide.u32 	%rd9, %r5, 4;
+	add.s64 	%rd10, %rd8, %rd9;
+	ld.global.nc.f32 	%f1, [%rd10];
+	abs.ftz.f32 	%f2, %f1;
+	setp.equ.ftz.f32 	%p2, %f2, 0f7F800000;
+	selp.f32 	%f3, 0f7FC00000, %f1, %p2;
+	fma.rn.ftz.f32 	%f4, %f3, 0f3E800000, 0f00000000;
+	neg.ftz.f32 	%f5, %f4;
+	abs.ftz.f32 	%f6, %f4;
+	setp.equ.ftz.f32 	%p3, %f6, 0f7F800000;
+	selp.f32 	%f7, 0f7FC00000, %f5, %p3;
+	mul.ftz.f32 	%f8, %f7, 0f3FB8AA3B;
+	ex2.approx.ftz.f32 	%f9, %f8;
+	setp.ltu.ftz.f32 	%p4, %f9, 0f00000000;
+	selp.f32 	%f10, 0f7FC00000, %f9, %p4;
+	mov.f32 	%f11, 0f3F800000;
+	add.rn.ftz.f32 	%f12, %f11, %f10;
+	setp.gt.ftz.f32 	%p5, %f12, 0f00000000;
+	selp.f32 	%f13, %f12, 0f7FC00000, %p5;
+	div.approx.ftz.f32 	%f14, %f11, %f13;
+	abs.ftz.f32 	%f15, %f14;
+	setp.equ.ftz.f32 	%p6, %f15, 0f7F800000;
+	selp.f32 	%f16, 0f7FC00000, %f14, %p6;
+	fma.rn.ftz.f32 	%f17, %f16, 0f40000000, 0f00000000;
+	abs.ftz.f32 	%f18, %f17;
+	setp.equ.ftz.f32 	%p7, %f18, 0f7F800000;
+	selp.f32 	%f19, 0f7FC00000, %f17, %p7;
+	cvt.u32.u16 	%r6, %rs5;
+	mul.wide.u32 	%rd11, %r6, 4;
+	add.s64 	%rd12, %rd5, %rd11;
+	ld.global.nc.f32 	%f20, [%rd12];
+	abs.ftz.f32 	%f21, %f20;
+	setp.equ.ftz.f32 	%p8, %f21, 0f7F800000;
+	selp.f32 	%f22, 0f7FC00000, %f20, %p8;
+	mul.wide.u32 	%rd13, %r1, 4;
+	add.s64 	%rd14, %rd6, %rd13;
+	ld.global.f32 	%f23, [%rd14];
+	abs.ftz.f32 	%f24, %f23;
+	setp.equ.ftz.f32 	%p9, %f24, 0f7F800000;
+	selp.f32 	%f25, 0f7FC00000, %f23, %p9;
+	fma.rn.ftz.f32 	%f26, %f22, %f19, %f25;
+	abs.ftz.f32 	%f27, %f26;
+	setp.equ.ftz.f32 	%p10, %f27, 0f7F800000;
+	selp.f32 	%f28, 0f7FC00000, %f26, %p10;
+	add.s64 	%rd15, %rd7, %rd13;
+	st.global.f32 	[%rd15], %f28;
+$L__BB4_2:
+	ret;
+
+}

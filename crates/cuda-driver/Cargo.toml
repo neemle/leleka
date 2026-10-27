@@ -1,0 +1,40 @@
+[package]
+name = "leleka-cuda-driver"
+version = "0.1.0"
+description = "Opt-in bounded CUDA Driver context and byte-buffer foundation"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+leleka-model-format = { path = "../model-format" }
+leleka-context = { path = "../context" }
+leleka-experimental-ref = { path = "../experimental-ref" }
+
+[features]
+default = []
+cuda-driver = []
+# Model-free GPU probes of the Original expert tier (slot fill from caller bytes); never a production path.
+expert-tier-probe = []
+# Embed the sm_86 companions of the sealed sm_120 PTX (crates/cuda-driver/ptx-sm86, docs/sm86-assets.md) and swap them
+# in at module-load time on 8.6 <= cc < 12.0 devices. Off by default: the default build is the sm_120 one.
+sm86 = []
+
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+libc = "=0.2.190"
+
+# Windows: the dlopen family and friends come from a shim; lib.rs aliases it to `libc` so the call sites stay identical.
+[target.'cfg(windows)'.dependencies]
+leleka-libc-shim = { path = "../libc-shim" }
+
+[dev-dependencies]
+serde_json = "1"
+
+# The workspace unsafe forbid remains unchanged. Only private ffi.rs may allow
+# unsafe code; all other modules deny it, and unsafe operations require blocks.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = "warn"

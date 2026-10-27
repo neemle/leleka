@@ -128,6 +128,10 @@ enum Block {
     Text {
         text: String,
     },
+    /// `{"type": "image", "source": {"type": "base64", "media_type": ..., "data": ...}}` or a `url` source.
+    Image {
+        source: Value,
+    },
     ToolUse {
         id: String,
         name: String,
@@ -139,6 +143,11 @@ enum Block {
         content: Value,
         is_error: Option<bool>,
     },
+}
+/// A text block or a picture's source, in a user turn.
+enum Piece {
+    Text(String),
+    Image(String),
 }
 fn empty_tool_result() -> Value {
     Value::String(String::new())
@@ -198,22 +207,49 @@ impl Request {
         }
         let mut input = Vec::new();
         for (role, parts) in turns {
-            let mut text = Vec::new();
-            let flush = |text: &mut Vec<String>, input: &mut Vec<Value>| {
-                if !text.is_empty() {
+            // Text and pictures of the turn in the order they came; a picture-free run is one text message.
+            let mut run: Vec<Piece> = Vec::new();
+            let flush = |run: &mut Vec<Piece>, input: &mut Vec<Value>| {
+                if run.is_empty() {
+                    return;
+                }
+                if run.iter().any(|piece| matches!(piece, Piece::Image(_))) {
+                    // serve/frontend.py `_parts_of`: the items in order, no separator.
+                    let content: Vec<Value> = run
+                        .drain(..)
+                        .map(|piece| match piece {
+                            Piece::Text(text) => json!({"type":"input_text","text":text}),
+                            Piece::Image(source) => {
+                                json!({"type":"input_image","image_url":source})
+                            }
+                        })
+                        .collect();
+                    input.push(json!({"role":role,"content":content}));
+                } else {
+                    let text: Vec<String> = run
+                        .drain(..)
+                        .filter_map(|piece| match piece {
+                            Piece::Text(text) => Some(text),
+                            Piece::Image(_) => None,
+                        })
+                        .collect();
                     input.push(json!({"role":role,"content":text.join("\n")}));
-                    text.clear();
                 }
             };
             for part in parts {
                 match part {
-                    Block::Text { text: t } => text.push(t),
+                    Block::Text { text: t } => run.push(Piece::Text(t)),
+                    Block::Image { source } if role == "user" => {
+                        run.push(Piece::Image(leleka_serving_policy::vision::image_source(
+                            &json!({"type":"image","source":source}),
+                        )));
+                    }
                     Block::ToolUse {
                         id,
                         name,
                         input: arguments,
                     } if role == "assistant" => {
-                        flush(&mut text, &mut input);
+                        flush(&mut run, &mut input);
                         if !arguments.is_object() {
                             return Err("tool_use.input must be an object".into());
                         }
@@ -224,7 +260,7 @@ impl Request {
                         content,
                         is_error,
                     } if role == "user" => {
-                        flush(&mut text, &mut input);
+                        flush(&mut run, &mut input);
                         let text = text_only(content)?;
                         // The local template has text tool outputs, not a separate error bit.
                         // Keep the bit and exact normalized content together in the tool role.
@@ -235,6 +271,9 @@ impl Request {
                         };
                         input.push(json!({"type":"function_call_output","call_id":tool_use_id,"output":output}));
                     }
+                    Block::Image { .. } => {
+                        return Err("images belong to user messages".into());
+                    }
                     _ => {
                         return Err(
                             "tool_use belongs to assistant; tool_result belongs to user".into()
@@ -242,7 +281,7 @@ impl Request {
                     }
                 }
             }
-            flush(&mut text, &mut input);
+            flush(&mut run, &mut input);
         }
         let tools: Vec<_> = self
             .tools
@@ -415,14 +454,19 @@ pub async fn create(
         Ok(v) => v,
         Err(e) => return error(e.status(), &e.to_string()),
     };
+    // Anthropic's own top_k plus the Original server's extensions go to the native request as written.
+    let (value, extensions) = crate::sampling::split_extensions(value);
     let r: Request = match serde_json::from_value(value) {
         Ok(r) => r,
         Err(e) => return error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
-    let (r, stream) = match r.into_responses() {
+    let (mut r, stream) = match r.into_responses() {
         Ok(r) => r,
         Err(e) => return error(StatusCode::BAD_REQUEST, &e),
     };
+    for (key, value) in extensions {
+        r[key] = value;
+    }
     let response = responses::create(State(state), Ok(Json(r))).await;
     if !response.status().is_success() {
         return response;

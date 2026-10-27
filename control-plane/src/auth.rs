@@ -115,7 +115,7 @@ pub async fn authorize(
         request.uri().path(),
         "/v1/messages" | "/v1/messages/count_tokens"
     );
-    if request.uri().path() != "/health"
+    if !matches!(request.uri().path(), "/health" | "/api/health")
         && key.as_ref().is_some_and(|key| {
             if messages {
                 !key.accepts_messages(request.headers())
@@ -182,6 +182,7 @@ mod tests {
         for path in [
             "/status",
             "/metrics",
+            "/api/requests",
             "/ready",
             "/v1/responses",
             "/admin/drain",

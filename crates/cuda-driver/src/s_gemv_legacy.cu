@@ -1,0 +1,951 @@
+// Literal Original legacy S-form GEMV kernels (src/kernels/cuda/s_gemv.cu, s2_gemv.cu, s2_gemv_quads.cu, s2_gemv_q8.cu,
+// s2_gemv_fast.cu), for the S2/S4/S8 canonical-form packs (docs/pack-format.md: value = cb[code] * scale + offset).
+// Everything inside the Original's anonymous namespaces is carried verbatim except:
+//   * every `__global__` kernel template/function becomes a `__device__ __forceinline__` body of the same name, called by the
+//     `extern "C" __global__ leleka_*` entries at the end (one entry per template instantiation the host launchers use);
+//   * `Codebook::Iq4Nl` (s_gemv.hpp) is `kCodebookIq4Nl`; `extern __shared__ float partial[]/smem[]` is a view of `smem_raw`;
+//   * the S2 files' repeated `QK`/`QK_S2` constants are declared once;
+//   * `s2_gemv_fast`'s `__constant__ float c_codes[256][4]` was filled by a host `cudaMemcpyToSymbol` (ensure_lut); here it is
+//     statically initialised with the same values ((byte >> 2k & 3) - 1), generated, so no host step is needed.
+// The host launchers (argument checks, geometry, cudaDeviceSynchronize) are not carried: see s_gemv_legacy.rs.
+// Original build flags: default (none of these files is in CMakeLists' fast-math list). STATUS: NOT COMPILED OR RUN
+// (no nvcc here); executed on the host through oracle/shim (drivers/s_gemv_legacy.cpp).
+// Original sources (Strata upstream tree as imported under engine/strata):
+//   s_gemv.cu          sha256 46c946cff34b50f252a5d4a6b2f99e0d30b78a6ad741919417566ccb43017e40
+//   s2_gemv.cu         sha256 4d21a4e14e166b02652719c095b25fa7f346c3d0b3dd1009e050e793b2167b9b
+//   s2_gemv_quads.cu   sha256 3633ad7b7006fdfc96e7b1aa06733168e2292a5b700c49ece60e121c3db4280c
+//   s2_gemv_q8.cu      sha256 c5123b1a7373acad6e62c701bac3ed04f90c1ed5702104008892125de052733d
+//   s2_gemv_fast.cu    sha256 ff3ab5c5b0da5b25aa73f7da3a86894c93960efef3b8c71463d501c1e8adaafe
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+#include <cstdint>
+
+enum { kCodebookAffine = 0, kCodebookIq4Nl = 1 };
+
+
+// `kvalues_iq4nl`: the non-linear codebook, verbatim from ggml-common.h / ggml-quants.c.
+//
+// **IT WAS IN `__constant__` FOR THE WRONG REASON, AND IT COST 2.12x.**  The old comment justified constant
+// memory with "every thread reads it and it is the same 16 values for the whole launch".  That reasoning is
+// exactly backwards: constant memory is fast when the access is UNIFORM - every lane reading the SAME address -
+// and a NON-LINEAR codebook means every lane reads a DIFFERENT index, which is the pattern it handles worst.
+//
+// Measured on `attn_qkv` (IQ4_XS, 10240 x 2560), forcing the Affine codebook so that the memory traffic and the
+// instruction count stay identical and only the table read is removed:
+//
+//     codebook probe: IQ4NL 0.2032 ms   Affine 0.0960 ms   ratio 2.12x
+//
+// `decode_tbl` below reads a SHARED copy instead: 16 bytes loaded once per block, then an index into shared
+// memory that costs at most a four-way bank conflict.  The `__constant__` array stays as the source of it.
+__constant__ signed char kIq4Nl[16] = {-127, -104, -83, -65, -49, -35, -22, -10,
+                                       1,   13,   25,  38,  53,  69,  89,  113};
+
+template <int CODE_BITS>
+__device__ __forceinline__ float decode(int code, int bias, int codebook) {
+    if (codebook == kCodebookIq4Nl) return (float) kIq4Nl[code & 0x0F];
+    return (float) (code + bias);       // the bias is applied to the CODE, in the integer domain
+}
+
+/// The same decode with the codebook in SHARED memory, which is what the hot kernels use - see the measurement
+/// above.  A divergent read of a 16-entry table is the one access pattern constant memory is worst at.
+template <int CODE_BITS>
+__device__ __forceinline__ float decode_tbl(int code, int bias, int codebook, const signed char* tbl) {
+    if (codebook == kCodebookIq4Nl) return (float) tbl[code & 0x0F];
+    return (float) (code + bias);
+}
+
+// ---- Q8_K ACTIVATIONS ----------------------------------------------------------------------------------
+//
+// 292 bytes per 256 elements: `{ f32 d ; int8_t qs[256] ; int16_t bsums[16] }`.  `bsums` is not read - it
+// exists for ggml's AVX2 dot product - but the STRIDE includes it, so a buffer from `quantize_q8_K` passes
+// straight in.
+//
+// The block's `d` sits at a 4-byte-aligned offset from the buffer base as long as the base is aligned, which
+// `cudaMalloc` guarantees.
+constexpr int Q8K_BLOCK_BYTES = 292;
+constexpr int Q8K_BLOCK_ELEMS = 256;
+
+__device__ __forceinline__ float q8k_at(const uint8_t* __restrict__ x, long long i) {
+    const uint8_t* blk = x + (i / Q8K_BLOCK_ELEMS) * Q8K_BLOCK_BYTES;
+    const float d = __ldg((const float*) blk);
+    const int8_t q = ((const int8_t*) (blk + 4))[i % Q8K_BLOCK_ELEMS];
+    return d * (float) q;
+}
+
+/// **THE Q8_0 ACTIVATION**, which is what the LEGACY block formats want: `block_q8_0` is `{fp16 d; int8 qs[32]}`,
+/// 34 bytes per 32 elements, produced by `quantize_q8_0`.
+///
+/// THE ENGINE HAD NO GEMV FOR THIS, and it was the last activation-contract gap (LEDGER L54).  It was described
+/// as "Q8_K is not implemented", which is not the situation: `ffn_down_shexp` is IQ4_NL/Q4_0/Q5_0/Q8_0 in EVERY
+/// layer, whose `vec_dot_type` is Q8_0 - and its `n_in` is 640, which is not a multiple of 256, so **Q8_K is
+/// STRUCTURALLY IMPOSSIBLE for it rather than merely absent**.  Every other legacy tensor in the pack is Q2_0,
+/// whose attributes happen to be S2's, which is how the S2-only kernel covered them and the hole stayed hidden.
+constexpr int Q8_0_BLOCK_BYTES = 34;
+constexpr int Q8_0_BLOCK_ELEMS = 32;
+
+__device__ __forceinline__ float q8_0_at(const uint8_t* __restrict__ x, long long i) {
+    const uint8_t* blk = x + (i / Q8_0_BLOCK_ELEMS) * Q8_0_BLOCK_BYTES;
+    // a `uint16_t` needs 2-byte alignment and the stride is 34, so every block's `d` is aligned
+    const float d = __half2float(__ushort_as_half(*(const uint16_t*) blk));
+    const int8_t q = ((const int8_t*) (blk + 2))[i % Q8_0_BLOCK_ELEMS];
+    return d * (float) q;
+}
+
+/// The Q8_K path, with the SAME weight decode as `s_gemv_kernel` and a different activation loader.  The two
+/// are separate kernels rather than one templated on the activation kind because the activation POINTER TYPE
+/// differs (`uint16_t*` vs `uint8_t*`) and a templated pointer would need a cast at every call site - which is
+/// where a wrong stride would hide.
+template <int CODE_BITS>
+__device__ __forceinline__ void s_gemv_q8k_kernel(const uint8_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                  const float* __restrict__ scales, const float* __restrict__ offset,
+                                  float* __restrict__ y, long long n_in, long long n_out, int bias,
+                                  int codebook, int group_elems, int has_offset) {
+    // THE CODEBOOK, IN SHARED MEMORY - 16 bytes, loaded once per block.  See the note on `kIq4Nl`.
+    // THE LOAD AND THE BARRIER COME BEFORE THE EARLY RETURN: `o` is per-THREAD in this kernel, so a thread
+    // that returned first would leave the others waiting at a barrier it never reaches.
+    __shared__ signed char s_iq4nl[16];
+    if (threadIdx.x < 16) s_iq4nl[threadIdx.x] = kIq4Nl[threadIdx.x];
+    __syncthreads();
+    const long long o = (long long) blockIdx.x * blockDim.x + threadIdx.x;
+    if (o >= n_out) return;
+
+    constexpr int PER_BYTE = 8 / CODE_BITS;
+    const long long n_groups = n_in / group_elems;
+    const long long codes_per_row = n_in / PER_BYTE;
+    const uint8_t* c = codes + o * codes_per_row;
+    const float* s = scales + o * n_groups;
+    const float* off = has_offset ? offset + o * n_groups : nullptr;
+
+    float acc = 0.0f;
+    for (long long g = 0; g < n_groups; ++g) {
+        const float d = s[g];
+        const float b = off ? off[g] : 0.0f;
+        const long long base = g * (long long) group_elems;
+        for (int j = 0; j < group_elems; ++j) {
+            const long long i = base + j;
+            const int code = (c[i / PER_BYTE] >> ((int) (i % PER_BYTE) * CODE_BITS)) & ((1 << CODE_BITS) - 1);
+            // The offset belongs to the WEIGHT and is applied before the activation multiply - see the note in
+            // `s_gemv_kernel`, where writing it the other way rounded differently and only the Q4_K case could
+            // tell.
+            const float w = decode_tbl<CODE_BITS>(code, bias, codebook, s_iq4nl) * d + b;
+            acc += w * q8k_at(x, i);
+        }
+    }
+    y[o] = acc;
+}
+
+/// One warp per output row, lanes striding the reduction axis: for a fixed `i` consecutive lanes read
+/// consecutive activations, which is the coalescing that matters once the output width is small.
+///
+/// **`group_shift`, NOT `group_elems`, AND IT COSTS A DIVISION PER ELEMENT IF YOU GET IT WRONG.**  The
+/// sibling fp16 kernel was given this treatment ("a 64-bit integer division on this hardware is a long
+/// instruction sequence - one per element, in the hottest loop in the engine") and THIS one was not: it kept
+/// `i / group_elems` with `group_elems` a RUNTIME value, once per element, in the kernel that carries most of
+/// the model's weight bytes.  Every group size the format defines is a power of two, so the divisor is passed
+/// as its logarithm and the division becomes a shift; the host refuses a non-power-of-two group rather than
+/// computing a wrong index.
+/// ONE KERNEL FOR BOTH QUANTIZED ACTIVATIONS, templated on which block format `x` holds.  A second copy with a
+/// different loader would be a second thing to get wrong, and the only difference IS the loader - the weight
+/// decode, the quad loop, the shared codebook and the reduction are identical.
+template <int CODE_BITS, bool Q8K>
+__device__ __forceinline__ void s_gemv_q8_split_kernel(const uint8_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                        const float* __restrict__ scales, const float* __restrict__ offset,
+                                        float* __restrict__ y, long long n_in, long long n_out, int bias,
+                                        int codebook, int group_shift, int has_offset) {
+    constexpr int PER_BYTE = 8 / CODE_BITS;
+    const int warps_per_block = (int) (blockDim.x >> 5);
+    const long long o = (long long) blockIdx.x * warps_per_block + (threadIdx.x >> 5);
+    const int lane = threadIdx.x & 31;
+
+    // THE CODEBOOK, IN SHARED MEMORY.  16 bytes, loaded once per block by the first 16 threads, instead of a
+    // divergent constant read per element - measured at 2.12x of this whole kernel (see the note on `kIq4Nl`).
+    //
+    // THE LOAD AND THE BARRIER COME BEFORE THE EARLY RETURN, as in `s_gemv_q8k_kernel`.  The return used to
+    // sit above them, so whenever `n_out % 8 != 0` the last block's surplus warps left before a barrier the
+    // others still waited at - undefined behaviour that every shape in the pack (a multiple of 8) happened to
+    // avoid.  `o` is per-WARP, so the return below keeps whole warps together and the shuffle reduction's
+    // full mask stays valid.
+    __shared__ signed char s_iq4nl[16];
+    if (threadIdx.x < 16) s_iq4nl[threadIdx.x] = kIq4Nl[threadIdx.x];
+    __syncthreads();
+    if (o >= n_out) return;
+
+    const long long n_groups = n_in >> group_shift;
+    const long long codes_per_row = n_in / PER_BYTE;
+    const uint8_t* c = codes + o * codes_per_row;
+    const float* s = scales + o * n_groups;
+    const float* off = has_offset ? offset + o * n_groups : nullptr;
+
+    float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+    float acc4 = 0.0f, acc5 = 0.0f, acc6 = 0.0f, acc7 = 0.0f;
+    float acc8 = 0.0f, acc9 = 0.0f, acc10 = 0.0f, acc11 = 0.0f;
+    float acc12 = 0.0f, acc13 = 0.0f, acc14 = 0.0f, acc15 = 0.0f;
+    // ---- EIGHT CONSECUTIVE ELEMENTS PER LANE, from TWO code loads and ONE scale.
+    //
+    // **THIS IS THE EXPERIMENT THE `#pragma unroll` NOTE BELOW LEFT OPEN**, and the note said what it would
+    // be: "Widening QE to 8 or 16 changes the LOADS THEMSELVES - two or four independent 16-bit words per
+    // lane - which an unroll cannot do because the extraction code is written for exactly four codes."  So a
+    // lane now takes a double quad: two code words issued before either is consumed, which is what raises the
+    // bytes in flight.  The scale and offset are still ONE load, because eight consecutive elements lie in one
+    // group whenever `group_elems % 8 == 0` - the launcher asserts that, and every group size this format
+    // defines (16, 32, 64) satisfies it.
+    //
+    // The loop used to take `i = lane, lane+32, ...` - a STRIDE, chosen so consecutive lanes read consecutive
+    // activations - and paid a code load, a shift-and-mask, and a scale load FOR EVERY ELEMENT.  But four
+    // consecutive elements share one code word (1, 2 or 4 bytes depending on width) and lie in one group,
+    // because every group size this format defines is a multiple of four.  So a lane takes a QUAD:
+    //
+    //     one code load        instead of four
+    //     one scale load       instead of four
+    //     one shift per element instead of a divide, a modulo and a shift
+    //
+    // THE BIT ORDER IS THE SAME ONE, verified for all three widths: element `i+k` is bits
+    // `[k*CODE_BITS, (k+1)*CODE_BITS)` of the little-endian word at byte `i/PER_BYTE`, which is what the old
+    // `(c[e/PER_BYTE] >> ((e%PER_BYTE)*CODE_BITS)) & MASK` computed one element at a time.
+    //
+    // THE SUMMATION ORDER CHANGES, which is why `s_gemv_parity` and `s_gemv_q8k_parity` carry tolerances and
+    // compare against the naive kernel - they are the guard for this, and they are the reason it is safe to do.
+    constexpr int QE = 16;
+    // BYTES PER FOUR-CODE WORD, not per octet.  The two are easy to confuse and the first version of this
+    // did: it branched on the octet's total width and so read a uint32 for S4 (whose four codes are a
+    // uint16) and single bytes for S8 (whose four codes are a uint32).  `s_gemv_q8k_parity` failed on
+    // exactly that, which is what it is for.
+    constexpr int QW = 4 * CODE_BITS / 8;              // 1 for S2, 2 for S4, 4 for S8
+    constexpr unsigned MASK = (1u << CODE_BITS) - 1u;
+    long long i = (long long) lane * QE;
+    // **`#pragma unroll 4` WAS TRIED HERE AND DID NOTHING.**  Measured: 184.6 -> 183.9 GB/s at n_out 10240,
+    // with `s_gemv_parity` and `s_gemv_q8k_parity` both still clean.  The hypothesis it was testing is L93 -
+    // that this kernel's flat ~6 ns per output row is a bytes-in-flight limit, one code load and one scale
+    // load per lane-iteration with only 20 iterations.  A 4x unroll issues four of each before the first is
+    // consumed, so either the compiler was already doing it or **the limit is not instruction scheduling.**
+    // Removed rather than kept, because a hint that does not change the timing is a claim that is not true.
+    //
+    // What it does NOT rule out is the structural version of the same idea: QE is 4, so a lane consumes ONE
+    // 2-byte code word per iteration.  Widening QE to 8 or 16 changes the LOADS THEMSELVES - two or four
+    // independent 16-bit words per lane - which an unroll cannot do because the extraction code is written for
+    // exactly four codes.  That is the experiment that would settle it, and it is not this one.
+    for (; i + QE <= n_in; i += 32 * QE) {
+        const long long g = i >> group_shift;          // the whole octet is in one group: group_elems % 8 == 0
+        const float d = s[g];
+        const float b = off ? off[g] : 0.0f;
+        const uint8_t* cp = c + i / PER_BYTE;
+        unsigned v, v2, v3, v4;
+        if (QW == 1) { v = cp[0]; v2 = cp[1]; v3 = cp[2]; v4 = cp[3]; }
+        else if (QW == 2) { v = *(const uint16_t*) cp; v2 = *(const uint16_t*) (cp + 2);
+                            v3 = *(const uint16_t*) (cp + 4); v4 = *(const uint16_t*) (cp + 6); }
+        else { v = *(const uint32_t*) cp; v2 = *(const uint32_t*) (cp + 4);
+               v3 = *(const uint32_t*) (cp + 8); v4 = *(const uint32_t*) (cp + 12); }
+        // ---- THE ACTIVATION BLOCK IS HOISTED OUT OF THE SIXTEEN ELEMENTS, AND THAT WAS THE KERNEL'S COST.
+        //
+        // `q8k_at(x, i + k)` computes `(i + k) / 256` and `(i + k) % 256` on EVERY call: a 64-bit integer
+        // division AND modulo per element, sixteen times per lane-iteration.  A 64-bit division on a GPU is a
+        // software routine of roughly a hundred cycles, and the compiler cannot strength-reduce it because it
+        // cannot prove `(i + k) / 256 == i / 256` without knowing `i % 256`.
+        //
+        // But `QE` is 16, `Q8K_BLOCK_ELEMS` is 256 and `Q8_0_BLOCK_ELEMS` is 32, and the loop advances `i` by
+        // `32 * QE`.  So `i % 256` and `i % 32` are ALWAYS multiples of 16 - which means all QE elements of one
+        // lane-iteration lie inside ONE block, for either activation kind.  One division and one modulo per
+        // iteration replace sixteen of each, and the sixteen activations become sixteen consecutive int8 loads
+        // from a pointer computed once.
+        //
+        // This is exact, not an approximation: `xi + QE <= blk_elems` holds for every reachable `xi`, so no
+        // lane-iteration can straddle a block boundary.  The tail loop below still uses the accessors because
+        // its elements do not share a block, and it runs at most once per lane.
+        const int blk_elems = Q8K ? Q8K_BLOCK_ELEMS : Q8_0_BLOCK_ELEMS;
+        const uint8_t* xb = x + (i / blk_elems) * (Q8K ? Q8K_BLOCK_BYTES : Q8_0_BLOCK_BYTES);
+        const int xi = (int) (i % blk_elems);
+        const float xd = Q8K ? __ldg((const float*) xb)
+                             : __half2float(__ushort_as_half(*(const uint16_t*) xb));
+        const int8_t* xq = (const int8_t*) (xb + (Q8K ? 4 : 2)) + xi;
+
+        const float w0 = decode_tbl<CODE_BITS>((int) (v & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w1 = decode_tbl<CODE_BITS>((int) ((v >> CODE_BITS) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w2 = decode_tbl<CODE_BITS>((int) ((v >> (2 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w3 = decode_tbl<CODE_BITS>((int) ((v >> (3 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w4 = decode_tbl<CODE_BITS>((int) (v2 & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w5 = decode_tbl<CODE_BITS>((int) ((v2 >> CODE_BITS) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w6 = decode_tbl<CODE_BITS>((int) ((v2 >> (2 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w7 = decode_tbl<CODE_BITS>((int) ((v2 >> (3 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        acc0 += w0 * (xd * (float) xq[0]);
+        acc1 += w1 * (xd * (float) xq[1]);
+        acc2 += w2 * (xd * (float) xq[2]);
+        acc3 += w3 * (xd * (float) xq[3]);
+        acc4 += w4 * (xd * (float) xq[4]);
+        acc5 += w5 * (xd * (float) xq[5]);
+        acc6 += w6 * (xd * (float) xq[6]);
+        acc7 += w7 * (xd * (float) xq[7]);
+        const float w8  = decode_tbl<CODE_BITS>((int) (v3 & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w9  = decode_tbl<CODE_BITS>((int) ((v3 >> CODE_BITS) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w10 = decode_tbl<CODE_BITS>((int) ((v3 >> (2 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w11 = decode_tbl<CODE_BITS>((int) ((v3 >> (3 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w12 = decode_tbl<CODE_BITS>((int) (v4 & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w13 = decode_tbl<CODE_BITS>((int) ((v4 >> CODE_BITS) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w14 = decode_tbl<CODE_BITS>((int) ((v4 >> (2 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        const float w15 = decode_tbl<CODE_BITS>((int) ((v4 >> (3 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b;
+        acc8  += w8  * (xd * (float) xq[8]);
+        acc9  += w9  * (xd * (float) xq[9]);
+        acc10 += w10 * (xd * (float) xq[10]);
+        acc11 += w11 * (xd * (float) xq[11]);
+        acc12 += w12 * (xd * (float) xq[12]);
+        acc13 += w13 * (xd * (float) xq[13]);
+        acc14 += w14 * (xd * (float) xq[14]);
+        acc15 += w15 * (xd * (float) xq[15]);
+    }
+    // the last, partial quad - at most one per lane
+    for (; i < n_in; i += 32 * QE) {
+        for (int k = 0; k < QE && i + k < n_in; ++k) {
+            const long long e = i + k;
+            const long long g = e >> group_shift;
+            const int code = (c[e / PER_BYTE] >> ((int) (e % PER_BYTE) * CODE_BITS)) & MASK;
+            acc0 += (decode_tbl<CODE_BITS>(code, bias, codebook, s_iq4nl) * s[g] + (off ? off[g] : 0.0f)) * (Q8K ? q8k_at(x, e) : q8_0_at(x, e));
+        }
+    }
+    float acc = (((acc0 + acc1) + (acc2 + acc3)) + ((acc4 + acc5) + (acc6 + acc7))) +
+                (((acc8 + acc9) + (acc10 + acc11)) + ((acc12 + acc13) + (acc14 + acc15)));
+    for (int step = 16; step > 0; step >>= 1) acc += __shfl_down_sync(0xFFFFFFFFu, acc, step);
+    if (lane == 0) y[o] = acc;
+}
+
+template <int CODE_BITS>
+__device__ __forceinline__ void s_gemv_kernel(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                              const float* __restrict__ scales, const float* __restrict__ offset,
+                              float* __restrict__ y, long long n_in, long long n_out, int bias, int codebook,
+                              int group_elems, int has_offset) {
+    // THE CODEBOOK, IN SHARED MEMORY - 16 bytes, loaded once per block.  See the note on `kIq4Nl`.
+    // THE LOAD AND THE BARRIER COME BEFORE THE EARLY RETURN: `o` is per-THREAD in this kernel, so a thread
+    // that returned first would leave the others waiting at a barrier it never reaches.
+    __shared__ signed char s_iq4nl[16];
+    if (threadIdx.x < 16) s_iq4nl[threadIdx.x] = kIq4Nl[threadIdx.x];
+    __syncthreads();
+    const long long o = (long long) blockIdx.x * blockDim.x + threadIdx.x;
+    if (o >= n_out) return;
+
+    constexpr int PER_BYTE = 8 / CODE_BITS;
+    const long long n_groups = n_in / group_elems;
+    const long long codes_per_row = n_in / PER_BYTE;
+    const uint8_t* c = codes + o * codes_per_row;
+    const float* s = scales + o * n_groups;
+    const float* off = has_offset ? offset + o * n_groups : nullptr;
+
+    float acc = 0.0f;
+    for (long long g = 0; g < n_groups; ++g) {
+        const float d = s[g];
+        const float b = off ? off[g] : 0.0f;
+        const long long base = g * (long long) group_elems;
+        for (int j = 0; j < group_elems; ++j) {
+            const long long i = base + j;
+            const int code = (c[i / PER_BYTE] >> ((int) (i % PER_BYTE) * CODE_BITS)) & ((1 << CODE_BITS) - 1);
+            // The offset belongs to the WEIGHT, so it is applied to the decoded value BEFORE the activation
+            // multiply: `w = code*scale + offset; acc += w * x`.  Writing `acc += code*scale*x + offset*x`
+            // computes a mathematically equal expression that ROUNDS DIFFERENTLY, because it performs two
+            // multiplications and an addition where this performs one of each.  The no-offset types cannot
+            // tell the difference - which is why this was wrong until the Q4_K case was added.
+            const float w = decode_tbl<CODE_BITS>(code, bias, codebook, s_iq4nl) * d + b;
+            acc += w * __half2float(__ushort_as_half(x[i]));
+        }
+    }
+    y[o] = acc;
+}
+
+
+// ---- s_gemv.cu, second anonymous namespace: the row-split fp16 kernel -------------------------------------------
+
+// One BLOCK per output row, `threads_per_row` threads splitting it.  Parallelism becomes
+// n_out * threads_per_row instead of n_out, which is the whole point: gate/up is [2560 x 640] and 640 threads
+// cannot fill 48 SMs.
+//
+// The reduction is a fixed tree over shared memory rather than atomics, so the result is DETERMINISTIC for a
+// given threads_per_row - a race would make the parity test flaky rather than wrong, which is the worst kind
+// of failing test.
+// NOTE ON `g = e >> group_shift`.  The group index was `e / group_elems` with `group_elems` a RUNTIME value,
+// and a 64-bit integer division on this hardware is a long instruction sequence - one per element, in the
+// hottest loop in the engine.  Every group size this format defines is a POWER OF TWO (16, 32, 64), so the
+// divisor is passed as its logarithm and the division becomes a shift.  The host wrapper refuses a
+// non-power-of-two group rather than silently computing a wrong index.
+template <int CODE_BITS>
+__device__ __forceinline__ void s_gemv_split_kernel(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                    const float* __restrict__ scales, const float* __restrict__ offset,
+                                    float* __restrict__ y, long long n_in, long long n_out, int bias,
+                                    int codebook, int group_elems, int group_shift, int has_offset,
+                                    int threads_per_row) {
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    float* partial = reinterpret_cast<float*>(smem_raw);
+    // THE CODEBOOK, IN SHARED MEMORY - 16 bytes, loaded once per block.  See the note on `kIq4Nl`.
+    // THE LOAD AND THE BARRIER COME BEFORE THE EARLY RETURN: `o` is per-THREAD in this kernel, so a thread
+    // that returned first would leave the others waiting at a barrier it never reaches.
+    __shared__ signed char s_iq4nl[16];
+    if (threadIdx.x < 16) s_iq4nl[threadIdx.x] = kIq4Nl[threadIdx.x];
+    __syncthreads();
+    const long long o = blockIdx.x;
+    if (o >= n_out) return;
+    const int tid = threadIdx.x;
+
+    constexpr int PER_BYTE = 8 / CODE_BITS;
+    const long long n_groups = n_in / group_elems;
+    const uint8_t* c = codes + o * (n_in / PER_BYTE);
+    const float* s = scales + o * n_groups;
+    const float* off = has_offset ? offset + o * n_groups : nullptr;
+
+    // FOUR ACCUMULATORS, NOT ONE.  L2 measured this kernel at 0.4% of FP32 peak and 2.1% of bandwidth, so
+    // neither limit is the constraint - the constraint is the DEPENDENCY CHAIN: a single `acc += ...` serialises
+    // every FMA behind the previous one's latency (4-6 cycles each, ~1 per 4 cycles achieved), so the SM sits
+    // idle.  Four independent accumulators let the scheduler keep four FMAs in flight, and the loop is
+    // unrolled by four so the four chains are interleaved.  The summation ORDER changes, which is why the
+    // parity test carries a tolerance and why this kernel's output is checked against the naive one.
+    // FOUR CONSECUTIVE ELEMENTS PER THREAD, from ONE code load and ONE scale - the same transformation the
+    // Q8_K kernel got, for the same reason and with the same guard (`s_gemv_parity`).  See the long note there
+    // for the bit order, which is unchanged, and for why the group size is passed as a shift.
+    //
+    // THIS KERNEL IS THE ONE `attn_output` AND `shared_expert` USE, so the fix has to exist in both or half the
+    // model keeps the old instruction count.
+    constexpr int QE = 4;
+    constexpr int QB = QE * CODE_BITS / 8;             // 1 for S2, 2 for S4, 4 for S8
+    constexpr unsigned MASK = (1u << CODE_BITS) - 1u;
+    float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+    long long i = (long long) tid * QE;
+    for (; i + QE <= n_in; i += (long long) threads_per_row * QE) {
+        const long long g = i >> group_shift;
+        const float d = s[g];
+        const float b = off ? off[g] : 0.0f;
+        const uint8_t* cp = c + i / PER_BYTE;
+        unsigned v;
+        if (QB == 1) v = cp[0];
+        else if (QB == 2) v = *(const uint16_t*) cp;
+        else v = *(const uint32_t*) cp;
+        // four halves in ONE 8-byte load; `i` is a multiple of four, so `x + i` is 8-byte aligned
+        const float2 f01 = __half22float2(*reinterpret_cast<const __half2*>(x + i));
+        const float2 f23 = __half22float2(*reinterpret_cast<const __half2*>(x + i + 2));
+        acc0 += (decode_tbl<CODE_BITS>((int) (v & MASK), bias, codebook, s_iq4nl) * d + b) * f01.x;
+        acc1 += (decode_tbl<CODE_BITS>((int) ((v >> CODE_BITS) & MASK), bias, codebook, s_iq4nl) * d + b) * f01.y;
+        acc2 += (decode_tbl<CODE_BITS>((int) ((v >> (2 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b) * f23.x;
+        acc3 += (decode_tbl<CODE_BITS>((int) ((v >> (3 * CODE_BITS)) & MASK), bias, codebook, s_iq4nl) * d + b) * f23.y;
+    }
+    // the last, partial quad - at most one per thread
+    for (; i < n_in; i += (long long) threads_per_row * QE) {
+        for (int k = 0; k < QE && i + k < n_in; ++k) {
+            const long long e = i + k;
+            const long long g = e >> group_shift;
+            const int code = (c[e / PER_BYTE] >> ((int) (e % PER_BYTE) * CODE_BITS)) & MASK;
+            acc0 += (decode_tbl<CODE_BITS>(code, bias, codebook, s_iq4nl) * s[g] + (off ? off[g] : 0.0f)) *
+                    __half2float(__ushort_as_half(x[e]));
+        }
+    }
+    partial[tid] = (acc0 + acc1) + (acc2 + acc3);
+    __syncthreads();
+    for (int step = threads_per_row / 2; step > 0; step >>= 1) {
+        if (tid < step) partial[tid] += partial[tid + step];
+        __syncthreads();
+    }
+    if (tid == 0) y[o] = partial[0];
+}
+
+
+// ---- s2_gemv.cu / s2_gemv_quads.cu / s2_gemv_q8.cu / s2_gemv_fast.cu --------------------------------------------
+constexpr int QK = 64;
+constexpr int QK_S2 = 64;
+constexpr int QK8_0 = 32;
+constexpr int MAX_SHARED_HALVES = 4096;      // 8 KB of shared for x; n_embd 2560 fits with room
+
+__device__ __forceinline__ void s2_gemv_kernel(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                               const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                               long long n_out) {
+    const long long o = (long long) blockIdx.x * blockDim.x + threadIdx.x;
+    if (o >= n_out) return;
+
+    const long long nb = n_in / QK;
+    const uint8_t* c = codes + o * nb * (QK / 4);
+    const float* s = scales + o * nb;
+
+    float acc = 0.0f;
+    for (long long b = 0; b < nb; ++b) {
+        const float d = s[b];
+        const uint8_t* cb = c + b * (QK / 4);
+        const uint16_t* xb = x + b * QK;
+        for (int j = 0; j < QK; ++j) {
+            // (code - 1) in the INTEGER domain, then the group scale, then the activation; the CPU reference
+            // below is written in the same order so the two differ only by floating-point contraction.
+            const int code = (cb[j >> 2] >> ((j & 3) * 2)) & 0x03;
+            acc += (float) (code - 1) * d * __half2float(__ushort_as_half(xb[j]));
+        }
+    }
+    y[o] = acc;
+}
+
+
+__device__ __forceinline__ void s2_gemv_quads_kernel(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                     const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                     long long n_out, int threads_per_row) {
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    float* partial = reinterpret_cast<float*>(smem_raw);
+    const long long o = blockIdx.x;
+    if (o >= n_out) return;
+    const int tid = threadIdx.x;
+
+    const long long n_quads = n_in / 4;
+    const uint8_t* c = codes + o * n_quads;             // exactly one code byte per quad
+    const float* s = scales + o * (n_in / QK_S2);
+
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    for (long long q = tid; q < n_quads; q += threads_per_row) {
+        const uint8_t byte = c[q];                      // ONE load for four codes
+        const float d = s[q >> 4];                      // (q*4) >> 6, the group index as a shift
+        // ONE 64-bit load for four halves.  `x` is 256-byte aligned and four halves are eight bytes, so
+        // this is an aligned uint2 - if it were not, the misaligned access would fault rather than be slow.
+        const uint2 xw = *reinterpret_cast<const uint2*>(x + q * 4);
+        const __half2 h01 = *reinterpret_cast<const __half2*>(&xw.x);
+        const __half2 h23 = *reinterpret_cast<const __half2*>(&xw.y);
+        // the four codes, each carrying the -1 bias in the INTEGER domain; the scale is applied once per
+        // element here rather than once per group, which is the same expression the generic kernel uses
+        const float w0 = (float) ((int) (byte & 3) - 1) * d;
+        const float w1 = (float) ((int) ((byte >> 2) & 3) - 1) * d;
+        const float w2 = (float) ((int) ((byte >> 4) & 3) - 1) * d;
+        const float w3 = (float) ((int) ((byte >> 6) & 3) - 1) * d;
+        a0 += w0 * __low2float(h01);
+        a1 += w1 * __high2float(h01);
+        a2 += w2 * __low2float(h23);
+        a3 += w3 * __high2float(h23);
+    }
+    partial[tid] = (a0 + a1) + (a2 + a3);
+    __syncthreads();
+    for (int step = threads_per_row / 2; step > 0; step >>= 1) {
+        if (tid < step) partial[tid] += partial[tid + step];
+        __syncthreads();
+    }
+    if (tid == 0) y[o] = partial[0];
+}
+
+
+__device__ __forceinline__ void s2_gemv_q8_kernel(const uint8_t* __restrict__ act, const uint8_t* __restrict__ codes,
+                                  const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                  long long n_out, int threads_per_row) {
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    float* partial = reinterpret_cast<float*>(smem_raw);
+    const long long o = blockIdx.x;
+    if (o >= n_out) return;
+    const int tid = threadIdx.x;
+
+    const long long n_quads = n_in / 4;
+    const uint8_t* c = codes + o * n_quads;             // one code byte per quad
+    const float* s = scales + o * (n_in / QK_S2);
+
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    for (long long q = tid; q < n_quads; q += threads_per_row) {
+        const uint8_t byte = c[q];
+        const float d = s[q >> 4];                      // (q*4) >> 6, the S2 group index as a shift
+        // the activation quad: four int8 in one 32-element block, so one block scale
+        const long long ablk = (q * 4) / QK8_0;
+        const uint8_t* blk = act + ablk * 34;
+        const uint16_t dbits = (uint16_t) (blk[0] | (blk[1] << 8));
+        const float dx = __half2float(__ushort_as_half(dbits));
+        const int8_t* xq = reinterpret_cast<const int8_t*>(blk + 2);
+        const int off = (int) ((q * 4) % QK8_0);
+
+        const float w0 = (float) ((int) (byte & 3) - 1) * d;
+        const float w1 = (float) ((int) ((byte >> 2) & 3) - 1) * d;
+        const float w2 = (float) ((int) ((byte >> 4) & 3) - 1) * d;
+        const float w3 = (float) ((int) ((byte >> 6) & 3) - 1) * d;
+        a0 += w0 * ((float) xq[off + 0] * dx);
+        a1 += w1 * ((float) xq[off + 1] * dx);
+        a2 += w2 * ((float) xq[off + 2] * dx);
+        a3 += w3 * ((float) xq[off + 3] * dx);
+    }
+    partial[tid] = (a0 + a1) + (a2 + a3);
+    __syncthreads();
+    for (int step = threads_per_row / 2; step > 0; step >>= 1) {
+        if (tid < step) partial[tid] += partial[tid + step];
+        __syncthreads();
+    }
+    if (tid == 0) y[o] = partial[0];
+}
+
+
+// byte -> the four code values with the -1 bias already applied, in element order (bits 0,2,4,6). Generated.
+__constant__ float c_codes[256][4] = {
+    {-1.0f, -1.0f, -1.0f, -1.0f},
+    {0.0f, -1.0f, -1.0f, -1.0f},
+    {1.0f, -1.0f, -1.0f, -1.0f},
+    {2.0f, -1.0f, -1.0f, -1.0f},
+    {-1.0f, 0.0f, -1.0f, -1.0f},
+    {0.0f, 0.0f, -1.0f, -1.0f},
+    {1.0f, 0.0f, -1.0f, -1.0f},
+    {2.0f, 0.0f, -1.0f, -1.0f},
+    {-1.0f, 1.0f, -1.0f, -1.0f},
+    {0.0f, 1.0f, -1.0f, -1.0f},
+    {1.0f, 1.0f, -1.0f, -1.0f},
+    {2.0f, 1.0f, -1.0f, -1.0f},
+    {-1.0f, 2.0f, -1.0f, -1.0f},
+    {0.0f, 2.0f, -1.0f, -1.0f},
+    {1.0f, 2.0f, -1.0f, -1.0f},
+    {2.0f, 2.0f, -1.0f, -1.0f},
+    {-1.0f, -1.0f, 0.0f, -1.0f},
+    {0.0f, -1.0f, 0.0f, -1.0f},
+    {1.0f, -1.0f, 0.0f, -1.0f},
+    {2.0f, -1.0f, 0.0f, -1.0f},
+    {-1.0f, 0.0f, 0.0f, -1.0f},
+    {0.0f, 0.0f, 0.0f, -1.0f},
+    {1.0f, 0.0f, 0.0f, -1.0f},
+    {2.0f, 0.0f, 0.0f, -1.0f},
+    {-1.0f, 1.0f, 0.0f, -1.0f},
+    {0.0f, 1.0f, 0.0f, -1.0f},
+    {1.0f, 1.0f, 0.0f, -1.0f},
+    {2.0f, 1.0f, 0.0f, -1.0f},
+    {-1.0f, 2.0f, 0.0f, -1.0f},
+    {0.0f, 2.0f, 0.0f, -1.0f},
+    {1.0f, 2.0f, 0.0f, -1.0f},
+    {2.0f, 2.0f, 0.0f, -1.0f},
+    {-1.0f, -1.0f, 1.0f, -1.0f},
+    {0.0f, -1.0f, 1.0f, -1.0f},
+    {1.0f, -1.0f, 1.0f, -1.0f},
+    {2.0f, -1.0f, 1.0f, -1.0f},
+    {-1.0f, 0.0f, 1.0f, -1.0f},
+    {0.0f, 0.0f, 1.0f, -1.0f},
+    {1.0f, 0.0f, 1.0f, -1.0f},
+    {2.0f, 0.0f, 1.0f, -1.0f},
+    {-1.0f, 1.0f, 1.0f, -1.0f},
+    {0.0f, 1.0f, 1.0f, -1.0f},
+    {1.0f, 1.0f, 1.0f, -1.0f},
+    {2.0f, 1.0f, 1.0f, -1.0f},
+    {-1.0f, 2.0f, 1.0f, -1.0f},
+    {0.0f, 2.0f, 1.0f, -1.0f},
+    {1.0f, 2.0f, 1.0f, -1.0f},
+    {2.0f, 2.0f, 1.0f, -1.0f},
+    {-1.0f, -1.0f, 2.0f, -1.0f},
+    {0.0f, -1.0f, 2.0f, -1.0f},
+    {1.0f, -1.0f, 2.0f, -1.0f},
+    {2.0f, -1.0f, 2.0f, -1.0f},
+    {-1.0f, 0.0f, 2.0f, -1.0f},
+    {0.0f, 0.0f, 2.0f, -1.0f},
+    {1.0f, 0.0f, 2.0f, -1.0f},
+    {2.0f, 0.0f, 2.0f, -1.0f},
+    {-1.0f, 1.0f, 2.0f, -1.0f},
+    {0.0f, 1.0f, 2.0f, -1.0f},
+    {1.0f, 1.0f, 2.0f, -1.0f},
+    {2.0f, 1.0f, 2.0f, -1.0f},
+    {-1.0f, 2.0f, 2.0f, -1.0f},
+    {0.0f, 2.0f, 2.0f, -1.0f},
+    {1.0f, 2.0f, 2.0f, -1.0f},
+    {2.0f, 2.0f, 2.0f, -1.0f},
+    {-1.0f, -1.0f, -1.0f, 0.0f},
+    {0.0f, -1.0f, -1.0f, 0.0f},
+    {1.0f, -1.0f, -1.0f, 0.0f},
+    {2.0f, -1.0f, -1.0f, 0.0f},
+    {-1.0f, 0.0f, -1.0f, 0.0f},
+    {0.0f, 0.0f, -1.0f, 0.0f},
+    {1.0f, 0.0f, -1.0f, 0.0f},
+    {2.0f, 0.0f, -1.0f, 0.0f},
+    {-1.0f, 1.0f, -1.0f, 0.0f},
+    {0.0f, 1.0f, -1.0f, 0.0f},
+    {1.0f, 1.0f, -1.0f, 0.0f},
+    {2.0f, 1.0f, -1.0f, 0.0f},
+    {-1.0f, 2.0f, -1.0f, 0.0f},
+    {0.0f, 2.0f, -1.0f, 0.0f},
+    {1.0f, 2.0f, -1.0f, 0.0f},
+    {2.0f, 2.0f, -1.0f, 0.0f},
+    {-1.0f, -1.0f, 0.0f, 0.0f},
+    {0.0f, -1.0f, 0.0f, 0.0f},
+    {1.0f, -1.0f, 0.0f, 0.0f},
+    {2.0f, -1.0f, 0.0f, 0.0f},
+    {-1.0f, 0.0f, 0.0f, 0.0f},
+    {0.0f, 0.0f, 0.0f, 0.0f},
+    {1.0f, 0.0f, 0.0f, 0.0f},
+    {2.0f, 0.0f, 0.0f, 0.0f},
+    {-1.0f, 1.0f, 0.0f, 0.0f},
+    {0.0f, 1.0f, 0.0f, 0.0f},
+    {1.0f, 1.0f, 0.0f, 0.0f},
+    {2.0f, 1.0f, 0.0f, 0.0f},
+    {-1.0f, 2.0f, 0.0f, 0.0f},
+    {0.0f, 2.0f, 0.0f, 0.0f},
+    {1.0f, 2.0f, 0.0f, 0.0f},
+    {2.0f, 2.0f, 0.0f, 0.0f},
+    {-1.0f, -1.0f, 1.0f, 0.0f},
+    {0.0f, -1.0f, 1.0f, 0.0f},
+    {1.0f, -1.0f, 1.0f, 0.0f},
+    {2.0f, -1.0f, 1.0f, 0.0f},
+    {-1.0f, 0.0f, 1.0f, 0.0f},
+    {0.0f, 0.0f, 1.0f, 0.0f},
+    {1.0f, 0.0f, 1.0f, 0.0f},
+    {2.0f, 0.0f, 1.0f, 0.0f},
+    {-1.0f, 1.0f, 1.0f, 0.0f},
+    {0.0f, 1.0f, 1.0f, 0.0f},
+    {1.0f, 1.0f, 1.0f, 0.0f},
+    {2.0f, 1.0f, 1.0f, 0.0f},
+    {-1.0f, 2.0f, 1.0f, 0.0f},
+    {0.0f, 2.0f, 1.0f, 0.0f},
+    {1.0f, 2.0f, 1.0f, 0.0f},
+    {2.0f, 2.0f, 1.0f, 0.0f},
+    {-1.0f, -1.0f, 2.0f, 0.0f},
+    {0.0f, -1.0f, 2.0f, 0.0f},
+    {1.0f, -1.0f, 2.0f, 0.0f},
+    {2.0f, -1.0f, 2.0f, 0.0f},
+    {-1.0f, 0.0f, 2.0f, 0.0f},
+    {0.0f, 0.0f, 2.0f, 0.0f},
+    {1.0f, 0.0f, 2.0f, 0.0f},
+    {2.0f, 0.0f, 2.0f, 0.0f},
+    {-1.0f, 1.0f, 2.0f, 0.0f},
+    {0.0f, 1.0f, 2.0f, 0.0f},
+    {1.0f, 1.0f, 2.0f, 0.0f},
+    {2.0f, 1.0f, 2.0f, 0.0f},
+    {-1.0f, 2.0f, 2.0f, 0.0f},
+    {0.0f, 2.0f, 2.0f, 0.0f},
+    {1.0f, 2.0f, 2.0f, 0.0f},
+    {2.0f, 2.0f, 2.0f, 0.0f},
+    {-1.0f, -1.0f, -1.0f, 1.0f},
+    {0.0f, -1.0f, -1.0f, 1.0f},
+    {1.0f, -1.0f, -1.0f, 1.0f},
+    {2.0f, -1.0f, -1.0f, 1.0f},
+    {-1.0f, 0.0f, -1.0f, 1.0f},
+    {0.0f, 0.0f, -1.0f, 1.0f},
+    {1.0f, 0.0f, -1.0f, 1.0f},
+    {2.0f, 0.0f, -1.0f, 1.0f},
+    {-1.0f, 1.0f, -1.0f, 1.0f},
+    {0.0f, 1.0f, -1.0f, 1.0f},
+    {1.0f, 1.0f, -1.0f, 1.0f},
+    {2.0f, 1.0f, -1.0f, 1.0f},
+    {-1.0f, 2.0f, -1.0f, 1.0f},
+    {0.0f, 2.0f, -1.0f, 1.0f},
+    {1.0f, 2.0f, -1.0f, 1.0f},
+    {2.0f, 2.0f, -1.0f, 1.0f},
+    {-1.0f, -1.0f, 0.0f, 1.0f},
+    {0.0f, -1.0f, 0.0f, 1.0f},
+    {1.0f, -1.0f, 0.0f, 1.0f},
+    {2.0f, -1.0f, 0.0f, 1.0f},
+    {-1.0f, 0.0f, 0.0f, 1.0f},
+    {0.0f, 0.0f, 0.0f, 1.0f},
+    {1.0f, 0.0f, 0.0f, 1.0f},
+    {2.0f, 0.0f, 0.0f, 1.0f},
+    {-1.0f, 1.0f, 0.0f, 1.0f},
+    {0.0f, 1.0f, 0.0f, 1.0f},
+    {1.0f, 1.0f, 0.0f, 1.0f},
+    {2.0f, 1.0f, 0.0f, 1.0f},
+    {-1.0f, 2.0f, 0.0f, 1.0f},
+    {0.0f, 2.0f, 0.0f, 1.0f},
+    {1.0f, 2.0f, 0.0f, 1.0f},
+    {2.0f, 2.0f, 0.0f, 1.0f},
+    {-1.0f, -1.0f, 1.0f, 1.0f},
+    {0.0f, -1.0f, 1.0f, 1.0f},
+    {1.0f, -1.0f, 1.0f, 1.0f},
+    {2.0f, -1.0f, 1.0f, 1.0f},
+    {-1.0f, 0.0f, 1.0f, 1.0f},
+    {0.0f, 0.0f, 1.0f, 1.0f},
+    {1.0f, 0.0f, 1.0f, 1.0f},
+    {2.0f, 0.0f, 1.0f, 1.0f},
+    {-1.0f, 1.0f, 1.0f, 1.0f},
+    {0.0f, 1.0f, 1.0f, 1.0f},
+    {1.0f, 1.0f, 1.0f, 1.0f},
+    {2.0f, 1.0f, 1.0f, 1.0f},
+    {-1.0f, 2.0f, 1.0f, 1.0f},
+    {0.0f, 2.0f, 1.0f, 1.0f},
+    {1.0f, 2.0f, 1.0f, 1.0f},
+    {2.0f, 2.0f, 1.0f, 1.0f},
+    {-1.0f, -1.0f, 2.0f, 1.0f},
+    {0.0f, -1.0f, 2.0f, 1.0f},
+    {1.0f, -1.0f, 2.0f, 1.0f},
+    {2.0f, -1.0f, 2.0f, 1.0f},
+    {-1.0f, 0.0f, 2.0f, 1.0f},
+    {0.0f, 0.0f, 2.0f, 1.0f},
+    {1.0f, 0.0f, 2.0f, 1.0f},
+    {2.0f, 0.0f, 2.0f, 1.0f},
+    {-1.0f, 1.0f, 2.0f, 1.0f},
+    {0.0f, 1.0f, 2.0f, 1.0f},
+    {1.0f, 1.0f, 2.0f, 1.0f},
+    {2.0f, 1.0f, 2.0f, 1.0f},
+    {-1.0f, 2.0f, 2.0f, 1.0f},
+    {0.0f, 2.0f, 2.0f, 1.0f},
+    {1.0f, 2.0f, 2.0f, 1.0f},
+    {2.0f, 2.0f, 2.0f, 1.0f},
+    {-1.0f, -1.0f, -1.0f, 2.0f},
+    {0.0f, -1.0f, -1.0f, 2.0f},
+    {1.0f, -1.0f, -1.0f, 2.0f},
+    {2.0f, -1.0f, -1.0f, 2.0f},
+    {-1.0f, 0.0f, -1.0f, 2.0f},
+    {0.0f, 0.0f, -1.0f, 2.0f},
+    {1.0f, 0.0f, -1.0f, 2.0f},
+    {2.0f, 0.0f, -1.0f, 2.0f},
+    {-1.0f, 1.0f, -1.0f, 2.0f},
+    {0.0f, 1.0f, -1.0f, 2.0f},
+    {1.0f, 1.0f, -1.0f, 2.0f},
+    {2.0f, 1.0f, -1.0f, 2.0f},
+    {-1.0f, 2.0f, -1.0f, 2.0f},
+    {0.0f, 2.0f, -1.0f, 2.0f},
+    {1.0f, 2.0f, -1.0f, 2.0f},
+    {2.0f, 2.0f, -1.0f, 2.0f},
+    {-1.0f, -1.0f, 0.0f, 2.0f},
+    {0.0f, -1.0f, 0.0f, 2.0f},
+    {1.0f, -1.0f, 0.0f, 2.0f},
+    {2.0f, -1.0f, 0.0f, 2.0f},
+    {-1.0f, 0.0f, 0.0f, 2.0f},
+    {0.0f, 0.0f, 0.0f, 2.0f},
+    {1.0f, 0.0f, 0.0f, 2.0f},
+    {2.0f, 0.0f, 0.0f, 2.0f},
+    {-1.0f, 1.0f, 0.0f, 2.0f},
+    {0.0f, 1.0f, 0.0f, 2.0f},
+    {1.0f, 1.0f, 0.0f, 2.0f},
+    {2.0f, 1.0f, 0.0f, 2.0f},
+    {-1.0f, 2.0f, 0.0f, 2.0f},
+    {0.0f, 2.0f, 0.0f, 2.0f},
+    {1.0f, 2.0f, 0.0f, 2.0f},
+    {2.0f, 2.0f, 0.0f, 2.0f},
+    {-1.0f, -1.0f, 1.0f, 2.0f},
+    {0.0f, -1.0f, 1.0f, 2.0f},
+    {1.0f, -1.0f, 1.0f, 2.0f},
+    {2.0f, -1.0f, 1.0f, 2.0f},
+    {-1.0f, 0.0f, 1.0f, 2.0f},
+    {0.0f, 0.0f, 1.0f, 2.0f},
+    {1.0f, 0.0f, 1.0f, 2.0f},
+    {2.0f, 0.0f, 1.0f, 2.0f},
+    {-1.0f, 1.0f, 1.0f, 2.0f},
+    {0.0f, 1.0f, 1.0f, 2.0f},
+    {1.0f, 1.0f, 1.0f, 2.0f},
+    {2.0f, 1.0f, 1.0f, 2.0f},
+    {-1.0f, 2.0f, 1.0f, 2.0f},
+    {0.0f, 2.0f, 1.0f, 2.0f},
+    {1.0f, 2.0f, 1.0f, 2.0f},
+    {2.0f, 2.0f, 1.0f, 2.0f},
+    {-1.0f, -1.0f, 2.0f, 2.0f},
+    {0.0f, -1.0f, 2.0f, 2.0f},
+    {1.0f, -1.0f, 2.0f, 2.0f},
+    {2.0f, -1.0f, 2.0f, 2.0f},
+    {-1.0f, 0.0f, 2.0f, 2.0f},
+    {0.0f, 0.0f, 2.0f, 2.0f},
+    {1.0f, 0.0f, 2.0f, 2.0f},
+    {2.0f, 0.0f, 2.0f, 2.0f},
+    {-1.0f, 1.0f, 2.0f, 2.0f},
+    {0.0f, 1.0f, 2.0f, 2.0f},
+    {1.0f, 1.0f, 2.0f, 2.0f},
+    {2.0f, 1.0f, 2.0f, 2.0f},
+    {-1.0f, 2.0f, 2.0f, 2.0f},
+    {0.0f, 2.0f, 2.0f, 2.0f},
+    {1.0f, 2.0f, 2.0f, 2.0f},
+    {2.0f, 2.0f, 2.0f, 2.0f}
+};
+
+// One block per output row.  `staged` says whether x was copied to shared, so the SAME kernel covers both
+// configurations and the bench can measure them against each other with nothing else changed.
+template <bool STAGE_X>
+__device__ __forceinline__ void s2_gemv_fast_kernel(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                    const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                    long long n_out, int threads_per_row) {
+    extern __shared__ __align__(16) unsigned char smem_raw[];
+    float* smem = reinterpret_cast<float*>(smem_raw);
+    __half* sx = reinterpret_cast<__half*>(smem);           // [threads_per_row, ...] partials live after
+    float* partial = smem + (STAGE_X ? (MAX_SHARED_HALVES / 2) : 0);
+
+    const long long o = blockIdx.x;
+    if (o >= n_out) return;
+    const int tid = threadIdx.x;
+
+    if (STAGE_X) {
+        const __half* xh = reinterpret_cast<const __half*>(x);
+        for (long long i = tid; i < n_in; i += threads_per_row) sx[i] = xh[i];
+        __syncthreads();
+    }
+
+    const long long n_quads = n_in / 4;
+    const uint8_t* c = codes + o * n_quads;
+    const float* s = scales + o * (n_in / QK_S2);
+
+    float a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
+    for (long long q = tid; q < n_quads; q += threads_per_row) {
+        const uint8_t byte = c[q];                          // ONE load for four codes
+        const float d = s[q >> 4];                          // (q*4) >> 6
+        const float4 cv = *reinterpret_cast<const float4*>(&c_codes[byte][0]);   // one broadcast load
+        if (STAGE_X) {
+            const __half2 h01 = *reinterpret_cast<const __half2*>(&sx[q * 4]);
+            const __half2 h23 = *reinterpret_cast<const __half2*>(&sx[q * 4 + 2]);
+            a0 += cv.x * d * __low2float(h01);
+            a1 += cv.y * d * __high2float(h01);
+            a2 += cv.z * d * __low2float(h23);
+            a3 += cv.w * d * __high2float(h23);
+        } else {
+            const uint2 xw2 = *reinterpret_cast<const uint2*>(x + q * 4);
+            const __half2 h01 = *reinterpret_cast<const __half2*>(&xw2.x);
+            const __half2 h23 = *reinterpret_cast<const __half2*>(&xw2.y);
+            a0 += cv.x * d * __low2float(h01);
+            a1 += cv.y * d * __high2float(h01);
+            a2 += cv.z * d * __low2float(h23);
+            a3 += cv.w * d * __high2float(h23);
+        }
+    }
+    partial[tid] = (a0 + a1) + (a2 + a3);
+    __syncthreads();
+    for (int step = threads_per_row / 2; step > 0; step >>= 1) {
+        if (tid < step) partial[tid] += partial[tid + step];
+        __syncthreads();
+    }
+    if (tid == 0) y[o] = partial[0];
+}
+
+
+// ---- entries -----------------------------------------------------------------------------------------------------
+// Argument order is the Original kernel's. Launch geometry (see s_gemv_legacy.rs):
+//   leleka_s_gemv_*, leleka_s_gemv_q8k_*       : 128 threads, ceil(n_out / 128) blocks, no dynamic shared
+//   leleka_s_gemv_split_*                       : threads_per_row threads, n_out blocks, threads_per_row * 4 B dynamic shared
+//   leleka_s_gemv_q8k_split_* / q8_0_split_*    : 256 threads (8 warps), ceil(n_out / 8) blocks, no dynamic shared
+//   leleka_s2_gemv                              : 128 threads, ceil(n_out / 128) blocks
+//   leleka_s2_gemv_quads / _q8                  : threads_per_row threads, n_out blocks, threads_per_row * 4 B dynamic shared
+//   leleka_s2_gemv_fast_{staged,unstaged}       : threads_per_row threads, n_out blocks, [8192 B +] threads_per_row * 4 B dynamic shared
+#define LELEKA_S_FP16_ARGS const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes, const float* __restrict__ scales, \
+    const float* __restrict__ offset, float* __restrict__ y, long long n_in, long long n_out, int bias, int codebook, int group_elems, \
+    int has_offset
+#define LELEKA_S_Q8_ARGS const uint8_t* __restrict__ x, const uint8_t* __restrict__ codes, const float* __restrict__ scales, \
+    const float* __restrict__ offset, float* __restrict__ y, long long n_in, long long n_out, int bias, int codebook, int group_shift, \
+    int has_offset
+
+#define LELEKA_S_GEMV(B) extern "C" __global__ void leleka_s_gemv_##B(LELEKA_S_FP16_ARGS) { \
+    s_gemv_kernel<B>(x, codes, scales, offset, y, n_in, n_out, bias, codebook, group_elems, has_offset); }
+LELEKA_S_GEMV(2)
+LELEKA_S_GEMV(4)
+LELEKA_S_GEMV(8)
+
+#define LELEKA_S_GEMV_SPLIT(B) extern "C" __global__ void leleka_s_gemv_split_##B( \
+    const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes, const float* __restrict__ scales, \
+    const float* __restrict__ offset, float* __restrict__ y, long long n_in, long long n_out, int bias, int codebook, \
+    int group_elems, int group_shift, int has_offset, int threads_per_row) { \
+    s_gemv_split_kernel<B>(x, codes, scales, offset, y, n_in, n_out, bias, codebook, group_elems, group_shift, has_offset, \
+                           threads_per_row); }
+LELEKA_S_GEMV_SPLIT(2)
+LELEKA_S_GEMV_SPLIT(4)
+LELEKA_S_GEMV_SPLIT(8)
+
+// Q8_K activation, thread-per-row kernel (s_gemv_q8k)
+#define LELEKA_S_GEMV_Q8K(B) extern "C" __global__ void leleka_s_gemv_q8k_##B( \
+    const uint8_t* __restrict__ x, const uint8_t* __restrict__ codes, const float* __restrict__ scales, \
+    const float* __restrict__ offset, float* __restrict__ y, long long n_in, long long n_out, int bias, int codebook, \
+    int group_elems, int has_offset) { \
+    s_gemv_q8k_kernel<B>(x, codes, scales, offset, y, n_in, n_out, bias, codebook, group_elems, has_offset); }
+LELEKA_S_GEMV_Q8K(4)
+LELEKA_S_GEMV_Q8K(8)
+
+// warp-per-row kernels: Q8_K (s_gemv_q8k_split) and Q8_0 (s_gemv_q8_0_split) activations
+#define LELEKA_S_GEMV_Q8_SPLIT(NAME, B, IS_Q8K) extern "C" __global__ void NAME(LELEKA_S_Q8_ARGS) { \
+    s_gemv_q8_split_kernel<B, IS_Q8K>(x, codes, scales, offset, y, n_in, n_out, bias, codebook, group_shift, has_offset); }
+LELEKA_S_GEMV_Q8_SPLIT(leleka_s_gemv_q8k_split_4, 4, true)
+LELEKA_S_GEMV_Q8_SPLIT(leleka_s_gemv_q8k_split_8, 8, true)
+LELEKA_S_GEMV_Q8_SPLIT(leleka_s_gemv_q8_0_split_4, 4, false)
+LELEKA_S_GEMV_Q8_SPLIT(leleka_s_gemv_q8_0_split_8, 8, false)
+
+extern "C" __global__ void leleka_s2_gemv(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                          const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                          long long n_out) {
+    s2_gemv_kernel(x, codes, scales, y, n_in, n_out);
+}
+extern "C" __global__ void leleka_s2_gemv_quads(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                                const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                                long long n_out, int threads_per_row) {
+    s2_gemv_quads_kernel(x, codes, scales, y, n_in, n_out, threads_per_row);
+}
+extern "C" __global__ void leleka_s2_gemv_q8(const uint8_t* __restrict__ act, const uint8_t* __restrict__ codes,
+                                             const float* __restrict__ scales, float* __restrict__ y, long long n_in,
+                                             long long n_out, int threads_per_row) {
+    s2_gemv_q8_kernel(act, codes, scales, y, n_in, n_out, threads_per_row);
+}
+extern "C" __global__ void leleka_s2_gemv_fast_staged(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                                      const float* __restrict__ scales, float* __restrict__ y,
+                                                      long long n_in, long long n_out, int threads_per_row) {
+    s2_gemv_fast_kernel<true>(x, codes, scales, y, n_in, n_out, threads_per_row);
+}
+extern "C" __global__ void leleka_s2_gemv_fast_unstaged(const uint16_t* __restrict__ x, const uint8_t* __restrict__ codes,
+                                                        const float* __restrict__ scales, float* __restrict__ y,
+                                                        long long n_in, long long n_out, int threads_per_row) {
+    s2_gemv_fast_kernel<false>(x, codes, scales, y, n_in, n_out, threads_per_row);
+}

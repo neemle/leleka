@@ -1,0 +1,147 @@
+//! Explicit target shared-tail owner. No weights or output certificates are fabricated.
+use super::contract::{Error, Result, TokenLayer};
+use super::qsa_index::driver_error;
+use crate::model_binding::qwen4exp_input::{BindingIdentity, ModelBinding, MoeWeightDescriptor};
+use leleka_cuda_driver::{
+    Context, DeviceBuffer, SharedDownKind, SharedExpertWeights, SharedExpertWorkspace,
+    SharedGuKind, SharedTailRefusal,
+};
+use std::rc::Rc;
+
+#[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+pub(super) const ALLOCATED_BYTES: usize = 42_092;
+
+pub(super) struct TargetSharedWorkspace<'ctx> {
+    binding: BindingIdentity,
+    owner: Rc<()>,
+    context: &'ctx Context<'ctx>,
+    workspace: SharedExpertWorkspace<'ctx>,
+}
+fn gu_kind(key: MoeWeightDescriptor) -> Result<SharedGuKind> {
+    let (kind, bytes) = match key.raw_kind {
+        12 => (SharedGuKind::Q4K, 921_600),
+        13 => (SharedGuKind::Q5K, 1_126_400),
+        14 => (SharedGuKind::Q6K, 1_344_000),
+        23 => (SharedGuKind::Iq4Xs, 870_400),
+        _ => return Err(Error::InvalidDimension),
+    };
+    if key.expert.is_some()
+        || !matches!(key.role, 0 | 1)
+        || key.rows != 640
+        || key.columns != 2560
+        || key.bytes != bytes
+    {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(kind)
+}
+fn down_kind(key: MoeWeightDescriptor) -> Result<SharedDownKind> {
+    let (kind, bytes) = match key.raw_kind {
+        8 => (SharedDownKind::Q8_0, 1_740_800),
+        20 => (SharedDownKind::Iq4Nl, 921_600),
+        _ => return Err(Error::InvalidDimension),
+    };
+    if key.expert.is_some()
+        || key.role != 2
+        || key.rows != 2560
+        || key.columns != 640
+        || key.bytes != bytes
+    {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(kind)
+}
+pub(super) fn validate_descriptors(keys: &[MoeWeightDescriptor; 4]) -> Result<()> {
+    gu_kind(keys[0])?;
+    gu_kind(keys[1])?;
+    down_kind(keys[2])?;
+    let scalar = keys[3];
+    if keys[0].role != 0
+        || keys[1].role != 1
+        || keys.iter().any(|key| key.layer != keys[0].layer)
+        || scalar.expert.is_some()
+        || scalar.role != 3
+        || scalar.raw_kind != 30
+        || scalar.rows != 1
+        || scalar.columns != 2560
+        || scalar.bytes != 5120
+    {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(())
+}
+impl<'ctx> TargetSharedWorkspace<'ctx> {
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    pub(super) fn new(
+        binding: BindingIdentity,
+        owner: Rc<()>,
+        context: &'ctx Context<'ctx>,
+    ) -> Result<Self> {
+        let workspace = context.shared_expert_workspace().map_err(driver_error)?;
+        if workspace.allocated_bytes() != ALLOCATED_BYTES {
+            let _ = workspace.close();
+            return Err(Error::IdentityMismatch);
+        }
+        Ok(Self {
+            binding,
+            owner,
+            context,
+            workspace,
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn compose(
+        &mut self,
+        binding: &ModelBinding,
+        owner: &Rc<()>,
+        context: &Context<'_>,
+        identity: TokenLayer,
+        keys: &[MoeWeightDescriptor; 4],
+        buffers: [&DeviceBuffer<'ctx>; 4],
+        activation: &DeviceBuffer<'_>,
+        packed: &DeviceBuffer<'_>,
+        route: &[f32; 10],
+    ) -> Result<Box<[f32]>> {
+        if !self.binding.matches(&binding.identity())
+            || !Rc::ptr_eq(&self.owner, owner)
+            || !std::ptr::eq(self.context, context)
+            || context.is_poisoned()
+            || keys.iter().any(|key| key.layer != identity.layer().get())
+        {
+            return Err(Error::IdentityMismatch);
+        }
+        validate_descriptors(keys)?;
+        for (buffer, key) in buffers.iter().zip(keys) {
+            if buffer.len() != key.bytes {
+                return Err(Error::IdentityMismatch);
+            }
+        }
+        let completion = self
+            .workspace
+            .compose(
+                activation,
+                SharedExpertWeights {
+                    gate: buffers[0],
+                    up: buffers[1],
+                    down: buffers[2],
+                    scalar: buffers[3],
+                    gu_kind: [gu_kind(keys[0])?, gu_kind(keys[1])?],
+                    down_kind: down_kind(keys[2])?,
+                },
+                packed,
+                route,
+            )
+            .map_err(driver_error)?;
+        // All driver numeric refusals retain the original runtime NonFinite class.
+        completion
+            .into_final_values()
+            .map_err(|refusal| match refusal {
+                SharedTailRefusal::InvalidQ8Activation
+                | SharedTailRefusal::NonFinite
+                | SharedTailRefusal::InvalidScalar => Error::NonFinite,
+            })
+    }
+    pub(super) fn close(self) -> Result<()> {
+        self.workspace.close().map_err(driver_error)
+    }
+}

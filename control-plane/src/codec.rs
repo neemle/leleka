@@ -34,6 +34,16 @@ pub trait TextCodec: Send + Sync {
     fn decoder(&self) -> Box<dyn TokenDecoder>;
     /// Tokens that end the visible output of a generation (they are not part of the text).
     fn terminal_ids(&self) -> Vec<u32>;
+    /// Token ids of a rendered prompt, the one tokenization used for generation and for counting. The template's own
+    /// markers are special tokens; the default reads every special-token text as a token (Harmony).
+    fn encode_prompt(&self, prompt: &str) -> Result<Vec<u32>, String> {
+        self.encode(prompt, true)
+    }
+    /// The Qwen tokenizer behind this codec, for what only that family has (control-token marks, pictures, the
+    /// reasoning budget, the runtime backend); `None` for the other families.
+    fn qwen(&self) -> Option<&Arc<crate::tokenizer::Tokenizer>> {
+        None
+    }
 }
 
 /// Decode a whole id sequence at once.
@@ -67,6 +77,21 @@ pub fn qwen_codec(tokenizer: crate::tokenizer::Tokenizer) -> QwenCodec {
     QwenCodec(Arc::new(tokenizer))
 }
 
+/// The codec is the tokenizer plus the family's grammar; the Qwen-only code (control-token marks, pictures) reaches the
+/// tokenizer through it.
+impl std::ops::Deref for QwenCodec {
+    type Target = crate::tokenizer::Tokenizer;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// The codec over a tokenizer that is shared with other code (the runtime backend counts with the same one).
+pub fn qwen_codec_shared(tokenizer: Arc<crate::tokenizer::Tokenizer>) -> QwenCodec {
+    QwenCodec(tokenizer)
+}
+
 impl QwenCodec {
     /// The text of `ids` (tests and tools; the Responses code decodes through [`TextCodec::decoder`]).
     pub fn decode(&self, ids: &[u32]) -> Result<String, String> {
@@ -87,6 +112,16 @@ impl TextCodec for QwenCodec {
 
     fn decoder(&self) -> Box<dyn TokenDecoder> {
         Box::new(QwenDecoder(self.0.clone()))
+    }
+
+    /// Control-token text inside the messages is marked by the renderer and encoded as ordinary text
+    /// ([`crate::tokenizer::Tokenizer::encode_marked`]).
+    fn encode_prompt(&self, prompt: &str) -> Result<Vec<u32>, String> {
+        self.0.encode_marked(prompt).map_err(|e| e.to_string())
+    }
+
+    fn qwen(&self) -> Option<&Arc<crate::tokenizer::Tokenizer>> {
+        Some(&self.0)
     }
 
     fn terminal_ids(&self) -> Vec<u32> {
