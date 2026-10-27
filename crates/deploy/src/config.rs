@@ -460,14 +460,16 @@ mod tests {
     }
 
     #[test]
-    fn laptop_uses_the_file_source_and_a_small_context() {
+    fn laptop_uses_the_file_source_the_256k_context_and_the_6144_chunk() {
         let config = config("rtx3080-16g");
         assert_eq!(config.kar_arg(), KarArg::File);
         let text = flat(&config.engine_args(config.kar_arg()));
         assert!(
             text.contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar --kar-provenance")
         );
-        assert!(text.contains("--gpu-budget 16106127360 --context-tokens 8192"));
+        assert!(text.contains("--gpu-budget 16106127360 --context-tokens 262144"));
+        assert!(text.contains("--original-prefill-capacity 6144"), "{text}");
+        assert!(text.contains("--prefix-cache-tail prompt") && text.contains("--prefix-cache-block 6144"), "{text}");
         assert!(text.contains("--expert-source mapped"));
         assert!(!text.contains("{FD}"));
     }
@@ -497,8 +499,11 @@ mod tests {
         );
         assert_eq!(strata["runtime"]["max_context"], 262144);
         assert_eq!(strata["runtime"]["max_output_tokens"], 32768);
-        // The 8K laptop context needs a ceiling below it, or `strata-next check-config` refuses the file.
-        assert_eq!(config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"], 8191);
+        // A context of 8K needs a ceiling below it, or `strata-next check-config` refuses the file (the laptop profile used to have one).
+        let mut small = config_of("rtx3080-16g");
+        small.profile.context_tokens = 8192;
+        assert_eq!(small.strata_json()["runtime"]["max_output_tokens"], 8191);
+        assert_eq!(config_of("rtx3080-16g").strata_json()["runtime"]["max_output_tokens"], 32768);
         // No secret is ever part of a generated config.
         let text = to_file_text(&strata) + &to_file_text(&daemon) + &to_file_text(&config);
         assert!(!text.to_ascii_lowercase().contains("secret"));

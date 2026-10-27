@@ -460,7 +460,9 @@ mod tests {
         .unwrap();
         assert_eq!(laptop.name, "rtx3080-16g");
         assert_eq!(laptop.kar_source, KarSource::File);
-        assert_eq!(laptop.context_tokens, 8192);
+        assert_eq!(laptop.context_tokens, 262144, "the owner's real work is 256k");
+        assert_eq!((laptop.prefill_capacity, laptop.memory.prefix_cache_block), (Some(6144), Some(6144)));
+        assert_eq!(laptop.memory.prefix_cache_tail.as_deref(), Some("prompt"));
     }
 
     #[test]

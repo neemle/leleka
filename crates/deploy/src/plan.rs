@@ -1130,7 +1130,7 @@ mod tests {
         let text = render_plan(&ctx, &steps).replace('\\', "/");
         assert!(
             text.contains("--kar-archive-file /data/leleka/qwen-iq3-s-l2-v4.kar")
-                && text.contains("--context-tokens 8192"),
+                && text.contains("--context-tokens 262144"),
             "{text}"
         );
         assert!(text.contains("rtx3080-16g"));

@@ -116,6 +116,19 @@ fn gib_text(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / GIB as f64)
 }
 
+/// The largest prompt chunk an expert cache of this GPU budget can lend to the prompt path (measured on the 3080 laptop with the pinned Qwen3.8
+/// IQ3_S pack: a budget of 13 GiB holds 2,234 expert slots of 1.97 MiB, about 520 more per GiB; the loan of a chunk plus the 128-slot floor is
+/// 1,282 slots at 2048, 1,497 at 3072, 1,713 at 4096, 2,144 at 6144 and about 2,575 at 8192; a chunk that does not fit stops the engine from opening).
+/// Whole GiB, rounded down, with the margin the 1-GiB steps leave: 14+ GiB carry 8192, 13 carry 6144, 12 carry 3072, less keeps 2048.
+pub fn prefill_capacity_for_budget(gpu_budget_bytes: u64) -> u32 {
+    match gpu_budget_bytes / GIB {
+        14.. => 8192,
+        13 => 6144,
+        12 => 3072,
+        _ => 2048,
+    }
+}
+
 /// RAM the workstation preset keeps free: 8 GiB on small hosts up to 16 GiB from 64 GiB of RAM.
 pub fn workstation_ram_target(total: u64) -> u64 {
     if total >= 64 * GIB {
@@ -293,6 +306,19 @@ pub fn apply(
     if let Some(resident) = plan.resident_budget_gib {
         profile.memory.resident_budget_gib.get_or_insert(resident);
     }
+    // The prompt chunk borrows its buffers from the expert cache, so a smaller VRAM budget (the workstation preset's, or `--gpu-budget-gib`)
+    // that cannot hold the profile's chunk would stop the engine from starting: lower the chunk (and the grid with it) to what the budget carries.
+    if let Some(chunk) = profile.prefill_capacity {
+        let fits = prefill_capacity_for_budget(profile.gpu_budget_bytes);
+        if chunk > fits {
+            profile.prefill_capacity = Some(fits);
+            if let Some(block) = profile.memory.prefix_cache_block
+                && block > fits
+            {
+                profile.memory.prefix_cache_block = Some(fits);
+            }
+        }
+    }
     if let Some((soft, hard)) = plan.windows_floors_mib {
         // only ever lowered, and only when the profile asks for more than the Windows values
         if profile.memory.soft_floor_mib.is_none_or(|current| current > soft) {
@@ -372,6 +398,34 @@ mod tests {
     }
     fn laptop() -> Profile {
         Profile::builtin("rtx3080-16g").unwrap()
+    }
+
+    #[test]
+    fn the_prompt_chunk_follows_what_the_gpu_budget_can_lend() {
+        assert_eq!(prefill_capacity_for_budget(15 * GIB), 8192);
+        assert_eq!(prefill_capacity_for_budget(14 * GIB), 8192);
+        assert_eq!(prefill_capacity_for_budget(13 * GIB), 6144);
+        assert_eq!(prefill_capacity_for_budget(13 * GIB + 900 * MIB), 6144);
+        assert_eq!(prefill_capacity_for_budget(12 * GIB), 3072);
+        assert_eq!(prefill_capacity_for_budget(10 * GIB), 2048);
+        // the laptop profile ships 6144 / 6144: it stays at the workstation preset's 13 GiB budget, goes down on a smaller one and is
+        // never raised; the server profile (30 GiB) keeps its 8192
+        let apply_with = |budget_gib: u64| {
+            let mut profile = laptop();
+            let mut env = BTreeMap::new();
+            let plan = compute(&host(16, 48, 36), Some(&gpu(16384, 16384)), &profile, Preset::Dedicated);
+            profile.gpu_budget_bytes = budget_gib * GIB;
+            apply(&plan, &mut profile, &mut env, true);
+            (profile.prefill_capacity, profile.memory.prefix_cache_block)
+        };
+        assert_eq!(apply_with(13), (Some(6144), Some(6144)));
+        assert_eq!(apply_with(15), (Some(6144), Some(6144)));
+        assert_eq!(apply_with(12), (Some(3072), Some(3072)));
+        assert_eq!(apply_with(10), (Some(2048), Some(2048)));
+        let mut server = server();
+        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server, Preset::Dedicated);
+        apply(&plan, &mut server, &mut BTreeMap::new(), false);
+        assert_eq!(server.prefill_capacity, Some(8192));
     }
 
     #[test]

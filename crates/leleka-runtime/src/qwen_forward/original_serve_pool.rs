@@ -78,22 +78,10 @@ pub(in crate::qwen_forward) mod window_trace {
     }
 }
 
-/// Whether the pass that advises (`PrefetchVirtualMemory`) and touches every page of a group's mapped experts before the compute is skipped.
-/// The compute then faults the pages in itself, in parallel with its own work. Windows: skipped by default (decode at 233k tokens of context,
-/// interleaved A/B, 4 repetitions each: 8.70 -> 10.58 tok/s, +21.6 %; window time per expert 0.50 -> 0.38 ms); elsewhere the pass stays.
-/// `LELEKA_CPU_PREFETCH=on|off` decides either way, and the file named by `LELEKA_CPU_PREFETCH_OFF_FILE`, while it exists, skips the pass (A/B inside
-/// one engine). The bytes read and the arithmetic are the same.
-fn prefetch_skipped() -> bool {
-    static CONFIG: std::sync::OnceLock<(bool, Option<std::path::PathBuf>)> = std::sync::OnceLock::new();
-    let (off, file) = CONFIG.get_or_init(|| {
-        let off = match std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref() {
-            Some("off") => true,
-            Some("on") => false,
-            _ => cfg!(windows),
-        };
-        (off, std::env::var_os("LELEKA_CPU_PREFETCH_OFF_FILE").map(std::path::PathBuf::from))
-    });
-    *off || file.as_ref().is_some_and(|f| f.exists())
+/// A bring-up file (`LELEKA_CPU_PREFETCH_OFF_FILE`, A/B inside one engine): while it exists the page-touch pass is skipped, whatever the policy says.
+fn prefetch_off_file_exists() -> bool {
+    static FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| std::env::var_os("LELEKA_CPU_PREFETCH_OFF_FILE").map(std::path::PathBuf::from)).as_ref().is_some_and(|f| f.exists())
 }
 
 /// The expert tier of a window group.
@@ -228,6 +216,9 @@ struct DirectTier {
     /// experts are all here skips the per-expert source scope (claude/decode-parity; `LELEKA_OPEN_CACHE=on` enables; not measured on a device yet).
     opened_cache: Vec<Option<([ResidentExpertBankSpan; 3], (GateUpFormat, DownFormat))>>,
     open_cache_on: bool,
+    /// Whether a group runs the page-touch pass over its mapped experts (`LELEKA_CPU_PREFETCH=on|off` force it; on Windows it is
+    /// chosen by measurement, see `prefetch_policy`).
+    prefetch: super::prefetch_policy::PrefetchPolicy,
 }
 
 /// One opened expert of a group: its bank spans, formats and whether it was already admitted.
@@ -464,7 +455,8 @@ impl<'a> CpuExpertPool<'a> {
                 opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 opened_cache.resize_with(table, || None);
                 let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
-                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on })
+                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
+                    prefetch: super::prefetch_policy::PrefetchPolicy::new(super::prefetch_policy::Mode::from_value(std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref(), cfg!(windows))) })
             }
         };
         let legacy = match path {
@@ -569,11 +561,15 @@ impl CpuExpertPool<'_> {
             ids.push(u32::try_from(job.expert).map_err(|_| Error::InvalidExpert)?);
         }
         let mut fetch_ms = 0.0f64;
+        let group_started = std::time::Instant::now();
+        let use_pass = tier.prefetch.decide(prefetch_off_file_exists());
+        let mut any_mapped = false;
         let open_span = super::original_serve_profile::span("cpu.open");
         let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
             let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
             let Some(&(_, (gu, down), _)) = opened.first() else { return Ok(()) };
-            if mapped && !prefetch_skipped() {
+            any_mapped |= mapped;
+            if mapped && use_pass {
                 // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
                 // advised and faulted in on all workers at once, before the admission scans and the compute.
                 let started = window_trace::now();
@@ -644,6 +640,12 @@ impl CpuExpertPool<'_> {
         });
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
+        if any_mapped && failure.is_none() && !plan.is_empty() {
+            tier.prefetch.record(use_pass, group_started.elapsed().as_secs_f64() * 1e3 / plan.len() as f64);
+            if let Some(line) = tier.prefetch.status_line() {
+                eprintln!("{line}");
+            }
+        }
         sink_result(written, failure)
     }
 
