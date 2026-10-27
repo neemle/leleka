@@ -572,8 +572,8 @@ mod tests {
     fn runtime_settings_become_profile_fields_with_the_engines_ranges() {
         let mut profile = Profile::builtin("rtx5090-32g").unwrap();
         let settings = json!({
-            "context_tokens": 131072, "prefill_capacity": 8192, "kv_resident": 0, "prefix_cache_mib": "20480",
-            "prefix_cache_tail": "reply", "prefix_cache_block": 8192, "prefix_retention_min": 30, "cpu_workers": 6, "spec_min_p": 0.5
+            "context_tokens": 131072, "prefill_capacity": 4096, "kv_resident": 0, "prefix_cache_mib": "20480",
+            "prefix_cache_tail": "reply", "prefix_cache_block": 4096, "prefix_retention_min": 30, "cpu_workers": 6, "spec_min_p": 0.5
         });
         let changed = apply_settings(&mut profile, settings.as_object().unwrap()).unwrap();
         for name in [
@@ -593,7 +593,7 @@ mod tests {
                 profile.prefill_capacity,
                 profile.kv_resident
             ),
-            (131072, Some(8192), Some(0))
+            (131072, Some(4096), Some(0))
         );
         assert_eq!(profile.memory.prefix_cache_mib.as_deref(), Some("20480"));
         assert_eq!(profile.memory.prefix_cache_tail.as_deref(), Some("reply"));
@@ -602,7 +602,7 @@ mod tests {
                 profile.memory.prefix_cache_block,
                 profile.memory.prefix_retention_min
             ),
-            (Some(8192), Some(30))
+            (Some(4096), Some(30))
         );
         assert_eq!(
             profile.engine_env.get(CPU_WORKERS_ENV).map(String::as_str),
@@ -634,7 +634,7 @@ mod tests {
         let args = config.engine_args(crate::config::KarArg::Fd).join(" ");
         assert!(
             args.contains("--context-tokens 131072")
-                && args.contains("--original-prefill-capacity 8192"),
+                && args.contains("--original-prefill-capacity 4096"),
             "{args}"
         );
         assert!(
@@ -643,7 +643,7 @@ mod tests {
         );
         assert!(
             args.contains("--prefix-cache-tail reply")
-                && args.contains("--prefix-cache-block 8192"),
+                && args.contains("--prefix-cache-block 4096"),
             "{args}"
         );
         assert!(args.contains("--spec-min-p 0.5"), "{args}");
@@ -670,7 +670,7 @@ mod tests {
             (json!({"prefix_cache_mib": "lots"}), "prefix_cache_mib"),
             (json!({"prefix_cache_block": 300}), "multiple of 256"),
             (
-                json!({"prefix_cache_block": 8192}),
+                json!({"prefill_capacity": 4096, "prefix_cache_block": 8192}),
                 "larger than the prefill chunk",
             ),
             (json!({"nonsense": 1}), "unknown setting"),

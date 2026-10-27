@@ -510,7 +510,7 @@ mod tests {
         let server = Profile::builtin("rtx5090-32g").unwrap();
         assert_eq!(
             server.memory.args(),
-            ["--prefix-cache-mib", "auto", "--prefix-cache-tail", "reply"].map(str::to_owned).to_vec()
+            ["--prefix-cache-mib", "auto", "--prefix-cache-tail", "reply", "--prefix-cache-block", "8192"].map(str::to_owned).to_vec()
         );
         let mut bad = server.memory.clone();
         bad.prefix_cache_tail = Some("always".into());
