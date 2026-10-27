@@ -85,3 +85,20 @@ Run b: prefill 182 / 176 / 183 / 175 / 164 tok/s (vanilla 199 / 193 / 191 / 199 
 * A paired full run of the final build against vanilla (blocked by the power state); the effect of `LELEKA_STAGE_PRIORITY`; 8192 with `--gpu-budget-gib 14`.
 * Vanilla with `STRATA_ROUTE_TAIL_SKIP=0` for an exact-for-exact decode comparison.
 * Next gap: gap 4 (decode page-in: the `will_need` pass, and the working-set trims the governor does every 13 s at the 8 GiB soft floor), then `PcieAuto`.
+
+## 7. Decode-only A/B at 233k tokens of context (2026-10-27 22:12-22:33, build `2cb26cc` + f1634e1 + the toggles, AC, P0, max 70 W)
+
+Method (`scripts/e2e/decode_ab.py`, driver `wsrun-lvv\run-ab.sh`): one prompt of the last turn's depth (232,878 tokens, chunk 6144, tail prompt) is read once (790 s), then the same prompt is sent 8 times, 300 output tokens each; the prefix cache serves 232,873 of the tokens (TTFT 3.2 s), so what differs between requests is the decode. An arm is a file whose existence the engine checks per group, so the arms alternate inside one engine (order A B B A A B B A).
+
+* **CPU kernels:** `engine.log` now says `kernel family on this core: AVX-512` (F/BW/VL/DQ/VBMI/VNNI all present on the i9-11900H; IQ rows 512-bit on). Vanilla's AVX2-exact single-token path is also off on an AVX-512 CPU, so both engines run the 512-bit rows.
+* **Arm B = skip the prefetch pass** (`PrefetchVirtualMemory` on the three matrices of each missed expert, then a touching phase on all workers, both before the compute):
+
+| arm | decode tok/s per request | mean | window ms (mean of the requests) | fetch ms / window | join (compute) ms / window | window ms per expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| A, pass on | 8.32, 8.84, 8.70, 8.95 | **8.70** | 172.8, 162.4, 170.6, 166.8 | 69.5-74.7 | 62.4-64.8 | 0.484-0.526 |
+| B, pass skipped | 9.72, 9.55, 11.60, 11.44 | **10.58** (+21.6 %) | 152.4, 142.4, 128.9, 143.2 | 0 | 83.3-97.0 | 0.340-0.425 |
+
+  Every B request is faster than the A requests next to it; both arms speed up over the run (the page cache warms), so the pairs, not the means, are the evidence. The page-in did not go away, it moved: the compute's own faults overlap with its work, the separate pass did not. `experts` per window 328-401 (2-row windows), 46-48 % of the entries in VRAM. **Changed:** the pass is skipped by default on Windows (`LELEKA_CPU_PREFETCH=on` restores it; Linux unchanged). Bit-identical (same bytes, same arithmetic); the replies of the 8 requests are reasoning-only (equal hash `e3b0...`), so there is no text to compare, and greedy-id equality was not checked.
+* **Working-set trims are not the cost, they are what holds the engine up.** A first A/B (`ab4`) had an arm with the trims disabled: within three requests the host went from `normal` to `shed` (available 8,073 MiB below the 8,192 MiB soft floor) and to `reject` (3,349 MiB below the hard floor), the prefix cache was evicted and the next request re-read the whole 233k prompt. The engine's mapped expert pages sit in its working set and count against `available`; the trim (about every 13 s) moves them to the standby list. Left as is.
+* Not done in the 60 minutes: `PcieAuto` (the pageable-source PCIe share was slower than the CPU pool in the earlier A/B), the more-pinned-RAM variant (`resident_budget_gib` 8 -> 14, the policy knob: it trades the desktop's 18 GiB), a packed one-blob-per-expert file, and vanilla with `STRATA_ROUTE_TAIL_SKIP=0` at this depth, so how much of vanilla's 15-17.6 tok/s is the tail skip is still unknown. The page-in counters (`Pages Input/sec`, disk queue) were not captured: the sampler wrote one counter instead of six.
+* Decode now: 10.6 tok/s in the best arm, 11.4-11.6 in the warmest pair, against vanilla's 15-17.6 (vanilla windows: 107 ms per round at about 1.7 tokens per round; ours 129-153 ms per window with the pass skipped).

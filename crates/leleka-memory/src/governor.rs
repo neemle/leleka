@@ -550,6 +550,11 @@ impl Governor {
         if !cfg!(windows) {
             return facts;
         }
+        // A/B inside one engine (bring-up): no trim while the file named by LELEKA_NO_TRIM_FILE exists
+        static NO_TRIM_FILE: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+        if NO_TRIM_FILE.get_or_init(|| std::env::var_os("LELEKA_NO_TRIM_FILE").map(std::path::PathBuf::from)).as_ref().is_some_and(|f| f.exists()) {
+            return facts;
+        }
         let Some(available) = facts.effective_available() else { return facts };
         if available >= self.policy().soft_floor {
             return facts;

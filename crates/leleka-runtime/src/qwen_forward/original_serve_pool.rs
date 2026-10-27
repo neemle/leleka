@@ -78,6 +78,24 @@ pub(in crate::qwen_forward) mod window_trace {
     }
 }
 
+/// Whether the pass that advises (`PrefetchVirtualMemory`) and touches every page of a group's mapped experts before the compute is skipped.
+/// The compute then faults the pages in itself, in parallel with its own work. Windows: skipped by default (decode at 233k tokens of context,
+/// interleaved A/B, 4 repetitions each: 8.70 -> 10.58 tok/s, +21.6 %; window time per expert 0.50 -> 0.38 ms); elsewhere the pass stays.
+/// `LELEKA_CPU_PREFETCH=on|off` decides either way, and the file named by `LELEKA_CPU_PREFETCH_OFF_FILE`, while it exists, skips the pass (A/B inside
+/// one engine). The bytes read and the arithmetic are the same.
+fn prefetch_skipped() -> bool {
+    static CONFIG: std::sync::OnceLock<(bool, Option<std::path::PathBuf>)> = std::sync::OnceLock::new();
+    let (off, file) = CONFIG.get_or_init(|| {
+        let off = match std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref() {
+            Some("off") => true,
+            Some("on") => false,
+            _ => cfg!(windows),
+        };
+        (off, std::env::var_os("LELEKA_CPU_PREFETCH_OFF_FILE").map(std::path::PathBuf::from))
+    });
+    *off || file.as_ref().is_some_and(|f| f.exists())
+}
+
 /// The expert tier of a window group.
 pub(in crate::qwen_forward) trait OriginalServePool<'ctx> {
     /// Complete every routed `(row, slot)` of this group into `sink` before returning; an error leaves
@@ -555,7 +573,7 @@ impl CpuExpertPool<'_> {
         let opened = tier.open_group(binding, layer, &ids, |pool, opened| {
             let mapped = opened.iter().any(|(spans, _, _)| spans.iter().any(ResidentExpertBankSpan::file_mapped));
             let Some(&(_, (gu, down), _)) = opened.first() else { return Ok(()) };
-            if mapped {
+            if mapped && !prefetch_skipped() {
                 // The file-mapped source (the Original's --mmap-experts): every page of the group's experts is
                 // advised and faulted in on all workers at once, before the admission scans and the compute.
                 let started = window_trace::now();
