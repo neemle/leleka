@@ -728,7 +728,13 @@ impl<'read, 'ctx> Ring<'read, 'ctx> {
                         pieces[role] = (bytes.as_ptr() as usize, bytes.len(), span.raw_kind());
                     }
                     source.job = Some(jobs.len());
-                    jobs.push(Job { pieces });
+                    jobs.push(Job { pieces, priority: 0 });
+                }
+            }
+            if !jobs.is_empty() {
+                let priority = host_stage::layer_priority(layer, jobs.len().saturating_mul(blob));
+                for job in &mut jobs {
+                    job.priority = priority;
                 }
             }
             let charge = groups * 16;

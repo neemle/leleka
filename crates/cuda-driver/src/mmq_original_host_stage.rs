@@ -31,6 +31,63 @@ fn verify_enabled() -> bool {
 #[derive(Clone, Copy)]
 pub(super) struct Job {
     pub(super) pieces: [(usize, usize, u32); 3],
+    /// Memory priority the helper reads these pages at (Windows; 0: leave the thread's default): see `layer_priority`.
+    pub(super) priority: u8,
+}
+
+/// The default memory priority of a thread on Windows.
+const NORMAL_PRIORITY: u8 = 5;
+/// The priority of the layers whose experts are not meant to stay cached.
+const LOW_PRIORITY: u8 = 1;
+const LAYERS: usize = 48;
+
+/// Memory priority for the page-cache pages of the experts a layer's helpers read (Windows only, `LELEKA_STAGE_PRIORITY=on|off|<GiB>`).
+///
+/// Every chunk of a long prompt reads every expert the GPU does not hold, layer 0 to 47, then starts again at layer 0. The file cache keeps
+/// the most recently used pages, so a scan longer than the cache finds none of its pages again: with 10 GiB of cache and 40 GiB to read,
+/// every chunk reads all 40 GiB from the drive. Reading the first layers at a low memory priority makes the memory manager repurpose their
+/// pages first, so the pages of the last layers stay cached from one chunk to the next (measured with `wsrun-lvv/iobench.ps1`: a cyclic
+/// scan of 12 GiB through ~7 GiB of cache took 3.0-3.7 s per pass without it and 0.8 s with it). The first `layers - n` layers read at
+/// low priority, where `n` layers fit the budget: `LELEKA_STAGE_PRIORITY=<GiB>`, or with `on` 90 % of the available RAM less 2 GiB. Only
+/// which pages the cache keeps changes, never a byte read or its order. Off unless asked for (until measured on the laptop).
+pub(super) fn layer_priority(layer: usize, per_layer_bytes: usize) -> u8 {
+    #[cfg(windows)]
+    {
+        use std::sync::OnceLock;
+        static MODE: OnceLock<Option<Option<u64>>> = OnceLock::new();
+        let mode = *MODE.get_or_init(|| match std::env::var("LELEKA_STAGE_PRIORITY").ok().as_deref() {
+            Some("on") | Some("auto") | Some("1") => Some(None),
+            Some(other) => other.parse::<f64>().ok().filter(|g| *g > 0.0).map(|g| Some((g * (1u64 << 30) as f64) as u64)),
+            None => None,
+        });
+        let Some(fixed) = mode else { return 0 };
+        let budget = match fixed {
+            Some(bytes) => bytes,
+            None => match libc::physical_memory() {
+                Some((_, available)) => (available.saturating_sub(2 << 30) as f64 * 0.9) as u64,
+                None => return 0,
+            },
+        };
+        let high = (budget / per_layer_bytes.max(1) as u64) as usize;
+        if layer + high < LAYERS { LOW_PRIORITY } else { NORMAL_PRIORITY }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (layer, per_layer_bytes);
+        0
+    }
+}
+
+/// Set the calling thread's memory priority (a no-op off Windows).
+fn apply_priority(priority: u8) {
+    #[cfg(windows)]
+    {
+        let _ = libc::set_thread_memory_priority(u32::from(priority));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = priority;
+    }
 }
 
 struct Wake {
@@ -100,6 +157,7 @@ impl Shared {
     }
     fn work(&self) {
         let mut seen = 0u32;
+        let mut applied = NORMAL_PRIORITY;
         loop {
             let jobs = {
                 let mut wake = self.wake.lock().unwrap_or_else(|p| p.into_inner());
@@ -134,6 +192,11 @@ impl Shared {
                 cancelled |= self.finished(seen);
                 if !cancelled {
                     let job = jobs[j];
+                    let wanted = if job.priority == 0 { NORMAL_PRIORITY } else { job.priority };
+                    if wanted != applied {
+                        apply_priority(wanted);
+                        applied = wanted;
+                    }
                     let base = self.buffers[j % ring];
                     let mut offset = 0usize;
                     let mut finite = true;
@@ -480,7 +543,7 @@ mod tests {
     }
     fn job(bytes: &[u8]) -> Job {
         let piece = |i: usize| (bytes[i * 18..].as_ptr() as usize, 18, 20);
-        Job { pieces: [piece(0), piece(1), piece(2)] }
+        Job { pieces: [piece(0), piece(1), piece(2)], priority: 0 }
     }
 
     /// `wait` hands out `length` bytes of a page-locked buffer that production allocates uninitialised: a length
