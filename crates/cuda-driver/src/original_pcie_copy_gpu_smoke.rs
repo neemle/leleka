@@ -173,3 +173,63 @@ fn pcie_copy_gpu_raw_batch_page_locked() {
 fn pcie_copy_gpu_raw_batch_mixed() {
     run(true, Memory::Mixed);
 }
+
+/// Host-to-device throughput of the plain per-piece copy from pageable and from page-locked memory, with the piece sizes of an expert
+/// (640 KiB) and of a bulk copy (32 MiB). Prints GB/s and the time one call keeps the calling thread: a pageable source is staged
+/// by the driver inside the call, a page-locked one is queued and the call returns at once. No assertion on the numbers.
+#[test]
+#[ignore = "needs a CUDA device; prints a measurement"]
+fn pcie_copy_gpu_bandwidth() {
+    let driver = Driver::load().unwrap();
+    let ctx = driver.device(0).unwrap().create_context(256 << 20).unwrap();
+    let dest = ctx.allocate(64 << 20).unwrap();
+    let destination = dest.handle.expect("live buffer").qwen_address();
+    let mut stream = ctx.original_gpu_stream(OriginalStreamKind::NonBlocking).unwrap();
+    let size = 256usize << 20;
+    let mut heap = vec![0x5Au8; size + 2 * PAGE];
+    let skew = heap.as_ptr().align_offset(PAGE);
+    let base = heap.as_mut_ptr() as usize + skew;
+    let source = &heap[skew..skew + size];
+    let guard = ctx.enter().unwrap();
+    let api = MappedApi::load().unwrap();
+    guard.finish().unwrap();
+    for locked in [false, true] {
+        if locked {
+            let guard = ctx.enter().unwrap();
+            api.register_staging(base, size).unwrap();
+            guard.finish().unwrap();
+        }
+        for piece in [640usize << 10, 32 << 20] {
+            let copies = size / piece;
+            for pass in 0..3 {
+                let started = std::time::Instant::now();
+                let mut in_calls = std::time::Duration::ZERO;
+                for i in 0..copies {
+                    let t = std::time::Instant::now();
+                    stream.enqueue_copy_h2d(destination, &source[i * piece..(i + 1) * piece]).unwrap();
+                    in_calls += t.elapsed();
+                }
+                stream.synchronize().unwrap();
+                let total = started.elapsed().as_secs_f64();
+                if pass > 0 {
+                    println!(
+                        "pcie copy bandwidth: {} source, {:>5} KiB pieces: {:.2} GB/s; the calls took {:.0}% of the time on the calling thread ({:.0} us per call)",
+                        if locked { "page-locked" } else { "pageable   " },
+                        piece >> 10,
+                        size as f64 / total / 1e9,
+                        100.0 * in_calls.as_secs_f64() / total,
+                        in_calls.as_secs_f64() * 1e6 / copies as f64
+                    );
+                }
+            }
+        }
+    }
+    {
+        let guard = ctx.enter().unwrap();
+        api.unregister_at(base).unwrap();
+        guard.finish().unwrap();
+    }
+    drop(stream);
+    drop(dest);
+    ctx.close().unwrap();
+}
