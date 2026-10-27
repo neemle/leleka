@@ -112,3 +112,18 @@ New finding in the turn-1 decode: with the prefetch pass skipped the first decod
 ## 9. Adaptive page-touch pass (CPU-only change, not yet run on the GPU)
 
 `prefetch_policy.rs` replaces the fixed Windows default of section 7: each CPU group measures its cost per expert (open + compute, over the experts the CPU served) and the policy keeps a moving average per mode. It starts with 16 groups with the pass, then 16 without, uses the cheaper mode from then on (the other one has to be 3 % cheaper to take over), and tries the other mode on every 16th group so a change in the page cache is noticed (cold start: the pass wins, a warm cache: the skip wins; section 8). `LELEKA_CPU_PREFETCH=on|off` are hard overrides (unset: adaptive on Windows, the pass everywhere else, as before); `LELEKA_CPU_PREFETCH_OFF_FILE` still forces the skip for an A/B inside one engine. Seven model-free unit tests (cold start order, cheaper mode wins and about 1/16 probes, cold -> warm -> cold following, near-tie hysteresis, hard overrides never measure, nonsense samples ignored) and the 5 existing pool tests pass; the release engine builds. The cost of the probes is about 1/16 of the groups in the slower mode (about 1.5 % when the modes differ by 25 %). Expected effect: run A's first decode (6.85 tok/s) is kept and the warm decode keeps the +21 %; **not measured**, the GPU was power-capped.
+
+## 10. Run A3: full session on `df6f35a` (adaptive prefetch policy), 2026-10-27 23:00-23:23, OEM Turbo restored
+
+| turn | TTFT (s) A3 / A / vanilla | decode tok/s A3 / A / vanilla | wall (s) A3 / A |
+| --- | --- | --- | --- |
+| 1 | 171.7 / 173.7 / 230 | 6.97 / 6.85 / 15.8 | 214.7 / 217.3 |
+| 2 | 191.0 / 203.8 / 260 | 6.67 / 6.40 / 17.5 | 236.0 / 250.7 |
+| 3 | 239.7 / 208.4 / 279 | 7.88 / 6.65 / 16.1 | 277.7 / 253.6 |
+| 4 | 231.7 / 195.9 / 236 | 8.86 / 6.94 / 15.0 | 265.5 / 239.1 |
+| 5 | 249.3 / 216.5 / 243 | 8.19 / 6.14 / 17.1 | 286.0 / 265.4 |
+| sum | **1,083.4** / 998 / 1,248 | | **1,281** / 1,226 / 1,341 |
+
+Prefill 290 / 273 / 231 / 211 / 190 tok/s (A: 285 / 260 / 269 / 253 / 222). No guard fired (max 68 C, max 92 W, no P5), **but the GPU was power-limited again from turn 3 on**: mean draw 54 / 56 / 42 / 45 / 49 W and mean SM clock 1894 / 1665 / 1275 / 1268 / 1063 MHz over the five fifths of the run, `SW Power Cap` active, `gdn` 26-29 s per turn against 12-13 s in turns 1-2 (and in run A). So turns 3-5 of A3 are not comparable with run A; turns 1-2 are (TTFT -2 and -13 s against A, wall -2.6 and -14.7 s). The ratio gdn(turn 3)/gdn(turn 2) = 2.2 explains the 30-40 s of extra prefill per turn; the rest of A3 matches A.
+
+Decode: 6.97 / 6.67 / 7.88 / 8.86 / 8.19 tok/s. The first decode of a fresh engine (6.97) kept run A's value (A2 without the pass: 5.22), turns 3-5 are 15-45 % above run A's 6.1-6.9, with a slower GPU. The policy log (every 64 groups, 621 lines): preferred = pass in 458, skip in 163; the per-group averages are noisy (pass 0.36-0.65, skip 0.21-0.80 ms per expert) and the choice flips between the two about every 1,000-2,000 groups, 29 % of the groups ran the skip (12,020 of 41,733). So in this run the policy mostly sat on the pass with excursions to the skip, and did not reproduce the 0.34-0.43 ms per expert of the all-skip arm of section 7 (window/expert 0.455-0.559 in A3), though the throttled GPU lengthens every window and the two effects cannot be separated from this run. A decode A/B at depth (adaptive / always on / always off) would tell; not run.
