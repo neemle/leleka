@@ -222,6 +222,16 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         // window (the bank, not this receipt, owns them), so draining releases only the receipt.
         Ok(())
     }
+    fn discard_window(&mut self)->Result<()> {
+        // an enqueued commit cannot be undone; the controller restores the checkpoints first (which clears `pending_publish`)
+        if self.pending_publish.is_some() {self.failed=true;return Err(Error::IdentityMismatch);}
+        let _p=profile::span("round.discard_window");
+        if let Err(e)=self.verifier.discard_window() {
+            eprintln!("leleka-serve nan-guard: the verifier could not take the refused window back ({e:?})");
+            self.failed=true;return Err(super::original_serve_verifier::driver_error(&e));
+        }
+        Ok(())
+    }
     fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive> {self.live()?;let _p=profile::span("round.adapt");self.host.begin_adaptation(next_round)}
     fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()> {self.host.join_adaptation(work)}
     fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()> {self.live()?;self.host.stage_draft_history(consumed,next)}

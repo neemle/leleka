@@ -48,6 +48,9 @@ pub(crate) trait OriginalSpecEngine:OriginalDraftEngine<Self::Verified> {
     /// Real verified-prefix replay/publication; no position-only truncation.
     fn commit_verified(&mut self,verified:&mut Self::Verified,input_rows:usize)->Result<()>;
     fn drain_verified(&mut self,verified:Self::Verified)->Result<()>;
+    /// Take back the physical effects of a window that was drained without a commit (and whose checkpoints were restored), so that
+    /// `verify` accepts the same position again. Nothing outstanding is not an error. Only the NaN guard's retry calls it.
+    fn discard_window(&mut self)->Result<()>;
     /// Starts host adaptive work beside commit/draft at actual completed-round
     /// cadence. Return a real pending owner even for an empty/no-work round.
     type AdaptiveWork;
@@ -309,17 +312,20 @@ impl OriginalSpecController {
                     if let Some(v)=leftover {let _=engine.drain_verified(v);}
                     let what=format!("position {p}, {t} rows, attempt {} of {}: {e:?}",attempt+1,guard.retries);
                     if guard.retries>attempt&&matches!(e,Error::NonFinite)&&!cancel() {
+                        // The window ran on the device and nothing was committed: restoring the checkpoints puts the lineage back, taking the
+                        // window back lets the verifier stage the same rows again (a completed, uncommitted window refuses the next one).
                         let restored=(engine.restore_target(&target),engine.restore_draft(&draft));
-                        if restored.0.is_ok()&&restored.1.is_ok() {
+                        let taken_back=if restored.0.is_ok()&&restored.1.is_ok() {engine.discard_window()} else {Ok(())};
+                        if restored.0.is_ok()&&restored.1.is_ok()&&taken_back.is_ok() {
                             attempt+=1;
                             eprintln!("leleka-serve nan-guard: a non-finite window ({what}); the round restarts from its checkpoint");
                             continue;
                         }
-                        // the checkpoint could not be restored: the state is unknown, nothing to retry on
+                        // the checkpoint could not be restored or the window not taken back: the state is unknown, nothing to retry on
                         self.failed=true;
                         if let Some(rq)=self.request.as_mut() {rq.finished=true;}
-                        leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the checkpoint could not be restored"));
-                        eprintln!("leleka-serve nan-guard: a non-finite window ({what}) and its checkpoint could not be restored");
+                        leleka_memory::telemetry::nan_guard_unhealed(&format!("{what}; the round could not be undone"));
+                        eprintln!("leleka-serve nan-guard: a non-finite window ({what}) and the round could not be undone (restore target {:?}, restore draft {:?}, take back {:?})",restored.0,restored.1,taken_back);
                         return Err(e.into());
                     }
                     if guard.retries>0&&matches!(e,Error::NonFinite) {
@@ -490,6 +496,9 @@ mod tests {
         fail_n:u32,
         /// every restore of the target fails (the checkpoint cannot be reached)
         fail_restore_target:bool,
+        /// a window completed and nothing was committed for it yet: like the driver's `window_ready`, it refuses the next window until
+        /// the commit or `discard_window` takes it back (the live stack answered `InvalidDimension`)
+        open:bool,
     }
     impl Fake {
         fn new(prompt_prefix:&[i32])->Self {Self{committed:prompt_prefix.to_vec(),probs:vec![0.9;8],..Default::default()}}
@@ -533,6 +542,7 @@ mod tests {
         fn apply_pending(&mut self)->Result<()> {self.trip("apply_pending")}
         fn verify(&mut self,position:i64,inputs:&[i32],consumed:&[i32])->Result<Verif> {
             self.trip("verify")?;assert_eq!(consumed,self.committed.as_slice());
+            if self.open {return Err(Error::InvalidDimension);}self.open=true;
             self.max_end=self.max_end.max(position+inputs.len() as i64);
             let mut outputs:Vec<i32>=inputs.iter().map(|&x|next(x)).collect();
             if let Some((i,v))=self.bad_output {if i<outputs.len() {outputs[i]=v;}}
@@ -543,9 +553,10 @@ mod tests {
         }
         fn outputs<'a>(&self,v:&'a Verif)->&'a[i32] {&v.outputs}
         fn commit_verified(&mut self,v:&mut Verif,rows:usize)->Result<()> {
-            self.trip("commit")?;self.committed.extend_from_slice(&v.inputs[..rows]);Ok(())
+            self.trip("commit")?;self.committed.extend_from_slice(&v.inputs[..rows]);self.open=false;Ok(())
         }
         fn drain_verified(&mut self,_v:Verif)->Result<()> {self.trip("drain_verified")}
+        fn discard_window(&mut self)->Result<()> {self.trip("discard_window")?;self.open=false;Ok(())}
         fn begin_adaptation(&mut self,round:u64)->Result<u64> {self.trip("begin_adaptation")?;Ok(round)}
         fn join_adaptation(&mut self,work:u64)->Result<()> {self.trip("join_adaptation")?;assert!(work>0);Ok(())}
         fn wait_commit(&mut self)->Result<()> {self.trip("wait_commit")}
@@ -964,6 +975,7 @@ mod tests {
         assert_eq!(out,expected(&prompt(6),20));
         assert_eq!(c.take_stats().healed,1);
         assert_eq!((e.count("restore_target"),e.count("restore_draft")),(1,1));
+        assert_eq!(e.count("discard_window"),1,"the injected window was taken back once");
         // the window that was injected was a real, good one: it was drained before the retry
         assert_eq!(e.count("drain_verified"),e.count("verify"));
         // two failures in a row on one window, two retries: healed after two restarts
@@ -986,6 +998,37 @@ mod tests {
         c.begin_request(&p,20,0.0,&[]).unwrap();
         assert_eq!(drive(&mut c,&mut e2,&mut||false).unwrap(),expected(&p,20));
         assert_eq!(e2.count("restore_target"),1,"the injected window was one of the second request's");
+    }
+
+    #[test]
+    fn the_retry_takes_the_refused_window_back_before_it_stages_the_rows_again() {
+        // the live stack's first failure: a completed window that nothing was committed for refuses the next one (InvalidDimension)
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(2).with_injection(1,1),20);
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        let _first=c.verify_commit(&mut e,&mut||false).unwrap().unwrap();
+        assert!(!e.open,"the retried window was committed");
+        assert_eq!(c.take_stats().healed,1);
+        // drain, restore both checkpoints, take the window back, then the same rows again
+        let at=e.log.iter().position(|l|l=="drain_verified").unwrap();
+        let order:Vec<&str>=e.log[at..at+6].iter().map(String::as_str).collect();
+        assert_eq!(order,["drain_verified","restore_target","restore_draft","discard_window","apply_pending","verify"]);
+        assert_eq!(e.count("discard_window"),1);
+        // a clean request never takes anything back
+        let (mut clean,mut cc,p2)=guarded(NanGuard::with_retries(2),20);
+        cc.begin_request(&p2,20,0.0,&[]).unwrap();
+        drive(&mut cc,&mut clean,&mut||false).unwrap();
+        assert_eq!(clean.count("discard_window"),0);
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_taken_back_ends_the_healing_with_the_original_error() {
+        let (mut e,mut c,p)=guarded(NanGuard::with_retries(3).with_injection(1,1),20);
+        e.fail=Some(("discard_window",Error::CudaExecution));
+        c.begin_request(&p,20,0.0,&[]).unwrap();
+        let err=c.verify_commit(&mut e,&mut||false).err().unwrap();
+        assert_eq!(err,SpecError::Forward(Error::NonFinite),"the primary error is kept");
+        assert!(c.is_failed()&&c.finished(),"the controller is unusable: the verifier still holds the window");
+        assert_eq!((e.count("verify"),e.count("discard_window")),(1,1),"no second attempt on a verifier that still holds the window");
     }
 
     #[test]

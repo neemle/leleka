@@ -121,6 +121,31 @@ impl<'ctx> OriginalQsaResidentIndex<'ctx>{
   for b in &mut self.image{if let Some(b)=b.take(){if self.context.is_poisoned()||self.in_flight{std::mem::forget(b);result=combine(result,Err(Error::ContextPoisoned))}else{result=combine(result,b.release())}}}result
  }
 }
+/// The part of the image a verifier window can disturb and the accepted-prefix graph does not put back (a checkpoint's four pieces):
+/// the tail, `dead`, the pooled row of the block in progress (`end / 4`, the spare) and the block position. Read before a window
+/// and written back to undo it (`OriginalVerifyQsaJournal::discard_window`); the device must be idle.
+impl<'ctx> OriginalQsaResidentIndex<'ctx>{
+ pub(crate) const WINDOW_STATE_BYTES:usize=CHECKPOINT_BYTES;
+ pub(crate) fn read_window_state(&self,out:&mut [u8])->Result<()>{
+  self.validate()?;if out.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidSize)}
+  let(tail,rest)=out.split_at_mut(1536);let(dead,rest)=rest.split_at_mut(512);let(row,block)=rest.split_at_mut(512);
+  self.image[1].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(0,tail)?;
+  self.image[2].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(0,dead)?;
+  self.image[0].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(self.end/4*512,row)?;
+  self.image[3].as_ref().ok_or(Error::ContextPoisoned)?.copy_to_range(0,block)
+ }
+ pub(crate) fn write_window_state(&mut self,bytes:&[u8])->Result<()>{
+  self.validate()?;if bytes.len()!=CHECKPOINT_BYTES{return Err(Error::InvalidSize)}
+  let at=self.end/4*512;
+  let result=(||->Result<()>{
+   self.image[1].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0,&bytes[..1536])?;
+   self.image[2].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0,&bytes[1536..2048])?;
+   self.image[0].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(at,&bytes[2048..2560])?;
+   self.image[3].as_mut().ok_or(Error::ContextPoisoned)?.copy_from_range(0,&bytes[2560..])
+  })();
+  if result.is_err(){self.failed=true}result
+ }
+}
 impl Drop for OriginalQsaResidentIndex<'_>{fn drop(&mut self){let _=self.close_inner();}}
 /// Prefix-cache transfer of the index image (`docs/prefix-cache.md`): the pooled key rows (512 B per 4-cell block)
 /// below the checkpoint's end are plain device bytes, and the checkpoint carries the rest (the running pooling state

@@ -24,14 +24,16 @@ struct Live{generation:u64,position:usize,rows:usize,armed:bool}
 /// The verifier retains both Original QSA state owners.  The index image alone
 /// is insufficient: upstream `verify.cpp` appends the real K/V projections
 /// before the indexer and resolves attention from that same K/V prefix.
-pub struct OriginalVerifyQsaJournal<'a,'ctx>{context:&'ctx Context<'ctx>,indices:[RefCell<OriginalQsaResidentIndex<'ctx>>;12],mapped:[RefCell<OriginalQsaMappedJournal<'ctx>>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>,live:RefCell<Live>,failed:Cell<bool>}
+pub struct OriginalVerifyQsaJournal<'a,'ctx>{context:&'ctx Context<'ctx>,indices:[RefCell<OriginalQsaResidentIndex<'ctx>>;12],mapped:[RefCell<OriginalQsaMappedJournal<'ctx>>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>,live:RefCell<Live>,failed:Cell<bool>,
+ /// `set_window_snapshots`: the index state (12 x `WINDOW_STATE_BYTES`) and the PLE history image at the start of every window, for `discard_window`.
+ snapshots:Cell<bool>,snapshot:RefCell<Vec<u8>>,ple_snapshot:RefCell<Vec<u8>>}
 impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  pub fn new(context:&'ctx Context<'ctx>,indices:[OriginalQsaResidentIndex<'ctx>;12],mapped:[OriginalQsaMappedJournal<'ctx>;12],gamma:[&'a DeviceBuffer<'ctx>;12],rope:OriginalVerifyRope<'a,'ctx>)->Result<Rc<Self>>{
   let end=indices[0].next_position();for(i,m)in indices.iter().zip(mapped.iter()){i.validate_context(context)?;m.validate_context(context)?;if i.in_flight||i.unpublished||i.end!=end||m.next_position()!=end{return Err(Error::InvalidQwenShape)}}
   for g in gamma{whole(context,g,512)?;for i in &indices{for b in i.image.iter().flatten(){if overlaps(g,b)?{return Err(Error::OutputAliasesInput)}}}}
   rope.validate(context,crate::serving_context::geometry().cells())?;
   for i in &indices{for b in i.image.iter().flatten(){if let Some(p)=rope.positions{if overlaps(p,b)?{return Err(Error::OutputAliasesInput)}}if let Some((cos,sin,_))=rope.angles{if overlaps(cos,b)?||overlaps(sin,b)?{return Err(Error::OutputAliasesInput)}}}}
-  Ok(Rc::new(Self{context,indices:indices.map(RefCell::new),mapped:mapped.map(RefCell::new),gamma,rope,live:RefCell::new(Live{generation:0,position:end,rows:0,armed:false}),failed:Cell::new(false)}))
+  Ok(Rc::new(Self{context,indices:indices.map(RefCell::new),mapped:mapped.map(RefCell::new),gamma,rope,live:RefCell::new(Live{generation:0,position:end,rows:0,armed:false}),failed:Cell::new(false),snapshots:Cell::new(false),snapshot:RefCell::new(Vec::new()),ple_snapshot:RefCell::new(Vec::new())}))
  }
  pub fn validate_context(&self,c:&Context<'_>)->Result<()>{if !std::ptr::eq(c,self.context){return Err(Error::ContextMismatch)}if self.failed.get()||c.is_poisoned(){return Err(Error::ContextPoisoned)}for(i,m)in self.indices.iter().zip(self.mapped.iter()){let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;i.validate_context(c)?;m.validate_context(c)?;if i.next_position()!=m.next_position(){return Err(Error::InvalidQwenShape)}}Ok(())}
  pub(crate) fn identity(&self)->usize{self as *const Self as usize}
@@ -69,6 +71,13 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
  pub(crate) fn begin_window(&self,bank:&OriginalVerifyBank<'ctx>)->Result<()>{
   self.validate_context(self.context)?;bank.validate_context(self.context)?;let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;if live.armed{return Err(Error::InvalidQwenShape)}
   let (generation,position,rows)=bank.staged_window()?;for(i,m)in self.indices.iter().zip(self.mapped.iter()){let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;if i.in_flight||i.unpublished||i.end!=position||m.next_position()!=position{return Err(Error::InvalidQwenShape)}}
+  // The NaN guard's undo (`discard_window`): the state a window disturbs, as it stands before this one. The device is idle here (the
+  // previous commit was waited), so these are plain synchronous reads; off, nothing is read.
+  if self.snapshots.get(){
+   let n=OriginalQsaResidentIndex::WINDOW_STATE_BYTES;let mut snapshot=self.snapshot.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;
+   snapshot.clear();snapshot.try_reserve_exact(12*n).map_err(|_|Error::HostAllocation)?;snapshot.resize(12*n,0);
+   for(layer,i)in self.indices.iter().enumerate(){let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;i.read_window_state(&mut snapshot[layer*n..(layer+1)*n])?;}
+  }
   // All immutable borrows above are gone. This single-thread-affine owner
   // has no escaping RefMut; the fixed pass performs no fallible allocation.
   for i in &self.indices{let mut i=i.borrow_mut();i.in_flight=true;i.unpublished=true;}*live=Live{generation,position,rows,armed:true};Ok(())
@@ -117,6 +126,48 @@ impl<'a,'ctx> OriginalVerifyQsaJournal<'a,'ctx>{
   for m in &self.mapped{if m.try_borrow().map_err(|_|Error::InvalidQwenShape)?.next_position()!=position{return Err(Error::InvalidQwenShape)}}
   for m in &self.mapped{m.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.publish_window_rows(position,keep)?;}
   for i in &self.indices{let mut i=i.borrow_mut();i.coverage.end.set(i.coverage.end.get().min(position));i.coverage=Rc::new(Coverage{end:Cell::new(end)});i.end=end;i.in_flight=false;i.unpublished=false;}live.armed=false;Ok(())
+ }
+ /// Switch on the per-window snapshots `discard_window` needs (the NaN guard, `LELEKA_ORIGINAL_SERVE_NAN_GUARD=on`). They cost twelve small
+ /// device-to-host reads and one of the 360 KB PLE history at the start of every window, so they are off unless asked for.
+ pub fn set_window_snapshots(&self,on:bool){self.snapshots.set(on);}
+ /// The PLE history image as it stands when a window begins (called right after `begin_window`, device idle); nothing unless the snapshots are on.
+ pub(crate) fn snapshot_ple(&self,ple:&DeviceBuffer<'ctx>)->Result<()>{
+  if !self.snapshots.get(){return Ok(())}
+  let mut bytes=self.ple_snapshot.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;
+  bytes.clear();bytes.try_reserve_exact(ple.len()).map_err(|_|Error::HostAllocation)?;bytes.resize(ple.len(),0);
+  ple.copy_to_range(0,&mut bytes)
+ }
+ /// Undo the armed window that completed on the GPU and that nothing was committed for (the serve loop's NaN guard refused it and wants
+ /// the same rows run again). What a window disturbs in the index images and the accepted-prefix graph would not put back is the tail,
+ /// `dead`, the pooled row of the block in progress and the block position (a checkpoint's four pieces; the rows read the spare and the
+ /// tail from them, so the same rows staged again at the same position read different values if the window left its own), and the PLE
+ /// history, which every window row advances and only the commit graph sets from the kept row's snapshot (the first live attempt that
+ /// restored the index state alone got a rerun that differed from the refused window, deterministically, a different one each time): they
+ /// are written back from the snapshots taken when the window began. Each index then stands at `position` again, published, and the journal can arm
+ /// the next window. The K/V cells and pooled rows above the block in progress that the window wrote lie beyond every coverage, as after
+ /// a rejected suffix, and the rerun writes them again before it reads them. The device is idle (the window drained). An error leaves the
+ /// journal armed.
+ pub(crate) fn discard_window(&self,bank:&OriginalVerifyBank<'ctx>,ple:Option<&DeviceBuffer<'ctx>>)->Result<()>{
+  self.validate_context(self.context)?;bank.validate_context(self.context)?;
+  let (generation,position,rows)=bank.staged_window()?;
+  let n=OriginalQsaResidentIndex::WINDOW_STATE_BYTES;let snapshot=self.snapshot.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+  if !self.snapshots.get()||snapshot.len()!=12*n{return Err(Error::InvalidQwenShape)}
+  {
+   let live=self.live.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+   if !live.armed||live.generation!=generation||live.position!=position||live.rows!=rows{return Err(Error::InvalidQwenShape)}
+   for(i,m)in self.indices.iter().zip(self.mapped.iter()){
+    let i=i.try_borrow().map_err(|_|Error::InvalidQwenShape)?;let m=m.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+    if !i.in_flight||!i.unpublished||i.end!=position||m.next_position()!=position{return Err(Error::InvalidQwenShape)}
+   }
+  }
+  // the PLE history: the window advanced it row by row, and only the commit graph sets it (from the kept row's snapshot)
+  let ple_snapshot=self.ple_snapshot.try_borrow().map_err(|_|Error::InvalidQwenShape)?;
+  if let Some(ple)=ple{if ple_snapshot.len()!=ple.len(){return Err(Error::InvalidQwenShape)}}
+  for(layer,i)in self.indices.iter().enumerate(){i.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?.write_window_state(&snapshot[layer*n..(layer+1)*n])?;}
+  if let Some(ple)=ple{ple.copy_from_range_shared(0,&ple_snapshot)?;}
+  let mut live=self.live.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;
+  for i in &self.indices{let mut i=i.try_borrow_mut().map_err(|_|Error::InvalidQwenShape)?;i.in_flight=false;i.unpublished=false;}
+  live.armed=false;Ok(())
  }
  pub(crate) fn abandon_after_drain(&self){self.failed.set(true);for i in &self.indices{if let Ok(mut i)=i.try_borrow_mut(){i.in_flight=false;i.unpublished=true;}}}
  /// The real group can be returned only after all captured graphs release it;
