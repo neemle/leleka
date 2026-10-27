@@ -389,6 +389,7 @@ mod win_archive {
 #[path = "qwen4exp_inherited_kar_gpu.rs"]
 mod inherited_kar_tests;
 
+#[derive(Clone, Copy)]
 pub(crate) struct KarRowPacket {
     payload: [u8; 50],
     partition: u16,
@@ -399,6 +400,22 @@ impl KarRowPacket {
     }
     pub(crate) fn partition(&self) -> u16 {
         self.partition
+    }
+}
+/// `KarPleBinding::row_reader`: the PLE rows read from a thread of its own (a duplicate of the archive handle).
+pub(crate) struct KarRowReader {
+    reader: leleka_model_format::kar::KarPleRowReader,
+}
+impl KarRowReader {
+    pub(crate) fn read_rows(&self, rows: &[u64], max_threads: usize) -> InputResult<Vec<KarRowPacket>> {
+        let packets = self.reader.read_rows(rows, max_threads).map_err(error)?;
+        Ok(packets
+            .into_iter()
+            .map(|p| KarRowPacket {
+                payload: *p.payload(),
+                partition: p.partition(),
+            })
+            .collect())
     }
 }
 pub(crate) struct KarPleBinding {
@@ -460,6 +477,16 @@ impl KarPleBinding {
             payload: *p.payload(),
             partition: p.partition(),
         }))
+    }
+    /// An owned reader of the same rows for another thread (the prefill's read-ahead of the next chunk's rows).
+    pub(crate) fn row_reader(&self) -> InputResult<KarRowReader> {
+        let reader = self
+            .archive
+            .try_borrow()
+            .map_err(|_| InputBindingError::Busy)?
+            .row_reader()
+            .map_err(error)?;
+        Ok(KarRowReader { reader })
     }
     /// `read_rows` for any number of rows (the batched prefill's cache misses).
     pub(crate) fn read_rows_batch(&self, rows: &[u64]) -> InputResult<Vec<KarRowPacket>> {

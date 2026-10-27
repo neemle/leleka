@@ -277,7 +277,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         policy:&OriginalMtpScalarPolicy,mut cancelled:impl FnMut()->bool,
     )->Result<OriginalPromptPending<'session,'program,'ctx>>{
         self.validate(binding,dense,session)?;
-        let tokens=source.window(binding,session.target_origin()?.next_position(),count)?;
+        let first_position=session.target_origin()?.next_position();
+        let tokens=source.window(binding,first_position,count)?;
         crate::bringup_trace!("DBG[{:.0}s] forward: tokens={} self.capacity={} arena.capacity={} count={count}",crate::qwen_forward::original_serve_stack::dbg_el(),tokens.len(),self.capacity,arena.capacity());
         let _launch_sync=leleka_cuda_driver::PromptSyncTrace::enter();
         if tokens.is_empty()||tokens.len()>self.capacity||arena.capacity()!=self.capacity{return Err(Error::InvalidDimension);}
@@ -293,11 +294,12 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
             let input_span=prof::span(PStage::Input,None);
             // KAR inputs are staged chunk-wide: embeddings broadcast and PLE rows decoded on the device
             // (LELEKA_PREFILL_STAGED_INPUT=0: the per-token host path, the A/B arm).
-            let mut staged_input=None;let mut staged_ple=None;
+            let mut staged_input=None;let mut staged_ple=None;let mut first_predecessors:Option<[i32;2]>=None;
             if binding.kar_ple_binding().is_some()&&staged_input_enabled(){
                 let mut staged=StagedInput::default();
                 for &token in tokens{
                     txn.stage_input(|step|{let pos=step.position();
+                        if first_predecessors.is_none(){first_predecessors=Some(step.input_predecessors()?);}
                         match kar.as_deref(){
                             Some(cache)=>InputStage::consume_kar_deferred(binding,cache,token,pos,step,&mut staged),
                             None=>Err(Error::IdentityMismatch),
@@ -347,6 +349,18 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
                 _=>PromptDeviceRows::initialize(binding,dense,self.context,prompt,lease,sources,None)?,
             };
             drop(upload_span);drop(init_span);
+            // The PLE packets of the next chunk are read from the archive on a thread of their own while this chunk computes
+            // (they are a function of the tokens and the archive only); `stage_batch` of that chunk takes them from there.
+            if let (Some(cache),Some(kar_binding),Some(mut before))=(kar.as_deref_mut(),binding.kar_ple_binding(),first_predecessors){
+                let next_first=first_position+tokens.len() as u64;
+                let want=self.capacity.min(source.len().saturating_sub(next_first as usize));
+                if want>0{
+                    if let Ok(next)=source.window(binding,next_first,want){
+                        for &token in tokens{before=[before[1],token.get() as i32];}
+                        if let Ok(rows)=InputStage::ple_rows_ahead(binding,before,next){cache.read_ahead(kar_binding,&rows);}
+                    }
+                }
+            }
             let mut carrier=Carrier::Plain(rows);
             for layer in binding.ordered_layers(){
                 let index=layer.index();let role=super::super::gr::GrRole::Attention(index);

@@ -10,9 +10,29 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{SW_HIDE, ShowWindow},
     System::{
         Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent, GetConsoleWindow},
+        SystemInformation::{GetLogicalProcessorInformation, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION},
         Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
+
+/// Physical cores of this machine (SMT siblings counted once), `None` when Windows does not say.
+pub fn physical_cores() -> Option<u32> {
+    let mut bytes = 0u32;
+    // SAFETY: a size query: a null buffer with a zero length; the call reports the length it needs.
+    unsafe { GetLogicalProcessorInformation(std::ptr::null_mut(), &mut bytes) };
+    let entry = std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
+    if bytes == 0 || bytes as usize % entry != 0 {
+        return None;
+    }
+    // SAFETY: an all-zero SYSTEM_LOGICAL_PROCESSOR_INFORMATION is a valid value (integers and a union of integers).
+    let mut buffer: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> = (0..bytes as usize / entry).map(|_| unsafe { std::mem::zeroed() }).collect();
+    // SAFETY: `buffer` has exactly `bytes` writable bytes.
+    if unsafe { GetLogicalProcessorInformation(buffer.as_mut_ptr(), &mut bytes) } == 0 {
+        return None;
+    }
+    let cores = buffer.iter().filter(|e| e.Relationship == RelationProcessorCore).count() as u32;
+    (cores > 0).then_some(cores)
+}
 
 /// `n` bytes from the system-preferred CNG random number generator.
 pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {

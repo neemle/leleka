@@ -219,6 +219,19 @@ impl InputStage {
             deferred: true,
         })
     }
+    /// The sixteen PLE rows of each of `tokens` (flattened), where `before` are the two tokens that precede the first
+    /// of them (-1: none): the read-ahead of the chunk after the one being computed. Pure; the same rows
+    /// `consume_kar_deferred` records when that chunk is staged.
+    pub(super) fn ple_rows_ahead(binding: &ModelBinding, mut before: [i32; 2], tokens: &[TokenId]) -> Result<Vec<u64>> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(tokens.len() * 16).map_err(|_| Error::InputAllocation)?;
+        for &token in tokens {
+            let rows = hash::rows(token.get(), before, binding.input_constants())?;
+            out.extend_from_slice(&rows);
+            before = [before[1], token.get() as i32];
+        }
+        Ok(out)
+    }
     /// The PLE input rows of one verifier window: for each input token, the sixteen PLE rows its
     /// two committed predecessors select (`hash::rows`) gathered from the model's own PLE provider
     /// (the KAR archive when the model is bound to one, else the native table). Row `i`'s

@@ -8,6 +8,9 @@ mod rust_types;
 #[allow(unsafe_code)]
 mod rust_simd;
 #[allow(unsafe_code)]
+mod cpu_report;
+pub use cpu_report::cpu_kernel_report;
+#[allow(unsafe_code)]
 mod rust_quant;
 #[allow(unsafe_code)]
 mod rust_iq;

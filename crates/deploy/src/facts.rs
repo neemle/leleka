@@ -52,6 +52,9 @@ pub struct Facts {
     pub memory: Memory,
     /// Logical CPUs this process may use (affinity and cgroup quota aware); 0 when unknown.
     pub cpu_cores: u32,
+    /// Physical cores (SMT siblings counted once) when the platform says so (Windows); 0 when unknown. The CPU expert pool's
+    /// workers spin, so a worker without a core of its own slows the ones that have one (`native-cpu-expert::pool_plan`).
+    pub cpu_physical_cores: u32,
     /// `memory.max` of the cgroup this process runs in, when limited.
     pub cgroup_memory_max: Option<u64>,
     pub wsl: bool,
@@ -301,6 +304,7 @@ mod windows {
             .map(|text| parse_meminfo(&text))
             .unwrap_or_default();
         facts.cpu_cores = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
+        facts.cpu_physical_cores = crate::winsys::physical_cores().unwrap_or(0);
 
         match nvidia_smi() {
             None => facts.nvidia_smi_error = Some("nvidia-smi.exe was not found in PATH or System32".into()),

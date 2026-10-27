@@ -484,6 +484,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         };
         let conversation = if prefix.is_some() { None } else { config.conversation.clone().map(ServeConversation::new) };
         let residency = ResidencyState::new(&config.expert_tier);
+        report_kernel_selection();
         vram_note(context, "before expert tier");
         let mut loan = None;
         let tier_open = staged!("expert tier (VRAM slots + profile fill)", context, original_serve_residency::open_tier(binding, context, &moe, &config.expert_tier, config.capacity).map_err(at("expert tier"))?);
@@ -1565,6 +1566,17 @@ fn vram_note(context: &Context<'_>, label: &str) {
 }
 pub(crate) fn dbg_el() -> f32 {
     DBG_T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+}
+
+/// One operator line per CPU kind and per CUDA device: which kernel family the process runs on each (logging only).
+fn report_kernel_selection() {
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    for line in leleka_native_cpu_expert::cpu_kernel_report() {
+        operator_note(&line);
+    }
+    for line in leleka_cuda_driver::gpu_kernel_report() {
+        operator_note(&line);
+    }
 }
 
 fn operator_note(text: &str) {
