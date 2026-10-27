@@ -147,6 +147,24 @@ pub(super) struct Start {
     pub(super) match_us: f64,
 }
 
+/// The available memory a checkpoint of `additional` bytes is judged against. On Windows the engine's touched mapped expert pages sit in its
+/// working set and count as used although they are trimmable, and the periodic trim only runs below the soft floor: a host that reads a little
+/// above the soft floor and below the admit floor (soft + reserve) refused every checkpoint (the prompt-end tail of turn 1 of the laptop session,
+/// 0.2 GiB, was refused at 8.9 GiB against a floor of 9.2 GiB, and turn 2 re-read 2,753 tokens from the last grid point). So a refusal is
+/// re-judged once after the governor hands the trimmable pages back.
+fn admission_reading(reading: Option<u64>, additional: u64, floor: u64) -> Option<u64> {
+    let needed = additional.saturating_add(floor);
+    // unknown telemetry stays closed
+    let Some(have) = reading else { return None };
+    if have >= needed {
+        return reading;
+    }
+    match leleka_memory::Governor::global() {
+        Some(governor) => governor.available_after_relief(needed).or(reading),
+        None => reading,
+    }
+}
+
 /// What `after_chunk` did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ChunkOutcome {
@@ -189,6 +207,8 @@ pub(super) struct PrefixServe<S: ByteSize, B: ByteSize> {
     configured_budget: usize,
     /// The memory governor asked to shed and the budget is currently below `configured_budget`.
     shed: bool,
+    /// Why the last checkpoint attempt was not taken, with the numbers (read once by the stack for its log line).
+    note: Option<String>,
 }
 
 /// Milliseconds since the first call, on the monotonic clock (the store's wall-time scale for session retention).
@@ -230,6 +250,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             last_import_split: (0.0, 0.0),
             configured_budget: usize::try_from(budget_bytes).unwrap_or(usize::MAX),
             shed: false,
+            note: None,
         }
     }
 
@@ -415,6 +436,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             self.live.extend_from_slice(&prompt[have..end]);
         }
         let Some(req) = self.req.as_ref() else { return Ok(ChunkOutcome::Nothing) };
+        self.note = None;
         if end == 0 || end % g != 0 || end > req.limit {
             return Ok(ChunkOutcome::Nothing);
         }
@@ -427,12 +449,22 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
         let candidate = match verdict {
             Consider::Exists => return Ok(ChunkOutcome::Exists),
-            Consider::Rejected(why) => return Ok(ChunkOutcome::Rejected(why)),
+            Consider::Rejected(why) => {
+                self.note = Some(format!("grid point {end} rejected by the policy: {why:?} (store {} MiB of {} MiB)", self.store.bytes() >> 20, self.configured_budget >> 20));
+                return Ok(ChunkOutcome::Rejected(why));
+            }
             Consider::Admit(candidate) => candidate,
         };
         let additional = (est_state + candidate.missing.len() * est_block) as u64;
-        if !budget::admit_growth(device.available_memory(), additional, self.cfg.memory_floor) {
+        let available = admission_reading(device.available_memory(), additional, self.cfg.memory_floor);
+        if !budget::admit_growth(available, additional, self.cfg.memory_floor) {
             self.store.abort(candidate);
+            self.note = Some(format!(
+                "grid point {end}: low memory, available {} MiB, additional {} MiB, floor {} MiB",
+                available.map_or_else(|| "unknown".to_owned(), |b| (b >> 20).to_string()),
+                additional >> 20,
+                self.cfg.memory_floor >> 20
+            ));
             return Ok(ChunkOutcome::LowMemory);
         }
         let started = Instant::now();
@@ -460,7 +492,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     /// The end of the prompt's prefill: the session stands at `prompt.len() - 1`. With `TailMode::Prompt` or `Reply`, checkpoint
     /// there (a request-end checkpoint), unless that is a grid point.
     pub(super) fn after_prefill<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, prompt: &[i32]) -> Result<ChunkOutcome, Error> {
+        self.note = None;
         if self.cfg.tail == TailMode::Off || self.bypass || self.req.is_none() {
+            self.note = Some(format!("no tail checkpoint: tail {:?}, bypass {}, request {}", self.cfg.tail, self.bypass, self.req.is_some()));
             return Ok(ChunkOutcome::Nothing);
         }
         let end = prompt.len().saturating_sub(1);
@@ -469,7 +503,13 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
 
     /// The end of the decode: the session stands at `consumed.len()` (the prompt and the committed reply), settled, with the draft
     /// ring in step. With `TailMode::Reply`, checkpoint there; the cells past the prompt are decode-produced.
+    /// The reason the last checkpoint attempt was not taken, with the numbers; read once.
+    pub(super) fn take_note(&mut self) -> Option<String> {
+        self.note.take()
+    }
+
     pub(super) fn after_decode<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, consumed: &[i32]) -> Result<ChunkOutcome, Error> {
+        self.note = None;
         if self.cfg.tail != TailMode::Reply || self.bypass || self.req.is_none() {
             return Ok(ChunkOutcome::Nothing);
         }
@@ -488,7 +528,9 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
     fn admit_tail<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, tokens: &[i32], keep_end: Option<usize>) -> Result<ChunkOutcome, Error> {
         let g = self.block_tokens;
         // a grid point is a pure checkpoint of its own (and a node below one block has no blocks to hang on)
-        if tokens.len() <= g || tokens.len() % g == 0 || device.position()? != tokens.len() as u64 {
+        let position = device.position()?;
+        if tokens.len() <= g || tokens.len() % g == 0 || position != tokens.len() as u64 {
+            self.note = Some(format!("not a tail position: {} tokens, grid {g}, the session stands at {position}", tokens.len()));
             return Ok(ChunkOutcome::Nothing);
         }
         let (est_state, est_block) = device.estimate(g);
@@ -498,13 +540,31 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let verdict = self.store.consider_tail(tokens, true, est_state, est_block);
         self.consider_ms_request += considering.elapsed().as_secs_f64() * 1e3;
         let candidate = match verdict {
-            Consider::Exists => return Ok(ChunkOutcome::Exists),
-            Consider::Rejected(why) => return Ok(ChunkOutcome::Rejected(why)),
+            Consider::Exists => {
+                self.note = Some(format!("a checkpoint at {} tokens exists already", tokens.len()));
+                return Ok(ChunkOutcome::Exists);
+            }
+            Consider::Rejected(why) => {
+                self.note = Some(format!("rejected by the policy at {} tokens: {why:?} (store {} MiB of {} MiB)", tokens.len(), self.store.bytes() >> 20, self.configured_budget >> 20));
+                return Ok(ChunkOutcome::Rejected(why));
+            }
             Consider::Admit(candidate) => candidate,
         };
         let additional = (est_state + candidate.missing.len() * est_block + est_block) as u64;
-        if !budget::admit_growth(device.available_memory(), additional, self.cfg.memory_floor) {
+        let available = admission_reading(device.available_memory(), additional, self.cfg.memory_floor);
+        let missing = candidate.missing.len();
+        if !budget::admit_growth(available, additional, self.cfg.memory_floor) {
             self.store.abort(candidate);
+            self.note = Some(format!(
+                "low memory at {} tokens: available {} MiB, additional {} MiB (state {} + {} new blocks of {} MiB + the tail), floor {} MiB",
+                tokens.len(),
+                available.map_or_else(|| "unknown".to_owned(), |b| (b >> 20).to_string()),
+                additional >> 20,
+                est_state >> 20,
+                missing,
+                est_block >> 20,
+                self.cfg.memory_floor >> 20
+            ));
             return Ok(ChunkOutcome::LowMemory);
         }
         let started = Instant::now();
