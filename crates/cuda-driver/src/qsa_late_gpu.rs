@@ -141,3 +141,126 @@ fn selection_kernels_equal_the_originals_at_long_positions() {
         }
     }
 }
+
+/// Row 2.5: every top-k variant (`leleka_qsa_topk_fast`, `_wide`, `_sample` + `_wide_failed`, and the decode cluster kernel) writes the
+/// same ids as the Original's `qsa_topk_ref` (the whole output, tail included), on prompt-shaped tiles (256 rows) and decode-shaped
+/// calls (1..5 rows) at positions up to 262,000, with continuous, heavy-tailed, tied and all-equal scores; and the per-launch time of
+/// each variant (warm, 20 launches drained once) is printed as `QSA-TOPK-BENCH`.
+#[test]
+#[ignore = "Root-only: needs a CUDA device"]
+fn topk_variants_equal_the_original_and_are_timed() {
+    assert_eq!(std::env::var(ENABLE).ok().as_deref(), Some("yes"));
+    let driver = Driver::load().expect("driver");
+    let device = driver.device(0).expect("device");
+    let context = device.create_context(6usize << 30).expect("context");
+    let workspace = context.native_batch_workspace().expect("workspace");
+    let stream = workspace.blas().expect("blas").stream();
+    let max_blocks = crate::serving_context::geometry().max_blocks();
+    let guard = context.enter().expect("enter");
+    let select = KernelModule::load(include_bytes!("qsa_prompt_select.ptx"), &[c"qsa_topk_ref"]).expect("select module");
+    let late = KernelModule::load(PTX, ENTRIES).expect("late module");
+    let cluster = KernelModule::load(crate::qsa_cluster::PTX, crate::qsa_cluster::ENTRIES).expect("cluster module");
+    guard.finish().expect("finish");
+    let mut rng = Rng(0x9e3779b97f4a7c15);
+    // (first position, rows, style, label): style 0 uniform, 1 sixteen tied levels, 2 all equal, 3 heavy tail (relu-sum like)
+    let cases: [(usize, usize, u8, &str); 19] = [
+        (2_040, 256, 3, "prompt"),
+        (8_000, 256, 3, "prompt"),
+        (24_000, 256, 3, "prompt"),
+        (48_000, 256, 3, "prompt"),
+        (70_000, 256, 3, "prompt"),
+        (100_003, 256, 0, "prompt"),
+        (100_003, 256, 3, "prompt"),
+        (180_000, 256, 0, "prompt"),
+        (180_000, 256, 3, "prompt"),
+        (180_000, 256, 1, "prompt"),
+        (245_000, 256, 3, "prompt"),
+        (245_000, 256, 2, "prompt"),
+        (131_072, 1, 3, "decode"),
+        (131_072, 4, 3, "decode"),
+        (245_000, 1, 3, "decode"),
+        (245_000, 4, 3, "decode"),
+        (245_000, 5, 0, "decode"),
+        (245_000, 4, 1, "decode"),
+        (261_500, 4, 2, "decode"),
+    ];
+    let reps = 20;
+    for (case, (p0, rows, style, label)) in cases.into_iter().enumerate() {
+        let mut steps = Vec::new();
+        for r in 0..rows {
+            let pos = p0 + r;
+            for x in [pos, pos + 1, (pos + 1) / 4, (pos + 1).min(CAP)] {
+                steps.extend_from_slice(&(x as i32).to_le_bytes());
+            }
+        }
+        let mut scores = vec![0f32; rows * max_blocks];
+        for r in 0..rows {
+            let n_bid = (p0 + r + 1) / 4;
+            for b in 0..=n_bid.min(max_blocks - 1) {
+                let u = (rng.next() % 1_000_003) as f32 / 1_000_003.0;
+                scores[r * max_blocks + b] = match style {
+                    0 => u * 1000.0,
+                    1 => ((rng.next() % 16) as f32) * 0.5 * ((rng.next() % 3 != 0) as u32 as f32),
+                    2 => 0.0,
+                    _ => (-(u.max(1e-6)).ln()) * 40.0 * ((rng.next() % 4 != 0) as u32 as f32) + ((b % 977) as f32) * 0.01,
+                };
+            }
+            if style != 2 && (p0 + r + 1) % 4 != 0 {
+                scores[r * max_blocks + n_bid] += 1e9;
+            }
+        }
+        let mut raw = Vec::with_capacity(scores.len() * 4);
+        scores.iter().for_each(|v| raw.extend_from_slice(&v.to_le_bytes()));
+        let scores_d = upload(&context, &raw);
+        let steps_d = upload(&context, &steps);
+        let out_len = rows * CAP * 4;
+        let h = |b: &DeviceBuffer<'_>| b.handle.expect("handle");
+        let args_for = |ids: &DeviceBuffer<'_>| {
+            KernelArguments::new(vec![A::Address(h(&scores_d)), A::Address(h(&steps_d)), A::I64(max_blocks as i64), A::I64(CAP as i64), A::Address(h(ids))])
+        };
+        let n = rows as u32;
+        // one runner per variant: (name, closure launching it once)
+        type Run<'a> = Box<dyn Fn(&mut KernelArguments) + 'a>;
+        let smem = crate::qsa_cluster::dynamic_smem(max_blocks);
+        let variants: Vec<(&str, Run<'_>)> = vec![
+            ("ref", Box::new(|a| select.launch(0, n, 256, stream, a).expect("ref"))),
+            ("fast", Box::new(|a| late.launch(TOPK_FAST, n, 256, stream, a).expect("fast"))),
+            ("wide", Box::new(|a| late.launch(TOPK_WIDE, n, 1024, stream, a).expect("wide"))),
+            (
+                "sample+failed",
+                Box::new(|a| {
+                    late.launch(TOPK_SAMPLE, n, 1024, stream, a).expect("sample");
+                    late.launch(TOPK_WIDE_FAILED, n, 1024, stream, a).expect("failed");
+                }),
+            ),
+            ("cluster", Box::new(|a| cluster.launch_cluster(crate::qsa_cluster::TOPK_CLUSTER, [8, n], 1024, 8, smem, stream, a).expect("cluster"))),
+        ];
+        let mut reference: Option<Vec<u8>> = None;
+        let mut line = format!("QSA-TOPK-BENCH case {case} {label} p0={p0} rows={rows} style={style}:");
+        for (name, run) in &variants {
+            if *name == "cluster" && rows > 16 {
+                continue; // the decode kernel (the upstream dispatch uses it for at most 16 queries)
+            }
+            let ids = upload(&context, &vec![0xffu8; out_len]);
+            let mut a = args_for(&ids);
+            let guard = context.enter().expect("enter");
+            // the sample kernel flags its failures in a module global that persists: clear by running sample first inside run
+            run(&mut a);
+            context.driver.api.synchronize().expect("sync");
+            let t0 = std::time::Instant::now();
+            for _ in 0..reps {
+                run(&mut a);
+            }
+            context.driver.api.synchronize().expect("sync");
+            let us = t0.elapsed().as_secs_f64() * 1e6 / reps as f64;
+            guard.finish().expect("finish");
+            let got = download(&ids, out_len);
+            match &reference {
+                None => reference = Some(got),
+                Some(r) => assert!(*r == got, "case {case} (p0 {p0}, rows {rows}, style {style}): {name} ids differ from the original"),
+            }
+            line.push_str(&format!(" {name} {us:.1} us;"));
+        }
+        eprintln!("{line} ids equal");
+    }
+}

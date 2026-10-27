@@ -122,15 +122,38 @@ pub(crate) static GATE: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: original_verify_window_qsa_gate.ptx (QSA output gate, native_qsa.cu --use_fast_math)",
 };
 
-/// Every module a QSA producer may launch from; the lead preloads them before capture.
+/// The decode top-k on a thread-block cluster (`qsa_cluster.cu`, Strata `block_topk_cluster_kernel`; row 2.5 of docs/upstream-port-plan.md): the
+/// same ids as `qsa_topk_ref`, 8 CTAs of 1,024 threads per query instead of one CTA of 256. sm_90+ only, launched with `cuLaunchKernelEx`.
+pub(crate) static CLUSTER: AssetSpec = AssetSpec {
+    name: "qsa_cluster.ptx",
+    ptx: crate::qsa_cluster::PTX,
+    sha: crate::qsa_cluster::PIN.ptx_sha256,
+    entries: CLUSTER_ENTRIES,
+    unsealed: "Original verifier asset unsealed: qsa_cluster.ptx (decode QSA top-k on a thread-block cluster)",
+};
+const CLUSTER_ENTRIES: &[&str] = &["leleka_qsa_topk_cluster"];
+/// The queries a cluster launch takes (upstream `CL_MAXQ`); a window has at most 8.
+const CLUSTER_MAX_QUERIES: usize = 16;
+
+/// Every module a QSA producer may launch from; the lead preloads them before capture. The cluster module is not in this list: it is
+/// loaded only when the policy asks for the cluster top-k (`cluster_assets`), since a card below sm_90 cannot load it.
 pub(crate) fn assets() -> Vec<&'static AssetSpec> {
     vec![&proj::BF16, &DECODE_POSTOPS, &SPLIT, &KV_APPEND, &SELECT, &RESOLVER, &ATTENTION, &GATE]
 }
+/// The modules of the cluster top-k, when the policy uses it.
+pub(crate) fn cluster_assets(policy: &OriginalVerifyQsaPolicy) -> Vec<&'static AssetSpec> {
+    if policy.cluster_topk { vec![&CLUSTER] } else { Vec::new() }
+}
 
 /// No QSA kernel needs more than the 48 KiB static shared memory (chunk kernel: 15.5 KiB, multi-query
-/// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required.
-pub(crate) fn shared_attributes(_policy: &OriginalVerifyQsaPolicy) -> Vec<(&'static AssetSpec, &'static str, usize)> {
-    Vec::new()
+/// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required; the cluster top-k holds the keys of
+/// ceil(max_blocks / 8) blocks in dynamic shared memory next to ~19 KiB of static, past the 48 KiB limit, and opts in once here.
+pub(crate) fn shared_attributes(policy: &OriginalVerifyQsaPolicy, g: &OriginalVerifyGeometry) -> Vec<(&'static AssetSpec, &'static str, usize)> {
+    if policy.cluster_topk {
+        vec![(&CLUSTER, CLUSTER_ENTRIES[0], crate::qsa_cluster::dynamic_smem(max_blocks(g)) as usize)]
+    } else {
+        Vec::new()
+    }
 }
 
 macro_rules! refuse {
@@ -163,6 +186,10 @@ pub struct OriginalVerifyQsaPolicy {
     pub kv_streamed: bool,
     /// `STRATA_SCORES_MULTI` (default on): the multi-query block score kernel for at most 8 queries.
     pub scores_multi: bool,
+    /// The decode top-k as a cluster of 8 CTAs per query (`qsa_cluster.cu`, sm_90+; upstream `STRATA_QSA_CLUSTER`): the same ids as
+    /// `qsa_topk_ref`. Off in `mode17()` (the Original's launch list); the serve stack turns it on and `record_literal_window` turns it
+    /// off again on a card below sm_90.
+    pub cluster_topk: bool,
 }
 impl OriginalVerifyQsaPolicy {
     pub const fn mode17() -> Self {
@@ -177,6 +204,7 @@ impl OriginalVerifyQsaPolicy {
             trace: false,
             kv_streamed: true,
             scores_multi: true,
+            cluster_topk: false,
         }
     }
     /// Refuse every variant that has no genuine sealed owner, with its reason.
@@ -656,14 +684,27 @@ impl<'a> QsaWindow<'a> {
         // Original dispatches the register-resident top-k (`block_topk_reg_kernel`) while max_blocks <=
         // 1024 * 33; Original documents it as selecting the identical ids (same radix rule, ties to the
         // lowest index), and only `block_topk_kernel` is sealed, so that one is always launched.
-        let topk = Launch::new(
-            &SELECT,
-            "qsa_topk_ref",
-            [grid_u32(s.n)?, 1, 1],
-            [256, 1, 1],
-            0,
-            vec![A::P(scores), A::P(steps), A::I64(mb as i64), A::I64(cap as i64), A::P(sel)],
-        )?;
+        let topk = if self.policy.cluster_topk && s.n <= CLUSTER_MAX_QUERIES {
+            // block_topk_cluster_kernel<<<(8, nq), 1024, ceil(max_blocks / 8) * 4>>> as a cluster of 8 CTAs: the same ids
+            Launch::new(
+                &CLUSTER,
+                CLUSTER_ENTRIES[0],
+                [crate::qsa_cluster::CLUSTER_CTAS, grid_u32(s.n)?, 1],
+                [crate::qsa_cluster::BLOCK, 1, 1],
+                crate::qsa_cluster::dynamic_smem(mb),
+                vec![A::P(scores), A::P(steps), A::I64(mb as i64), A::I64(cap as i64), A::P(sel)],
+            )?
+            .clustered(crate::qsa_cluster::CLUSTER_CTAS)
+        } else {
+            Launch::new(
+                &SELECT,
+                "qsa_topk_ref",
+                [grid_u32(s.n)?, 1, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(scores), A::P(steps), A::I64(mb as i64), A::I64(cap as i64), A::P(sel)],
+            )?
+        };
         Ok(vec![scored, topk])
     }
 
@@ -866,7 +907,35 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), a.len());
         assert!(a.iter().any(|s| std::ptr::eq(*s, &proj::BF16)));
-        assert!(shared_attributes(&OriginalVerifyQsaPolicy::mode17()).is_empty());
+        let g = test_geometry();
+        assert!(shared_attributes(&OriginalVerifyQsaPolicy::mode17(), &g).is_empty());
+        assert!(cluster_assets(&OriginalVerifyQsaPolicy::mode17()).is_empty());
+        // the cluster top-k: its module is loaded only on request and opts into the dynamic shared memory of its keys
+        let p = OriginalVerifyQsaPolicy { cluster_topk: true, ..OriginalVerifyQsaPolicy::mode17() };
+        assert!(cluster_assets(&p).iter().any(|s| std::ptr::eq(*s, &CLUSTER)));
+        assert!(!a.iter().any(|s| std::ptr::eq(*s, &CLUSTER)), "the cluster module is not in the always-loaded list");
+        let attributes = shared_attributes(&p, &g);
+        assert_eq!(attributes.len(), 1);
+        assert!(std::ptr::eq(attributes[0].0, &CLUSTER));
+        assert_eq!((attributes[0].1, attributes[0].2), ("leleka_qsa_topk_cluster", max_blocks(&g).div_ceil(8) * 4));
+        CLUSTER.assert_sealed_and_fail_closed();
+    }
+
+    #[test]
+    fn the_cluster_policy_replaces_only_the_topk_launch_and_keeps_its_arguments() {
+        let (m, g) = setup();
+        let reference = window(&m, g).block_scores_topk(0, &layer(), rows(0, 3)).unwrap();
+        let p = OriginalVerifyQsaPolicy { cluster_topk: true, ..OriginalVerifyQsaPolicy::mode17() };
+        let w = QsaWindow::new(&m, g, p, identity()).unwrap();
+        let l = w.block_scores_topk(0, &layer(), rows(0, 3)).unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0], reference[0], "the scores launch is untouched");
+        assert_eq!(l[1].entry, "leleka_qsa_topk_cluster");
+        assert_eq!((l[1].grid, l[1].block, l[1].cluster), ([8, 3, 1], [1024, 1, 1], 8));
+        assert_eq!(l[1].shared as usize, max_blocks(&g).div_ceil(8) * 4);
+        assert_eq!(l[1].args, reference[1].args, "scores, steps, max_blocks, cap, ids as qsa_topk_ref");
+        assert_eq!(reference[1].cluster, 0);
+        assert_abi(&l[1]);
     }
 
     #[test]

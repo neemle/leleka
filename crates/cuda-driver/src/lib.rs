@@ -3243,6 +3243,8 @@ pub use original_sampler::{OriginalSampler, SamplerParams, SamplerPath};
 
 mod native_prompt_device;
 mod prefill_stage;
+mod launch_ex;
+mod qsa_cluster;
 mod qsa_late;
 pub use qsa_late::set_override as set_qsa_late_override;
 pub use native_prompt_device::{
