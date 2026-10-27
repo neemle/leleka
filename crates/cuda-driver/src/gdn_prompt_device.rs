@@ -567,7 +567,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         scan(&mut commands, GdnBatchStage::NextState, sout)?;
         if fused {
             commands.push(DeviceCommand::Stage {
-                index: crate::prefill_stage::GDN_OUT_NORM,
+                index: if crate::prefill_stage::gdn_nostore() { crate::prefill_stage::GDN_OUT_NORM_Y16 } else { crate::prefill_stage::GDN_OUT_NORM },
                 grid: (48 * t).div_ceil(2) as u32,
                 block: 256,
                 args: KernelArguments::new(vec![

@@ -51,15 +51,24 @@ pub(crate) fn enabled() -> bool {
 /// threads); `wide` takes the 1,024-thread kernel from `TOPK_WIDE_MIN_BLOCKS` on (Strata `block_topk_wide_kernel`: -45 % per launch at 180k
 /// tokens and -49 % at 245k on the 5090, equal below ~32k, docs/upstream-port-plan.md); unset: `TOPK_DEFAULT_WIDE`. Same ids either way.
 pub(crate) const TOPK_WIDE_MIN_BLOCKS: usize = 10_000;
+/// Per-arm override of `LELEKA_QSA_TOPK` (-1: none, 0: fast, 1: wide).
+static TOPK_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_topk_override(value: i8) {
+    TOPK_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
 /// Default of `LELEKA_QSA_TOPK` (flipped after its R gate).
 pub(crate) const TOPK_DEFAULT_WIDE: bool = false;
 pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
     static WIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let wide = *WIDE.get_or_init(|| match std::env::var("LELEKA_QSA_TOPK").ok().as_deref() {
-        Some("wide") => true,
-        Some(_) => false,
-        None => TOPK_DEFAULT_WIDE,
-    });
+    let wide = match TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => *WIDE.get_or_init(|| match std::env::var("LELEKA_QSA_TOPK").ok().as_deref() {
+            Some("wide") => true,
+            Some(_) => false,
+            None => TOPK_DEFAULT_WIDE,
+        }),
+    };
     if wide && tile_reach >= TOPK_WIDE_MIN_BLOCKS { (TOPK_WIDE, 1024) } else { (TOPK_FAST, 256) }
 }
 /// The switch is on, the asset is the sealed one and the device can load it: the sealed image is sm_120; a build with `sm86` on a pre-Blackwell

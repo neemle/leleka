@@ -405,7 +405,8 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_l2(float* _
 
 // gdn_out_norm_kernel for two (t, head) items per block + the guards of z (read), the readout oc (read), y and its FP16
 // image (written). Grid: ceil(T * 48 / 2).
-extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
+template <bool STORE_Y>
+__device__ __forceinline__ void gdn_out_norm_body(
     const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
     uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
     unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
@@ -424,7 +425,7 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
         const float ss = wsum[half * 4] + wsum[half * 4 + 1] + wsum[half * 4 + 2] + wsum[half * 4 + 3];
         const float zz = z[t * GHV * GS + head * GS + col];
         const float v = oc * rsqrtf(ss / (float) GS + eps) * gamma[col] * sigm(zz);
-        y[at] = v;
+        if (STORE_Y) y[at] = v;
         const uint16_t hv = hf(v);
         y16[at] = hv;
         if (nonfinite(zz)) atomicOr(status_z, 1u);
@@ -432,6 +433,23 @@ extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
         if (nonfinite(v)) atomicOr(status_y, 1u);
         if ((hv & 0x7c00u) == 0x7c00u) atomicOr(status_y16, 1u);
     }
+}
+
+extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm(
+    const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
+    uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
+    unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
+    gdn_out_norm_body<true>(z, gamma, eps, y, y16, T, status_z, status_readout, status_y, status_y16);
+}
+// Row 2.4 (upstream 4e69f974, "no dead FP32 store in the output norm"): the same kernel without the store of the normalised FP32 values back
+// into `y`. Nothing reads them after this launch (the output projection takes the FP16 image y16; the guard of y is taken from the register
+// value, status_y), so it writes y16 and the four status words, bit for bit what leleka_prefill_gdn_out_norm writes there, and leaves `y`
+// holding the readout. 201 MB less written per layer and 8192 tokens.
+extern "C" __global__ __launch_bounds__(256) void leleka_prefill_gdn_out_norm_y16(
+    const float* __restrict__ z, const float* __restrict__ gamma, float eps, float* __restrict__ y,
+    uint16_t* __restrict__ y16, int64_t T, unsigned* __restrict__ status_z, unsigned* __restrict__ status_readout,
+    unsigned* __restrict__ status_y, unsigned* __restrict__ status_y16) {
+    gdn_out_norm_body<false>(z, gamma, eps, y, y16, T, status_z, status_readout, status_y, status_y16);
 }
 
 // gdn_rec_cols_pipe_kernel (the Original's prompt recurrence, interface edits of offline_gdn_prefill_kernel.cu:

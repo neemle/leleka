@@ -270,7 +270,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         policy.pcie_mode = pcie_mode;
         // docs/upstream-port-plan.md row 2.5: the decode top-k as a thread-block cluster (same ids as qsa_topk_ref; sm_90+, the driver
         // turns it off again on an older card). `LELEKA_QSA_CLUSTER=1` / `0`; unset: QSA_CLUSTER_DEFAULT.
-        policy.qsa.cluster_topk = std::env::var("LELEKA_QSA_CLUSTER").map_or(QSA_CLUSTER_DEFAULT, |v| v == "1");
+        policy.qsa.cluster_topk = leleka_cuda_driver::qsa_cluster_requested(QSA_CLUSTER_DEFAULT);
         let recorded = verifier.record_all(
             policy,
             |t| windows.get_mut(t - 1).and_then(Option::take).ok_or(leleka_cuda_driver::Error::InvalidQwenShape),

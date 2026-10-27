@@ -14,6 +14,20 @@ pub(crate) const BLOCK: u32 = 1024;
 pub(crate) fn dynamic_smem(max_blocks: usize) -> u32 {
     (max_blocks.div_ceil(CLUSTER_CTAS as usize) * 4) as u32
 }
+/// Per-arm override of the cluster top-k for paired A/B passes in one process (-1: none, 0: off, 1: on).
+static OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_override(value: i8) {
+    OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+/// The decode window records the cluster top-k: `LELEKA_QSA_CLUSTER=1` / `0`, the per-arm override first, else `default_on`. Read when a
+/// stack records its windows. (The driver turns it off again on a card below sm_90.)
+pub fn requested(default_on: bool) -> bool {
+    match OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => std::env::var("LELEKA_QSA_CLUSTER").map_or(default_on, |v| v == "1"),
+    }
+}
 /// Frozen by `scripts/gpu-bringup/reseal_own.py` after `compile_assets.py` (extra-seal-plan.json, group qsa-cluster).
 pub(crate) const PIN: PtxPin = PtxPin {
     source_sha256: [

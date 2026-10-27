@@ -239,6 +239,16 @@ fn gdn_stage_kernels_equal_the_originals_bit_for_bit() {
         assert_eq!(download(&y_old, t * 6144 * 4), download(&y_new, t * 6144 * 4), "case {case}: y");
         assert_eq!(download(&yh_old, t * 6144 * 2), download(&yh_new, t * 6144 * 2), "case {case}: y16");
         assert_eq!(words(&so, 4), words(&sn, 4), "case {case}: out-norm status words (z, readout, y, y16)");
+        // row 2.4: the variant without the dead FP32 store writes the same y16 and status words and leaves y holding the readout
+        let (y_ns, yh_ns, sns) = (upload(&context, &f32_bytes(&oc)), upload(&context, &vec![0u8; t * 6144 * 2]), upload(&context, &[0u8; 64]));
+        run_stage(&context, stream, &stage, vec![(
+            crate::prefill_stage::GDN_OUT_NORM_Y16,
+            (48 * t).div_ceil(2) as u32,
+            vec![A::Address(hd(&z_d)), A::Address(hd(&g_d)), A::F32(eps), A::Address(hd(&y_ns)), A::Address(hd(&yh_ns)), A::I64(t as i64), A::Address(word(&sns, 0)), A::Address(word(&sns, 1)), A::Address(word(&sns, 2)), A::Address(word(&sns, 3))],
+        )]);
+        assert_eq!(download(&yh_old, t * 6144 * 2), download(&yh_ns, t * 6144 * 2), "case {case}: y16 of the no-store variant");
+        assert_eq!(words(&so, 4), words(&sns, 4), "case {case}: status words of the no-store variant");
+        assert_eq!(download(&y_ns, t * 6144 * 4), f32_bytes(&oc), "case {case}: the no-store variant leaves y untouched");
         eprintln!("PREFILL-GDN case {case}: conv/L2/out-norm equal; statuses conv {:?} l2 {:?} norm {:?}", words(&status_new, 2), words(&status_l2_new, 1), words(&sn, 4));
     }
 }
