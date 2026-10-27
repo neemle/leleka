@@ -464,7 +464,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
             return Ok(ChunkOutcome::Nothing);
         }
         let end = prompt.len().saturating_sub(1);
-        self.admit_tail(device, &prompt[..end])
+        self.admit_tail(device, &prompt[..end], None)
     }
 
     /// The end of the decode: the session stands at `consumed.len()` (the prompt and the committed reply), settled, with the draft
@@ -473,7 +473,10 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         if self.cfg.tail != TailMode::Reply || self.bypass || self.req.is_none() {
             return Ok(ChunkOutcome::Nothing);
         }
-        let outcome = self.admit_tail(device, consumed)?;
+        // the prompt-end checkpoint of this request stays: a client that resends the history without the reasoning of the reply
+        // continues from the prompt, not from the decode end
+        let keep = self.req.as_ref().map(|r| r.limit);
+        let outcome = self.admit_tail(device, consumed, keep)?;
         if matches!(outcome, ChunkOutcome::Admitted { .. } | ChunkOutcome::Exists) {
             // the buffer holds exactly these cells, and the node has a copy of them
             self.live.clear();
@@ -482,7 +485,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         Ok(outcome)
     }
 
-    fn admit_tail<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, tokens: &[i32]) -> Result<ChunkOutcome, Error> {
+    fn admit_tail<D: PrefixDevice<State = S, Block = B>>(&mut self, device: &mut D, tokens: &[i32], keep_end: Option<usize>) -> Result<ChunkOutcome, Error> {
         let g = self.block_tokens;
         // a grid point is a pure checkpoint of its own (and a node below one block has no blocks to hang on)
         if tokens.len() <= g || tokens.len() % g == 0 || device.position()? != tokens.len() as u64 {
@@ -519,7 +522,7 @@ impl<S: ByteSize, B: ByteSize> PrefixServe<S, B> {
         let new_blocks = blocks.len();
         let bytes = state.byte_size() + tail.byte_size() + blocks.iter().map(|(_, b)| b.byte_size()).sum::<usize>();
         let park_ms = started.elapsed().as_secs_f64() * 1e3;
-        self.store.commit_tail(candidate, tokens, state, blocks, tail).map_err(|_| Error::IdentityMismatch)?;
+        self.store.commit_tail_keeping(candidate, tokens, state, blocks, tail, keep_end).map_err(|_| Error::IdentityMismatch)?;
         self.park_ms_request += park_ms;
         self.admitted_request += 1;
         Ok(ChunkOutcome::Admitted { tokens: tokens.len(), new_blocks, bytes, park_ms })
