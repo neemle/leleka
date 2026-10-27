@@ -1,9 +1,10 @@
 {
   "name": "rtx3080-16g",
-  "description": "RTX 3080 Laptop class (sm_86, 16 GB VRAM, 24-48 GB RAM, typically WSL2). The KAR archive stays an ordinary read-only file (no 55 GB memfd), routed experts are served from the memory-mapped shards, context is capped at 8192. Experimental (docs/laptop-profile.md): measured on one laptop, slower than the server profile, no quality claim.",
+  "description": "RTX 3080 Laptop class (sm_86, 16 GB VRAM, 24-48 GB RAM, typically WSL2). The KAR archive stays an ordinary read-only file (no 55 GB memfd), routed experts are served from the memory-mapped shards. Context 262144 (the owner's real work; measured natively under the workstation preset), prompt chunk and prefix-cache grid 6144 and prompt-end checkpoints (paired 256k session on this laptop, docs/laptop-vs-vanilla.md: prefill 110 -> 176-290 tok/s, TTFT sum 2,100+ s -> 998-1,083 s against vanilla's 1,248 s; 6144 changes the rounding order of the prompt path and has no quality gate yet). Experimental (docs/laptop-profile.md): measured on one laptop, no quality claim.",
   "select": {"sm_min": 80, "sm_max": 120, "vram_mib_min": 14000, "vram_mib_max": 24000},
   "gpu_budget_bytes": 16106127360,
-  "context_tokens": 8192,
+  "context_tokens": 262144,
+  "prefill_capacity": 6144,
   "kar_source": "file",
   "expert_source": "mapped",
   "min_driver_major": 595,
@@ -15,5 +16,5 @@
   "expert_profile": "data/expert-profile.bin",
   "expert_profile_sha256": "8f59b4aa8873209dff11c11e37bcda9529a1335b724a1afeea37bf6388975baf",
   "engine_env": {},
-  "memory": {"prefix_cache_mib": "auto", "prefix_cache_tail": "reply", "soft_floor_mib": 4096, "hard_floor_mib": 2048, "reserve_mib": 1024, "lock": "off", "heal": false}
+  "memory": {"prefix_cache_mib": "auto", "prefix_cache_tail": "prompt", "prefix_cache_block": 6144, "soft_floor_mib": 4096, "hard_floor_mib": 2048, "reserve_mib": 1024, "lock": "off", "heal": false}
 }
