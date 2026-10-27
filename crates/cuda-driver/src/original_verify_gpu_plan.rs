@@ -335,25 +335,38 @@ impl<'ctx> schedule::OriginalVerifyCpuSink<'_, 'ctx> {
     }
 }
 
-/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default except on WSL (job 981: +6 % over the per-piece path):
-/// `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece, `LELEKA_PCIE_DMA_BATCH=off` to one
+/// DMA staging options (`--pcie-mode dma`), read once. All three are on by default except where noted (job 981: +6 % over the
+/// per-piece path on the 5090): `LELEKA_PCIE_DMA_MANY=off` goes back to one driver entry per piece, `LELEKA_PCIE_DMA_BATCH=off` to one
 /// `cuMemcpyBatchAsync`-free loop inside the entry, `LELEKA_PCIE_FLAGB=host` raises flag B with a host callback instead of
 /// `cuStreamWriteValue32`. A driver without the batch / write calls takes the loop / host callback by itself.
-fn dma_options() -> (bool, bool, bool) {
+///
+/// The batch call is off by default on native Windows and under WSL2: on the RTX 3080 laptop `cuMemcpyBatchAsync_v2` from page-locked
+/// host memory raises CUDA error 700 for any piece, source access order or registration flag, which killed the first decode window
+/// of every request with a PCIe share (docs/windows.md, "PCIe tier on the laptop"; `pcie_copy_gpu_raw_batch_page_locked` repeats the
+/// check). The stream write of flag B is also opt-in under WSL2 only. `=on` / `=write` force either call.
+pub(crate) fn dma_options() -> (bool, bool, bool) {
     static OPTIONS: std::sync::OnceLock<(bool, bool, bool)> = std::sync::OnceLock::new();
     *OPTIONS.get_or_init(|| {
-        let env = |name: &str| std::env::var(name).unwrap_or_default();
-        // WSL2's GPU paravirtualisation: the batch copy faulted in a microbenchmark on the RTX 3080 laptop (illegal memory
-        // access at the next synchronize), so there both advanced calls are opt-in
         let wsl = std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|v| v.to_ascii_lowercase().contains("microsoft"));
-        let default = |name: &str| match env(name).as_str() {
-            "on" | "write" => true,
-            "off" | "host" => false,
-            _ => !wsl,
-        };
-        (env("LELEKA_PCIE_DMA_MANY") != "off", default("LELEKA_PCIE_DMA_BATCH"), env("LELEKA_PCIE_FLAGB") != "host" && (!wsl || env("LELEKA_PCIE_FLAGB") == "write"))
+        dma_options_for(wsl, cfg!(windows), |name| std::env::var(name).unwrap_or_default())
     })
 }
+
+/// `dma_options` for a platform and an environment: `wsl` (WSL2 passthrough) makes the batch copy and the stream write opt-in,
+/// `windows` (native) the batch copy only.
+fn dma_options_for(wsl: bool, windows: bool, env: impl Fn(&str) -> String) -> (bool, bool, bool) {
+    let default = |name: &str, off_by_default: bool| match env(name).as_str() {
+        "on" | "write" => true,
+        "off" | "host" => false,
+        _ => !off_by_default,
+    };
+    (env("LELEKA_PCIE_DMA_MANY") != "off", default("LELEKA_PCIE_DMA_BATCH", wsl || windows), default("LELEKA_PCIE_FLAGB", wsl) && env("LELEKA_PCIE_FLAGB") != "host")
+}
+
+// Model-free GPU smoke of the PCIe staging copy: pageable / page-locked / mixed sources, one call per piece and the batch call.
+#[cfg(all(test, feature = "cuda-driver", any(target_os = "linux", target_os = "windows"), target_pointer_width = "64"))]
+#[path = "original_pcie_copy_gpu_smoke.rs"]
+mod pcie_copy_smoke;
 
 #[cfg(test)]
 mod tests {
@@ -361,6 +374,18 @@ mod tests {
 
     fn words(bytes: &[u8]) -> Vec<i32> {
         bytes.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect()
+    }
+
+    #[test]
+    fn the_batch_copy_is_off_on_windows_and_wsl_and_the_switches_still_force_it() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|p| p.0 == name).map_or(String::new(), |p| p.1.to_string());
+        // (many, batch, flag B by stream write)
+        assert_eq!(dma_options_for(false, false, env(&[])), (true, true, true), "Linux keeps everything on");
+        assert_eq!(dma_options_for(false, true, env(&[])), (true, false, true), "native Windows: no batch, stream write kept");
+        assert_eq!(dma_options_for(true, false, env(&[])), (true, false, false), "WSL2: neither");
+        assert_eq!(dma_options_for(false, true, env(&[("LELEKA_PCIE_DMA_BATCH", "on")])).1, true);
+        assert_eq!(dma_options_for(true, false, env(&[("LELEKA_PCIE_FLAGB", "write")])).2, true);
+        assert_eq!(dma_options_for(false, false, env(&[("LELEKA_PCIE_DMA_BATCH", "off"), ("LELEKA_PCIE_DMA_MANY", "off"), ("LELEKA_PCIE_FLAGB", "host")])), (false, false, false));
     }
 
     #[test]

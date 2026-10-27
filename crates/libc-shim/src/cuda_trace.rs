@@ -194,6 +194,7 @@ fn describe(state: &State, e: &Entry) -> String {
             e.grid[0], e.grid[1], e.grid[2], e.block[0], e.block[1], e.block[2], e.smem, e.stream, c
         ),
         "graph" => format!("#{} graph-launch exec {:#x} stream {:#x}", e.seq, e.a, e.stream),
+        "batch-async" => format!("#{} batch-async copies {} dsts {:#x} srcs {:#x} stream {:#x}{}", e.seq, e.n, e.a, e.b, e.stream, c),
         "set" => format!("#{} memset dst {:#x} value {:#x} bytes {} stream {:#x}{}", e.seq, e.a, e.b & 0xff, e.n, e.stream, c),
         k => format!("#{} {} dst {:#x} src {:#x} bytes {} stream {:#x}{}", e.seq, k, e.a, e.b, e.n, e.stream, c),
     }
@@ -327,6 +328,9 @@ copy!(w_h2d, 12, "cuMemcpyHtoD_v2", "h2d", 0, true, (a0, a1, a2), a0, a1, a2);
 copy!(w_d2h, 13, "cuMemcpyDtoH_v2", "d2h", 0, true, (a0, a1, a2), a0, a1, a2);
 copy!(w_d2d, 14, "cuMemcpyDtoD_v2", "d2d", 0, true, (a0, a1, a2), a0, a1, a2);
 copy!(w_set, 15, "cuMemsetD8_v2", "set", 0, true, (a0, a1, a2), a0, a1, a2);
+// cuMemcpyBatchAsync_v2(dsts, srcs, sizes, count, attrs, attrsIdxs, numAttrs, stream): the batched PCIe copy of a verify window
+// (driver 617.42 on the RTX 3080 laptop faults on it from page-locked memory, docs/windows.md "PCIe tier on the laptop")
+copy!(w_batch_async, 21, "cuMemcpyBatchAsync_v2", "batch-async", a7, false, (a0, a1, a2, a3, a4, a5, a6, a7), a0, a1, a3);
 
 unsafe extern "C" fn w_graph_launch(a0: usize, a1: usize) -> c_int {
     // SAFETY: slot 16 holds cuGraphLaunch.
@@ -429,6 +433,7 @@ pub(crate) fn interpose(handle: *mut c_void, symbol: &CStr, real: *mut c_void) -
         b"cuMemcpyDtoH_v2" => (13, w_d2h as *const () as usize),
         b"cuMemcpyDtoD_v2" => (14, w_d2d as *const () as usize),
         b"cuMemsetD8_v2" => (15, w_set as *const () as usize),
+        b"cuMemcpyBatchAsync_v2" => (21, w_batch_async as *const () as usize),
         b"cuGraphLaunch" => (16, w_graph_launch as *const () as usize),
         b"cuLaunchKernel" => (17, w_launch as *const () as usize),
         b"cuModuleGetFunction" => (18, w_get_function as *const () as usize),
@@ -450,6 +455,13 @@ mod tests {
         assert_eq!(interpose(std::ptr::null_mut(), c"cuLaunchKernel", marker), marker);
         assert_eq!(interpose(marker, c"cuLaunchKernel", marker), marker);
         assert_eq!(interpose(nvcuda(), c"cuInit", marker), marker);
+    }
+
+    #[test]
+    fn a_batched_copy_is_described_by_its_count_and_stream() {
+        let s = State { ring: vec![None; 4], next: 1, names: HashMap::new(), stream_ok: HashMap::new(), ctx_ok: 0, capturing: HashMap::new(), failures: 0, streams: Vec::new() };
+        let e = Entry { seq: 9, a: 0x1000, b: 0x2000, n: 21, stream: 0x30, ..blank("batch-async") };
+        assert_eq!(describe(&s, &e), "#9 batch-async copies 21 dsts 0x1000 srcs 0x2000 stream 0x30");
     }
 
     #[test]
