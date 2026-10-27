@@ -421,6 +421,25 @@ impl<'ctx> MappedExpertBank<'ctx> {
         let end = start + bytes.len();
         self.resident.borrow().iter().any(|&(a, n)| start >= a && end <= a + n)
     }
+    /// Which experts have all three pieces (gate, up, down) inside `pin_resident` ranges, indexed `layer * 512 + expert`: their copies
+    /// are DMA out of page-locked memory and never make the calling thread stage pageable pages. Empty for a registered
+    /// (non-pageable) bank, where every expert qualifies.
+    pub fn locked_experts(&self) -> Vec<bool> {
+        if !self.pageable {
+            return Vec::new();
+        }
+        let mut ranges: Vec<(usize, usize)> = self.resident.borrow().clone();
+        ranges.sort_unstable();
+        let mut locked = vec![false; 48 * 512];
+        for layer in 0..48u8 {
+            for expert in 0..512u32 {
+                locked[usize::from(layer) * 512 + expert as usize] = self
+                    .expert_pieces(layer, expert)
+                    .is_ok_and(|pieces| pieces.iter().all(|&(start, len)| range_covered(&ranges, start, len)));
+            }
+        }
+        locked
+    }
     /// Bytes page-locked by `pin_resident`.
     pub fn resident_bytes(&self) -> u64 {
         self.resident.borrow().iter().map(|&(_, n)| n as u64).sum()
@@ -864,5 +883,31 @@ pub struct MappedExpertCopyCompletion<'ctx> {
 impl<'ctx> MappedExpertCopyCompletion<'ctx> {
     pub fn into_parts(self) -> ([DeviceBuffer<'ctx>; 3], MappedExpertCopyScratch<'ctx>) {
         (self.destinations, self.scratch)
+    }
+}
+
+/// Whether `[start, start + len)` lies inside one of `ranges` (sorted by start, not overlapping).
+fn range_covered(ranges: &[(usize, usize)], start: usize, len: usize) -> bool {
+    let after = ranges.partition_point(|&(a, _)| a <= start);
+    after > 0 && start + len <= ranges[after - 1].0 + ranges[after - 1].1
+}
+
+#[cfg(test)]
+mod locked_tests {
+    use super::range_covered;
+
+    #[test]
+    fn a_piece_is_covered_only_by_one_range_that_holds_all_of_it() {
+        let ranges = [(0x1000, 0x2000), (0x8000, 0x1000), (0x10000, 0x4000)];
+        assert!(range_covered(&ranges, 0x1000, 0x2000));
+        assert!(range_covered(&ranges, 0x1800, 0x100));
+        assert!(range_covered(&ranges, 0x8000, 0x1000));
+        assert!(!range_covered(&ranges, 0x0fff, 0x10), "starts before the range");
+        assert!(!range_covered(&ranges, 0x2f00, 0x200), "runs past the end");
+        assert!(!range_covered(&ranges, 0x3000, 0x10), "in the gap");
+        assert!(!range_covered(&ranges, 0x2000, 0x8000), "spans two ranges");
+        assert!(!range_covered(&[], 0, 1));
+        assert!(range_covered(&ranges, 0x13fff, 1));
+        assert!(!range_covered(&ranges, 0x14000, 1));
     }
 }

@@ -1030,6 +1030,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             (Some(cache), Some(bank)) => {
                 let pcie_num = config.expert_tier.pcie_num_for(bank.pageable());
                 let tail_rank = original_serve_residency::effective_tail_rank(&*cache);
+                let pcie_locked = if pcie_num > 0 && original_serve_residency::pcie_locked_only() { bank.locked_experts() } else { Vec::new() };
                 gpu_pool = GpuExpertPool {
                     binding,
                     moe: &*moe,
@@ -1041,6 +1042,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                     adapt_every: config.expert_tier.adapt_every,
                     adapt_swaps: config.expert_tier.adapt_swaps as usize,
                     tail_rank,
+                    pcie_locked,
                 };
                 &mut gpu_pool
             }

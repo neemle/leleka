@@ -319,6 +319,25 @@ pub(in crate::qwen_forward) fn split_group_tail(
     staging: usize,
     tail_rank: u32,
 ) -> Result<GroupSplit> {
+    split_group_pcie(ids, k, cap, resident, pcie_num, staging, tail_rank, |_| true)
+}
+
+/// `split_group_tail` with a say in which misses may take the PCIe share: only an expert `pcie_ok` accepts is staged, the share
+/// is still `nmiss * pcie_num >> 8` of ALL the misses but capped by the number that are eligible, and it is the last eligible
+/// misses in routing order. `|_| true` is the unrestricted split. The pageable file-mapped bank uses it to keep PCIe to experts
+/// whose pages are page-locked (`LELEKA_PCIE_LOCKED_ONLY`): a copy out of pageable pages is staged by the driver on the calling
+/// thread, which is the thread that drives the whole window.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::qwen_forward) fn split_group_pcie(
+    ids: &[i32],
+    k: usize,
+    cap: usize,
+    resident: impl Fn(u32) -> Option<usize>,
+    pcie_num: u32,
+    staging: usize,
+    tail_rank: u32,
+    pcie_ok: impl Fn(u32) -> bool,
+) -> Result<GroupSplit> {
     let n = ids.len();
     if k == 0 || n == 0 || n % k != 0 || n > MAX_WINDOW_ENTRIES || n > cap || pcie_num > 256 {
         return Err(Error::InvalidDimension);
@@ -353,12 +372,15 @@ pub(in crate::qwen_forward) fn split_group_tail(
             }
         }
     }
-    let m = if pcie_num > 0 { (nmiss * pcie_num as usize) >> 8 } else { 0 };
+    let mut m = if pcie_num > 0 { (nmiss * pcie_num as usize) >> 8 } else { 0 };
+    // the misses that may be staged (all of them unless the caller restricts the share)
+    let eligible = distinct.iter().filter(|&&i0| !skip[i0] && valid(ids[i0]) && resident(ids[i0] as u32).is_none() && pcie_ok(ids[i0] as u32)).count();
+    m = m.min(eligible);
+    let mut eligible_rank = 0usize;
     let mut kinds = vec![-1i8; n];
     let mut plan = OriginalVerifyGpuPlan::new();
     let mut pcie_groups: Vec<Vec<u16>> = Vec::new();
     let mut pcie_experts = Vec::new();
-    let mut miss_rank = 0usize;
     for &i0 in &distinct {
         let e = ids[i0];
         let mut kind = -1i8;
@@ -372,10 +394,12 @@ pub(in crate::qwen_forward) fn split_group_tail(
                     slot = Some(s);
                 }
                 None => {
-                    if miss_rank >= nmiss - m && pcie_groups.len() < staging && pcie_groups.len() < ORIGINAL_VERIFY_MAX_PCIE_FETCHES {
-                        kind = 1;
+                    if pcie_ok(e as u32) {
+                        if eligible_rank >= eligible - m && pcie_groups.len() < staging && pcie_groups.len() < ORIGINAL_VERIFY_MAX_PCIE_FETCHES {
+                            kind = 1;
+                        }
+                        eligible_rank += 1;
                     }
-                    miss_rank += 1;
                 }
             }
         }
@@ -405,6 +429,13 @@ pub(in crate::qwen_forward) struct Swap {
     pub(in crate::qwen_forward) layer: usize,
     pub(in crate::qwen_forward) incoming: usize,
     pub(in crate::qwen_forward) outgoing: usize,
+}
+
+/// `LELEKA_PCIE_LOCKED_ONLY=on|1` (read once): over a pageable file-mapped bank only the experts whose pages `pin_resident` locked may
+/// take the PCIe share; every other miss stays with the CPU pool. Off by default (the unrestricted split).
+pub(in crate::qwen_forward) fn pcie_locked_only() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PCIE_LOCKED_ONLY").is_ok_and(|v| v == "on" || v == "1"))
 }
 
 /// Experiment knobs of the adaptive tier (claude/decode-parity; the defaults are generate.cpp's constants):
@@ -761,6 +792,9 @@ pub(in crate::qwen_forward) struct GpuExpertPool<'p, 'a, 'ctx> {
     pub(in crate::qwen_forward) adapt_swaps: usize,
     /// The route tail skip rank of this decode phase (0 = off; `effective_tail_rank`).
     pub(in crate::qwen_forward) tail_rank: u32,
+    /// `layer * 512 + expert` -> the expert's pages are page-locked (`MappedExpertBank::locked_experts`); empty = every expert may
+    /// take the PCIe share. Filled only under `LELEKA_PCIE_LOCKED_ONLY` on a pageable bank.
+    pub(in crate::qwen_forward) pcie_locked: Vec<bool>,
 }
 impl GpuExpertPool<'_, '_, '_> {
     fn source_spans(&mut self, layer: usize, experts: &[u32]) -> Result<Vec<[ResidentExpertBankSpan; 3]>> {
@@ -842,7 +876,8 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
         }
         let profile_split = super::original_serve_profile::span("pool.split");
         let cache = &*self.cache;
-        let split = split_group_tail(
+        let locked = &self.pcie_locked;
+        let split = split_group_pcie(
             rows.ids,
             TOP_K,
             sink.plan_capacity(),
@@ -850,6 +885,7 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             self.state.pcie_lag.as_ref().map(PcieLag::pcie_num).or_else(|| self.state.pcie_auto.as_ref().map(PcieAuto::pcie_num)).unwrap_or(self.pcie_num),
             sink.staging_capacity(),
             self.tail_rank,
+            |e| locked.is_empty() || locked.get(layer * EXPERTS + e as usize).copied().unwrap_or(false),
         )?;
         if let Some(auto) = self.state.pcie_auto.as_mut() {
             auto.add_misses(split.kinds.iter().filter(|&&k| k == -1 || k == 1).count());
@@ -1170,6 +1206,29 @@ mod tests {
         // pcie_num 256: every miss; 0: none
         assert_eq!(split_group(&ids, 10, 40, none, 256, 16).unwrap().pcie_experts.len(), 10);
         assert!(split_group(&ids, 10, 40, none, 0, 16).unwrap().plan.is_empty());
+    }
+
+    #[test]
+    fn a_restricted_pcie_share_takes_only_eligible_misses_and_never_more_than_the_unrestricted_one() {
+        // 10 misses, share 141/256 -> m = 5 of all misses; only 11, 14, 16, 17 may be staged
+        let ids = row([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+        let none = |_: u32| None;
+        let ok = |e: u32| matches!(e, 11 | 14 | 16 | 17);
+        let s = split_group_pcie(&ids, 10, 40, none, 141, 16, 0, ok).unwrap();
+        assert_eq!(s.pcie_experts, vec![11, 14, 16, 17], "capped by the eligible misses, routing order");
+        assert_eq!(s.kinds, vec![-1, 1, -1, -1, 1, -1, 1, 1, -1, -1]);
+        // a smaller share takes the last eligible misses
+        let s = split_group_pcie(&ids, 10, 40, none, 64, 16, 0, ok).unwrap(); // m = 10 * 64 >> 8 = 2
+        assert_eq!(s.pcie_experts, vec![16, 17]);
+        // nothing eligible, nothing staged; and the unrestricted split is the old one
+        assert!(split_group_pcie(&ids, 10, 40, none, 256, 16, 0, |_| false).unwrap().plan.pcie().is_empty());
+        let all = split_group_pcie(&ids, 10, 40, none, 141, 16, 0, |_| true).unwrap();
+        let old = split_group(&ids, 10, 40, none, 141, 16).unwrap();
+        assert_eq!((all.pcie_experts, all.kinds), (old.pcie_experts, old.kinds));
+        // residents and skipped experts are not eligible misses
+        let resident = |e: u32| (e == 11).then_some(2usize);
+        let s = split_group_pcie(&ids, 10, 40, resident, 256, 16, 0, ok).unwrap();
+        assert_eq!(s.pcie_experts, vec![14, 16, 17]);
     }
 
     #[test]
