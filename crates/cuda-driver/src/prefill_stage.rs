@@ -25,6 +25,7 @@ pub(crate) const ENTRIES: &[&CStr] = &[
     c"leleka_prefill_gdn_l2",
     c"leleka_prefill_gdn_out_norm",
     c"leleka_prefill_gdn_rec",
+    c"leleka_prefill_gdn_rec_kh",
 ];
 /// Entry indices (positions in `ENTRIES`).
 pub(crate) const GR_NORM_RS: usize = 3;
@@ -36,6 +37,7 @@ pub(crate) const GDN_CONV_TILED: usize = 13;
 pub(crate) const GDN_L2: usize = 14;
 pub(crate) const GDN_OUT_NORM: usize = 15;
 pub(crate) const GDN_REC: usize = 16;
+pub(crate) const GDN_REC_KH: usize = 17;
 
 fn switch(name: &'static str, cell: &'static std::sync::OnceLock<bool>) -> bool {
     *cell.get_or_init(|| std::env::var(name).map_or(true, |v| v != "0"))
@@ -51,6 +53,39 @@ pub(crate) fn fast_rec() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_FAST_REC").is_ok_and(|v| v == "1"))
 }
+/// `LELEKA_PREFILL_GDN_KH`: the recurrence with one thread for the three value heads of a key head (Strata `gdn_rec_kh_kernel`, upstream
+/// 4e69f974; docs/upstream-port-plan.md row 2.4). Bit-identical to the Original's recurrence (`gdn_recurrence_kh_equals_...` probe). `1` on,
+/// `0` off; unset: see `GDN_KH_DEFAULT`. It needs all 64 of its blocks resident at once, so it is used only on a native sm_120 device.
+pub(crate) fn gdn_kh_requested() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var("LELEKA_PREFILL_GDN_KH").ok().as_deref() {
+        Some("1") => true,
+        Some(_) => false,
+        None => GDN_KH_DEFAULT,
+    })
+}
+/// Default of `LELEKA_PREFILL_GDN_KH` (flipped only after its gates, see the plan).
+pub(crate) const GDN_KH_DEFAULT: bool = false;
+/// The kh recurrence is wanted AND the current device is a native sm_120 card. Needs the context (enters it).
+pub(crate) fn gdn_kh_usable(context: &crate::Context<'_>) -> bool {
+    static USABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *USABLE.get_or_init(|| {
+        if !gdn_kh_requested() || admit().is_err() {
+            return false;
+        }
+        #[cfg(feature = "sm86")]
+        {
+            let Ok(guard) = context.enter() else { return false };
+            let native = crate::arch_ptx::native_sm120();
+            guard.finish().is_ok() && native
+        }
+        #[cfg(not(feature = "sm86"))]
+        {
+            let _ = context;
+            true
+        }
+    })
+}
 /// `LELEKA_PREFILL_FAST_DEQUANT=0`: the original one-thread-per-32-values GDN weight dequantization (A/B arm).
 pub(crate) fn fast_dequant() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -59,12 +94,12 @@ pub(crate) fn fast_dequant() -> bool {
 /// Frozen by `scripts/gpu-bringup/seal_pins.py` after `compile_assets.py` (extra-seal-plan.json, group prefill-stage).
 pub(crate) const PIN: PtxPin = PtxPin {
     source_sha256: [
-        62, 152, 220, 4, 61, 27, 47, 181, 125, 201, 35, 79, 65, 232, 25, 204, 213, 251, 26, 196,
-        227, 189, 129, 148, 111, 236, 159, 49, 220, 12, 209, 126,
+        80, 81, 232, 240, 52, 248, 33, 39, 164, 170, 27, 163, 129, 232, 248, 242, 96, 15, 8, 146,
+        54, 32, 25, 204, 181, 105, 187, 5, 212, 59, 122, 160,
     ],
     ptx_sha256: [
-        58, 172, 190, 244, 95, 237, 102, 24, 35, 249, 80, 10, 86, 139, 13, 137, 100, 239, 106, 32,
-        102, 100, 186, 106, 66, 211, 116, 179, 226, 187, 1, 6,
+        37, 25, 204, 188, 19, 27, 174, 74, 164, 104, 242, 159, 204, 31, 184, 24, 32, 108, 102, 36,
+        145, 196, 205, 85, 59, 234, 70, 171, 45, 248, 78, 55,
     ],
 };
 pub(crate) fn admit() -> Result<(), KarDecodeError> {
