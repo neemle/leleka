@@ -92,7 +92,7 @@ fn original_serve_replay_smoke() {
     // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
     let mut down_override: i8 = -1;
     let mut tail_flag: Option<u32> = None;
-    let (mut gdn_flag, mut topk_flag, mut cluster_flag, mut nostore_flag): (i8, i8, i8, i8) = (-1, -1, -1, -1);
+    let (mut gdn_flag, mut topk_flag, mut cluster_flag, mut nostore_flag, mut sized_flag): (i8, i8, i8, i8, i8) = (-1, -1, -1, -1, -1);
     let (arm_mode, arm_capacity, arm_block, arm_tiers): (String, usize, usize, Option<bool>) = match arm.split_once('@') {
         Some((mode, shape)) => {
             // flags after the shape, each introduced by `!`: `tiers` / `notiers` (the prompt loan ladder on / off; default: the stack's), `w8` (the previous
@@ -109,6 +109,7 @@ fn original_serve_replay_smoke() {
             topk_flag = if has("wide") { 1 } else if has("fast") { 0 } else { -1 };
             cluster_flag = if has("cluster") { 1 } else if has("nocluster") { 0 } else { -1 };
             nostore_flag = if has("nostore") { 1 } else if has("store") { 0 } else { -1 };
+            sized_flag = if has("sized") { 1 } else if has("uniform") { 0 } else { -1 };
             let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
             (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"), tiers)
         }
@@ -120,6 +121,7 @@ fn original_serve_replay_smoke() {
     leleka_cuda_driver::set_qsa_topk_override(topk_flag);
     leleka_cuda_driver::set_qsa_cluster_override(cluster_flag);
     leleka_cuda_driver::set_prefill_gdn_nostore_override(nostore_flag);
+    crate::qwen_forward::original_cache_startup::set_sized_override(sized_flag);
     crate::qwen_forward::original_serve_residency::set_tail_skip_arm(tail_flag);
     eprintln!("REPLAY-ARM start label={label} mode={arm} capacity={arm_capacity} block={arm_block} tiers={}", arm_tiers.map_or("default", |on| if on { "on" } else { "off" }));
     let mut config = StackConfig::new(number("LELEKA_REPLAY_MAX_CONTEXT", 262_144) as i64);
