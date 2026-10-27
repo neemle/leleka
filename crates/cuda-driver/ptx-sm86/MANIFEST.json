@@ -1648,7 +1648,7 @@
    "ptxas": "ok",
    "recipe": "precise",
    "recipe_confidence": "entries+flag-mode",
-   "retarget_rejected": "ptxas /home/para/work/q8merge/sm86/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /home/para/work/q8merge/sm86/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
+   "retarget_rejected": "ptxas /tmp/rest-sm86/build/mtp_original_prefill_quant.sm86.ptx, line 34613; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas /tmp/rest-sm86/build/mtp_original_prefill_quant.sm86.ptx, line 36077; error   : Feature 'cvt.f16x2.e4m3x2' requires .target sm_89 or higher | ptxas fatal   : Ptx assembly aborted due to errors",
    "rules": [],
    "sm120_bytes": 1343875,
    "sm120_nvcc": "13.0.88",
@@ -2207,7 +2207,7 @@
    "sm86_sha256": "bfcd7c884462c1e1e28e3f73c7250fbba51bc0c95f037dba184f3224758faa33"
   },
   {
-   "entries": 17,
+   "entries": 19,
    "isa": "9.2",
    "method": "retarget",
    "name": "prefill_stage.ptx",
@@ -2218,13 +2218,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 112485,
+   "sm120_bytes": 161928,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/prefill_stage.ptx",
-   "sm120_sha256": "3aacbef45fed661823f9500a568b0d8964ef6a206664ba6a42d374b3e2bb0106",
+   "sm120_sha256": "6f8fb3bbd11171c9390297d5d2c9cb9076d4b651f2a7042bf16f4caf89a5b384",
    "sm120_stored_nul": false,
-   "sm86_bytes": 112484,
-   "sm86_sha256": "0cd1835dc83d3a3186f220439c6777a3a7e7048d8d09dffdbe011b1672d9553d"
+   "sm86_bytes": 161927,
+   "sm86_sha256": "d81a87437b726bcf1a9df0ca6d5ebedf5c06dacee688bdc8fe917891cc0cda4b"
   },
   {
    "entries": 2,
@@ -2387,7 +2387,7 @@
    "sm86_sha256": "5ff2931901099c2cfdb6039456522a1e1c26ae32b61fdf69fbeed9c2ca02dd1e"
   },
   {
-   "entries": 2,
+   "entries": 5,
    "isa": "9.2",
    "method": "retarget",
    "name": "qsa_late.ptx",
@@ -2398,13 +2398,13 @@
      "count": 1
     }
    ],
-   "sm120_bytes": 26496,
+   "sm120_bytes": 213285,
    "sm120_nvcc": "13.2.86",
    "sm120_path": "crates/cuda-driver/src/qsa_late.ptx",
-   "sm120_sha256": "6168e052bb23c0544ff29e941006dd873a0bf1c0aef19828091f5663430aeb91",
+   "sm120_sha256": "ebc8bc0aac1bd4a74540ed246c00960d10159630201133e6d21f306efeb1ba2f",
    "sm120_stored_nul": false,
-   "sm86_bytes": 26495,
-   "sm86_sha256": "e41db0830ffffd967a142efc0d4cd78efb24ecae7e96f32008f116a7595066e8"
+   "sm86_bytes": 213284,
+   "sm86_sha256": "118d2300e67d15420b7ebdb4ee823d91be5855620723853fe9da8def8ae5e98b"
   },
   {
    "entries": 3,
@@ -2691,7 +2691,15 @@
    "sm86_sha256": "9747c1be0db52066f1efe8efa9addf1423c5fd12e3174799df853b0f71557655"
   }
  ],
- "not_built": [],
+ "not_built": [
+  {
+   "name": "qsa_cluster.ptx",
+   "sm120_path": "crates/cuda-driver/src/qsa_cluster.ptx",
+   "problems": [
+    "retarget rejected and no verified recipe: ptxas /tmp/rest-sm86/build/qsa_cluster.sm86.ptx, line 1179; error   : Feature 'barrier.cluster.arrive' requires .target sm_90 or higher | ptxas /tmp/rest-sm86/build/qsa_cluster.sm86.ptx, line 1183; error   : Feature 'barrier.cluster.wait' requires .target sm_90 or higher | ptxas fatal   : Ptx assembly aborted due to errors"
+   ]
+  }
+ ],
  "portable_no_companion_needed": [
   {
    "path": "crates/cuda-driver/src/gr_read_guard.ptx",

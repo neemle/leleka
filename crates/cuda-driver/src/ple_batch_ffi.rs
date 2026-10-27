@@ -84,6 +84,7 @@ mod enabled {
         *mut *mut c_void,
         *mut *mut c_void,
     ) -> c_int;
+    use crate::launch_ex::{FuncSetAttribute, LaunchAttribute, LaunchConfig, LaunchEx};
     struct Library(*mut c_void);
     impl Library {
         fn open(name: &'static CStr) -> Result<Self> {
@@ -532,6 +533,62 @@ mod enabled {
                 )
             })
         }
+        /// `cuLaunchKernelEx` with a thread-block cluster (sm_90+): grid `[x, y, 1]`, `block` threads, cluster `[cx, 1, 1]`,
+        /// `smem` bytes of dynamic shared memory (opted in first with `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES)`).
+        /// Row 2.5 (`qsa_cluster.cu`). Capturable into a graph like any launch.
+        pub(crate) fn launch_cluster(
+            &self,
+            index: usize,
+            grid: [u32; 2],
+            block: u32,
+            cluster_x: u32,
+            smem: u32,
+            stream: usize,
+            args: &mut KernelArguments,
+        ) -> Result<()> {
+            if grid[0] == 0 || grid[1] == 0 || block == 0 || block > 1024 || cluster_x == 0 || grid[0] % cluster_x != 0 || stream == 0 {
+                return Err(Error::InvalidQwenShape);
+            }
+            let function = *self.functions.get(index).ok_or(Error::UnsupportedQwenOperation)?;
+            let library = self._library.as_ref().ok_or(Error::LibraryUnavailable)?;
+            let launch_ex = symbol!(library, c"cuLaunchKernelEx", LaunchEx);
+            let set_attribute = symbol!(library, c"cuFuncSetAttribute", FuncSetAttribute);
+            args.pointers.clear();
+            args.pointers.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
+            args.addresses.clear();
+            args.addresses.try_reserve_exact(args.values.len()).map_err(|_| Error::HostAllocation)?;
+            args.addresses.resize(args.values.len(), 0);
+            for (index, arg) in args.values.iter_mut().enumerate() {
+                args.pointers.push(match arg {
+                    BatchArg::Address(x) => {
+                        args.addresses[index] = x.qwen_address();
+                        (&mut args.addresses[index] as *mut u64).cast()
+                    }
+                    BatchArg::NullAddress => (&mut args.null as *mut u64).cast(),
+                    BatchArg::I32(x) => (x as *mut i32).cast(),
+                    BatchArg::I64(x) => (x as *mut i64).cast(),
+                    BatchArg::U32(x) => (x as *mut u32).cast(),
+                    BatchArg::F32(x) => (x as *mut f32).cast(),
+                });
+            }
+            check("cuFuncSetAttribute", unsafe {
+                set_attribute(function as *mut c_void, crate::launch_ex::FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED, smem as c_int)
+            })?;
+            let mut attribute = LaunchAttribute::cluster_x(cluster_x);
+            let config = LaunchConfig {
+                grid: [grid[0], grid[1], 1],
+                block: [block, 1, 1],
+                smem,
+                stream: stream as *mut c_void,
+                attrs: &mut attribute,
+                num_attrs: 1,
+            };
+            // SAFETY: owned argument storage persists until the stream drains (the driver copies the parameters during the call);
+            // the config and the attribute live across the call; the function belongs to this module.
+            check("cuLaunchKernelEx", unsafe {
+                launch_ex(&config, function as *mut c_void, args.pointers.as_mut_ptr(), std::ptr::null_mut())
+            })
+        }
         pub(crate) fn close(mut self) -> Result<()> {
             self.close_inner()
         }
@@ -657,6 +714,10 @@ impl KernelModule {
         args: &mut KernelArguments,
     ) -> Result<()> {
         let _ = (&args.values, &args.null, &args.pointers, &args.addresses);
+        Err(Error::UnsupportedPlatform)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn launch_cluster(&self, _: usize, _: [u32; 2], _: u32, _: u32, _: u32, _: usize, _: &mut KernelArguments) -> Result<()> {
         Err(Error::UnsupportedPlatform)
     }
     pub(crate) fn close(self) -> Result<()> {

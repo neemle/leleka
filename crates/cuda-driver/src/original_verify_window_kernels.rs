@@ -130,6 +130,8 @@ pub(crate) struct Launch {
     pub block: [u32; 3],
     pub shared: u32,
     pub args: Vec<A>,
+    /// > 0: a thread-block cluster of this many CTAs along x (`cuLaunchKernelEx`, sm_90+); 0: a plain launch.
+    pub cluster: u32,
 }
 impl PartialEq for Launch {
     fn eq(&self, o: &Self) -> bool {
@@ -138,6 +140,7 @@ impl PartialEq for Launch {
             && self.grid == o.grid
             && self.block == o.block
             && self.shared == o.shared
+            && self.cluster == o.cluster
             && self.args == o.args
     }
 }
@@ -154,10 +157,15 @@ impl Launch {
         if !asset.has_entry(entry) || grid.contains(&0) || block.contains(&0) {
             return Err(Error::InvalidQwenShape);
         }
-        Ok(Self { asset, entry, grid, block, shared, args })
+        Ok(Self { asset, entry, grid, block, shared, args, cluster: 0 })
+    }
+    /// The same launch as a cluster of `cluster` CTAs along x (the grid x extent must be a multiple of it).
+    pub(crate) fn clustered(mut self, cluster: u32) -> Self {
+        self.cluster = cluster;
+        self
     }
     pub(crate) fn command(&self) -> Result<Command> {
-        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect())
+        Command::new(self.entry, self.grid, self.block, self.shared, self.args.iter().map(A::abi).collect()).map(|c| c.with_cluster(self.cluster))
     }
     /// Short text used by unit tests and by diagnostics: `asset:entry <<<g,b,s>>>`.
     pub(crate) fn label(&self) -> String {

@@ -43,7 +43,7 @@ pub const UNBOUND_PRODUCERS: &[&str] = &[];
 pub(super) fn all_window_assets() -> Vec<&'static AssetSpec> {
     let mut all = Vec::new();
     all.extend(proj::mmvq_assets());
-    for family in [gr::assets(), qsa::assets(), moe::assets()] {
+    for family in [gr::assets(), qsa::assets(), qsa::cluster_assets(&qsa::OriginalVerifyQsaPolicy { cluster_topk: true, ..qsa::OriginalVerifyQsaPolicy::mode17() }), moe::assets()] {
         for spec in family {
             if !all.iter().any(|a: &&AssetSpec| std::ptr::eq(*a, spec)) {
                 all.push(spec);
@@ -198,7 +198,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     }
     /// Every sealed asset the attached producers may launch from. Loaded once, BEFORE capture
     /// (module loading is not capturable); a missing/unsealed asset fails closed by name.
-    fn required_assets(&self) -> Vec<&'static AssetSpec> {
+    fn required_assets(&self, policy: &WindowPolicy) -> Vec<&'static AssetSpec> {
         let mut assets: Vec<&'static AssetSpec> = Vec::new();
         if let Some(proj) = &self.proj {
             assets.extend(proj.assets());
@@ -208,6 +208,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         }
         if self.qsa.is_some() {
             assets.extend(qsa::assets());
+            assets.extend(qsa::cluster_assets(&policy.qsa));
         }
         if self.moe.is_some() {
             assets.extend(moe::assets());
@@ -218,14 +219,14 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
     /// Pre-capture work: load the sealed modules, read the card's fused-GR decisions, raise the dynamic
     /// shared-memory limits Original raises once. Any failure leaves the window unrecorded.
     fn prepare(&mut self, policy: &WindowPolicy) -> Result<()> {
-        self.base.journal.ensure_window_assets(&self.required_assets())?;
+        self.base.journal.ensure_window_assets(&self.required_assets(policy))?;
         let cfg = GrConfig::query(&self.base.journal, policy.gr_variant, policy.native_mmvf)?;
         let mut attributes = Vec::new();
         if self.gr.is_some() {
             attributes.extend(gr::shared_attributes(&cfg));
         }
         if self.qsa.is_some() {
-            attributes.extend(qsa::shared_attributes(&policy.qsa));
+            attributes.extend(qsa::shared_attributes(&policy.qsa, &self.base.journal.geometry()));
         }
         if self.moe.is_some() {
             attributes.extend(moe::shared_attributes(&Planner::moe_knobs_of(policy)));
@@ -621,6 +622,14 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         policy.validate_selected()?;
         if resources.rows() != t {
             return Err(Error::InvalidQwenShape);
+        }
+        // the cluster top-k needs sm_90+ and a sealed module; anything else keeps the Original's qsa_topk_ref
+        let mut policy = policy;
+        if policy.qsa.cluster_topk {
+            let cc = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+            policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
         }
         let ple = resources.verifier_journal().has_ple();
         let roles = if policy.pcie_mode == 2 {

@@ -530,10 +530,11 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         }
         let witness =
             status.checked_subspan(STATUS_BYTES, GdnBatchStage::StateSteps.slot() * 4, 4)?;
-        if crate::prefill_stage::fast_rec() {
+        if crate::prefill_stage::fast_rec() || crate::prefill_stage::gdn_kh_usable(self.context) {
+            let kh = !crate::prefill_stage::fast_rec();
             commands.push(DeviceCommand::Stage {
-                index: crate::prefill_stage::GDN_REC,
-                grid: 192,
+                index: if kh { crate::prefill_stage::GDN_REC_KH } else { crate::prefill_stage::GDN_REC },
+                grid: if kh { 64 } else { 192 },
                 block: 128,
                 args: KernelArguments::new(vec![
                     A::Address(sin),
@@ -566,7 +567,7 @@ impl<'ctx> OriginalGdnPromptDevice<'ctx> {
         scan(&mut commands, GdnBatchStage::NextState, sout)?;
         if fused {
             commands.push(DeviceCommand::Stage {
-                index: crate::prefill_stage::GDN_OUT_NORM,
+                index: if crate::prefill_stage::gdn_nostore() { crate::prefill_stage::GDN_OUT_NORM_Y16 } else { crate::prefill_stage::GDN_OUT_NORM },
                 grid: (48 * t).div_ceil(2) as u32,
                 block: 256,
                 args: KernelArguments::new(vec![
