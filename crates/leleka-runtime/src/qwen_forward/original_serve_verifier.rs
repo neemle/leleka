@@ -29,7 +29,7 @@ const PLE_HISTORY_VALUES: usize = 9 * 10240;
 pub(in crate::qwen_forward) const PLE_HISTORY_BYTES: usize = PLE_HISTORY_VALUES * 4;
 
 /// Default of `LELEKA_QSA_CLUSTER` (the cluster top-k of the decode window; flipped after its gates, docs/upstream-port-plan.md row 2.5).
-const QSA_CLUSTER_DEFAULT: bool = false;
+const QSA_CLUSTER_DEFAULT: bool = true;
 
 /// A refusal with the driver's own words when it has them (an unbound producer, an unsealed asset).
 #[derive(Clone, Debug, Eq, PartialEq)]

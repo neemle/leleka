@@ -57,7 +57,7 @@ pub fn set_topk_override(value: i8) {
     TOPK_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
 }
 /// Default of `LELEKA_QSA_TOPK` (flipped after its R gate).
-pub(crate) const TOPK_DEFAULT_WIDE: bool = false;
+pub(crate) const TOPK_DEFAULT_WIDE: bool = true;
 pub(crate) fn topk_entry(tile_reach: usize) -> (usize, u32) {
     static WIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let wide = match TOPK_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {

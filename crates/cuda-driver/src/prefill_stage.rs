@@ -78,7 +78,7 @@ pub(crate) fn gdn_nostore() -> bool {
     *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_NOSTORE").map_or(GDN_NOSTORE_DEFAULT, |v| v != "0"))
 }
 /// Default of `LELEKA_PREFILL_GDN_NOSTORE` (flipped after its identity gate).
-pub(crate) const GDN_NOSTORE_DEFAULT: bool = false;
+pub(crate) const GDN_NOSTORE_DEFAULT: bool = true;
 static NOSTORE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 pub fn set_gdn_nostore_override(value: i8) {
     NOSTORE_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
