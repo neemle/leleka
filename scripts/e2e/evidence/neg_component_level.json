@@ -1,0 +1,6 @@
+{
+  "schema_version": "1",
+  "level": "COMPONENT_KERNEL",
+  "synthetic": true,
+  "note": "minimal stand-in for a STRA-287 record; END_TO_END must never be merged with it"
+}
