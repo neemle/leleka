@@ -1,0 +1,8 @@
+leleka-serve cpu: logical 0-15 (16): Sample CPU 16-Core; AVX2/FMA/F16C: yes; AVX-512 F/BW/VL/DQ/VBMI/VNNI: all; kernel family on this core: AVX-512
+leleka-serve cpu: process kernel family AVX-512 (IQ rows: 512-bit on, 256-bit on; IQ4_NL on)
+leleka-serve gpu: CUDA driver 12.8, 1 device(s), sm_86 companions in this build: yes, chain kernels: default
+leleka-serve gpu 0: Sample GPU 16GB, cc 8.6, 48 SMs, 16.0 GiB; kernels: sm_86 companion; MMQ launch: x
+leleka-serve meta: build v=1 commit=0123456789abcdef0123456789abcdef01234567 dirty=0 target=x86_64-unknown-linux-gnu features=sm86 cargo_profile=release profile=rtx5090-32g profile_sha256=b5ebb652ad9b091e0e045e44d8adeb49fa7319c2f365c2ad150a3d567221e0cb values_sha256=bb24cca4017d13bb4c6a906ec4893a7ed76ccfdb064b0f0d1a8978e46f4739fb
+leleka-serve meta: model v=1 digest=sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3 mapping=pinned-constant:sha256(shard0.raw32||shard1.raw32) verify=recorded-no-rehash files=2 file0=model-00001-of-00002.gguf:54817524224:1790000000 file1=model-00002-of-00002.gguf:28800138432:1790000001
+leleka-serve meta: config v=1 context_tokens=262144 kv=int8 slots=1 batch=8192 speculation=mtp spec_min_p=0 chunk=8192 prefix_cache=on prefix_block=8192 prefix_tail=reply cpu_workers=15 kv_resident=32768 expert_tier=auto expert_per_layer=1 expert_profile=1 pcie_frac=0.45
+leleka-serve meta: cache v=1 engine_state=EMPTY prefix_cache=on prefix_entries=0 prefix_blocks=0 prefix_used_bytes=0 prefix_budget_bytes=5713000000 os_page_cache=not-probed

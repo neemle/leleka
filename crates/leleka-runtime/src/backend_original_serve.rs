@@ -329,6 +329,7 @@ mod runner {
     };
     use leleka_backend_api::GenerationRequest;
     use std::{
+        path::PathBuf,
         rc::Rc,
         sync::{
             atomic::{AtomicBool, Ordering},
@@ -350,6 +351,8 @@ mod runner {
         pub(in super::super) loaded: LoadedModel,
         pub(in super::super) reply: &'a Reply<LoadedModel>,
         pub(in super::super) options: &'a OriginalServeOptions,
+        /// The model files, for the start-up report only (size and mtime are read; the content never is).
+        pub(in super::super) model_files: Vec<PathBuf>,
     }
 
     /// Host memory a reconfigure needs beside the soft floor: the reopened stack's pinned K/V (3.1 GiB at 262,144 cells), rings and pools.
@@ -397,6 +400,36 @@ mod runner {
         config.expert_tier = crate::qwen_forward::original_serve_residency::ExpertTierConfig::from_environment()
             .map_err(|_| load_failure(LoadPhase::OriginalStack, invalid("invalid LELEKA_ORIGINAL_SERVE_EXPERT_* / PCIE / ADAPT setting")))?;
         Ok(config)
+    }
+
+    /// The effective tuning of a stack configuration as plain values for the start-up report (`serve_meta`); reads nothing else.
+    fn meta_facts(config: &StackConfig, options: &OriginalServeOptions, context_tokens: u32) -> crate::serve_meta::ConfigFacts {
+        use crate::qwen_forward::original_serve_stack::{PrefixBudget, TailMode};
+        let prefix = config.prefix.as_ref().filter(|p| !matches!(p.budget, PrefixBudget::Off));
+        let slots = config.expert_tier.effective_slots();
+        crate::serve_meta::ConfigFacts {
+            context_tokens,
+            chunk: config.capacity,
+            prefix_block: prefix.map(|p| p.resolved_block(config.capacity)),
+            prefix_tail: match prefix.map(|p| p.tail) {
+                None => "none",
+                Some(TailMode::Off) => "off",
+                Some(TailMode::Prompt) => "prompt",
+                Some(TailMode::Reply) => "reply",
+            },
+            cpu_workers: config.cpu_workers,
+            kv: config.kv_format.name().to_owned(),
+            kv_resident_cells: config.kv_resident,
+            expert_tier: match slots {
+                0 => "off".to_owned(),
+                n if n < 0 => "auto".to_owned(),
+                n => n.to_string(),
+            },
+            expert_per_layer: config.expert_tier.per_layer,
+            expert_profile: config.expert_tier.profile.is_some(),
+            pcie_frac: config.expert_tier.pcie_frac,
+            spec_min_p: options.spec_min_p,
+        }
     }
 
     /// The operator-facing error for a stack that could not start: the class of the owner's refusal and its
@@ -655,18 +688,35 @@ mod runner {
     /// Open the stack, answer the load, then serve commands until unload/shutdown. Returns the unload reply
     /// target, as `serve_load` does after its loop.
     pub(in super::super) fn run(args: Run<'_, '_>) -> Result<(), BackendError> {
-        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options } = args;
+        let Run { context_tokens, rx, shared, binding, context, tokenizer, eos, loaded, reply, options, model_files } = args;
         // the settings can change at run time (`Command::Reconfigure`): this thread owns the current copy
         let mut options = options.clone();
         let mut context_tokens = context_tokens;
         options.validate()?;
         let config = stack_config(&options, context_tokens)?;
         let mut workers = config.cpu_workers;
+        // STRA-325: build id, recorded model digest and effective tuning, once, before the stack opens (operator log only; reads nothing the stack uses)
+        crate::serve_meta::emit(&crate::serve_meta::startup_lines(
+            &crate::serve_meta::BuildInfo::current(),
+            &crate::serve_meta::ProfileInfo::from_environment(),
+            &crate::serve_meta::ModelInfo::recorded(&loaded.descriptor.artifact_digest, &model_files),
+            &meta_facts(&config, &options, context_tokens),
+        ));
         let stack = OriginalServeStack::open(&binding, context.as_ref(), Rc::clone(&context), config).map_err(|failure| {
             use std::io::Write;
             let _ = writeln!(std::io::stderr().lock(), "leleka-serve open: {}", failure.describe());
             load_failure(LoadPhase::OriginalStack, open_error(&failure))
         })?;
+        crate::serve_meta::emit(&[crate::serve_meta::cache_line(&match stack.prefix_summary(0) {
+            Some(summary) => crate::serve_meta::CacheFacts {
+                prefix_on: true,
+                prefix_entries: summary.nodes,
+                prefix_blocks: summary.blocks,
+                prefix_used_bytes: summary.used_bytes,
+                prefix_budget_bytes: summary.budget_bytes,
+            },
+            None => crate::serve_meta::CacheFacts { prefix_on: false, prefix_entries: 0, prefix_blocks: 0, prefix_used_bytes: 0, prefix_budget_bytes: 0 },
+        })]);
         publish_prefix_summary(&stack, shared);
         crate::load_clock::lap("serve_stack_open_total");
         leleka_memory::telemetry::set_settings(crate::serve_tuning::describe(&options, context_tokens, workers, None));
