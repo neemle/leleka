@@ -35,7 +35,7 @@ impl<'ctx> OriginalQsaResidentTransport<'ctx>{
 pub fn prefetch_enabled()->bool{
   match PREFETCH_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed){0=>return false,1=>return true,_=>{}}
   static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-  *ON.get_or_init(||std::env::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT,|v|v=="1"))
+  *ON.get_or_init(||std::env::var("LELEKA_PREFILL_QSA_PREFETCH").map_or(QSA_PREFETCH_DEFAULT,|v|v!="0"))
  }
  /// Start the prefix copy of the layer that is about to run (its stage spans and host mirror are known before the indexer runs). The
  /// layer's `copy_prefix` then only orders the compute stream after it. Falls back to nothing (the blocking copy runs later) when the
@@ -71,5 +71,5 @@ pub fn prefetch_enabled()->bool{
 static PREFETCH_OVERRIDE:std::sync::atomic::AtomicI8=std::sync::atomic::AtomicI8::new(-1);
 pub fn set_qsa_prefetch_override(value:i8){PREFETCH_OVERRIDE.store(value,std::sync::atomic::Ordering::Relaxed);}
 /// Default of `LELEKA_PREFILL_QSA_PREFETCH` (flipped after its gates).
-const QSA_PREFETCH_DEFAULT:bool=false;
+const QSA_PREFETCH_DEFAULT:bool=true;
 impl Drop for OriginalQsaResidentTransport<'_>{fn drop(&mut self){let _=self.close_inner();}}

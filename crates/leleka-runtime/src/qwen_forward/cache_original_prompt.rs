@@ -41,7 +41,7 @@ fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
 }
 
 
-/// `LELEKA_PREFILL_MOE_SPAN_CACHE` (`1` on; default off until its identity gate passes): see `MoeWeightCache::original_span_cache`.
+/// `LELEKA_PREFILL_MOE_SPAN_CACHE` (on by default; `0` restores the walk): see `MoeWeightCache::original_span_cache`.
 pub(crate) fn span_cache_enabled() -> bool {
     match SPAN_CACHE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
         0 => return false,
@@ -49,7 +49,7 @@ pub(crate) fn span_cache_enabled() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_MOE_SPAN_CACHE").map_or(false, |v| v == "1"))
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_MOE_SPAN_CACHE").map_or(true, |v| v != "0"))
 }
 static SPAN_CACHE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 /// Per-arm override for the replay harness: 1 on, 0 off, -1 follow the environment.

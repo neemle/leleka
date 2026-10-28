@@ -854,7 +854,7 @@ fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'
     buffer.copy_from_owned(bytes).map_err(driver_error)?;
     Ok(buffer)
 }
-/// `LELEKA_PREFILL_GDN_POOL` (default off until its identity gate passes): pooled 3.1 MB state buffers across GDN layers and chunks instead of an
+/// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers across GDN layers and chunks instead of an
 /// allocation and a free per layer, and one finite scan of the downloaded state instead of two. Same values, same refusals.
 pub(super) fn pool_enabled() -> bool {
     match POOL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
@@ -863,7 +863,7 @@ pub(super) fn pool_enabled() -> bool {
         _ => {}
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_POOL").map_or(false, |v| v == "1"))
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_POOL").map_or(true, |v| v != "0"))
 }
 static POOL_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 /// Per-arm override of the pool switch for the replay harness: 1 on, 0 off, -1 follow the environment.
