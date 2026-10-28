@@ -26,8 +26,13 @@ powercfg /setactive $turbo
 
 Write-Host "`nActive scheme now:"; powercfg /getactivescheme
 Write-Host "`nGPU state (the power limit must be above 100 W for a valid measurement):"
-$gpu = nvidia-smi --query-gpu=name,power.limit,power.draw,clocks.sm,pstate --format=csv,noheader,nounits
+# power.limit is [N/A] on this laptop GPU; the enforced limit is what the driver applies. The instantaneous draw sensor is unreliable here, so it is not shown.
+$gpu = nvidia-smi --query-gpu=name,enforced.power.limit,power.max_limit,clocks.current.sm,pstate --format=csv,noheader,nounits
 Write-Host $gpu
-$limit = [double](($gpu -split ',')[1])
-if ($limit -lt 100) { Write-Warning "GPU power limit is $limit W: Armoury Crate is not in its Turbo/Manual performance mode. Set it there; this script cannot." }
+$limit = 0.0
+if ([double]::TryParse((($gpu -split ',')[1]).Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$limit)) {
+    if ($limit -lt 100) { Write-Warning "GPU power limit is $limit W: Armoury Crate is not in its Turbo/Manual performance mode. Set it there; this script cannot." }
+} else {
+    Write-Warning "The driver did not report the enforced GPU power limit; check 'nvidia-smi -q -d POWER' by hand."
+}
 Write-Host "`nLeave the lock-screen requirement to Settings > Accounts > Sign-in options (Require sign-in: Never); this script does not change it."
