@@ -1522,6 +1522,7 @@ fn serve_load(
             loaded,
             reply,
             options,
+            model_files: vec![config.shard0.clone(), config.shard1.clone()],
         });
     }
     #[cfg(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")))]

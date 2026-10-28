@@ -30,8 +30,11 @@ How the pieces are obtained
     `leleka-serve cpu: ...` and `leleka-serve gpu: ...` lines are copied VERBATIM, with the prefix, into kernel_lines (cpu lines required).
     `leleka-serve gpu N: <name>, cc ...` gives gpu_name, `leleka-serve cpu: logical ...: <brand>; ...` gives cpu_model,
     `leleka-serve gpu: CUDA driver X.Y ...` gives cuda_version.
-    RUN-FACTS CONTRACT v1 (key=value tokens separated by blanks; the engine does not print these today, the runner or a later engine change
-    must write them; a missing line is exit 3, never a guess; repeated lines must agree):
+    RUN-FACTS CONTRACT v1 (key=value tokens separated by blanks; a missing line is exit 3, never a guess; repeated lines must agree).
+    The engine itself prints build, model and config since STRA-325 as `leleka-serve meta: <section> v=1 k=v ...` (build/model/config below are read
+    from either form; fields: scripts/e2e/evidence/engine_meta_lines.md). `meta: build` carries profile_sha256 (the profile FILE hash when the
+    launcher set LELEKA_PROFILE_SHA256, else `unset`: then its values_sha256 is used, with a warning) and dirty (warned about when not 0). The cache
+    line stays the runner's (the OS page cache is not the engine's to know); an engine `meta: cache` line is only cross-checked (EMPTY engine):
       leleka-serve build: commit=<hex> target=<triple> features=<a,b|empty> profile_sha256=<hex>      the OBSERVED BUILD ID
       leleka-serve model: digest=<text> mapping=<text>
       leleka-serve config: context_tokens=<int> kv=<text> slots=<int> batch=<int> speculation=<text>
@@ -230,16 +233,47 @@ def parse_kv(text):
     return out
 
 
-def one_fact(lines, kind, keys):
-    """Every `leleka-serve <kind>: k=v ...` line; they must agree. Returns {key: value} or raises exit 3."""
+META_VERSION = "1"
+HEX_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+HEX_COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+
+
+def meta_build_view(kv):
+    """The run-facts view of a `leleka-serve meta: build` line (STRA-325): profile_sha256 is the hash of the profile FILE when the launcher handed
+    it to the engine, else the engine's own hash of the effective tuning values (values_sha256). The commit must be a real hex commit."""
+    commit = kv.get("commit")
+    if commit is not None and not HEX_COMMIT.match(commit):
+        raise fail_input("engine logs: `leleka-serve meta: build` commit %r is not a hex commit (a build without git needs LELEKA_BUILD_COMMIT)" % commit)
+    if kv.get("dirty") not in (None, "0"):
+        sys.stderr.write("capture: warning: the engine build reports dirty=%s (tracked files differ from the commit); the record schema has no field for it\n" % kv.get("dirty"))
+    sha = kv.get("profile_sha256")
+    if sha is None or not HEX_SHA256.match(sha):
+        sha = kv.get("values_sha256")
+        if sha is not None and HEX_SHA256.match(sha):
+            sys.stderr.write("capture: warning: the engine got no profile file hash (profile_sha256=%s); using its values_sha256\n" % kv.get("profile_sha256"))
+    return {"commit": commit, "target": kv.get("target"), "features": kv.get("features"), "profile_sha256": sha}
+
+
+def one_fact(lines, kind, keys, meta=True):
+    """Every `leleka-serve <kind>: k=v ...` line (run-facts contract v1) and every `leleka-serve meta: <kind> v=1 k=v ...` line (the engine's own
+    start-up report, STRA-325, scripts/e2e/evidence/engine_meta_lines.md); they must all agree (meta=False: the legacy form only, for the runner's cache line).
+    Returns {key: value} or raises exit 3."""
     found = []
     prefix = "leleka-serve %s: " % kind
+    meta_prefix = "leleka-serve meta: %s " % kind
     for l in lines:
         if l.startswith(prefix):
             kv = parse_kv(l[len(prefix):])
             found.append({k: kv.get(k) for k in keys})
+        elif meta and l.startswith(meta_prefix):
+            kv = parse_kv(l[len(meta_prefix):])
+            if kv.get("v") != META_VERSION:
+                raise fail_input("engine logs: `%s` line has v=%s, this capture.py reads v=%s" % (meta_prefix.strip(), kv.get("v"), META_VERSION))
+            if kind == "build":
+                kv = meta_build_view(kv)
+            found.append({k: kv.get(k) for k in keys})
     if not found:
-        raise fail_input("engine logs: no `%s` line (run-facts contract v1)" % prefix.strip())
+        raise fail_input("engine logs: no `%s` line and no `leleka-serve meta: %s` line (run-facts contract v1)" % (prefix.strip(), kind))
     for f in found[1:]:
         if f != found[0]:
             raise fail_input("engine logs: `%s` lines disagree: %s vs %s" % (prefix.strip(), found[0], f))
@@ -248,6 +282,21 @@ def one_fact(lines, kind, keys):
     if absent:
         raise fail_input("engine logs: `%s` line lacks %s" % (prefix.strip(), ", ".join(absent)))
     return got
+
+
+def check_engine_cache(lines, cache):
+    """The engine's `leleka-serve meta: cache` line (when it printed one) must not contradict the runner's cache state: a WARM-OS/EMPTY-ENGINE
+    record needs an empty engine (engine_state=EMPTY, prefix_entries=0). The OS page cache itself is the runner's measurement, not the engine's."""
+    prefix = "leleka-serve meta: cache "
+    for l in lines:
+        if not l.startswith(prefix):
+            continue
+        kv = parse_kv(l[len(prefix):])
+        if kv.get("v") != META_VERSION:
+            raise fail_input("engine logs: `%s` line has v=%s, this capture.py reads v=%s" % (prefix.strip(), kv.get("v"), META_VERSION))
+        if cache["state"] == "WARM-OS/EMPTY-ENGINE" and (kv.get("engine_state") != "EMPTY" or kv.get("prefix_entries") != "0"):
+            raise fail_input("engine logs: cache state is %s but the engine reports engine_state=%s prefix_entries=%s"
+                             % (cache["state"], kv.get("engine_state"), kv.get("prefix_entries")))
 
 
 def to_int(value, what):
@@ -288,7 +337,8 @@ def parse_engine(lines):
     build = one_fact(lines, "build", ("commit", "target", "features", "profile_sha256"))
     model = one_fact(lines, "model", ("digest", "mapping"))
     config = one_fact(lines, "config", ("context_tokens", "kv", "slots", "batch", "speculation"))
-    cache = one_fact(lines, "cache", ("state", "metric", "value", "unit"))
+    cache = one_fact(lines, "cache", ("state", "metric", "value", "unit"), meta=False)
+    check_engine_cache(lines, cache)
     return {"kernel_lines": kernel_lines, "cpu_model": " + ".join(brands), "gpu_names": gpus, "cuda_version": cuda, "build": build, "model": model,
             "config": config, "cache": cache}
 

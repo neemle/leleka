@@ -22,6 +22,8 @@ pub use leleka_context::{context_policy, memory_plan, rope_scaling};
 pub mod conversation;
 pub mod prefix_cache;
 pub mod serve_tuning;
+#[cfg_attr(not(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64")), allow(dead_code))]
+pub(crate) mod serve_meta;
 pub(crate) mod memory_governor;
 pub mod experimental;
 

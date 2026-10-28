@@ -400,5 +400,81 @@ class TestCapture(unittest.TestCase):
         self.assertIn("thresholds_sha256", r.stderr)
 
 
+GOLDEN_META = os.path.join(HERE, "golden", "engine_meta_sample.txt")
+RUNNER_CACHE = FACT_LINES[3]
+
+
+def golden_meta_lines():
+    with open(GOLDEN_META, encoding="utf-8") as f:
+        return [l for l in f.read().split("\n") if l.startswith("leleka-serve meta: ")]
+
+
+class TestEngineMetaLines(unittest.TestCase):
+    """STRA-325: the engine's own `leleka-serve meta:` start-up lines (golden sample shared with the Rust unit test) are read by capture.py."""
+
+    def run_with(self, lines, **kw):
+        run = Run(self, facts=False, inference_extra=lines, **kw)
+        return run, run.run()
+
+    def test_the_golden_sample_gives_a_valid_record(self):
+        run, r = self.run_with(golden_meta_lines() + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rec = run.record()
+        self.assertEqual(rec["ours_build_id_observed"], {"commit": COMMIT, "target_triple": "x86_64-unknown-linux-gnu", "cargo_features": ["sm86"],
+                                                         "profile_value_sha256": "b5ebb652ad9b091e0e045e44d8adeb49fa7319c2f365c2ad150a3d567221e0cb"})
+        self.assertEqual(rec["software"]["leleka_commit"], COMMIT)
+        self.assertEqual(rec["model"]["digest"], "sha256:80d5e3333801cedbca81a5c19c24ed6bb48fd56977acd190318f66b23a1766a3")
+        self.assertEqual(rec["model"]["digest_mapping"], "pinned-constant:sha256(shard0.raw32||shard1.raw32)")
+        self.assertEqual(rec["configuration"], {"context_tokens": 262144, "kv": "int8", "slots": 1, "batch": 8192, "speculation": "mtp"})
+        self.assertEqual(rec["cache"]["state"], "WARM-OS/EMPTY-ENGINE")
+        self.assertEqual(validate(run.out).returncode, 0)
+
+    def test_without_a_profile_file_hash_the_values_hash_is_used_with_a_warning(self):
+        lines = [l.replace("profile_sha256=b5ebb652ad9b091e0e045e44d8adeb49fa7319c2f365c2ad150a3d567221e0cb", "profile_sha256=unset") for l in golden_meta_lines()]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(run.record()["ours_build_id_observed"]["profile_value_sha256"], "bb24cca4017d13bb4c6a906ec4893a7ed76ccfdb064b0f0d1a8978e46f4739fb")
+        self.assertIn("values_sha256", r.stderr)
+
+    def test_a_dirty_build_is_warned_about(self):
+        lines = [l.replace(" dirty=0 ", " dirty=1 ") for l in golden_meta_lines()]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("dirty=1", r.stderr)
+
+    def test_unknown_commit_and_future_versions_exit_3(self):
+        lines = [l.replace(COMMIT, "unknown") for l in golden_meta_lines()]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("not a hex commit", r.stderr)
+        lines = [l.replace("config v=1", "config v=2") for l in golden_meta_lines()]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("v=2", r.stderr)
+
+    def test_a_missing_section_exits_3_and_names_both_forms(self):
+        lines = [l for l in golden_meta_lines() if " model " not in l]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("leleka-serve model:", r.stderr)
+        self.assertIn("leleka-serve meta: model", r.stderr)
+
+    def test_the_engine_cache_line_must_not_contradict_the_runner_state(self):
+        lines = [l.replace("engine_state=EMPTY prefix_cache=on prefix_entries=0", "engine_state=WARM prefix_cache=on prefix_entries=4") for l in golden_meta_lines()]
+        run, r = self.run_with(lines + [RUNNER_CACHE])
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("engine_state=WARM", r.stderr)
+
+    def test_legacy_and_meta_lines_must_agree(self):
+        run, r = self.run_with(golden_meta_lines() + FACT_LINES)  # legacy build line carries another commit/profile/target values
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("disagree", r.stderr)
+
+    def test_the_engine_prints_no_cache_state_the_runner_must(self):
+        run, r = self.run_with(golden_meta_lines())  # no runner cache line: the OS page cache is not the engine's to know
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("leleka-serve cache:", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
