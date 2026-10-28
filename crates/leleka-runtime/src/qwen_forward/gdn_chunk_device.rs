@@ -153,7 +153,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
             let resident = if mirror_reuse_enabled() {
                 cache
                     .gdn_mirror(binding, owner.start.prior().layer().get(), context)?
-                    .take_resident_for(owner.start.prior())?
+                    .take_resident_for(owner.start.prior(), cache)?
             } else {
                 None
             };
@@ -161,7 +161,7 @@ impl<'ctx> GdnChunkDevice<'ctx> {
                 Some(buffer) => buffer,
                 None => upload(context, owner.start.prior().values())?,
             });
-            owner.next = Some(allocate(context, STATE_ELEMENTS)?);
+            owner.next = Some(cache.take_gdn_scratch(context, STATE_ELEMENTS * 4)?);
             owner.guard = Some(cache.take_gdn_guard(binding, context)?);
             Ok(())
         })();
@@ -560,10 +560,12 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         }
         seal.validate(&self.start, self.cursor)?;
         cache.retained_context(binding, self.context)?;
-        let values = download(
-            self.state.as_ref().ok_or(Error::IdentityMismatch)?,
-            STATE_ELEMENTS,
-        )?;
+        // `from_chunk_boundary` below scans the same values for finiteness; with the pool switch the first scan (in `download`) is skipped.
+        let values = if pool_enabled() {
+            download_unchecked(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
+        } else {
+            download(self.state.as_ref().ok_or(Error::IdentityMismatch)?, STATE_ELEMENTS)?
+        };
         let prior = GdnPrior::from_chunk_boundary(
             self.start.prior(),
             &seal,
@@ -572,17 +574,14 @@ impl<'ctx> GdnChunkDevice<'ctx> {
         )?;
         // Complete scratch/guard cleanup before adopting a live mirror identity.
         if let Some(next) = self.next.take() {
-            next.release().map_err(|e| {
-                self.failed.set(true);
-                driver_error(e)
-            })?;
+            cache.return_gdn_scratch(next).inspect_err(|_| self.failed.set(true))?;
         }
         if let Some(guard) = self.guard.take() {
             cache.return_gdn_guard(guard).inspect_err(|_| self.failed.set(true))?;
         }
         let mut mirror = cache.gdn_mirror(binding, prior.layer().get(), self.context)?;
         let buffer = self.state.take().ok_or(Error::IdentityMismatch)?;
-        mirror.adopt_chunk(self.context, buffer, &prior)?;
+        mirror.adopt_chunk(self.context, buffer, &prior, cache)?;
         self.valid = false;
         Ok(prior)
     }

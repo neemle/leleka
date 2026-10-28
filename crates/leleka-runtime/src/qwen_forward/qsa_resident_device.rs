@@ -84,6 +84,10 @@ impl<'ctx> ResidentQsaLayer<'ctx>{
   self.index.validate_context(context).map_err(device_error)?;self.index.validate_checkpoint(&prior.0.index).map_err(device_error)?;self.kv.validate_prefix(&prior.0.kv).map_err(device_error)?;Ok(())
  }
  #[allow(clippy::too_many_arguments)]
+ /// Start the layer's KV prefix copy on a side stream before `prepare` runs (LELEKA_PREFILL_QSA_PREFETCH; a no-op with the switch off).
+ pub(in crate::qwen_forward) fn begin_prefix(&mut self,ws:&mut NativeBatchWorkspace<'ctx>,stage:&mut OriginalQsaResidentTransport<'ctx>,prior:&ResidentQsaPrior<'ctx>,read:&OriginalDeviceGrRead<'_,'_,'ctx>)->Result<()>{
+  self.kv.begin_stage_prefix(ws,stage,&prior.0.kv,read).map_err(device_error)
+ }
  pub(in crate::qwen_forward) fn prepare<'lease,'index,'weights,'arena,'loan>(&'index mut self,binding:&ModelBinding,cache:&'weights DenseWeightCache<'ctx>,session:&QwenSession<'ctx>,inputs:&[&InputReady],prior:&ResidentQsaPrior<'ctx>,producer:&'lease mut OriginalQsaResidentPromptDevice<'ctx>,read:OriginalDeviceGrRead<'arena,'loan,'ctx>,ws:&mut NativeBatchWorkspace<'ctx>)->Result<ResidentQsaSelection<'lease,'index,'weights,'arena,'loan,'ctx>>{
   self.validate(binding,cache,session,prior)?;let origin=session.target_origin()?;let layer=prior.layer();
   if inputs.is_empty()||inputs.len()>8192||read.rows()!=inputs.len()||!read.context_matches(self.context){return Err(Error::IdentityMismatch)}

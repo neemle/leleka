@@ -40,14 +40,21 @@ impl<'lease,'index,'weights,'arena,'loan,'ctx> OriginalQsaResidentSelection<'lea
     pub(crate) fn kv_spans(&self,c:&Context<'_>)->Result<(ffi::BufferHandle,ffi::BufferHandle)>{self.validate(c)?;Ok((arena_span(&self.read,"Kc",2048)?,arena_span(&self.read,"Vc",2048)?))}
     pub(crate) fn attention_spans(&self,c:&Context<'_>)->Result<(ffi::BufferHandle,ffi::BufferHandle,ffi::BufferHandle,ffi::BufferHandle)>{self.validate(c)?;let b=self.owner.steps.as_ref().ok_or(Error::ContextPoisoned)?;Ok((arena_span(&self.read,"q",24576)?,arena_span(&self.read,"sel_ids",CAP*4)?,b.handle.ok_or(Error::ContextPoisoned)?.checked_subspan(b.len(),0,self.rows()*16)?,arena_span(&self.read,"attn",24576)?))}
     pub(crate) fn kv_stage_spans(&self,c:&Context<'_>)->Result<[ffi::BufferHandle;4]>{
-        self.validate(c)?;let mut spans=Vec::new();spans.try_reserve_exact(4).map_err(|_|Error::HostAllocation)?;
+        self.validate(c)?;kv_stage_spans_of(&self.read,self.rows())
+    }
+}
+/// The four KV stage spans of a read lease for `rows` rows (the arena's `kv_k_q`, `kv_v_q`, `kv_k_scale`, `kv_v_scale`), each checked against the layer's
+/// working spans. The stage is the same four arena spans for every QSA layer of a chunk, so they are known before the layer's indexer runs.
+pub(crate) fn kv_stage_spans_of(read:&OriginalDeviceGrRead<'_,'_,'_>,rows:usize)->Result<[ffi::BufferHandle;4]>{
+    {let mut spans=Vec::new();spans.try_reserve_exact(4).map_err(|_|Error::HostAllocation)?;
         let runs=crate::serving_context::geometry().stage_runs().map_err(|_|Error::InvalidSize)?;
         for(name,bytes)in[("kv_k_q",runs[0]),("kv_v_q",runs[1]),("kv_k_scale",runs[2]),("kv_v_scale",runs[3])]{
-            let(h,n)=self.read.lease().span(PrefillPhase::Common,name)?;if n!=bytes{return Err(Error::InvalidQwenShape)}h.validate_projection_extent(n,256)?;
+            let(h,n)=read.lease().span(PrefillPhase::Common,name)?;if n!=bytes{return Err(Error::InvalidQwenShape)}h.validate_projection_extent(n,256)?;
             for(old,size)in &spans{if h.overlaps(n,*old,*size){return Err(Error::OutputAliasesInput)}}
-            for(q,nq)in [(arena_span(&self.read,"Kc",2048)?,self.rows()*2048),(arena_span(&self.read,"Vc",2048)?,self.rows()*2048),(arena_span(&self.read,"q",24576)?,self.rows()*24576),(arena_span(&self.read,"sel_ids",CAP*4)?,self.rows()*CAP*4),(arena_span(&self.read,"attn",24576)?,self.rows()*24576),(common(&self.read,S::Block,10240)?,self.rows()*10240)]{if h.overlaps(n,q,nq){return Err(Error::OutputAliasesInput)}}spans.push((h,n));
-        }Ok([spans[0].0,spans[1].0,spans[2].0,spans[3].0])
-    }
+            for(q,nq)in [(arena_span(read,"Kc",2048)?,rows*2048),(arena_span(read,"Vc",2048)?,rows*2048),(arena_span(read,"q",24576)?,rows*24576),(arena_span(read,"sel_ids",CAP*4)?,rows*CAP*4),(arena_span(read,"attn",24576)?,rows*24576),(common(read,S::Block,10240)?,rows*10240)]{if h.overlaps(n,q,nq){return Err(Error::OutputAliasesInput)}}spans.push((h,n));
+        }Ok([spans[0].0,spans[1].0,spans[2].0,spans[3].0])}
+}
+impl<'lease,'index,'weights,'arena,'loan,'ctx> OriginalQsaResidentSelection<'lease,'index,'weights,'arena,'loan,'ctx>{
     pub fn abort(mut self,ws:&mut NativeBatchWorkspace<'ctx>,kv:&mut OriginalQsaMappedJournal<'ctx>,prior:&OriginalQsaMappedPrefix)->Result<()>{
         let index=match self.owner.index.as_mut(){Some(w)=>self.batch.abort(ws,w).map(|_|()),None=>Err(Error::ContextPoisoned)};let mapped=kv.rollback(ws,prior);combine(index,mapped)
     }

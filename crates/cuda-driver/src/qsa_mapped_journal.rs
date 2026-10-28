@@ -2,6 +2,7 @@
 //! Prefix checkpoints are coverage, not byte copies or finite certificates.
 use super::*;
 use std::cell::Cell;
+use crate::OriginalDeviceGrRead;
 struct Coverage{end:Cell<usize>}
 #[derive(Clone)]
 pub struct OriginalQsaMappedPrefix{origin:QsaKvOwnerId,epoch:u64,coverage:Rc<Coverage>,end:usize}
@@ -59,6 +60,19 @@ impl<'ctx> OriginalQsaMappedJournal<'ctx>{
  pub(crate) fn reject_span(&self,h:crate::ffi::BufferHandle,n:usize)->Result<()>{self.owner.reject_original_span(h,n)}
  pub(crate) fn completed_addresses(&self,stage:&OriginalQsaResidentTransport<'ctx>,p:&OriginalQsaMappedPrefix,inputs:&crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>)->Result<([u64;4],u64,usize)>{self.validate_prefix(p)?;stage.validate(self.owner.context)?;let table=stage.table()?;if self.stage_table!=Some(table)||self.stage_addresses!=Some(inputs.kv_stage_spans(self.owner.context)?.map(|h|h.qwen_address())){return Err(Error::InvalidQwenShape)}Ok((inputs.kv_stage_spans(self.owner.context)?.map(|h|h.qwen_address()),table,p.end))}
  pub fn close(self)->Result<()>{self.owner.close()}
+    /// Start the KV prefix copy of the layer that is about to run on a side stream (`LELEKA_PREFILL_QSA_PREFETCH`, see `OriginalQsaResidentTransport::begin_prefix`):
+    /// the same copy `append_resident_arena` makes, from the same host mirror into the same stage spans, started before the layer's projections and indexer.
+    /// Nothing changes when the switch is off. `read` is the layer's read lease; `prior` the prefix `append_resident_arena` will be given.
+    pub fn begin_stage_prefix(&self,workspace:&mut NativeBatchWorkspace<'ctx>,stage:&mut OriginalQsaResidentTransport<'ctx>,prior:&OriginalQsaMappedPrefix,read:&OriginalDeviceGrRead<'_,'_,'ctx>)->Result<()>{
+        if !OriginalQsaResidentTransport::prefetch_enabled(){return Ok(())}
+        self.validate_prefix(prior)?;stage.validate(self.owner.context)?;workspace.validate_context(self.owner.context)?;
+        if !read.context_matches(self.owner.context){return Err(Error::ContextMismatch)}
+        if prior.end!=self.end{return Err(Error::InvalidQwenShape)}
+        let stage_spans=crate::qsa_prompt_index::kv_stage_spans_of(read,read.rows())?;
+        for(i,h)in stage_spans.iter().enumerate(){self.owner.reject_original_span(*h,stage_runs()?[i])?;}
+        let hp=self.owner.host_addresses()?;
+        stage.begin_prefix(workspace,hp,stage_spans,prior.end.div_ceil(4))
+    }
     pub(crate) fn append_resident_arena(&mut self,workspace:&mut NativeBatchWorkspace<'ctx>,stage:&mut OriginalQsaResidentTransport<'ctx>,prior:&OriginalQsaMappedPrefix,inputs:&crate::qsa_prompt_index::OriginalQsaResidentSelection<'_, '_, '_, '_, '_, 'ctx>)->Result<OriginalQsaMappedAppend>{
         let t=inputs.rows();if inputs.first_position()!=prior.next_position(){return Err(Error::InvalidQwenShape)}
         self.validate_prefix(prior)?;

@@ -416,7 +416,12 @@ fn produce_original_qsa<'arena,'loan,'ctx>(binding:&ModelBinding,dense:&DenseWei
     let inputs=txn.input_references()?;let prior=txn.qsa_prior(binding,layer)?;
     let mut workspace=dense.native_batch_workspace(binding,context)?.ok_or(Error::IdentityMismatch)?;
     lap(1,"host setup");
-    let selected=layer_owner.prepare(binding,dense,txn.original_session(),&inputs,&prior,qsa,read,&mut workspace)?;
+    // the layer's prior-KV prefix copy starts on a side stream now and overlaps the projections and the indexer (a no-op unless LELEKA_PREFILL_QSA_PREFETCH)
+    layer_owner.begin_prefix(&mut workspace,transport,&prior,&read)?;
+    let selected=match layer_owner.prepare(binding,dense,txn.original_session(),&inputs,&prior,qsa,read,&mut workspace){
+        Ok(selected)=>selected,
+        Err(error)=>{let _=transport.cancel_prefix();return Err(error)}
+    };
     lap(2,"prepare (index, projections)");
     let(block,completed)=selected.complete(binding,dense,txn.original_session(),&mut workspace,transport,attention)?;
     lap(3,"complete (kv, attention, out)");
