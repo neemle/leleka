@@ -21,6 +21,10 @@ fn decode(t:i32,b:&[u8],j:usize,h:usize)->([u8;32],u32,[i16;16]) {
  22=>{let q=&b[2+8*j+4*h..];let high=b[66+2*j+h]as usize;for l in 0..4 {let idx=q[l]as usize|((high<<(8-2*l))&0x300);g[l*8..l*8+8].copy_from_slice(&IQ2S_GRID[idx].to_le_bytes());}signs=u32(b,34+8*j+4*h);let s=b[74+2*j+h];s0=2*(s&15)as i16+1;s1=2*(s>>4)as i16+1;}
  18=>{let q=&b[2+16*j+8*h..];for l in 0..8 {g[l*4..l*4+4].copy_from_slice(&IQ3XXS_GRID[q[l]as usize].to_le_bytes());}let w=u32(b,66+8*j+4*h);for l in 0..4 {signs|=(KSIGNS_IQ2XS[((w>>(7*l))&127)as usize]as u32)<<(8*l);}s0=2*(w>>28)as i16+1;s1=s0;}
  21=>{let q=&b[2+16*j+8*h..];let high=b[66+2*j+h]as usize;for l in 0..8 {g[l*4..l*4+4].copy_from_slice(&IQ3S_GRID[q[l]as usize|(((high>>l)&1)<<8)].to_le_bytes());}signs=u32(b,74+8*j+4*h);let s=b[106+j];s0=2*(if h==0{s&15}else{s>>4})as i16+1;s1=s0;}
+ // IQ4_XS (AVX2 multi-token tree only, STRA-324): iq_avx2.cpp Fmt32<23>::decode. `g` = |kvalues|, the sign bit = (kvalue<0)
+ // (no kvalue is 0), scale = the signed 6-bit sub-block scale ls-32 of sub-block 2j+h.
+ 23=>{let hh=2*j+h;let bits=&b[8+16*hh..8+16*hh+16];for l in 0..16 {let lo=KVALUES_IQ4NL[(bits[l]&15)as usize];let hi=KVALUES_IQ4NL[(bits[l]>>4)as usize];g[l]=lo.unsigned_abs();g[16+l]=hi.unsigned_abs();if lo<0{signs|=1<<l;}if hi<0{signs|=1<<(16+l);}}
+  let ls=((b[4+(hh>>1)]>>(4*(hh&1)))&15)as i16|((((u16(b,2)>>(2*hh))&3)as i16)<<4);s0=ls-32;s1=s0;}
  _=>unreachable!()
  }
  let mut sc=[s0;16];sc[8..].fill(s1);(g,signs,sc)
@@ -88,3 +92,46 @@ unsafe fn iq4nl_n<const N:usize>(row:&[u8],ys:&[&[Q8Zero]],out:&mut [f32],single
  for t in 0..N {let y=ys[t];let b=&y[ib];let v=_mm256_loadu_si256(b.qs.as_ptr().cast());let p=_mm256_madd_epi16(_mm256_maddubs_epi16(aq,_mm256_sign_epi8(v,q)),ones);let lane=if single{ib&1}else{0};let d=if single{half(b.d)*dx}else{dx*half(b.d)};af[t][lane]=_mm256_fmadd_ps(_mm256_set1_ps(d),_mm256_cvtepi32_ps(p),af[t][lane]);}
  }for t in 0..N {out[t]=if single{hsum_ggml(_mm256_add_ps(af[t][0],af[t][1]))}else{hsum_original(af[t][0])};}
 }}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ use super::super::rust_quant::q8_k;
+ fn xorshift(s:&mut u64)->u64 {*s^=*s<<13;*s^=*s>>7;*s^=*s<<17;*s}
+ fn h2f(h:u16)->f32 {let e=((h>>10)&31)as u32;assert!(e>0&&e<31,"finite normal FP16 only");f32::from_bits(((h as u32&0x8000)<<16)|((e+112)<<23)|((h as u32&0x3ff)<<13))}
+ // Scalar model of iq_avx2.cpp row_dot<23,NT> (non-EX): per block one int32 accumulator per lane, sum over the 8 sub-blocks of
+ // (ls-32) * (4 consecutive signed-codebook x activation products), then ONE fma per block and lane, then the original hsum.
+ fn model_iq4xs(row:&[u8],y:&[Q8K])->f32 {
+  let mut acc=[0.0f32;8];
+  for (i,b) in row.chunks_exact(136).enumerate() {
+   let d=h2f(u16(b,0));let sh=u16(b,2);let mut ai=[0i32;8];
+   for hh in 0..8 {
+    let ls=(((b[4+hh/2]>>(4*(hh&1)))&15)as i32)|((((sh>>(2*hh))&3)as i32)<<4);let sc=ls-32;
+    let w=|e:usize|->i32 {let by=b[8+16*hh+(e&15)];(KVALUES_IQ4NL[if e<16{by&15}else{by>>4}as usize])as i32};
+    for l in 0..8 {let mut s=0i32;for k in 0..4 {let e=4*l+k;s+=w(e)*y[i].qs[32*hh+e]as i32;}ai[l]+=sc*s;}
+   }
+   for l in 0..8 {acc[l]=(d*y[i].d).mul_add(ai[l]as f32,acc[l]);}
+  }
+  let h=[acc[0]+acc[4],acc[1]+acc[5],acc[2]+acc[6],acc[3]+acc[7]];(h[0]+h[1])+(h[2]+h[3])
+ }
+ // IQ4_XS gate/up rows at two or more tokens on the AVX2 tree take the multi-token kernel (iq_avx2.cpp iq256_gu_rows, native_expert.cpp
+ // `!cpu512 && iq256_supported(23)`), not ggml's single-token dot: its last bits differ, and a Q2_0 down projection (not requantized
+ // to int8 as IQ4_NL's is) exposed it in KAB1 (STRA-324: cases 23-42-r2/r3/r8).
+ #[test]
+ fn iq4xs_multi_token_avx2_kernel_matches_the_scalar_model_bitwise() {
+  if !super::super::rust_simd::avx2_ok(){eprintln!("SKIP: Original AVX2/F16C/FMA capability required");return;}
+  let mut seed=0x5eed_1234_abcd_ef01u64;let nb=10usize;
+  for round in 0..6 {
+   let mut row=vec![0u8;nb*136];for v in row.iter_mut(){*v=xorshift(&mut seed)as u8;}
+   for b in row.chunks_exact_mut(136){let e=8+(xorshift(&mut seed)%8)as u16;let m=(xorshift(&mut seed)&0x3ff)as u16;b[..2].copy_from_slice(&((e<<10)|m).to_le_bytes());}
+   let mut ys:Vec<Vec<Q8K>>=Vec::new();
+   for _ in 0..8 {let x:Vec<f32>=(0..nb*256).map(|_|((xorshift(&mut seed)%20001)as f32-10000.0)*(0.001+(round as f32))).collect();let mut y=vec![Q8K::default();nb];q8_k(&x,&mut y);ys.push(y);}
+   for nt in [1usize,2,3,5,8] {
+    let refs:Vec<&[Q8K]>=ys[..nt].iter().map(|y|y.as_slice()).collect();let mut out=vec![0.0f32;nt];
+    // SAFETY: avx2_ok() above; row is exactly nb blocks of 136 bytes and every Q8K row has nb blocks.
+    unsafe {dot_multi256(23,&row,&refs,&mut out);}
+    for t in 0..nt {assert_eq!(out[t].to_bits(),model_iq4xs(&row,&ys[t]).to_bits(),"round {round} nt {nt} token {t}");}
+   }
+  }
+ }
+}
