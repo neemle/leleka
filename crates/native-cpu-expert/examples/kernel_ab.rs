@@ -1,4 +1,6 @@
 #![cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+// This file is its own lint gate: `cargo clippy -- -D warnings` also lints the other workspace crates, which carry warnings of their own.
+#![deny(warnings, clippy::all)]
 //! Rust half of the CPU kernel A/B, part 1 (STRA-289, S0.8b): the KAB1 reader, the comparison against the C++ reference outputs and
 //! the COMPONENT_KERNEL record writer. The C++ driver (`tools/kernel-ab`, STRA-248) writes a run directory `D`; this example only
 //! reads it. C++ and Rust meet through files: no FFI, no unsafe, public API of the crate only, no module in the production library.
