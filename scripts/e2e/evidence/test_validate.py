@@ -228,7 +228,7 @@ class Rules(unittest.TestCase):
 
     def test_countable_rules(self):
         rec = copy.deepcopy(self.ours)
-        rec.update({"countable": True, "invalid_reasons": [], "thresholds_source": "S3.7_FILE"})
+        rec.update({"countable": True, "invalid_reasons": [], "thresholds_source": "S3.7"})
         self.assertEqual(codes(rec), [])
         no_summary = copy.deepcopy(rec)
         del no_summary["power_sample_summary"]

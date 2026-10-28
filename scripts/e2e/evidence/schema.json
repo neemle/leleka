@@ -162,7 +162,7 @@
       "countable": {"type": "boolean"},
       "invalid_reasons": {"$ref": "#/definitions/string_list"},
       "power_sample_summary": {"$ref": "#/definitions/power_sample_summary"},
-      "thresholds_source": {"type": "string", "enum": ["BOOTSTRAP", "S3.7_FILE"]},
+      "thresholds_source": {"type": "string", "enum": ["BOOTSTRAP", "S3.7"]},
       "thresholds_sha256": {"$ref": "#/definitions/sha256"},
       "workload": {
         "type": "object",

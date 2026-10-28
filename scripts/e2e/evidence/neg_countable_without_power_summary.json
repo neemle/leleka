@@ -32,7 +32,7 @@
   },
   "countable": true,
   "invalid_reasons": [],
-  "thresholds_source": "S3.7_FILE",
+  "thresholds_source": "S3.7",
   "thresholds_sha256": "0bf18d635f3bbcd7a832ffb3470087a916f07374bc88b9064667f5b7de86c558",
   "workload": {
     "long_session_argv": [
