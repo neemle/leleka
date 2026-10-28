@@ -43,8 +43,21 @@ How the pieces are obtained
     power_max_limit_w, driver_version, gpu_name. power_max_limit_w, driver_version and (if the log has no gpu line) gpu_name are otherwise read
     from `nvidia-smi --query-gpu` on this machine (process PATH); unreadable = exit 3.
     gap_count = rows with ok=0 plus consecutive usable samples more than GAP_S seconds apart.
-  Not derived here, on purpose: `countable` and `invalid_reasons` are written as the neutral placeholders false / [] (the schema requires the
-  keys); STRA-312 derives both. In particular a mismatch between ours_build_id_observed and ours_build_id_frozen is only stored.
+  power_sample_summary.min_w / max_w / mean_w are the min / max / mean of the ENFORCED POWER LIMIT column (limit_w | enforced.power.limit), the
+    series E2(1) and validity.py judge (floor 100 W, spread 20 W, server spread 0). They are NEVER computed from the power-draw column (STRA-251
+    rework, defect D251-1: a constant 130 W limit with a draw of 60..120 W must stay min = max = mean = 130). The draw column is only read to
+    check that the sampler delivered it; its min / max / mean are printed on stdout as an informational line and are NOT in the record, because
+    schema v1 (STRA-246) has no field for them (power_sample_summary is additionalProperties:false); the series file, named by its sha256 in the
+    record, holds the draw. Recording draw in the record would be a schema change (STRA-246) and is not made here.
+  owner_attestation (E2(2), BA decision 9dcb717a: laptop pairs only): taken from --meta owner_attestation {present, identifier, time_utc} when
+    the runner supplies it, validated for shape (present true needs identifier and time_utc, false needs both null) and carried through
+    unchanged. Nothing is invented and nothing is required: without it the record carries the schema-required absent form
+    {present:false, identifier:null, time_utc:null} (the only schema-valid "none"), a server record needs no attestation, and for a laptop
+    record the runner (STRA-316) must supply it or the evaluator marks the pair ATTESTATION_MISSING/OWNER. A note on stderr says so.
+  Not derived here, on purpose: `countable` and `invalid_reasons`. Schema v1 types them as a required boolean and a required string list
+    (null is not allowed and there is no "pending" field), so capture.py writes the neutral placeholders false / [] and they MEAN "pending": the
+    runner finalize command (STRA-316) overwrites both from validity.py (STRA-312) and nobody may read them from a bare capture record. A bare
+    record is therefore never countable. In particular a mismatch between ours_build_id_observed and ours_build_id_frozen is only stored.
   `quality` is a NOT_CHECKED placeholder that scripts/e2e/evidence/quality_step.py replaces.
 """
 import argparse
@@ -148,10 +161,28 @@ def load_meta(path, arm):
     for key in ("block", "position"):
         if isinstance(meta[key], bool) or not isinstance(meta[key], int):
             raise fail_input("--meta: %s must be an integer" % key)
+    if "owner_attestation" in meta:
+        check_attestation(meta["owner_attestation"])
     frozen = meta["ours_build_id"]
     if not isinstance(frozen, dict) or any(k not in frozen for k in BUILD_KEYS):
         raise fail_input("--meta: ours_build_id must be an object with %s" % ", ".join(BUILD_KEYS))
     return meta
+
+
+def check_attestation(att):
+    """--meta owner_attestation, when supplied, must have the schema shape (RULE_ATTESTATION); it is carried through unchanged."""
+    if not isinstance(att, dict) or set(att) != {"present", "identifier", "time_utc"}:
+        raise fail_input("--meta: owner_attestation must be an object with exactly present, identifier, time_utc")
+    if not isinstance(att["present"], bool):
+        raise fail_input("--meta: owner_attestation.present must be a boolean")
+    if att["present"]:
+        if not isinstance(att["identifier"], str) or not att["identifier"] or not isinstance(att["time_utc"], str) or not att["time_utc"]:
+            raise fail_input("--meta: owner_attestation.present true needs a non-empty identifier and time_utc")
+    elif att["identifier"] is not None or att["time_utc"] is not None:
+        raise fail_input("--meta: owner_attestation.present false needs identifier and time_utc null")
+
+
+ABSENT_ATTESTATION = {"present": False, "identifier": None, "time_utc": None}
 
 
 # ---- replay output -----------------------------------------------------------------------------------------------------------------------------
@@ -366,7 +397,9 @@ def parse_power(raw):
         raise fail_input("--power-series: no sample carries a power draw")
     gaps = gaps_ok0 + sum(1 for a, b in zip(rows, rows[1:]) if b["t"] - a["t"] > GAP_S)
     limits = [r["limit"] for r in rows]
-    return {"header": header, "extras": extras, "min_w": min(powers), "max_w": max(powers), "mean_w": sum(powers) / len(powers), "gap_count": gaps,
+    # min_w / max_w / mean_w describe the ENFORCED LIMIT series (power_limit_source), never the draw (D251-1); the draw is kept apart as draw_*.
+    return {"header": header, "extras": extras, "min_w": min(limits), "max_w": max(limits), "mean_w": sum(limits) / len(limits), "gap_count": gaps,
+            "draw_min_w": min(powers), "draw_max_w": max(powers), "draw_mean_w": sum(powers) / len(powers),
             "limit_start": limits[0], "limit_end": limits[-1], "limit_min": min(limits), "limit_max": max(limits)}
 
 
@@ -477,7 +510,7 @@ def assemble(args, meta, rep, eng, power, power_raw, rows, smi_facts):
         "hardware": {"machine_role": meta["machine"], "cpu_model": eng["cpu_model"], "gpu_name": gpu_name, "os": smi_facts["os"],
                      "enforced_power_limit_w_start": number_out(power["limit_start"]), "enforced_power_limit_w_end": number_out(power["limit_end"]),
                      "power_sample_series_file": series_name,
-                     "owner_attestation": meta.get("owner_attestation", {"present": False, "identifier": None, "time_utc": None}),
+                     "owner_attestation": meta["owner_attestation"] if "owner_attestation" in meta else dict(ABSENT_ATTESTATION),
                      "foreign_load": meta.get("foreign_load", {"samples": []})},
         "software": {"driver_version": smi_facts["driver_version"], "cuda_version": eng["cuda_version"], "leleka_commit": build["commit"],
                      "strata_upstream_commit": smi_facts["upstream_commit"]},
@@ -534,6 +567,12 @@ def run(args):
     rec = assemble(args, meta, rep, eng, power, power_raw, rows, smi)
     if power["limit_min"] != power["limit_max"] and not rec["power_sample_summary"]["power_limit_changed"]:
         sys.stderr.write("capture: warning: the enforced limit moved inside the run (%s..%s W) and returned to its start value\n" % (power["limit_min"], power["limit_max"]))
+    if not rec["hardware"]["owner_attestation"]["present"]:
+        sys.stderr.write("capture: note: no owner_attestation in --meta; the record carries the absent form. A laptop pair needs one (E2(2), else "
+                         "ATTESTATION_MISSING/OWNER); a server pair needs none\n")
+    sys.stdout.write("capture: power draw (informational, not in the record) min %s max %s mean %.3f W; enforced limit min %s max %s mean %.3f W\n"
+                     % (number_out(power["draw_min_w"]), number_out(power["draw_max_w"]), power["draw_mean_w"],
+                        number_out(power["limit_min"]), number_out(power["limit_max"]), power["mean_w"]))
     out_dir = os.path.dirname(os.path.abspath(args.out))
     os.makedirs(out_dir, exist_ok=True)
     tmp_path = args.out + ".tmp"
