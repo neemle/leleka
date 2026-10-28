@@ -148,6 +148,34 @@ class AcceptanceCommands(unittest.TestCase):
         self.assertEqual(got[2]["reasons"], ["ATTESTATION_MISSING"])
         self.assertEqual(got[2]["event"], "OWNER")
 
+    def test_ac6_server_pair_needs_no_attestation(self):
+        # BA decision after Train A QA (comment 9dcb717a): E2(2) is laptop-only; a missing attestation on a server pair is no reason,
+        # a present one is ignored (it neither voids nor validates).
+        absent = {"present": False, "identifier": None, "time_utc": None}
+        every_arm = dict((a, {"set": {"hardware.owner_attestation": absent}}) for a in ARMS)
+        fx = Fixture(self, "server", [
+            {"pair": 1, "arms": {}},
+            {"pair": 2, "arms": {"ours": {"set": {"hardware.owner_attestation": absent}}}},
+            {"pair": 3, "arms": every_arm},
+        ], expected={1: clean(), 2: clean(), 3: clean()})
+        rc, out, err = fx.run()
+        self.assertEqual(rc, 0, err)
+        got = by_pair(out)
+        for n in (1, 2, 3):
+            self.assertEqual(got[n], {"pair": n, "valid": True, "reasons": [], "event": None}, n)
+
+    def test_ac6_server_pair_other_findings_still_apply_without_attestation(self):
+        absent = {"present": False, "identifier": None, "time_utc": None}
+        spec = pw(574.0, 575.0, 574.5, 600.0)
+        spec["set"]["hardware.owner_attestation"] = absent
+        arms = {"ours": spec}
+        fx = Fixture(self, "server", [{"pair": 1, "arms": arms}], expected={1: clean(False, ["POWER"])})
+        rc, out, err = fx.run()
+        self.assertEqual(rc, 0, err)
+        p = by_pair(out)[1]
+        self.assertEqual(p["reasons"], ["POWER"])
+        self.assertIsNone(p["event"])
+
     def test_ac7_foreign_load_6_percent_flagged_4_percent_not(self):
         def fl(pct):
             return {"vanilla_default": {"set": {"hardware.foreign_load.samples":
