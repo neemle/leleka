@@ -1,0 +1,34 @@
+{
+  "schema_version": "1",
+  "level": "COMPONENT_STARTUP",
+  "synthetic": true,
+  "record_id": "sample-startup-vanilla-0001",
+  "created_utc": "2026-01-01T00:00:00Z",
+  "machine": {
+    "machine_role": "sample-machine",
+    "cpu_model": "Sample CPU 16-Core",
+    "gpu_name": "Sample GPU 16GB",
+    "os": "Sample OS"
+  },
+  "arm": "vanilla",
+  "build_identity": {
+    "engine_version": "sample-engine-0.0.0",
+    "binary_sha256": "990deb85bfb5f096fe5b0997c7028095a6b84ecb8f684283606b31381a06609e",
+    "strata_upstream_commit": "89abcdef0123456789abcdef0123456789abcdef"
+  },
+  "vanilla_cpu_family": {
+    "printed": "none printed",
+    "reading_rule": "native pack: absence of the no-AVX-512 note means cpu_avx512_ok() was true; negative indicator only",
+    "control": {
+      "env": "STRATA_FORCE_AVX2=1",
+      "printed": [
+        "sample: this CPU has no AVX-512 note, text is a placeholder"
+      ]
+    },
+    "predicate": "unavailable: sample fixture, predicate dump (S0.7c) not run",
+    "binary_identity": {
+      "engine_version": "sample-engine-0.0.0",
+      "sha256": "990deb85bfb5f096fe5b0997c7028095a6b84ecb8f684283606b31381a06609e"
+    }
+  }
+}

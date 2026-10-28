@@ -1,0 +1,28 @@
+{
+  "schema_version": "1",
+  "level": "COMPONENT_STARTUP",
+  "synthetic": true,
+  "record_id": "sample-startup-ours-0001",
+  "created_utc": "2026-01-01T00:00:00Z",
+  "machine": {
+    "machine_role": "sample-machine",
+    "cpu_model": "Sample CPU 16-Core",
+    "gpu_name": "Sample GPU 16GB",
+    "os": "Sample OS"
+  },
+  "arm": "ours",
+  "build_identity": {
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "target_triple": "x86_64-unknown-linux-gnu",
+    "cargo_features": [
+      "cuda",
+      "native-cpu-expert"
+    ],
+    "profile_value_sha256": "733a00c4c0c006dd0e0f474cd7c00f7f014cd0086ab373afef26e4a887a3cea0"
+  },
+  "kernel_lines": [
+    "leleka-serve cpu: logical cores 16, sample line",
+    "leleka-serve cpu: process kernel family avx512, sample line",
+    "leleka-serve gpu: sample device line"
+  ]
+}
