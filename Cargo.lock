@@ -1436,6 +1436,7 @@ version = "0.1.0"
 dependencies = [
  "leleka-cuda-driver",
  "leleka-libc-shim",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 
