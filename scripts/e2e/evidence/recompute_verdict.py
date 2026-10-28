@@ -17,11 +17,22 @@ Sub-commands
                                               1e-9, verdict class) for every
                                               (metric, row); exit 1 naming the
                                               first disagreement
-  golden  <series_cases.json>                 run golden cases against this
-                                              implementation
+  golden  <series_cases.json> [--allow-skips] run golden cases against this
+                                              implementation; prints
+                                              "cases: N passed: P skipped: S failed: F"
+  blind-sd <series.json>                      sample sd of l of the first 6 valid
+                                              pairs, no mean (E1)
+  simulate-null <series.json> --runs R --seed S
+                                              false-SLOWER rate of the design under
+                                              the null, interim looks included (E8)
 
-Exit codes: 0 ok, 1 disagreement / failed case, 2 refused input (mixed build id
-or cache state), 3 malformed input.
+A golden case counts as passed only when EVERY expected key (and every argv
+flag) of the case was actually checked.  A case that carries an expectation this
+tool does not check is reported SKIPPED and counted separately, never as a pass;
+`golden` then exits 1 (not fully verified) unless --allow-skips is given.
+
+Exit codes: 0 ok, 1 disagreement / failed case / skipped case, 2 refused input
+(mixed build id or cache state), 3 malformed input.
 
 Rules implemented (see the STRA-245 acceptance text):
   l_i = ln(V_i / O_i) for wall_norm and ttft_sum (lower is better),
@@ -44,6 +55,8 @@ Python >= 3.9, standard library only.
 import argparse
 import json
 import math
+import random
+import re
 import sys
 from fractions import Fraction
 
@@ -179,13 +192,21 @@ def log_ratio(metric, ours, vanilla):
     return math.log(ratio.numerator) - math.log(ratio.denominator)
 
 
-def mean_sd_r1(values):
+def mean_sd_r1(values, exact=True):
     """Exact mean, sample sd and lag-1 autocorrelation of `values`.
 
     Sums are accumulated as exact fractions of the float inputs.  Returns
     (mean, sd, r1) as floats; sd is 0.0 exactly when all values are equal.
+    `exact=False` uses plain floats (only the null simulation, which needs speed).
     """
     n = len(values)
+    if not exact:
+        mean = math.fsum(values) / n
+        dev = [v - mean for v in values]
+        ss = math.fsum(d * d for d in dev)
+        sd = math.sqrt(ss / (n - 1)) if n > 1 else float("nan")
+        r1 = math.fsum(dev[i] * dev[i + 1] for i in range(n - 1)) / ss if (n > 2 and ss > 0) else 0.0
+        return mean, sd, r1
     fr = [Fraction(v) for v in values]
     mean = sum(fr, Fraction(0)) / n
     dev = [v - mean for v in fr]
@@ -199,10 +220,10 @@ def mean_sd_r1(values):
     return float(mean), sd, r1
 
 
-def confidence_interval(values, alpha):
+def confidence_interval(values, alpha, exact=True):
     """Mean, bounds, r1, n_eff, dof, sd of the t interval at two-sided `alpha`."""
     n = len(values)
-    mean, sd, r1 = mean_sd_r1(values)
+    mean, sd, r1 = mean_sd_r1(values, exact)
     n_eff = float(n)
     dof = n - 1
     if NEFF_RULE_ENABLED and r1 > 0:
@@ -331,12 +352,24 @@ def log_ratios(pairs, metric, row):
 # ------------------------------------------------------------- evaluation
 
 
-def recompute(series):
-    """Full recomputation of one series.json (a dict); raises Refused/Malformed."""
+def recompute(series, look=None):
+    """Full recomputation of one series.json (a dict); raises Refused/Malformed.
+
+    `look` (1 or 2) restricts the series to the pairs available at that interim
+    look (40 or 80 percent of N, rounded down to a multiple of 6).
+    """
     validate_series(series)
     check_identity(series)
     n_planned = series["N"]
     valid_all = valid_pairs(series)
+    if look is not None:
+        points = look_points(n_planned)
+        if not 1 <= look <= len(points):
+            raise Malformed("--look %r: N = %d has %d interim looks" % (look, n_planned, len(points)))
+        if len(valid_all) < points[look - 1]:
+            raise Malformed("--look %d needs %d valid pairs, series has %d"
+                            % (look, points[look - 1], len(valid_all)))
+        valid_all = valid_all[:points[look - 1]]
     used = valid_all[:n_planned]
     n_valid = len(valid_all)
     rows = rows_of(series)
@@ -479,7 +512,66 @@ def cmd_compare(evaluator_path, series_path, tol):
     return 1
 
 
+# ------------------------------------------------------- blind sd, null simulation
+
+BLIND_PAIRS = 6                          # E1: N is fixed from the sd of the first 6 valid pairs
+
+
+def blind_sd(series):
+    """Sample sd (n - 1) of l of the first 6 valid pairs; deliberately no mean (E1)."""
+    validate_series(series)
+    check_identity(series)
+    first = valid_pairs(series)[:BLIND_PAIRS]
+    if len(first) < BLIND_PAIRS:
+        raise Malformed("blind sd needs %d valid pairs, series has %d" % (BLIND_PAIRS, len(first)))
+    sd = {}
+    for metric in METRICS:
+        sd[metric] = {}
+        for row in rows_of(series):
+            sd[metric][row] = mean_sd_r1(log_ratios(first, metric, row))[1]
+    return {"pairs_used": BLIND_PAIRS, "sd": sd}
+
+
+def simulate_null(series, runs, seed):
+    """False-SLOWER rate of one strict-rule cell under the null (E8).
+
+    l_i ~ Normal(0, sd) with sd of wall_norm / first vanilla row of `series`, N
+    pairs per run, the interim looks at the two-sided level 0.0221 and the final
+    look at 0.05; a run counts when any look classifies the cell SLOWER.
+    """
+    validate_series(series)
+    check_identity(series)
+    n_planned = series["N"]
+    row = rows_of(series)[0]
+    used = valid_pairs(series)[:n_planned]
+    if len(used) < 3:
+        raise Malformed("null simulation needs at least 3 valid pairs")
+    sd = mean_sd_r1(log_ratios(used, "wall_norm", row))[1]
+    if not sd > 0:
+        raise Malformed("null simulation needs a positive sd of l")
+    plan = [(k, POCOCK_ALPHA) for k in look_points(n_planned)] + [(n_planned, CONFIDENCE_ALPHA)]
+    rng = random.Random(seed)
+    false_slower = 0
+    for _ in range(runs):
+        draws = [rng.gauss(0.0, sd) for _ in range(n_planned)]
+        for size, alpha in plan:
+            interval = confidence_interval(draws[:size], alpha, exact=False)
+            if classify("wall_norm", interval["ci_lo"], interval["ci_hi"]) == "SLOWER":
+                false_slower += 1
+                break
+    return {"runs": runs, "seed": seed, "n": n_planned, "sd_used": sd,
+            "looks": [size for size, _ in plan], "false_slower": false_slower,
+            "false_slower_rate": false_slower / runs if runs else float("nan")}
+
+
 # ------------------------------------------------------------------- golden
+
+# Expected keys the runner can check, per kind of output.  Any other key of a case is
+# NOT checked and makes the case SKIPPED.
+ALWAYS_CHECKED = ("exit", "message_contains", "mention")
+RECOMPUTE_CHECKED = ("series_verdict", "metrics", "rows", "forbidden_tokens")
+BLIND_CHECKED = ("blind_sd", "forbidden_key_prefixes", "forbidden_tokens")
+SIM_CHECKED = ("max_false_slower_rate", "runs", "seed")
 
 
 def _case_list(doc):
@@ -522,56 +614,185 @@ def _check_value(path, expected, actual, tol, problems):
         problems.append("%s: expected %r, recomputed %r" % (path, expected, actual))
 
 
-def run_case(case, tol):
-    """Return a list of problems for one golden case (empty list = pass)."""
-    series = _pick(case, ("input", "series", "series_json"))
-    expected = _pick(case, ("expected", "expect")) or {}
-    if series is None:
-        return ["case has no 'input'/'series' object (unrecognised case format)"]
-    tol = case.get("tol", tol)
-    want_exit = expected.get("exit", 0)
+def parse_case_argv(argv):
+    """Understood flags of a golden case's argv; returns (options, unknown tokens)."""
+    opts = {"look": None, "blind_sd": False, "simulate_null": False, "runs": None, "seed": None}
+    unknown = []
+    i = 0
+    argv = list(argv or [])
+    while i < len(argv):
+        token = argv[i]
+        if token in ("--look", "--runs", "--seed") and i + 1 < len(argv):
+            try:
+                opts[token[2:]] = int(argv[i + 1])
+            except ValueError:
+                unknown.append("%s %s" % (token, argv[i + 1]))
+            i += 2
+        elif token == "--blind-sd":
+            opts["blind_sd"] = True
+            i += 1
+        elif token == "--simulate-null":
+            opts["simulate_null"] = True
+            i += 1
+        else:
+            unknown.append(token)
+            i += 1
+    return opts, unknown
+
+
+def _numbers(value):
+    """All numeric leaves of a JSON-like value."""
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [value]
+    if isinstance(value, dict):
+        return [x for v in value.values() for x in _numbers(v)]
+    if isinstance(value, list):
+        return [x for v in value for x in _numbers(v)]
+    return []
+
+
+def _keys(value):
+    if isinstance(value, dict):
+        for key, sub in value.items():
+            yield key
+            for inner in _keys(sub):
+                yield inner
+    elif isinstance(value, list):
+        for sub in value:
+            for inner in _keys(sub):
+                yield inner
+
+
+def _evaluate(series, opts):
+    """Run the recomputation a case asks for.
+
+    Returns (mode, output, exit_code, message): mode is 'recompute', 'blind' or 'sim';
+    output is None for a refused or malformed input.
+    """
+    if isinstance(series, str):                          # raw_text: the document as a string
+        try:
+            series = json.loads(series)
+        except ValueError as exc:
+            return "recompute", None, 3, "cannot parse raw_text: %s" % exc
     try:
-        mine = recompute(series)
-        got_exit = 0
+        if opts["blind_sd"]:
+            return "blind", blind_sd(series), 0, ""
+        if opts["simulate_null"]:
+            if opts["runs"] is None or opts["seed"] is None:
+                raise Malformed("--simulate-null needs --runs and --seed")
+            return "sim", simulate_null(series, opts["runs"], opts["seed"]), 0, ""
+        return "recompute", recompute(series, opts["look"]), 0, ""
     except Refused as exc:
-        mine, got_exit, refusal = None, 2, str(exc)
+        return "recompute", None, 2, str(exc)
     except Malformed as exc:
-        mine, got_exit, refusal = None, 3, str(exc)
-    problems = []
+        return "recompute", None, 3, str(exc)
+
+
+def _check_expected(expected, mode, output, got_exit, message, tol, problems, skipped):
+    """Check every expected key; keys that cannot be checked go to `skipped`."""
+    want_exit = expected.get("exit", 0)
     if got_exit != want_exit:
         problems.append("exit: expected %r, recomputed %r" % (want_exit, got_exit))
-    if mine is None:
-        contains = expected.get("message_contains")
-        if contains and contains not in refusal:
-            problems.append("message: expected to contain %r, got %r" % (contains, refusal))
+    if "message_contains" in expected and expected["message_contains"] not in message:
+        problems.append("message: expected to contain %r, got %r" % (expected["message_contains"], message))
+    if "mention" in expected and expected["mention"] not in message:
+        problems.append("mention: expected the message to mention %r, got %r" % (expected["mention"], message))
+    if output is None:
         if "series_verdict" in expected and str(expected["series_verdict"]).upper() not in ("REFUSED", "MALFORMED"):
             problems.append("series_verdict: expected %r on a refused input" % expected["series_verdict"])
-        return problems
-    for key, value in expected.items():
-        if key in ("exit", "message_contains"):
-            continue
-        if key == "metrics":
-            _check_value("metrics", value, mine["metrics"], tol, problems)
-        elif key == "rows":
-            _check_value("rows", sorted(value), sorted(mine["rows"]), tol, problems) \
-                if isinstance(value, list) else None
-        elif key in mine:
-            _check_value(key, value, mine[key], tol, problems)
-    return problems
+        checked = ALWAYS_CHECKED + ("series_verdict",)
+    else:
+        checked = ALWAYS_CHECKED + {"recompute": RECOMPUTE_CHECKED, "blind": BLIND_CHECKED,
+                                    "sim": SIM_CHECKED}[mode]
+        rendered = json.dumps(output, sort_keys=True)
+        if "forbidden_tokens" in expected and mode in ("recompute", "blind"):
+            for token in expected["forbidden_tokens"]:
+                if re.search(r"\b%s\b" % re.escape(token), rendered):
+                    problems.append("forbidden_tokens: %r appears in the output" % token)
+        if mode == "recompute":
+            if "series_verdict" in expected:
+                _check_value("series_verdict", expected["series_verdict"], output["series_verdict"], tol, problems)
+            if "metrics" in expected:
+                _check_value("metrics", expected["metrics"], output["metrics"], tol, problems)
+            if isinstance(expected.get("rows"), list):
+                _check_value("rows", sorted(expected["rows"]), sorted(output["rows"]), tol, problems)
+            elif "rows" in expected:
+                problems.append("rows: expected a list")
+        elif mode == "blind":
+            if "blind_sd" in expected:
+                if not any(abs(x - expected["blind_sd"]) <= tol for x in _numbers(output)):
+                    problems.append("blind_sd: %r is not among the numeric values of the output"
+                                    % expected["blind_sd"])
+            for prefix in expected.get("forbidden_key_prefixes", []):
+                bad = sorted({k for k in _keys(output) if str(k).startswith(prefix)})
+                if bad:
+                    problems.append("forbidden_key_prefixes: keys %s start with %r" % (bad, prefix))
+        else:
+            rate = output["false_slower_rate"]
+            if "max_false_slower_rate" in expected and not rate <= expected["max_false_slower_rate"]:
+                problems.append("max_false_slower_rate: simulated %.5f > %r"
+                                % (rate, expected["max_false_slower_rate"]))
+            for key in ("runs", "seed"):
+                if key in expected and expected[key] != output[key]:
+                    problems.append("%s: expected %r, simulation ran with %r" % (key, expected[key], output[key]))
+    for key in expected:
+        if key not in checked:
+            skipped.append("expected key %r not checked (%s)"
+                           % (key, mode if output is not None else "refused or malformed input"))
 
 
-def cmd_golden(path, tol):
+def run_case(case, tol):
+    """Return (problems, skipped) for one golden case.
+
+    problems: reasons the case FAILED.  skipped: expectations or argv flags this
+    tool did not check; a case without problems but with skipped entries is
+    SKIPPED, not passed.
+    """
+    problems, skipped = [], []
+    expected = _pick(case, ("expected", "expect")) or {}
+    tol = case.get("tol", tol)
+    opts, unknown = parse_case_argv(case.get("argv"))
+    for token in unknown:
+        skipped.append("argv %r not understood" % token)
+    primary = case["raw_text"] if "raw_text" in case else _pick(case, ("input", "series", "series_json"))
+    if primary is None:
+        return ["case has no 'input'/'series'/'raw_text' (unrecognised case format)"], skipped
+    inputs = [("", primary)]
+    if "series_b" in case:
+        inputs.append(("series_b (%s): " % case.get("series_b_label", "variant"), case["series_b"]))
+    for label, series in inputs:
+        local_problems, local_skipped = [], []
+        mode, output, got_exit, message = _evaluate(series, opts)
+        _check_expected(expected, mode, output, got_exit, message, tol, local_problems, local_skipped)
+        problems.extend(label + p for p in local_problems)
+        for item in local_skipped:
+            if item not in skipped:
+                skipped.append(item)
+    return problems, skipped
+
+
+def cmd_golden(path, tol, allow_skips=False):
     doc = load_json(path)
     cases = _case_list(doc)
-    passed = 0
+    passed = skipped_count = failed = 0
     for name, case in cases:
-        problems = run_case(case, tol)
+        problems, skipped = run_case(case, tol)
         if problems:
+            failed += 1
             print("FAIL %s: %s" % (name, "; ".join(problems)))
+        elif skipped:
+            skipped_count += 1
+            print("SKIPPED %s: %s" % (name, "; ".join(skipped)))
         else:
             passed += 1
-    print("cases: %d passed: %d" % (len(cases), passed))
-    return 0 if passed == len(cases) and cases else 1
+    print("cases: %d passed: %d skipped: %d failed: %d" % (len(cases), passed, skipped_count, failed))
+    if skipped_count:
+        print("NOT FULLY VERIFIED: %d case(s) carry expectations this tool does not check%s"
+              % (skipped_count, " (allowed by --allow-skips)" if allow_skips else ""))
+    ok = bool(cases) and failed == 0 and (skipped_count == 0 or allow_skips)
+    return 0 if ok else 1
 
 
 # --------------------------------------------------------------------- main
@@ -591,6 +812,14 @@ def build_parser():
     p_golden = sub.add_parser("golden", help="run golden series cases against this implementation")
     p_golden.add_argument("series_cases")
     p_golden.add_argument("--tol", type=float, default=COMPARE_TOL)
+    p_golden.add_argument("--allow-skips", action="store_true",
+                          help="exit 0 although some cases carry unchecked expectations")
+    p_blind = sub.add_parser("blind-sd", help="sd of l of the first 6 valid pairs, no mean")
+    p_blind.add_argument("series_json")
+    p_sim = sub.add_parser("simulate-null", help="false-SLOWER rate under the null (E8)")
+    p_sim.add_argument("series_json")
+    p_sim.add_argument("--runs", type=int, default=20000)
+    p_sim.add_argument("--seed", type=int, default=1)
     return parser
 
 
@@ -605,7 +834,14 @@ def main(argv=None):
             return 0
         if args.command == "compare":
             return cmd_compare(args.evaluator_output, args.series_json, args.tol)
-        return cmd_golden(args.series_cases, args.tol)
+        if args.command == "blind-sd":
+            print(json.dumps(blind_sd(load_json(args.series_json)), indent=2, sort_keys=True))
+            return 0
+        if args.command == "simulate-null":
+            print(json.dumps(simulate_null(load_json(args.series_json), args.runs, args.seed),
+                             indent=2, sort_keys=True))
+            return 0
+        return cmd_golden(args.series_cases, args.tol, args.allow_skips)
     except Refused as exc:
         print("REFUSED: %s" % exc, file=sys.stderr)
         return 2

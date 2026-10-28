@@ -346,6 +346,141 @@ class GoldenTests(TempFiles):
         self.assertEqual(code, 1)
         self.assertIn("cases: 2 passed: 1", stdout)
 
+    def golden(self, cases, *flags):
+        """Run the golden sub-command on a list of cases; returns (code, stdout)."""
+        code, stdout, _ = run_cli("golden", self.write("g.json", {"cases": cases}), *flags)
+        return code, stdout
+
+    def test_raw_text_malformed_input_case_is_checked_for_exit_3(self):
+        good = {"name": "truncated", "argv": [], "basis": "x", "raw_text": '{"machine": "server", "N": 30, "pairs": [',
+                "expected": {"exit": 3}}
+        wrong = dict(good, name="wrong", expected={"exit": 0})
+        parses = dict(good, name="parses", raw_text=json.dumps(make_series(uniform([1.0] * 30))),
+                      expected={"exit": 0, "series_verdict": "NOT_MET"})
+        code, stdout = self.golden([good, parses])
+        self.assertEqual(code, 0, stdout)
+        self.assertIn("cases: 2 passed: 2 skipped: 0 failed: 0", stdout)
+        code, stdout = self.golden([good, wrong])
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL wrong: exit: expected 0, recomputed 3", stdout)
+
+    def test_unchecked_expected_key_or_argv_flag_is_skipped_not_passed(self):
+        series = make_series(uniform(alternating(0.05, 0.002, 30)))
+        ok = {"name": "ok", "series": series, "expected": {"series_verdict": "MET"}}
+        unknown_key = {"name": "unk_key", "series": series,
+                       "expected": {"series_verdict": "MET", "some_future_key": 1}}
+        unknown_flag = {"name": "unk_flag", "series": series, "argv": ["--frobnicate"],
+                        "expected": {"series_verdict": "MET"}}
+        code, stdout = self.golden([ok, unknown_key, unknown_flag])
+        self.assertEqual(code, 1, stdout)                      # not fully verified
+        self.assertIn("cases: 3 passed: 1 skipped: 2 failed: 0", stdout)
+        self.assertIn("SKIPPED unk_key", stdout)
+        self.assertIn("some_future_key", stdout)
+        self.assertIn("SKIPPED unk_flag", stdout)
+        self.assertIn("NOT FULLY VERIFIED", stdout)
+        code, stdout = self.golden([ok, unknown_key], "--allow-skips")
+        self.assertEqual(code, 0, stdout)
+        self.assertIn("cases: 2 passed: 1 skipped: 1 failed: 0", stdout)
+        # a failure outranks a skip, and --allow-skips never hides a failure
+        bad = dict(unknown_key, name="bad", expected={"series_verdict": "FAILED", "some_future_key": 1})
+        code, stdout = self.golden([bad], "--allow-skips")
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 1 passed: 0 skipped: 0 failed: 1", stdout)
+
+    def test_forbidden_tokens_are_checked_on_the_printed_output(self):
+        screening = make_series(uniform(alternating(0.05, 0.002, 29)), n_planned=30)
+        ok = {"name": "no_pass", "series": screening,
+              "expected": {"series_verdict": "SCREENING", "forbidden_tokens": ["PASS", "TIE"]}}
+        leaks = {"name": "leaks", "series": screening,
+                 "expected": {"series_verdict": "SCREENING", "forbidden_tokens": ["SCREENING"]}}
+        code, stdout = self.golden([ok, leaks])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 2 passed: 1 skipped: 0 failed: 1", stdout)
+        self.assertIn("forbidden_tokens: 'SCREENING' appears", stdout)
+
+    def test_mention_of_a_refusal_is_checked(self):
+        mixed = make_series(uniform([1.0] * 30))
+        for i, pair in enumerate(mixed["pairs"]):
+            pair["ours_build_id"] = "b%d" % (i % 2)
+        right = {"name": "right", "series": mixed, "expected": {"exit": 2, "mention": "ours_build_id"}}
+        wrong = {"name": "wrong", "series": mixed, "expected": {"exit": 2, "mention": "cache_state"}}
+        code, stdout = self.golden([right, wrong])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 2 passed: 1 skipped: 0 failed: 1", stdout)
+        self.assertIn("mention: expected the message to mention 'cache_state'", stdout)
+
+    def test_series_b_variant_is_recomputed_and_must_meet_the_same_expectation(self):
+        good = make_series(uniform(alternating(0.05, 0.002, 30)))
+        bad = make_series(uniform(alternating(-0.05, 0.002, 30)))
+        same = {"name": "same", "series": good, "series_b": good, "series_b_label": "copy",
+                "expected": {"series_verdict": "MET"}}
+        differs = {"name": "differs", "series": good, "series_b": bad, "series_b_label": "other",
+                   "expected": {"series_verdict": "MET"}}
+        code, stdout = self.golden([same, differs])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 2 passed: 1 skipped: 0 failed: 1", stdout)
+        self.assertIn("series_b (other): series_verdict", stdout)
+
+    def test_look_flag_restricts_the_series_to_the_look(self):
+        series = make_series(uniform(alternating(-0.2, 0.01, 24)), n_planned=30)
+        look1 = {"name": "look1", "series": series, "argv": ["--look", "1"], "expected": {"series_verdict": "FAILED"}}
+        too_few = {"name": "too_few", "series": make_series(uniform(alternating(-0.2, 0.01, 11)), n_planned=30),
+                   "argv": ["--look", "1"], "expected": {"exit": 3}}
+        bad_look = {"name": "bad_look", "series": series, "argv": ["--look", "3"], "expected": {"exit": 3}}
+        code, stdout = self.golden([look1, too_few, bad_look])
+        self.assertEqual(code, 0, stdout)
+        self.assertIn("cases: 3 passed: 3 skipped: 0 failed: 0", stdout)
+
+    def test_blind_sd_value_and_absence_of_a_mean_are_checked(self):
+        series = make_series(uniform(alternating(0.05, 0.002, 30)))
+        sd6 = 0.002 * math.sqrt(1.2)       # six values 0.05 +- 0.002, three of each, sample sd
+        ok = {"name": "ok", "series": series, "argv": ["--blind-sd"],
+              "expected": {"blind_sd": sd6, "forbidden_key_prefixes": ["mean"]}}
+        wrong_value = dict(ok, name="wrong_value", expected={"blind_sd": sd6 * 1.001})
+        has_prefix = dict(ok, name="has_prefix", expected={"blind_sd": sd6, "forbidden_key_prefixes": ["sd"]})
+        code, stdout = self.golden([ok, wrong_value, has_prefix])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 3 passed: 1 skipped: 0 failed: 2", stdout)
+        self.assertIn("FAIL wrong_value: blind_sd", stdout)
+        self.assertIn("FAIL has_prefix: forbidden_key_prefixes", stdout)
+        code, stdout, _ = run_cli("blind-sd", self.write("s.json", series))
+        self.assertEqual(code, 0)
+        self.assertNotIn("mean", stdout)
+
+    def test_blind_key_without_the_flag_is_skipped(self):
+        series = make_series(uniform(alternating(0.05, 0.002, 30)))
+        case = {"name": "no_flag", "series": series, "expected": {"series_verdict": "MET", "blind_sd": 0.002}}
+        code, stdout = self.golden([case])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 1 passed: 0 skipped: 1 failed: 0", stdout)
+
+    def test_null_simulation_is_run_and_its_arguments_are_compared(self):
+        series = make_series(uniform(alternating(0.0, 0.01, 30)))
+        argv = ["--simulate-null", "--runs", "2000", "--seed", "7"]
+        ok = {"name": "ok", "series": series, "argv": argv,
+              "expected": {"max_false_slower_rate": 0.05, "runs": 2000, "seed": 7}}
+        too_strict = dict(ok, name="too_strict", expected={"max_false_slower_rate": 0.0001})
+        wrong_seed = dict(ok, name="wrong_seed", expected={"max_false_slower_rate": 0.05, "seed": 8})
+        code, stdout = self.golden([ok, too_strict, wrong_seed])
+        self.assertEqual(code, 1)
+        self.assertIn("cases: 3 passed: 1 skipped: 0 failed: 2", stdout)
+        self.assertIn("FAIL too_strict: max_false_slower_rate", stdout)
+        self.assertIn("FAIL wrong_seed: seed: expected 8", stdout)
+        code, stdout, _ = run_cli("simulate-null", self.write("s.json", series), "--runs", "2000", "--seed", "7")
+        self.assertEqual(code, 0)
+        first = json.loads(stdout)
+        code, stdout, _ = run_cli("simulate-null", self.write("s.json", series), "--runs", "2000", "--seed", "7")
+        self.assertEqual(json.loads(stdout), first)                 # deterministic for a seed
+        self.assertTrue(0.0 < first["false_slower_rate"] < 0.05, first)
+
+    @unittest.skipUnless(os.path.exists(os.path.join(HERE, "golden", "series_cases.json")),
+                         "STRA-310 golden file not present on this branch")
+    def test_real_golden_file_has_no_failed_and_no_skipped_case(self):
+        path = os.path.join(HERE, "golden", "series_cases.json")
+        code, stdout, _ = run_cli("golden", path)
+        self.assertEqual(code, 0, stdout)
+        self.assertRegex(stdout, r"cases: (\d+) passed: \1 skipped: 0 failed: 0")
+
 
 class IndependenceTests(unittest.TestCase):
     def test_no_import_of_the_evaluator_modules(self):
