@@ -368,7 +368,8 @@ class TestCapture(unittest.TestCase):
         self.assertEqual(rec["software"]["driver_version"], "570.123")
         self.assertEqual(rec["power_sample_summary"]["power_max_limit_w"], 575)
         self.assertEqual(rec["power_sample_summary"]["gap_count"], 0)
-        self.assertEqual(rec["power_sample_summary"]["min_w"], 118)
+        # D251-1: min / max / mean are the ENFORCED LIMIT series (130 W), not the draw (118..121 W in this fixture)
+        self.assertEqual((rec["power_sample_summary"]["min_w"], rec["power_sample_summary"]["max_w"], rec["power_sample_summary"]["mean_w"]), (130, 130, 130))
         self.assertEqual(validate(run.out).returncode, 0)
 
     def test_unreadable_machine_facts_exit_3(self):
@@ -398,6 +399,70 @@ class TestCapture(unittest.TestCase):
         r = run.run()
         self.assertEqual(r.returncode, 3, r.stderr)
         self.assertIn("thresholds_sha256", r.stderr)
+
+    def test_power_summary_is_the_enforced_limit_not_the_draw(self):  # D251-1, both sampler shapes
+        for comma in (False, True):
+            with self.subTest(comma=comma):
+                # constant 130 W limit; draw 118..121 W (from power_text) and, in the second run, a wide 60..120 W draw
+                text = power_text(comma=comma, header_extra=not comma)
+                text = text.replace("118.0", "60.0").replace("121.0", "120.0")
+                run = Run(self, power=text)
+                r = run.run(path_dir=make_smi_shim(self) if comma else None)
+                self.ok(r)
+                ps = run.record()["power_sample_summary"]
+                self.assertEqual((ps["min_w"], ps["max_w"], ps["mean_w"]), (130, 130, 130))
+                self.assertEqual(ps["power_limit_source"], "enforced.power.limit")
+                self.assertIs(ps["power_limit_changed"], False)
+                self.assertNotIn("draw", " ".join(ps))  # schema v1 has no draw field; the draw is not stored in the record
+                self.assertIn("power draw (informational, not in the record) min 60", r.stdout)
+                self.assertEqual(validate(run.out).returncode, 0)
+
+    def test_power_summary_follows_a_moving_limit(self):  # D251-1: min / max / mean of the limit samples
+        run = Run(self, power=power_text(limits=("130.0", "110.0")))  # two samples at 130, two at 110
+        self.ok(run.run())
+        ps = run.record()["power_sample_summary"]
+        self.assertEqual((ps["min_w"], ps["max_w"], ps["mean_w"]), (110, 130, 120))
+        self.assertIs(ps["power_limit_changed"], True)
+        self.assertEqual(validate(run.out).returncode, 0)
+
+    def test_owner_attestation_is_carried_through_when_supplied(self):  # D251-4
+        att = {"present": True, "identifier": "owner-turbo-unlocked-20261028", "time_utc": "2026-10-28T12:00:00Z"}
+        run = Run(self, meta_edit=lambda m: m.update({"owner_attestation": att}))
+        r = run.run()
+        self.ok(r)
+        self.assertEqual(run.record()["hardware"]["owner_attestation"], att)
+        self.assertNotIn("no owner_attestation", r.stderr)
+        self.assertEqual(validate(run.out).returncode, 0)
+
+    def test_owner_attestation_absent_is_not_invented_and_not_required(self):  # D251-4: a server record needs none
+        run = Run(self)
+        r = run.run()
+        self.ok(r)
+        self.assertEqual(run.record()["hardware"]["owner_attestation"], {"present": False, "identifier": None, "time_utc": None})
+        self.assertIn("no owner_attestation", r.stderr)
+        self.assertEqual(validate(run.out).returncode, 0)
+
+    def test_owner_attestation_with_a_wrong_shape_exits_3(self):
+        bad = ({"present": True, "identifier": None, "time_utc": None}, {"present": False, "identifier": "x", "time_utc": None}, {"present": "yes"},
+               {"present": True, "identifier": "x", "time_utc": "2026-10-28T12:00:00Z", "extra": 1}, "owner")
+        for att in bad:
+            with self.subTest(att=att):
+                run = Run(self, meta_edit=lambda m, a=att: m.update({"owner_attestation": a}))
+                r = run.run()
+                self.assertEqual(r.returncode, 3, r.stderr)
+                self.assertIn("owner_attestation", r.stderr)
+                self.assertFalse(os.path.exists(run.out))
+
+    def test_countable_and_invalid_reasons_are_the_pending_placeholders(self):  # D251-2: documented seam, schema v1 allows no null
+        run = Run(self)
+        self.ok(run.run())
+        rec = run.record()
+        self.assertIs(rec["countable"], False)
+        self.assertEqual(rec["invalid_reasons"], [])
+        with open(CAPTURE, encoding="utf-8") as f:
+            doc = f.read().split('"""')[1]
+        self.assertIn("pending", doc)
+        self.assertIn("STRA-316", doc)
 
 
 if __name__ == "__main__":
