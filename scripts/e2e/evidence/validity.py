@@ -16,6 +16,9 @@ INTERFACE v1
   exit 0 = result produced; 2 = ledger/manifest refusal (the offending run ids are named on stdout and stderr);
   3 = malformed input (also an incomplete pair or a command-line usage error).
 
+Machine: the `--machine` argument (the same one that selects the E2(1) laptop/server power rules) also selects the E2(2) rule: the owner
+attestation is required on laptop pairs only (ATTESTATION_MISSING / OWNER); a server pair needs none and a present one is ignored.
+
 Reason codes: POWER, WORKLOAD, CACHE, INFRASTRUCTURE, ATTESTATION_MISSING, FOREIGN_LOAD, COUNTABLE_MISMATCH.
 Events: RERUN (attributable infrastructure failure, build-id mismatch, vanilla failure not attributable up to the cap), OWNER (missing
 attestation, third non-attributable vanilla failure of a slot), FAIL (ours failure not attributable; the series stops FAILED).
@@ -246,11 +249,12 @@ def derive_pair(number, recs, fails, machine, sched, arms):
     reasons, events = set(), []
     if _power_findings(machine, dict((a, r.get("power_sample_summary")) for a, r in recs.items())):
         reasons.add("POWER")
-    for r in recs.values():  # E2(2): checked present, not measured
-        att = get_path(r, "hardware.owner_attestation")
-        if not isinstance(att, dict) or att.get("present") is not True:
-            reasons.add("ATTESTATION_MISSING")
-            events.append("OWNER")
+    if machine == "laptop":  # E2(2), BA decision after Train A QA (comment 9dcb717a): laptop pairs only; a server pair needs none and ignores one
+        for r in recs.values():  # checked present, not measured
+            att = get_path(r, "hardware.owner_attestation")
+            if not isinstance(att, dict) or att.get("present") is not True:
+                reasons.add("ATTESTATION_MISSING")
+                events.append("OWNER")
     if _workload_findings(recs):
         reasons.add("WORKLOAD")
     if _cache_findings(recs, sched):
