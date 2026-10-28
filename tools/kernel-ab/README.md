@@ -12,8 +12,11 @@ production, and Python is used offline only (`verify_manifest.py`, standard libr
 | `cpp/avxvnni_probe.cpp` | the engine's own `STRATA_HAVE_AVXVNNI_INTRINSICS` probe, run by the Makefile |
 | `verify_manifest.py` | the KAB1 reader rule (exit 0 / 1 / 2) |
 | `smoke.sh` | build, gen, verify, negative tests, poolcheck in one command; last line `SMOKE OK` |
+| `cpp/kab_time.cpp` | the `time` sub-command (STRA-317); `#include`d by `kab.cpp`, one translation unit |
+| `aa.sh` | the C++ A/A control: N rounds of two fresh `kab time` processes, per-round ratios only (STRA-317) |
+| `time_smoke.sh` | STRA-317 acceptance in one command (time, verify, A/A); last line `TIME SMOKE OK` |
 
-The `time` mode (resident / streamed regimes, A/A, clock calibration) is **not** here: it is STRA-317 (S0.8a2).
+The `time` mode (resident / streamed regimes, clock calibration, A/A control) is STRA-317 (S0.8a2): section "Timing" below.
 The Rust half (`examples/kernel_ab.rs`, reader, comparison, alternation) is STRA-289.
 
 ## Why a Makefile and not CMake
@@ -122,6 +125,45 @@ the C++ `ExpertJobMulti.nt`; the dispatch keys on `nt` (`mt_min`, #152), so the 
 
 ## Not covered here
 
-* Timing, A/A, clock calibration, regimes: STRA-317. Rust reader, comparison, alternation: STRA-289. MSVC build: STRA-255.
+* Rust reader, comparison, alternation: STRA-289; the Rust `time` mode: STRA-318. MSVC build: STRA-255. The A/A class (slower/equal/faster): STRA-313.
 * Row types outside the KAB1 list (the K-quants, NVFP4, the trellis types, IQ2_XXS / IQ2_XS / IQ1_*): not generated.
 * CMake itself was not run (see above). `GGML_NATIVE=ON` ties the ggml-cpu half to the build host's CPU.
+
+## Timing (`kab time`, `aa.sh`; STRA-317 / S0.8a2)
+
+```
+<dir>/kab time --run-dir D --case <id> --slices N --pin <cpu> --out F.json [--slice-ms 60] [--regime both|resident|streamed] [--llc-bytes B]
+bash tools/kernel-ab/aa.sh D <case> <rounds> <seed> <cpu>        # env: E2E_ROOT, KAB, AA_CELL=avx512|avx2, AA_SLICES, AA_SLICE_MS, AA_OUT
+bash tools/kernel-ab/time_smoke.sh                               # time + verify_manifest + A/A (TS_ROUNDS shortens the A/A)
+```
+
+The command line is the same as the Rust half's (STRA-318), so one runner can alternate both programs. `D` is never written to
+(`verify_manifest.py D` still prints `OK` after a run); `F.json` and the A/A output go next to it, outside the repository.
+
+* **What is timed.** One routed expert for the case's `rows` tokens: the activation quantization, the gate/up rows + SwiGLU, the hidden
+  quantization and the down rows, i.e. the stage sequence of `compose_expert()` (same code path, kernels unchanged) with all scratch
+  pre-allocated. `selfcheck_bitwise_equal_compose_expert` in the output proves, before any slice, that its output equals the reference
+  composition's on the resident copy and the first/last streamed copy. Pool = 1 worker: one thread, pinned with `sched_setaffinity` to
+  `--pin` (verified with `sched_getcpu` before every slice; a migrated slice makes the run exit 3). Buffers and scratch are 4096-aligned.
+* **Regimes** (both in one run by default, labelled `RESIDENT` / `STREAMED` in `regimes[]`): RESIDENT cycles one copy of the expert;
+  STREAMED cycles K distinct 4096-aligned copies with K x stride >= 2 x the last-level cache of the pinned CPU, read at run time from
+  `/sys/devices/system/cpu/cpu<pin>/cache/index*/size` (the highest-level data/unified cache; `--llc-bytes` overrides and is recorded).
+  The factor 2 is a design choice recorded in the file, not a drop threshold. STREAMED does one untimed pass over all copies first.
+* **Slices.** Each slice runs calls for `--slice-ms` (default 60, `tq_cpu_parity.cpp:461`), at least 2, and records monotonic ns (`CLOCK_MONOTONIC`)
+  and TSC ticks (lfence-serialised `rdtsc`) per call, plus the dependent-add core-clock calibration before and after.
+* **Dropped slices.** The method and the constant are `tq_cpu_parity --bench`'s: `core_ghz()` (`tq_cpu_parity.cpp` lines 273-284) and
+  `time_slice()` (lines 290-304); a slice is dropped when `std::fabs(g1 - g0) > 0.05 * g0`, i.e. the clock moved by more than 5 percent
+  (**`engine/strata/src/kernels/cpu/tq_cpu_parity.cpp`, line 303**, copied, no new threshold). `slices[]` holds the kept slices, `dropped[]`
+  the dropped ones, `dropped_count` and `slices_kept` the counts; the median of the kept slices is in `median_ns_per_call` / `median_tsc_per_call`.
+* **Recorded in `F.json`**: `manifest_sha256` and the case's `input_sha256` (checked against the manifest before use; a mismatch refuses the run), `tree`
+  (`avx512` | `avx2`, from `cpu_avx512_ok()`) with its probes, `effective_env` (every `STRATA_*` / `LELEKA_*` variable the process saw),
+  the pin (CPU, `thread_siblings_list`, sibling CPU, the sibling's and the pin's busy fraction from `/proc/stat` over the run, governor, boost, load average at start and end),
+  `clock_calibration` (method, the cited drop rule with file and line, GHz at start and end, `tsc_invariant`), and the build record of `kab`.
+* **The runner scrubs the environment**, not `kab time`: `aa.sh` removes every `STRATA_*` and `LELEKA_*` variable and sets only what the cell needs
+  (`AA_CELL=avx2` sets `STRATA_FORCE_AVX2=1`, which `expert_layout.cpp cpu_avx512_ok()` honours; the default cell `avx512` sets nothing).
+* **Exit codes**: 0 ok; 1 usage / refused input; 3 a regime kept no slice, or a slice migrated off the pin; 4 the final output differs from the reference.
+* **A/A (`aa.sh`).** A seeded schedule (balanced a-first / b-first, SplitMix64 Fisher-Yates) is written to `schedule.tsv` before the first run; each round runs two
+  fresh `kab time` processes in that order; `ratios.tsv` holds exactly `<rounds>` data lines (`#` lines are comments) with, per regime, the ratio of the
+  median slice ns of process b over process a. No verdict and no class: the A/A class belongs to the S0.10b classifier (STRA-313).
+* **Noise.** On a shared host the numbers are not evidence by themselves; every record carries the load average and the SMT sibling's busy fraction.
+  The leaf's acceptance is correctness (builds, runs, shape of the records), not a timing claim.

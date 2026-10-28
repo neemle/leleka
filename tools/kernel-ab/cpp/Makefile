@@ -130,7 +130,8 @@ $(BUILD)/libstrata_kernels_cpu.a: $(KOBJ)
 	rm -f $@ && ar rcs $@ $^
 
 # ---- the driver ----------------------------------------------------------------------------------------------------------
-$(BUILD)/kab.o: kab.cpp $(GG)/include/ggml.h | $(BUILD)/dirs.stamp
+# kab_time.cpp (STRA-317, the `time` sub-command) is #included by kab.cpp: one translation unit
+$(BUILD)/kab.o: kab.cpp kab_time.cpp $(GG)/include/ggml.h | $(BUILD)/dirs.stamp
 	$(CXX) $(STRATA_CXX_FLAGS) $(STRATA_INC) -MMD -MP -Wall -Wextra -c $< -o $@
 $(BUILD)/kab: $(BUILD)/kab.o $(BUILD)/libstrata_kernels_cpu.a $(BUILD)/libggml-cpu.a $(BUILD)/libggml-base.a
 	$(CXX) -O3 $< -o $@ -L$(BUILD) -lstrata_kernels_cpu -lggml-cpu -lggml-base -pthread -lm
