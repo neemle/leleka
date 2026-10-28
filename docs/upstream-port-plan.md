@@ -287,6 +287,47 @@ Measure first, all model-free (nothing needs a model load): the T distribution a
 the overlap bound of `SIDE_MIXER` / `SH_FORK` (a/b-sized kernels beside a qkv-sized MMVQ on 170 SMs); upstream's `decode_cluster_parity --bench` on 248,320 logits; `window_moe_gu_16` / `window_moe_down_20`
 against the sub16/sub8 kernels with random blobs, 30 groups, cold weights (gates the biggest item); `mmvq_il_parity --bench` on the 5090 with our shapes and T from 4 to 8.
 
+### Closing the host gaps between dependent phases: three bit-identical changes (2026-10-28)
+
+The CUPTI anatomy named four host-side gaps per 8192-token chunk. Three were taken, each behind its own switch (all on by default now, `=0` restores the old path;
+replay arm flags `!qpf/!noqpf`, `!gpool/!nogpool`, `!mspan/!nomspan`). The fourth, the route readback, cannot be overlapped as proposed: the router of layer k reads the residual
+that layer k-1 writes, so there is no earlier GPU work to hide the readback under; only the host work after it (grouping, spans, gather issue) can shrink.
+
+| step | switch | what changed | where the time was |
+|---|---|---|---|
+| (a) QSA prefix-copy overlap | `LELEKA_PREFILL_QSA_PREFETCH` | the 147 MB prior-KV prefix copy of a QSA layer starts at the beginning of the layer on a side stream (event after the compute stream's last write of the shared stage, copy, event the layer's own `copy_prefix` waits on) instead of in the compute stream between indexer and attention. No second stage is needed: the arena stage is free when the layer starts. Same bytes, same spans, earlier. | `qsa_index_scan -> kv_guard`, 62 ms/chunk |
+| (b) GDN state pool | `LELEKA_PREFILL_GDN_POOL` | the two 3.1 MB buffers per GDN layer and chunk (ping-pong scratch, mirror spare) come from a pool of four instead of cuMemAlloc + cuMemFree (144 driver calls per chunk, each free a device-wide synchronization), and the downloaded state is scanned for finiteness once instead of twice. | `gdn_prefill_finite -> gr_scan`, `cuMemAlloc` gaps (18 ms) |
+| (c) MoE span cache | `LELEKA_PREFILL_MOE_SPAN_CACHE` | the resolved bank spans and formats of every admitted (layer, expert) are kept per bank (same lifetime as the finite-admission bitmap, keyed by the bank address); a later chunk skips the per-expert binding walk (`moe.spans`, 26 ms/chunk). `bank.eligible` and the format-equality check still run per expert. | `moe_prefill_finite -> mmq_zero` |
+
+Not done: a deferred (asynchronous) state download for the GDN layer end. `GdnPrior` owns the host values and is staged into the transaction before the next layer starts, so a deferral needs a lazy prior or a second ownership
+chain; with the pool and the single scan the remaining boundary cost is the 3.1 MB synchronous download per layer (about 0.3 ms x 36).
+
+**Identity (gate I).** Final residual hash of every prefill chunk (`LELEKA_TRACE_PREFILL_R`) and the top-16 rows of the teacher-forced decode, replay arms in one process each (a third fresh stack in one process fails with `HostAllocation`, so
+the 256k job runs two arms per process):
+* `945-codex-crm` (84 requests of 10k-70k tokens, chunk 2048): arms B (all off), P, G, M (one switch each), ALL: `cmp_rhash` IDENTICAL on 108 / 108 chunks for P, G, M and ALL; 4,135 top-16 rows per arm with d_top1 and dmax16 exactly 0.0, 0 argmax flips.
+* `night5-long-256k` (5 requests 45k-243k, chunk 8192, grid 8192, sized per-layer slots, decode capped at 48 tokens): B1 against A1, A2, B2, P, G, M, B3: IDENTICAL on 34 / 34 chunks each; top-16 rows B1 vs A1: 242 rows, d = 0, flips 0.
+
+**Paired timing** (same replay, same process shape; `arm_prof.py` sums the prefill-chunk times of the PREFILL-PROFILE lines, positions >= 100k = 19 chunks, 141,844 tokens; B = all off, A = all on). The summed chunk time is stable to +-10 ms between repeats of the same arm; `sum_ttft` is not
+(the first arm of a process is 1-2 s slower than the second, see the table), so the chunk sums are the comparison and the TTFT sums are given for completeness:
+
+| arm (process order) | chunk sum all (ms) | chunk sum >= 100k (ms) | qsa >= 100k | moe >= 100k | gdn >= 100k | sum TTFT (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| B1 (1st of proc 1) | 66,366 | 36,859 | 9,168 | 12,199 | 8,151 | 68.4 |
+| A1 (2nd) | 63,455 | 35,817 | 8,600 | 11,807 | 8,050 | 65.0 |
+| A2 (1st of proc 2) | 64,639 | 35,826 | 8,600 | 11,782 | 8,110 | 66.5 |
+| B2 (2nd) | 64,875 | 36,864 | 9,171 | 12,233 | 8,109 | 66.4 |
+| B3 (2nd of proc 4) | 64,917 | 36,847 | 9,169 | 12,230 | 8,122 | 66.5 |
+| P (qpf only) | 65,641 | 36,363 | 8,600 | 12,224 | 8,164 | 67.6 |
+| G (gpool only) | 64,802 | 36,781 | 9,176 | 12,195 | 8,057 | 66.4 |
+| M (mspan only) | 65,385 | 36,489 | 9,170 | 11,838 | 8,159 | 67.3 |
+
+Reading: at >= 100k, B (3 repeats) 36,857 +- 9 ms, A (2 repeats) 35,817 / 35,826 ms: **-1.03 s = -2.8 %** of the prefill chunk time, split exactly as designed: (a) QSA -569 ms (-6.2 %), (c) MoE -430 ms (-3.5 %), (b) GDN -17..-77 ms (-0.2..-0.9 %, at the
+noise floor). Over all 34 chunks B is 64.9-66.4 s and A 63.5-64.6 s (the shorter chunks carry the first-arm effect). The single switches add up: P -494, G -76, M -368 ms at >= 100k. Sum TTFT of the five requests: B 66.5-68.4 s, A 65.0-66.5 s, about 1.3-3.4 s (2 %) lower, within the
+order effect, so the claim is the chunk-time one. The replay is the production shape (chunk 8192, sized slots) but with `LELEKA_TRACE_PREFILL_R=1` on in every arm and decode capped at 48 tokens; the real-stack 4-run A/B (`rest-e2e-ab2`, binary with the defaults on, before = the three switches `=0`) is queued; its numbers are not in this table.
+
+Hardware / software: RTX 5090 (driver 595.99), CUDA 13.2.2, Rust release test binary `rt-qpf3` (switch defaults off, env/arm override) for the table; `rt-qpf4` / `bin-e2e4` have the defaults on (the only difference). Model: Qwen3.8-Flash-Next IQ3_S + KAR L2, expert cache auto (sized per layer), prefix cache 6000 MiB.
+Scripts: `scripts/upstream-rest/jobs/rest-qpf-id2.sh`, `rest-qpf-256k.sh`, `rest-qpf-256k-b.sh`, `rest-e2e-ab2.sh`.
+
 ## Order of work and where it runs
 
 Phase 0 and 1.2 run on the laptop in WSL (tests) and are committed one by one on `claude/upstream-port`; GPU gates (R, I, Q) go through the server queue

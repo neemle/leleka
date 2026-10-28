@@ -482,7 +482,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
     /// The device image of `prior` when this mirror holds exactly that state (identity of the producing state, never a
     /// position): the buffer moves to the caller and a fresh one takes its place, so the chunk starts from the very bytes
     /// it downloaded as `prior` instead of converting and uploading them again. `adopt_chunk` releases the stand-in.
-    pub(super) fn take_resident_for(&mut self, prior: &GdnPrior) -> Result<Option<DeviceBuffer<'ctx>>> {
+    pub(super) fn take_resident_for(&mut self, prior: &GdnPrior, cache: &super::DenseWeightCache<'ctx>) -> Result<Option<DeviceBuffer<'ctx>>> {
         if self.failed.get()
             || !prior.mirror_admits(&self.binding, self.layer)
             || !self.key.as_ref().is_some_and(|key| key.matches(prior))
@@ -490,7 +490,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         {
             return Ok(None);
         }
-        let spare = self.context.allocate(MIRROR_BYTES).map_err(driver_error)?;
+        let spare = cache.take_gdn_scratch(self.context, MIRROR_BYTES)?;
         self.key = None;
         Ok(self.buffer.replace(spare))
     }
@@ -501,6 +501,7 @@ impl<'ctx> GdnStateMirror<'ctx> {
         context: &Context<'_>,
         buffer: DeviceBuffer<'ctx>,
         prior: &GdnPrior,
+        cache: &super::DenseWeightCache<'ctx>,
     ) -> Result<()> {
         if self.failed.get()
             || !std::ptr::eq(self.context, context)
@@ -519,7 +520,8 @@ impl<'ctx> GdnStateMirror<'ctx> {
             let _ = self.release_buffer(buffer);
             return Err(Error::CudaExecution);
         };
-        if let Err(error) = self.release_buffer(old) {
+        if let Err(error) = cache.return_gdn_scratch(old) {
+            self.failed.set(true);
             let _ = self.release_buffer(buffer);
             return Err(error);
         }

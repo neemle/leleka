@@ -35,7 +35,7 @@ mod cache_strata_adaptive;
 #[path = "cache_original_prompt.rs"]
 mod cache_original_prompt;
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
-pub(crate) use cache_original_prompt::PREFILL_STREAM_OVERRIDE;
+pub(crate) use cache_original_prompt::{PREFILL_STREAM_OVERRIDE, set_span_cache_override};
 #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
 #[path = "cache_original_verify.rs"]
 mod cache_original_verify;
@@ -584,6 +584,10 @@ pub(crate) struct MoeWeightCache<'ctx> {
     /// chunk resolves the same expert's spans without rescanning ~2.3 MB per expert on the host.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
     original_finite_experts: [u64; 48 * 512 / 64],
+    /// `LELEKA_PREFILL_MOE_SPAN_CACHE`: the resolved bank spans and formats of every admitted (layer, expert), keyed like `original_finite_experts`
+    /// and valid for the same bank (its address is kept); a later chunk takes them without re-walking the binding (descriptors, bank spans).
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+    original_span_cache: (usize, Vec<Option<([leleka_model_format::qwen4exp::ResidentExpertBankSpan; 3], [MmqFormat; 3])>>),
     /// `LELEKA_ORIGINAL_SERVE_SEED`: routed rows per (layer, expert) the prompt chunks produced, collected from the host
     /// route counts the MoE stage already reads (no device work); `None` while no capture is requested.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -665,6 +669,8 @@ impl<'ctx> MoeWeightCache<'ctx> {
             original_prompt_metadata_bytes: 0,
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             original_finite_experts: [0; 48 * 512 / 64],
+            #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
+            original_span_cache: (0, Vec::new()),
             #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
             prompt_routing: None,
             routed_finite: None,
@@ -2516,6 +2522,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         {
             self.original_finite_experts = [0; 48 * 512 / 64];
+            self.original_span_cache = (0, Vec::new());
         }
         #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
         if let Some(bank) = self.original_expert_bank.take() {

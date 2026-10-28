@@ -1013,4 +1013,4 @@ pub use mapped_journal::{OriginalQsaMappedJournal,OriginalQsaMappedPrefix,Origin
 
 #[path="qsa_resident_transport.rs"]
 mod resident_transport;
-pub use resident_transport::OriginalQsaResidentTransport;
+pub use resident_transport::{OriginalQsaResidentTransport,set_qsa_prefetch_override};

@@ -80,6 +80,9 @@ pub(crate) struct DenseWeightCache<'ctx> {
     /// Idle GDN next-state finite guards (each owns a loaded module and a status word): a prompt chunk's GDN
     /// layer borrows one and gives it back, instead of loading the module once per layer and chunk.
     gdn_guards: RefCell<Vec<leleka_cuda_driver::GdnStateFiniteGuard<'ctx>>>,
+    /// Idle 3.1 MB GDN state buffers (`LELEKA_PREFILL_GDN_POOL`): the chunk device's ping-pong scratch and the mirror's spare used to be a
+    /// cuMemAlloc / cuMemFree pair each per GDN layer and chunk (4 driver calls x 36 layers, each free a device-wide synchronization).
+    gdn_scratch: RefCell<Vec<DeviceBuffer<'ctx>>>,
     gr_scratch: Option<RefCell<GrScratch<'ctx>>>,
     qsa_input: Option<RefCell<QsaInputScratch<'ctx>>>,
     qsa_keys: Option<RefCell<QsaIndexKeyCache<'ctx>>>,
@@ -397,6 +400,30 @@ impl<'ctx> DenseWeightCache<'ctx> {
             None => context.gdn_state_finite_guard().map_err(driver_error),
         }
     }
+    /// A 3.1 MB GDN state buffer: an idle pooled one when `LELEKA_PREFILL_GDN_POOL` is on, else a fresh allocation. Contents are never assumed.
+    pub(in crate::qwen_forward) fn take_gdn_scratch(&self, context: &'ctx Context<'ctx>, bytes: usize) -> Result<DeviceBuffer<'ctx>> {
+        if super::gdn::pool_enabled() {
+            let idle = self.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?.pop();
+            if let Some(buffer) = idle {
+                if buffer.len() == bytes {
+                    return Ok(buffer);
+                }
+                buffer.release().map_err(driver_error)?;
+            }
+        }
+        context.allocate(bytes).map_err(driver_error)
+    }
+    /// Give a GDN state buffer back: pooled (at most 4) when the switch is on, else released as before.
+    pub(in crate::qwen_forward) fn return_gdn_scratch(&self, buffer: DeviceBuffer<'ctx>) -> Result<()> {
+        if super::gdn::pool_enabled() {
+            let mut idle = self.gdn_scratch.try_borrow_mut().map_err(|_| Error::IdentityMismatch)?;
+            if idle.len() < 4 {
+                idle.push(buffer);
+                return Ok(());
+            }
+        }
+        buffer.release().map_err(driver_error)
+    }
     /// Give a guard back after a clean use; a failed one is closed instead.
     pub(in crate::qwen_forward) fn return_gdn_guard(
         &self,
@@ -451,6 +478,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             qsa_attention_workspace: None,
             gdn_verification: None,
             gdn_guards: RefCell::new(Vec::new()),
+            gdn_scratch: RefCell::new(Vec::new()),
             gr_scratch: None,
             qsa_input: None,
             qsa_keys: None,
@@ -1424,6 +1452,11 @@ impl<'ctx> DenseWeightCache<'ctx> {
         let mut error = self.mirror_failed.get().then_some(Error::CudaExecution);
         for guard in self.gdn_guards.take() {
             if let Err(e) = guard.close() {
+                error.get_or_insert(driver_error(e));
+            }
+        }
+        for buffer in self.gdn_scratch.take() {
+            if let Err(e) = buffer.release() {
                 error.get_or_insert(driver_error(e));
             }
         }

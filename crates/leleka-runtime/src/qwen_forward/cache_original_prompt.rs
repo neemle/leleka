@@ -40,6 +40,23 @@ fn native_format(key: MoeWeightDescriptor) -> Result<GdnNativeFormat> {
     }
 }
 
+
+/// `LELEKA_PREFILL_MOE_SPAN_CACHE` (on by default; `0` restores the walk): see `MoeWeightCache::original_span_cache`.
+pub(crate) fn span_cache_enabled() -> bool {
+    match SPAN_CACHE_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_MOE_SPAN_CACHE").map_or(true, |v| v != "0"))
+}
+static SPAN_CACHE_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+/// Per-arm override for the replay harness: 1 on, 0 off, -1 follow the environment.
+pub(crate) fn set_span_cache_override(value: i8) {
+    SPAN_CACHE_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit selected factory: real arena-backed MMQ, with no second
     /// X/weight/GU/H/Q8/Down payload bank or old host-window prefill owner.
@@ -197,6 +214,11 @@ impl<'ctx> MoeWeightCache<'ctx> {
         let mmq = self.mmq_workspace.as_mut().ok_or(Error::IdentityMismatch)?;
         let schedule = self.original_copy_schedule.as_mut().ok_or(Error::IdentityMismatch)?;
         let finite = &mut self.original_finite_experts;
+        let span_cache = &mut self.original_span_cache;
+        let span_cache_on = span_cache_enabled();
+        if span_cache_on && span_cache.0 != Rc::as_ptr(&bank) as usize {
+            *span_cache = (Rc::as_ptr(&bank) as usize, Vec::new());
+        }
         schedule.validate_context(self.context).map_err(driver_error)?;
         let context = self.context;
         let drain = Some(context as &dyn prof::Drain);
@@ -237,6 +259,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 let members = [(&bound, 0)];
                 let bit = layer.get() as usize * 512 + expert as usize;
                 let admitted = bit < 48 * 512 && finite[bit / 64] >> (bit % 64) & 1 == 1;
+                if span_cache_on && admitted
+                    && let Some((spans, format)) = span_cache.1.get(bit).and_then(Option::as_ref)
+                {
+                    // the same checks the walk below ends with, on the spans it resolved when this expert was admitted
+                    if !bank.eligible(spans) { return Err(Error::IdentityMismatch); }
+                    if routed_formats.is_some_and(|previous| previous != *format) { return Err(Error::IdentityMismatch); }
+                    routed_formats = Some(*format);
+                    sources.push(spans.clone());
+                    continue;
+                }
                 let ((span, scanned), format) = binding.with_moe_routed_source(&members, binding_error, |source| {
                     let roles = [MoeMatrixRole::Gate, MoeMatrixRole::Up, MoeMatrixRole::Down];
                     let operation = (|| {
@@ -274,6 +306,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
                 if scanned { finite[bit / 64] |= 1 << (bit % 64); }
                 if routed_formats.is_some_and(|previous| previous != format) { return Err(Error::IdentityMismatch); }
                 routed_formats = Some(format);
+                if span_cache_on && admitted && !scanned {
+                    if span_cache.1.is_empty() { span_cache.1.resize_with(48 * 512, || None); }
+                    span_cache.1[bit] = Some((span.clone(), format));
+                }
                 sources.push(span);
             }
             let outside = bank.metadata_bytes().checked_add(leleka_cuda_driver::OriginalPromptLeaseIdentity::metadata_bytes())

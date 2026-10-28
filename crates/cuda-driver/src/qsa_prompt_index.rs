@@ -252,6 +252,7 @@ mod device_index;
 #[path = "qsa_prompt_device.rs"]
 mod prompt_device;
 pub use prompt_device::{OriginalQsaPromptDevice,OriginalQsaDeviceSelection,OriginalQsaPromptWeights};
+pub(crate) use prompt_device::kv_stage_spans_of;
 
 #[path="qsa_resident_index.rs"]
 mod resident_index;

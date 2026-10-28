@@ -3250,6 +3250,7 @@ mod qsa_cluster;
 mod qsa_late;
 pub use qsa_late::set_override as set_qsa_late_override;
 pub use qsa_late::set_topk_override as set_qsa_topk_override;
+pub use qsa_prompt_kv::set_qsa_prefetch_override;
 pub use qsa_cluster::{requested as qsa_cluster_requested, set_override as set_qsa_cluster_override};
 pub use prefill_stage::{set_gdn_nostore_override as set_prefill_gdn_nostore_override, set_gdn_override as set_prefill_gdn_override};
 pub use native_prompt_device::{

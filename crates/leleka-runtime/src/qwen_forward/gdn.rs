@@ -854,6 +854,33 @@ fn upload<'a>(context: &'a Context<'_>, values: &[f32]) -> Result<DeviceBuffer<'
     buffer.copy_from_owned(bytes).map_err(driver_error)?;
     Ok(buffer)
 }
+/// `LELEKA_PREFILL_GDN_POOL` (on by default, `0` restores the allocation per layer): pooled 3.1 MB state buffers across GDN layers and chunks instead of an
+/// allocation and a free per layer, and one finite scan of the downloaded state instead of two. Same values, same refusals.
+pub(super) fn pool_enabled() -> bool {
+    match POOL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LELEKA_PREFILL_GDN_POOL").map_or(true, |v| v != "0"))
+}
+static POOL_OVERRIDE: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+/// Per-arm override of the pool switch for the replay harness: 1 on, 0 off, -1 follow the environment.
+pub(crate) fn set_pool_override(value: i8) {
+    POOL_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+fn download_unchecked(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
+    let size = count.checked_mul(4).ok_or(Error::Overflow)?;
+    let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(count).map_err(|_| Error::InputAllocation)?;
+    values.extend(bytes.as_chunks::<4>().0.iter().map(|word| f32::from_le_bytes(*word)));
+    if values.len() != count {
+        return Err(Error::InvalidDimension);
+    }
+    Ok(values.into_boxed_slice())
+}
 fn download(buffer: &DeviceBuffer<'_>, count: usize) -> Result<Box<[f32]>> {
     let size = count.checked_mul(4).ok_or(Error::Overflow)?;
     let bytes = buffer.copy_to_owned(size).map_err(driver_error)?;

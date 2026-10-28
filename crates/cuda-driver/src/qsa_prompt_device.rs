@@ -149,3 +149,4 @@ impl<'lease,'arena,'loan,'ctx> OriginalQsaDeviceSelection<'lease,'arena,'loan,'c
 #[path="qsa_resident_device.rs"]
 mod resident_device;
 pub use resident_device::{OriginalQsaResidentSelection,OriginalQsaResidentPromptDevice};
+pub(crate) use resident_device::kv_stage_spans_of;
