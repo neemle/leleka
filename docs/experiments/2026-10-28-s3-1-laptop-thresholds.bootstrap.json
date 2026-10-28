@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "thresholds_source": "BOOTSTRAP",
+  "power_limit_source": "enforced.power.limit",
+  "unreadable": {"preflight": "REFUSE", "run": "ABORT"},
+  "sampling": {
+    "interval_s": 1,
+    "nvidia_smi_timeout_s": 5,
+    "timeout_counts_as_missing_sample": true,
+    "stall_check_off_sampler_thread": true,
+    "confirm_samples": 1
+  },
+  "idle_preflight": {
+    "limit_min_w": 100,
+    "sw_power_cap_active_refuses": true,
+    "sw_thermal_slowdown_active_refuses": true,
+    "p5_refuses": true
+  },
+  "under_load": {
+    "power_limit_floor_w": 100,
+    "temperature_ceiling_c": 90,
+    "stall_gap_s": 10,
+    "oem_profile": {"pstate": "P5", "memory_clock_mhz_below": 2000, "throttle_reason_bits": [4, 32]}
+  },
+  "run": {"timeout_source": "caller_parameter", "cap_minutes": 15},
+  "cooldown": {"between_arms_s": 120, "after_abort_s": 600},
+  "retry": {"max_reruns_per_arm_slot": 1, "consecutive_invalid_pairs_end_block": 2},
+  "halt": {"on_events": ["BSOD", "UNEXPECTED_REBOOT", "STALL"], "scope": "ALL_LAPTOP_GPU_WORK"},
+  "resume": {
+    "requires_orchestrator_recorded_owner_inspection": true,
+    "source": "pair_ledger",
+    "interrupted_pair_invalid": true
+  },
+  "lock": {"method": "mkdir", "path": "$HOME/LAPTOP_GPU.lock", "one_gpu_job_at_a_time": true},
+  "preconditions": {"on_unmet": "STOP_NO_CHANGE_RECORD_OWNER_PRECONDITION_NOT_MET", "agent_may_change_settings": false},
+  "validity_band": {"limit_floor_w": 100, "arms_mean_limit_within_w": 10, "spread_within_arm_w": 20},
+  "records": {"must_carry": ["thresholds_source", "thresholds_sha256"], "countable_under_bootstrap": false},
+  "basis": {
+    "limit_floor_w": "recorded good run 110.0-126.6 W (docs/laptop-vs-vanilla.md section 11) against the bad event at 51 W (section 13)",
+    "floors": "scripts/laptop/monitor.sh and scripts/laptop/lap_run.sh at claude/merge-opt 2457d81",
+    "start_up_only": "BOOTSTRAP serves STRA-254 and STRA-292 until S3.7 supplies measured values; no countable pair is recorded under it"
+  }
+}
