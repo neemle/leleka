@@ -27,8 +27,12 @@ def n_for_turn(k):
 class FakeEngine:
     """POST /v1/responses -> SSE stream. reply(turn, n_requested) -> (text, output_tokens). Records every request body in .log (raw JSON text)."""
 
-    def __init__(self, reply):
+    def __init__(self, reply, ending=None, usage_edit=None):
+        """ending(turn) -> "completed" (default) | "cut" (stream ends with no terminal event) | "failed" | "incomplete_max" | "incomplete_other" |
+        "incomplete_noreason". usage_edit(turn, usage) may change the usage object (e.g. drop input_tokens)."""
         self.reply = reply
+        self.ending = ending or (lambda turn: "completed")
+        self.usage_edit = usage_edit
         self.log = []
         self.auth = []
         engine = self
@@ -53,7 +57,22 @@ class FakeEngine:
                 half = max(1, len(text) // 2)
                 for part in (text[:half], text[half:]):
                     self.wfile.write(("data: " + json.dumps({"type": "response.output_text.delta", "delta": part}) + "\n\n").encode())
-                self.wfile.write(("data: " + json.dumps({"type": "response.completed", "response": {"status": "completed", "usage": usage}}) + "\n\n").encode())
+                if engine.usage_edit:
+                    engine.usage_edit(turn, usage)
+                end = engine.ending(turn)
+                if end == "cut":
+                    return  # the connection closes after the deltas: no terminal event
+                resp = {"status": "completed", "usage": usage}
+                ty = "response.completed"
+                if end == "failed":
+                    ty, resp = "response.failed", {"status": "failed", "usage": usage, "error": {"code": "server_error", "message": "engine fell over"}}
+                elif end.startswith("incomplete"):
+                    ty, resp = "response.incomplete", {"status": "incomplete", "usage": usage}
+                    if end == "incomplete_max":
+                        resp["incomplete_details"] = {"reason": "max_output_tokens"}
+                    elif end == "incomplete_other":
+                        resp["incomplete_details"] = {"reason": "content_filter"}
+                self.wfile.write(("data: " + json.dumps({"type": ty, "response": resp}) + "\n\n").encode())
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
@@ -228,12 +247,12 @@ class TestReplay(Base):
             self.assertIn(key, data)
         self.assertAlmostEqual(data["ttft_sum"], sum(t["ttft_s"] for t in data["turns"]), places=9)
 
-    def test_shorter_and_longer_reply_is_flagged_not_failed(self):
+    def test_shorter_reply_is_flagged_not_failed(self):
         def odd(turn, n_req):
             if turn == 2:
                 return "short", n_req - 3
             if turn == 4:
-                return "long " * 20, n_req + 5
+                return "short again", n_req - 1
             return "same %d" % turn, n_req
         e = FakeEngine(odd)
         try:
@@ -244,7 +263,134 @@ class TestReplay(Base):
         self.assertEqual([t["length_unmatched"] for t in data["turns"]], [False, True, False, True, False])
         self.assertEqual(data["length_unmatched_turns"], [2, 4])
         self.assertEqual(data["status"], "ok")
-        self.assertEqual(data["output_tokens_total"], data["n_total"] + 2)  # -3 + 5
+        self.assertTrue(data["arm_valid"])
+        self.assertEqual(data["bound_exceeded_turns"], [])
+        self.assertEqual(data["output_tokens_total"], data["n_total"] - 4)  # -3 - 1
+
+    def test_output_above_the_forced_bound_marks_the_arm_invalid(self):  # E7(b): output_tokens > N_k is not LENGTH-UNMATCHED, the configuration is invalid
+        def over(turn, n_req):
+            return ("long " * 20, n_req + 5) if turn == 4 else ("same %d" % turn, n_req)
+        e = FakeEngine(over)
+        try:
+            rc, data, _, se = self.replay(e, "over.json")
+        finally:
+            e.close()
+        self.assertEqual(rc, 4)
+        self.assertIn("OUTPUT_BOUND_EXCEEDED turn 4", se)
+        self.assertEqual(data["status"], "arm_invalid")
+        self.assertIs(data["arm_valid"], False)
+        self.assertEqual(data["bound_exceeded_turns"], [4])
+        self.assertEqual([t["bound_exceeded"] for t in data["turns"]], [False, False, False, True, False])
+        self.assertEqual(len(data["invalid_reasons"]), 1)
+        self.assertIn("output_tokens %d > N_k %d" % (n_for_turn(4) + 5, n_for_turn(4)), data["invalid_reasons"][0])
+        self.assertEqual(len(data["turns"]), TURNS)  # the run is complete and recorded; only the arm is invalid
+
+    def test_server_reported_token_counts_are_recorded_per_turn(self):  # E7(a)/E2(3) minimal evidence
+        e = FakeEngine(reply_a)
+        try:
+            rc, data, _, _ = self.replay(e, "tok.json")
+        finally:
+            e.close()
+        self.assertEqual(rc, 0)
+        for t, h in zip(data["turns"], self.h0_data["turns"]):
+            self.assertEqual(t["prompt_tokens"], h["prompt_tokens"])
+            self.assertEqual(t["h0_prompt_tokens"], h["prompt_tokens"])
+            self.assertIs(t["prompt_tokens_match_h0"], True)
+            self.assertIsInstance(t["cached_tokens"], int)
+            self.assertEqual(t["output_tokens"], t["n_k"])
+            self.assertEqual(t["output_tokens_source"], "usage")
+        self.assertEqual(data["prompt_tokens_differ_from_h0_turns"], [])
+
+    def test_prompt_tokens_that_differ_from_h0_are_listed(self):  # the engine tokenises the same text differently: the evaluator must see it
+        def skew(turn, usage):
+            if turn in (2, 5):
+                usage["input_tokens"] += 7
+        e = FakeEngine(reply_a, usage_edit=skew)
+        try:
+            rc, data, _, _ = self.replay(e, "skew.json")
+        finally:
+            e.close()
+        self.assertEqual(rc, 0)  # equality across arms is judged by the evaluator; the driver records the facts
+        self.assertEqual(data["prompt_tokens_differ_from_h0_turns"], [2, 5])
+        self.assertEqual([t["prompt_tokens_match_h0"] for t in data["turns"]], [True, False, True, True, False])
+        self.assertEqual([t["prompt_sha256"] for t in data["turns"]], [t["prompt_sha256"] for t in self.h0_data["turns"]])  # same text, other token count
+
+    def test_stream_cut_off_is_a_failed_turn_with_nonzero_exit(self):  # D308-1
+        e = FakeEngine(reply_a, ending=lambda turn: "cut" if turn == 3 else "completed")
+        try:
+            rc, data, _, se = self.replay(e, "cut.json")
+            sent = len(e.log)
+        finally:
+            e.close()
+        self.assertEqual(rc, 1)
+        self.assertIn("turn 3", se)
+        self.assertIn("without response.completed", se)
+        self.assertEqual(data["status"], "failed")
+        self.assertIn("turn 3", data["error"])
+        self.assertIn("output-integrity", data["error"])
+        self.assertIs(data["arm_valid"], False)
+        self.assertEqual(sent, 3)  # nothing is sent after the failed turn
+        self.assertEqual([t["turn"] for t in data["turns"]], [1, 2, 3])
+        self.assertIsNotNone(data["turns"][2]["integrity_failure"])
+        self.assertIsNone(data["turns"][0]["integrity_failure"])
+        self.assertEqual(data["output_tokens_total"], n_for_turn(1) + n_for_turn(2))  # the failed turn never enters the aggregates
+
+    def test_response_failed_is_a_failed_turn_with_the_server_message(self):  # D308-1
+        e = FakeEngine(reply_a, ending=lambda turn: "failed" if turn == 1 else "completed")
+        try:
+            rc, data, _, se = self.replay(e, "failed.json")
+        finally:
+            e.close()
+        self.assertEqual(rc, 1)
+        self.assertEqual(data["status"], "failed")
+        self.assertIn("response.failed", data["error"])
+        self.assertIn("engine fell over", data["error"])
+        self.assertEqual(data["turns"][0]["terminal_event"], "response.failed")
+        self.assertEqual(len(data["turns"]), 1)
+
+    def test_incomplete_by_the_output_bound_is_accepted_other_incomplete_is_not(self):  # D308-1 boundary
+        e = FakeEngine(reply_a, ending=lambda turn: "incomplete_max")
+        try:
+            rc, data, _, _ = self.replay(e, "inc_max.json")
+        finally:
+            e.close()
+        self.assertEqual((rc, data["status"]), (0, "ok"))
+        self.assertEqual({t["terminal_event"] for t in data["turns"]}, {"response.incomplete"})
+        e = FakeEngine(reply_a, ending=lambda turn: "incomplete_noreason")  # no reason, output_tokens == N_k: stopped by the bound
+        try:
+            rc, data, _, _ = self.replay(e, "inc_none.json")
+        finally:
+            e.close()
+        self.assertEqual((rc, data["status"]), (0, "ok"))
+        e = FakeEngine(reply_a, ending=lambda turn: "incomplete_other" if turn == 2 else "completed")
+        try:
+            rc, data, _, se = self.replay(e, "inc_other.json")
+        finally:
+            e.close()
+        self.assertEqual((rc, data["status"]), (1, "failed"))
+        self.assertIn("content_filter", se)
+
+    def test_missing_usage_input_tokens_is_a_failed_turn(self):  # E2(3) cannot be checked without the server-reported prompt_tokens
+        e = FakeEngine(reply_a, usage_edit=lambda turn, usage: usage.pop("input_tokens") if turn == 2 else None)
+        try:
+            rc, data, _, se = self.replay(e, "nousage.json")
+        finally:
+            e.close()
+        self.assertEqual(rc, 1)
+        self.assertIn("usage.input_tokens", se)
+        self.assertEqual(data["status"], "failed")
+
+    def test_record_h0_refuses_a_failed_stream(self):
+        e = FakeEngine(reply_recording, ending=lambda turn: "cut" if turn == 2 else "completed")
+        try:
+            out = os.path.join(self.tmp.name, "h0_cut.json")
+            rc, _, se = run_cli("record-h0", "--base-url", e.url, "--out", out, "--src", self.src, "--turns", str(TURNS), "--target-tokens", "900",
+                                "--context", "262144", "--max-output", "300", "--model", "fake")
+        finally:
+            e.close()
+        self.assertEqual(rc, 1)
+        self.assertIn("turn 2", se)
+        self.assertFalse(os.path.exists(out))  # no H0 from a damaged recording
 
     def test_forged_prompt_sha_exits_3_naming_the_turn_and_sends_nothing(self):
         e = FakeEngine(reply_a)

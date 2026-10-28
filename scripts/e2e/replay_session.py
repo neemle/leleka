@@ -16,8 +16,22 @@ work. This driver fixes that:
   replay_session.py record-h0 --base-url URL --out H0.json [--src DIR --target-tokens N --context N --max-output N --turns N --model M --key-file F]
   replay_session.py replay --h0 H0.json --base-url URL --out RUN.json [--expect-prompt-sha SHA[,SHA...]] [--src DIR --model M --key-file F ...]
 
-Exit codes: 0 ok; 1 request or I/O failure; 2 bad arguments or a damaged H0 file; 3 prompt hash mismatch (the message names the turn; the pair is
-invalid, E2(3)). A turn whose output_tokens differs from N_k is flagged length_unmatched; it is not a failure.
+Exit codes: 0 ok; 1 request, I/O or output-integrity failure; 2 bad arguments or a damaged H0 file; 3 prompt hash mismatch (the message names the
+turn; the pair is invalid, E2(3)); 4 the arm did not honour the forced length bound (output_tokens > N_k, E7(b): the arm configuration is invalid).
+A turn whose output_tokens is BELOW N_k is flagged length_unmatched; it is not a failure.
+
+Output integrity (E2(5), E7(d); STRA-308 rework D308-1): a turn counts only when its stream ends with response.completed, or with
+response.incomplete caused by the output bound (incomplete_details.reason max_output_tokens / max_tokens, or no reason with output_tokens >= N_k),
+and reports usage.input_tokens. A stream that ends without a terminal event (cut off), ends with response.failed, ends with another
+response.incomplete, or reports no usage.input_tokens is an output-integrity failure of that arm: the turn is recorded (status, integrity_failure
+reason), later turns are not sent, the run JSON has status "failed" and an error naming the turn and the reason, and the exit code is 1. It is
+never recorded as an ok run.
+
+Token evidence for the E2(3) / E7 identity rule (BA decision 9dcb717a: equal prompt text counts only with equal server-reported prompt_tokens): every
+turn records the server-reported prompt_tokens, cached_tokens and output_tokens (output_tokens_source says "usage" or, when the server sent no
+usage.output_tokens, "deltas"), the H0 prompt_tokens of the turn and whether they are equal; the run JSON lists the turns whose prompt_tokens differ
+from H0 (prompt_tokens_differ_from_h0_turns). Equality ACROSS arms is judged by the evaluator from the records of the pair, not here. An output_tokens
+above N_k marks the arm invalid (bound_exceeded_turns, arm_valid false, invalid_reasons OUTPUT_BOUND_EXCEEDED, status "arm_invalid", exit 4).
 Clock: time.monotonic only (a wall clock can step during a 1,300 s arm). Same client program for every arm. The API key comes from --key-file
 or E2E_API_KEY and is never written to any output. The H0 file and the run files hold prompts' hashes and reply text: keep them outside Git.
 """
@@ -35,7 +49,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import long_session as ls  # noqa: E402  (collect, take and QUESTIONS are reused; its stream() is not: it has no sampling field and a wall clock)
 
 H0_VERSION = 1
-EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_HASH = 0, 1, 2, 3
+EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_HASH, EXIT_INVALID_ARM = 0, 1, 2, 3, 4
+BOUND_REASONS = ("max_output_tokens", "max_tokens")  # incomplete_details.reason values that mean "stopped by the output bound"
 GREEDY = {"temperature": 0}  # Responses field: ours takes the greedy path at 0; vanilla Strata honours the GEN key temperature (digest 3.2) and gets
 #                              the model card's sampling when none is sent (digest 1.3, a8091f4d), so it is always sent.
 
@@ -98,7 +113,7 @@ def stream(base, key, model, items, max_out):
     t_first = None
     deltas = 0
     text, ids = [], []
-    usage, status = {}, None
+    usage, status, terminal, reason, detail = {}, None, None, None, None
     try:
         with urllib.request.urlopen(req, timeout=3600) as r:
             for raw in r:
@@ -120,9 +135,13 @@ def stream(base, key, model, items, max_out):
                         if isinstance(d.get(k), list):
                             ids.extend(x for x in d[k] if isinstance(x, int))
                 elif ty in ("response.completed", "response.incomplete", "response.failed"):
-                    resp = d.get("response", {})
+                    resp = d.get("response") or {}
                     usage = resp.get("usage") or {}
                     status = resp.get("status")
+                    terminal = ty
+                    reason = (resp.get("incomplete_details") or {}).get("reason")
+                    err = resp.get("error")
+                    detail = (err.get("message") or err.get("code") or json.dumps(err)) if isinstance(err, dict) else err
     except urllib.error.HTTPError as e:
         return {"error": "HTTP %d" % e.code, "body": e.read()[:300].decode("utf8", "replace"), "t_send": t_send, "t_end": time.monotonic()}
     except (urllib.error.URLError, OSError, ValueError) as e:
@@ -130,7 +149,29 @@ def stream(base, key, model, items, max_out):
     t_end = time.monotonic()
     return {"t_send": t_send, "t_first": t_first, "t_end": t_end, "reply": "".join(text), "token_ids": ids or None, "deltas": deltas,
             "prompt_tokens": usage.get("input_tokens"), "cached_tokens": (usage.get("input_tokens_details") or {}).get("cached_tokens"),
-            "output_tokens": usage.get("output_tokens") if usage.get("output_tokens") is not None else deltas, "status": status}
+            "output_tokens": usage.get("output_tokens") if usage.get("output_tokens") is not None else deltas,
+            "output_tokens_source": "usage" if usage.get("output_tokens") is not None else "deltas", "status": status, "terminal": terminal,
+            "incomplete_reason": reason, "error_detail": detail}
+
+
+def integrity_failure(res, n_k=None):
+    """None when the turn ended properly, else the reason (E2(5), E7(d)). n_k: the forced bound of the turn (None while recording H0)."""
+    terminal = res.get("terminal")
+    if terminal is None:
+        return "the stream ended without response.completed (cut off or no terminal event)"
+    if terminal == "response.failed" or res.get("status") == "failed":
+        detail = res.get("error_detail")
+        return "response.failed" + (": %s" % detail if detail else "")
+    if terminal == "response.incomplete" or res.get("status") == "incomplete":
+        reason = res.get("incomplete_reason")
+        no_reason_ok = reason is None and (n_k is None or (res.get("output_tokens") or 0) >= n_k)
+        if reason not in BOUND_REASONS and not no_reason_ok:
+            return "response.incomplete (reason %s)" % reason
+    elif res.get("status") not in ("completed", None):
+        return "response status %r" % res.get("status")
+    if res.get("prompt_tokens") is None:
+        return "no usage.input_tokens reported (E2(3) needs the server-reported prompt_tokens)"
+    return None
 
 
 # ---- common ----------------------------------------------------------------------------------------------------------------------------------
@@ -191,6 +232,10 @@ def cmd_record(a):
         res = stream(a.base_url, key, a.model, items, a.max_output)
         if "error" in res:
             print("record-h0: turn %d failed: %s" % (k + 1, res["error"]), file=sys.stderr)
+            return EXIT_FAIL
+        why = integrity_failure(res)
+        if why:
+            print("record-h0: turn %d output-integrity failure: %s" % (k + 1, why), file=sys.stderr)
             return EXIT_FAIL
         reply = res["reply"]
         turns.append({"turn": k + 1, "chunk_chars": chunk_chars, "user_sha256": sha256_text(json.dumps(user, sort_keys=True, separators=(",", ":"), ensure_ascii=False)),
@@ -293,21 +338,41 @@ def cmd_replay(a):
         ttft = res["t_first"] - res["t_send"] if res["t_first"] is not None else None
         latency = res["t_end"] - res["t_send"]
         out_tok = res["output_tokens"]
-        row = {"turn": k + 1, "prompt_sha256": prompt_hashes[k], "reply_sha256": sha256_text(res["reply"]), "prompt_tokens": res["prompt_tokens"],
-               "cached_tokens": res["cached_tokens"], "output_tokens": out_tok, "n_k": n_k, "ttft_s": ttft, "latency_s": latency,
-               "decode_time_s": decode_time({"ttft_s": ttft, "latency_s": latency}), "length_unmatched": out_tok != n_k,
-               "reply_matches_h0": sha256_text(res["reply"]) == t["reply_sha256"], "status": res["status"]}
+        why = integrity_failure(res, n_k)
+        h0_pt = t.get("prompt_tokens")
+        pt = res["prompt_tokens"]
+        row = {"turn": k + 1, "prompt_sha256": prompt_hashes[k], "reply_sha256": sha256_text(res["reply"]), "prompt_tokens": pt,
+               "h0_prompt_tokens": h0_pt, "prompt_tokens_match_h0": (pt == h0_pt) if pt is not None and h0_pt is not None else None,
+               "cached_tokens": res["cached_tokens"], "output_tokens": out_tok, "output_tokens_source": res["output_tokens_source"], "n_k": n_k,
+               "ttft_s": ttft, "latency_s": latency, "decode_time_s": decode_time({"ttft_s": ttft, "latency_s": latency}), "length_unmatched": out_tok != n_k,
+               "bound_exceeded": out_tok > n_k, "reply_matches_h0": sha256_text(res["reply"]) == t["reply_sha256"], "status": res["status"],
+               "terminal_event": res["terminal"], "integrity_failure": why}
         rows.append(row)
         print(json.dumps(row), flush=True)
+        if why:
+            failed = "turn %d: output-integrity failure: %s" % (k + 1, why)
+            print("replay: " + failed, file=sys.stderr)
+            break
     wall = (t_last_end - t_first_send) if t_first_send is not None else 0.0
-    agg = aggregates(rows, wall) if rows else {}
+    good = [r for r in rows if not r["integrity_failure"]]  # a failed turn is recorded but never enters the aggregates
+    agg = aggregates(good, wall) if good else {}
+    exceeded = [r["turn"] for r in good if r["bound_exceeded"]]
+    invalid_reasons = ["OUTPUT_BOUND_EXCEEDED turn %d: output_tokens %d > N_k %d" % (r["turn"], r["output_tokens"], r["n_k"]) for r in good if r["bound_exceeded"]]
+    status = "failed" if failed else ("arm_invalid" if exceeded else "ok")
     out = dict(base_out)
-    out.update({"status": "failed" if failed else "ok", "error": failed, "started_utc": started, "finished_utc": utc_now(), "turns": rows,
-                "length_unmatched_turns": [r["turn"] for r in rows if r["length_unmatched"]],
+    out.update({"status": status, "error": failed, "started_utc": started, "finished_utc": utc_now(), "turns": rows,
+                "length_unmatched_turns": [r["turn"] for r in good if r["length_unmatched"]],
+                "bound_exceeded_turns": exceeded, "arm_valid": not exceeded and not failed, "invalid_reasons": invalid_reasons,
+                "prompt_tokens_differ_from_h0_turns": [r["turn"] for r in rows if r["prompt_tokens_match_h0"] is False],
                 "reply_diverges_from_h0_turns": [r["turn"] for r in rows if not r["reply_matches_h0"]]})
     out.update(agg)
     write_json(a.out, out)
-    return EXIT_FAIL if failed else EXIT_OK
+    if failed:
+        return EXIT_FAIL
+    if exceeded:
+        print("replay: arm invalid: " + "; ".join(invalid_reasons), file=sys.stderr)
+        return EXIT_INVALID_ARM
+    return EXIT_OK
 
 
 def main(argv=None):
