@@ -29,9 +29,10 @@ const EXPERTS: usize = 512;
 /// What `LELEKA_ORIGINAL_SERVE_SEED=on` allows: every slot may change (the ranking's own gain floor decides).
 pub(crate) const DEFAULT_SEED_SWAPS: usize = 4096;
 
-/// The longest prompt (rows routed through the experts by this request's prefill) that is still seeded by default: the "agent-sized prompts up to a few
-/// thousand tokens" of docs/original-serve.md. Longer prompts measured worse than no seed on the ranked upstream profile.
-pub(crate) const DEFAULT_SEED_MAX_ROWS: usize = 4096;
+/// A suggested cap for `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` (EXPERIMENTAL, not a default): the "agent-sized prompts up to a few thousand tokens" of
+/// docs/original-serve.md. Prompts of 45k-247k tokens measured worse than no seed on the ranked upstream profile.
+#[allow(dead_code)]
+pub(crate) const SUGGESTED_SEED_MAX_ROWS: usize = 4096;
 
 /// One request's seed, for the operator's lines and the experiments.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

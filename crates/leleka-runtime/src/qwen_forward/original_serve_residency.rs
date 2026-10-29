@@ -155,7 +155,7 @@ pub(crate) struct ExpertTierConfig {
     /// `_SEED_DECAY`: at each prompt chunk the earlier chunks' counts are multiplied by this (1 = a plain sum over the
     /// prompt, 0 = the last chunk alone): the end of a long prompt predicts the answer better than its beginning.
     pub(crate) seed_decay: f32,
-    /// `_SEED_MAX_ROWS`: no seed for a prompt whose prefill routed more than this many rows through the experts (0 = no cap). The
+    /// EXPERIMENTAL, off by default (0 = no cap; placement-class change, no quality gate yet). `_SEED_MAX_ROWS`: no seed for a prompt whose prefill routed more than this many rows through the experts. The
     /// prompt's top experts cover only 9-10 % of the decode routing at 16k tokens (docs/original-serve.md), and a 100k+ prompt
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,
@@ -265,10 +265,6 @@ impl ExpertTierConfig {
         // Default ON (operator decision: long-running agent sessions; a fresh process starts from the prompt's own
         // routing). `LELEKA_ORIGINAL_SERVE_SEED=off` restores the plain profile start.
         config.seed_swaps = super::original_serve_seed::DEFAULT_SEED_SWAPS;
-        // ... but not for a long prompt: at 45k-247k tokens the seed replaced the ranked profile's set by the prompt's top experts and cost 25-35 % of
-        // decode (STRA-245 decode gap, `r-prof` against `r-prof-noseed`: VRAM share 80-85 % against 93-96 %, 107-110 against 135-149 tok/s). Up to
-        // `DEFAULT_SEED_MAX_ROWS` prompt rows the seed behaves as before; `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS=0` removes the cap.
-        config.seed_max_rows = super::original_serve_seed::DEFAULT_SEED_MAX_ROWS;
         if let Some(v) = var("SEED") {
             config.seed_swaps = match v.as_str() {
                 "off" | "no" | "0" => 0,
