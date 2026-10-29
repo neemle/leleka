@@ -1159,6 +1159,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         // Close the verifier (drains both streams, drops the graphs) and take the physical owners back at
         // the session's lineage; an abandoned window is rolled back there.
+        // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a request
+        vram_note(context, "decode end before disassemble");
         let p = profile::span("decode.disassemble");
         let disassembled = disassemble(DecodeResources { verifier, qsa, slots });
         drop(p);
@@ -1570,9 +1572,14 @@ static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::ne
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
 /// `LELEKA_SERVE_PROFILE=1`: the card's free VRAM at a point of the stack's life (where the auto-sized cache's room goes).
 fn vram_note(context: &Context<'_>, label: &str) {
+    // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when off)
+    leleka_cuda_driver::vram_ledger::report(label);
     if profile::enabled() {
         if let Ok((free, total)) = context.memory_info() {
-            eprintln!("DBG vram {label}: free {} MiB of {} MiB", free >> 20, total >> 20);
+            // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must cover
+            static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+            let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
+            eprintln!("DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)", free >> 20, total >> 20, lowest >> 20);
         }
     }
 }

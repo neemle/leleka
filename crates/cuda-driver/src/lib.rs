@@ -53,6 +53,7 @@ use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 #[allow(unsafe_code)]
 mod ffi;
 pub mod compute_drain;
+pub mod vram_ledger;
 pub mod nvml;
 mod deferred_status;
 #[allow(unsafe_code)]
@@ -1057,6 +1058,7 @@ impl Context<'_> {
         // A successful allocation whose pop fails stays charged. The poisoned
         // context owns that allocation until destruction, so no unguarded free.
         let handle = combine(allocation, guard.finish())?;
+        vram_ledger::note_alloc(handle.qwen_address(), bytes);
         Ok(DeviceBuffer {
             context: self,
             handle: Some(handle),
@@ -2431,6 +2433,7 @@ impl DeviceBuffer<'_> {
         let Some(handle) = self.handle.take() else {
             return Ok(());
         };
+        vram_ledger::note_free(handle.qwen_address());
         if compute_drain::background() != 0 && !self.context.poisoned.get() {
             // a chunk expert stream is in flight: do not synchronize the device now
             return self.context.defer_free(handle, self.bytes);
