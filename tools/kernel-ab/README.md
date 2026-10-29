@@ -62,7 +62,7 @@ timing load (SC14).
 
 `--cases all` is 40 cases: every (gate/up, down) pair of the row-type list, gate/up in {18, 21, 22, 23, 42} x down in {20, 42}, at
 1, 2, 3 and 8 tokens (one token takes the single-token dot paths; two and three take the multi-token kernels of the #152 rule; 8 is
-`MAXT`). `--cases gu:down:rows[,...]` selects others. Data is synthetic and the seed is informational (KAB1: inputs are always
+`MAXT`). `--cases ext` (STRA-329, not yet run: the C++ driver needs the pinned ggml, see the leaf) adds 72 cases and leaves the 40 of `all` untouched: the token counts 4, 5, 6 and 7 for the 10 pairs of the row-type list, and the gate/up types IQ2_XXS (16) and IQ2_XS (17) with both down types at 1..8 tokens. 16 tokens are not covered: KAB1 `rows` is 1..8 (`MAXT`). `verify_manifest.py --ids` accepts the id set of `all` or that set plus {16, 17}. `--cases gu:down:rows[,...]` selects others. Data is synthetic and the seed is informational (KAB1: inputs are always
 the dumped bytes).
 
 ## Contract KAB1 (normative copy of the leaf text; files only, no FFI)
@@ -126,7 +126,7 @@ the C++ `ExpertJobMulti.nt`; the dispatch keys on `nt` (`mt_min`, #152), so the 
 ## Not covered here
 
 * Rust reader, comparison, alternation: STRA-289; the Rust `time` mode: STRA-318. MSVC build: STRA-255. The A/A class (slower/equal/faster): STRA-313.
-* Row types outside the KAB1 list (the K-quants, NVFP4, the trellis types, IQ2_XXS / IQ2_XS / IQ1_*): not generated.
+* Row types outside the KAB1 list (the K-quants, NVFP4, the trellis types, IQ1_*): not generated. IQ2_XXS / IQ2_XS only in `--cases ext`.
 * CMake itself was not run (see above). `GGML_NATIVE=ON` ties the ggml-cpu half to the build host's CPU.
 
 ## Timing (`kab time`, `aa.sh`; STRA-317 / S0.8a2)

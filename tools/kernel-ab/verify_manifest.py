@@ -21,11 +21,12 @@ MAGIC_IN = 0x4942414B   # 'KABI'
 MAGIC_OUT = 0x4F42414B  # 'KABO'
 VERSION = 1
 H, FF = 2560, 640
-GU_IDS = (18, 21, 22, 23, 42)
+GU_IDS = (16, 17, 18, 21, 22, 23, 42)  # 16 / 17 only in the `ext` case set (STRA-329)
 DOWN_IDS = (20, 42)
 REQUIRED_IDS = {18, 20, 21, 22, 23, 42}
+EXT_IDS = REQUIRED_IDS | {16, 17}
 # ggml id -> (elements per block, bytes per block): crates/native-cpu-expert/src/lib.rs block()
-BLOCK = {18: (256, 98), 21: (256, 110), 22: (256, 82), 23: (256, 136), 42: (64, 18), 20: (32, 18)}
+BLOCK = {18: (256, 98), 21: (256, 110), 22: (256, 82), 23: (256, 136), 42: (64, 18), 20: (32, 18), 16: (256, 66), 17: (256, 74)}
 TREE_ID = {"avx512": 0, "avx2": 1}
 IN_HEADER = 64
 OUT_HEADER = 20
@@ -156,8 +157,8 @@ def verify(d, want_ids):
             raise Refused("manifest.json", "is older than another file: it must be written last")
         if want_ids:
             print("{" + ", ".join(str(i) for i in sorted(ids)) + "}")
-            if ids != REQUIRED_IDS:
-                raise Refused("manifest.json", "id set %s is not the row-type list %s" % (sorted(ids), sorted(REQUIRED_IDS)))
+            if ids not in (REQUIRED_IDS, EXT_IDS):
+                raise Refused("manifest.json", "id set %s is not the row-type list %s (or, for the ext case set, %s)" % (sorted(ids), sorted(REQUIRED_IDS), sorted(EXT_IDS)))
     except Refused as e:
         print("REFUSED %s" % e, file=sys.stderr)
         return 1
