@@ -25,24 +25,30 @@ export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto LELEKA_CHAIN=all
 export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_ORIGINAL_SERVE_SEED=off LELEKA_ORIGINAL_SERVE_CPU_WORKERS=1 LELEKA_SPEC=4 LELEKA_SPEC_SUFFIX=0
 sha256sum $BIN
 shape="reply@8192/8192!orig!fast!nocluster!store!qpf!gpool!mspan"
-run() { # label arms
+run() { # label arms [ENV=V ...]   (returns the test's rc; the extra ENV=V win over the defaults)
+  local label=$1 arms=$2; shift 2
   got=0
   for i in $(seq 1 1080); do
-    if mkdir $LOCK 2>/dev/null; then echo "DEV decode-sm120-switches replay $1 $(date -u +%FT%TZ)" >$LOCK/owner; got=1; break; fi
+    if mkdir $LOCK 2>/dev/null; then echo "DEV decode-sm120-switches replay $label $(date -u +%FT%TZ)" >$LOCK/owner; got=1; break; fi
     sleep 5
   done
   [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; return 3; }
-  avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); echo "=== $1 MemAvailable GiB: $avail"; free -g | sed -n 2p
+  avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); echo "=== $label MemAvailable GiB: $avail"; free -g | sed -n 2p
   if [ "$avail" -lt 60 ]; then echo "abort: less than 60 GiB available"; rm -f $LOCK/owner; rmdir $LOCK; return 4; fi
   date -u +%FT%TZ
   env LELEKA_BRINGUP_TRACE=1 LELEKA_REPLAY_DIR=$CAP/night5-long-256k LELEKA_PREFIX_TRACE=1 LELEKA_REPLAY_PREFIX_MIB=6000 LELEKA_TRACE_PREFILL_R=1 LELEKA_TRACE_LOGPROBS=16 \
-    LELEKA_REPLAY_MAX_NEW=48 LELEKA_REPLAY_FORCE=1 LELEKA_REPLAY_ARMS=$2 \
-    nice -n 5 $BIN --ignored --exact --test-threads=1 --nocapture backend::original_serve_replay::original_serve_replay_smoke > $O/$1.full 2>&1
-  echo "rc=$? label=$1"; date -u +%FT%TZ
-  grep -a -E "^REPLAY|test result|panicked|FAILED|sm120" $O/$1.full | cut -c1-300 | tail -14
+    LELEKA_REPLAY_MAX_NEW=48 LELEKA_REPLAY_FORCE=1 LELEKA_REPLAY_ARMS=$arms "$@" \
+    nice -n 5 $BIN --ignored --exact --test-threads=1 --nocapture backend::original_serve_replay::original_serve_replay_smoke > $O/$label.full 2>&1
+  local rc=$?
+  echo "rc=$rc label=$label"; date -u +%FT%TZ
+  grep -a -E "^REPLAY|test result|panicked|FAILED|sm120" $O/$label.full | cut -c1-300 | tail -14
   rm -f $LOCK/owner; rmdir $LOCK 2>/dev/null
   sleep 15
+  return $rc
 }
+# smoke first (the first request only, 4 forced tokens, one arm with the switches on): a bad environment fails here, not after 35 minutes
+run smoke "SM=${shape}!attn!gus!noside" LELEKA_REPLAY_COUNT=1 LELEKA_REPLAY_MAX_NEW=4 || { echo "smoke failed, see $O/smoke.full"; exit 5; }
+grep -a -q "test result: ok" $O/smoke.full || { echo "smoke did not pass, see $O/smoke.full"; exit 5; }
 run p1 "B1=${shape}!noattn!nogus!noside,A1=${shape}!attn!gus!noside"
 run p2 "A2=${shape}!attn!gus!noside,B2=${shape}!noattn!nogus!noside"
 PS="p1 p2"
