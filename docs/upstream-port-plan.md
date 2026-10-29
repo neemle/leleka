@@ -331,7 +331,7 @@ Scripts: `scripts/upstream-rest/jobs/rest-qpf-id2.sh`, `rest-qpf-256k.sh`, `rest
 ## sm_120 decode switches (2026-10-29, branch `claude/decode-sm120-switches` on `claude/train-a-stra-245` 406b40a8; rows 2.1 / 2.2)
 
 Upstream turns five bitwise switches on by default on a compute capability 12.0 card (`engine/strata/include/strata/core/sm120_series.hpp`). One commit each, all behind
-`LELEKA_SM120_<NAME>=0|1` (wins in both directions on any card) and `LELEKA_SM120_PERF=0` (whole default set off); replay arm flags `!attn/!noattn`, `!gus/!nogus`, `!side/!noside`.
+`LELEKA_SM120_<NAME>=0|1` (wins in both directions on a 12.x card; a card below 12.x never takes a switch, the PTX is sm_120 only, so the sm86 build is unaffected) and `LELEKA_SM120_PERF=0` (whole default set off); replay arm flags `!attn/!noattn`, `!gus/!nogus`, `!side/!noside`.
 Code: `crates/cuda-driver/src/original_verify_window_sm120.rs`; model-free probe `tools/decode-sm120/sm120_probe.cpp` (byte-compares the new kernels with the sealed ones, RTX 5090);
 scripts `scripts/decode-sm120/` (build, seal, holder jobs `sm120-replay-id.sh` and `sm120-e2e-ab.sh`, `summarize.sh`).
 

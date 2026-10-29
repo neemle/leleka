@@ -14,7 +14,7 @@
 //!   alpha/beta gates and gate projection are issued on two side streams of the window's graph, beside the qkv projection and the conv, and joined before the
 //!   recurrence. No new kernel; only the graph's dependency edges change. The QSA part of upstream's switch (the indexer chain and the queries chain) is not ported.
 //!
-//! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off, on any card), and
+//! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off; a card below compute capability 12.x never takes a switch: the PTX is sm_120 only), and
 //! otherwise when the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates (`DEFAULT_ON`).
 use super::kernels::AssetSpec;
 
@@ -97,10 +97,12 @@ impl Sm120Switches {
     /// The switches for a card of compute capability `major.minor`, from an environment lookup.
     pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
         let sm120 = major == 12 && minor == 0 && get("LELEKA_SM120_PERF").as_deref().map(str::trim) != Some("0");
+        // the kernels are sm_120 PTX (no sm_86 companion): a card below 12.x never takes a switch, whatever the variable says
+        let capable = major >= 12;
         Self {
-            attn_daily: one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
-            gu_swiglu: one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
-            side_mixer: one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
+            attn_daily: capable && one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
+            gu_swiglu: capable && one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
+            side_mixer: capable && one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
         }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
@@ -136,7 +138,9 @@ mod tests {
     #[test]
     fn a_switch_variable_wins_in_both_directions_on_any_card() {
         assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
-        assert!(Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
+        assert!(Sm120Switches::resolve(12, 1, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
+        // below 12.x there is no sm_86 companion of the sm_120 PTX: never taken
+        assert!(!Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_ATTN_DAILY", "0")])).attn_daily);
     }
 
@@ -151,7 +155,7 @@ mod tests {
     #[test]
     fn gu_swiglu_follows_its_own_variable_and_the_master_switch() {
         assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_GU_SWIGLU", "1")])).gu_swiglu);
-        assert!(Sm120Switches::resolve(8, 9, env(&[("LELEKA_SM120_GU_SWIGLU", "1")])).gu_swiglu);
+        assert!(!Sm120Switches::resolve(8, 9, env(&[("LELEKA_SM120_GU_SWIGLU", "1")])).gu_swiglu);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_GU_SWIGLU", "0")])).gu_swiglu);
         assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).gu_swiglu, DEFAULT_ON_GU_SWIGLU);
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).gu_swiglu);
