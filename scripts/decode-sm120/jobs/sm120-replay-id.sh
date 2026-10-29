@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# claude/decode-sm120-switches identity gate (gate I) on the real model: teacher-forced replay of the 256k-class capture night5-long-256k (5 requests, 45,766..243k prompt tokens,
+# recorded replies, decode capped at 48 tokens each), production shape of rest-qpf-256k (chunk 8192, grid 8192, sized slots), top-16 log-probabilities of every row.
+# Arm B = the sm_120 switches off (!noattn!nogus), arm A = on (!attn!gus). A second stack in one process can fail to open, so two arms a process:
+#   process 1: B1 A1      process 2: A2 B2   (order control)
+# Expectation: every top-16 row identical (d_top1 0, dmax16 0, 0 argmax flips). Holder job: the queue file only `exec`s this one. One heavy job at a time (gpu.lock, 60 GiB check).
+set -uo pipefail
+LOCK=/data/leleka-e2e/gpu.lock
+O=/data/leleka-e2e/runs/sm120-id
+BIN=${BIN:-/data/leleka-e2e/sm120/rt-r1}
+mkdir -p $O
+export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
+A=$HOME/leleka-gates/assets
+G=$HOME/work/gpu-runs
+CAP=$HOME/work/codex-e2e/capture
+export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json
+export LELEKA_STRA169_IQ3S_SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
+export LELEKA_STRA169_IQ3S_SHARD1=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf
+export LELEKA_STRA169_MTP_PACK=$A/data/mtp-rt LELEKA_STRA169_MTP_STAGING=$G/mtp-staging-own LELEKA_ORIGINAL_SERVE_BUDGET_GIB=30
+export LELEKA_ORIGINAL_SERVE_EXPERT_PER_LAYER=yes LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.55
+export LELEKA_SMOKE_PROMPT_CACHE=0 LELEKA_SERVE_PROFILE=1 LELEKA_GRAPH_EXEC_REUSE=off
+export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$G/baseline/profile.bin
+export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto LELEKA_CHAIN=all
+export LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0 LELEKA_ORIGINAL_SERVE_SEED=off LELEKA_ORIGINAL_SERVE_CPU_WORKERS=1 LELEKA_SPEC=4 LELEKA_SPEC_SUFFIX=0
+sha256sum $BIN
+shape="reply@8192/8192!orig!fast!nocluster!store!qpf!gpool!mspan"
+run() { # label arms
+  got=0
+  for i in $(seq 1 1080); do
+    if mkdir $LOCK 2>/dev/null; then echo "DEV decode-sm120-switches replay $1 $(date -u +%FT%TZ)" >$LOCK/owner; got=1; break; fi
+    sleep 5
+  done
+  [ $got = 1 ] || { echo "GPU lock held by: $(cat $LOCK/owner 2>/dev/null)"; return 3; }
+  avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); echo "=== $1 MemAvailable GiB: $avail"; free -g | sed -n 2p
+  if [ "$avail" -lt 60 ]; then echo "abort: less than 60 GiB available"; rm -f $LOCK/owner; rmdir $LOCK; return 4; fi
+  date -u +%FT%TZ
+  env LELEKA_BRINGUP_TRACE=1 LELEKA_REPLAY_DIR=$CAP/night5-long-256k LELEKA_PREFIX_TRACE=1 LELEKA_REPLAY_PREFIX_MIB=6000 LELEKA_TRACE_PREFILL_R=1 LELEKA_TRACE_LOGPROBS=16 \
+    LELEKA_REPLAY_MAX_NEW=48 LELEKA_REPLAY_FORCE=1 LELEKA_REPLAY_ARMS=$2 \
+    nice -n 5 $BIN --ignored --exact --test-threads=1 --nocapture backend::original_serve_replay::original_serve_replay_smoke > $O/$1.full 2>&1
+  echo "rc=$? label=$1"; date -u +%FT%TZ
+  grep -a -E "^REPLAY|test result|panicked|FAILED|sm120" $O/$1.full | cut -c1-300 | tail -14
+  rm -f $LOCK/owner; rmdir $LOCK 2>/dev/null
+  sleep 15
+}
+run p1 "B1=${shape}!noattn!nogus,A1=${shape}!attn!gus"
+run p2 "A2=${shape}!attn!gus,B2=${shape}!noattn!nogus"
+for p in p1 p2; do
+  echo "== q_tail_gate $p (arm index = pass: 0 first arm = reference, 1 second)"
+  python3 $HOME/work/leleka-rest/scripts/q_tail_gate.py $O/$p.full $CAP/night5-long-256k 2>&1 | tail -30
+done
+sha256sum $O/*.full
+date -u +%FT%TZ

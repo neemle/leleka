@@ -16,8 +16,8 @@ rm -rf ~/sm120-src-rt && mkdir -p ~/sm120-src-rt ~/sm120-stack && tar -xf '$tar_
 cd ~/sm120-src-rt
 export CARGO_TARGET_DIR=\$HOME/sm120-target-rel
 nice -n 10 cargo test --no-run --locked --release -p leleka-runtime --lib > ~/sm120-stack/build-rt-$tag.log 2>&1
-exe=\$(grep -o 'target/release/deps/leleka_runtime-[0-9a-f]*' ~/sm120-stack/build-rt-$tag.log | tail -1)
-cp \$CARGO_TARGET_DIR/\${exe#target/} ~/sm120-stack/rt-$tag
+exe=\$(grep -o 'release/deps/leleka_runtime-[0-9a-f]*' ~/sm120-stack/build-rt-$tag.log | tail -1)
+cp $CARGO_TARGET_DIR/$exe ~/sm120-stack/rt-$tag
 sha256sum ~/sm120-stack/rt-$tag
 "
 rm -f "$tar_win"
