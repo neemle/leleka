@@ -1,0 +1,90 @@
+//! claude/decode-sm120-switches: the bitwise decode switches that Strata 0.2.6 turns on by default on a compute capability 12.0 card
+//! (`engine/strata/include/strata/core/sm120_series.hpp`), as switches of the Original-literal verify window.
+//!
+//! Each switch replaces kernels of the window by upstream's faster kernels that compute every output byte as the replaced ones do
+//! (`tools/decode-sm120/sm120_probe.cpp` compares them byte for byte, model-free). One switch, one sealed PTX asset, one commit:
+//!
+//! * `ATTN_DAILY` (`sm120_attn_daily.cu`): the decode attention chunk of upstream's `attn_chunk_kernel_pre75` (16 shuffles per cell pair instead of
+//!   60, cell-major probabilities, four V loads in flight) and `attn_merge_v2_kernel` (bounded by the width, loads of 16 chunks in flight).
+//!
+//! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off, on any card), and
+//! otherwise when the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates (`DEFAULT_ON`).
+use super::kernels::AssetSpec;
+
+pub(crate) const E_ATTN_CHUNK_DAILY: &str = "leleka_qsa_decode_chunk_daily";
+pub(crate) const E_ATTN_MERGE_V2: &str = "leleka_qsa_decode_merge_v2";
+
+/// `sm120_attn_daily.cu`, sealed by `scripts/gpu-bringup/seal_pins.py` (extra-seal-plan.json, group sm120-decode).
+pub(crate) static ATTN_DAILY: AssetSpec = AssetSpec {
+    name: "sm120_attn_daily.ptx",
+    ptx: concat!(include_str!("sm120_attn_daily.ptx"), "\0").as_bytes(),
+    sha: [73, 254, 226, 193, 238, 114, 44, 253, 105, 185, 137, 63, 194, 92, 42, 62, 145, 177, 230, 181, 184, 134, 234, 111, 57, 33, 127, 124, 167, 213, 98, 213],
+    entries: &[E_ATTN_CHUNK_DAILY, E_ATTN_MERGE_V2],
+    unsealed: "Original verifier asset unsealed: sm120_attn_daily.ptx (ATTN_DAILY decode attention chunk and merge)",
+};
+
+/// The switches that are on by default on a 12.0 card.
+pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = true;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sm120Switches {
+    pub attn_daily: bool,
+}
+
+fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
+    match get(var).as_deref().map(str::trim) {
+        Some("0") | Some("off") | Some("no") | Some("false") => false,
+        Some("1") | Some("on") | Some("yes") | Some("true") => true,
+        _ => default,
+    }
+}
+
+impl Sm120Switches {
+    /// The switches for a card of compute capability `major.minor`, from an environment lookup.
+    pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
+        let sm120 = major == 12 && minor == 0 && get("LELEKA_SM120_PERF").as_deref().map(str::trim) != Some("0");
+        Self { attn_daily: one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY) }
+    }
+    pub fn from_env(major: i32, minor: i32) -> Self {
+        Self::resolve(major, minor, |k| std::env::var(k).ok())
+    }
+}
+
+/// The assets the switches need (the window preloads them before capture).
+pub(crate) fn assets(s: &Sm120Switches) -> Vec<&'static AssetSpec> {
+    let mut out = Vec::new();
+    if s.attn_daily {
+        out.push(&ATTN_DAILY);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+    }
+
+    #[test]
+    fn a_switch_variable_wins_in_both_directions_on_any_card() {
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
+        assert!(Sm120Switches::resolve(8, 6, env(&[("LELEKA_SM120_ATTN_DAILY", "1")])).attn_daily);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_ATTN_DAILY", "0")])).attn_daily);
+    }
+
+    #[test]
+    fn the_default_set_is_for_a_12_0_card_only_and_the_master_switch_turns_it_off() {
+        let on = |maj, min, e| Sm120Switches::resolve(maj, min, e).attn_daily;
+        assert_eq!(on(12, 0, env(&[])), DEFAULT_ON_ATTN_DAILY);
+        assert!(!on(12, 1, env(&[])) && !on(10, 0, env(&[])) && !on(8, 6, env(&[])));
+        assert!(!on(12, 0, env(&[("LELEKA_SM120_PERF", "0")])));
+    }
+
+    #[test]
+    fn the_attn_daily_asset_is_sealed_and_exports_both_entries() {
+        ATTN_DAILY.assert_sealed_and_fail_closed();
+        assert_eq!(ATTN_DAILY.entries.len(), 2);
+    }
+}

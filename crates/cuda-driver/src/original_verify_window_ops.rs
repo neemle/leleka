@@ -25,6 +25,7 @@ use super::*;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
 use super::kernels::{A, AssetSpec, Launch};
 use super::chain;
+use super::sm120;
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
@@ -209,6 +210,7 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if self.qsa.is_some() {
             assets.extend(qsa::assets());
             assets.extend(qsa::cluster_assets(&policy.qsa));
+            assets.extend(qsa::daily_assets(&policy.qsa));
         }
         if self.moe.is_some() {
             assets.extend(moe::assets());
@@ -630,6 +632,15 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             policy.qsa.cluster_topk = cc >= 9 && qsa::CLUSTER.sealed().is_ok();
             static SAID: std::sync::Once = std::sync::Once::new();
             SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
+        }
+        // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
+        if policy.qsa.attn_daily || sm120::DEFAULT_ON_ATTN_DAILY || std::env::var_os("LELEKA_SM120_ATTN_DAILY").is_some() {
+            let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+            let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
+            let want = policy.qsa.attn_daily || sm120::Sm120Switches::from_env(major, minor).attn_daily;
+            policy.qsa.attn_daily = want && sm120::ATTN_DAILY.sealed().is_ok();
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("leleka-serve sm120 attn_daily: {} (compute capability {major}.{minor}, requested {want})", policy.qsa.attn_daily));
         }
         let ple = resources.verifier_journal().has_ple();
         let roles = if policy.pcie_mode == 2 {

@@ -513,6 +513,25 @@ mod tests {
     }
 
     #[test]
+    fn the_attn_daily_switch_swaps_chunk_and_merge_and_keeps_everything_else() {
+        let (m, fake) = geometry_and_fake(false);
+        let mut policy = WindowPolicy::mode17();
+        policy.qsa.attn_daily = true;
+        let planner = Planner::new(&m, test_geometry(), policy, sm120(), &fake);
+        let mut ops = PlanOps { planner, log: Vec::new(), t: 4 };
+        record_window(&mut ops, &policy, 4, 1, false).unwrap();
+        let on = ops.log;
+        assert_eq!(on.iter().filter(|s| *s == "leleka_qsa_decode_chunk_daily").count(), 12);
+        assert_eq!(on.iter().filter(|s| *s == "leleka_qsa_decode_merge_v2").count(), 12);
+        assert!(!on.iter().any(|s| s == "leleka_qsa_decode_chunk" || s == "leleka_qsa_decode_merge"));
+        // the same window without the switch: every other kernel name, in the same order
+        let off = record(4, 1, false);
+        let strip = |l: &[String]| l.iter().filter(|s| !s.contains("qsa_decode_")).cloned().collect::<Vec<_>>();
+        assert_eq!(strip(&on), strip(&off));
+        assert_eq!(off.iter().filter(|s| *s == "leleka_qsa_decode_chunk").count(), 12);
+    }
+
+    #[test]
     fn chain_switches_swap_in_the_hoisted_kernels_and_the_default_keeps_the_originals() {
         use super::super::chain::{self, ChainFlags};
         let base = record(4, 1, false);

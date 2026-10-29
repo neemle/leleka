@@ -15,6 +15,7 @@
 #[path="original_verify_window_qsa.rs"] pub(crate) mod qsa;
 #[path="original_verify_window_moe.rs"] pub(crate) mod moe;
 #[path="original_verify_window_chain.rs"] pub(crate) mod chain;
+#[path="original_verify_window_sm120.rs"] pub(crate) mod sm120;
 #[path="original_verify_window_planner.rs"] pub(crate) mod planner;
 #[cfg(test)] #[path="original_verify_window_gpu.rs"] mod window_gpu;
 pub use layout::{OriginalVerifyGeometry,OriginalVerifyLayout,OriginalVerifySpan};
