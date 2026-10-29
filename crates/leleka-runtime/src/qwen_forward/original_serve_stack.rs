@@ -404,8 +404,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
         vram_note(context, "open begin");
-        let embedding = staged!("embedding table", context, OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?);
+        // The native head + embedding come first: with LELEKA_PROMPT_EMBED_ALIAS=1 the prompt path's token table aliases the mapped host copy
+        // of the native embedding instead of a second copy in VRAM (the two are the same GGUF tensor).
         let output = staged!("native head + embedding", context, OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?);
+        let embedding = staged!("embedding table", context, if OriginalPromptEmbedding::alias_enabled() {
+            OriginalPromptEmbedding::alias_native(binding, context, output.embedding(binding).map_err(at("OriginalNativeOutput::embedding"))?).map_err(at("OriginalPromptEmbedding::alias_native"))?
+        } else {
+            OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?
+        });
         let kar = staged!("KAR PLE cache", context, match binding.kar_ple_binding() {
             Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
             None => None,
@@ -888,8 +894,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         drop((session, pool, kar));
         note(moe.close());
         note(dense.close());
-        note(output.close());
+        // the prompt path's token table may alias the native embedding's mapped copy: it goes first
         note(embedding.close());
+        note(output.close());
         first.map_or(Ok(()), Err)
     }
 
