@@ -15,7 +15,10 @@ LOCK=/data/leleka-e2e/gpu.lock
 TAG=${BIN_TAG:-s2}
 ARMS=${ARMS:-"base1 all1 attn gu all2 base2"}
 BIN=${E2E_BIN:-/data/leleka-e2e/sm120/stack-$TAG}
-LIB=$HOME/work/cupti-trace/libleleka_cupti_trace.so
+LIB=/data/leleka-e2e/sm120/tools/libleleka_cupti_trace.so       # copy of ~/work/cupti-trace/libleleka_cupti_trace.so
+D=/data/leleka-e2e/decode/dt                                    # the decode-tail DEV's frozen harness: run-e2e.sh with the pinned-profile guard, long-session.py with the empty-corpus guard
+CORPUS=/data/leleka-e2e/decode/corpus/src/crates                # frozen corpus (MANIFEST.txt next to it), ~245k+ tokens of .rs
+UP=/data/leleka-e2e/decode/assets/expert-profile-upstream.bin   # sha256 8f59b4aa8873209d... = the pinned ranked profile
 WIN_S=${WIN_S:-20}
 OUTROOT=/data/leleka-e2e/runs/sm120
 mkdir -p $OUTROOT
@@ -46,6 +49,7 @@ for arm in $ARMS; do
     export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto E2E_GPU_BUDGET=32212254720
     export E2E_ENGINE_ARGS="--prefix-cache-mib auto --prefix-cache-tail reply --original-prefill-capacity 8192 --prefix-cache-block 8192 --spec-min-p 0"
     export E2E_SAMPLE_S=10 LELEKA_CHAIN=all
+    export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
     export LELEKA_CUPTI_LIB=$LIB LELEKA_CUPTI_TRIGGER=$O/cupti.trigger LCT_MAX_SECONDS=60
     case $arm in
       base*) export LELEKA_SM120_PERF=0;;
@@ -55,14 +59,26 @@ for arm in $ARMS; do
       *) echo "unknown arm $arm"; exit 5;;
     esac
     { echo "arm=$arm"; date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,clocks.max.sm,power.limit --format=csv,noheader; sha256sum $BIN/*; env | grep -E '^(LELEKA_|E2E_)' | sort; } > $O/env-arm.txt
-    export E2E_RUN_CMD="python3 -I $HOME/work/codex-e2e/long-session.py --src $HOME/work/leleka-head/src/crates --turns 5 --target-tokens 245000 --max-output 300"
+    export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS --turns 5 --target-tokens 245000 --max-output 300"
     nvidia-smi --query-gpu=timestamp,clocks.sm,clocks.mem,power.draw,temperature.gpu,clocks_throttle_reasons.active,utilization.gpu --format=csv,noheader -l 1 >$O/smi.csv 2>&1 &
     SMI=$!
     watch_and_trigger $O/client.log $O/cupti.trigger $O &
     W=$!
-    bash $HOME/work/leleka-e2e/scripts/e2e/run-e2e.sh 2>&1 | grep -a -E "^\{|expert cache|PREFILL-PROFILE|request outcome|ready after|rc=|refus|error|Error|sm120|\[lct\]" | cut -c1-400
+    bash $D/scripts/e2e/run-e2e.sh 2>&1 | grep -a -E "^\{|expert cache|PREFILL-PROFILE|request outcome|ready after|rc=|refus|error|Error|sm120|long_session|client exit|\[lct\]" | cut -c1-400
     for _ in $(seq 1 60); do [ -e $O/cupti.trigger.done ] && break; sleep 1; done
     kill $W $SMI 2>/dev/null
+    # trust check: the last turn must have >= 200k input tokens
+    python3 - "$O" <<'PYC'
+import json, sys, glob
+o = sys.argv[1]
+try:
+    r = json.load(open(o + "/long-session.json"))
+    res = r["results"] if isinstance(r, dict) and "results" in r else r
+    last = res[-1]
+    print("TRUST", o, "turns", len(res), "last_turn_input_tokens", last.get("input_tokens"), "OK" if (last.get("input_tokens") or 0) >= 200000 else "NOT-A-245K-SESSION")
+except Exception as e:
+    print("TRUST", o, "unreadable", e)
+PYC
     echo "run-e2e done $arm $(date -u +%FT%TZ)" )
   rm -f $LOCK/owner; rmdir $LOCK 2>/dev/null
   sleep 15
