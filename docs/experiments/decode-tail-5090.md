@@ -134,3 +134,9 @@ with the seed off `apply_pending` and `begin_adaptation` fall to about 0.1 ms ea
 - No quality gate for the seed change yet; single-turn greedy identity of the engine commits not yet run (section 5).
 - Vanilla was run with its shipped route tail skip (lossy); the skip-off pair `v-nsk` was dropped for GPU time.
 - Per-commit engine A/B has no result yet; the micro numbers (e.g. `choose_swaps` 580 -> 480 us on the laptop) are not 5090 evidence.
+
+## 8. Other levers, results as they land
+
+- **Slots footprint (`slots-footprint-ab`, claude/slots-footprint 7823672f, seed off, 2 + 2 alternating arms):** the base arms are valid (all-turn mean 130.3 tok/s, per-turn 119.2 133.9 140.3 125.4 133.0; cache 11,280 slots; peak card use
+  31,548 of 32,607 MiB, lowest free 1,059 MiB). Both slots arms are INVALID: the build opens 11,664 slots (+384; dense weights 4038 against 4578 MiB) and then every request fails at the first prompt chunk (layer 27, QSA)
+  with `driver error: BudgetExceeded` / `InputAllocation`. No decode number. Reported to the slots DEV for a fix.
