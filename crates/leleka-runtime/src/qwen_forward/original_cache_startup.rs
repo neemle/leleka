@@ -103,6 +103,13 @@ fn driver(error:leleka_cuda_driver::Error)->Error{match error{
     _=>Error::CudaExecution,
 }}
 
+/// Bytes the cache may be sized against: the card's free VRAM, but never more than the Context budget still allows. The Context charges
+/// every allocation (`allocated_bytes`) against `budget_bytes` and refuses past it with `BudgetExceeded`; the owners that allocate after
+/// the cache (the QSA/prefill buffers of the first chunk, the per-request verifier) need the reserve under the BUDGET as well as on the card.
+/// Sized from the card alone, a build that saved physical memory without saving accounted bytes (the dense slabs: the driver's rounding is
+/// not charged) grew the cache to 305 MiB under a 30 GiB budget and the first 8192-token chunk died in layer 27 with `BudgetExceeded`.
+pub(crate) fn usable_room(card_free:usize,budget:usize,allocated:usize)->usize{card_free.min(budget.saturating_sub(allocated))}
+
 /// Real card readings and original sized-prefix / 3/4 retry policy. The caller
 /// supplies the actual not-yet-bound MTP head charge, never a guessed reserve.
 pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,options:OriginalCacheOptions,
@@ -113,7 +120,7 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
     let geometry=Geometry::from_binding(binding)?;
     let auto=options.slots<0;
     let reserve=options.reserve_mib.checked_mul(1<<20).ok_or(Error::Overflow)?;
-    let free=context.memory_info().map_err(driver)?.0;
+    let free=usable_room(context.memory_info().map_err(driver)?.0,context.budget_bytes(),context.allocated_bytes());
     let mut slots=if auto{
         let prefill_mib=if options.prefill_capacity>0&&!options.prefill_borrow{
             160usize.checked_add(options.prefill_capacity.checked_mul(680).ok_or(Error::Overflow)?/1024).ok_or(Error::Overflow)?
@@ -128,7 +135,7 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
     // (and vanilla Strata) give each layer slots of its own blob size (about 1.94 MiB on average; 12,575 slots in 23.9 GiB with the profile). Same VRAM,
     // 30 % more resident experts. LELEKA_ORIGINAL_SERVE_PER_LAYER_SIZED=0 keeps the uniform slots (the A/B arm).
     if options.per_layer&&slots>0&&sized_per_layer(){
-        let free=context.memory_info().map_err(driver)?.0;
+        let free=usable_room(context.memory_info().map_err(driver)?.0,context.budget_bytes(),context.allocated_bytes());
         let cap=slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
         let sum=geometry.layer_bytes.iter().try_fold(0usize,|n,&b|n.checked_add(align(b)?).ok_or(Error::Overflow))?;
         let quota=(cap/sum).min(512);
@@ -139,7 +146,7 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
     }
     if let Some(profile)=profile.filter(|p|!p.is_empty()&&!options.per_layer&&slots>0){
         // Original rereads the card before sizing variable slots.
-        let free=context.memory_info().map_err(driver)?.0;
+        let free=usable_room(context.memory_info().map_err(driver)?.0,context.budget_bytes(),context.allocated_bytes());
         let cap=slots.checked_mul(geometry.max_blob).ok_or(Error::Overflow)?.min(free.saturating_sub(reserve));
         plan.sizes.try_reserve_exact(profile.pairs.len()).map_err(|_|Error::InputAllocation)?;
         let mut used=0usize;
@@ -166,7 +173,8 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
             },
         };
         if !auto||attempt-failed>=6{cache.set_per_layer_admission(options.per_layer);return Ok(Some(cache));}
-        let free=cache.zero_written_free_info().map_err(driver)?;
+        // the card's free bytes, and what the Context budget still lets the lazily allocated owners take
+        let free=usable_room(cache.zero_written_free_info().map_err(driver)?,context.budget_bytes(),context.allocated_bytes());
         if free>=reserve.saturating_sub(64<<20){cache.set_per_layer_admission(options.per_layer);return Ok(Some(cache));}
         let mut give=reserve.saturating_sub(free).checked_add(64<<20).ok_or(Error::Overflow)?;
         if free<16<<20{zero_reads+=1;give=give.max(if zero_reads<=2{1<<30}else{cache.bytes()/4});}
@@ -175,6 +183,32 @@ pub(crate) fn open<'ctx>(binding:&ModelBinding,context:&'ctx Context<'ctx>,optio
         if !plan.shrink_to(keep)?{return Ok(None);}
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod budget_room_tests {
+    use super::*;
+    const MIB: usize = 1 << 20;
+
+    #[test]
+    fn the_cache_is_sized_against_the_smaller_of_the_card_and_the_context_budget() {
+        assert_eq!(usable_room(23_000 * MIB, 30_720 * MIB, 7_000 * MIB), 23_000 * MIB, "the card binds");
+        assert_eq!(usable_room(23_633 * MIB, 30_720 * MIB, 7_650 * MIB), 23_070 * MIB, "the budget binds");
+        assert_eq!(usable_room(23_633 * MIB, 30_720 * MIB, 31_000 * MIB), 0, "an exhausted budget leaves nothing, never wraps");
+    }
+
+    /// The failed 5090 run (slots-noseed-r2): 23,633 MiB free on the card, 7,650 MiB already charged, a 30 GiB budget, reserves 700 + 130.
+    /// Sized from the card the cache took 22,765 MiB and left 305 MiB of budget for the first chunk's lazy buffers; sized from the room
+    /// it leaves the whole reserve under the budget.
+    #[test]
+    fn the_reserve_stays_under_the_budget_as_well_as_on_the_card() {
+        let (free, budget, charged, reserve) = (23_633 * MIB, 30_720 * MIB, 7_650 * MIB, 830 * MIB);
+        let cap = usable_room(free, budget, charged).saturating_sub(reserve);
+        assert!(budget - charged - cap >= reserve);
+        assert!(free - cap >= reserve);
+        let old_cap = free.saturating_sub(reserve);
+        assert!(budget - charged - old_cap < 400 * MIB, "the card-only sizing left {} MiB", (budget - charged - old_cap) / MIB);
+    }
 }
 
 #[cfg(test)]

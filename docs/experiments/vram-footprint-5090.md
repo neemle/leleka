@@ -9,10 +9,11 @@ Labels: M measured in those logs, E estimate, U unverified. Nothing below is a p
 | item | commit | VRAM freed | expert slots | status |
 | --- | --- | ---: | ---: | --- |
 | driver rounding of the ~700 dense weight buffers (0.5-10 MiB each, 2 MiB granule): pack into 64 MiB slabs | 8c9748a3 | 688 MiB minus slab tails (E: 600-650) | +310 (E, +6 or +7 quota steps of 48) | default ON, `LELEKA_DENSE_SLAB=0` rolls back |
-| decode reserve 300 -> 130 MiB (free at decode 563 -> 316 MiB; vanilla runs down to 315) | 981c7aad | 170 MiB | +87 (E, +1 or +2 steps) | default |
+| decode reserve 300 -> 130 MiB (free at decode 563 -> 316 MiB; vanilla runs down to 315) | 981c7aad | 170 MiB | +87 (E, +1 or +2 steps) | OPT-IN since the first A/B (default stays 300): `LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`, arm `slots-res130-noseed` |
 | prompt-path token table aliased onto the native embedding's mapped host copy (a second copy sits in VRAM and in pinned RAM) | 521bfc91 | 324 MiB VRAM + 322 MiB pinned RAM | +166 (E) | EXPERIMENTAL, `LELEKA_PROMPT_EMBED_ALIAS=1`, own A/B arm and identity arm |
 | per-call-site allocation ledger, low-water mark | bea07c3d | diagnostic | 0 | `LELEKA_VRAM_LEDGER=1` |
-| total of the three reductions | | about 1.2 GiB | about +560 (11,280 -> about 11,840) vs vanilla's 12,575 | slots are read from the log of the first A/B arm |
+| cache sized against the Context budget as well as the card (fix of the failed first A/B, section 6) | next commit | 0 | 0 | default |
+| total of the default reductions (slab; with the alias +166, with reserve 130 +87) | | about 0.55 GiB | about +290 (11,280 -> about 11,570) vs vanilla's 12,575 | slots are read from the log of the A/B arm |
 
 Greedy identity: a slot count change moves expert placement, and GPU-resident experts round differently from CPU ones (`bench/results/2026-09-27-cache-parity`), so equal slot counts are the only
 valid identity comparison. `scripts/e2e/decode/slots-id.sh` replays the 256k capture with a static tier and a fixed `EXPERT_SLOTS=8000` on the base and the new build and requires zero flips and
@@ -86,3 +87,17 @@ sets its own `DECODE_RESERVE_MIB` (1024) and keeps it.
 * The slot gain is arithmetic from the log (1.952 MiB per slot, 48-slot quota steps), not a measurement.
 * That 316 MiB free at decode is safe for the whole 256k session (vanilla's floor is the only evidence). The A/B job samples the card every 100 ms and prints the lowest free value per arm.
 * That the alias does not slow the drafter.
+
+## 6. First A/B (7823672f): every request failed, why, and the fix
+
+`runs/slots-footprint/slots-noseed-r2/r4` (both INVALID, turn 1 `status:failed` after 2 s): the cache opened with 11,664 slots (22,765 MiB) and the first 8192-token chunk died in layer 27 (QSA) with
+`driver error: BudgetExceeded`. Not the card: 869 MiB were physically free. The **Context budget** (`E2E_GPU_BUDGET` / profile `gpu_budget_bytes`, 30 GiB = 30,720 MiB) is charged with the *requested* bytes
+of every allocation, not the driver's rounding. Accounted before the cache: 7,626 + 24 (slab padding) = 7,650 MiB; plus 22,765 for the cache = 30,415, leaving 305 MiB of budget for everything allocated later
+(the lazy QSA/prefill buffers of the first chunk, then the 514 MiB verifier). The base build had 1,080 MiB of budget slack (22,014 + 7,626 = 29,640) and the planner never looked at the budget: it sized from the
+card (`memory_info().0`) alone, and for the base the two coincided to a MiB. The slab saved physical bytes the budget never counted, so the card-only planner grew the cache into the budget.
+
+Fix (`usable_room` in `original_cache_startup.rs`): every sizing step (auto count, per-layer cap, profile cap, the shrink loop after the cache opens) uses `min(card free, budget - allocated)` and subtracts the
+same reserve from that, so the reserve is kept under the budget exactly as on the card. Unit tests pin the arithmetic with the numbers of the failed run. The decode reserve default went back to 300.
+The slab gain exists only if the budget is raised by about what it saved: with 30 GiB the budget-aware planner gives ~11,300 slots (no gain); with 31,300 MiB (the job's new default; the card has 31,603 MiB free at start,
+the governor only notes `free < budget`) the card binds again and the cache is ~11,570 slots with the same 1,000 MiB reserve under both ceilings. The product profile `deploy/rust-runtime/profiles/rtx5090-32g.json`
+still says 32,212,254,720 and must be raised (and its `required free at start` checked) for the gain to reach the product; that is a deploy decision, not made here.

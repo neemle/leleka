@@ -179,10 +179,11 @@ impl ExpertTierConfig {
             profile: None,
             reserve_mib: 700,
             // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle (180k smoke
-            // included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session (speedtrain-ab): the verifier took
-            // 514 MiB and the card never had less than 563 MiB free (nvidia-smi at 10 s, every turn), while vanilla Strata runs
-            // down to 315 MiB. 130 keeps the floor at `VANILLA_FREE_FLOOR_MIB` (700 + 130 - 514 = 316) for about +90 slots.
-            decode_reserve_mib: 130,
+            // included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session (speedtrain-ab): with 300 the card
+            // never had less than 563 MiB free (vanilla runs down to 315), so 130 would be safe on the card (E: +87 slots),
+            // but the first slots-footprint A/B showed the Context BUDGET is a second ceiling the planner now respects
+            // (`usable_room`); 130 stays an opt-in (`LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130`) until its own arm measures it.
+            decode_reserve_mib: 300,
             // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
             // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at 2048 slots)
             pcie_frac: 0.45,
@@ -1248,14 +1249,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_reserves_keep_at_least_the_free_vram_vanilla_runs_with_at_decode() {
+    fn the_default_reserves_keep_more_free_vram_at_decode_than_vanilla_runs_with() {
         let config = ExpertTierConfig::off();
-        // 700 + 130 less the 514 MiB verifier assembly
-        assert_eq!(config.decode_headroom_mib(), 316);
+        // 700 + 300 less the 514 MiB verifier assembly
+        assert_eq!(config.decode_headroom_mib(), 486);
         assert!(config.decode_headroom_mib() >= VANILLA_FREE_FLOOR_MIB as isize);
-        // the old 300 MiB default left 486: the 170 MiB difference is what the cache gains (about 87 slots of 1.95 MiB)
-        let old = ExpertTierConfig { decode_reserve_mib: 300, ..ExpertTierConfig::off() };
-        assert_eq!(old.decode_headroom_mib() - config.decode_headroom_mib(), 170);
+        // the opt-in 130 MiB is the vanilla floor to the MiB (700 + 130 - 514 = 316)
+        let tight = ExpertTierConfig { decode_reserve_mib: 130, ..ExpertTierConfig::off() };
+        assert_eq!(tight.decode_headroom_mib(), 316);
+        assert!(tight.decode_headroom_mib() >= VANILLA_FREE_FLOOR_MIB as isize);
     }
 
     #[test]
