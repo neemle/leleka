@@ -214,6 +214,9 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         }
         if self.moe.is_some() {
             assets.extend(moe::assets());
+            if policy.gu_swiglu {
+                assets.push(&sm120::GU_SWIGLU);
+            }
         }
         assets.extend(chain::assets());
         assets
@@ -634,13 +637,14 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
         }
         // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
-        if policy.qsa.attn_daily || sm120::DEFAULT_ON_ATTN_DAILY || std::env::var_os("LELEKA_SM120_ATTN_DAILY").is_some() {
+        if sm120::DEFAULT_ON_ATTN_DAILY || sm120::DEFAULT_ON_GU_SWIGLU || std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("LELEKA_SM120_")) {
             let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
             let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
-            let want = policy.qsa.attn_daily || sm120::Sm120Switches::from_env(major, minor).attn_daily;
-            policy.qsa.attn_daily = want && sm120::ATTN_DAILY.sealed().is_ok();
+            let want = sm120::Sm120Switches::from_env(major, minor);
+            policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
+            policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
             static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| eprintln!("leleka-serve sm120 attn_daily: {} (compute capability {major}.{minor}, requested {want})", policy.qsa.attn_daily));
+            SAID.call_once(|| eprintln!("leleka-serve sm120 switches: attn_daily={} gu_swiglu={} (compute capability {major}.{minor}, requested {want:?})", policy.qsa.attn_daily, policy.gu_swiglu));
         }
         let ple = resources.verifier_journal().has_ple();
         let roles = if policy.pcie_mode == 2 {

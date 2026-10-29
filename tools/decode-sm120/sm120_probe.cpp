@@ -1,7 +1,7 @@
 // claude/decode-sm120-switches: model-free probe of the sm_120 decode switches. Each switch's PTX (crates/cuda-driver/src/sm120_*.ptx) is run next to the
 // kernel of the current window that it replaces, on real-size random inputs, and EVERY output byte is compared; the kernels are also timed inside a CUDA graph
 // with cold data. Prints "RESULT name key=value" lines; exits 1 if any comparison differs. Never touches the model.
-//   sm120_probe PTXDIR [test ...]          tests: attn (default: all that exist)
+//   sm120_probe PTXDIR [test ...]          tests: attn gu (default: all); PTXDIR holds the sealed Original PTX (mtp_original_full_attention, original_verify_window_moe_experts, mtp_original_full_head_iq) and the sm120_*.ptx
 // PTXDIR holds mtp_original_full_attention.ptx (the sealed Original chunk / merge) and sm120_attn_daily.ptx.
 #include <cuda.h>
 #include <vector_types.h>
@@ -161,12 +161,116 @@ static void test_attn() {
     printf("RESULT attn_summary cases=%d byte_mismatches=%d\n", cases, g_fail - bad_before);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// GU_SWIGLU: window_moe_gu_<T> + swiglu_entries_kernel + quantize_q8_1_kernel (sealed Original) against sm120_moe_gu_swiglu_<T>; compares hq (the q8_1 blocks
+// the down kernel reads) byte for byte, on random expert blobs (valid fp16 block scales) and random q8_1 activations.
+static uint16_t half_of(float f) {  // IEEE half, round to nearest even, normal range only
+    uint32_t u; memcpy(&u, &f, 4); uint32_t sign = (u >> 16) & 0x8000; int e = ((u >> 23) & 0xff) - 127 + 15; uint32_t m = (u >> 13) & 0x3ff;
+    return (uint16_t)(sign | (e << 10) | m);
+}
+struct Layout88 { int32_t gu_type, d_type; int64_t n_embd, n_ff; uint64_t gu_row, d_row, up_off, down_off, bytes, tail_off; int32_t had_block, pad; uint64_t d_signs; };
+static_assert(sizeof(Layout88) == 88, "upstream NativeExpertLayout");
+struct Layout64 { int32_t gu_type, d_type; int64_t n_embd, n_ff; uint64_t gu_row, d_row, up_off, down_off, bytes; };
+static_assert(sizeof(Layout64) == 64, "Original NativeExpertLayout");
+
+static void test_gu() {
+    CUmodule mOld = load_module(g_dir + "/original_verify_window_moe_experts.ptx");
+    CUmodule mIq = load_module(g_dir + "/mtp_original_full_head_iq.ptx");
+    CUmodule mNew = load_module(g_dir + "/sm120_gu_swiglu.ptx");
+    CUfunction fSwi = get_fn(mIq, "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28421swiglu_entries_kernelEPKfS3_Pfx");
+    CUfunction fQ = get_fn(mIq, "_ZN6strata7kernels65_GLOBAL__N__a184a76c_28_mtp_original_full_head_iq_cu_934c6f21_28420quantize_q8_1_kernelEPKfP10block_q8_1x");
+    struct T { int ty; int blk; };  // 256-value block bytes (d is the first fp16 of the block)
+    const T types[] = {{16, 66}, {17, 74}, {18, 98}, {21, 110}, {22, 82}, {23, 136}};
+    const int n_embd = 2560, n_ff = 640, K = 10;
+    int cases = 0, bad_before = g_fail;
+    for (auto tt : types) {
+        const size_t gu_row = (size_t)(n_embd / 256) * tt.blk, up_off = (size_t)n_ff * gu_row, down_off = up_off * 2;
+        const size_t d_row = (size_t)(n_ff / 32) * 18;  // a down row (unused by the gate/up kernels)
+        const size_t blob_bytes = down_off + (size_t)n_embd * d_row;
+        for (int T_rows : {1, 3, 4, 6, 8}) {
+            const int cap = T_rows * K;
+            // groups: a random subset of 'experts' with random entry counts; entries are (token) rows
+            int ng = 1 + (int)(rnd() % (unsigned)std::min(cap, 40));
+            if (cases % 5 == 0) ng = std::min(cap, 40);
+            std::vector<int32_t> start(ng + 1), tok;
+            start[0] = 0;
+            for (int g = 0; g < ng; ++g) {
+                int c = 1 + (int)(rnd() % 7);
+                if (g == ng - 1 && cases % 3 == 0) c = 1;
+                c = std::min(c, cap - (int)tok.size() - (ng - 1 - g));
+                if (c < 1) c = 1;
+                for (int i = 0; i < c; ++i) tok.push_back((int32_t)(rnd() % T_rows));
+                start[g + 1] = (int32_t)tok.size();
+            }
+            const int E = (int)tok.size();
+            if (E > cap) continue;
+            std::vector<std::vector<uint8_t>> blobs(ng);
+            std::vector<Dev> dblob(ng);
+            std::vector<uint64_t> ptrs(ng);
+            for (int g = 0; g < ng; ++g) {
+                blobs[g].resize(blob_bytes);
+                for (auto& b : blobs[g]) b = (uint8_t)rnd();
+                for (size_t off = 0; off + tt.blk <= down_off; off += tt.blk) { uint16_t h = half_of(0.002f + 0.01f * fabsf(rndf())); memcpy(&blobs[g][off], &h, 2); }
+                dblob[g].alloc(blob_bytes); dblob[g].put(blobs[g].data(), blob_bytes); ptrs[g] = dblob[g].p;
+            }
+            const size_t xrow = 80 * 36;
+            std::vector<uint8_t> xq((size_t)T_rows * xrow);
+            for (int r = 0; r < T_rows; ++r) for (int b = 0; b < 80; ++b) {
+                uint8_t* blk = &xq[(size_t)r * xrow + (size_t)b * 36];
+                uint16_t d = half_of(0.01f + 0.02f * fabsf(rndf())), s = half_of(rndf());
+                memcpy(blk, &d, 2); memcpy(blk + 2, &s, 2);
+                for (int j = 0; j < 32; ++j) blk[4 + j] = (uint8_t)rnd();
+            }
+            Dev dptr, dstart, dng, dtok, dx, gate, up, h, hq0, hq1;
+            const size_t nh = (size_t)cap * n_ff, hqb = (size_t)cap * (n_ff / 32) * 36;
+            dptr.alloc(ng * 8); dptr.put(ptrs.data(), ng * 8); dstart.alloc((ng + 1) * 4); dstart.put(start.data(), (ng + 1) * 4);
+            int32_t ngi = ng; dng.alloc(4); dng.put(&ngi, 4);
+            std::vector<int32_t> tokp(tok); tokp.resize(cap + 8, 0); dtok.alloc(tokp.size() * 4); dtok.put(tokp.data(), tokp.size() * 4);
+            dx.alloc(xq.size()); dx.put(xq.data(), xq.size());
+            gate.alloc(nh * 4); up.alloc(nh * 4); h.alloc(nh * 4); hq0.alloc(hqb); hq1.alloc(hqb);
+            Layout64 l64{tt.ty, 20, n_embd, n_ff, gu_row, d_row, up_off, down_off, blob_bytes};
+            Layout88 l88{};
+            l88.gu_type = tt.ty; l88.d_type = 20; l88.n_embd = n_embd; l88.n_ff = n_ff; l88.gu_row = gu_row; l88.d_row = d_row;
+            l88.up_off = up_off; l88.down_off = down_off; l88.bytes = blob_bytes;
+            char nm[64];
+            snprintf(nm, sizeof nm, "window_moe_gu_%d", tt.ty); CUfunction fo = get_fn(mOld, nm);
+            snprintf(nm, sizeof nm, "sm120_moe_gu_swiglu_%d", tt.ty); CUfunction fn = get_fn(mNew, nm);
+            long long nhl = (long long)nh;
+            void* a0[] = {&dptr.p, &dstart.p, &dng.p, &dtok.p, &dx.p, &l64, &gate.p, &up.p};
+            void* sw[] = {&gate.p, &up.p, &h.p, &nhl};
+            void* qa[] = {&h.p, &hq0.p, &nhl};
+            void* a1[] = {&dptr.p, &dstart.p, &dng.p, &dtok.p, &dx.p, &l88, &hq1.p};
+            auto old_path = [&]() {
+                CU(cuLaunchKernel(fo, (2 * n_ff + 7) / 8, cap, 1, 256, 1, 1, 0, g_s, a0, nullptr));
+                CU(cuLaunchKernel(fSwi, (unsigned)((nh + 255) / 256), 1, 1, 256, 1, 1, 0, g_s, sw, nullptr));
+                CU(cuLaunchKernel(fQ, (unsigned)((nh + 255) / 256), 1, 1, 256, 1, 1, 0, g_s, qa, nullptr));
+            };
+            auto new_path = [&]() { CU(cuLaunchKernel(fn, n_ff / 32, cap, 1, 512, 1, 1, 0, g_s, a1, nullptr)); };
+            old_path(); new_path(); CU(cuStreamSynchronize(g_s));
+            // compare the blocks of the E real entries only (rows >= E are never written by either path)
+            auto v0 = hq0.get(), v1 = hq1.get();
+            v0.resize((size_t)E * (n_ff / 32) * 36); v1.resize(v0.size());
+            char tag[96]; snprintf(tag, sizeof tag, "gu type=%d rows=%d groups=%d entries=%d", tt.ty, T_rows, ng, E);
+            bool ok = same(tag, v0, v1);
+            ++cases;
+            if (T_rows == 4 && ng >= 20) {
+                double to = time_graph([&](int) { old_path(); }, 30), tn = time_graph([&](int) { new_path(); }, 30);
+                printf("RESULT gu type=%d rows=%d groups=%d entries=%d ok=%d old3_us=%.3f new_us=%.3f\n", tt.ty, T_rows, ng, E, ok, to, tn);
+            }
+            for (auto& d : dblob) cuMemFree(d.p);
+            cuMemFree(dptr.p); cuMemFree(dstart.p); cuMemFree(dng.p); cuMemFree(dtok.p); cuMemFree(dx.p);
+            cuMemFree(gate.p); cuMemFree(up.p); cuMemFree(h.p); cuMemFree(hq0.p); cuMemFree(hq1.p);
+        }
+    }
+    printf("RESULT gu_summary cases=%d byte_mismatches=%d\n", cases, g_fail - bad_before);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: sm120_probe PTXDIR [tests...]\n"); return 2; }
     g_dir = argv[1];
     std::vector<std::string> tests;
     for (int i = 2; i < argc; ++i) tests.push_back(argv[i]);
-    if (tests.empty()) tests = {"attn"};
+    if (tests.empty()) tests = {"attn", "gu"};
     CU(cuInit(0)); CUdevice dev; CU(cuDeviceGet(&dev, 0)); CUcontext ctx; CU(cuDevicePrimaryCtxRetain(&ctx, dev)); CU(cuCtxSetCurrent(ctx));
     char name[256]; cuDeviceGetName(name, sizeof name, dev);
     int maj, min; cuDeviceGetAttribute(&maj, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev); cuDeviceGetAttribute(&min, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, dev);
@@ -174,6 +278,7 @@ int main(int argc, char** argv) {
     CU(cuStreamCreate(&g_s, CU_STREAM_NON_BLOCKING));
     for (auto& t : tests) {
         if (t == "attn") test_attn();
+        else if (t == "gu") test_gu();
         else fprintf(stderr, "unknown test %s\n", t.c_str());
     }
     printf("RESULT summary failures=%d\n", g_fail);

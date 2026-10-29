@@ -59,6 +59,7 @@ impl<'p> Planner<'p> {
             native_bf16: policy.native_bf16,
             native_bf16_extra: policy.native_bf16_extra,
             dispatch: policy.dispatch,
+            gu_swiglu: policy.gu_swiglu,
         }
     }
     fn moe_knobs(&self) -> MoeKnobs {

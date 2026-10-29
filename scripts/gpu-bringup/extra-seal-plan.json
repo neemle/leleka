@@ -843,6 +843,37 @@
       },
       "group": "sm120-decode",
       "optional": false
+    },
+    {
+      "cu": "crates/cuda-driver/src/sm120_gu_swiglu.cu",
+      "ptx": "crates/cuda-driver/src/sm120_gu_swiglu.ptx",
+      "flags": [
+        "-ptx",
+        "-O3",
+        "-arch=sm_120",
+        "-std=c++17",
+        "--fmad=true",
+        "--ftz=false",
+        "-Iengine/strata/src/kernels/cuda"
+      ],
+      "include_profile": "standard",
+      "policy": "precise (--fmad=true --ftz=false: the recipe of original_verify_window_moe_experts.cu; upstream STRATA_GU_SWIGLU, bitwise the three kernels it replaces)",
+      "entries": [
+        "sm120_moe_gu_swiglu_16",
+        "sm120_moe_gu_swiglu_17",
+        "sm120_moe_gu_swiglu_18",
+        "sm120_moe_gu_swiglu_21",
+        "sm120_moe_gu_swiglu_22",
+        "sm120_moe_gu_swiglu_23"
+      ],
+      "encoding": "concat_include_str",
+      "rust_fields_to_fill": {
+        "original_verify_window_sm120.rs": [
+          "GU_SWIGLU.sha"
+        ]
+      },
+      "group": "sm120-decode",
+      "optional": false
     }
   ]
 }

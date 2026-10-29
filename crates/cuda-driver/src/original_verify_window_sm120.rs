@@ -7,6 +7,9 @@
 //! * `ATTN_DAILY` (`sm120_attn_daily.cu`): the decode attention chunk of upstream's `attn_chunk_kernel_pre75` (16 shuffles per cell pair instead of
 //!   60, cell-major probabilities, four V loads in flight) and `attn_merge_v2_kernel` (bounded by the width, loads of 16 chunks in flight).
 //!
+//! * `GU_SWIGLU` (`sm120_gu_swiglu.cu`): the routed experts' gate/up, SwiGLU and q8_1 quantization in one launch of upstream's `native_gu_swiglu_kernel`
+//!   (16-lane rows, a gate row and its up row at once) instead of `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel`.
+//!
 //! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off, on any card), and
 //! otherwise when the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates (`DEFAULT_ON`).
 use super::kernels::AssetSpec;
@@ -23,12 +26,39 @@ pub(crate) static ATTN_DAILY: AssetSpec = AssetSpec {
     unsealed: "Original verifier asset unsealed: sm120_attn_daily.ptx (ATTN_DAILY decode attention chunk and merge)",
 };
 
+pub(crate) const E_GU_SWIGLU: [&str; 6] = [
+    "sm120_moe_gu_swiglu_16",
+    "sm120_moe_gu_swiglu_17",
+    "sm120_moe_gu_swiglu_18",
+    "sm120_moe_gu_swiglu_21",
+    "sm120_moe_gu_swiglu_22",
+    "sm120_moe_gu_swiglu_23",
+];
+/// The ggml gate/up types `E_GU_SWIGLU` covers, in the same order.
+pub(crate) const GU_SWIGLU_TYPES: [u32; 6] = [16, 17, 18, 21, 22, 23];
+
+/// `sm120_gu_swiglu.cu`, sealed by `scripts/gpu-bringup/seal_pins.py` (extra-seal-plan.json, group sm120-decode).
+pub(crate) static GU_SWIGLU: AssetSpec = AssetSpec {
+    name: "sm120_gu_swiglu.ptx",
+    ptx: concat!(include_str!("sm120_gu_swiglu.ptx"), "\0").as_bytes(),
+    sha: [107, 0, 213, 80, 35, 131, 13, 91, 78, 112, 245, 194, 119, 44, 69, 22, 61, 118, 18, 91, 59, 9, 185, 31, 8, 119, 145, 191, 64, 140, 101, 123],
+    entries: &E_GU_SWIGLU,
+    unsealed: "Original verifier asset unsealed: sm120_gu_swiglu.ptx (GU_SWIGLU fused expert gate/up + SwiGLU + q8_1)",
+};
+
+/// The entry of the fused kernel for gate/up type `ty`, when there is one.
+pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
+    GU_SWIGLU_TYPES.iter().position(|t| *t == ty).map(|i| E_GU_SWIGLU[i])
+}
+
 /// The switches that are on by default on a 12.0 card.
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = true;
+pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = true;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sm120Switches {
     pub attn_daily: bool,
+    pub gu_swiglu: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -43,7 +73,10 @@ impl Sm120Switches {
     /// The switches for a card of compute capability `major.minor`, from an environment lookup.
     pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
         let sm120 = major == 12 && minor == 0 && get("LELEKA_SM120_PERF").as_deref().map(str::trim) != Some("0");
-        Self { attn_daily: one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY) }
+        Self {
+            attn_daily: one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
+            gu_swiglu: one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
+        }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
         Self::resolve(major, minor, |k| std::env::var(k).ok())
@@ -55,6 +88,9 @@ pub(crate) fn assets(s: &Sm120Switches) -> Vec<&'static AssetSpec> {
     let mut out = Vec::new();
     if s.attn_daily {
         out.push(&ATTN_DAILY);
+    }
+    if s.gu_swiglu {
+        out.push(&GU_SWIGLU);
     }
     out
 }
@@ -80,6 +116,23 @@ mod tests {
         assert_eq!(on(12, 0, env(&[])), DEFAULT_ON_ATTN_DAILY);
         assert!(!on(12, 1, env(&[])) && !on(10, 0, env(&[])) && !on(8, 6, env(&[])));
         assert!(!on(12, 0, env(&[("LELEKA_SM120_PERF", "0")])));
+    }
+
+    #[test]
+    fn gu_swiglu_follows_its_own_variable_and_the_master_switch() {
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_GU_SWIGLU", "1")])).gu_swiglu);
+        assert!(Sm120Switches::resolve(8, 9, env(&[("LELEKA_SM120_GU_SWIGLU", "1")])).gu_swiglu);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_GU_SWIGLU", "0")])).gu_swiglu);
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).gu_swiglu, DEFAULT_ON_GU_SWIGLU);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).gu_swiglu);
+        assert_eq!(gu_swiglu_entry(22), Some("sm120_moe_gu_swiglu_22"));
+        assert_eq!(gu_swiglu_entry(12), None);
+    }
+
+    #[test]
+    fn the_gu_swiglu_asset_is_sealed_and_exports_every_entry() {
+        GU_SWIGLU.assert_sealed_and_fail_closed();
+        assert_eq!(GU_SWIGLU.entries.len(), GU_SWIGLU_TYPES.len());
     }
 
     #[test]

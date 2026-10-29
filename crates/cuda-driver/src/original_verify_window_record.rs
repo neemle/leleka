@@ -96,6 +96,9 @@ pub struct WindowPolicy {
     pub gr_variant: super::gr::GrVariant,
     /// Process-wide QSA branch configuration (native QSA / RoPE, INT8 streamed KV, multi-query scores).
     pub qsa: super::qsa::OriginalVerifyQsaPolicy,
+    /// sm_120 `GU_SWIGLU` (`sm120_gu_swiglu.cu`): gate/up, SwiGLU and q8_1 of the routed experts in one launch where the layer's gate/up format has the
+    /// fused kernel. Off in `mode17()`; `record_literal_window` resolves it from the card and `LELEKA_SM120_GU_SWIGLU`.
+    pub gu_swiglu: bool,
 }
 impl WindowPolicy {
     pub const fn mode17() -> Self {
@@ -116,6 +119,7 @@ impl WindowPolicy {
             native_ple: true,
             gr_variant: super::gr::GrVariant::Staged,
             qsa: super::qsa::OriginalVerifyQsaPolicy::mode17(),
+            gu_swiglu: false,
         }
     }
     pub fn validate_selected(&self) -> Result<()> {
