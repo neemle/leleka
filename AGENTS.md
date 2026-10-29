@@ -45,7 +45,7 @@ reference (the "Original"); the product is the Rust/CUDA port of its Original mo
 One folder per machine (owner rule, 2026-10-29). Outside it, read only: no creating, moving, renaming or deleting anything, and no relocating other people's files.
 
 - Laptop: `C:\Users\pavel\work\leleka` (worktrees, build output and run directories under `.git/wt`). Never create, list or clean sibling folders of the repository, and keep WSL builds inside it too (`CARGO_TARGET_DIR` inside the worktree).
-- 5090 server (`rnr5090`): `/data/leleka-e2e/` only. Do not add anything to `~/work` or to any other folder. Known exception until the holder is re-homed: the GPU queue (`~/work/gpu-runs/holder2/jobs/` stubs and `PRIORITY`) is written there, nothing else.
+- 5090 server (`rnr5090`): `~/work/leleka/` only, the same name as on the laptop. It is a symlink to `/data/leleka-e2e/` because the root disk is small; the data lives on `/data`. Do not add anything to `~/work` itself or to any other folder. Known exception until the holder is re-homed: the GPU queue (`~/work/gpu-runs/holder2/jobs/` stubs and `PRIORITY`) is written there, nothing else.
 - Name each path after its task (`<task-id>` or `<task-id>-<purpose>`); one directory per task, not one per attempt.
 - Clean up your own paths at the end of the task. Do not hard-delete: move stale paths to `/data/leleka-e2e/_relocated/<name>` (server) or `.git/_to-delete` (laptop) and append a line to the matching log. The owner deletes from there.
 - Evidence cited in a task record keeps its path until the cited change is merged; after a move, update the record with the new path.
