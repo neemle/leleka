@@ -8,7 +8,7 @@ out="${1:-$HOME/sm120-bin}"
 nvcc="${NVCC:-$HOME/cuda-toolkits/13.2.2/bin/nvcc}"
 mkdir -p "$out/ptx"
 "$nvcc" -O2 -std=c++17 "$here/sm120_probe.cpp" -lcuda -o "$out/sm120_probe"
-for f in mtp_original_full_attention original_verify_window_moe_experts mtp_original_full_head_iq sm120_attn_daily sm120_gu_swiglu; do
+for f in mtp_original_full_attention original_verify_window_moe_experts mtp_original_full_head_iq chain_window sm120_attn_daily sm120_gu_swiglu; do
   cp "$root/crates/cuda-driver/src/$f.ptx" "$out/ptx/$f.ptx"
 done
 sha256sum "$out"/sm120_probe "$out"/ptx/* > "$out/SHA256SUMS"
