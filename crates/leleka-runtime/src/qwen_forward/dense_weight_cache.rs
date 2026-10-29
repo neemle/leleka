@@ -21,7 +21,7 @@ use leleka_cuda_driver::{
     OriginalVerifyGdnProjections, OriginalVerifyGeometry, OriginalVerifyNativeMatrix,
     OriginalVerifyProjBinding, OriginalVerifyQsaProjections,
 };
-use leleka_cuda_driver::{Context, DeviceBuffer};
+use leleka_cuda_driver::{Context, DeviceBuffer, DeviceSlice, SlabAllocator, SlabPolicy};
 use std::{
     cell::{Cell, RefCell, RefMut},
     rc::Rc,
@@ -68,7 +68,10 @@ pub(crate) struct DenseWeightCache<'ctx> {
     binding: BindingIdentity,
     owner: Rc<()>,
     context: &'ctx Context<'ctx>,
-    buffers: Vec<DeviceBuffer<'ctx>>,
+    /// Every resident weight, in `add` order. Small ones are sub-ranges of 64 MiB slabs (`dense_slab_policy`): the driver rounds each
+    /// separate allocation above 1 MiB up to 2 MiB, which took 688 MiB for about 700 buffers.
+    buffers: Vec<DeviceSlice<'ctx>>,
+    slabs: Option<SlabAllocator<'ctx>>,
     gdn: Vec<Option<GdnResident>>,
     gdn_mirrors: Vec<Option<RefCell<GdnStateMirror<'ctx>>>>,
     mirror_failed: Rc<Cell<bool>>,
@@ -368,6 +371,14 @@ impl<'ctx> DenseWeightCache<'ctx> {
             cache.gdn_four_borrow=true;
             startup_step("validate",cache.validate(binding))
         })();
+        if loaded.is_ok() && let Some(slabs) = cache.slabs.as_ref() {
+            let stats = slabs.stats();
+            eprintln!(
+                "leleka-serve dense weights: {} buffers; {} slabs of {} MiB hold {} of them ({:.1} MiB), {} buffers above {} MiB keep their own allocation ({:.1} MiB driver-estimated)",
+                cache.buffers.len(), stats.slabs, SlabPolicy::DENSE.slab_bytes >> 20, stats.carved, stats.carved_bytes as f64 / 1048576.0,
+                stats.direct, SlabPolicy::DENSE.direct_above >> 20, stats.direct_bytes as f64 / 1048576.0,
+            );
+        }
         match loaded{Ok(())=>Ok(cache),Err(primary)=>{let _=cache.close();Err(primary)}}
     }
     #[cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))]
@@ -469,6 +480,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
             owner: Rc::new(()),
             context,
             buffers: Vec::new(),
+            slabs: Some(SlabAllocator::new(context, dense_slab_policy()).map_err(driver_error)?),
             gdn: Vec::new(),
             gdn_mirrors: Vec::new(),
             mirror_failed: Rc::new(Cell::new(false)),
@@ -706,7 +718,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.buffers
             .try_reserve(1)
             .map_err(|_| Error::InputAllocation)?;
-        let mut b = self.context.allocate(bytes.len()).map_err(driver_error)?;
+        let mut b = self.slabs.as_mut().ok_or(Error::IdentityMismatch)?.allocate(bytes.len()).map_err(driver_error)?;
         if let Err(error) = b.copy_from(bytes) {
             let primary = driver_error(error);
             let _ = b.release();
@@ -1179,7 +1191,7 @@ impl<'ctx> DenseWeightCache<'ctx> {
         self.buffer(i)
     }
     fn buffer(&self, index: usize) -> Result<&DeviceBuffer<'ctx>> {
-        self.buffers.get(index).ok_or(Error::IdentityMismatch)
+        self.buffers.get(index).map(|slice| &**slice).ok_or(Error::IdentityMismatch)
     }
     pub(super) fn ple(
         &self,
@@ -1574,7 +1586,22 @@ impl<'ctx> DenseWeightCache<'ctx> {
                 error.get_or_insert(driver_error(e));
             }
         }
+        if let Some(slabs) = self.slabs
+            && let Err(e) = slabs.release()
+        {
+            error.get_or_insert(driver_error(e));
+        }
         error.map_or(Ok(()), Err)
+    }
+}
+/// `LELEKA_DENSE_SLAB=0` keeps one allocation per weight (the A/B arm and the rollback); otherwise the dense weights are packed
+/// into 64 MiB slabs. Both place the same bytes: only buffer addresses move.
+fn dense_slab_policy() -> SlabPolicy {
+    if std::env::var("LELEKA_DENSE_SLAB").is_ok_and(|v| v == "0" || v == "off") {
+        // every request above one byte exceeds the direct limit: no slab is ever opened
+        SlabPolicy { direct_above: 1, ..SlabPolicy::DENSE }
+    } else {
+        SlabPolicy::DENSE
     }
 }
 /// Startup refusals collapse into one error class; name the step that refused on stderr.
