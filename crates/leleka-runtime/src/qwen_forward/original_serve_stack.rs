@@ -1243,6 +1243,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let (max, keep, usage) = (tier.seed_swaps, tier.seed_keep, tier.seed_usage);
         let Some(cache) = self.expert_cache.as_mut() else { return Ok(()) };
         let started = Instant::now();
+        let max_rows = tier.seed_max_rows;
+        if max_rows > 0 {
+            let rows = original_serve_seed::summarize(counts, &[]).rows;
+            if rows > max_rows as u64 {
+                if std::env::var_os("LELEKA_SEED_TRACE").is_some() {
+                    eprintln!("DBG seed: skipped, the prompt routed {rows} rows (cap {max_rows})");
+                }
+                return Ok(());
+            }
+        }
         let swaps = original_serve_seed::plan(counts, cache, max, keep);
         let planned = started.elapsed();
         let mut report = original_serve_seed::summarize(counts, &swaps);
