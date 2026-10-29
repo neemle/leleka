@@ -1,6 +1,6 @@
 set -uo pipefail
 export RUST_BACKTRACE=1 LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 N=$HOME/work/gpu-runs/numerics
 mkdir -p $HOME/work/gpu-runs/mtp-staging-own; chmod 700 $HOME/work/gpu-runs/mtp-staging-own
 rm -rf $N/resid_lad; mkdir -p $N/resid_lad

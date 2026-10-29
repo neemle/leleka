@@ -22,7 +22,7 @@ def extract(joblog, casedir):
 
 
 def serve(casedir, outdir, nokar=False, cpu_experts=False, cpu_order=False):
-    A = H + "/leleka-gates/assets"
+    A = "/home/para/work/leleka/models/leleka-gates/assets"
     exe = H + "/work/numerics-orig/build/strata"
     cases = sorted({f.split(".")[0] for f in os.listdir(casedir)})
     env = dict(os.environ)

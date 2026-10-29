@@ -10,7 +10,7 @@ O=/data/leleka-e2e/runs/sm120-id
 BIN=${BIN:-/data/leleka-e2e/sm120/rt-r2}
 mkdir -p $O
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 G=$HOME/work/gpu-runs
 CAP=/data/leleka-e2e/sm120/capture                 # copy of ~/work/codex-e2e/capture/night5-long-256k
 export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json

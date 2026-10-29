@@ -3,7 +3,7 @@ set -uo pipefail
 V=@V@
 STAMPS=@STAMPS@
 R=$HOME/work/deploy-run/$V
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 M=$A/model
 export LELEKA_RUNTIME_TOKEN=$(printf 'x%.0s' $(seq 1 40))
 evict() { for f in "$@"; do dd if="$f" iflag=nocache count=0 status=none 2>/dev/null || true; done; }

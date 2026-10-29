@@ -1,7 +1,7 @@
 # sourced by the 91x-mem-*.sh job scripts (claude/memory-safety). Model inputs as the prefix jobs; experts are FILE-MAPPED by default so
 # MemAvailable stays high (the operator's rule: >= 15 GiB at all times); a watchdog kills the test if it ever falls below 15 GiB.
 export PATH=$HOME/cuda-toolkits/13.2.2/bin:$PATH RUST_BACKTRACE=1 LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 G=$HOME/work/gpu-runs
 mkdir -p $G/mtp-staging-own $G/mem-logs; chmod 700 $G/mtp-staging-own
 export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json

@@ -20,7 +20,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 W=$HOME/work/leleka-e2e
 G=$HOME/work/gpu-runs
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 BIN=${E2E_BIN:-$W/bin-sm120}
 OUT=${E2E_OUT:-$W/runs/$(date -u +%Y%m%dT%H%M%SZ)}
 CLIENT=${E2E_CLIENT:-$HERE/e2e_client.py}

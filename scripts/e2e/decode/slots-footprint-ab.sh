@@ -83,7 +83,7 @@ vanilla() {  # $1 tag
     S=$HOME/work/vanilla-strata/control/bin/strata
     cd "$HOME/work/vanilla-strata/control"
     T0=$(date +%s)
-    timeout 2400 $S launch --model iq3_s --family qwen --model-path /home/para/leleka-gates/assets/model --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes > "$R/launch.out" 2>&1
+    timeout 2400 $S launch --model iq3_s --family qwen --model-path /home/para/work/leleka/models/leleka-gates/assets/model --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-api-key --no-tui --yes > "$R/launch.out" 2>&1
     echo "launch_rc=$? ready_wall_s=$(( $(date +%s) - T0 ))" >> "$R/env.txt"
     if curl -fs http://127.0.0.1:8090/v1/models > "$R/models.json"; then
       ( while true; do echo "$(date +%T),$(nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,power.draw,clocks.sm,memory.used --format=csv,noheader)" >> "$R/mon.csv"; sleep 5; done ) & MON=$!

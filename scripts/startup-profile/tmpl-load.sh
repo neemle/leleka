@@ -5,7 +5,7 @@ COLD=@COLD@
 STARTS=@STARTS@
 R=$HOME/work/deploy-run/$V
 S=$HOME/work/deploy-run/state-$V
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 M=$A/model
 CUBLAS=$HOME/cuda-toolkits/cublas-12.9.1.4/lib
 evict() { for f in "$@"; do dd if="$f" iflag=nocache count=0 status=none 2>/dev/null || true; done; }
