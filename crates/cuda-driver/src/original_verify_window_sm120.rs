@@ -55,9 +55,11 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
     GU_SWIGLU_TYPES.iter().position(|t| *t == ty).map(|i| E_GU_SWIGLU[i])
 }
 
-/// The switches that are on by default on a 12.0 card.
-pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = true;
-pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = true;
+/// The switches that are on by default on a 12.0 card. ATTN_DAILY and GU_SWIGLU are opt-in (`LELEKA_SM120_ATTN_DAILY=1`, `LELEKA_SM120_GU_SWIGLU=1`):
+/// bitwise identical in the replay test, but the paired e2e A/B at 247k showed no measurable gain (switches on 127-131 tok/s, off 125-144), so they are
+/// not shipped on until a paired run shows one.
+pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = false;
+pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = false;
 pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
