@@ -164,5 +164,5 @@ Frozen corpus, seed off for both ours arms, upstream profile, order A B V A B V 
 Single vanilla runs vary much more (T3 141.2 and 178.1, T5 162.9 and 120.8) than ours (3-8 % per turn), so +1.8 % over vanilla is inside the vanilla noise; the +7.5 % over speed-train is outside ours.
 Per-round host budget (ms per round, ours arms, run 1 and 2 of each): `round.draft_committed` 1.717 / 1.752 -> 1.432 / 1.522; `mtp.finish_first_step` 0.592 / 0.588 -> 0.161 / 0.158 (draft-tail); `round.run_window` 13.49 / 13.37 -> 12.96 / 13.02;
 `round.apply_pending` 0.222 / 0.206 -> 0.265 / 0.255; `commit.wait` 0.261 / 0.258 -> 0.407 / 0.417 (the commit wait now absorbs what the draft used to wait for). Identity of the combined build (`speedtrain2-id`, the
-speed-train2 predecessor): 349/349 rows identical to the base, 0 flips, A/A exact; `speedtrain3-id` is queued.
+speed-train2 predecessor): 349/349 rows identical to the base, 0 flips, A/A exact; `speedtrain3-id` (the speed-train3 build itself) PASS: 349 common rows, 349 identical to the speed-train base, 0 argmax flips, A/A exact in both builds (static tier, seed-independent replay).
 Class: ours seed-off is placement class (section 2); vanilla ran with its lossy route tail skip.
