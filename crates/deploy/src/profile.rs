@@ -449,6 +449,15 @@ mod tests {
     }
 
     #[test]
+    fn only_the_server_profile_turns_the_prompt_routing_seed_off() {
+        // placement-class setting (docs/experiments/decode-tail-5090.md): off for the 5090 profile, the engine default and the laptop profile are unchanged
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        assert_eq!(server.engine_env.get("LELEKA_ORIGINAL_SERVE_SEED").map(String::as_str), Some("off"));
+        let laptop = Profile::builtin("rtx3080-16g").unwrap();
+        assert!(!laptop.engine_env.contains_key("LELEKA_ORIGINAL_SERVE_SEED"));
+    }
+
+    #[test]
     fn auto_selection_picks_the_server_and_the_laptop_profile() {
         let server = resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap();
         assert_eq!(server.name, "rtx5090-32g");
