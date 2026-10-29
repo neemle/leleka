@@ -144,3 +144,23 @@ with the seed off `apply_pending` and `begin_adaptation` fall to about 0.1 ms ea
   per-turn mean over two runs 128.1 134.2 141.6 137.6 137.2, all-turn mean **135.7 against 130.3 for the base (+5.4 tok/s, +4.2 %)**, peak card use 31,572 MiB, lowest free 1,035 MiB (base 1,059). Caveats: n = 2 per side, the base
   runs were taken earlier (09:31-09:55Z) than the slots runs (10:38-10:55Z), not interleaved, and the per-turn spread is 3-8 %, so +4.2 % is an indication, not a settled gain. The product profile still has a 30 GiB budget, so the
   gain does not reach `leleka up` until `gpu_budget_bytes` is raised.
+
+## 9. Headline: combined build against speed-train and vanilla (`speedtrain3-ab`, 2026-10-29 10:57-11:40Z)
+
+Frozen corpus, seed off for both ours arms, upstream profile, order A B V A B V (alternating, two repeats), all six arms VALID (5 turns, final-turn input >= 246,885 tokens, turn-5 `window.ple` <= 0.4 ms).
+`speedtrain` = claude/speed-train 47d2d389 (the code of fcb4f02b), `speedtrain3` = claude/speed-train3 (speed-train + slots-footprint eef6f598: dense weights in 64 MiB slabs, planner respects the context budget, E2E_GPU_BUDGET 31,300 MiB for both ours arms,
++ draft-tail), vanilla = Strata 0.2.6 as shipped (route tail skip ON, which is lossy). Decode tok/s:
+
+| arm | T1 | T2 | T3 | T4 | T5 | all-turn mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| speedtrain (2 runs) | 125.5 | 132.6 | 144.5 | 129.4 | 132.0 | 132.8 |
+| speedtrain3 (2 runs) | 133.1 | 141.5 | 150.7 | 141.9 | 146.6 | **142.7** |
+| vanilla v-def (2 runs) | 123.7 | 149.3 | 159.6 | 126.9 | 141.8 | 140.2 |
+| speedtrain3 - speedtrain | +7.5 | +8.9 | +6.2 | +12.6 | +14.6 | +10.0 (+7.5 %; adjacent pairs +6.4 %, +8.65 %) |
+| speedtrain3 - vanilla | +9.4 | -7.8 | -8.9 | +15.1 | +4.7 | +2.5 (+1.8 %) |
+
+Single vanilla runs vary much more (T3 141.2 and 178.1, T5 162.9 and 120.8) than ours (3-8 % per turn), so +1.8 % over vanilla is inside the vanilla noise; the +7.5 % over speed-train is outside ours.
+Per-round host budget (ms per round, ours arms, run 1 and 2 of each): `round.draft_committed` 1.717 / 1.752 -> 1.432 / 1.522; `mtp.finish_first_step` 0.592 / 0.588 -> 0.161 / 0.158 (draft-tail); `round.run_window` 13.49 / 13.37 -> 12.96 / 13.02;
+`round.apply_pending` 0.222 / 0.206 -> 0.265 / 0.255; `commit.wait` 0.261 / 0.258 -> 0.407 / 0.417 (the commit wait now absorbs what the draft used to wait for). Identity of the combined build (`speedtrain2-id`, the
+speed-train2 predecessor): 349/349 rows identical to the base, 0 flips, A/A exact; `speedtrain3-id` is queued.
+Class: ours seed-off is placement class (section 2); vanilla ran with its lossy route tail skip.
