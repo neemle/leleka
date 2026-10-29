@@ -1,5 +1,8 @@
 # Vanilla Strata 0.2.6 per-round decode breakdown on the RTX 5090, 256k session (STRA-258, COMPONENT_TABLE)
 
+> **Superseded numbers (2026-10-29).** Every number on this page was measured on the old corpus and is unpaired: ours and vanilla did not run the same workload in the same session, there is no A/A series, and the corpus has since been replaced by the frozen corpus `/data/leleka-e2e/decode/corpus/src/crates` with the ranked upstream expert profile. Do not cite these numbers as a gap or a gain. The paired replacement is the speed-train A/B (`scripts/e2e/decode/speedtrain-ab.sh`, results under `/data/leleka-e2e/runs/`). The page stays for its method and its component breakdown.
+
+
 Date 2026-10-28/29. Leaf STRA-258 of STRA-245 (S1.1). Level of every number on this page: COMPONENT_TABLE (per-round component timings of one engine). Nothing here is
 END_TO_END evidence and nothing here is used for the AC1/AC3 verdict. Machine: `rnr5090` (RTX 5090, driver 595.99, Ryzen 9 9950X3D), vanilla launcher 0.1.51 (`562a0c2e`),
 engine 0.1.50 (`strata` sha256 `ae49d5da...4776`), model digest mapping and launch command of `docs/experiments/2026-10-28-s0-7b-runbook.md` sections 5 and 10.

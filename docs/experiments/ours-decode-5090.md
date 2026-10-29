@@ -1,5 +1,8 @@
 # Our per-round decode breakdown on the RTX 5090 with the STRA-258 partition (STRA-259, COMPONENT_TABLE)
 
+> **Superseded numbers (2026-10-29).** Every number on this page was measured on the old corpus and is unpaired: ours and vanilla did not run the same workload in the same session, there is no A/A series, and the corpus has since been replaced by the frozen corpus `/data/leleka-e2e/decode/corpus/src/crates` with the ranked upstream expert profile. Do not cite these numbers as a gap or a gain. The paired replacement is the speed-train A/B (`scripts/e2e/decode/speedtrain-ab.sh`, results under `/data/leleka-e2e/runs/`). The page stays for its method and its component breakdown.
+
+
 Date 2026-10-28/29. Leaf STRA-259 of STRA-245 (S1.2). Level: COMPONENT_TABLE. Not END_TO_END evidence, not AC1/AC3 evidence.
 
 ## 1. What was run

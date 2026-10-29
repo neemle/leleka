@@ -1,5 +1,8 @@
 # 5090 decode gap table: ours against vanilla Strata 0.2.6, per component (STRA-260, COMPONENT_TABLE)
 
+> **Superseded numbers (2026-10-29).** Every number on this page was measured on the old corpus and is unpaired: ours and vanilla did not run the same workload in the same session, there is no A/A series, and the corpus has since been replaced by the frozen corpus `/data/leleka-e2e/decode/corpus/src/crates` with the ranked upstream expert profile. Do not cite these numbers as a gap or a gain. The paired replacement is the speed-train A/B (`scripts/e2e/decode/speedtrain-ab.sh`, results under `/data/leleka-e2e/runs/`). The page stays for its method and its component breakdown.
+
+
 Date 2026-10-29. Leaf STRA-260 of STRA-245 (S1.3). Analysis of `docs/experiments/vanilla-decode-5090.md` (STRA-258) and `docs/experiments/ours-decode-5090.md` (STRA-259).
 Every number is COMPONENT_TABLE evidence from one engine run per row. None of it is AC1/AC3 evidence.
 
