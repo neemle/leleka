@@ -52,13 +52,15 @@ unsafe fn unpack32(p:*const u8)->__m256i{unsafe{
 unsafe fn dot32(p:*const u8,q:*const i8)->__m256i{unsafe{
  _mm256_dpbusd_epi32(_mm256_setzero_si256(),unpack32(p),_mm256_loadu_si256(q.cast()))
 }}
+// The correction `corr += d*(hx0+hx1)` is ONE fused multiply-add, as in the pinned C++ (expert.cpp row_dot line 242 and row_dot_multi line 294,
+// GCC contracts it under -mfma); a separate mul+add rounds twice (STRA-329; the same rule as rust_q2.rs, STRA-324).
 #[target_feature(enable="avx512f,avx512bw,avx512vl,avx512dq,avx512vnni,avx512vbmi,avx2,fma,f16c")]
 unsafe fn row256(codes:&[u8],scales:&[u8],a:&[&ActQ],out:&mut[f32]){unsafe{
  let mut acc=[_mm256_setzero_ps();MAX_ROWS];let mut corr=[0.0f32;MAX_ROWS];
  assert!(scales.len()/2<=40&&codes.len()>=scales.len()/2*16&&a.len()<=MAX_ROWS);
  for b in 0..scales.len()/2{let d=half(&scales[b*2..]);let lo=unpack32(codes.as_ptr().add(b*16));let hi=unpack32(codes.as_ptr().add(b*16+8));
   for t in 0..a.len(){let x=a[t];let sl=_mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(),lo,_mm256_loadu_si256(x.q.as_ptr().add(b*64).cast())));let sh=_mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(),hi,_mm256_loadu_si256(x.q.as_ptr().add(b*64+32).cast())));
-   acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2]),sl,acc[t]);acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2+1]),sh,acc[t]);corr[t]+=d*(x.hx[b*2]+x.hx[b*2+1]);
+   acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2]),sl,acc[t]);acc[t]=_mm256_fmadd_ps(_mm256_set1_ps(d*x.scale[b*2+1]),sh,acc[t]);corr[t]=d.mul_add(x.hx[b*2]+x.hx[b*2+1],corr[t]);
   }
  }for t in 0..a.len(){out[t]=hsum_original(acc[t])-corr[t];}
 }}
@@ -148,5 +150,26 @@ mod tests {
    assert!(catch_unwind(AssertUnwindSafe(||row(&codes,&scales,&[&a],&mut out,oracle))).is_err(),"41 blocks, oracle={oracle}");
    assert!(catch_unwind(AssertUnwindSafe(||row(&codes[..40*16],&scales[..40*2],&[&a],&mut out,oracle))).is_ok(),"40 blocks, oracle={oracle}");
   }
+ }
+
+ // STRA-329: row256 (STRATA_CPU_YMM=1 on an AVX-512 CPU) fuses the weight-scale times activation-sum correction like expert.cpp:242/:294.
+ // With an all-zero activation the integer dots vanish, so the result is exactly -corr and the scalar model below is the whole kernel.
+ #[test]
+ fn row256_correction_is_one_fused_multiply_add() {
+  if !legacy_supported(){eprintln!("SKIP: Original AVX-512 capability required");return;}
+  let mut seed=0x0329_5eed_1234_abcdu64;let mut next=||{seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;seed};
+  let mut differed=0;
+  for round in 0..8 {
+   let nb=40usize;let mut scales=vec![0u8;nb*2];let mut a=ActQ::default();let mut codes=vec![0u8;nb*16];
+   for v in codes.iter_mut(){*v=next()as u8;}
+   for b in 0..nb {let e=10+(next()%6)as u16;let m=(next()&0x3ff)as u16;scales[b*2..b*2+2].copy_from_slice(&((e<<10)|m).to_le_bytes());
+    for h in 0..2 {a.hx[b*2+h]=((next()%2_000_001)as f32-1_000_000.0)*(0.001+0.37*round as f32);}}
+   let (mut fused,mut unfused)=(0.0f32,0.0f32);
+   for b in 0..nb {let d=half(&scales[b*2..]);let s=a.hx[b*2]+a.hx[b*2+1];fused=d.mul_add(s,fused);unfused+=d*s;}
+   let mut out=[0.0f32];/* SAFETY: legacy_supported() above; 40 blocks of 16 code bytes / 2 scale bytes, the ActQ holds 80 chunks. */unsafe{row256(&codes,&scales,&[&a],&mut out);}
+   assert_eq!(out[0].to_bits(),(-fused).to_bits(),"round {round}: -corr must be the fused chain");
+   if fused.to_bits()!=unfused.to_bits(){differed+=1;}
+  }
+  assert!(differed>0,"the fixture must separate the fused and the unfused chain, or the test proves nothing");
  }
 }

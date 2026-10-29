@@ -140,7 +140,7 @@ physical owner invalidates it with the stack.
 | --- | --- | --- |
 | `--prefix-cache-mib auto\|N\|0` | off | Host-RAM budget; `auto` per the profile above. Turning it on replaces the conversation cache. |
 | `--prefix-cache-block TOKENS` | the prefill capacity | Block size and chunk grid; a multiple of 256, at most the prefill capacity. |
-| `--prefix-cache-tail off\|prompt\|reply` | off | Also checkpoint where the agent's next turn resumes (request-end checkpoints, below). `reply` is EXPERIMENTAL. |
+| `--prefix-cache-tail off\|prompt\|reply` | off | Also checkpoint where the agent's next turn resumes (request-end checkpoints, below). `reply` is off in the engine; the `rtx5090-32g` profile sets it, and its live equivalence gate is still OPEN (STRA-328). |
 | `LELEKA_PREFIX_TRACE=1` | off | One line per admitted checkpoint. |
 
 Logs (stderr, `leleka-serve ...`): `prefix cache on: ...` at open; per request `prefix request: n= hit= resume= shared=
@@ -165,7 +165,9 @@ summary. A request that resumes from a tail reads its suffix with the neutral cu
 * `reply`: also one at the end of the decode, at the end of prompt + committed reply, where the next turn resumes. This needs the session settled
   (`settle_state`) and the draft ring in step; the controller drafts the last window too (`set_final_draft`) so the ring stands at the session's position
   after EOS. The cells past the prompt were produced by the decode, so the state is not what a prefill would produce (the Original's live continuation).
-  EXPERIMENTAL: off by default, and not to be defaulted before the agreement gate below passes.
+  Off by default in the engine. The `rtx5090-32g` profile sets it (see the paragraph below), but the live gate that would justify a lossy default -- reply
+  restore vs a cold prefill of the same tokens, greedy identity and tool-call integrity -- has NOT been run (STRA-328, plan and tool:
+  `scripts/e2e/prefix_tail_equivalence_plan.md`).
 * Exactness: grid nodes stay exact by construction. A tail is not canonical: `prompt` differs from a grid-only full read by where the chunks were cut
   (rounding level, same as any chunk-size change), `reply` also by decode-produced cells. The gate is empirical: replay with the static tier, seed off,
   `LELEKA_ORIGINAL_SERVE_ADAPT_EVERY=0`, arms G (grid only) / P / R in one process (`LELEKA_REPLAY_ARMS=G=off,P=prompt,R=reply`,
@@ -188,8 +190,8 @@ every node for a **retention time of wall-clock minutes since its last use** (`r
   `when_the_budget_runs_out_the_session_idle_longest_is_displaced_first` (the policy takes the wall time from the caller, so they are exact).
 
 `--prefix-cache-tail reply` is the slot-equivalent resume (the checkpoint stands where the agent's next turn continues, built from the
-decode-produced cells exactly as the Original's live continuation; it includes the `prompt` checkpoint). **Measured and now the default of the
-`rtx5090-32g` profile** (`memory.prefix_cache_tail`): live Codex CRM sessions (jobs 945d grid-only, 9e2 `prompt`, 9e3 `reply`, 64-72 requests
+decode-produced cells exactly as the Original's live continuation; it includes the `prompt` checkpoint). **Measured, and the default of the
+`rtx5090-32g` profile although its equivalence gate is open (STRA-328)** (`memory.prefix_cache_tail`): live Codex CRM sessions (jobs 945d grid-only, 9e2 `prompt`, 9e3 `reply`, 64-72 requests
 of ~70k tokens each): median prefill 2265 -> 1094 -> 706 ms, p90 3620 -> 2394 -> 1064 ms, re-prefilled tokens per request 2743 -> 1869 -> 1630,
 decode unchanged (130.1 / 131.5 / 130.7 tok/s), no failures. Agreement (job 9d4, 40 requests of 9e3 teacher-forced along their recorded
 tokens, top-16 log-probabilities of 64k rows per arm, `scripts/quality/q_tail_gate.py`): d_top1 p99 0.394 (`prompt`) / 0.401 (`reply`), flips 1.49 % /

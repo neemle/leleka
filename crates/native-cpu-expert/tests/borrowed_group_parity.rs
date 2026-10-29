@@ -35,6 +35,8 @@ fn gate_up_block(f: GateUpFormat) -> (usize, usize) {
         GateUpFormat::Iq3S => (256, 110),
         GateUpFormat::Iq2S => (256, 82),
         GateUpFormat::Iq4Xs => (256, 136),
+        GateUpFormat::Iq2Xxs => (256, 66),
+        GateUpFormat::Iq2Xs => (256, 74),
         GateUpFormat::Q2_0 => (64, 18),
     }
 }

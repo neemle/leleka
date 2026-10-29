@@ -63,12 +63,12 @@ pub const MAX_BATCH_BYTES: usize = 96 * 1024 * 1024;
 pub enum Error { Shape, Unsupported, Allocation, NonFinite, NativeFailure, BudgetExceeded, Closed }
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GateUpFormat { Iq3Xxs, Iq3S, Iq2S, Iq4Xs, Q2_0 }
+pub enum GateUpFormat { Iq3Xxs, Iq3S, Iq2S, Iq4Xs, Q2_0, Iq2Xxs, Iq2Xs }  // Iq2Xxs / Iq2Xs: kernel-A/B coverage (STRA-329); the runtime does not admit them
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DownFormat { Iq4Nl, Q2_0 }
 impl GateUpFormat {
-    fn kind(self) -> i32 { match self { Self::Iq3Xxs => 18, Self::Iq3S => 21, Self::Iq2S => 22, Self::Iq4Xs => 23, Self::Q2_0 => 42 } }
-    fn block(self) -> (usize, usize) { match self { Self::Iq3Xxs => (256,98), Self::Iq3S => (256,110), Self::Iq2S => (256,82), Self::Iq4Xs => (256,136), Self::Q2_0 => (64,18) } }
+    fn kind(self) -> i32 { match self { Self::Iq3Xxs => 18, Self::Iq3S => 21, Self::Iq2S => 22, Self::Iq4Xs => 23, Self::Q2_0 => 42, Self::Iq2Xxs => 16, Self::Iq2Xs => 17 } }
+    fn block(self) -> (usize, usize) { match self { Self::Iq3Xxs => (256,98), Self::Iq3S => (256,110), Self::Iq2S => (256,82), Self::Iq4Xs => (256,136), Self::Q2_0 => (64,18), Self::Iq2Xxs => (256,66), Self::Iq2Xs => (256,74) } }
 }
 impl DownFormat {
     fn kind(self) -> i32 { match self { Self::Iq4Nl => 20, Self::Q2_0 => 42 } }

@@ -68,12 +68,14 @@ thread_local! { static BUFFERS: Cell<usize> = const { Cell::new(0) }; }
 // ------------------------------------------------------------------------------------------------ formats
 
 /// (ggml id, format, block elements, block bytes, name) as `lib.rs kind()/block()`.
-const GATE_UP: [(i32, GateUpFormat, usize, usize, &str); 5] = [
+const GATE_UP: [(i32, GateUpFormat, usize, usize, &str); 7] = [
     (18, GateUpFormat::Iq3Xxs, 256, 98, "IQ3_XXS"),
     (21, GateUpFormat::Iq3S, 256, 110, "IQ3_S"),
     (22, GateUpFormat::Iq2S, 256, 82, "IQ2_S"),
     (23, GateUpFormat::Iq4Xs, 256, 136, "IQ4_XS"),
     (42, GateUpFormat::Q2_0, 64, 18, "Q2_0"),
+    (16, GateUpFormat::Iq2Xxs, 256, 66, "IQ2_XXS"),
+    (17, GateUpFormat::Iq2Xs, 256, 74, "IQ2_XS"),
 ];
 const DOWN: [(i32, DownFormat, usize, usize, &str); 2] = [(20, DownFormat::Iq4Nl, 32, 18, "IQ4_NL"), (42, DownFormat::Q2_0, 64, 18, "Q2_0")];
 

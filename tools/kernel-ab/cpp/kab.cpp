@@ -56,12 +56,13 @@ constexpr uint32_t kTreeAvx512 = 0, kTreeAvx2 = 1;
 
 struct Fmt { int id; const char* name; int qk; int bytes; };   // elements per block, bytes per block (lib.rs block())
 constexpr Fmt kFmts[] = {{18, "IQ3_XXS", 256, 98}, {21, "IQ3_S", 256, 110}, {22, "IQ2_S", 256, 82},
-                         {23, "IQ4_XS", 256, 136}, {42, "Q2_0", 64, 18}, {20, "IQ4_NL", 32, 18}};
+                         {23, "IQ4_XS", 256, 136}, {42, "Q2_0", 64, 18}, {20, "IQ4_NL", 32, 18},
+                         {16, "IQ2_XXS", 256, 66}, {17, "IQ2_XS", 256, 74}};
 const Fmt* fmt_of(int id) {
     for (const Fmt& f : kFmts) if (f.id == id) return &f;
     return nullptr;
 }
-bool gu_ok(int id) { return id == 18 || id == 21 || id == 22 || id == 23 || id == 42; }
+bool gu_ok(int id) { return id == 16 || id == 17 || id == 18 || id == 21 || id == 22 || id == 23 || id == 42; }
 bool down_ok(int id) { return id == 20 || id == 42; }
 size_t gu_bytes(const Fmt& f) { return (size_t) (H / f.qk) * (size_t) f.bytes * (size_t) FF; }
 size_t down_bytes(const Fmt& f) { return (size_t) (FF / f.qk) * (size_t) f.bytes * (size_t) H; }
@@ -399,6 +400,15 @@ std::vector<Case> parse_cases(const std::string& spec, uint64_t seed) {
         for (int gu : {18, 21, 22, 23, 42})
             for (int dn : {20, 42})
                 for (int rows : {1, 2, 3, 8}) add(gu, dn, rows);
+    } else if (spec == "ext") {
+        // STRA-329 (the 40 cases of "all" are unchanged): the token counts 4, 5, 6 and 7 of the row-type list, and IQ2_XXS / IQ2_XS
+        // (gate/up types 16 and 17) with both down types at every token count 1..8.  16 tokens exceed MAXT (8) and the KAB1 header.
+        for (int gu : {18, 21, 22, 23, 42})
+            for (int dn : {20, 42})
+                for (int rows : {4, 5, 6, 7}) add(gu, dn, rows);
+        for (int gu : {16, 17})
+            for (int dn : {20, 42})
+                for (int rows : {1, 2, 3, 4, 5, 6, 7, 8}) add(gu, dn, rows);
     } else {
         size_t at = 0;
         while (at < spec.size()) {

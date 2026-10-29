@@ -23,8 +23,11 @@ DEFINITIONS (the golden vectors of STRA-310 fix what the BA text leaves open; se
   l_i       ln(V_i / O_i) for wall_norm and ttft_sum (lower is better), ln(O_i / V_i) for decode_tps (higher is better); positive = ours better.
             Only valid pairs, ordered by pair number; the first N valid pairs form the series (later pairs are outside the schedule, E6).
   r1        lag-1 autocorrelation sum_{i<n}(l_i - m)(l_{i+1} - m) / sum_i (l_i - m)^2 (0 when the spread is 0).
-  n_eff     n (1 - r1) / (1 + r1) when r1 > 0, else n. dof = max(1, floor(n_eff - 1)) when r1 > 0, else n - 1.
-  CI        mean +- t(1 - alpha/2, dof) * sd / sqrt(n_eff); alpha = 0.05 for the verdicts, 0.0221 for the interim SLOWER test.
+  n_eff     n (1 - r1) / (1 + r1) when r1 > 0, else n. dof = max(1, floor(n_eff - 1)) when r1 > 0, else n - 1: the floor of n_eff - 1 is
+            taken first and the result is never below 1 (n_eff < 2 gives dof 1, not 0).
+  se        the standard error of the mean is sd / sqrt(n_eff) (sd / sqrt(n) when r1 <= 0, where n_eff = n), NOT sd / sqrt(n): the lag-1
+            correction acts on the standard error and on the degrees of freedom together (E3; STRA-329 wording fix).
+  CI        mean +- t(1 - alpha/2, dof) * se; alpha = 0.05 for the verdicts, 0.0221 for the interim SLOWER test.
   mde       2.8 * sd / sqrt(n)  (log-ratio units, charter 4.3 / E1).
   EPS       1e-12: a bound within EPS of a threshold counts as ON it (so an sd = 0 CI exactly on 0 or on ln 0.99 is well defined).
   strict    (wall_norm)               PASS lo > 0; SLOWER hi < 0; TIE CI contains 0 and lies in [ln 0.99, ln 1.01]; else INCONCLUSIVE.

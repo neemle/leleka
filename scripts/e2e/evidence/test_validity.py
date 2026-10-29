@@ -302,5 +302,74 @@ class ImportedFunctions(unittest.TestCase):
         self.assertEqual(DOC["thresholds"]["vanilla_rerun_cap"], V.VANILLA_RERUN_CAP)
 
 
+LAPTOP_GPU = "NVIDIA GeForce RTX 5090 Laptop GPU"
+
+
+class MachineCrossCheck(unittest.TestCase):
+    """STRA-326: the declared machine must match what the records say; the flag alone never selects the rule set."""
+
+    BELOW_FLOOR = pw(51.0, 51.0, 51.0)  # a laptop sample below the 100 W floor
+
+    def test_laptop_records_declared_server_fail_with_a_named_error(self):  # AC1
+        fx = Fixture(self, "laptop", [{"pair": 1, "arms": {"ours": self.BELOW_FLOOR}}])
+        fx.machine = "server"
+        rc, out, err = fx.run()
+        self.assertEqual(rc, 3, err)
+        self.assertIn("MACHINE_MISMATCH", err)
+        self.assertIn("pair-0001.ours", err)
+
+    def test_laptop_gpu_name_under_a_server_declaration_fails(self):  # AC1, the second half of the item
+        fx = Fixture(self, "server", [{"pair": 1, "arms": {"ours": {"set": {"hardware.gpu_name": LAPTOP_GPU}}}}])
+        rc, out, err = fx.run()
+        self.assertEqual(rc, 3, err)
+        self.assertIn("MACHINE_MISMATCH", err)
+        self.assertIn("Laptop GPU", err)
+
+    def test_server_records_declared_laptop_fail(self):  # AC2
+        fx = Fixture(self, "server", [{"pair": 1, "arms": {}}])
+        fx.machine = "laptop"
+        rc, out, err = fx.run()
+        self.assertEqual(rc, 3, err)
+        self.assertIn("MACHINE_MISMATCH", err)
+
+    def test_missing_machine_role_is_refused(self):
+        fx = Fixture(self, "laptop", [{"pair": 1, "arms": {"ours": {"unset": ["hardware.machine_role"]}}}])
+        self.assertEqual(fx.run()[0], 3)
+
+    def test_matching_declarations_behave_as_before(self):  # AC3 (the golden vectors are the bulk of it)
+        for machine in ("laptop", "server"):
+            fx = Fixture(self, machine, [{"pair": 1, "arms": {}}])
+            rc, out, err = fx.run()
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(by_pair(out)[1]["valid"])
+
+    def test_in_process_error_is_a_malformed_subclass(self):
+        self.assertTrue(issubclass(V.MachineMismatch, V.Malformed))
+
+    def test_schedule_machine_is_used_and_a_conflicting_flag_is_refused(self):  # AC4 (validity side)
+        sched = {"arms": ["ours"], "machine": "laptop"}
+        self.assertEqual(V.resolve_machine(sched, None), "laptop")
+        self.assertEqual(V.resolve_machine(sched, "laptop"), "laptop")
+        with self.assertRaises(V.MachineMismatch):
+            V.resolve_machine(sched, "server")
+        self.assertEqual(V.resolve_machine({"arms": []}, "server"), "server")  # a schedule without the key falls back to the flag
+        with self.assertRaises(V.Malformed):
+            V.resolve_machine({"arms": []}, None)
+        with self.assertRaises(V.Malformed):
+            V.resolve_machine({"machine": "desktop"}, None)
+
+    def test_cli_machine_flag_is_optional_when_the_schedule_has_it(self):
+        fx = Fixture(self, "laptop", [{"pair": 1, "arms": {}}])
+        with open(fx.schedule, "r", encoding="utf-8") as fh:
+            sched = json.load(fh)
+        sched["machine"] = "laptop"
+        fx.write(fx.schedule, sched)
+        rc, out, err = run_cli("pairs", "--records", fx.records, "--schedule", fx.schedule, "--ledger", fx.ledger)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = run_cli("pairs", "--records", fx.records, "--schedule", fx.schedule, "--ledger", fx.ledger, "--machine", "server")
+        self.assertEqual(rc, 3, err)
+        self.assertIn("MACHINE_MISMATCH", err)
+
+
 if __name__ == "__main__":
     unittest.main()
