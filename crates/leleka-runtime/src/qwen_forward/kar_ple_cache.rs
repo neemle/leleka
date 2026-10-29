@@ -450,6 +450,7 @@ impl<'ctx> KarPleCache<'ctx> {
             return Err(Error::InvalidDimension);
         }
         let packets = if rows.iter().any(|r| !self.entries.contains_key(r)) {
+            let _p = super::original_serve_profile::span("ple.read_rows");
             Some(
                 binding
                     .read_rows(rows)
@@ -526,6 +527,7 @@ impl<'ctx> KarPleCache<'ctx> {
             .map_err(|_| Error::InputAllocation)?;
         // From the first mutating operation onward, any failure permanently invalidates
         // this cache, including a partial scatter; no stale success mapping is reusable.
+        let _device_span = super::original_serve_profile::span("ple.device");
         let completed = (|| {
             if !updates.is_empty() {
                 let mut device = self
