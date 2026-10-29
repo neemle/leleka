@@ -22,7 +22,9 @@ Per turn (tok/s): seed ON 107.0 108.6 109.6 110.1 / 110.3 103.3 104.0 113.9 / 10
 Vanilla: `v-def2` 139.2 160.7 138.6 117.4 123.4; `m-vanilla` 123.5 129.9 116.7 142.0 151.9 (the first vanilla arm after the reboot, `v-def`, ran on a cold page cache and is discarded).
 Vanilla varies about 20 % run to run; ours about 3-8 % per turn.
 
-Turn 5 (the 247k prompt) is invalid for ours in every arm (16-41 tok/s): see section 4.
+Turn 5 (the 247k prompt) is invalid for ours in every arm without the PLE fix (16-41 tok/s): see section 4. With the fix (`plefix-noseed`, seed off, one run) all five turns are valid:
+125.9 134.4 139.9 134.9 **131.8** tok/s, 133.2 over the five turns (tokens over seconds), against vanilla 134.2 (`v-def2`) and 131.6 (`m-vanilla`) over the same five turns. Ours with the seed on and the
+fix was not measured; with the seed on, turns 1-4 are 108.1 (above), the whole difference to vanilla there is the seed.
 
 ## 2. The prompt-routing seed (placement class, NOT a default)
 
@@ -52,11 +54,43 @@ Every earlier ours-vs-vanilla 5090 measurement through `run-e2e.sh` used the pla
 Cause (code): `KarPleCache::gather` (`qwen_forward/kar_ple_cache.rs`) picks the victim of a missed row, once the 1,048,576-row device cache is full, with `entries.iter().filter(..).min_by_key(age)`: a scan of every entry,
 once per missed row. The cache fills after about 1M distinct rows, i.e. around turn 4-5 of this session. Span check (`ple.read_rows` 0.2 s and `ple.device` 18 ms of the 10.8 s) and the memory sampler (swap, IO pressure,
 direct reclaim flat; vanilla equally full at turn 5: anon 54.7 GB, MemAvailable 9 GB) rule the rest out; a prefix cache of 3000 MiB instead of 5.7 GiB does not change it. Vanilla keeps PLE in RAM and has no such structure.
-The fix is owned by `claude/ple-stall`. Also `assign_slots` (prefill) collects every entry into a Vec per chunk once the cache is full.
+Also `assign_slots` (prefill) collected every entry into a Vec per chunk once the cache is full.
+
+Fix (`claude/ple-stall` a73d0906, a recency queue instead of the scan; cherry-picked here as b5d4a0db): `ple-ab`, seed off, same binary otherwise (`G-noseed` against `plefix-noseed`, one run each):
+turn 5 24.5 -> 131.8 tok/s, `window.ple` 9,907 ms -> 58 ms over the request (63 -> 0.39 ms per round), `round.run_window` 11,861 -> 1,933 ms; turns 1-4 unchanged (126.1 134.5 138.0 129.9 against
+125.9 134.4 139.9 134.9). Greedy identity (`ple-id`, static tier, teacher-forced replay of night5-long-256k, 353 rows): plefix against the unfixed build 353/353 identical, 0 argmax flips (A/A also exact).
+The `dt-eng3` arms (A, F: no fix) show the stall again in 3 of 4 arms (turn 5: 28.5, 22.0, 25.9 tok/s; `F-nodefer` happened not to hit it, 136.5): the stall depends on how many new trigrams the
+generated text contains once the cache is full.
 
 ## 5. Quality gate, engine-commit A/B, greedy identity
 
-Pending at the time of writing; see the result sections appended below.
+**Seed quality gate** (`dt-q2`/`dt-q3`; teacher-forced replay of night5-long-256k, 5 requests, 48 forced decode tokens each, static tier, top-16 logprobs, `rt-E`): the A/A noise floor is exact
+(353/353 and 345/345 identical rows). Seed on against seed off (292 common rows): 0 identical, d_top1 median 0.0026 / p99 0.2241 / max 0.5875, argmax flips 4 (1.4 %). Control, a bigger placement change
+(placeholder profile, VRAM share 48 % instead of 90 %, against the upstream profile, both seed off; 295 common rows): p99 0.2363, max 0.4378, flips 6 (2.0 %). Against the criterion (p99 and max
+<= 1.5x the control, flips <= 2.8 %) the seed change passes on 292 rows (0.224 <= 0.354, 0.588 <= 0.657, 1.4 % <= 2.8 %), but the row count is below the 1,000 the criterion asks for, so `dt-q4`
+(MAX_NEW 240, three processes) repeats it with >= 1000 rows; see "dt-q4" below. The Original's own envelope (p99 <= 0.22, max <= 0.43, flips <= 2.8 %, measured on ~100-token prompts) is marginally exceeded
+by both the seed (p99 0.224, max 0.59) and the control (p99 0.236): any placement change at this context exceeds it by the same amount.
+
+**Engine-commit A/B without the PLE fix (`dt-eng3`, seed off, 245k frozen corpus, turns 1-4 tok/s; one run per arm)**: base 406b40a8 (`A-noseed`) 124.2 134.8 141.2 130.5; all commits (`F-noseed`)
+123.2 137.0 131.8 134.4; F without the deferral 125.2 132.6 141.3 126.4; F again 126.1 134.5 138.0 120.8; 131.1 tok/s over the 16 turns of the four arms: no end-to-end difference is resolvable
+(the spread per turn is 3-8 %). The spans of the same runs resolve the host-side effect directly (ms per round, turns 1-4, 585-609 rounds per arm):
+
+| span | base | all commits | all commits, no deferral |
+| --- | ---: | ---: | ---: |
+| `mtp.finish_ring` (snapshot publish) | 0.090 | 0.003 | 0.002 |
+| `draft.launch` | 0.127 | 0.041 | 0.034 |
+| `round.draft_committed` | 1.790 | 1.664 / 1.696 | 1.701 |
+| `round.adapt` + `adapt_deferred` | 0.108 | 0.092 / 0.085 | 0.082 |
+| `round.apply_pending` | 0.157 | 0.278 / 0.255 | 0.169 |
+| apply + adapt, together | 0.265 | 0.370 / 0.340 | 0.251 |
+| `adapt.choose` / `adapt.queue` | - | 0.035 / 0.056 | 0.033 / 0.049 |
+
+The snapshot memo and the chunked page list remove about 0.18 ms of host time per round in `draft.launch` + `mtp.finish_ring` (draft_committed falls by 0.09-0.13 ms); at 256k the saving grows with the
+context. The deferral does not pay: the 0.09 ms it moves into the draft's shadow comes back as 0.10 ms more `apply_pending`, because the swap copies start later and are the critical path; it is now
+opt-in (`LELEKA_SERVE_ADAPT_DEFER=on`, 9b03de2b). `choose_swaps` is 0.035 ms per round (0.14 ms per adaptation): the selection rewrite is not worth more than that.
+
+**With the PLE fix on both sides (`dt-eng4`)**, base + a73d0906 (`P`) against decode-tail + a73d0906 (`Q`): pending, see below.
+**Greedy identity of the engine commits (`dt-id2`)**: pending, see below.
 
 ## 6. Commits on claude/decode-tail
 
@@ -66,7 +100,8 @@ Pending at the time of writing; see the result sections appended below.
 | ee4f2617 | chunked persistent page list for the ring snapshot (the per-round snapshot cloned 65,536 page Rcs at 256k) | lossless |
 | 1c5a6c73 | profile spans in `begin_adaptation` | instrumentation |
 | 0a3cda37 | `choose_swaps` selects instead of sorting (same swaps, same order; unit test against the kept reference) | lossless |
-| bb47b296 | adaptive planning/queueing runs after the draft launch (`LELEKA_SERVE_ADAPT_DEFER=off` control) | lossless (same decisions, same order) |
+| bb47b296, 9b03de2b | adaptive planning/queueing after the draft launch; opt-in since 9b03de2b (net loss, section 5) | lossless (same decisions, same order) |
+| b5d4a0db | cherry-pick of claude/ple-stall a73d0906: PLE row cache evicts from a recency queue (turn-5 stall) | lossless (cache only decides slots) |
 | 5ef2c6eb, 359b4b5a | `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` (experimental, default 0) | placement |
 | 69db3ab2, c84fcdcd | harness: upstream profile + digest guard; `long_session.py` refuses an empty/short corpus and records the corpus digest | tooling |
 | 6fd2e897 | PLE cache profile spans | instrumentation |
