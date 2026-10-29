@@ -10,7 +10,7 @@ Labels: M measured in those logs, E estimate, U unverified. Nothing below is a p
 | --- | --- | ---: | ---: | --- |
 | driver rounding of the ~700 dense weight buffers (0.5-10 MiB each, 2 MiB granule): pack into 64 MiB slabs | 8c9748a3 | 688 MiB minus slab tails (E: 600-650) | +310 (E, +6 or +7 quota steps of 48) | default ON, `LELEKA_DENSE_SLAB=0` rolls back |
 | decode reserve 300 -> 130 MiB (free at decode 563 -> 316 MiB; vanilla runs down to 315) | 981c7aad | 170 MiB | +87 (E, +1 or +2 steps) | default |
-| prompt-path token table aliased onto the native embedding's mapped host copy (a second copy sits in VRAM and in pinned RAM) | this branch, last code commit | 324 MiB VRAM + 322 MiB pinned RAM | +166 (E) | EXPERIMENTAL, `LELEKA_PROMPT_EMBED_ALIAS=1`, own A/B arm and identity arm |
+| prompt-path token table aliased onto the native embedding's mapped host copy (a second copy sits in VRAM and in pinned RAM) | 521bfc91 | 324 MiB VRAM + 322 MiB pinned RAM | +166 (E) | EXPERIMENTAL, `LELEKA_PROMPT_EMBED_ALIAS=1`, own A/B arm and identity arm |
 | per-call-site allocation ledger, low-water mark | bea07c3d | diagnostic | 0 | `LELEKA_VRAM_LEDGER=1` |
 | total of the three reductions | | about 1.2 GiB | about +560 (11,280 -> about 11,840) vs vanilla's 12,575 | slots are read from the log of the first A/B arm |
 
@@ -65,7 +65,7 @@ sets its own `DECODE_RESERVE_MIB` (1024) and keeps it.
   larger keep their own allocation. `DeviceBuffer` gained a `borrowed` flag (an alias frees nothing and is not charged). Tests: placement (aligned, non-overlapping, in-slab, hole filling, direct limit), a
   model of the dense mix that must save the rounding, and a CUDA test that reads every view back (passes on the RTX 3080 laptop).
 * `981c7aad` `ExpertTierConfig::decode_reserve_mib` 300 -> 130, `decode_headroom_mib()` states the arithmetic (700 + 130 - 514 = 316 >= 315) and a startup warning fires for operator values below it.
-* the alias commit: `OriginalNativeEmbed::table_alias()` (a borrowed `DeviceBuffer` over the mapped host copy, not charged), `OriginalPromptEmbedding::alias_native`, native head/embedding opened first. Off by default:
+* `521bfc91` the alias: `OriginalNativeEmbed::table_alias()` (a borrowed `DeviceBuffer` over the mapped host copy, not charged), `OriginalPromptEmbedding::alias_native`, native head/embedding opened first. Off by default:
   the MTP drafter gathers one row per draft step over PCIe, in a graph that runs beside the expert staging traffic, and a latency of tens of microseconds per row could cost what 166 slots gain (E: the slot gap
   as a whole is 0.2-0.6 ms/token in the parity audit). It has its own A/B arm and identity arm.
 
