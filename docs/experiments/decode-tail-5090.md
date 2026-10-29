@@ -39,7 +39,7 @@ fix was not measured; with the seed on, turns 1-4 are 108.1 (above), the whole d
 | `apply_pending` / `begin_adaptation`, ms per round | 0.5 / 0.15 | 0.1 / 0.1 |
 
 Seed off and the cap `LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS` are experimental, off by default; they move experts between GPU and CPU, which round differently, so greedy ids are not bit-identical.
-Quality gate: section 5 (pending).
+Quality gate: section 5 (passes the 1.5x-control criterion on 1,717 rows; class placement, not a bit-identical change).
 
 ## 3. The harness profile was a placeholder
 
@@ -68,7 +68,14 @@ generated text contains once the cache is full.
 (353/353 and 345/345 identical rows). Seed on against seed off (292 common rows): 0 identical, d_top1 median 0.0026 / p99 0.2241 / max 0.5875, argmax flips 4 (1.4 %). Control, a bigger placement change
 (placeholder profile, VRAM share 48 % instead of 90 %, against the upstream profile, both seed off; 295 common rows): p99 0.2363, max 0.4378, flips 6 (2.0 %). Against the criterion (p99 and max
 <= 1.5x the control, flips <= 2.8 %) the seed change passes on 292 rows (0.224 <= 0.354, 0.588 <= 0.657, 1.4 % <= 2.8 %), but the row count is below the 1,000 the criterion asks for, so `dt-q4`
-(MAX_NEW 240, three processes) repeats it with >= 1000 rows; see "dt-q4" below. The Original's own envelope (p99 <= 0.22, max <= 0.43, flips <= 2.8 %, measured on ~100-token prompts) is marginally exceeded
+(MAX_NEW 240, three processes, `rt-Q`) repeats it with >= 1000 rows:
+
+| comparison (teacher-forced, static tier) | common rows | d_top1 p99 | d_top1 max | argmax flips |
+| --- | ---: | ---: | ---: | ---: |
+| control: placeholder-profile placement vs upstream placement, both seed off | 1,660 | 0.2278 | 0.6751 | 43 (2.59 %) |
+| seed on vs seed off (upstream profile) | 1,717 | 0.2500 | 0.7567 | 36 (2.10 %) |
+
+Criterion PASS (p99 0.250 <= 0.342, max 0.757 <= 1.013, flips 2.10 % <= 2.8 %, both >= 1000 rows). The class stays placement: no row is bit-identical, greedy ids can differ. The Original's own envelope (p99 <= 0.22, max <= 0.43, flips <= 2.8 %, measured on ~100-token prompts) is marginally exceeded
 by both the seed (p99 0.224, max 0.59) and the control (p99 0.236): any placement change at this context exceeds it by the same amount.
 
 **Engine-commit A/B without the PLE fix (`dt-eng3`, seed off, 245k frozen corpus, turns 1-4 tok/s; one run per arm)**: base 406b40a8 (`A-noseed`) 124.2 134.8 141.2 130.5; all commits (`F-noseed`)
