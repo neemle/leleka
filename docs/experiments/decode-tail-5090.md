@@ -140,3 +140,7 @@ with the seed off `apply_pending` and `begin_adaptation` fall to about 0.1 ms ea
 - **Slots footprint (`slots-footprint-ab`, claude/slots-footprint 7823672f, seed off, 2 + 2 alternating arms):** the base arms are valid (all-turn mean 130.3 tok/s, per-turn 119.2 133.9 140.3 125.4 133.0; cache 11,280 slots; peak card use
   31,548 of 32,607 MiB, lowest free 1,059 MiB). Both slots arms are INVALID: the build opens 11,664 slots (+384; dense weights 4038 against 4578 MiB) and then every request fails at the first prompt chunk (layer 27, QSA)
   with `driver error: BudgetExceeded` / `InputAllocation`. No decode number. Reported to the slots DEV for a fix.
+  Fixed build `bin-slots2` (claude/slots-footprint eef6f598: the planner sizes against min(card free, context budget - allocated); `E2E_GPU_BUDGET` 31,300 MiB for both arms) in `slots-footprint-ab2`: both runs valid, cache **11,568 slots (+288)**,
+  per-turn mean over two runs 128.1 134.2 141.6 137.6 137.2, all-turn mean **135.7 against 130.3 for the base (+5.4 tok/s, +4.2 %)**, peak card use 31,572 MiB, lowest free 1,035 MiB (base 1,059). Caveats: n = 2 per side, the base
+  runs were taken earlier (09:31-09:55Z) than the slots runs (10:38-10:55Z), not interleaved, and the per-turn spread is 3-8 %, so +4.2 % is an indication, not a settled gain. The product profile still has a 30 GiB budget, so the
+  gain does not reach `leleka up` until `gpu_budget_bytes` is raised.
