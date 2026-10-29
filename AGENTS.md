@@ -40,4 +40,15 @@ reference (the "Original"); the product is the Rust/CUDA port of its Original mo
 - Clean up when a branch has been merged: `scripts/dev/worktree.sh clean` lists the clean, merged worktrees and `--yes` removes them. Uncommitted changes block the removal; commit them to the branch first. Do this at the end of every task that created a worktree and before starting a new batch, so no more than a handful exist at a time.
 - Build output (`target/`, `dist/`) lives in the worktree and goes with it; a removed worktree never deletes its branch.
 
+## Workspace layout
+
+Everything a human or an agent creates must live in one known place, so it is obvious what to clean.
+
+- Laptop: worktrees, build output and run directories only under `.git/wt`. Never create, list or clean sibling folders of the repository.
+- 5090 server (`rnr5090`): new files, clones, build directories and run outputs only under `/data/leleka-e2e/`. Do not add anything new to `~/work`.
+- Name each path after its task (`<task-id>` or `<task-id>-<purpose>`); one directory per task, not one per attempt.
+- Clean up your own paths at the end of the task. Do not hard-delete: move stale paths to `/data/leleka-e2e/_relocated/<name>` (server) or `.git/_to-delete` (laptop) and append a line to the matching log. The owner deletes from there.
+- Evidence cited in a task record keeps its path until the cited change is merged; after a move, update the record with the new path.
+- An agent's final report lists every path it created, and any path outside the places above is moved in before the task is closed.
+
 Read `engine/strata/AGENTS.md` before modifying imported engine code.
