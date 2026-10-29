@@ -3393,6 +3393,7 @@ pub(crate) mod original_verify;
     target_pointer_width = "64"
 ))]
 pub use original_verify::chain::set_down_override as set_chain_down_override;
+pub use original_verify::sm120::set_overrides as set_sm120_overrides;
 /// Without the CUDA driver there is no chain window: the override is a no-op.
 #[cfg(not(all(
     feature = "cuda-driver",

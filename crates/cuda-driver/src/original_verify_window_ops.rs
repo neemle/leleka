@@ -637,7 +637,7 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
         }
         // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
-        if sm120::DEFAULT_ON_ATTN_DAILY || sm120::DEFAULT_ON_GU_SWIGLU || std::env::vars_os().any(|(k, _)| k.to_string_lossy().starts_with("LELEKA_SM120_")) {
+        {
             let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
             let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
             let want = sm120::Sm120Switches::from_env(major, minor);

@@ -69,6 +69,22 @@ fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool 
     }
 }
 
+/// Per-arm overrides for paired A/B arms inside one process (replay arm flags `!attn` / `!noattn`, `!gus` / `!nogus`): -1 none, 0 off, 1 on. Read when a
+/// window graph is recorded (every request records its own).
+static OVERRIDE_ATTN_DAILY: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+static OVERRIDE_GU_SWIGLU: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_overrides(attn_daily: i8, gu_swiglu: i8) {
+    OVERRIDE_ATTN_DAILY.store(attn_daily, std::sync::atomic::Ordering::Relaxed);
+    OVERRIDE_GU_SWIGLU.store(gu_swiglu, std::sync::atomic::Ordering::Relaxed);
+}
+fn overridden(over: &std::sync::atomic::AtomicI8, value: bool) -> bool {
+    match over.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => value,
+    }
+}
+
 impl Sm120Switches {
     /// The switches for a card of compute capability `major.minor`, from an environment lookup.
     pub fn resolve(major: i32, minor: i32, get: impl Fn(&str) -> Option<String>) -> Self {
@@ -79,7 +95,8 @@ impl Sm120Switches {
         }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
-        Self::resolve(major, minor, |k| std::env::var(k).ok())
+        let s = Self::resolve(major, minor, |k| std::env::var(k).ok());
+        Self { attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily), gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu) }
     }
 }
 
