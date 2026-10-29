@@ -409,7 +409,7 @@ mod tests {
         let text = flat(&args);
         // docs/rust-runtime-run.md, step 1.
         assert!(text.starts_with("--listen 127.0.0.1:18766 --token-env LELEKA_RUNTIME_TOKEN --shard0 /data/leleka/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf"), "{text}");
-        assert!(text.contains("--gpu 0 --gpu-budget 32212254720 --context-tokens 262144"));
+        assert!(text.contains("--gpu 0 --gpu-budget 32819404800 --context-tokens 262144"));
         assert!(text.contains("--kar-archive-fd {FD} --kar-provenance /data/leleka/qwen-iq3-s-l2-v4.kar.provenance.json"));
         assert!(text.contains("--mtp-pack /data/leleka/data/mtp-rt --mtp-staging /var/lib/leleka/state/mtp-staging --backend-mode original --expert-source resident --mtp-rt-dir /data/leleka/data/mtp-rt"));
         // The engine parser reads the first 14 arguments positionally.

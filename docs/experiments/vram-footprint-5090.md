@@ -100,4 +100,9 @@ Fix (`usable_room` in `original_cache_startup.rs`): every sizing step (auto coun
 same reserve from that, so the reserve is kept under the budget exactly as on the card. Unit tests pin the arithmetic with the numbers of the failed run. The decode reserve default went back to 300.
 The slab gain exists only if the budget is raised by about what it saved: with 30 GiB the budget-aware planner gives ~11,300 slots (no gain); with 31,300 MiB (the job's new default; the card has 31,603 MiB free at start,
 the governor only notes `free < budget`) the card binds again and the cache is ~11,570 slots with the same 1,000 MiB reserve under both ceilings. The product profile `deploy/rust-runtime/profiles/rtx5090-32g.json`
-still says 32,212,254,720 and must be raised (and its `required free at start` checked) for the gain to reach the product; that is a deploy decision, not made here.
+carried 32,212,254,720 (30 GiB) and had to be raised for the gain to reach the product. **Deploy change on branch `claude/speed-train3` (one commit, owner confirmation required before merge):**
+`gpu_budget_bytes` 32,212,254,720 -> 32,819,404,800 (31,299 MiB; the "31,300 MiB" of this page is that value, the one the smoke and the A/B job ran), also in `deploy/rust-runtime/leleka-inference.service`, with the deploy tests updated. Needed for the dense-slab slot gain to reach the
+product; the smoke with this budget (about 11,568 slots) measured a lowest free VRAM of 1,035 MiB. Effects read from the deploy crate: preflight requires `min_vram_free_mib` (unset for this profile, so the budget)
+free at start: 31,299 MiB instead of 30,720, against 32,110 MiB on an idle 5090 (nvidia-smi), i.e. 811 MiB of spare instead of 1,390 (a desktop session holding more than that now fails preflight; the workstation
+preset still caps the budget at free minus 2 GiB). The prompt chunk rule `prefill_capacity_for_budget` sees 30 whole GiB and keeps 8192. A whole-GiB `--gpu-budget-gib` request cannot restate 31,299 MiB.
+Revert: restore `gpu_budget_bytes` to 32212254720 (and the same number in the service file and the config test).

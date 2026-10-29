@@ -748,14 +748,15 @@ mod tests {
             "{args}"
         );
         // the same budget again is a no-op, not a five-minute restart
+        // (the shipped 5090 budget is 31,299 MiB, which a whole-GiB request cannot restate: the no-op is checked on the 24 GiB just planned)
         let same = plan(
-            &config,
-            &request(Some(30), None, json!({})),
+            &planned.config,
+            &request(Some(24), None, json!({})),
             &big_host(),
             true,
         )
         .unwrap();
-        assert!(same.unchanged, "the profile already has a 30 GiB budget");
+        assert!(same.unchanged, "the profile already has a 24 GiB budget");
     }
 
     #[test]
@@ -1093,7 +1094,8 @@ mod tests {
     #[test]
     fn the_effective_summary_names_the_numbers_in_force() {
         let summary = effective(&server_config());
-        assert_eq!(summary["gpu_budget_gib"], 30.0);
+        // the 5090 profile ships 32819404800 bytes (31,299 MiB, "31,300 MiB" in the slots-footprint notes), the budget the dense-slab slot gain needs
+        assert_eq!(summary["gpu_budget_gib"], 32819404800_u64 as f64 / (1u64 << 30) as f64);
         assert_eq!(summary["preset"], "dedicated");
         assert_eq!(summary["context_tokens"], 262144);
         assert_eq!(summary["cpu_workers"], 15);
