@@ -6,6 +6,7 @@ use super::original_spec_draft::{DraftBatch,DraftPreparation,OriginalDraftEngine
 use super::original_spec_adaptive::{AdaptiveConfig,AdaptivePolicy,Choice,DraftPlan,Offer,Origin,SpecStats};
 use super::original_spec_policy::{DraftPolicy,MAX_T};
 use super::original_spec_suffix::SuffixDrafter;
+use super::token_memo::PrefixMemo;
 
 /// `LELEKA_SPEC_TRACE`: one `DBG spec-trace` line per timed round (width, source, accepted, round ms, the policy's expectation).
 pub(crate) fn trace_enabled()->bool {
@@ -130,6 +131,8 @@ struct Request {
     consumed:Vec<i32>,input:i32,position:i64,first_window:bool,
     produced:usize,max_new:usize,min_p:f32,eos:Vec<i32>,drafts:DraftBatch,
     pending_draft:bool,finished:bool,
+    /// The part of `consumed` the draft stage already range-checked (`consumed` only grows within a request; see `token_memo`).
+    vetted:PrefixMemo,
 }
 pub(crate) struct OriginalSpecController {
     config:SpecConfig,policy:DraftPolicy,suffix:SuffixDrafter,request:Option<Request>,rounds:u64,failed:bool,owner:Rc<()>,
@@ -207,7 +210,7 @@ impl OriginalSpecController {
             self.plan=Some(pol.draft_plan());
         }
         self.request=Some(Request{consumed,input:prompt[prompt.len()-1],position:prompt.len() as i64-1,
-            first_window:true,produced:0,max_new,min_p,eos,drafts:DraftBatch::empty(),pending_draft:false,finished:max_new==0});
+            first_window:true,produced:0,max_new,min_p,eos,drafts:DraftBatch::empty(),pending_draft:false,finished:max_new==0,vetted:PrefixMemo::new()});
         Ok(())
     }
     pub(crate) fn host_bytes(&self)->Result<usize> {
@@ -394,7 +397,7 @@ impl OriginalSpecController {
         let result:SpecResult<Option<DraftBatch>>=match admission {
             Err(e)=>Err(e.into()),
             Ok(())=> {
-                let r=self.request.as_ref().ok_or(Error::IdentityMismatch)?;
+                let r=self.request.as_mut().ok_or(Error::IdentityMismatch)?;
                 if let Some(e)=round.bookkeeping_error {Err(e.into())}
                 else if r.finished&&!self.final_draft {Ok(None)}
                 else {
@@ -414,7 +417,7 @@ impl OriginalSpecController {
                     match (planned,preparation) {
                         (Err(e),_)|(_,Err(e))=>Err(e.into()),
                         (Ok(()),Ok(preparation))=>preparation.after_verified(engine,&round.verified,round.position,round.accepted,
-                            &round.outputs[..round.t],&r.consumed,floor,self.config.coupled).map(Some).map_err(Into::into),
+                            &round.outputs[..round.t],&r.consumed,&mut r.vetted,floor,self.config.coupled).map(Some).map_err(Into::into),
                     }
                 }
             }

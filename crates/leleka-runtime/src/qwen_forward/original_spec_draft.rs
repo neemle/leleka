@@ -1,6 +1,7 @@
 //! Original MtpDrafter::capture_round/draft scheduling. No target residual is invented here.
 use super::contract::{Error,Result};
 use super::original_spec_policy::MAX_T;
+use super::token_memo::PrefixMemo;
 
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct DraftPick {pub(crate) token:i32,pub(crate) probability:f32}
@@ -54,11 +55,12 @@ impl DraftPreparation {
     /// Target receipts stay borrowed until catch-up, selection, chain and drain
     /// complete. Ordinary confidence truncation leaves the rest of IDs/probs 0.
     pub(crate) fn after_verified<V,E:OriginalDraftEngine<V>>(&self,engine:&mut E,verified:&V,
-        p:i64,a:usize,outputs:&[i32],consumed:&[i32],min_p:f32,coupled:bool)->Result<DraftBatch> {
+        p:i64,a:usize,outputs:&[i32],consumed:&[i32],vetted:&mut PrefixMemo,min_p:f32,coupled:bool)->Result<DraftBatch> {
         if outputs.is_empty()||outputs.len()>self.max_t||a>=outputs.len()||p<0||p.checked_add(outputs.len() as i64).is_none_or(|end|end>(crate::qwen_forward::contract::serving_cells() as i64))||!min_p.is_finite() {
             return Err(Error::InvalidDimension);
         }
-        if outputs.iter().chain(consumed).any(|&v|v<0||v as u32>=self.vocabulary) {return Err(Error::InvalidToken);}
+        // `consumed` only grows within a request: `vetted` remembers the part already range-checked (`token_memo`)
+        if outputs.iter().any(|&v|v<0||v as u32>=self.vocabulary)||!vetted.in_range(consumed,self.vocabulary as i32) {return Err(Error::InvalidToken);}
         let result=(|| {
             if coupled {engine.stage_coupled_history(consumed,outputs[a])?;}
             engine.replay_target_kv(verified,p,outputs)?;

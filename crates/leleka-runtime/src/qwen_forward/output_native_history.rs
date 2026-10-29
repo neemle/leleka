@@ -2,6 +2,7 @@
 //! allocation and one T*h upload per penalized window; disabled penalties lend
 //! no buffer. Token history is input data, never numerical/commit authority.
 use super::*;
+use crate::qwen_forward::token_memo::PrefixMemo;
 use crate::qwen_forward::session::{QwenSession,TargetStepOrigin};
 use leleka_cuda_driver::{DeviceBuffer,SamplerParams,SamplerPath};
 const HISTORY:usize=4096;
@@ -11,6 +12,9 @@ const BYTES:usize=HISTORY*ROWS*4;
 pub(in crate::qwen_forward) struct OriginalNativePenaltyHistory<'ctx>{
     binding:BindingIdentity,context:&'ctx Context<'ctx>,device:Option<DeviceBuffer<'ctx>>,
     staging:Box<[u8]>,failed:bool,
+    /// The part of the controller's `consumed` already range-checked (it only grows within a request): each window checks the tokens
+    /// appended since, not the whole history again (`token_memo`).
+    tail_checked:PrefixMemo,
 }
 impl<'ctx> OriginalNativePenaltyHistory<'ctx>{
     pub(in crate::qwen_forward) fn new(binding:&ModelBinding,context:&'ctx Context<'ctx>)->Result<Self>{
@@ -18,7 +22,7 @@ impl<'ctx> OriginalNativePenaltyHistory<'ctx>{
         let mut staging=Vec::new();staging.try_reserve_exact(BYTES).map_err(|_|Error::InputAllocation)?;
         staging.resize(BYTES,0xff);
         let device=context.allocate(BYTES).map_err(driver)?;
-        Ok(Self{binding:binding.identity(),context,device:Some(device),staging:staging.into_boxed_slice(),failed:false})
+        Ok(Self{binding:binding.identity(),context,device:Some(device),staging:staging.into_boxed_slice(),failed:false,tail_checked:PrefixMemo::new()})
     }
     pub(in crate::qwen_forward) fn host_bytes(&self)->usize{self.staging.len()+std::mem::size_of::<Self>()}
     /// The closed caller authenticates its actual controller-consumed tail and
@@ -38,7 +42,7 @@ impl<'ctx> OriginalNativePenaltyHistory<'ctx>{
             ||!(1..=ROWS).contains(&window.len())||tail.len()as u64!=origin.next_position(){return Err(Error::IdentityMismatch);}
         params.validate().map_err(driver)?;
         let vocabulary=248320;
-        if tail.iter().chain(window).any(|&id|id<0||id>=vocabulary){return Err(Error::InvalidToken);}
+        if window.iter().any(|&id|id<0||id>=vocabulary)||!self.tail_checked.in_range(tail,vocabulary){return Err(Error::InvalidToken);}
         origin.next_position().checked_add(window.len()as u64).ok_or(Error::Overflow)?;
         let h=if params.penalty_last_n<=0{0}else{(params.penalty_last_n as usize).min(HISTORY)};
         if h>0{

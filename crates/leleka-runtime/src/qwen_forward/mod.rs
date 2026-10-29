@@ -73,6 +73,8 @@ pub(crate) mod original_serve_engine;
 pub(crate) mod original_spec_draft;
 pub(crate) mod original_spec_policy;
 pub(crate) mod original_spec_suffix;
+// Per-round checks over the whole token history, proportional to what was appended since the last round.
+pub(crate) mod token_memo;
 
 #[cfg(all(any(target_os="linux",target_os="windows"),target_arch="x86_64"))]
 pub(crate) mod original_cache_startup;

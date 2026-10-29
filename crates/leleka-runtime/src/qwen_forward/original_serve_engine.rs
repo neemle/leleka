@@ -1061,7 +1061,7 @@ mod tests {
         let mut v=e.verify(2,&[a],&p[..2]).unwrap();
         let outs=e.outputs(&v).to_vec();e.commit_verified(&mut v,1).unwrap();
         let prep=DraftPreparation::new(4,3,VOCAB).unwrap();
-        let batch=prep.after_verified(&mut e,&v,2,0,&outs,&p[..3],0.0,false).unwrap();
+        let batch=prep.after_verified(&mut e,&v,2,0,&outs,&p[..3],&mut crate::qwen_forward::token_memo::PrefixMemo::new(),0.0,false).unwrap();
         assert_eq!(batch.produced(),3);
         assert_eq!(batch.ids()[0],model(outs[0]));
         e.drain_verified(v).unwrap();

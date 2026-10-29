@@ -328,7 +328,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
         let mut pool_error: Option<Error> = None;
         let mut driver_failure: Option<ServeFailure> = None;
         let Self { binding, session, history, pool, ledger, .. } = &mut *self;
-        let committed = ledger.committed();
+        let ledger = &*ledger;
         let result = history.with_sampling(
             binding,
             &**session,
@@ -338,7 +338,7 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
             params,
             path,
             enabled,
-            || if committed == consumed { Ok(()) } else { Err(Error::IdentityMismatch) },
+            || if ledger.agrees_with(consumed) { Ok(()) } else { Err(Error::IdentityMismatch) },
             |sampling| {
                 history_span.stop();
                 let _p = profile::span("window.verifier");
