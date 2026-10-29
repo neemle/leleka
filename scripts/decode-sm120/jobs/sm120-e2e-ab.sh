@@ -3,9 +3,10 @@
 # one binary, the switches toggled by LELEKA_SM120_* only. Each arm: a CUPTI window of 20 s over turn 5 (position ~243k, the decode steady state) plus the client's per-turn
 # decode tok/s. Holder job (it needs the sealed KAR memfd): the queue file ~/work/gpu-runs/holder2/jobs/sm120-e2e-ab.sh only `exec`s this file.
 #
-#   ARMS="base1 all1 attn gu side all2 base2" BIN_TAG=s3 bash sm120-e2e-ab.sh
+#   default: ARMS="base1 all1 all2 base2" (alternating), seed off, no CUPTI window (orchestrator decision: GPU time is scarce); CUPTI=1 adds the turn-5 window,
+#   ARMS="... attn gu side ..." the single-switch arms. BIN_TAG=s3 bash sm120-e2e-ab.sh
 #     base  LELEKA_SM120_PERF=0                              (the path before this branch)
-#     all   LELEKA_SM120_SIDE_MIXER=1                        (the branch defaults, plus SIDE_MIXER, which is default-off until its gates pass)
+#     all   nothing set                                      (the branch defaults: ATTN_DAILY + GU_SWIGLU on; SIDE_MIXER stays off)
 #     attn  LELEKA_SM120_PERF=0 LELEKA_SM120_ATTN_DAILY=1
 #     gu    LELEKA_SM120_PERF=0 LELEKA_SM120_GU_SWIGLU=1
 #     side  LELEKA_SM120_PERF=0 LELEKA_SM120_SIDE_MIXER=1
@@ -14,7 +15,7 @@
 set -uo pipefail
 LOCK=/data/leleka-e2e/gpu.lock
 TAG=${BIN_TAG:-s3}
-ARMS=${ARMS:-"base1 all1 attn gu side all2 base2"}
+ARMS=${ARMS:-"base1 all1 all2 base2"}          # alternating order; the single-switch arms (attn gu side) and the CUPTI window are optional: ARMS=... CUPTI=1
 BIN=${E2E_BIN:-/data/leleka-e2e/sm120/stack-$TAG}
 LIB=/data/leleka-e2e/sm120/tools/libleleka_cupti_trace.so       # copy of ~/work/cupti-trace/libleleka_cupti_trace.so
 D=/data/leleka-e2e/decode/dt                                    # the decode-tail DEV's frozen harness: run-e2e.sh with the pinned-profile guard, long-session.py with the empty-corpus guard
@@ -51,23 +52,25 @@ for arm in $ARMS; do
     export E2E_ENGINE_ARGS="--prefix-cache-mib auto --prefix-cache-tail reply --original-prefill-capacity 8192 --prefix-cache-block 8192 --spec-min-p 0"
     export E2E_SAMPLE_S=10 LELEKA_CHAIN=all
     export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
-    export LELEKA_CUPTI_LIB=$LIB LELEKA_CUPTI_TRIGGER=$O/cupti.trigger LCT_MAX_SECONDS=60
+    export LELEKA_ORIGINAL_SERVE_SEED=off      # the candidate base config (decode-tail DEV: prompt seed off)
+    [ "${CUPTI:-0}" = 1 ] && export LELEKA_CUPTI_LIB=$LIB LELEKA_CUPTI_TRIGGER=$O/cupti.trigger LCT_MAX_SECONDS=60
     case $arm in
       base*) export LELEKA_SM120_PERF=0;;
       attn*) export LELEKA_SM120_PERF=0 LELEKA_SM120_ATTN_DAILY=1;;
       gu*)   export LELEKA_SM120_PERF=0 LELEKA_SM120_GU_SWIGLU=1;;
       side*) export LELEKA_SM120_PERF=0 LELEKA_SM120_SIDE_MIXER=1;;
-      all*)  export LELEKA_SM120_SIDE_MIXER=1;;
+      allside*) export LELEKA_SM120_SIDE_MIXER=1;;
+      all*)  ;;
       *) echo "unknown arm $arm"; exit 5;;
     esac
     { echo "arm=$arm"; date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,clocks.max.sm,power.limit --format=csv,noheader; sha256sum $BIN/*; env | grep -E '^(LELEKA_|E2E_)' | sort; } > $O/env-arm.txt
     export E2E_RUN_CMD="python3 -I $D/tools/long-session.py --src $CORPUS --turns 5 --target-tokens 245000 --max-output 300"
     nvidia-smi --query-gpu=timestamp,clocks.sm,clocks.mem,power.draw,temperature.gpu,clocks_throttle_reasons.active,utilization.gpu --format=csv,noheader -l 1 >$O/smi.csv 2>&1 &
     SMI=$!
-    watch_and_trigger $O/client.log $O/cupti.trigger $O &
-    W=$!
+    W=
+    if [ "${CUPTI:-0}" = 1 ]; then watch_and_trigger $O/client.log $O/cupti.trigger $O & W=$!; fi
     bash $D/scripts/e2e/run-e2e.sh 2>&1 | grep -a -E "^\{|expert cache|PREFILL-PROFILE|request outcome|ready after|rc=|refus|error|Error|sm120|long_session|client exit|\[lct\]" | cut -c1-400
-    for _ in $(seq 1 60); do [ -e $O/cupti.trigger.done ] && break; sleep 1; done
+    if [ "${CUPTI:-0}" = 1 ]; then for _ in $(seq 1 60); do [ -e $O/cupti.trigger.done ] && break; sleep 1; done; fi
     kill $W $SMI 2>/dev/null
     # trust check: the last turn must have >= 200k input tokens
     python3 - "$O" <<'PYC'

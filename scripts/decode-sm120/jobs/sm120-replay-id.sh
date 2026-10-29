@@ -2,7 +2,7 @@
 # claude/decode-sm120-switches identity gate (gate I) on the real model: teacher-forced replay of the 256k-class capture night5-long-256k (5 requests, 45,766..243k prompt tokens,
 # recorded replies, decode capped at 48 tokens each), production shape of rest-qpf-256k (chunk 8192, grid 8192, sized slots), top-16 log-probabilities of every row.
 # Arm B = the sm_120 switches off (!noattn!nogus!noside), arm A = on (!attn!gus!side). A second stack in one process can fail to open, so two arms a process:
-#   process 1: B1 (all off) vs A1 (ATTN_DAILY + GU_SWIGLU)   process 2: B2 vs S1 (SIDE_MIXER only)   process 3: A3 (all three on) vs B3 (all off), the order reversed
+#   process 1: B1 (all off) vs A1 (ATTN_DAILY + GU_SWIGLU)   process 2: A2 vs B2, the order reversed   (SIDE_TEST=1 adds process 3: B3 vs S1 = SIDE_MIXER only)
 # Expectation: every top-16 row identical (d_top1 0, dmax16 0, 0 argmax flips). Holder job: the queue file only `exec`s this one. One heavy job at a time (gpu.lock, 60 GiB check).
 set -uo pipefail
 LOCK=/data/leleka-e2e/gpu.lock
@@ -43,9 +43,12 @@ run() { # label arms
   sleep 15
 }
 run p1 "B1=${shape}!noattn!nogus!noside,A1=${shape}!attn!gus!noside"
-run p2 "B2=${shape}!noattn!nogus!noside,S1=${shape}!noattn!nogus!side"
-run p3 "A3=${shape}!attn!gus!side,B3=${shape}!noattn!nogus!noside"
-for p in p1 p2 p3; do
+run p2 "A2=${shape}!attn!gus!noside,B2=${shape}!noattn!nogus!noside"
+PS="p1 p2"
+if [ "${SIDE_TEST:-0}" = 1 ]; then   # optional, only when GPU time is free: SIDE_MIXER alone against all off
+  run p3 "B3=${shape}!noattn!nogus!noside,S1=${shape}!noattn!nogus!side"; PS="p1 p2 p3"
+fi
+for p in $PS; do
   echo "== q_tail_gate $p (arm index = pass: 0 first arm = reference, 1 second)"
   python3 /data/leleka-e2e/sm120/tools/q_tail_gate.py $O/$p.full $CAP/night5-long-256k 2>&1 | tail -30
 done
