@@ -50,5 +50,6 @@ Everything a human or an agent creates must live in one known place, so it is ob
 - Clean up your own paths at the end of the task. Do not hard-delete: move stale paths to `/data/leleka-e2e/_relocated/<name>` (server) or `.git/_to-delete` (laptop) and append a line to the matching log. The owner deletes from there.
 - Evidence cited in a task record keeps its path until the cited change is merged; after a move, update the record with the new path.
 - An agent's final report lists every path it created, and any path outside the places above is moved in before the task is closed.
+- Measurement inputs are not scratch: a corpus, expert profile, prompt set, binary or helper script that a measurement depends on lives in one named directory (server: `/data/leleka-e2e/decode/` or the task's own directory), is frozen read-only, and is recorded with its sha256 in a manifest and in the run metadata. A run refuses to start when an input is missing or its digest differs. Never read an input from `~/work`, a home directory or a sibling folder that nobody owns. The 2026-10-29 incident: the 245k corpus lived in an unowned folder, a cleanup removed it, and the "256k" session silently became ~300 tokens.
 
 Read `engine/strata/AGENTS.md` before modifying imported engine code.
