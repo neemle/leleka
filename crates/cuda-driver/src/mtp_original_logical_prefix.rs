@@ -172,27 +172,26 @@ impl MtpOriginalInt8<'_> {
         }
         let page0 = first / 4;
         let page1 = end.div_ceil(4);
-        let mut pages = Vec::new();
-        pages
-            .try_reserve_exact(page1)
+        if page0 > prior.0.pages.len() {
+            return Err(Error::InvalidQwenShape);
+        }
+        // The leading pages are shared with the prior (whole chunks, no per-page work); only the pages from `page0` on are read back.
+        let mut tail = Vec::new();
+        tail.try_reserve_exact(page1.saturating_sub(page0))
             .map_err(|_| Error::HostAllocation)?;
-        for p in 0..page1 {
-            if p < page0 {
-                pages.push(prior.0.pages.get(p).ok_or(Error::InvalidQwenShape)?.clone());
-                continue;
-            }
+        for p in page0..page1 {
             let mut runs: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::new());
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 runs[i] = zero_bytes(n)?;
             }
             self.read_encoded_page(p, &mut runs)?;
-            pages.push(Rc::new(Page {
+            tail.push(Rc::new(Page {
                 runs: runs.map(Vec::into_boxed_slice),
             }));
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: self.origin.clone(),
-            pages: Rc::new(pages.into_boxed_slice()),
+            pages: prior.0.pages.with_tail(page0, tail),
             end,
             // the leading pages are the checked prior's (`validate_snapshot` above), the others were just sized by `zero_bytes`
             checked: std::cell::Cell::new(true),
