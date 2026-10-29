@@ -91,7 +91,7 @@ fn original_serve_replay_smoke() {
     for (arm_index, (label, arm)) in arms.iter().enumerate() {
     // the mode may carry the arm's own prefill chunk and grid: `reply@8192` (chunk 8192, grid = chunk) or `reply@8192/2048`
     let mut down_override: i8 = -1;
-    let (mut sm120_attn, mut sm120_gu): (i8, i8) = (-1, -1);
+    let (mut sm120_attn, mut sm120_gu, mut sm120_side): (i8, i8, i8) = (-1, -1, -1);
     let mut tail_flag: Option<u32> = None;
     let (mut gdn_flag, mut topk_flag, mut cluster_flag, mut nostore_flag, mut sized_flag, mut qpf_flag, mut gpool_flag, mut mspan_flag): (i8, i8, i8, i8, i8, i8, i8, i8) = (-1, -1, -1, -1, -1, -1, -1, -1);
     let (arm_mode, arm_capacity, arm_block, arm_tiers): (String, usize, usize, Option<bool>) = match arm.split_once('@') {
@@ -117,6 +117,7 @@ fn original_serve_replay_smoke() {
             // claude/decode-sm120-switches: `attn` / `noattn` (ATTN_DAILY decode attention), `gus` / `nogus` (GU_SWIGLU fused expert gate/up); without a flag the environment and the card decide
             sm120_attn = if has("attn") { 1 } else if has("noattn") { 0 } else { -1 };
             sm120_gu = if has("gus") { 1 } else if has("nogus") { 0 } else { -1 };
+            sm120_side = if has("side") { 1 } else if has("noside") { 0 } else { -1 };
             let (cap, block) = shape.split_once('/').unwrap_or((shape, "0"));
             (mode.to_owned(), cap.parse::<usize>().expect("arm chunk: mode@CAP[/BLOCK]"), block.parse::<usize>().expect("arm grid: mode@CAP[/BLOCK]"), tiers)
         }
@@ -124,7 +125,7 @@ fn original_serve_replay_smoke() {
     };
     let arm = &arm_mode;
     leleka_cuda_driver::set_chain_down_override(down_override);
-    leleka_cuda_driver::set_sm120_overrides(sm120_attn, sm120_gu);
+    leleka_cuda_driver::set_sm120_overrides(sm120_attn, sm120_gu, sm120_side);
     leleka_cuda_driver::set_prefill_gdn_override(gdn_flag);
     leleka_cuda_driver::set_qsa_topk_override(topk_flag);
     leleka_cuda_driver::set_qsa_cluster_override(cluster_flag);

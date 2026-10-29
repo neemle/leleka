@@ -13,7 +13,7 @@ export PATH=\$HOME/cuda-toolkits/13.2.2/bin:\$HOME/.cargo/bin:/usr/local/bin:/us
 rm -rf ~/sm120-src && mkdir -p ~/sm120-src && tar -xf '$tar_wsl' -C ~/sm120-src
 cd ~/sm120-src
 export CARGO_TARGET_DIR=\$HOME/sm120-target
-nice -n 10 cargo test --locked --release -p leleka-cuda-driver --features "cuda-driver ${SM120_FEATURES:-}" --lib -- $* > ~/sm120-test.log 2>&1 || true
+nice -n 10 cargo test --locked --release -p leleka-cuda-driver --features 'cuda-driver ${SM120_FEATURES:-}' --lib -- $* > ~/sm120-test.log 2>&1 || true
 "
 rm -f "$tar_win"
 wsl -d Ubuntu -e bash -lc "grep -E '^error|^test result|FAILED|panicked' -A8 ~/sm120-test.log | head -100"

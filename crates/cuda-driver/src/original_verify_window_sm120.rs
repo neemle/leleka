@@ -10,6 +10,10 @@
 //! * `GU_SWIGLU` (`sm120_gu_swiglu.cu`): the routed experts' gate/up, SwiGLU and q8_1 quantization in one launch of upstream's `native_gu_swiglu_kernel`
 //!   (16-lane rows, a gate row and its up row at once) instead of `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel`.
 //!
+//! * `SIDE_MIXER` (`original_gpu_schedule.rs` side streams, ops in `original_verify_window_ops.rs`): upstream's `STRATA_SIDE_MIXER=2`, the GDN part: each GDN layer's
+//!   alpha/beta gates and gate projection are issued on two side streams of the window's graph, beside the qkv projection and the conv, and joined before the
+//!   recurrence. No new kernel; only the graph's dependency edges change. The QSA part of upstream's switch (the indexer chain and the queries chain) is not ported.
+//!
 //! Resolution, per window recording (`resolve`): a switch is on when its own variable says so (`LELEKA_SM120_<NAME>=1` on, `=0` off, on any card), and
 //! otherwise when the card is a 12.0 one, `LELEKA_SM120_PERF` is not `0`, and the switch is in the set that passed its gates (`DEFAULT_ON`).
 use super::kernels::AssetSpec;
@@ -54,11 +58,13 @@ pub(crate) fn gu_swiglu_entry(ty: u32) -> Option<&'static str> {
 /// The switches that are on by default on a 12.0 card.
 pub(crate) const DEFAULT_ON_ATTN_DAILY: bool = true;
 pub(crate) const DEFAULT_ON_GU_SWIGLU: bool = true;
+pub(crate) const DEFAULT_ON_SIDE_MIXER: bool = false;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sm120Switches {
     pub attn_daily: bool,
     pub gu_swiglu: bool,
+    pub side_mixer: bool,
 }
 
 fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool {
@@ -69,11 +75,13 @@ fn one(get: &impl Fn(&str) -> Option<String>, var: &str, default: bool) -> bool 
     }
 }
 
-/// Per-arm overrides for paired A/B arms inside one process (replay arm flags `!attn` / `!noattn`, `!gus` / `!nogus`): -1 none, 0 off, 1 on. Read when a
+/// Per-arm overrides for paired A/B arms inside one process (replay arm flags `!attn` / `!noattn`, `!gus` / `!nogus`, `!side` / `!noside`): -1 none, 0 off, 1 on. Read when a
 /// window graph is recorded (every request records its own).
 static OVERRIDE_ATTN_DAILY: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
 static OVERRIDE_GU_SWIGLU: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
-pub fn set_overrides(attn_daily: i8, gu_swiglu: i8) {
+static OVERRIDE_SIDE_MIXER: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1);
+pub fn set_overrides(attn_daily: i8, gu_swiglu: i8, side_mixer: i8) {
+    OVERRIDE_SIDE_MIXER.store(side_mixer, std::sync::atomic::Ordering::Relaxed);
     OVERRIDE_ATTN_DAILY.store(attn_daily, std::sync::atomic::Ordering::Relaxed);
     OVERRIDE_GU_SWIGLU.store(gu_swiglu, std::sync::atomic::Ordering::Relaxed);
 }
@@ -92,11 +100,16 @@ impl Sm120Switches {
         Self {
             attn_daily: one(&get, "LELEKA_SM120_ATTN_DAILY", sm120 && DEFAULT_ON_ATTN_DAILY),
             gu_swiglu: one(&get, "LELEKA_SM120_GU_SWIGLU", sm120 && DEFAULT_ON_GU_SWIGLU),
+            side_mixer: one(&get, "LELEKA_SM120_SIDE_MIXER", sm120 && DEFAULT_ON_SIDE_MIXER),
         }
     }
     pub fn from_env(major: i32, minor: i32) -> Self {
         let s = Self::resolve(major, minor, |k| std::env::var(k).ok());
-        Self { attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily), gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu) }
+        Self {
+            attn_daily: overridden(&OVERRIDE_ATTN_DAILY, s.attn_daily),
+            gu_swiglu: overridden(&OVERRIDE_GU_SWIGLU, s.gu_swiglu),
+            side_mixer: overridden(&OVERRIDE_SIDE_MIXER, s.side_mixer),
+        }
     }
 }
 
@@ -144,6 +157,14 @@ mod tests {
         assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).gu_swiglu);
         assert_eq!(gu_swiglu_entry(22), Some("sm120_moe_gu_swiglu_22"));
         assert_eq!(gu_swiglu_entry(12), None);
+    }
+
+    #[test]
+    fn side_mixer_is_off_by_default_and_follows_its_variable() {
+        assert_eq!(Sm120Switches::resolve(12, 0, env(&[])).side_mixer, DEFAULT_ON_SIDE_MIXER);
+        assert!(Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "1")])).side_mixer);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_SIDE_MIXER", "0")])).side_mixer);
+        assert!(!Sm120Switches::resolve(12, 0, env(&[("LELEKA_SM120_PERF", "0")])).side_mixer);
     }
 
     #[test]
