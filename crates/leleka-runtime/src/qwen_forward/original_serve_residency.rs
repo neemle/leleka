@@ -961,13 +961,20 @@ impl<'ctx> OriginalServePool<'ctx> for GpuExpertPool<'_, '_, 'ctx> {
             return Ok(());
         }
         let cache = &*self.cache;
+        let p = super::original_serve_profile::span("adapt.choose");
         let swaps = choose_swaps(&self.state.usage, |l, e| cache.resident_slot(l, e).is_some(), self.adapt_swaps);
+        drop(p);
+        let p = super::original_serve_profile::span("adapt.queue");
         for swap in &swaps {
             let slot = self.cache.resident_slot(swap.layer, swap.outgoing).ok_or(Error::IdentityMismatch)?;
             let spans = self.source_spans(swap.layer, &[swap.incoming as u32])?.pop().ok_or(Error::IdentityMismatch)?;
             self.cache.swap_slot_queued(slot, Rc::clone(&self.bank), spans).map_err(|e| driver_error(&e))?;
         }
+        drop(p);
+        let p = super::original_serve_profile::span("adapt.arm");
         self.cache.arm_swaps().map_err(|e| driver_error(&e))?;
+        drop(p);
+        let _p = super::original_serve_profile::span("adapt.decay");
         let decay = adapt_tuning().2;
         for value in &mut self.state.usage {
             *value *= decay;
