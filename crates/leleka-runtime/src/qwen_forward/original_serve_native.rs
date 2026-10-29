@@ -43,6 +43,9 @@ pub(in crate::qwen_forward) trait NativeServeHost<'ctx> {
         &mut self,verifier:&mut OriginalVerifier<'ctx,R>,position:i64,committed:&[i32],
     )->Result<()>;
     fn begin_adaptation(&mut self,next_round:u64)->Result<Self::Adaptive>;
+    /// Adaptive work a host deferred at `begin_adaptation`: run it now (the draft is launched, the GPU is busy). A host that does its work
+    /// at `begin_adaptation` has nothing to run. `join_adaptation` must run whatever is still deferred.
+    fn run_deferred_adaptation(&mut self)->Result<()> {Ok(())}
     fn join_adaptation(&mut self,work:Self::Adaptive)->Result<()>;
     fn stage_draft_history(&mut self,consumed:&[i32],next:i32)->Result<()>;
     /// Literal `OriginalMtpDrafter::draft_from_verifier` over the same ring/snapshot lineage.
@@ -253,6 +256,8 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
             let launched={let _p=profile::span("draft.launch");
                 self.host.launch_draft(completed,selection,position,accepted_row,max_drafts,min_p,self.verifier.pending_commit_event())};
             if let Err(e)=launched {self.failed=true;return Err(e);}
+            // the GPU is on the draft now: the adaptive planning/queueing the host deferred runs in its shadow
+            if let Err(e)={let _p=profile::span("round.adapt_deferred");self.host.run_deferred_adaptation()} {self.failed=true;return Err(e);}
             self.settle_commit()?;
             let finished={let _p=profile::span("draft.finish");self.host.finish_draft()};
             if finished.is_err() {self.failed=true;}

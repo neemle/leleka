@@ -97,6 +97,9 @@ pub(in crate::qwen_forward) struct OriginalServeHost<'a, 'ctx> {
     window_origin: Option<TargetStepOrigin>,
     /// A draft launched behind the enqueued commit, completed after the publication (`launch_draft`).
     launched: Option<OriginalLaunchedMtpDraft>,
+    /// The round whose adaptive swaps are still to be planned and queued (`LELEKA_SERVE_ADAPT_DEFER`, default on): the host does that
+    /// work while the GPU runs the draft instead of before the commit and the draft are enqueued.
+    deferred_adaptation: Option<u64>,
 }
 
 /// Everything a host borrows, in one place so the stack can build it in one expression.
@@ -166,6 +169,7 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             ledger,
             window_origin: None,
             launched: None,
+            deferred_adaptation: None,
         })
     }
 
@@ -241,6 +245,12 @@ impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
             position,
         }
     }
+}
+
+/// `LELEKA_SERVE_ADAPT_DEFER=off`: plan and queue the adaptive swaps before the commit (the earlier order; the A/B control).
+fn adapt_defer() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_SERVE_ADAPT_DEFER").is_ok_and(|v| v == "off" || v == "0"))
 }
 
 impl<'a, 'ctx> OriginalServeHost<'a, 'ctx> {
@@ -444,10 +454,26 @@ impl<'a, 'ctx> NativeServeHost<'ctx> for OriginalServeHost<'a, 'ctx> {
     fn begin_adaptation(&mut self, next_round: u64) -> Result<()> {
         // generate.cpp `adapt()` when `(rounds + 1) % adapt_every == 0`, issued before the commit; its copies
         // run on the tier's own stream beside the commit and the draft (no work for the all-CPU tier).
+        // The planning and the queueing are host work (0.6 ms on an adaptation round) that sat between the window and the commit/draft
+        // launch; with the deferral they run once the draft is launched (`run_deferred_adaptation`) or, at the latest, at the join,
+        // always before the next round's `apply_pending`. LELEKA_SERVE_ADAPT_DEFER=off runs them here as before.
+        if adapt_defer() {
+            if self.deferred_adaptation.is_some() {
+                return Err(Error::IdentityMismatch);
+            }
+            self.deferred_adaptation = Some(next_round);
+            return Ok(());
+        }
         self.pool.begin_adaptation(next_round)
     }
+    fn run_deferred_adaptation(&mut self) -> Result<()> {
+        match self.deferred_adaptation.take() {
+            Some(round) => self.pool.begin_adaptation(round),
+            None => Ok(()),
+        }
+    }
     fn join_adaptation(&mut self, _work: ()) -> Result<()> {
-        Ok(())
+        self.run_deferred_adaptation()
     }
     fn stage_draft_history(&mut self, consumed: &[i32], next: i32) -> Result<()> {
         self.executor.set_mtp_draft_history(self.binding, consumed, next)
