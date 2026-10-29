@@ -629,6 +629,39 @@ class TestFinalize(Base):
         self.assertIn("pair-0001.ours", out + err)
 
 
+    def _with_schedule_machine(self, sched, machine):
+        with open(sched, "r", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["machine"] = machine
+        with open(sched, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(doc, fh)
+
+    def test_finalize_takes_the_machine_from_the_schedule(self):  # STRA-326 AC4
+        records, sched, ledger = self._fixture([{"pair": 1, "arms": {}}], {1: {"pair": 1, "valid": True, "reasons": [], "event": None}})
+        self._with_schedule_machine(sched, "laptop")
+        rc, out, err = self.cli("finalize", "--records", records, "--schedule", sched, "--ledger", ledger)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["valid_pairs"], 1)
+
+    def test_finalize_refuses_a_flag_that_conflicts_with_the_schedule(self):  # STRA-326 AC4
+        records, sched, ledger = self._fixture([{"pair": 1, "arms": {}}], {1: {"pair": 1, "valid": True, "reasons": [], "event": None}})
+        self._with_schedule_machine(sched, "laptop")
+        rc, out, err = self.cli("finalize", "--records", records, "--schedule", sched, "--ledger", ledger, "--machine", "server")
+        self.assertEqual(rc, RC.EXIT_MALFORMED)
+        self.assertIn("MACHINE_MISMATCH", out + err)
+
+    def test_finalize_refuses_laptop_records_declared_server(self):  # STRA-326 AC1 through the runner
+        records, sched, ledger = self._fixture([{"pair": 1, "arms": {}}], {1: {"pair": 1, "valid": True, "reasons": [], "event": None}})
+        rc, out, err = self.cli("finalize", "--records", records, "--schedule", sched, "--ledger", ledger, "--machine", "server")
+        self.assertEqual(rc, RC.EXIT_MALFORMED)
+        self.assertIn("MACHINE_MISMATCH", out + err)
+
+    def test_finalize_without_any_machine_is_refused(self):
+        records, sched, ledger = self._fixture([{"pair": 1, "arms": {}}], {1: {"pair": 1, "valid": True, "reasons": [], "event": None}})
+        rc, out, err = self.cli("finalize", "--records", records, "--schedule", sched, "--ledger", ledger)
+        self.assertEqual(rc, RC.EXIT_MALFORMED)
+
+
 class TestMachineFacts(Base):
     def test_pid_alive_and_dead(self):
         self.assertTrue(RC.pid_alive(os.getpid()))

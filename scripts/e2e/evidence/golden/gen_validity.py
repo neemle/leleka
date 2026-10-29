@@ -262,6 +262,7 @@ def build_record(templates, machine, n, arm, order, sched_hash, spec, valid, rea
     ident["pair_id"] = pair_id(n)
     rec["synthetic"] = True
     rec["thresholds_source"] = "S3.7"
+    rec["hardware"]["machine_role"] = machine  # STRA-326: validity.py cross-checks the declared machine against the record
     rec["hardware"]["owner_attestation"] = {"present": True, "identifier": "golden-attestation-1", "time_utc": "2026-01-01T00:00:00Z"}
     base = machine_defaults(machine)
     if base is not None:

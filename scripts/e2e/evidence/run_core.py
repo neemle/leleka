@@ -17,7 +17,9 @@ CLI v1 (fixed by the leaf)
 Additions (same exit-code table)
   run_core.py finish   --ledger FILE --run-id ID --state DONE|INVALID [--outcome O --attributed-to C] [--records DIR] [--run-dir DIR]
   run_core.py unlock   --run-root DIR --run-id ID [--lock-dir DIR] [--mode file|mkdir]
-  run_core.py finalize --records DIR --schedule FILE --ledger FILE --machine laptop|server
+  run_core.py finalize --records DIR --schedule FILE --ledger FILE [--machine laptop|server]
+            the machine is read from the pre-registered schedule (`machine` key, hashed with it); --machine is only a fallback for a
+            schedule without the key and a flag that conflicts with the schedule is refused (exit 3, MACHINE_MISMATCH; STRA-326)
 
 Exit codes
   0 ok | 2 not the next scheduled slot (the message names the scheduled slot) | 3 malformed input or command-line usage error
@@ -842,7 +844,7 @@ def main(argv=None, ctx=None):
     p.add_argument("--records", required=True)
     p.add_argument("--schedule", required=True)
     p.add_argument("--ledger", required=True)
-    p.add_argument("--machine", required=True, choices=["laptop", "server"])
+    p.add_argument("--machine", choices=["laptop", "server"], help="only for a schedule without a `machine` key; must agree with it otherwise")
     args = parser.parse_args(argv)
     try:
         if args.command == "start":

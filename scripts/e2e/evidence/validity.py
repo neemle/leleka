@@ -8,7 +8,7 @@ dabfd08e) and the balanced-schedule rule of E1 (D5) are coded. The runner (STRA-
 Stdlib only, Python >= 3.9 (SC15). Offline, no GPU, no network. Writes nothing unless --out is given.
 
 INTERFACE v1
-  validity.py pairs --records <dir> --schedule <schedule.json> --ledger <ledger.jsonl> --machine laptop|server [--out FILE]
+  validity.py pairs --records <dir> --schedule <schedule.json> --ledger <ledger.jsonl> [--machine laptop|server] [--out FILE]
       stdout: {"pairs": [{"pair": i, "valid": bool, "reasons": [...], "event": null|"FAIL"|"RERUN"|"OWNER"}], "manifest_ok": bool,
                "invalid_rate": x}
   validity.py schedule --check <schedule.json> [--out FILE]
@@ -18,6 +18,12 @@ INTERFACE v1
 
 Machine: the `--machine` argument (the same one that selects the E2(1) laptop/server power rules) also selects the E2(2) rule: the owner
 attestation is required on laptop pairs only (ATTESTATION_MISSING / OWNER); a server pair needs none and a present one is ignored.
+
+The declaration is cross-checked (STRA-326): every record's hardware.machine_role must equal the declared machine, and a `server`
+declaration is refused for a record whose hardware.gpu_name names a Laptop GPU. The runner writes machine_role = laptop|server into
+--meta (capture.py). A mismatch is MALFORMED INPUT (exit 3, MACHINE_MISMATCH naming the run ids): the power floor and the attestation
+rule are never skipped by typing the wrong flag. A schedule that carries a `machine` key pre-registers the machine (it is part of the
+schedule hash); a conflicting --machine is refused (resolve_machine).
 
 Reason codes: POWER, WORKLOAD, CACHE, INFRASTRUCTURE, ATTESTATION_MISSING, FOREIGN_LOAD, COUNTABLE_MISMATCH.
 Events: RERUN (attributable infrastructure failure, build-id mismatch, vanilla failure not attributable up to the cap), OWNER (missing
@@ -53,6 +59,7 @@ VANILLA_RERUN_CAP = 2               # E2(5): a vanilla failure not attributable 
 # SC14: the foreign-load threshold itself is read from the schedule file (TL proposal: 5 percent of a core for 2 s; BA to confirm).
 INFRA_CAUSES = ("POWER", "WORKLOAD", "CACHE", "LOCK", "WATCHDOG", "TELEMETRY")  # E2(5): causes a failed attempt can be attributed to
 OUTCOMES = ("CRASH", "TIMEOUT", "INTEGRITY_FAILURE")
+MACHINES = ("laptop", "server")
 EVENT_RANK = {"RERUN": 1, "OWNER": 2, "FAIL": 3}
 GROUP_SIZE = 6                      # D5: three arms -> all 6 permutations per group of 6 pairs
 METADATA_PATHS = (                  # E2(3): the metadata of the common paragraph must be complete
@@ -65,6 +72,10 @@ EPS_DECIMALS = 9                    # differences of decimal inputs are rounded 
 
 class Malformed(Exception):
     """Input that cannot be interpreted (exit 3)."""
+
+
+class MachineMismatch(Malformed):
+    """The machine the series declares (--machine, schedule `machine`) disagrees with what a record says it was captured on (exit 3)."""
 
 
 class Refusal(Exception):
@@ -350,15 +361,51 @@ def check_manifest(records, last):
         raise Refusal("; ".join(parts), orphans + unlisted)
 
 
+def resolve_machine(sched, flag):
+    """The machine a series is judged as. A schedule `machine` key (pre-registered, hashed with the schedule) wins; a --machine flag that
+    disagrees with it is refused (MachineMismatch). A schedule without the key falls back to the flag (the golden schedules have none);
+    the per-record cross-check in check_machine() still applies. Returns "laptop" or "server"."""
+    declared = sched.get("machine") if isinstance(sched, dict) else None
+    if declared is not None and declared not in MACHINES:
+        raise Malformed("schedule machine %r is not one of %s" % (declared, ", ".join(MACHINES)))
+    if flag is not None and flag not in MACHINES:
+        raise Malformed("machine must be laptop or server")
+    if declared is not None and flag is not None and declared != flag:
+        raise MachineMismatch("MACHINE_MISMATCH: the schedule pre-registers machine %r but %r was given on the command line" % (declared, flag))
+    machine = declared if declared is not None else flag
+    if machine is None:
+        raise Malformed("no machine: the schedule has no `machine` key and no --machine was given")
+    return machine
+
+
+def check_machine(records, machine):
+    """STRA-326: the declared machine must match what the records say they were captured on. Raises MachineMismatch naming run ids."""
+    wrong, laptop_gpu = [], []
+    for rid in sorted(records):
+        role = get_path(records[rid], "hardware.machine_role")
+        if role != machine:
+            wrong.append("%s (hardware.machine_role=%r)" % (rid, role))
+        gpu = get_path(records[rid], "hardware.gpu_name")
+        if machine == "server" and isinstance(gpu, str) and "laptop" in gpu.lower():
+            laptop_gpu.append("%s (hardware.gpu_name=%r)" % (rid, gpu))
+    if wrong or laptop_gpu:
+        parts = []
+        if wrong:
+            parts.append("record(s) whose hardware.machine_role is not %r: %s" % (machine, ", ".join(wrong)))
+        if laptop_gpu:
+            parts.append("record(s) of a Laptop GPU under a `server` declaration: %s" % ", ".join(laptop_gpu))
+        raise MachineMismatch("MACHINE_MISMATCH: declared machine %r; %s" % (machine, "; ".join(parts)))
+
+
 def derive_pairs(records, sched, last, machine):
     """The pairs command as a function. records: run_id -> record; last: run_id -> last ledger line. Returns the result dict;
     raises Refusal (exit 2) or Malformed (exit 3)."""
-    if machine not in ("laptop", "server"):
-        raise Malformed("machine must be laptop or server")
     if not isinstance(sched, dict) or not isinstance(sched.get("arms"), list):
         raise Malformed("schedule has no arms list")
+    machine = resolve_machine(sched, machine)
     arms = list(sched["arms"])
     check_manifest(records, last)
+    check_machine(records, machine)
     by_pair = {}
     for rid, line in last.items():
         by_pair.setdefault(_pair_number(line), []).append((rid, line))
@@ -406,7 +453,7 @@ def main(argv=None):
     p.add_argument("--records", required=True)
     p.add_argument("--schedule", required=True)
     p.add_argument("--ledger", required=True)
-    p.add_argument("--machine", required=True, choices=["laptop", "server"])
+    p.add_argument("--machine", choices=list(MACHINES), help="required unless the schedule carries a `machine` key; must agree with it")
     p.add_argument("--out", help="also write the JSON result here (run roots outside Git)")
     s = sub.add_parser("schedule", help="schedule checks")
     s.add_argument("--check", required=True, metavar="SCHEDULE_JSON")
