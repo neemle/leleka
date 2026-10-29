@@ -81,13 +81,73 @@ pub use prefill::{
     OriginalMtpRetainedScalarWeights, OriginalMtpScalarPolicy, OriginalMtpScalarPrefill,
     OriginalMtpStepOutput,
 };
+/// `LELEKA_MTP_SNAPSHOT_MEMO=off`: scan every page of a snapshot on each `validate_snapshot` (the earlier behaviour; the A/B control).
+fn snapshot_memo() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LELEKA_MTP_SNAPSHOT_MEMO").is_ok_and(|v| v == "off" || v == "0"))
+}
 struct Page {
     runs: [Box<[u8]>; 4],
 }
+/// The immutable page list of a snapshot, in chunks of `PAGES_PER_CHUNK` so that the next snapshot of a speculation round shares every
+/// chunk the round did not touch: the page list is O(context / 4) long (65,536 pages at 256k) and the round changes its last few entries only.
+#[derive(Clone)]
+struct Pages {
+    chunks: Rc<Vec<Rc<Vec<Rc<Page>>>>>,
+    len: usize,
+}
+const PAGES_PER_CHUNK: usize = 256;
+impl Pages {
+    fn empty() -> Self {
+        Self { chunks: Rc::new(Vec::new()), len: 0 }
+    }
+    fn from_vec(pages: Vec<Rc<Page>>) -> Self {
+        let len = pages.len();
+        let chunks = pages.chunks(PAGES_PER_CHUNK).map(|c| Rc::new(c.to_vec())).collect();
+        Self { chunks: Rc::new(chunks), len }
+    }
+    /// The first `keep` pages of `self` (`keep <= len`), then `tail`. Whole chunks inside `keep` are shared, not copied.
+    fn with_tail(&self, keep: usize, tail: Vec<Rc<Page>>) -> Self {
+        let keep = keep.min(self.len);
+        let whole = keep / PAGES_PER_CHUNK;
+        let mut chunks: Vec<Rc<Vec<Rc<Page>>>> = Vec::with_capacity(whole + 1 + tail.len() / PAGES_PER_CHUNK);
+        chunks.extend(self.chunks[..whole].iter().cloned());
+        let mut open: Vec<Rc<Page>> = Vec::with_capacity(PAGES_PER_CHUNK);
+        if keep % PAGES_PER_CHUNK != 0 {
+            open.extend(self.chunks[whole][..keep % PAGES_PER_CHUNK].iter().cloned());
+        }
+        let len = keep + tail.len();
+        for page in tail {
+            open.push(page);
+            if open.len() == PAGES_PER_CHUNK {
+                chunks.push(Rc::new(std::mem::replace(&mut open, Vec::with_capacity(PAGES_PER_CHUNK))));
+            }
+        }
+        if !open.is_empty() {
+            chunks.push(Rc::new(open));
+        }
+        Self { chunks: Rc::new(chunks), len }
+    }
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn get(&self, p: usize) -> Option<&Rc<Page>> {
+        if p >= self.len {
+            return None;
+        }
+        self.chunks.get(p / PAGES_PER_CHUNK)?.get(p % PAGES_PER_CHUNK)
+    }
+    fn iter(&self) -> impl Iterator<Item = &Rc<Page>> {
+        self.chunks.iter().flat_map(|c| c.iter())
+    }
+}
 struct Snapshot {
     origin: Rc<Origin>,
-    pages: Rc<Box<[Rc<Page>]>>,
+    pages: Pages,
     end: usize,
+    /// The pages up to `end` were checked to have the exact run sizes (`validate_snapshot`). The snapshot is immutable, so the
+    /// answer cannot change; the scan is O(context / 4) and ran several times per speculation round.
+    checked: Cell<bool>,
 }
 /// Immutable actual encoded bytes; runtime binds these to its genuine MTP epoch.
 #[derive(Clone)]
@@ -176,6 +236,7 @@ impl CompletedMtpKvReplay<'_, '_, '_, '_> {
             origin: self.snapshot.0.origin.clone(),
             pages: self.snapshot.0.pages.clone(),
             end: self.first + row + 1,
+            checked: std::cell::Cell::new(self.snapshot.0.checked.get()),
         })))
     }
     pub fn into_final_snapshot(self) -> MtpInt8Snapshot {
@@ -757,8 +818,9 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         self.validate()?;
         Ok(MtpInt8Snapshot(Rc::new(Snapshot {
             origin: self.origin.clone(),
-            pages: Rc::new(Vec::new().into_boxed_slice()),
+            pages: Pages::empty(),
             end: 0,
+            checked: std::cell::Cell::new(true),
         })))
     }
     pub fn validate_snapshot(&self, s: &MtpInt8Snapshot) -> Result<()> {
@@ -769,6 +831,9 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
+        if s.0.checked.get() && snapshot_memo() {
+            return Ok(());
+        }
         for p in s.0.pages.iter().take(s.0.end.div_ceil(4)) {
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 if p.runs[i].len() != n {
@@ -776,6 +841,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 }
             }
         }
+        s.0.checked.set(true);
         Ok(())
     }
     fn poison(&mut self) {
@@ -1068,6 +1134,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 origin: prior.0.origin.clone(),
                 pages: prior.0.pages.clone(),
                 end: input.first,
+                checked: std::cell::Cell::new(prior.0.checked.get()),
             }))
         };
         self.restore(w, &replay_prior)?;
@@ -1226,8 +1293,9 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: self.origin.clone(),
-            pages: Rc::new(pages.into_boxed_slice()),
+            pages: Pages::from_vec(pages),
             end,
+            checked: std::cell::Cell::new(false),
         }));
         self.current = Some(snapshot.clone());
         self.generation = generation;
@@ -1564,5 +1632,55 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 ring_state::StateLayout::new(max_t, fully_resident)?.bytes,
                 |a, (_, n)| a.checked_add(n).ok_or(Error::InvalidSize),
             )
+    }
+}
+
+#[cfg(test)]
+mod pages_tests {
+    use super::*;
+
+    fn page(tag: u8) -> Rc<Page> {
+        Rc::new(Page { runs: std::array::from_fn(|_| vec![tag].into_boxed_slice()) })
+    }
+    fn tags(pages: &Pages) -> Vec<u8> {
+        pages.iter().map(|p| p.runs[0][0]).collect()
+    }
+
+    #[test]
+    fn a_page_list_reads_like_the_vector_it_was_built_from() {
+        for n in [0usize, 1, 255, 256, 257, 511, 512, 513, 1000] {
+            let v: Vec<Rc<Page>> = (0..n).map(|i| page(i as u8)).collect();
+            let pages = Pages::from_vec(v.clone());
+            assert_eq!(pages.len(), n);
+            assert_eq!(tags(&pages), (0..n).map(|i| i as u8).collect::<Vec<_>>());
+            for i in 0..n {
+                assert!(Rc::ptr_eq(pages.get(i).unwrap(), &v[i]));
+            }
+            assert!(pages.get(n).is_none());
+        }
+    }
+
+    #[test]
+    fn with_tail_keeps_the_prefix_replaces_the_rest_and_shares_whole_chunks() {
+        let v: Vec<Rc<Page>> = (0..1000).map(|i| page(i as u8)).collect();
+        let base = Pages::from_vec(v.clone());
+        for keep in [0usize, 1, 255, 256, 257, 512, 700, 999, 1000] {
+            let tail: Vec<Rc<Page>> = (0..5).map(|i| page(200 + i)).collect();
+            let next = base.with_tail(keep, tail.clone());
+            assert_eq!(next.len(), keep + 5);
+            for i in 0..keep {
+                assert!(Rc::ptr_eq(next.get(i).unwrap(), &v[i]), "keep {keep} page {i}");
+            }
+            for (i, t) in tail.iter().enumerate() {
+                assert!(Rc::ptr_eq(next.get(keep + i).unwrap(), t));
+            }
+            assert!(next.get(keep + 5).is_none());
+            for c in 0..keep / PAGES_PER_CHUNK {
+                assert!(Rc::ptr_eq(&next.chunks[c], &base.chunks[c]), "chunk {c} shared at keep {keep}");
+            }
+        }
+        // a base is unchanged by the snapshots made from it
+        assert_eq!(base.len(), 1000);
+        assert_eq!(tags(&base), (0..1000).map(|i| i as u8).collect::<Vec<_>>());
     }
 }

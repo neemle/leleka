@@ -1355,8 +1355,9 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
         }
         let snapshot = MtpInt8Snapshot(Rc::new(Snapshot {
             origin: ring.origin.clone(),
-            pages: Rc::new(pages.into_boxed_slice()),
+            pages: Pages::from_vec(pages),
             end,
+            checked: std::cell::Cell::new(false),
         }));
         ring.current = Some(snapshot.clone());
         ring.generation = generation;
