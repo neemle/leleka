@@ -160,7 +160,18 @@ pub(crate) struct ExpertTierConfig {
     /// replaces a good starting set with a worse one.
     pub(crate) seed_max_rows: usize,
 }
+/// VRAM the per-request verifier (bank, canonical GDN image, window graphs, commit graph) takes at the start of a decode phase,
+/// after the expert cache: 1,077 MiB free before it, 563 after (5090, `DBG vram` lines of `runs/speedtrain-ab`).
+pub(crate) const VERIFIER_ASSEMBLY_MIB: usize = 514;
+/// The lowest free VRAM vanilla Strata 0.2.6 runs with at 256k (315 MiB after its window captures, `strata verify: capturing ...`):
+/// the floor the reserve must keep for ours too, measured with the same context and graph pools.
+pub(crate) const VANILLA_FREE_FLOOR_MIB: usize = 315;
 impl ExpertTierConfig {
+    /// Free VRAM the reserves leave at the start of a decode phase, worst case (the cache's quota rounding only adds to it): the
+    /// reserves less the verifier assembly. Negative when the verifier cannot fit.
+    pub(crate) fn decode_headroom_mib(&self) -> isize {
+        (self.reserve_mib + self.decode_reserve_mib) as isize - VERIFIER_ASSEMBLY_MIB as isize
+    }
     pub(crate) fn off() -> Self {
         Self {
             slots: 0,
@@ -168,8 +179,10 @@ impl ExpertTierConfig {
             profile: None,
             reserve_mib: 700,
             // measured (jobs 989/990/988): the per-request verifier needs ~450 MiB, so 1024 left ~550 MiB idle (180k smoke
-            // included); 300 gives the auto-sized cache ~+330 slots
-            decode_reserve_mib: 300,
+            // included); 300 gives the auto-sized cache ~+330 slots. 5090, 5 x 245k session (speedtrain-ab): the verifier took
+            // 514 MiB and the card never had less than 563 MiB free (nvidia-smi at 10 s, every turn), while vanilla Strata runs
+            // down to 315 MiB. 130 keeps the floor at `VANILLA_FREE_FLOOR_MIB` (700 + 130 - 514 = 316) for about +90 slots.
+            decode_reserve_mib: 130,
             // the PCIe share that equalises the legs when the CPU pool and the DMA share the host's memory ceiling
             // (P/(P+C) = 0.45, job 987-b/909; 0.45 vs 0.55: +0.5 % / +4.7 % at the auto-sized cache, equal at 2048 slots)
             pcie_frac: 0.45,
@@ -1067,6 +1080,12 @@ pub(in crate::qwen_forward) fn open_tier<'ctx>(
         Some(path) => Some(OriginalRankedExperts::read(path, binding)?),
         None => None,
     };
+    if config.slots < 0 && config.decode_headroom_mib() < VANILLA_FREE_FLOOR_MIB as isize {
+        eprintln!(
+            "leleka-serve: WARNING: the VRAM reserves ({} + {} MiB) leave {} MiB free at decode after the {} MiB verifier assembly, below the {} MiB vanilla Strata runs with; the first request may not fit",
+            config.reserve_mib, config.decode_reserve_mib, config.decode_headroom_mib(), VERIFIER_ASSEMBLY_MIB, VANILLA_FREE_FLOOR_MIB
+        );
+    }
     let options = OriginalCacheOptions {
         slots: config.effective_slots(),
         reserve_mib: config.reserve_mib.checked_add(config.decode_reserve_mib).ok_or(Error::Overflow)?,
@@ -1226,6 +1245,26 @@ pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_reserves_keep_at_least_the_free_vram_vanilla_runs_with_at_decode() {
+        let config = ExpertTierConfig::off();
+        // 700 + 130 less the 514 MiB verifier assembly
+        assert_eq!(config.decode_headroom_mib(), 316);
+        assert!(config.decode_headroom_mib() >= VANILLA_FREE_FLOOR_MIB as isize);
+        // the old 300 MiB default left 486: the 170 MiB difference is what the cache gains (about 87 slots of 1.95 MiB)
+        let old = ExpertTierConfig { decode_reserve_mib: 300, ..ExpertTierConfig::off() };
+        assert_eq!(old.decode_headroom_mib() - config.decode_headroom_mib(), 170);
+    }
+
+    #[test]
+    fn a_reserve_below_the_verifier_assembly_reports_a_negative_headroom() {
+        let config = ExpertTierConfig { reserve_mib: 100, decode_reserve_mib: 100, ..ExpertTierConfig::off() };
+        assert_eq!(config.decode_headroom_mib(), 200 - VERIFIER_ASSEMBLY_MIB as isize);
+        assert!(config.decode_headroom_mib() < 0);
+    }
+
     #[test]
     fn the_selection_based_ranking_picks_the_reference_swaps_in_the_same_order() {
         // xorshift: deterministic usage with many ties (small integer counts) and a random resident set per layer

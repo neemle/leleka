@@ -26,6 +26,22 @@ impl<'ctx> OriginalPromptEmbedding<'ctx>{
         table.copy_from_owned(source).map_err(driver_error)?;
         Ok(Self{binding:binding.identity(),context,table:Some(std::rc::Rc::new(table)),kind,row_bytes,vocabulary,failed:false})
     }
+    /// `LELEKA_PROMPT_EMBED_ALIAS=1` (EXPERIMENTAL, off by default): the prompt path reads the same token table through the mapped
+    /// host copy the native embedding already holds, instead of a second 324 MiB copy in VRAM (and a second 322 MiB read at load).
+    /// Prefill gathers 8192 rows of 1,360 B per chunk (11 MB over PCIe); the MTP drafter's per-round row is one more.
+    pub(in crate::qwen_forward) fn alias_enabled()->bool{
+        alias_requested(std::env::var("LELEKA_PROMPT_EMBED_ALIAS").ok().as_deref())
+    }
+    /// The same table, aliased onto `native` (its mapped host copy or device fallback). Identity is checked against the binding's own
+    /// layout so a different tensor can never be aliased. `native` must outlive every use: close this owner first.
+    pub(in crate::qwen_forward) fn alias_native(binding:&ModelBinding,context:&'ctx Context<'ctx>,native:&leleka_cuda_driver::OriginalNativeEmbed<'ctx>)->Result<Self>{
+        let(kind,row_bytes,vocabulary,bytes)=binding.native_embedding_layout().map_err(|_|Error::InputRead)?;
+        let kind=i32::try_from(kind).map_err(|_|Error::InvalidDimension)?;
+        if i64::from(native.kind())!=i64::from(kind)||native.bytes()!=bytes{return Err(Error::IdentityMismatch);}
+        let table=native.table_alias().map_err(driver_error)?;
+        OriginalMtpEmbedding::native(&table,kind,row_bytes,vocabulary).map_err(driver_error)?;
+        Ok(Self{binding:binding.identity(),context,table:Some(std::rc::Rc::new(table)),kind,row_bytes,vocabulary,failed:false})
+    }
     pub(in crate::qwen_forward) fn borrow(&self,binding:&ModelBinding,context:&Context<'ctx>)->Result<OriginalMtpEmbedding<'_, 'ctx>>{
         if self.failed||self.context.is_poisoned(){return Err(Error::CudaExecution);}
         if !self.binding.matches(&binding.identity())||!std::ptr::eq(context,self.context){return Err(Error::IdentityMismatch);}
@@ -45,3 +61,16 @@ impl<'ctx> OriginalPromptEmbedding<'ctx>{
         Some(table)=>match std::rc::Rc::try_unwrap(table){Ok(table)=>table.release().map_err(driver_error),Err(_)=>Ok(())},None=>Ok(())}}
 }
 impl Drop for OriginalPromptEmbedding<'_>{fn drop(&mut self){let _=self.close_inner();}}
+
+/// The switch's reading: only an explicit yes turns the alias on.
+fn alias_requested(value:Option<&str>)->bool{matches!(value,Some("1"|"on"|"yes"))}
+#[cfg(test)]
+mod tests{
+    use super::alias_requested;
+    #[test]
+    fn the_token_table_alias_is_opt_in(){
+        assert!(!alias_requested(None));
+        for off in ["","0","off","no","true","2"]{assert!(!alias_requested(Some(off)),"{off}");}
+        for on in ["1","on","yes"]{assert!(alias_requested(Some(on)),"{on}");}
+    }
+}

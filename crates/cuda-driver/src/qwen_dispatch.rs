@@ -1221,6 +1221,7 @@ impl Context<'_> {
             handle: pooled.handle,
             bytes,
             _thread: std::marker::PhantomData,
+            borrowed: false,
         });
         self.qsa_block_scores(&view, dead, index_query, scores, position)
     }
@@ -2102,6 +2103,7 @@ mod tests {
             handle: Some(ffi::BufferHandle::synthetic(address)),
             bytes,
             _thread: PhantomData,
+            borrowed: false,
         };
         let mut cache = buffer(0x10000000, 67_108_864);
         let mut updates = buffer(0x20000000, 56);
@@ -2340,6 +2342,7 @@ mod tests {
                     handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))),
                     bytes: layout.bytes[i],
                     _thread: PhantomData,
+                    borrowed: false,
                 })
                 .collect();
             let (inputs, outputs) = buffers.split_at_mut(layout.count - 1);
@@ -2413,6 +2416,7 @@ mod tests {
                     handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))),
                     bytes: layout.bytes[i],
                     _thread: PhantomData,
+                    borrowed: false,
                 })
                 .collect();
             let (inputs, outputs) = buffers.split_at_mut(layout.outputs.trailing_zeros() as usize);
@@ -2454,6 +2458,7 @@ mod tests {
                 handle: Some(ffi::BufferHandle::synthetic(0x90000000)),
                 bytes: layout.bytes[0],
                 _thread: PhantomData,
+                borrowed: false,
             };
             assert_eq!(
                 context.qsa_call(operation, &[&foreign], 0),
@@ -3127,6 +3132,7 @@ mod tests {
                 handle: Some(ffi::BufferHandle::synthetic(0x10000000 * (i + 1) as u64)),
                 bytes: layout.bytes[i],
                 _thread: PhantomData,
+                borrowed: false,
             };
             let mut storage: Vec<_> = (0..layout.count).map(make_buffer).collect();
             let call = |buffers: &[&DeviceBuffer<'_>], qualified: bool, epsilon: f32| {
@@ -3159,6 +3165,7 @@ mod tests {
                 handle: Some(ffi::BufferHandle::synthetic(0x6000000)),
                 bytes: layout.bytes[0],
                 _thread: PhantomData,
+                borrowed: false,
             };
             let mut foreign_refs = refs.clone();
             foreign_refs[0] = &foreign;
@@ -3289,6 +3296,7 @@ mod tests {
                 handle: Some(ffi::BufferHandle::synthetic(0x1000000 * (i as u64 + 1))),
                 bytes: *bytes,
                 _thread: PhantomData,
+                borrowed: false,
             })
             .collect();
         let (inputs, out) = buffers.split_at_mut(3);

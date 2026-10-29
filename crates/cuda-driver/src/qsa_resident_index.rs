@@ -16,7 +16,7 @@ impl Drop for Saved<'_>{fn drop(&mut self){
  let Ok(mut pool)=pool.try_borrow_mut() else{return};if pool.len()>=POOLED||pool.try_reserve(1).is_err(){return}
  let Some(handle)=self.bytes.handle.take() else{return};
  // The allocation moves to the pool unchanged (still charged to the context); this owner no longer frees it.
- pool.push(DeviceBuffer{context:self.bytes.context,handle:Some(handle),bytes:self.bytes.bytes,_thread:std::marker::PhantomData});
+ pool.push(DeviceBuffer{context:self.bytes.context,handle:Some(handle),bytes:self.bytes.bytes,_thread:std::marker::PhantomData,borrowed:false});
 }}
 #[derive(Clone)]
 pub struct OriginalQsaIndexCheckpoint<'ctx>(Rc<Saved<'ctx>>);

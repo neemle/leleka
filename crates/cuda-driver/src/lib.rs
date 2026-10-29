@@ -53,6 +53,9 @@ use std::{cell::{Cell, RefCell}, fmt, marker::PhantomData, rc::Rc};
 #[allow(unsafe_code)]
 mod ffi;
 pub mod compute_drain;
+pub mod vram_ledger;
+mod device_slab;
+pub use device_slab::{DeviceSlice, SlabAllocator, SlabPolicy, SlabStats};
 pub mod nvml;
 mod deferred_status;
 #[allow(unsafe_code)]
@@ -1057,11 +1060,13 @@ impl Context<'_> {
         // A successful allocation whose pop fails stays charged. The poisoned
         // context owns that allocation until destruction, so no unguarded free.
         let handle = combine(allocation, guard.finish())?;
+        vram_ledger::note_alloc(handle.qwen_address(), bytes);
         Ok(DeviceBuffer {
             context: self,
             handle: Some(handle),
             bytes,
             _thread: PhantomData,
+            borrowed: false,
         })
     }
     /// Queue a buffer's release for after the chunk's expert stream (it stays charged until then); when the
@@ -2280,6 +2285,9 @@ pub struct DeviceBuffer<'context> {
     handle: Option<ffi::BufferHandle>,
     bytes: usize,
     _thread: PhantomData<Rc<()>>,
+    /// A non-owning alias of memory somebody else owns (a sub-range of a slab, mapped host memory): dropping or releasing it
+    /// frees nothing and is never charged to the context. Its owner must outlive every use.
+    borrowed: bool,
 }
 impl DeviceBuffer<'_> {
     pub fn len(&self) -> usize {
@@ -2431,6 +2439,10 @@ impl DeviceBuffer<'_> {
         let Some(handle) = self.handle.take() else {
             return Ok(());
         };
+        if self.borrowed {
+            return Ok(());
+        }
+        vram_ledger::note_free(handle.qwen_address());
         if compute_drain::background() != 0 && !self.context.poisoned.get() {
             // a chunk expert stream is in flight: do not synchronize the device now
             return self.context.defer_free(handle, self.bytes);
@@ -2691,6 +2703,7 @@ mod tests {
             handle,
             bytes: 4,
             _thread: PhantomData,
+            borrowed: false,
         };
         let matrix = make(Some(ffi::BufferHandle::synthetic(4)));
         let vector = make(Some(ffi::BufferHandle::synthetic(8)));

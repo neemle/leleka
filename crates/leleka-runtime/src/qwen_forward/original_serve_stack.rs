@@ -404,8 +404,14 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         let layout = prefill_layout_options(config.capacity, max_cells, &blobs);
 
         vram_note(context, "open begin");
-        let embedding = staged!("embedding table", context, OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?);
+        // The native head + embedding come first: with LELEKA_PROMPT_EMBED_ALIAS=1 the prompt path's token table aliases the mapped host copy
+        // of the native embedding instead of a second copy in VRAM (the two are the same GGUF tensor).
         let output = staged!("native head + embedding", context, OriginalNativeOutput::load(binding, context, NativeHeadDispatch::default(), true).map_err(at("OriginalNativeOutput::load"))?);
+        let embedding = staged!("embedding table", context, if OriginalPromptEmbedding::alias_enabled() {
+            OriginalPromptEmbedding::alias_native(binding, context, output.embedding(binding).map_err(at("OriginalNativeOutput::embedding"))?).map_err(at("OriginalPromptEmbedding::alias_native"))?
+        } else {
+            OriginalPromptEmbedding::load(binding, context).map_err(at("OriginalPromptEmbedding::load"))?
+        });
         let kar = staged!("KAR PLE cache", context, match binding.kar_ple_binding() {
             Some(provider) => Some(KarPleCache::new(context, provider).map_err(at("KarPleCache::new"))?),
             None => None,
@@ -888,8 +894,9 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         drop((session, pool, kar));
         note(moe.close());
         note(dense.close());
-        note(output.close());
+        // the prompt path's token table may alias the native embedding's mapped copy: it goes first
         note(embedding.close());
+        note(output.close());
         first.map_or(Ok(()), Err)
     }
 
@@ -1159,6 +1166,8 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
         }
         // Close the verifier (drains both streams, drops the graphs) and take the physical owners back at
         // the session's lineage; an abandoned window is rolled back there.
+        // the card at the end of the decode phase, graph pools and all windows captured: the real low-water mark of a request
+        vram_note(context, "decode end before disassemble");
         let p = profile::span("decode.disassemble");
         let disassembled = disassemble(DecodeResources { verifier, qsa, slots });
         drop(p);
@@ -1570,9 +1579,14 @@ static DBG_T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::ne
 /// Bring-up tracing clock (seconds since the first call); remove together with the DBG lines.
 /// `LELEKA_SERVE_PROFILE=1`: the card's free VRAM at a point of the stack's life (where the auto-sized cache's room goes).
 fn vram_note(context: &Context<'_>, label: &str) {
+    // LELEKA_VRAM_LEDGER=1: the device allocations that appeared since the previous note, per call site (nothing when off)
+    leleka_cuda_driver::vram_ledger::report(label);
     if profile::enabled() {
         if let Ok((free, total)) = context.memory_info() {
-            eprintln!("DBG vram {label}: free {} MiB of {} MiB", free >> 20, total >> 20);
+            // the low-water mark of the card's free VRAM over every note of this process: the number the reserve must cover
+            static LOWEST_FREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+            let lowest = LOWEST_FREE.fetch_min(free, std::sync::atomic::Ordering::Relaxed).min(free);
+            eprintln!("DBG vram {label}: free {} MiB of {} MiB (lowest note so far {} MiB)", free >> 20, total >> 20, lowest >> 20);
         }
     }
 }
