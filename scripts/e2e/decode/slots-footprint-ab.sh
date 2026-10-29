@@ -13,12 +13,16 @@
 #   base-noseed         ours, /data/leleka-e2e/decode/dt/bin-speedtrain (claude/speed-train 47d2d389), env of speedtrain-ab.sh seed OFF
 #   slots-noseed        ours, /data/leleka-e2e/decode/dt/bin-slots (claude/slots-footprint), same env, defaults of the new build (dense slabs ON, decode reserve 130 MiB)
 #   slots-embed-noseed  slots-noseed plus LELEKA_PROMPT_EMBED_ALIAS=1 (prompt-path token table aliased onto the mapped host copy: -324 MiB VRAM, -322 MiB pinned RAM; EXPERIMENTAL)
+#   slots-res130-noseed slots-noseed plus LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130 (free VRAM at decode ~316 MiB, +87 slots; opt-in)
 #   slots-ledger        slots-noseed plus LELEKA_VRAM_LEDGER=1 and a short session (2 turns, ~60k tokens): the full allocation account; the ledger takes a backtrace per allocation, so this arm is never a performance arm
 #   v-def               vanilla Strata 0.2.6 as in speedtrain-ab.sh (not in the default ARMS)
 # Workload (the only valid one): the FROZEN corpus /data/leleka-e2e/decode/corpus/src/crates (MANIFEST.txt), 5 turns, target 245000 tokens, --max-output 300.
 # Validity per run (VALIDITY.txt): no turn failed, 5 turns, final-turn input tokens >= 200000, turn-5 window.ple mean < 5 ms (as speedtrain-ab.sh).
 # Footprint per run (FOOTPRINT.txt): the expert-cache slot count, the DBG vram lines (free after each opening stage, at decode, lowest note), the memory ledger table, the
 # dense-weights slab line, and the card's peak used memory from a 100 ms nvidia-smi sampler (gpumem.csv; nvidia-smi total 32607 MiB = CUDA total 32110 + 497).
+# GPU context budget: E2E_GPU_BUDGET defaults here to 31,300 MiB (the speed-train jobs used 30 GiB). The Context charges allocations (not the driver's rounding) against the budget, so
+# slabs that save physical bytes need a budget that leaves the same reserve above them; the cache planner now sizes against min(card free, budget - allocated). Both arms run with the same budget
+# (the base build is card-bound at either value). The first slots-footprint run (30 GiB, 7823672f) failed every request with BudgetExceeded at layer 27: no budget room for the lazy buffers.
 # Metric: per-turn decode_tok_s of the client, per-turn mean of the repeats, never a single run. Quality: the arms are greedy but the auto-sized caches differ in slot count, so
 # placement (and with it GPU-vs-CPU expert rounding) differs: the lossless claim is the static-tier identity job slots-id.sh at an equal fixed slot count, not these arms.
 set -uo pipefail
@@ -27,6 +31,7 @@ LOCK=/data/leleka-e2e/gpu.lock
 OUTR=/data/leleka-e2e/runs/slots-footprint
 CORPUS=/data/leleka-e2e/decode/corpus/src/crates
 UP=/data/leleka-e2e/decode/assets/expert-profile-upstream.bin   # ranked upstream profile; run-e2e.sh refuses any other digest
+RUN_TAG=${RUN_TAG:-}   # suffix of the run directories (a rerun next to earlier ones)
 ARMS=${ARMS:-"base-noseed slots-noseed base-noseed slots-noseed"}
 SESSION_ARGS="--turns 5 --target-tokens 245000 --max-output 300 --min-final-tokens 200000"
 for f in "$UP" "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$D/bin-speedtrain/leleka-inference" "$D/bin-slots/leleka-inference" "$CORPUS/backend-api/src/lib.rs" \
@@ -40,7 +45,7 @@ ours() {  # $1 tag, $2 arm
   ( export E2E_BIN=$D/$bin E2E_OUT=$OUTR/$tag
     mkdir -p "$E2E_OUT"
     export LELEKA_BRINGUP_TRACE=1 LELEKA_PREFIX_TRACE=1
-    export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto E2E_GPU_BUDGET=32212254720
+    export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto E2E_GPU_BUDGET=${GPU_BUDGET:-32819404800}
     export E2E_ENGINE_ARGS="--prefix-cache-mib auto --prefix-cache-tail reply --original-prefill-capacity 8192 --prefix-cache-block 8192 --spec-min-p 0"
     export E2E_SAMPLE_S=10 LELEKA_CHAIN=all
     export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
@@ -50,6 +55,7 @@ ours() {  # $1 tag, $2 arm
     case $arm in
       base-noseed|slots-noseed) ;;
       slots-embed-noseed) export LELEKA_PROMPT_EMBED_ALIAS=1 ;;
+      slots-res130-noseed) export LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB=130 ;;
       slots-ledger) export LELEKA_VRAM_LEDGER=1; session="--turns 2 --target-tokens 60000 --max-output 100 --min-final-tokens 40000" ;;
       *) echo "unknown ours arm $arm" >&2; exit 2 ;;
     esac
@@ -162,7 +168,7 @@ PY
 
 n=0
 for arm in $ARMS; do
-  n=$((n + 1)); tag="$arm-r$n"
+  n=$((n + 1)); tag="$arm-r$n$RUN_TAG"
   got=0
   for _ in $(seq 1 1080); do
     if mkdir "$LOCK" 2>/dev/null; then echo "speedtrain-ab $tag $(date -u +%FT%TZ)" >"$LOCK/owner"; got=1; break; fi
@@ -175,7 +181,7 @@ for arm in $ARMS; do
   fi
   case $arm in
     v-def) vanilla "$tag"; kind=vanilla ;;
-    base-noseed|slots-noseed|slots-embed-noseed|slots-ledger) ours "$tag" "$arm"; kind=ours ;;
+    base-noseed|slots-noseed|slots-embed-noseed|slots-res130-noseed|slots-ledger) ours "$tag" "$arm"; kind=ours ;;
     *) echo "unknown arm $arm" >&2; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; exit 2 ;;
   esac
   validity "$OUTR/$tag" $kind
