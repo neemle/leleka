@@ -3,17 +3,18 @@
 # one binary, the switches toggled by LELEKA_SM120_* only. Each arm: a CUPTI window of 20 s over turn 5 (position ~243k, the decode steady state) plus the client's per-turn
 # decode tok/s. Holder job (it needs the sealed KAR memfd): the queue file ~/work/gpu-runs/holder2/jobs/sm120-e2e-ab.sh only `exec`s this file.
 #
-#   ARMS="base1 all1 attn gu all2 base2" BIN_TAG=s2 bash sm120-e2e-ab.sh
+#   ARMS="base1 all1 attn gu side all2 base2" BIN_TAG=s3 bash sm120-e2e-ab.sh
 #     base  LELEKA_SM120_PERF=0                              (the path before this branch)
-#     all   nothing set                                      (the branch defaults: every switch that is default-on for cc 12.0)
+#     all   LELEKA_SM120_SIDE_MIXER=1                        (the branch defaults, plus SIDE_MIXER, which is default-off until its gates pass)
 #     attn  LELEKA_SM120_PERF=0 LELEKA_SM120_ATTN_DAILY=1
 #     gu    LELEKA_SM120_PERF=0 LELEKA_SM120_GU_SWIGLU=1
+#     side  LELEKA_SM120_PERF=0 LELEKA_SM120_SIDE_MIXER=1
 # One heavy job at a time: every arm takes /data/leleka-e2e/gpu.lock (polls 90 min, so it queues behind the decode-tail DEV), refuses to start below 60 GiB available RAM
 # and releases the lock between arms. Outputs under /data/leleka-e2e/runs/sm120/<arm>/ (nothing in Git).
 set -uo pipefail
 LOCK=/data/leleka-e2e/gpu.lock
-TAG=${BIN_TAG:-s2}
-ARMS=${ARMS:-"base1 all1 attn gu all2 base2"}
+TAG=${BIN_TAG:-s3}
+ARMS=${ARMS:-"base1 all1 attn gu side all2 base2"}
 BIN=${E2E_BIN:-/data/leleka-e2e/sm120/stack-$TAG}
 LIB=/data/leleka-e2e/sm120/tools/libleleka_cupti_trace.so       # copy of ~/work/cupti-trace/libleleka_cupti_trace.so
 D=/data/leleka-e2e/decode/dt                                    # the decode-tail DEV's frozen harness: run-e2e.sh with the pinned-profile guard, long-session.py with the empty-corpus guard
@@ -55,7 +56,8 @@ for arm in $ARMS; do
       base*) export LELEKA_SM120_PERF=0;;
       attn*) export LELEKA_SM120_PERF=0 LELEKA_SM120_ATTN_DAILY=1;;
       gu*)   export LELEKA_SM120_PERF=0 LELEKA_SM120_GU_SWIGLU=1;;
-      all*)  ;;
+      side*) export LELEKA_SM120_PERF=0 LELEKA_SM120_SIDE_MIXER=1;;
+      all*)  export LELEKA_SM120_SIDE_MIXER=1;;
       *) echo "unknown arm $arm"; exit 5;;
     esac
     { echo "arm=$arm"; date -u +%FT%TZ; uname -r; nvidia-smi --query-gpu=name,driver_version,clocks.max.sm,power.limit --format=csv,noheader; sha256sum $BIN/*; env | grep -E '^(LELEKA_|E2E_)' | sort; } > $O/env-arm.txt
