@@ -194,6 +194,8 @@ impl MtpOriginalInt8<'_> {
             origin: self.origin.clone(),
             pages: Rc::new(pages.into_boxed_slice()),
             end,
+            // the leading pages are the checked prior's (`validate_snapshot` above), the others were just sized by `zero_bytes`
+            checked: std::cell::Cell::new(true),
         }));
         self.current = Some(snapshot.clone());
         Ok(snapshot)

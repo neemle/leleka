@@ -1357,6 +1357,7 @@ impl<'ctx> OriginalMtpScalarPrefill<'ctx> {
             origin: ring.origin.clone(),
             pages: Rc::new(pages.into_boxed_slice()),
             end,
+            checked: std::cell::Cell::new(false),
         }));
         ring.current = Some(snapshot.clone());
         ring.generation = generation;

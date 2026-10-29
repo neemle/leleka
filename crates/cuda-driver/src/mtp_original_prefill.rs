@@ -100,6 +100,7 @@ impl CompletedDraftKv {
             origin: self.snapshot.0.origin.clone(),
             pages: self.snapshot.0.pages.clone(),
             end: position + 1,
+            checked: std::cell::Cell::new(self.snapshot.0.checked.get()),
         })))
     }
     /// Use only after checking the true requested window excludes pruned cells.
@@ -1528,6 +1529,7 @@ impl<'ctx> OriginalMtpPrefill<'ctx> {
             origin: ring.origin.clone(),
             pages: Rc::new(pages.into_boxed_slice()),
             end,
+            checked: std::cell::Cell::new(false),
         }));
         ring.current = Some(snapshot.clone());
         ring.generation = generation;

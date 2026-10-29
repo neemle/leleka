@@ -88,6 +88,9 @@ struct Snapshot {
     origin: Rc<Origin>,
     pages: Rc<Box<[Rc<Page>]>>,
     end: usize,
+    /// The pages up to `end` were checked to have the exact run sizes (`validate_snapshot`). The snapshot is immutable, so the
+    /// answer cannot change; the scan is O(context / 4) and ran several times per speculation round.
+    checked: Cell<bool>,
 }
 /// Immutable actual encoded bytes; runtime binds these to its genuine MTP epoch.
 #[derive(Clone)]
@@ -176,6 +179,7 @@ impl CompletedMtpKvReplay<'_, '_, '_, '_> {
             origin: self.snapshot.0.origin.clone(),
             pages: self.snapshot.0.pages.clone(),
             end: self.first + row + 1,
+            checked: std::cell::Cell::new(self.snapshot.0.checked.get()),
         })))
     }
     pub fn into_final_snapshot(self) -> MtpInt8Snapshot {
@@ -759,6 +763,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             origin: self.origin.clone(),
             pages: Rc::new(Vec::new().into_boxed_slice()),
             end: 0,
+            checked: std::cell::Cell::new(true),
         })))
     }
     pub fn validate_snapshot(&self, s: &MtpInt8Snapshot) -> Result<()> {
@@ -769,6 +774,9 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
         {
             return Err(Error::InvalidQwenShape);
         }
+        if s.0.checked.get() {
+            return Ok(());
+        }
         for p in s.0.pages.iter().take(s.0.end.div_ceil(4)) {
             for (i, n) in PAGE_BYTES.into_iter().enumerate() {
                 if p.runs[i].len() != n {
@@ -776,6 +784,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 }
             }
         }
+        s.0.checked.set(true);
         Ok(())
     }
     fn poison(&mut self) {
@@ -1068,6 +1077,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
                 origin: prior.0.origin.clone(),
                 pages: prior.0.pages.clone(),
                 end: input.first,
+                checked: std::cell::Cell::new(prior.0.checked.get()),
             }))
         };
         self.restore(w, &replay_prior)?;
@@ -1228,6 +1238,7 @@ impl<'ctx> MtpOriginalInt8<'ctx> {
             origin: self.origin.clone(),
             pages: Rc::new(pages.into_boxed_slice()),
             end,
+            checked: std::cell::Cell::new(false),
         }));
         self.current = Some(snapshot.clone());
         self.generation = generation;
