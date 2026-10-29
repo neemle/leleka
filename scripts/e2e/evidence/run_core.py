@@ -10,13 +10,16 @@ Stdlib only, Python >= 3.9 (SC15). Offline, no GPU, no network. It never changes
 registry setting (SC3), never deletes a run directory (an invalid run is RENAMED and kept, SC11) and never steals a lock (SC13).
 
 CLI v1 (fixed by the leaf)
-  run_core.py start  --schedule FILE --slot ID [--ledger FILE] [--run-root DIR] [--free-gb N] [--rerun]
+  run_core.py start  --schedule FILE --slot ID --run-root DIR [--ledger FILE] [--lock-dir DIR] [--mode file|mkdir] [--free-gb N] [--rerun]
+            --run-root is MANDATORY (STRA-327): the STOP file, the lock and the run-root guard are checked before any ledger line
   run_core.py lock   --run-root DIR --run-id ID --leaf NAME [--lock-dir DIR] [--mode file|mkdir]
   run_core.py guard  --run-root DIR [--free-gb N]
   run_core.py resume --ledger FILE [--schedule FILE] [--run-root DIR]
 Additions (same exit-code table)
   run_core.py finish   --ledger FILE --run-id ID --state DONE|INVALID [--outcome O --attributed-to C] [--records DIR] [--run-dir DIR]
   run_core.py unlock   --run-root DIR --run-id ID [--lock-dir DIR] [--mode file|mkdir]
+            exit 0 also when no lock exists any more (guard.ps1 releases it after the cool-down); another run's lock is still exit 4
+  run_core.py heartbeat --run-dir DIR [--max-age S]   reader of heartbeat.json: exit 0 fresh, 13 missing / unreadable / stale
   run_core.py finalize --records DIR --schedule FILE --ledger FILE [--machine laptop|server]
             the machine is read from the pre-registered schedule (`machine` key, hashed with it); --machine is only a fallback for a
             schedule without the key and a flag that conflicts with the schedule is refused (exit 3, MACHINE_MISMATCH; STRA-326)
@@ -26,6 +29,7 @@ Exit codes
   4 lock held (never waits, never steals) | 5 run root not ignored / inside a linked worktree | 6 less than 20 GB free
   7 context_tokens below the 256k class (262144) | 8 schedule differs from the one in the ledger (pre-registration violated)
   9 a run is still in flight or not yet resumed | 10 STOP file present | 11 run directory already exists | 12 ledger/manifest refusal (finalize)
+  13 heartbeat missing, unreadable or stale (heartbeat); launch_arm.py also uses 13 for 'no live watchdog'
 
 Files
   schedule  JSON {seed, arms, n_pairs, blocks: [{block, order: [arm, ...]}], context_tokens, cache_residency_band: {min, max},
@@ -41,8 +45,8 @@ Files
             line, INVALID with outcome CRASH, attributed_to null and interrupted true. An interrupted pair is therefore invalid (SC3) and
             read by validity.py as an unattributed failure (ours: FAIL, vanilla: RERUN up to its cap).
   run dir   <ledger dir>/<pair_id>/<arm>/ ; heartbeat.json (60 s) in it. Invalid run dirs are renamed <arm>.invalid-<UTC>[-n].
-  lock      Windows: <run-root>/../locks/LAPTOP_GPU.lock when the run root is named `runs` (artifacts\\runs -> artifacts\\locks), else
-            <run-root>/locks/LAPTOP_GPU.lock; created with CreateFileW CREATE_NEW and share mode 0 (FileShare.None), written, fsynced and
+  lock      Windows: <run-root>/../locks/LAPTOP_GPU.lock; the run root MUST be named `runs` (artifacts\\runs -> artifacts\\locks, where
+            watchdog.ps1 and guard.ps1 look) unless --lock-dir is given, any other name is refused (exit 3, STRA-327); created with CreateFileW CREATE_NEW and share mode 0 (FileShare.None), written, fsynced and
             CLOSED at once (watchdog.ps1 and guard.ps1 open it with a shared read to verify the run id). Linux: atomic mkdir of
             <run-root>/run.lock with the `owner` file inside. Contents (JSON): leaf, run_id, pid, utc, boot_time, created_by (+ boot_id).
   STOP      <run-root>/STOP (artifacts\\runs\\STOP of guard.ps1 / STRA-320). start and guard refuse while it exists; resume creates it
@@ -77,6 +81,7 @@ EXIT_IN_FLIGHT = 9
 EXIT_STOP_FILE = 10
 EXIT_RUN_DIR_EXISTS = 11
 EXIT_LEDGER_REFUSAL = 12
+EXIT_HEARTBEAT = 13
 
 CONTEXT_FLOOR_TOKENS = 262144       # 256k class; a schedule below it is refused (the equality is validity.py's rule)
 MIN_FREE_GB = 20.0                  # SC11, a DEVOPS proposal (comment 7b25fb7b); GB = 2**30 bytes as in `df -B1G`
@@ -516,7 +521,7 @@ def resume_ledger(ledger_path, schedule_path=None, run_root=None, ctx=None):
         sched, sha = read_schedule(schedule_path)
         check_same_schedule(lines, sha)
         slots = schedule_slots(sched)
-    interrupted, in_flight, reboot, stop = [], [], False, None
+    interrupted, in_flight, stale_heartbeat, reboot, stop = [], [], [], False, None
     current_boot = ctx.boot()
     for run_id in sorted(last):
         cur = last[run_id]
@@ -528,6 +533,9 @@ def resume_ledger(ledger_path, schedule_path=None, run_root=None, ctx=None):
             alive = same and ctx.alive(cur.get("pid"))
             if alive:
                 in_flight.append(run_id)
+                beat = read_heartbeat(run_dir_for(ledger_path, cur))
+                if beat["state"] != "fresh":  # STRA-327: the owner's pid is alive but its heartbeat is not: reported, never acted on
+                    stale_heartbeat.append(run_id)
                 continue
             reason = "process %s is gone" % cur.get("pid") if same else "boot time %s differs from the current boot %s" % (cur.get("boot_time"), current_boot)
             append_ledger(ledger_path, make_line(ctx, cur["schedule_sha256"], cur, run_id, "INTERRUPTED", attempt=cur.get("attempt", 1),
@@ -546,7 +554,7 @@ def resume_ledger(ledger_path, schedule_path=None, run_root=None, ctx=None):
     if slots is not None:
         _, last = read_ledger(ledger_path)
     nxt = next_slot(slots, last) if slots is not None else None
-    return {"interrupted": interrupted, "in_flight": in_flight, "reboot_detected": reboot, "stop_file": stop,
+    return {"interrupted": interrupted, "in_flight": in_flight, "stale_heartbeat": stale_heartbeat, "reboot_detected": reboot, "stop_file": stop,
             "next_slot": nxt["run_id"] if nxt else None, "schedule_complete": (slots is not None and nxt is None)}
 
 
@@ -605,8 +613,13 @@ def lock_location(run_root, lock_dir=None, mode=None):
         raise RunCoreError(EXIT_MALFORMED, "lock mode must be file or mkdir")
     root = os.path.abspath(run_root)
     if mode == "file":
-        directory = os.path.abspath(lock_dir) if lock_dir else (
-            os.path.join(os.path.dirname(root), "locks") if os.path.basename(root).lower() == "runs" else os.path.join(root, "locks"))
+        if lock_dir:
+            directory = os.path.abspath(lock_dir)
+        elif os.path.basename(root).lower() == "runs":
+            directory = os.path.join(os.path.dirname(root), "locks")
+        else:  # STRA-327: watchdog.ps1 / guard.ps1 only look in <artifacts>\\locks; a lock elsewhere would be invisible to them
+            raise RunCoreError(EXIT_MALFORMED, "run root %s is not named `runs`: the lock would not be at <artifacts>\\locks where "
+                               "watchdog.ps1 and guard.ps1 look; name the run root `runs` or pass --lock-dir" % root)
         path = os.path.join(directory, LOCK_FILE_NAME)
         return mode, directory, path, path
     path = os.path.abspath(lock_dir) if lock_dir else os.path.join(root, LOCK_DIR_NAME)
@@ -692,6 +705,8 @@ def acquire_lock(run_root, run_id, leaf, lock_dir=None, mode=None, ctx=None):
 def release_lock(run_root, run_id, lock_dir=None, mode=None):
     """Releases the lock of THIS run id only; any other lock is refused (4)."""
     mode, directory, path, owner = lock_location(run_root, lock_dir, mode)
+    if not os.path.exists(path):  # STRA-327: guard.ps1 releases the lock itself after the cool-down; nothing left to release is success
+        return {"released": None, "already_released": True, "lock": owner}
     holder = _read_holder(owner)
     if holder is None or holder.get("run_id") != run_id:
         raise RunCoreError(EXIT_LOCK_HELD, "the lock at %s is not held by run %s; not released" % (path, run_id), holder=holder)
@@ -699,6 +714,61 @@ def release_lock(run_root, run_id, lock_dir=None, mode=None):
     if mode == "mkdir":
         os.rmdir(path)
     return {"released": owner}
+
+
+# --------------------------------------------------------------------------------------------------------------------------------
+# start preconditions (STRA-327): STOP file and lock are checked before a slot is started, not only by the PowerShell side
+# --------------------------------------------------------------------------------------------------------------------------------
+def check_stop(run_root):
+    """Refuses (10) while <run-root>/STOP exists. Cheap and first: it needs no git and no disk probe."""
+    stop = os.path.join(os.path.abspath(run_root), STOP_FILE_NAME)
+    if os.path.exists(stop):
+        raise RunCoreError(EXIT_STOP_FILE, "STOP file present at %s; only the owner's recorded inspection clears it (SC3)" % stop)
+
+
+def check_lock(run_root, slot_id, lock_dir=None, mode=None, ctx=None):
+    """Refuses (4) with a named reason when a lock is in the way of starting `slot_id`: LOCK_UNREADABLE, LOCK_FOREIGN (another run id) or
+    LOCK_STALE (this slot's lock, but its process is gone or it dates from another boot). No lock, or this slot's live lock (taken by
+    its own runner), passes. Never removes or takes over anything."""
+    ctx = ctx or Context()
+    mode, directory, path, owner = lock_location(run_root, lock_dir, mode)
+    if not os.path.exists(path):
+        return {"lock": None}
+    holder = _read_holder(owner)
+    if holder is None:
+        raise RunCoreError(EXIT_LOCK_HELD, "LOCK_UNREADABLE: " + _holder_text(None, path, None), holder=None, lock=path, reason="LOCK_UNREADABLE")
+    if holder.get("run_id") != slot_id:
+        raise RunCoreError(EXIT_LOCK_HELD, "LOCK_FOREIGN: " + _holder_text(holder, path, None), holder=holder, lock=path, reason="LOCK_FOREIGN")
+    alive = same_boot(holder.get("boot_time"), ctx.boot()) and holder.get("pid") is not None and ctx.alive(holder.get("pid"))
+    if not alive:
+        raise RunCoreError(EXIT_LOCK_HELD, "LOCK_STALE: " + _holder_text(holder, path, False), holder=holder, lock=path, reason="LOCK_STALE")
+    return {"lock": path, "holder": holder}
+
+
+def check_start_preconditions(run_root, slot_id, lock_dir=None, mode=None, free_gb=None, ctx=None):
+    """STOP file, then lock, then the run-root guard (git-ignored, outside a linked worktree, >= 20 GB free, STOP again)."""
+    check_stop(run_root)
+    check_lock(run_root, slot_id, lock_dir, mode, ctx)
+    return guard_run_root(run_root, free_gb)
+
+
+# --------------------------------------------------------------------------------------------------------------------------------
+# heartbeat reader (STRA-327)
+# --------------------------------------------------------------------------------------------------------------------------------
+def read_heartbeat(run_dir, max_age_s=None, now=None):
+    """Reads <run_dir>/heartbeat.json. Returns {"state": fresh|stale|missing|unreadable, "age_s": float|None, "heartbeat": doc|None}.
+    Stale means older than max_age_s (default: three times the interval the writer recorded, 180 s for the 60 s default)."""
+    path = os.path.join(run_dir, "heartbeat.json")
+    if not os.path.isfile(path):
+        return {"state": "missing", "age_s": None, "heartbeat": None, "path": path}
+    doc = _read_holder(path)
+    if doc is None or _parse_instant(doc.get("utc")) is None:
+        return {"state": "unreadable", "age_s": None, "heartbeat": doc, "path": path}
+    when = _parse_instant(doc["utc"])
+    current = _parse_instant(now) if now else time.time()
+    age = current - when
+    limit = float(max_age_s) if max_age_s is not None else 3.0 * float(doc.get("interval_s") or HEARTBEAT_INTERVAL_S)
+    return {"state": "fresh" if age <= limit else "stale", "age_s": round(age, 3), "heartbeat": doc, "path": path, "max_age_s": limit}
 
 
 # --------------------------------------------------------------------------------------------------------------------------------
@@ -814,7 +884,9 @@ def main(argv=None, ctx=None):
     p.add_argument("--schedule", required=True)
     p.add_argument("--slot", required=True)
     p.add_argument("--ledger")
-    p.add_argument("--run-root", help="when given the run-root guard runs first")
+    p.add_argument("--run-root", required=True, help="mandatory: STOP file, lock and run-root guard are checked before the slot starts")
+    p.add_argument("--lock-dir")
+    p.add_argument("--mode", choices=["file", "mkdir"])
     p.add_argument("--free-gb", type=float, help="override the measured free space (tests only)")
     p.add_argument("--rerun", action="store_true", help="re-run the earliest INVALID slot (the retry policy is STRA-257's)")
     p = sub.add_parser("finish", help="DONE or INVALID for a STARTED run")
@@ -837,6 +909,9 @@ def main(argv=None, ctx=None):
             p.add_argument("--leaf", required=True)
         p.add_argument("--lock-dir")
         p.add_argument("--mode", choices=["file", "mkdir"])
+    p = sub.add_parser("heartbeat", help="read heartbeat.json of a run directory (exit 13 when missing, unreadable or stale)")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--max-age", type=float, help="seconds; default three times the interval the writer recorded")
     p = sub.add_parser("guard", help="run-root guard")
     p.add_argument("--run-root", required=True)
     p.add_argument("--free-gb", type=float, help="override the measured free space (tests only)")
@@ -848,8 +923,7 @@ def main(argv=None, ctx=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "start":
-            if args.run_root:
-                guard_run_root(args.run_root, args.free_gb)
+            check_start_preconditions(args.run_root, args.slot, args.lock_dir, args.mode, args.free_gb, ctx)
             _emit(start_slot(args.schedule, args.slot, _default_ledger(args), args.rerun, ctx))
         elif args.command == "finish":
             _emit(finish_run(args.ledger, args.run_id, args.state, args.outcome, args.attributed_to, args.records, args.run_dir, ctx))
@@ -861,6 +935,11 @@ def main(argv=None, ctx=None):
             _emit(release_lock(args.run_root, args.run_id, args.lock_dir, args.mode))
         elif args.command == "guard":
             _emit(guard_run_root(args.run_root, args.free_gb))
+        elif args.command == "heartbeat":
+            info = read_heartbeat(args.run_dir, args.max_age)
+            _emit(info)
+            if info["state"] != "fresh":
+                raise RunCoreError(EXIT_HEARTBEAT, "heartbeat of %s is %s" % (args.run_dir, info["state"]), **info)
         elif args.command == "finalize":
             _emit(finalize_records(args.records, args.schedule, args.ledger, args.machine))
         return EXIT_OK

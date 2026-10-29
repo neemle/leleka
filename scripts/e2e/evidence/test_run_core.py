@@ -69,7 +69,18 @@ class Base(unittest.TestCase):
         return RC.Context(now=lambda: "2026-10-28T10:00:%02d.000000Z" % (next(ticks) % 60), pid=lambda: pid, boot=lambda: boot,
                           alive=alive or (lambda p: False))
 
+    def start_root(self):
+        """A git-ignored run root named `runs` in a throw-away repository (`start` needs --run-root since STRA-327)."""
+        if getattr(self, "_start_repo", None) is None:
+            self._start_repo = self.git_repo("artifacts/")
+        return os.path.join(self._start_repo, "artifacts", "runs")
+
     def cli(self, *args):
+        args = list(args)
+        if args and args[0] == "start" and "--run-root" not in args:  # the pre-STRA-327 tests of the slot logic: supply a valid root
+            if "--ledger" not in args:  # they expect the ledger next to the schedule file
+                args += ["--ledger", os.path.join(os.path.dirname(os.path.abspath(args[args.index("--schedule") + 1])), "ledger.jsonl")]
+            args += ["--run-root", self.start_root(), "--free-gb", "50"]
         proc = subprocess.run([sys.executable, RUN_CORE] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True, cwd=REPO, timeout=120)
         return proc.returncode, proc.stdout, proc.stderr
@@ -660,6 +671,159 @@ class TestFinalize(Base):
         records, sched, ledger = self._fixture([{"pair": 1, "arms": {}}], {1: {"pair": 1, "valid": True, "reasons": [], "event": None}})
         rc, out, err = self.cli("finalize", "--records", records, "--schedule", sched, "--ledger", ledger)
         self.assertEqual(rc, RC.EXIT_MALFORMED)
+
+
+class TestStartWiring(Base):
+    """STRA-327: the preconditions the PowerShell side enforces are enforced by the runner before a slot starts (no GPU, no PowerShell)."""
+
+    def raw(self, *args):
+        proc = subprocess.run([sys.executable, RUN_CORE] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, cwd=REPO, timeout=120)
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def runs_root(self):
+        d = self.tmpdir()
+        root = os.path.join(d, "artifacts", "runs")
+        os.makedirs(root)
+        return d, root
+
+    def put_lock(self, root, holder, mode="file"):
+        _, _, path, owner = RC.lock_location(root, mode=mode)
+        os.makedirs(os.path.dirname(owner), exist_ok=True)
+        with open(owner, "w", encoding="utf-8") as fh:
+            fh.write(holder if isinstance(holder, str) else json.dumps(holder))
+        return owner
+
+    def dead_pid(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait(timeout=30)
+        return dead.pid
+
+    def test_ac1_start_without_run_root_fails(self):
+        d = self.tmpdir()
+        sched = self.schedule_file(d)
+        rc, out, err = self.raw("start", "--schedule", sched, "--slot", "pair-0001.ours")
+        self.assertEqual(rc, RC.EXIT_MALFORMED)
+        self.assertIn("--run-root", err)
+        self.assertFalse(os.path.exists(os.path.join(d, "ledger.jsonl")))
+
+    def test_ac1_stop_file_refuses_start_with_exit_10_and_writes_nothing(self):
+        d, root = self.runs_root()  # not even a git repository: the STOP check comes first and needs none
+        with open(os.path.join(root, "STOP"), "w") as fh:
+            fh.write("{}")
+        sched = self.schedule_file(d)
+        rc, out, err = self.raw("start", "--schedule", sched, "--slot", "pair-0001.ours", "--run-root", root, "--free-gb", "50")
+        self.assertEqual(rc, RC.EXIT_STOP_FILE, err)
+        self.assertIn("STOP file present", err)
+        self.assertFalse(os.path.exists(os.path.join(root, "ledger.jsonl")))
+
+    def test_ac2_foreign_lock_refuses_start_with_a_named_reason(self):
+        d, root = self.runs_root()
+        owner = self.put_lock(root, {"leaf": "other", "run_id": "pair-0009.ours", "pid": os.getpid(), "utc": "2026-10-28T00:00:00Z",
+                                     "boot_time": BOOT, "created_by": "x"})
+        sched = self.schedule_file(d)
+        rc, out, err = self.raw("start", "--schedule", sched, "--slot", "pair-0001.ours", "--run-root", root, "--mode", "file")
+        self.assertEqual(rc, RC.EXIT_LOCK_HELD, err)
+        self.assertIn("LOCK_FOREIGN", err)
+        self.assertIn("pair-0009.ours", err)
+        self.assertTrue(os.path.exists(owner), "never removed")
+        self.assertFalse(os.path.exists(os.path.join(root, "ledger.jsonl")))
+
+    def test_ac2_stale_and_unreadable_locks_refuse_start(self):
+        d, root = self.runs_root()
+        sched = self.schedule_file(d)
+        owner = self.put_lock(root, {"leaf": "l", "run_id": "pair-0001.ours", "pid": self.dead_pid(), "utc": "2026-10-28T00:00:00Z",
+                                     "boot_time": RC.boot_time_iso(), "created_by": "x"})
+        rc, out, err = self.raw("start", "--schedule", sched, "--slot", "pair-0001.ours", "--run-root", root, "--mode", "file")
+        self.assertEqual((rc, "LOCK_STALE" in err), (RC.EXIT_LOCK_HELD, True), err)
+        with open(owner, "w") as fh:
+            fh.write("not json")
+        rc, out, err = self.raw("start", "--schedule", sched, "--slot", "pair-0001.ours", "--run-root", root, "--mode", "file")
+        self.assertEqual((rc, "LOCK_UNREADABLE" in err), (RC.EXIT_LOCK_HELD, True), err)
+        self.assertTrue(os.path.exists(owner))
+
+    def test_the_own_live_lock_of_the_slot_passes_the_check(self):
+        d, root = self.runs_root()
+        self.put_lock(root, {"leaf": "l", "run_id": "pair-0001.ours", "pid": 4242, "utc": "2026-10-28T00:00:00Z", "boot_time": BOOT,
+                             "created_by": "x"})
+        ctx = self.ctx(boot=BOOT, alive=lambda p: p == 4242)
+        self.assertEqual(RC.check_lock(root, "pair-0001.ours", mode="file", ctx=ctx)["holder"]["pid"], 4242)
+        with self.assertRaises(RC.RunCoreError) as cm:
+            RC.check_lock(root, "pair-0001.ours", mode="file", ctx=self.ctx(boot=OTHER_BOOT, alive=lambda p: True))
+        self.assertEqual(cm.exception.extra["reason"], "LOCK_STALE")
+        with self.assertRaises(RC.RunCoreError) as cm:
+            RC.check_lock(root, "pair-0002.ours", mode="file", ctx=ctx)
+        self.assertEqual(cm.exception.extra["reason"], "LOCK_FOREIGN")
+
+    def test_no_lock_and_clean_root_start_succeeds(self):
+        d = self.tmpdir()
+        sched = self.schedule_file(d)
+        rc, out, err = self.cli("start", "--schedule", sched, "--slot", "pair-0001.ours")
+        self.assertEqual(rc, 0, err)
+
+    def test_run_root_must_be_named_runs_for_the_windows_lock(self):
+        d = self.tmpdir()
+        with self.assertRaises(RC.RunCoreError) as cm:
+            RC.lock_location(os.path.join(d, "series1"), mode="file")
+        self.assertEqual(cm.exception.code, RC.EXIT_MALFORMED)
+        self.assertIn("runs", str(cm.exception))
+        rc, out, err = self.raw("lock", "--run-root", os.path.join(d, "series1"), "--run-id", "R", "--leaf", "l", "--mode", "file")
+        self.assertEqual(rc, RC.EXIT_MALFORMED, err)
+        self.assertFalse(os.path.exists(os.path.join(d, "series1", "locks")), "no lock where the watchdog cannot see it")
+        explicit = os.path.join(d, "mylocks")  # an explicit lock directory is still allowed
+        self.assertEqual(RC.lock_location(os.path.join(d, "series1"), lock_dir=explicit, mode="file")[1], os.path.abspath(explicit))
+        self.assertEqual(RC.lock_location(os.path.join(d, "runs"), mode="file")[1], os.path.join(d, "locks"))
+
+    def test_ac5_unlock_after_the_guard_removed_the_lock_exits_0(self):
+        d, root = self.runs_root()
+        for mode in ("file", "mkdir"):
+            rc, out, err = self.raw("lock", "--run-root", root, "--run-id", "R1", "--leaf", "l", "--mode", mode)
+            self.assertEqual(rc, 0, err)
+            owner = json.loads(out)["lock"]
+            os.remove(owner)  # what guard.ps1 does after the cool-down
+            if mode == "mkdir":
+                os.rmdir(os.path.dirname(owner))
+            rc, out, err = self.raw("unlock", "--run-root", root, "--run-id", "R1", "--mode", mode)
+            self.assertEqual(rc, 0, mode + err)
+            self.assertTrue(json.loads(out)["already_released"])
+        # the exemption is for a missing lock only: a lock of another run is still refused
+        self.raw("lock", "--run-root", root, "--run-id", "R2", "--leaf", "l", "--mode", "file")
+        rc, out, err = self.raw("unlock", "--run-root", root, "--run-id", "R1", "--mode", "file")
+        self.assertEqual(rc, RC.EXIT_LOCK_HELD)
+
+    def test_ac4_heartbeat_reader(self):
+        d = self.tmpdir()
+        self.assertEqual(RC.read_heartbeat(d)["state"], "missing")
+        hb = RC.Heartbeat(os.path.join(d, "heartbeat.json"), "pair-0001.ours", now=lambda: "2026-10-28T10:00:00.000000Z")
+        hb.beat()
+        self.assertEqual(RC.read_heartbeat(d, now="2026-10-28T10:01:30.000000Z")["state"], "fresh")
+        info = RC.read_heartbeat(d, now="2026-10-28T10:05:00.000000Z")
+        self.assertEqual((info["state"], info["age_s"]), ("stale", 300.0))
+        self.assertEqual(RC.read_heartbeat(d, max_age_s=400, now="2026-10-28T10:05:00.000000Z")["state"], "fresh")
+        with open(os.path.join(d, "heartbeat.json"), "w") as fh:
+            fh.write("{broken")
+        self.assertEqual(RC.read_heartbeat(d)["state"], "unreadable")
+
+    def test_ac4_heartbeat_cli_exit_codes(self):
+        d = self.tmpdir()
+        rc, out, err = self.raw("heartbeat", "--run-dir", d)
+        self.assertEqual(rc, RC.EXIT_HEARTBEAT, err)
+        RC.Heartbeat(os.path.join(d, "heartbeat.json"), "pair-0001.ours").beat()  # real clock: written just now
+        rc, out, err = self.raw("heartbeat", "--run-dir", d)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["state"], "fresh")
+
+    def test_ac4_resume_reports_a_live_owner_with_a_stale_heartbeat(self):
+        d = self.tmpdir()
+        sched = self.schedule_file(d)
+        ledger = os.path.join(d, "ledger.jsonl")
+        RC.start_slot(sched, "pair-0001.ours", ledger, ctx=self.ctx(pid=4242))
+        live = self.ctx(pid=4242, alive=lambda p: p == 4242)
+        res = RC.resume_ledger(ledger, sched, ctx=live)
+        self.assertEqual(res["in_flight"], ["pair-0001.ours"])
+        self.assertEqual(res["stale_heartbeat"], ["pair-0001.ours"], "no heartbeat.json at all")
+        RC.Heartbeat(os.path.join(d, "pair-0001", "ours", "heartbeat.json"), "pair-0001.ours").beat()
+        self.assertEqual(RC.resume_ledger(ledger, sched, ctx=live)["stale_heartbeat"], [])
 
 
 class TestMachineFacts(Base):
