@@ -2698,6 +2698,20 @@
    "problems": [
     "retarget rejected and no verified recipe: ptxas /tmp/rest-sm86/build/qsa_cluster.sm86.ptx, line 1179; error   : Feature 'barrier.cluster.arrive' requires .target sm_90 or higher | ptxas /tmp/rest-sm86/build/qsa_cluster.sm86.ptx, line 1183; error   : Feature 'barrier.cluster.wait' requires .target sm_90 or higher | ptxas fatal   : Ptx assembly aborted due to errors"
    ]
+  },
+  {
+   "name": "sm120_attn_daily.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_attn_daily.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/decode-sm120-switches): the switch is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+   ]
+  },
+  {
+   "name": "sm120_gu_swiglu.ptx",
+   "sm120_path": "crates/cuda-driver/src/sm120_gu_swiglu.ptx",
+   "problems": [
+    "not built for sm_86 by design (claude/decode-sm120-switches): the switch is a compute capability 12.0 decode switch; original_verify_window_sm120.rs enables it only on a 12.x card, so an sm_86 build never loads this module"
+   ]
   }
  ],
  "portable_no_companion_needed": [

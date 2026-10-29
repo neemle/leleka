@@ -144,6 +144,10 @@ pub(crate) fn assets() -> Vec<&'static AssetSpec> {
 pub(crate) fn cluster_assets(policy: &OriginalVerifyQsaPolicy) -> Vec<&'static AssetSpec> {
     if policy.cluster_topk { vec![&CLUSTER] } else { Vec::new() }
 }
+/// The sm_120 decode attention module, when the policy uses it.
+pub(crate) fn daily_assets(policy: &OriginalVerifyQsaPolicy) -> Vec<&'static AssetSpec> {
+    if policy.attn_daily { vec![&super::sm120::ATTN_DAILY] } else { Vec::new() }
+}
 
 /// No QSA kernel needs more than the 48 KiB static shared memory (chunk kernel: 15.5 KiB, multi-query
 /// scores: 16.5 KiB), so no `cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE)` is required; the cluster top-k holds the keys of
@@ -190,6 +194,9 @@ pub struct OriginalVerifyQsaPolicy {
     /// `qsa_topk_ref`. Off in `mode17()` (the Original's launch list); the serve stack turns it on and `record_literal_window` turns it
     /// off again on a card below sm_90.
     pub cluster_topk: bool,
+    /// The decode attention of upstream's `STRATA_ATTN_DAILY` (`sm120_attn_daily.cu`): bitwise the same partials and merge as the Original's chunk
+    /// and merge kernels. Off in `mode17()`; `record_literal_window` resolves it from the card and `LELEKA_SM120_ATTN_DAILY`.
+    pub attn_daily: bool,
 }
 impl OriginalVerifyQsaPolicy {
     pub const fn mode17() -> Self {
@@ -205,6 +212,7 @@ impl OriginalVerifyQsaPolicy {
             kv_streamed: true,
             scores_multi: true,
             cluster_topk: false,
+            attn_daily: false,
         }
     }
     /// Refuse every variant that has no genuine sealed owner, with its reason.
@@ -748,7 +756,9 @@ impl<'a> QsaWindow<'a> {
         // 1.0f / sqrtf(256.0f)
         let scale = 1.0f32 / (hd as f32).sqrt();
         let r = &w.kv.resident;
-        let (chunk_asset, chunk_entry) = if super::chain::flags().qsa {
+        let (chunk_asset, chunk_entry) = if self.policy.attn_daily {
+            (&super::sm120::ATTN_DAILY, super::sm120::E_ATTN_CHUNK_DAILY)
+        } else if super::chain::flags().qsa {
             (&super::chain::CHAIN, super::chain::E_QSA_CHUNK)
         } else {
             (&ATTENTION, "leleka_qsa_decode_chunk")
@@ -779,14 +789,25 @@ impl<'a> QsaWindow<'a> {
                 A::I64(stride as i64),
             ],
         )?;
-        let merge = Launch::new(
-            &ATTENTION,
-            "leleka_qsa_decode_merge",
-            [grid_u32(nh)?, grid_u32(s.n)?, 1],
-            [256, 1, 1],
-            0,
-            vec![A::P(acc), A::P(part_m), A::P(part_l), A::I32(declared_i32(chunks)?), A::P(attn), A::I64(stride as i64)],
-        )?;
+        let merge = if self.policy.attn_daily {
+            Launch::new(
+                &super::sm120::ATTN_DAILY,
+                super::sm120::E_ATTN_MERGE_V2,
+                [grid_u32(nh)?, grid_u32(s.n)?, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(acc), A::P(part_m), A::P(part_l), A::I32(declared_i32(chunks)?), A::P(steps), A::P(attn), A::I64(stride as i64)],
+            )?
+        } else {
+            Launch::new(
+                &ATTENTION,
+                "leleka_qsa_decode_merge",
+                [grid_u32(nh)?, grid_u32(s.n)?, 1],
+                [256, 1, 1],
+                0,
+                vec![A::P(acc), A::P(part_m), A::P(part_l), A::I32(declared_i32(chunks)?), A::P(attn), A::I64(stride as i64)],
+            )?
+        };
         Ok(vec![chunk, merge])
     }
 

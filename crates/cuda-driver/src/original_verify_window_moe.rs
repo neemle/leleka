@@ -280,6 +280,8 @@ pub(crate) struct MoeKnobs {
     pub native_bf16_extra: bool,
     /// `native_mmvq` dispatch of the shared expert's projections.
     pub dispatch: NativeHeadDispatch,
+    /// sm_120 `GU_SWIGLU` (`original_verify_window_sm120.rs`): the fused gate/up + SwiGLU + q8_1 kernel for the formats that have one.
+    pub gu_swiglu: bool,
 }
 impl MoeKnobs {
     pub(crate) fn mode17() -> Self {
@@ -290,6 +292,7 @@ impl MoeKnobs {
             native_bf16: true,
             native_bf16_extra: true,
             dispatch: NativeHeadDispatch::default(),
+            gu_swiglu: false,
         }
     }
 }
@@ -819,6 +822,21 @@ pub(crate) fn plan_expert_groups(
         ])
     };
     let mut launches = Vec::with_capacity(4);
+    // sm_120 GU_SWIGLU: one launch for gate/up + SwiGLU + q8_1 where the layer's format has the fused kernel (80 dots a row at n_embd 2560, n_ff a multiple of 32)
+    let fused = if knobs.gu_swiglu && blob.n_embd == 2560 && blob.n_ff % 32 == 0 { super::sm120::gu_swiglu_entry(blob.gu_type) } else { None };
+    if let Some(entry) = fused {
+        // upstream's 88-byte NativeExpertLayout: the 64 bytes above, then tail_off, had_block (+ padding) and d_signs, all zero
+        let mut fused_words = words.clone();
+        fused_words.extend([0u64; 3]);
+        launches.push(Launch::new(
+            &super::sm120::GU_SWIGLU,
+            entry,
+            [(n_ff / 32) as u32, cap as u32, 1],
+            [512, 1, 1],
+            0,
+            vec![A::P(grp_ptr), A::P(grp_start), A::P(n_groups), A::P(ent_tok), A::P(x_q8_1), A::Words(fused_words), A::P(hq)],
+        )?);
+    } else {
     launches.push(Launch::new(
         &EXPERTS,
         gu_entry,
@@ -837,6 +855,7 @@ pub(crate) fn plan_expert_groups(
         ],
     )?);
     launches.extend(swiglu_quant(tiny)?);
+    }
     launches.push(Launch::new(
         &EXPERTS,
         down_entry,
@@ -1476,6 +1495,42 @@ mod tests {
             assert_eq!(l[0].grid[1], ((t + 1) * 10) as u32);
             assert_eq!(l[3].grid[1], ((t + 1) * 10) as u32);
         }
+    }
+
+    #[test]
+    fn gu_swiglu_replaces_gate_up_swiglu_and_quantize_by_one_launch_and_keeps_the_down_kernel() {
+        let m = map();
+        let g = test_geometry();
+        let mut fmts = [(16, 20); WINDOW_LAYERS];
+        fmts[7] = (12, 8);
+        fmts[8] = (22, 20);
+        let f = OriginalVerifyExpertFormats::new(fmts, 2560, 640).unwrap();
+        let mut on = MoeKnobs::mode17();
+        on.gu_swiglu = true;
+        let off = plan_expert_groups(&m, &g, &MoeKnobs::mode17(), &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
+        let fused = plan_expert_groups(&m, &g, &on, &f, 0, rows(0, 3, 0), ExpertTier::Vram).unwrap();
+        assert_eq!(entries(&fused), ["sm120_moe_gu_swiglu_16", "window_moe_down_20"]);
+        assert_eq!((fused[0].grid, fused[0].block, fused[0].shared), ([20, 30, 1], [512, 1, 1], 0));
+        // the arguments: the same group tables, activations and q8_1 output as the three kernels, upstream's 88-byte layout
+        let gu = &off[0].args;
+        let scratch_hq = match &off[2].args[1] { A::P(p) => *p, _ => unreachable!() };
+        assert_eq!(fused[0].args[..5], gu[..5]);
+        assert_eq!(fused[0].args[6], A::P(scratch_hq));
+        match (&fused[0].args[5], &gu[5]) {
+            (A::Words(n), A::Words(o)) => {
+                assert_eq!((n.len(), o.len()), (11, 8));
+                assert_eq!(n[..8], o[..]);
+                assert_eq!(n[8..], [0, 0, 0]);
+            }
+            _ => panic!("layout words"),
+        }
+        // the down kernel is untouched (same arguments, reading the same hq)
+        assert_eq!(fused[1].args, off[3].args);
+        assert_eq!(fused[1].entry, off[3].entry);
+        // layers whose gate/up format has no fused kernel keep the three-kernel plan; so does a knobs set without the switch
+        assert_eq!(entries(&plan_expert_groups(&m, &g, &on, &f, 7, rows(0, 3, 0), ExpertTier::Vram).unwrap())[0], "window_moe_gu_12");
+        assert_eq!(entries(&plan_expert_groups(&m, &g, &on, &f, 8, rows(0, 3, 0), ExpertTier::Pcie).unwrap())[0], "sm120_moe_gu_swiglu_22");
+        assert_eq!(entries(&off).len(), 4);
     }
 
     #[test]

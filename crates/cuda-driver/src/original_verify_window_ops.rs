@@ -25,6 +25,8 @@ use super::*;
 use super::gr::{self, GrConfig, OriginalVerifyGrBinding};
 use super::kernels::{A, AssetSpec, Launch};
 use super::chain;
+use super::sm120;
+use super::window_plan::gdn_index;
 use super::moe::{self, MoeLayerAddrs, OriginalVerifyExpertFormats, OriginalVerifyMoeBinding};
 use super::planner::{Planner, WindowWeights};
 use super::proj::{self, GdnProjectionAddrs, OriginalVerifyProjBinding, QsaProjectionAddrs};
@@ -209,9 +211,13 @@ impl<'a, 'ctx> OriginalVerifyWindowResources<'a, 'ctx> {
         if self.qsa.is_some() {
             assets.extend(qsa::assets());
             assets.extend(qsa::cluster_assets(&policy.qsa));
+            assets.extend(qsa::daily_assets(&policy.qsa));
         }
         if self.moe.is_some() {
             assets.extend(moe::assets());
+            if policy.gu_swiglu {
+                assets.push(&sm120::GU_SWIGLU);
+            }
         }
         assets.extend(chain::assets());
         assets
@@ -309,6 +315,23 @@ pub(crate) struct OriginalVerifyWindowOps<'c, 's, 'a, 'ctx> {
     policy: WindowPolicy,
 }
 impl<'a, 'ctx> OriginalVerifyWindowOps<'_, '_, 'a, 'ctx> {
+    /// SIDE_MIXER (upstream `STRATA_SIDE_MIXER=2`, GDN part): the GDN gates and the gate projection run on side streams of the window's graph. Not in a
+    /// split window (two row groups), as upstream.
+    fn side_gdn(&self) -> bool {
+        self.policy.side_mixer && self.groups == 1 && self.capture.has_side()
+    }
+    /// The branch of one GDN layer. The gates (`gdn_alpha_beta`) read only the mixed activations, the gate projection only their q8_1 blocks; both
+    /// are complete before the qkv projection starts, and the qkv projection, the conv and the recurrence's other inputs do not touch their outputs,
+    /// so they fork right here and join before the recurrence.
+    fn issue_gdn_side(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        let g = gdn_index(layer).ok_or(Error::InvalidQwenShape)?;
+        self.capture.side_fork(0)?;
+        self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::AlphaBeta, self.capture, g, rows.begin, rows.end)?;
+        self.capture.side_end(0)?;
+        self.capture.side_fork(1)?;
+        self.plan_launch(|p| p.mmvq(layer, Projection::GdnGate, rows))?;
+        self.capture.side_end(1)
+    }
     fn geometry(&self) -> OriginalVerifyGeometry {
         self.resources.base.journal.geometry()
     }
@@ -416,15 +439,32 @@ impl WindowOps for OriginalVerifyWindowOps<'_, '_, '_, '_> {
         self.plan_launch(|p| p.quantize_q8_1(source, rows))
     }
     fn mmvq(&mut self, layer: usize, projection: Projection, rows: Rows) -> Result<()> {
+        if self.side_gdn() {
+            match projection {
+                // SIDE_MIXER: the gates and the gate projection of this GDN layer are issued here, beside the qkv projection and the conv
+                Projection::GdnQkv => self.issue_gdn_side(layer, rows)?,
+                // ... and are not issued again where the literal order has them
+                Projection::GdnGate => return Ok(()),
+                _ => {}
+            }
+        }
         self.plan_launch(|p| p.mmvq(layer, projection, rows))
     }
     fn gdn_conv(&mut self, layer: usize, rows: Rows) -> Result<()> {
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Conv, self.capture, layer, rows.begin, rows.end)
     }
     fn gdn_alpha_beta(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        if self.side_gdn() {
+            return Ok(()); // issued on side stream 0 by `issue_gdn_side`
+        }
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::AlphaBeta, self.capture, layer, rows.begin, rows.end)
     }
     fn gdn_recurrence(&mut self, layer: usize, rows: Rows) -> Result<()> {
+        if self.side_gdn() {
+            // the recurrence reads the gates and the gate projection: the capture stream joins both branches
+            self.capture.side_join(0)?;
+            self.capture.side_join(1)?;
+        }
         self.resources.base.journal.capture_layer_stage(OriginalVerifyGdnStage::Recurrence, self.capture, layer, rows.begin, rows.end)
     }
     fn qsa_index_k(&mut self, q: usize, rows: Rows, batched: bool) -> Result<()> {
@@ -631,6 +671,17 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
             static SAID: std::sync::Once = std::sync::Once::new();
             SAID.call_once(|| eprintln!("leleka-serve qsa decode top-k: {} (compute capability {cc})", if policy.qsa.cluster_topk { "thread-block cluster" } else { "qsa_topk_ref (cluster refused)" }));
         }
+        // the sm_120 decode switches (original_verify_window_sm120.rs): resolved from the card and the environment, once per recording
+        {
+            let major = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+            let minor = resources.verifier_journal().window_device_attribute(gr::ATTR_COMPUTE_CAPABILITY_MINOR)?;
+            let want = sm120::Sm120Switches::from_env(major, minor);
+            policy.qsa.attn_daily = (policy.qsa.attn_daily || want.attn_daily) && sm120::ATTN_DAILY.sealed().is_ok();
+            policy.gu_swiglu = (policy.gu_swiglu || want.gu_swiglu) && sm120::GU_SWIGLU.sealed().is_ok();
+            policy.side_mixer = policy.side_mixer || want.side_mixer;
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("leleka-serve sm120 switches: attn_daily={} gu_swiglu={} side_mixer={} (compute capability {major}.{minor}, requested {want:?})", policy.qsa.attn_daily, policy.gu_swiglu, policy.side_mixer));
+        }
         let ple = resources.verifier_journal().has_ple();
         let roles = if policy.pcie_mode == 2 {
             let mut roles = [[0usize; 3]; WINDOW_LAYERS];
@@ -645,11 +696,15 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         // Sealed modules load before capture begins (cuModuleLoadData is not a capturable call).
         let mut resources = resources;
         resources.prepare(&policy)?;
-        self.record_window(t, resources, |capture, resources, groups| {
+        // SIDE_MIXER: this recording's capture creates the two side streams (a split window just leaves them unused)
+        crate::original_gpu_schedule::set_side_streams_wanted(policy.side_mixer);
+        let recorded = self.record_window(t, resources, |capture, resources, groups| {
             // The recorder re-validates the shape; the groups come from `set_split`.
             let mut ops = OriginalVerifyWindowOps { capture, resources, t, groups, policy };
             record_window(&mut ops, &policy, t, groups, ple)
-        })
+        });
+        crate::original_gpu_schedule::set_side_streams_wanted(false);
+        recorded
     }
     /// Record every T = 1..=max_t window graph and the real accepted-prefix commit
     /// graph, in Original's order, BEFORE the first `run`. `window(t)` supplies each

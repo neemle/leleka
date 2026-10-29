@@ -329,10 +329,23 @@ impl<'ctx> OriginalGpuStream<'ctx> {
             policy,
             last_sequence: 0,
         };
+        // SIDE_MIXER: the side streams and their events exist before the capture begins (stream / event creation is not a capture-time call)
+        let side = if policy == OriginalCapturePolicy::VerifierWindow && SIDE_STREAMS_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+            match make_side(self.inner.context, &self.inner.api) {
+                Ok(side) => Some(side),
+                Err(e) => {
+                    self.inner.capture.set(false);
+                    return combine(Err(e), g.close_inner());
+                }
+            }
+        } else {
+            None
+        };
         let begin = call(self.inner.context, &self.inner.api, |a| a.begin(h));
         if let Err(primary) = begin {
             self.inner.capture.set(false);
-            return combine(Err(primary), g.close_inner());
+            let dropped = side.map_or(Ok(()), |side| drop_side(self.inner.context, &self.inner.api, side));
+            return combine(combine(Err(primary), dropped), g.close_inner());
         }
         let guard = match self.inner.context.enter() {
             Ok(v) => v,
@@ -344,6 +357,8 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         // Body errors are primary, but EndCapture is always attempted before retirement.
         let mut token = OriginalCapture {
             stream: &self.inner,
+            side,
+            target: Cell::new(None),
         };
         let body_result = match g.resources.as_mut() {
             Some(r) => body(&mut token, r),
@@ -361,6 +376,20 @@ impl<'ctx> OriginalGpuStream<'ctx> {
         if let Ok(graph) = end.as_ref() {
             g.graph = Some(*graph);
         }
+        // the side streams ran nothing (their work is in the graph); the context is entered, so the handles are destroyed here
+        let side_closed = match side {
+            Some(side) => {
+                let r = (0..2).fold(Ok(()), |r, i| {
+                    let r = combine(r, self.inner.api.event_destroy(side.fork[i]));
+                    let r = combine(r, self.inner.api.event_destroy(side.join[i]));
+                    combine(r, self.inner.api.stream_destroy(side.streams[i]))
+                });
+                token.side = None;
+                r
+            }
+            None => Ok(()),
+        };
+        let end = combine(end, side_closed);
         let pop = guard.finish();
         if end.is_err() || pop.is_err() {
             poison(self.inner.context);
@@ -430,8 +459,72 @@ pub struct OriginalStreamDrained<'ctx> {
 /// actual stream handle; public callers cannot insert arbitrary kernel pointers.
 pub struct OriginalCapture<'s, 'ctx> {
     stream: &'s Stream<'ctx>,
+    /// claude/decode-sm120-switches (SIDE_MIXER): two side streams with their fork / join events, created before the capture begins when
+    /// `set_side_streams_wanted(true)` asked for them (a verifier window with the switch on), destroyed once the capture has ended.
+    side: Option<SideStreams>,
+    /// While set, `stream_handle` hands out this side stream instead of the capture stream: the producers launch there.
+    target: Cell<Option<usize>>,
+}
+#[derive(Clone, Copy)]
+struct SideStreams {
+    streams: [usize; 2],
+    fork: [usize; 2],
+    join: [usize; 2],
+}
+static SIDE_STREAMS_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The next `VerifierWindow` capture creates the two side streams (SIDE_MIXER). Set by the window recorder around one recording.
+pub(crate) fn set_side_streams_wanted(on: bool) {
+    SIDE_STREAMS_WANTED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+fn make_side(c: &Context<'_>, api: &abi::Api) -> Result<SideStreams> {
+    call(c, api, |a| {
+        let mut out = SideStreams { streams: [0; 2], fork: [0; 2], join: [0; 2] };
+        for i in 0..2 {
+            out.streams[i] = a.stream_create(true)?;
+            out.fork[i] = a.event_create(false)?;
+            out.join[i] = a.event_create(false)?;
+        }
+        Ok(out)
+    })
+}
+/// Streams and events of a finished (or abandoned) capture; the side streams never ran anything, so no synchronization is owed.
+fn drop_side(c: &Context<'_>, api: &abi::Api, side: SideStreams) -> Result<()> {
+    call(c, api, |a| {
+        let mut r = Ok(());
+        for i in 0..2 {
+            r = combine(r, a.event_destroy(side.fork[i]));
+            r = combine(r, a.event_destroy(side.join[i]));
+            r = combine(r, a.stream_destroy(side.streams[i]));
+        }
+        r
+    })
 }
 impl OriginalCapture<'_, '_> {
+    pub(crate) fn has_side(&self) -> bool {
+        self.side.is_some()
+    }
+    /// Branch the window's graph: everything captured on the capture stream so far is a dependency of what side stream `i` launches next, and
+    /// the producers launch on side stream `i` until `side_end(i)`.
+    pub(crate) fn side_fork(&self, i: usize) -> Result<()> {
+        let side = self.side.ok_or(Error::InvalidQwenShape)?;
+        let h = self.stream.validate()?;
+        self.stream.api.event_record(side.fork[i], h)?;
+        self.stream.api.stream_wait(side.streams[i], side.fork[i])?;
+        self.target.set(Some(side.streams[i]));
+        Ok(())
+    }
+    /// End of side stream `i`'s work: the producers go back to the capture stream; `side_join(i)` makes the capture stream depend on it.
+    pub(crate) fn side_end(&self, i: usize) -> Result<()> {
+        let side = self.side.ok_or(Error::InvalidQwenShape)?;
+        self.stream.api.event_record(side.join[i], side.streams[i])?;
+        self.target.set(None);
+        Ok(())
+    }
+    pub(crate) fn side_join(&self, i: usize) -> Result<()> {
+        let side = self.side.ok_or(Error::InvalidQwenShape)?;
+        let h = self.stream.validate()?;
+        self.stream.api.stream_wait(h, side.join[i])
+    }
     pub fn validate_context(&self, c: &Context<'_>) -> Result<()> {
         if !std::ptr::eq(c, self.stream.context) {
             return Err(Error::ContextMismatch);
@@ -443,7 +536,8 @@ impl OriginalCapture<'_, '_> {
     }
     pub(crate) fn stream_handle(&self, c: &Context<'_>) -> Result<usize> {
         self.validate_context(c)?;
-        self.stream.validate()
+        let capture = self.stream.validate()?;
+        Ok(self.target.get().unwrap_or(capture))
     }
 }
 impl Drop for OriginalCapture<'_, '_> {
