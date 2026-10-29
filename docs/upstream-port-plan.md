@@ -35,7 +35,7 @@ the run-to-run control); **L** live Codex session.
 
 | # | Item | Action | Gate | Status |
 |---|---|---|---|---|
-| 2.1 | sm_120 bitwise decode set (`SIDE_MIXER=2`, `ATTN_DAILY`, `GR_UP75`, `GR_DOWN_TG=1`, `GU_SWIGLU`; interleaved MMVQ 2-4 columns; `ba2c2d5f`, `94104176`, `75afe3f4`, `ffac97f7`, ...) | compare each against our chain kernels / MMVQ; port what is not already ours | I, R | diff list below, nothing implemented |
+| 2.1 | sm_120 bitwise decode set (`SIDE_MIXER=2`, `ATTN_DAILY`, `GR_UP75`, `GR_DOWN_TG=1`, `GU_SWIGLU`; interleaved MMVQ 2-4 columns; `ba2c2d5f`, `94104176`, `75afe3f4`, `ffac97f7`, ...) | compare each against our chain kernels / MMVQ; port what is not already ours | I, R | **ATTN_DAILY, GU_SWIGLU, SIDE_MIXER (GDN half) implemented** on `claude/decode-sm120-switches` (one switch per commit, section "sm_120 decode switches" below); GR_DOWN_TG, GR_UP75 not ported (we have equivalent chain kernels); MMVQ_IL not done |
 | 2.2 | #783 decode series and F7 ports (multi-token router, float4 combine, fused per-head RMSNorm+RoPE, batched K/V append, exact-T GDN, MTP catch-up skipping rejected rows, late shared-expert fork, multi-block argmax) | diff the list against `docs/chain-kernels.md`; port the missing | I, R | diff list below, nothing implemented |
 | 2.3 | CPU expert rows (`2a669f3c`, `79376a27`, `16c4da94`, `5ece068f`): router accumulators in registers, Q5_1/Q8_0 down-row dots, 512-bit gathers, default worker count | copy job into `crates/native-cpu-expert` | U, R | **3 of 4 sub-items do not apply to this model and these CPUs; worker plan ported opt-in**; see Results |
 | 2.4 | Bitwise prefill kernels (`4e69f974`, `c675f5b7`, `5f843a92`): GDN 3 value heads per thread, quantize each token's MoE input once, `DEQUANT_WIDE` | port the prefill kernels | I, R | **done, see Results 2026-10-27**: `gdn_rec_kh` opt-in (-6 % per launch, not worth enabling), GDN out-norm without the dead store (on, bit-identical, ~1 % of the GDN stage), quantize-once and `DEQUANT_WIDE` not ported (reasons in the analysis table) |
@@ -327,6 +327,25 @@ order effect, so the claim is the chunk-time one. The replay is the production s
 
 Hardware / software: RTX 5090 (driver 595.99), CUDA 13.2.2, Rust release test binary `rt-qpf3` (switch defaults off, env/arm override) for the table; `rt-qpf4` / `bin-e2e4` have the defaults on (the only difference). Model: Qwen3.8-Flash-Next IQ3_S + KAR L2, expert cache auto (sized per layer), prefix cache 6000 MiB.
 Scripts: `scripts/upstream-rest/jobs/rest-qpf-id2.sh`, `rest-qpf-256k.sh`, `rest-qpf-256k-b.sh`, `rest-e2e-ab2.sh`.
+
+## sm_120 decode switches (2026-10-29, branch `claude/decode-sm120-switches` on `claude/train-a-stra-245` 406b40a8; rows 2.1 / 2.2)
+
+Upstream turns five bitwise switches on by default on a compute capability 12.0 card (`engine/strata/include/strata/core/sm120_series.hpp`). One commit each, all behind
+`LELEKA_SM120_<NAME>=0|1` (wins in both directions on any card) and `LELEKA_SM120_PERF=0` (whole default set off); replay arm flags `!attn/!noattn`, `!gus/!nogus`, `!side/!noside`.
+Code: `crates/cuda-driver/src/original_verify_window_sm120.rs`; model-free probe `tools/decode-sm120/sm120_probe.cpp` (byte-compares the new kernels with the sealed ones, RTX 5090);
+scripts `scripts/decode-sm120/` (build, seal, holder jobs `sm120-replay-id.sh` and `sm120-e2e-ab.sh`, `summarize.sh`).
+
+| switch | what was done | default on cc 12.0 | model-free result (RTX 5090, driver 595.99, CUDA 13.2.2, graph-timed, warm L2) | end-to-end |
+|---|---|---|---|---|
+| `ATTN_DAILY` | `sm120_attn_daily.cu`: upstream `attn_chunk_kernel_pre75<mode 1, NC 2>` + `attn_merge_v2_kernel<16>` replace `leleka_qsa_decode_chunk` / `_merge` in `QsaWindow::decode_attention` | on | 66 cases (T 1..8, 0..2051 cells, masked pages): chunk partials, merge of both partial sets and merge_v2 byte-identical; T=4 chunk 29.8 -> 20.3 us, merge 6.5 -> 2.9 us (12 QSA layers a window) | see the jobs below |
+| `GU_SWIGLU` | `sm120_gu_swiglu.cu` (+ generated `sm120_iq_prefix.cuh`, the pinned `iq_kernels.cu` up to the dequant banner): upstream `native_gu_swiglu_kernel` replaces `window_moe_gu_<T>` + `swiglu_entries_kernel` + `quantize_q8_1_kernel` for gate/up types 16 17 18 21 22 23 at n_embd 2560 | on | 30 cases (6 types, 1..8 rows, 1..40 groups): the q8_1 blocks the down kernel reads are byte-identical; per layer at 4 rows 20.9 -> 14.2 us (16), 29.8 -> 20.7 us (18), 24.9 -> 19.6 us (21) | see the jobs below |
+| `SIDE_MIXER` (GDN half of `=2`) | the GDN gates and the gate projection of every GDN layer on two side streams of the window graph (fork after the quantizer, join before the recurrence); `OriginalCapture` owns the side streams | **off** (no identity or timing result yet) | none (no new kernel) | pending |
+| `GR_DOWN_TG=1` | not ported: `chain_gr_down_t2w8_nb4` (9.7 us at 4 rows, part of `LELEKA_CHAIN=all`) is the same idea and measured faster than the Original's | - | - | - |
+| `GR_UP75` | not ported: `chain_gr_up8` (5.7 us at 4 rows) already hoists the loads; vanilla's `gr_up75` averages 9.45 us in its trace (mixed T), not comparable, not probed | - | - | - |
+
+Not covered by the probe: gate/up types 29 (IQ1_M) and 42 (Q2_0) (kept on the three-kernel path), the MTP draft attention (keeps the Original chunk kernel), the QSA half of `SIDE_MIXER`.
+Gates still to run on the 5090 (queued as holder jobs `sm120-replay-id` and `sm120-e2e-ab`, outputs under `/data/leleka-e2e/runs/sm120-id` and `/data/leleka-e2e/runs/sm120`):
+identity (teacher-forced replay of night5-long-256k, top-16 rows, expected d = 0 and 0 flips) and the paired 256k session (frozen corpus, pinned upstream profile, arms base/all/attn/gu/side).
 
 ## Order of work and where it runs
 
