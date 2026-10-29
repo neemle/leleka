@@ -110,7 +110,7 @@ opt-in (`LELEKA_SERVE_ADAPT_DEFER=on`, 9b03de2b). `choose_swaps` is 0.035 ms per
 
 What the engine commits are worth: about 0.16 ms of host time per round (draft_committed -0.14, adapt -0.02), about 1 % of a 15 ms round, visible in the spans of the same runs; end to end the difference
 (-0.2 % over 10 turns, standard error about 2 %) is not resolvable. No lossy change among them; identity: `dt-id2` below.
-**Greedy identity of the engine commits (`dt-id2`)**: pending, see below.
+**Greedy identity of the engine commits (`dt-id2`)**: NOT RUN yet when this was written. Queued as holder job `dt-id2` (about 24 GPU-min, 2 replay processes: base `rt-A` 406b40a8 against `rt-Q` = decode-tail + PLE fix, ADAPT_EVERY=4, seed off, teacher-forced night5-long-256k, expected: every common row identical, 0 flips). Result will be in `/data/leleka-e2e/runs/decode-tail-id2/` and `~/work/gpu-runs/holder2/jobs/dt-id2.log` (q_pair lines). The PLE fix alone was proven identical (`ple-id`, static tier). Until `dt-id2` is read, the engine commits are lossless by code argument and unit tests only (snapshot memo and page list are pure memoisation/structure; `choose_swaps` has a test against its reference).
 
 ## 6. Commits on claude/decode-tail
 
