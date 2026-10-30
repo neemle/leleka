@@ -19,7 +19,7 @@
 # swapped out to the same NVMe: run server-hang-autoreboot.sh --swapoff too.
 set -euo pipefail
 
-R=/run/rescue
+R=${RESCUE_ROOT:-/run/rescue}
 PORT=2222
 KEY_USER=${RESCUE_KEY_USER:-para}   # whose authorized_keys are copied; the login inside the rescue chroot is root
 mode=""; laptop_ip=""
@@ -29,19 +29,20 @@ while [ $# -gt 0 ]; do
     --install) mode=install ;;
     --check) mode=check ;;
     --remove) mode=remove ;;
+    --copytest) mode=copytest ;;
     --netconsole) mode=netconsole; laptop_ip=${2:?laptop ip}; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
 if [ -z "$mode" ]; then sed -n '2,20p' "$0"; exit 0; fi
-if [ "$(id -u)" -ne 0 ]; then echo "run as root (sudo)" >&2; exit 1; fi
+if [ "$mode" != copytest ] && [ "$(id -u)" -ne 0 ]; then echo "run as root (sudo)" >&2; exit 1; fi
 
 copy_bin() {  # copy a binary and its shared libraries into the chroot, same paths
   local b; b=$(readlink -f "$1")
   install -D "$b" "$R$b"
   [ "$b" = "$1" ] || { install -d "$R$(dirname "$1")"; ln -sf "$b" "$R$1"; }
-  ldd "$b" 2>/dev/null | awk '/=> \//{print $3} /^[[:space:]]*\//{print $1}' | while read -r l; do
+  { ldd "$b" 2>/dev/null || true; } | awk '/=> \//{print $3} /^[[:space:]]*\//{print $1}' | while read -r l; do
     local rl; rl=$(readlink -f "$l"); install -D "$rl" "$R$rl"
     [ "$rl" = "$l" ] || { install -d "$R$(dirname "$l")"; ln -sf "$rl" "$R$l"; }
   done
@@ -110,6 +111,13 @@ EOF
 }
 
 case "$mode" in
+  copytest)  # no root, no mounts, no daemon: only checks that every needed file can be copied (use RESCUE_ROOT=/some/dir)
+    rm -rf "$R"; install -d "$R"
+    for b in /usr/sbin/sshd /usr/bin/bash /usr/bin/busybox /usr/lib/openssh/sftp-server /usr/lib/openssh/sshd-session /usr/lib/openssh/sshd-auth; do
+      [ -e "$b" ] && copy_bin "$b" && echo "copied $b"
+    done
+    for l in $(ldconfig -p 2>/dev/null | awk '/libnss_files\.so/{print $NF}' | head -1); do rl=$(readlink -f "$l"); install -D "$rl" "$R$rl"; echo "copied $rl"; done
+    echo "copytest ok: $(find "$R" -type f | wc -l) files, $(du -sh "$R" | cut -f1)" ;;
   build) build ;;
   install)
     build

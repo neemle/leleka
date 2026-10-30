@@ -72,7 +72,7 @@ fi
 
 if [ "$want_swap" -eq 1 ]; then
   swapoff -a
-  cp -n /etc/fstab /etc/fstab.pre-leleka-noswap
+  [ -e /etc/fstab.pre-leleka-noswap ] || cp /etc/fstab /etc/fstab.pre-leleka-noswap
   sed -i -E 's|^([^#].*[[:space:]]swap[[:space:]].*)$|# \1   # disabled by server-hang-autoreboot.sh|' /etc/fstab
   say "swap off; fstab line commented (backup /etc/fstab.pre-leleka-noswap)"
   say "memory note: without swap a memory shortage ends in the OOM killer instead of a stall; with 121 GB RAM and our ~110 GB resident, keep an eye on MemAvailable."
@@ -80,7 +80,7 @@ fi
 
 if [ "$want_nvme" -eq 1 ]; then
   f=/etc/default/grub
-  cp -n "$f" /etc/default/grub.pre-leleka-nvme
+  [ -e /etc/default/grub.pre-leleka-nvme ] || cp "$f" /etc/default/grub.pre-leleka-nvme
   if grep -q 'nvme_core.default_ps_max_latency_us' "$f"; then
     say "grub already has nvme_core.default_ps_max_latency_us"
   else
