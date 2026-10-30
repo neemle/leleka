@@ -218,6 +218,8 @@ pub struct KarInspection {
     sections: Vec<Section>,
     sources: Vec<KarTensorSource>,
     directory: Vec<u8>,
+    /// Offset of the first tensor section (header, directory and names lie before it).
+    payload_offset: u64,
 }
 pub struct KarImmutableSource {
     inspection: KarInspection,
@@ -230,6 +232,7 @@ impl KarInspection {
             sections,
             sources,
             directory,
+            payload_offset,
         } = inspect_file(file).map_err(typed)?;
         Ok(Self {
             summary,
@@ -237,6 +240,7 @@ impl KarInspection {
             sections,
             sources,
             directory,
+            payload_offset,
         })
     }
     pub fn summary(&self) -> &KarSummary {
@@ -448,6 +452,7 @@ struct Parsed {
     sections: Vec<Section>,
     sources: Vec<KarTensorSource>,
     directory: Vec<u8>,
+    payload_offset: u64,
 }
 fn inspect_file(mut file: File) -> Result<Parsed, String> {
     let file_bytes = file.metadata().map_err(|error| error.to_string())?.len();
@@ -726,6 +731,7 @@ fn inspect_file(mut file: File) -> Result<Parsed, String> {
         sections,
         sources,
         directory,
+        payload_offset,
     })
 }
 
@@ -986,6 +992,10 @@ impl KarPleProfile {
     /// Bounds validation does not authenticate the manifest's origin. Only the
     /// admitted model-binding loader may supply its trusted pinned expectations.
     pub fn new(spec: KarPleProfileSpec) -> Result<Self, KarError> {
+        Self::with_total_rows(spec, PLE_ROWS)
+    }
+    /// `new` for a table of `total_rows` rows: the pinned table has `PLE_ROWS`; tests build miniature archives.
+    fn with_total_rows(spec: KarPleProfileSpec, total_rows: u64) -> Result<Self, KarError> {
         if spec.archive_bytes < 256
             || spec.virtual_f32_bytes == 0
             || spec.parts.is_empty()
@@ -1015,7 +1025,7 @@ impl KarPleProfile {
             }
             next = next
                 .checked_add(p.row_count)
-                .filter(|n| *n <= PLE_ROWS)
+                .filter(|n| *n <= total_rows)
                 .ok_or(KarError::Range("KAR PLE row count overflow"))?;
             p.row_count
                 .checked_mul(640)
@@ -1023,7 +1033,7 @@ impl KarPleProfile {
                 .filter(|n| *n <= spec.virtual_f32_bytes)
                 .ok_or(KarError::Range("KAR PLE virtual source range"))?;
         }
-        if next != PLE_ROWS {
+        if next != total_rows {
             return Err(KarError::Profile("KAR PLE table extent mismatch"));
         }
         Ok(Self { spec })
@@ -1071,9 +1081,24 @@ pub struct VerifiedKarPleArtifact {
     books: Vec<[u16; 4]>,
     /// Handles with their own file objects for the parallel row reads (`independent_handles`), opened on first use.
     handles: std::sync::OnceLock<Vec<File>>,
+    /// Every range the serve path reads (page-aligned, merged): the metadata, the books and the PLE rows.
+    serve_extents: Vec<Extent>,
+    /// Verified against a pinned digest of `serve_extents` instead of the whole archive (a sparse memfd).
+    sparse: bool,
 }
 impl VerifiedKarPleArtifact {
     pub fn verify(source: KarImmutableSource, profile: KarPleProfile) -> Result<Self, KarError> {
+        Self::verify_with(source, profile, None)
+    }
+    /// `verify` for a sealed memfd that holds only the bytes the serve path reads (holes elsewhere, same file offsets and
+    /// length): the full-archive SHA-256 and the payload CRCs cannot be computed, so the pinned `extents_sha256`
+    /// ([`digest_extents_with`] over `serve_extents`, measured once from the archive that matched its full pin) stands
+    /// in for them, and the directory digest in the header (checked by `inspect`, inside the extents) covers the rest.
+    /// Fails closed: a wrong digest, a read range outside the extents or a changed length is an error.
+    pub fn verify_sparse(source: KarImmutableSource, profile: KarPleProfile, extents_sha256: &[u8; 32]) -> Result<Self, KarError> {
+        Self::verify_with(source, profile, Some(extents_sha256))
+    }
+    fn verify_with(source: KarImmutableSource, profile: KarPleProfile, sparse_pin: Option<&[u8; 32]>) -> Result<Self, KarError> {
         let mut reader = source.inspection;
         if reader.file.metadata().map_err(KarError::Io)?.len() != profile.spec.archive_bytes
             || reader.summary.archive_bytes != profile.spec.archive_bytes
@@ -1096,7 +1121,8 @@ impl VerifiedKarPleArtifact {
         let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
         let trusted = attested_memfd
             || matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
-        if !trusted {
+        // A sparse copy never takes a stamp or an attestation: those speak for the whole archive, which it does not hold.
+        if sparse_pin.is_none() && !trusted {
             reader.verify_integrity(profile.spec.archive_bytes, &profile.spec.archive_sha256)?;
             if let (Some(stamps), Some(before)) = (stamps, identity)
                 && reader
@@ -1111,6 +1137,7 @@ impl VerifiedKarPleArtifact {
         }
         let mut parts = Vec::new();
         let mut books = Vec::new();
+        let mut book_at_list = Vec::new();
         parts
             .try_reserve_exact(profile.spec.parts.len())
             .map_err(|_| KarError::Allocation)?;
@@ -1158,6 +1185,26 @@ impl VerifiedKarPleArtifact {
                 stride,
             });
             books.push(book);
+            book_at_list.push(book_at);
+        }
+        let serve_extents = normalize_extents(
+            &extents::exact_reads(reader.payload_offset, &parts, &book_at_list)?,
+            profile.spec.archive_bytes,
+        )?;
+        if let Some(pin) = sparse_pin {
+            // Every byte a row read can touch lies inside the extents (a row read is bounded by its partition), so no
+            // read can land in a hole; then the bytes of the extents must be the pinned ones.
+            for part in &parts {
+                for read in part.reads()? {
+                    if !extents_cover(&serve_extents, read.offset, read.len) {
+                        return Err(KarError::Range("KAR PLE read outside the sparse extents"));
+                    }
+                }
+            }
+            let digest = digest_extents(&reader.file, &serve_extents, |_| {})?;
+            if &digest != pin {
+                return Err(KarError::Integrity("KAR sparse extents SHA-256 mismatch"));
+            }
         }
         if reader.file.metadata().map_err(KarError::Io)?.len() != profile.spec.archive_bytes {
             return Err(KarError::Integrity("KAR archive length changed"));
@@ -1168,7 +1215,17 @@ impl VerifiedKarPleArtifact {
             parts,
             books,
             handles: std::sync::OnceLock::new(),
+            serve_extents,
+            sparse: sparse_pin.is_some(),
         })
+    }
+    /// The ranges of the archive the serve path reads (page-aligned, sorted, merged).
+    pub fn serve_extents(&self) -> &[Extent] {
+        &self.serve_extents
+    }
+    /// Verified as a sparse copy (by the digest of its extents, not the whole archive).
+    pub fn is_sparse(&self) -> bool {
+        self.sparse
     }
     pub fn archive_sha256(&self) -> &[u8; 32] {
         &self.profile.spec.archive_sha256
@@ -1424,6 +1481,15 @@ fn read_at(file: &File, offset: u64, buffer: &mut [u8]) -> Result<(), KarError> 
 mod nested;
 pub use nested::{KarNestedRecord, NESTING_TOPDOWN};
 
+#[path = "kar_extents.rs"]
+mod extents;
+pub use extents::{
+    CensusRecord, EXTENT_ALIGN, Extent, KarCensus, PLE_EXTENTS_SHA256, PLE_PART_NAMES, PLE_PLANES,
+    PLE_ROW_PLANE_BYTES, PLE_ROW_SCALE_BYTES, PartReads,
+    RecordClass, ServeReads, digest_extents, digest_extents_with, extents_bytes, extents_cover,
+    extents_overlap, normalize_extents,
+};
+
 #[cfg(test)]
 #[path = "../tests/kar_ple/mod.rs"]
 mod tests;
@@ -1431,6 +1497,10 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/kar_crc_slicing.rs"]
 mod crc_slicing_tests;
+
+#[cfg(test)]
+#[path = "../tests/kar_extents.rs"]
+mod extents_tests;
 
 #[cfg(test)]
 mod row_read_tests {
