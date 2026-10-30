@@ -12,6 +12,22 @@ use leleka_cuda_driver::{
 const N_ROT: f32 = 64.0;
 /// `kVerifyMaxT`.
 pub(in crate::qwen_forward) const VERIFY_MAX_T: usize = 8;
+
+/// `LELEKA_FOOTPRINT_LEGACY=1` restores the two device allocations the serve path holds without ever reading them (claude/slots-footprint2):
+/// the pinned MTP pack's expert bank next to the RT-directory copy (675 MiB, `MoeWeightCache::new_with_mtp_experts`) and the legacy host-canonical
+/// QSA index-key mirror (12 x 32 MiB, `QsaIndexKeyCache`). The switch exists as the A/B baseline and as a rollback; the default is OFF (not held).
+pub(in crate::qwen_forward) fn legacy_footprint() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| legacy_footprint_from(std::env::var("LELEKA_FOOTPRINT_LEGACY").ok().as_deref()))
+}
+fn legacy_footprint_from(value: Option<&str>) -> bool {
+    matches!(value.map(str::trim), Some("1" | "on" | "yes" | "true"))
+}
+/// Whether the MoE cache uploads the pinned MTP pack's expert bank: only when the draft layer is NOT loaded from an RT directory (the pack-driven draft
+/// reads it) or the legacy footprint is asked for.
+pub(in crate::qwen_forward) fn mtp_pack_experts_needed(rt_directory_set: bool) -> bool {
+    !rt_directory_set || legacy_footprint()
+}
 const VOCABULARY: usize = 248_320;
 
 /// Per-layer routed-expert byte sizes (one expert's gate, up and down matrices), the quantities the
@@ -308,6 +324,25 @@ pub(in crate::qwen_forward) fn prefill_layout_options(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_pack_expert_bank_is_needed_only_without_an_rt_directory() {
+        // pack-driven draft (no RT directory): the pack's experts are the draft layer's experts
+        assert!(mtp_pack_experts_needed(false));
+        // RT-directory draft (the product): it streams its own experts; the default environment holds no second copy
+        if !legacy_footprint() {
+            assert!(!mtp_pack_experts_needed(true));
+        }
+    }
+    #[test]
+    fn the_legacy_footprint_switch_is_off_unless_asked_for() {
+        assert!(!legacy_footprint_from(None));
+        assert!(!legacy_footprint_from(Some("")));
+        assert!(!legacy_footprint_from(Some("0")));
+        assert!(!legacy_footprint_from(Some("off")));
+        assert!(legacy_footprint_from(Some("1")));
+        assert!(legacy_footprint_from(Some(" on ")));
+    }
+
     use leleka_context::rope_scaling::RopeKernelArgs;
 
     fn blobs() -> ExpertBlobSizes {
