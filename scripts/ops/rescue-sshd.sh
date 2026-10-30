@@ -113,6 +113,8 @@ EOF
   chmod 755 "$R/bin/rboot"
   mount -t proc proc "$R/proc"
   # own device nodes and a NEW devpts instance (never bind /dev: shared propagation would let our umount hit the host)
+  # /run is mounted nodev, so device nodes need their own fresh tmpfs mount
+  mount -t tmpfs -o mode=755,size=1m tmpfs "$R/dev"
   mknod -m 666 "$R/dev/null" c 1 3; mknod -m 666 "$R/dev/zero" c 1 5; mknod -m 666 "$R/dev/full" c 1 7
   mknod -m 666 "$R/dev/random" c 1 8; mknod -m 666 "$R/dev/urandom" c 1 9; mknod -m 666 "$R/dev/tty" c 5 0
   install -d "$R/dev/pts"
