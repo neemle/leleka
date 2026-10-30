@@ -67,15 +67,45 @@ fn healthy(c: &Context<'_>) -> Result<()> {
         Ok(())
     }
 }
+/// `CUDA_ERROR_OUT_OF_MEMORY` of the driver API. Not sticky: the context is intact after it.
+const CUDA_ERROR_OUT_OF_MEMORY: i32 = 2;
+/// A graph instantiate (or upload) that ran out of device memory. Recoverable: the call did not run, no state changed, and the
+/// driver returns the memory-allocation error without a sticky error (upstream a8c1d4b7 / 2a9a67c1: their engine died on it).
+/// Only a bare driver error counts; one wrapped in `Multiple` carries a cleanup failure too, and that is fatal.
+pub(crate) fn is_graph_out_of_memory(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::Driver { operation: "cuGraphInstantiateWithFlags" | "cuGraphUpload", code: CUDA_ERROR_OUT_OF_MEMORY }
+    )
+}
+/// Whether a driver call that ended with `op` (and whose context pop gave `pop_failed`) leaves the context unusable.
+fn poisons<T>(op: &Result<T>, pop_failed: bool, recoverable: fn(&Error) -> bool) -> bool {
+    pop_failed || op.as_ref().err().is_some_and(|e| !recoverable(e))
+}
 fn call<T>(c: &Context<'_>, api: &abi::Api, f: impl FnOnce(&abi::Api) -> Result<T>) -> Result<T> {
+    call_unless(c, api, f, |_| false)
+}
+/// `call`, except that an error `recoverable` accepts does not poison the context (the caller undoes what it did and goes on).
+fn call_unless<T>(c: &Context<'_>, api: &abi::Api, f: impl FnOnce(&abi::Api) -> Result<T>, recoverable: fn(&Error) -> bool) -> Result<T> {
     healthy(c)?;
     let guard = c.enter().inspect_err(|_| poison(c))?;
     let op = f(api);
     let pop = guard.finish();
-    if op.is_err() || pop.is_err() {
+    if poisons(&op, pop.is_err(), recoverable) {
         poison(c);
     }
     combine(op, pop)
+}
+/// Test hook (off unless set): `LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT=N` makes the N-th (1-based) verifier-window graph
+/// instantiation of the process fail once with the driver's out-of-memory code, so the fallback can be exercised on a card with room.
+fn injected_window_oom(policy: OriginalCapturePolicy) -> bool {
+    static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if policy != OriginalCapturePolicy::VerifierWindow {
+        return false;
+    }
+    let at = *AT.get_or_init(|| std::env::var("LELEKA_TEST_WINDOW_INSTANTIATE_OOM_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0));
+    at != 0 && SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1 == at
 }
 struct Stream<'ctx> {
     context: &'ctx Context<'ctx>,
@@ -412,8 +442,30 @@ impl<'ctx> OriginalGpuStream<'ctx> {
                 );
             }
         }
+        // Instantiating needs device memory of its own; on a card filled to the limit it can be refused. That refusal is not sticky and
+        // changes no state, so it must not poison the context: the caller (the window recorder) can fall back to fewer windows.
+        let exec = call_unless(
+            g.context,
+            &g.api,
+            |a| {
+                if injected_window_oom(policy) {
+                    return Err(Error::Driver { operation: "cuGraphInstantiateWithFlags", code: CUDA_ERROR_OUT_OF_MEMORY });
+                }
+                a.instantiate(graph)
+            },
+            is_graph_out_of_memory,
+        );
+        match exec {
+            Ok(exec) => g.exec = Some(exec),
+            Err(primary) => {
+                capture_timing::add(1, captured.elapsed().as_secs_f64() * 1e3);
+                if is_graph_out_of_memory(&primary) {
+                    eprintln!("leleka-serve graph instantiate out of memory ({policy:?}); the context stays usable, the graph is dropped");
+                }
+                return combine(Err(primary), g.close_inner());
+            }
+        }
         let instantiate = call(g.context, &g.api, |a| {
-            g.exec = Some(a.instantiate(graph)?);
             if policy == OriginalCapturePolicy::Registry {
                 g.done = Some(a.event_create(false)?);
             } else {
@@ -425,6 +477,15 @@ impl<'ctx> OriginalGpuStream<'ctx> {
                 OriginalCapturePolicy::Mtp | OriginalCapturePolicy::VerifierWindow
             ) {
                 let upload = a.upload(g.exec.ok_or(Error::ContextPoisoned)?, h);
+                // The upload only warms the graph up (the first launch would do it): running out of memory there costs the warm-up,
+                // not the engine (upstream 2a9a67c1).
+                let upload = match upload {
+                    Err(e) if is_graph_out_of_memory(&e) => {
+                        eprintln!("leleka-serve graph upload out of memory ({policy:?}); skipped, the first launch uploads");
+                        Ok(())
+                    }
+                    other => other,
+                };
                 let sync = a.stream_sync(h);
                 combine(upload, sync)?;
             }
@@ -1156,5 +1217,42 @@ pub mod capture_timing {
     pub fn take() -> (f64, f64, f64) {
         let v = SUMS.with(|s| s.replace([0.0; 3]));
         (v[0], v[1], v[2])
+    }
+}
+
+#[cfg(test)]
+mod oom_tests {
+    use super::*;
+
+    const OOM: Error = Error::Driver { operation: "cuGraphInstantiateWithFlags", code: CUDA_ERROR_OUT_OF_MEMORY };
+
+    #[test]
+    fn an_instantiate_out_of_memory_does_not_poison_the_context_but_every_other_failure_does() {
+        let failed: Result<usize> = Err(OOM);
+        // `call` (nothing recoverable): any error poisons, as it always did
+        assert!(poisons(&failed, false, |_| false));
+        // the instantiate step: the out-of-memory refusal leaves the context usable ...
+        assert!(!poisons(&failed, false, is_graph_out_of_memory));
+        // ... unless the context pop failed too, or the error is not that refusal
+        assert!(poisons(&failed, true, is_graph_out_of_memory));
+        for other in [
+            Error::Driver { operation: "cuGraphInstantiateWithFlags", code: 1 },
+            Error::Driver { operation: "cuGraphInstantiateWithFlags", code: 700 },
+            Error::Driver { operation: "cuStreamSynchronize", code: CUDA_ERROR_OUT_OF_MEMORY },
+            Error::Multiple { primary: Box::new(OOM), secondary: Box::new(Error::ContextPoisoned) },
+        ] {
+            assert!(poisons::<usize>(&Err(other.clone()), false, is_graph_out_of_memory), "{other:?}");
+        }
+        assert!(!poisons(&Ok(1usize), false, is_graph_out_of_memory));
+        assert!(poisons(&Ok(1usize), true, is_graph_out_of_memory));
+    }
+
+    #[test]
+    fn only_the_graph_calls_count_as_a_recoverable_out_of_memory() {
+        assert!(is_graph_out_of_memory(&OOM));
+        assert!(is_graph_out_of_memory(&Error::Driver { operation: "cuGraphUpload", code: 2 }));
+        assert!(!is_graph_out_of_memory(&Error::Driver { operation: "cuGraphLaunch", code: 2 }));
+        assert!(!is_graph_out_of_memory(&Error::Driver { operation: "cuGraphUpload", code: 999 }));
+        assert!(!is_graph_out_of_memory(&Error::HostAllocation));
     }
 }

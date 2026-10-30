@@ -34,7 +34,10 @@ use super::{
     original_serve_residency::{self, ExpertTierConfig, GpuExpertPool, ResidencyState},
     original_serve_seed::{self, SeedReport},
     original_serve_request::{run_request, RequestOwners, ServeError, ServeRequest},
-    original_serve_verifier::{assemble, disassemble, seed_ple_history, DecodeResources, ServeFailure, VerifyWeights, PLE_HISTORY_BYTES},
+    original_serve_verifier::{
+        assemble, assemble_with_window_fallback, disassemble, seed_ple_history, AssembleFailure, DecodeResources, ServeFailure, VerifyWeights,
+        PLE_HISTORY_BYTES,
+    },
     original_spec_controller::{OriginalSpecController, SpecError},
     output_native::{OriginalNativeOutput, OriginalNativePenaltyHistory},
     session::{
@@ -922,6 +925,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             formats,
             full_policy,
             controller,
+            parked,
             arm_label,
             verifier_max_t,
             history,
@@ -993,9 +997,32 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             }
             Ok(())
         };
-        let assembled = assemble(
-            binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, *verifier_max_t, *max_cells,
-            pcie_mode, &mut queue_refill,
+        // A window or commit graph that does not fit in device memory costs the widest windows, not the request or the engine
+        // (upstream a8c1d4b7): the assembly is repeated with the windows that fit. The owners come back from each failure.
+        let mut owners_slot = Some(owners);
+        let (used_max_t, assembled) = assemble_with_window_fallback(
+            *verifier_max_t,
+            |max_t| {
+                let Some(owners) = owners_slot.take() else {
+                    return Err((AssembleFailure { failure: Error::IdentityMismatch.into(), owners: None, window_cap: None }, None));
+                };
+                assemble(
+                    binding, &weights, context, &*output, &base, owners, ple_history, rope, blobs, max_t, *max_cells, pcie_mode,
+                    &mut queue_refill,
+                )
+                .map_err(|mut lost| {
+                    let cap = lost.window_cap.filter(|&cap| cap < max_t);
+                    if cap.is_some() {
+                        owners_slot = lost.owners.take();
+                    }
+                    (lost, cap)
+                })
+            },
+            |failed, next| {
+                operator_text(&format!(
+                    "decode window graphs: out of device memory recording windows up to T={failed}; retrying with windows up to T={next}"
+                ))
+            },
         );
         drop(p);
         marks.assembled = marks.since();
@@ -1028,6 +1055,29 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 return Err(SpecError::Forward(lost.failure.error));
             }
         };
+        if used_max_t < *verifier_max_t {
+            // The card holds windows only up to `used_max_t`: every policy of the stack follows, for this and the later requests (the
+            // controllers restart; what they learned about the wider windows no longer applies).
+            operator_text(&format!(
+                "decode window graphs: windows limited to T<={used_max_t} (were T<={}): the policy, its arms and the MTP draft cap follow",
+                *verifier_max_t
+            ));
+            *verifier_max_t = used_max_t;
+            let narrowed = (|| -> Result<()> {
+                *settings = settings.with_window_cap(used_max_t);
+                *controller = settings.controller()?;
+                for (_, arm, arm_controller) in parked.iter_mut() {
+                    *arm = arm.with_window_cap(used_max_t);
+                    *arm_controller = arm.controller()?;
+                }
+                executor.set_mtp_max_drafts(binding, i32::try_from(settings.max_drafts()).map_err(|_| Error::Overflow)?)
+            })();
+            if let Err(error) = narrowed {
+                let _ = disassemble(resources).map(|owners| executor.adopt_qsa_owners(binding, &*dense, &mut *session, owners));
+                broken.get_or_insert(error);
+                return Err(SpecError::Forward(error));
+            }
+        }
         let DecodeResources { verifier, qsa, slots } = resources;
         // the NaN guard's retry takes a refused window back from these (OriginalVerifier::discard_window)
         qsa.set_window_snapshots(settings.nan_guard.retries > 0);

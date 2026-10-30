@@ -719,17 +719,48 @@ impl<'a, 'ctx> OriginalVerifier<'ctx, OriginalVerifyWindowResources<'a, 'ctx>> {
         policy.validate_selected()?;
         let max_t = self.bank()?.geometry().max_t;
         for t in 1..=max_t {
-            self.record_literal_window(t, window(t)?, policy)?;
+            self.record_literal_window(t, window(t)?, policy).map_err(|e| graph_oom_at(e, t))?;
         }
         // The K/V half of a verifier commit is host publication of the mapped journal; the commit
         // graph itself is GDN layer replay + QSA tail restore + re-append (+ PLE history).
-        self.record_commit(commit, |_, _, _| Ok(()))
+        self.record_commit(commit, |_, _, _| Ok(())).map_err(|e| graph_oom_at(e, 0))
     }
+}
+
+/// A graph instantiate that ran out of device memory, named by the graph that did not fit (`window` = its T, 0 = the commit graph).
+/// Any other error, and an out-of-memory that came with a cleanup failure (`Multiple`), stays as it is.
+pub(crate) fn graph_oom_at(error: Error, window: usize) -> Error {
+    if crate::original_gpu_schedule::is_graph_out_of_memory(&error) { Error::GraphOutOfMemory { window } } else { error }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_graph_out_of_memory_is_named_by_the_graph_that_did_not_fit_and_nothing_else_is() {
+        let oom = Error::Driver { operation: "cuGraphInstantiateWithFlags", code: 2 };
+        assert_eq!(graph_oom_at(oom.clone(), 5), Error::GraphOutOfMemory { window: 5 });
+        assert_eq!(graph_oom_at(oom.clone(), 0), Error::GraphOutOfMemory { window: 0 });
+        // the upload warm-up is not an instantiate, but it shares the code and is treated the same by the capture
+        assert_eq!(
+            graph_oom_at(Error::Driver { operation: "cuGraphUpload", code: 2 }, 3),
+            Error::GraphOutOfMemory { window: 3 }
+        );
+        // another code, another call, and an out-of-memory that carries a cleanup failure all stay fatal as they were
+        for other in [
+            Error::Driver { operation: "cuGraphInstantiateWithFlags", code: 1 },
+            Error::Driver { operation: "cuGraphInstantiateWithFlags", code: 700 },
+            Error::Driver { operation: "cuStreamEndCapture", code: 2 },
+            Error::ContextPoisoned,
+            Error::InvalidQwenShape,
+            Error::Multiple { primary: Box::new(oom.clone()), secondary: Box::new(Error::ContextPoisoned) },
+        ] {
+            assert_eq!(graph_oom_at(other.clone(), 4), other);
+        }
+        assert!(graph_oom_at(oom, 2).to_string().contains("T=2"));
+        assert!(Error::GraphOutOfMemory { window: 0 }.to_string().contains("commit"));
+    }
 
     #[test]
     fn every_window_asset_is_sealed_and_a_corrupted_pin_is_reported_by_name() {

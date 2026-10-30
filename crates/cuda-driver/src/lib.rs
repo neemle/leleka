@@ -262,6 +262,12 @@ pub enum Error {
     HostAllocation,
     ContextPoisoned,
     UnexpectedContext,
+    /// A verifier graph did not fit in device memory when it was instantiated (upstream a8c1d4b7). The context is intact and the
+    /// verifier holds the windows recorded before it: `window` is the T of the window graph that did not fit, 0 for the commit
+    /// graph (recorded after every window). A caller can record again with fewer windows.
+    GraphOutOfMemory {
+        window: usize,
+    },
     Multiple {
         primary: Box<Error>,
         secondary: Box<Error>,
@@ -336,6 +342,12 @@ impl fmt::Display for Error {
             }
             Self::ShapeMismatch { expected, actual } => {
                 write!(f, "byte shape mismatch: expected {expected}, got {actual}")
+            }
+            Self::GraphOutOfMemory { window: 0 } => {
+                write!(f, "the verifier commit graph did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)")
+            }
+            Self::GraphOutOfMemory { window } => {
+                write!(f, "the verifier window graph T={window} did not fit in device memory (cuGraphInstantiateWithFlags: out of memory)")
             }
             Self::Multiple { primary, secondary } => {
                 write!(f, "{primary}; subsequent error: {secondary}")
