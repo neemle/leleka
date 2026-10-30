@@ -467,8 +467,29 @@ fn adapt_tuning() -> (f32, f32, f32) {
     static TUNING: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new();
     *TUNING.get_or_init(|| {
         let var = |name: &str, default: f32| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(default);
-        (var("LELEKA_ADAPT_MIN_COUNT", 2.0), var("LELEKA_ADAPT_MARGIN", 1.5), var("LELEKA_ADAPT_DECAY", 0.7))
+        let decay = adapt_decay(std::env::var("LELEKA_ADAPT_DECAY").ok().as_deref());
+        if let Some(line) = decay.1 {
+            eprintln!("leleka-serve {line}");
+        }
+        (var("LELEKA_ADAPT_MIN_COUNT", 2.0), var("LELEKA_ADAPT_MARGIN", 1.5), decay.0)
     })
+}
+
+/// Default of `LELEKA_ADAPT_DECAY` (generate.cpp's constant).
+const ADAPT_DECAY_DEFAULT: f32 = 0.7;
+
+/// `LELEKA_ADAPT_DECAY` must lie in 0..=1 (upstream 4a7e373d): above 1 the usage counts grow without end (inf after a few hundred
+/// adaptations) and the swap gains turn NaN, which breaks the swap sort; below 0 the counts flip sign. Anything else (out of range,
+/// not a finite number) falls back to the default, with the line to log. Unset gives the default silently.
+fn adapt_decay(raw: Option<&str>) -> (f32, Option<String>) {
+    let Some(text) = raw else { return (ADAPT_DECAY_DEFAULT, None) };
+    match text.trim().parse::<f32>() {
+        Ok(v) if v.is_finite() && (0.0..=1.0).contains(&v) => (v, None),
+        _ => (
+            ADAPT_DECAY_DEFAULT,
+            Some(format!("LELEKA_ADAPT_DECAY={text:?} is outside 0..1; using {ADAPT_DECAY_DEFAULT}")),
+        ),
+    }
 }
 
 /// generate.cpp `adapt`'s ranking over `usage[l * 512 + e]`: per layer the non-resident experts routed at
@@ -1247,6 +1268,31 @@ pub(in crate::qwen_forward) fn refill_defer_enabled() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adapt_decay_outside_zero_to_one_falls_back_to_the_default_with_a_line() {
+        // unset: the default, no line
+        assert_eq!(adapt_decay(None), (0.7, None));
+        // inside 0..=1 (both ends included): taken as given
+        for (text, want) in [("0", 0.0), ("0.25", 0.25), (" 0.9 ", 0.9), ("1", 1.0), ("1.0", 1.0)] {
+            assert_eq!(adapt_decay(Some(text)), (want, None), "{text}");
+        }
+        // above 1 (counts grow without end), below 0 (counts flip sign), not finite, not a number: default plus a line naming the knob
+        for text in ["1.0001", "2", "1e30", "-0.1", "-1", "inf", "-inf", "NaN", "", "fast"] {
+            let (value, line) = adapt_decay(Some(text));
+            assert_eq!(value, 0.7, "{text}");
+            assert!(line.is_some_and(|l| l.contains("LELEKA_ADAPT_DECAY")), "{text}");
+        }
+        // the decayed usage of a value in range stays finite however many adaptations ran; one above 1 would not
+        let mut kept = 8.0_f32;
+        let mut grown = 8.0_f32;
+        for _ in 0..1000 {
+            kept *= adapt_decay(Some("0.9")).0;
+            grown *= 1.5;
+        }
+        assert!(kept.is_finite() && kept < 8.0);
+        assert!(grown.is_infinite());
+    }
 
     #[test]
     fn the_default_reserves_keep_more_free_vram_at_decode_than_vanilla_runs_with() {
