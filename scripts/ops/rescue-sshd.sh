@@ -50,9 +50,9 @@ copy_bin() {  # copy a binary and its shared libraries into the chroot, same pat
 }
 
 teardown() {
-  pkill -f "sshd_config -E /rescue.log" 2>/dev/null || true
+  pkill -f "sshd_config -E /[r]escue.log" 2>/dev/null || true
   sleep 1
-  pkill -9 -f "sshd_config -E /rescue.log" 2>/dev/null || true
+  pkill -9 -f "sshd_config -E /[r]escue.log" 2>/dev/null || true
   local t
   while read -r t; do mount --make-rprivate "$t" 2>/dev/null || true; done < <(awk -v r="$R" 'index($2, r)==1 {print $2}' /proc/mounts)
   while read -r t; do umount -l "$t" 2>/dev/null || true; done < <(awk -v r="$R" 'index($2, r)==1 {print $2}' /proc/mounts | sort -r)
@@ -76,9 +76,8 @@ build() {
   chroot "$R" /usr/bin/busybox --install -s /bin 2>/dev/null || { for a in ls cat dmesg ps free df sync mount umount dd grep tail head sleep sh sysctl; do ln -sf /usr/bin/busybox "$R/bin/$a"; done; }
   ln -sf /usr/bin/bash "$R/bin/bash"
   # identity and keys (copied once, no disk access later)
-  getent passwd root sshd > "$R/etc/passwd"
-  sed -i 's|^root:\([^:]*\):\([^:]*\):\([^:]*\):\([^:]*\):[^:]*:[^:]*$|root:::::/root:/bin/bash|' "$R/etc/passwd"
-  getent group root nogroup sshd > "$R/etc/group" 2>/dev/null || true
+  { echo 'root:x:0:0:root:/root:/bin/bash'; getent passwd sshd; } > "$R/etc/passwd"
+  { echo 'root:x:0:'; getent group nogroup sshd; } > "$R/etc/group" 2>/dev/null || true
   printf 'passwd: files
 group: files
 shadow: files
@@ -154,7 +153,7 @@ WantedBy=multi-user.target
 EOF
     systemctl daemon-reload; systemctl enable leleka-rescue-sshd.service; systemctl restart leleka-rescue-sshd.service ;;
   check)
-    pid=$(pgrep -f "sshd_config -E /rescue.log" | head -1)
+    pid=$(pgrep -f "sshd_config -E /[r]escue.log" | head -1)
     [ -n "$pid" ] || { echo "rescue sshd is not running"; exit 1; }
     echo "rescue sshd pid $pid; files it maps or holds open outside tmpfs/proc/dev (must be empty):"
     { awk '{print $6}' /proc/$pid/maps | grep '^/' | sort -u; ls -l /proc/$pid/fd | awk '{print $NF}' | grep '^/' | sort -u; } \

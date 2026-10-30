@@ -16,7 +16,7 @@ S=${1:-600}
 if [ "$(id -u)" -ne 0 ]; then echo "run as root (sudo)" >&2; exit 1; fi
 case "$S" in ''|*[!0-9]*) echo "seconds must be a number" >&2; exit 2;; esac
 [ "$S" -ge 60 ] && [ "$S" -le 1800 ] || { echo "seconds must be 60..1800" >&2; exit 2; }
-pgrep -f "^/usr/sbin/sshd -D -e -f /etc/ssh/sshd_config -E /rescue.log" >/dev/null || { echo "rescue sshd is not running: run rescue-sshd.sh --build first" >&2; exit 1; }
+pgrep -f "sshd_config -E /[r]escue.log" >/dev/null || { echo "rescue sshd is not running: run rescue-sshd.sh --build first" >&2; exit 1; }
 command -v fsfreeze >/dev/null || { echo "fsfreeze not found" >&2; exit 1; }
 cp "$(command -v fsfreeze)" /run/rescue/bin/fsfreeze 2>/dev/null || true   # so the rescue shell can thaw by hand (its libs are already there for most libc-only tools)
 for m in /data /; do
