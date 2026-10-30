@@ -1,0 +1,92 @@
+# Tool-call corpus: which specimens the parser reads
+
+The Strata upstream keeps a corpus of 49 model outputs for its tool-call and reasoning parser (`serve/test_tool_corpus.py`) and a
+file of quoted-call value shapes (`serve/test_quoted_call_values.py`), both MIT licensed. They are ported as
+`control-plane/tests/fixtures/tool_corpus/specimens.json` (provenance and licence in `NOTICE.md` next to it) and run by
+`control-plane/tests/tool_corpus.rs` against `control-plane/src/tool_output.rs`. This page records which of them the parser reads
+as upstream expects, stage by stage, so a fix can be shown to change the result it claims to change.
+
+Origin of the question: upstream issue #4078 (a string argument that quotes a tool call is cut at the quoted text), and #4427,
+#4077, #3796 and #3972 (calls that upstream now recovers instead of failing the turn). The probe that confirmed the truncation is in
+`docs/upstream-review/cpu-and-platform.md` on branch `claude/upstream-review-cpu`, section 8.
+
+## How the specimens are read
+
+* A specimen is the text a model wrote, the tools the request declared, and what a client must get back: the calls (name and
+  arguments), the answer text and the reasoning text. The 8 `dsml-*` specimens are DeepSeek-V4.1's DSML form, which this repository
+  does not parse; they are skipped (41 of 49 are run).
+* Whole: `tool_output::parse_complete` on the answer. This is the path of every request that reasons (the reasoning split of
+  `responses.rs::decode_generation` is reproduced by hand in the test) and of non-streamed requests.
+* Streamed: `tool_output::Incremental` fed in pieces of 1, 3 and 7 characters and cut in two at every character boundary. This is the path of a
+  streamed request that does not reason. Every cut must give the same calls and text.
+* Not compared: upstream's counters (`unread`, `notes`) and the ids of calls. Text is compared after trimming.
+* A specimen marked `length` ended at the token limit; the test treats it like the others (our code parses the answer whatever the finish reason).
+* The test is strict both ways: a specimen that fails and is not listed in `KNOWN_FAILURES` fails the test, and so does a listed one that
+  passes. Run `TOOL_CORPUS_TABLE=1 cargo test --release -p strata-control --test tool_corpus -- --nocapture` to print the table.
+
+## Result by stage
+
+| stage | specimens read as upstream expects (of 41) |
+| --- | --- |
+| main (before) | 11 |
+
+## Specimens
+
+`ok`: the calls, the answer text and the reasoning text are what upstream expects, whole and in every streamed cut. A reason is the first difference found at the final stage shown. `recover` marks specimens upstream reads only with `tool_call_recovery` on.
+
+| specimen | what it is | recover | main (before) | first difference at the last stage |
+| --- | --- | --- | --- | --- |
+| `4427-todos-valid` | #4427 first example (the Harness todo_write call) |  | ok |  |
+| `4427-todos-stray-items` | #4427 second example: `"status": "pending", "in_progress", "pending": false` |  | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-single-quotes` | #4427 shape: Python quotes |  | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-trailing-comma-and-open-bracket` | #4427 shape: a cut array |  | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-json-string-of-an-array` | #4427 shape: the array written as a JSON string |  | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-not-json-stays-text` | #4427: text that is no array stays the text it is |  | ok |  |
+| `4427-one-line` | #4427: the tags on one line |  | ok |  |
+| `4427-one-line-in-thinking` | #4427: written inside the thinking, the turn ends on it |  | FAIL | whole: error: reasoning ended without </think> |
+| `4078-nested-call` | #4078: a value holding a whole call |  | FAIL | whole: calls: got write_file want write_file |
+| `4078-reopened-parameter` | #4078: a value that reopens its own parameter |  | FAIL | whole: error: duplicate tool parameter: content |
+| `4078-heredoc` | #4078: a heredoc that prints a quoted call |  | FAIL | whole: calls: got bash want bash |
+| `4078-call-format-in-a-file` | #210: a file that documents the format |  | ok |  |
+| `4077-stray-think-line` | #4077: the model quoted the closing tag at a line start |  | FAIL | whole: content differs |
+| `4077-stray-think-in-a-fence` | #4077: the quote sat in a code fence, so the fence closes in the 'answer' |  | FAIL | whole: content differs |
+| `4077-stray-think-after-a-backtick` | #4077: an open backtick |  | FAIL | whole: content differs |
+| `4077-quoted-think-stays-reasoning` | #537: a closing tag after a backtick is still reasoning (control) |  | FAIL | whole: content differs |
+| `4077-closer-in-the-answer-text-is-kept-mid-line` | a closing tag inside a sentence of the answer is text (control) |  | ok |  |
+| `4077-no-second-closer-is-the-normal-case` | control |  | ok |  |
+| `qwen-one-call` | the template's own form |  | ok |  |
+| `qwen-int-argument` | a declared integer |  | ok |  |
+| `qwen-after-thinking` | the normal agent turn |  | ok |  |
+| `qwen-call-in-the-thinking` | #804: the turn ends inside the thinking, on the call |  | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-three-calls` | parallel calls, one wrapper each |  | ok |  |
+| `qwen-calls-with-prose-between` | prose between calls |  | ok |  |
+| `qwen-three-calls-in-the-thinking` | #804: two calls at the end of the thinking |  | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-function-close-left-out` | #4427 shape: no </function> (PR #3960's Coder-L slip) |  | FAIL | whole: error: tool parameter is incomplete |
+| `qwen-function-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-wrapper-close-left-out` | the output ends on </function> (the server always streams) |  | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-wrapper-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-wrapper-close-left-out-two-calls` | a following opener confirms the missing closer |  | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-wrapper-close-left-out-two-calls-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-undeclared-name-is-text` | by design: a call for a tool the request did not declare comes back as text (and is counted) |  | FAIL | whole: error: undeclared function in tool call: format_disk |
+| `qwen-cut-inside-a-value` | an unterminated tag: the output stopped at the token limit; no call |  | FAIL | whole: error: tool parameter is incomplete |
+| `qwen-cut-inside-the-opener` | cut inside the name |  | FAIL | whole: error: tool call function name is incomplete |
+| `qwen-cut-after-function-close-on-length` | a turn cut by the token limit is not a natural stop: no call |  | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-quoted-in-a-fence` | #1058: a call in a code fence is a quote |  | FAIL | whole: calls: got read want |
+| `qwen-prose-names-the-format` | prose that names the tag |  | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-parameter-as-opener` | corpus 300dfba2 (x11) | yes | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-json-in-the-wrapper` | corpus 5e847539 (x6) | yes | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-bare-function` | corpus 395efd4c / 6e71eed4 (x5 each) | yes | FAIL | whole: calls: got  want write |
+| `drift-batch-in-one-wrapper` | corpus 0912870b / 51b155c9 | yes | FAIL | whole: error: tool call is missing </tool_call> |
+
+## Quoted-call value shapes (`serve/test_quoted_call_values.py`)
+
+Six string-argument shapes, each read whole and streamed in pieces of 1, 7 and everything; the argument must come back exact and no text may leak.
+
+| shape | main (before) |
+| --- | --- |
+| quoted call | FAIL |
+| quoted call at the end | FAIL |
+| heredoc | FAIL |
+| repeated parameter | FAIL |
+| unclosed opener in prose | ok |
+| unclosed opener in code | ok |
