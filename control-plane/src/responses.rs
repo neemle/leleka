@@ -1442,8 +1442,9 @@ pub async fn create(
     let tokenizer_for_decode = tokenizer.clone();
     let thinking = reasoning_enabled(&request, tokenizer.family());
     let finish = done.finish;
+    let flat_tools = flat_tools(&request);
     let output = match tokio::task::spawn_blocking(move || {
-        decode_generation(tokenizer_for_decode.as_ref(), &output_ids, thinking, finish)
+        decode_generation_with(tokenizer_for_decode.as_ref(), &output_ids, thinking, finish, &flat_tools)
     })
     .await
     {
@@ -1482,7 +1483,7 @@ pub async fn create(
             output.answer
         )
     });
-    let (items, reasoning_tokens) = match decoded_items(&request, output, &id) {
+    let (items, reasoning_tokens) = match decoded_items(&request, output, &id, finish != Finish::Length) {
         Ok(items) => items,
         Err(message) => {
             log_generation_failure(&message);
@@ -1546,10 +1547,21 @@ pub async fn create(
     }
 }
 
+#[cfg(test)]
 fn parse_output_items(
     request: &CreateRequest,
     output: String,
     id: &str,
+) -> Result<Vec<OutputItem>, String> {
+    parse_output_items_after(request, output, id, false)
+}
+
+/// `natural_stop`: the generation ended by itself and not at the token limit, so a call that ends the text on `</function>` is whole.
+fn parse_output_items_after(
+    request: &CreateRequest,
+    output: String,
+    id: &str,
+    natural_stop: bool,
 ) -> Result<Vec<OutputItem>, String> {
     if request.tools.is_empty() {
         return Ok(vec![OutputItem::Text {
@@ -1557,7 +1569,10 @@ fn parse_output_items(
         }]);
     }
     let catalog = Catalog::new(&request.tools)?;
-    let mut items = tool_output::parse_complete(&output, &catalog.flat)?
+    let parsed = tool_output::parse_with(&output, &catalog.flat, tool_output::Options { natural_stop })?;
+    log_tool_notes(&parsed.notes);
+    let mut items = parsed
+        .segments
         .into_iter()
         .enumerate()
         .map(|(index, segment)| match segment {
@@ -1575,6 +1590,18 @@ fn parse_output_items(
         });
     }
     Ok(items)
+}
+
+/// The request's tool declarations in the form the parser reads; none when the request declares no tools.
+fn flat_tools(request: &CreateRequest) -> Vec<Value> {
+    Catalog::new(&request.tools).map(|catalog| catalog.flat).unwrap_or_default()
+}
+
+/// A tool call that was accepted although the template form was not followed is never silent: it is logged here.
+fn log_tool_notes(notes: &tool_output::Notes) {
+    if !notes.is_empty() {
+        crate::elog!("tool call accepted beyond the template form ({notes})");
+    }
 }
 
 fn reasoning_effort(request: &CreateRequest) -> Result<Effort, (&'static str, &'static str)> {
@@ -1628,11 +1655,23 @@ struct DecodedGeneration {
     reasoning_tokens: u64,
 }
 
+#[cfg(test)]
 fn decode_generation(
     tokenizer: &dyn TextCodec,
     ids: &[u32],
     reasoning: bool,
     finish: Finish,
+) -> Result<DecodedGeneration, String> {
+    decode_generation_with(tokenizer, ids, reasoning, finish, &[])
+}
+
+/// `tools`: the flat declarations of the request, to tell a call the reasoning ends on from one it only quotes.
+fn decode_generation_with(
+    tokenizer: &dyn TextCodec,
+    ids: &[u32],
+    reasoning: bool,
+    finish: Finish,
+    tools: &[Value],
 ) -> Result<DecodedGeneration, String> {
     let bytes = decode_all(tokenizer, ids)?;
     if !reasoning {
@@ -1646,6 +1685,28 @@ fn decode_generation(
     let boundary = bytes.windows(marker.len()).position(|part| part == marker);
     let Some(boundary) = boundary else {
         if finish != Finish::Length {
+            // The model stopped by itself without closing its reasoning. If the text ends on whole tool calls of declared
+            // tools, the reasoning is what comes before them and they are the answer; otherwise the turn is malformed.
+            // (The calls were already streamed as reasoning text; the reasoning item here ends before them.)
+            let text = String::from_utf8_lossy(&bytes);
+            if let Some(at) = tool_output::calls_at_end(&text, tools) {
+                crate::elog!("tool call accepted beyond the template form (written inside the reasoning, no </think>)");
+                let mut consumed = 0;
+                let mut reasoning_tokens = 0;
+                let mut decoder = tokenizer.decoder();
+                for id in ids {
+                    if consumed >= at {
+                        break;
+                    }
+                    consumed += decoder.push(*id)?.len();
+                    reasoning_tokens += 1;
+                }
+                return Ok(DecodedGeneration {
+                    answer: text[at..].to_owned(),
+                    reasoning: Some((text[..at].to_owned(), true)),
+                    reasoning_tokens,
+                });
+            }
             return Err("reasoning ended without </think>".into());
         }
         return Ok(DecodedGeneration {
@@ -1680,6 +1741,7 @@ fn decoded_items(
     request: &CreateRequest,
     decoded: DecodedGeneration,
     id: &str,
+    natural_stop: bool,
 ) -> Result<(Vec<OutputItem>, u64), String> {
     let mut items = Vec::new();
     let mut reasoning_incomplete = false;
@@ -1691,7 +1753,7 @@ fn decoded_items(
         reasoning_incomplete = !complete;
     }
     if !reasoning_incomplete {
-        items.extend(parse_output_items(request, decoded.answer, id)?);
+        items.extend(parse_output_items_after(request, decoded.answer, id, natural_stop)?);
     }
     Ok((items, decoded.reasoning_tokens))
 }
@@ -2497,8 +2559,9 @@ fn stream_live_buffered(
                 if !delta.is_empty() && !send_stream_event(&sender, &mut sequence, "response.reasoning_text.delta", json!({"response_id":id,"item_id":reasoning_id,"output_index":0,"content_index":0,"delta":delta})).await { return; }
             }
             let post_decode = crate::stage_trace::span("post_decode");
+            let flat_tools = flat_tools(&request);
             let decoded = tokio::task::spawn_blocking(move || {
-                decode_generation(tokenizer.as_ref(), &tokens, thinking, done.finish)
+                decode_generation_with(tokenizer.as_ref(), &tokens, thinking, done.finish, &flat_tools)
             })
             .await
             .map_err(|e| e.to_string())
@@ -2506,7 +2569,7 @@ fn stream_live_buffered(
             drop(post_decode);
             let post_assemble = crate::stage_trace::span("post_assemble");
             let assembled = decoded
-                .and_then(|output| decoded_items(&request, output, &id))
+                .and_then(|output| decoded_items(&request, output, &id, done.finish != Finish::Length))
                 .and_then(|(items, reasoning_tokens)| {
                     ResponseTrace::build_with_terminal(
                         &request,
@@ -2810,9 +2873,10 @@ fn stream_live_tools(
         if let Some(value) = done.filter(|value| value.finish != Finish::Cancel) {
             let remaining = drain_utf8(&mut pending_bytes, true);
             let parsed = parser.feed(&remaining).and_then(|mut segments| {
-                segments.extend(parser.finish()?);
+                segments.extend(parser.finish_after(value.finish != Finish::Length)?);
                 Ok(segments)
             });
+            log_tool_notes(parser.notes());
             match parsed {
                 Ok(segments) => {
                     for segment in segments {
@@ -5279,6 +5343,40 @@ mod tests {
             assert_eq!(decoded.answer, "4");
             assert_eq!(decoded.reasoning_tokens, if special { 8 } else { 15 });
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_stop_without_think_close_that_ends_on_a_declared_call_is_reasoning_then_the_call() {
+        let (tokenizer, root) = test_tokenizer();
+        let tools = [json!({"name":"lookup","parameters":{"properties":{"city":{"type":"string"}}}})];
+        let call = "<tool_call>
+<function=lookup>
+<parameter=city>
+Oslo
+</parameter>
+</function>
+</tool_call>";
+        let ids = tokenizer.encode(&format!("Plan: look it up.
+
+{call}"), false).unwrap();
+        // the same tokens without a call stay the old failure; a token-limit stop never takes the calls
+        let err = decode_generation_with(tokenizer.as_ref(), &tokenizer.encode("No call here", false).unwrap(), true, Finish::Stop, &tools);
+        assert_eq!(err.err().as_deref(), Some("reasoning ended without </think>"));
+        let decoded = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &tools).unwrap();
+        assert_eq!(decoded.reasoning, Some(("Plan: look it up.
+
+".into(), true)));
+        assert_eq!(decoded.answer, call);
+        assert!(decoded.reasoning_tokens > 0 && decoded.reasoning_tokens < ids.len() as u64);
+        let undeclared = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Stop, &[]);
+        assert!(undeclared.is_err());
+        let limited = decode_generation_with(tokenizer.as_ref(), &ids, true, Finish::Length, &tools).unwrap();
+        assert_eq!(limited.reasoning.as_ref().map(|r| r.1), Some(false));
+        let request = make_request(json!({"tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}));
+        let (items, _) = decoded_items(&request, decoded, "resp_x_1", true).unwrap();
+        assert!(matches!(items[0], OutputItem::Reasoning { complete: true, .. }));
+        assert!(matches!(&items[1], OutputItem::FunctionCall { name, .. } if name == "lookup"));
         fs::remove_dir_all(root).unwrap();
     }
 

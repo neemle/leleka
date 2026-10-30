@@ -13,7 +13,7 @@
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use strata_control::tool_output::{Incremental, Segment, parse_complete};
+use strata_control::tool_output::{Incremental, Options, Segment, calls_at_end, parse_complete, parse_with};
 
 struct Specimen {
     name: String,
@@ -69,7 +69,7 @@ struct Seen {
     reasoning: String,
 }
 
-/// What `responses.rs::decode_generation` does with the bytes of a reasoning request (kept in step with it by hand).
+/// What `responses.rs::decode_generation_with` does with the bytes of a reasoning request (kept in step with it by hand).
 fn split_reasoning(spec: &Specimen) -> Result<(String, String), String> {
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));
@@ -82,7 +82,10 @@ fn split_reasoning(spec: &Specimen) -> Result<(String, String), String> {
                 .to_owned(),
         )),
         None if spec.length => Ok((spec.text.clone(), String::new())),
-        None => Err("reasoning ended without </think>".into()),
+        None => match calls_at_end(&spec.text, &spec.tools) {
+            Some(at) => Ok((spec.text[..at].to_owned(), spec.text[at..].to_owned())),
+            None => Err("reasoning ended without </think>".into()),
+        },
     }
 }
 
@@ -104,7 +107,8 @@ fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {
 
 fn whole(spec: &Specimen) -> Result<Seen, String> {
     let (reasoning, answer) = split_reasoning(spec)?;
-    Ok(seen(reasoning, parse_complete(&answer, &spec.tools)?))
+    let options = Options { natural_stop: !spec.length };
+    Ok(seen(reasoning, parse_with(&answer, &spec.tools, options)?.segments))
 }
 
 fn streamed(spec: &Specimen, cuts: &[usize]) -> Result<Seen, String> {
@@ -115,7 +119,7 @@ fn streamed(spec: &Specimen, cuts: &[usize]) -> Result<Seen, String> {
         segments.extend(parser.feed(&spec.text[from..to])?);
         from = to;
     }
-    segments.extend(parser.finish()?);
+    segments.extend(parser.finish_after(!spec.length)?);
     Ok(seen(String::new(), segments))
 }
 
@@ -185,23 +189,12 @@ fn verdict(spec: &Specimen) -> Option<String> {
 /// Specimens this parser does not read as upstream does. Keep `docs/tool-call-corpus.md` in step.
 const KNOWN_FAILURES: &[&str] = &[
     "4427-todos-stray-items",
-    "4427-todos-single-quotes",
     "4427-todos-trailing-comma-and-open-bracket",
     "4078-reopened-parameter",
-    "4427-todos-json-string-of-an-array",
-    "4427-one-line-in-thinking",
     "4077-stray-think-line",
     "4077-stray-think-in-a-fence",
     "4077-stray-think-after-a-backtick",
     "4077-quoted-think-stays-reasoning",
-    "qwen-call-in-the-thinking",
-    "qwen-three-calls-in-the-thinking",
-    "qwen-function-close-left-out",
-    "qwen-function-close-left-out-in-thinking",
-    "qwen-wrapper-close-left-out",
-    "qwen-wrapper-close-left-out-in-thinking",
-    "qwen-wrapper-close-left-out-two-calls",
-    "qwen-wrapper-close-left-out-two-calls-in-thinking",
     "qwen-undeclared-name-is-text",
     "qwen-cut-inside-a-value",
     "qwen-cut-inside-the-opener",
