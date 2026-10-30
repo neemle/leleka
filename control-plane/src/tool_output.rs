@@ -14,6 +14,9 @@ pub struct Incremental<'a> {
     buffer: String,
     in_call: bool,
     after_call: bool,
+    /// Candidate call ends (`</tool_call>`) before this offset of the buffer were tried and are not the end of the call; the
+    /// text before a candidate does not change when more arrives, so they are not tried again.
+    tried: usize,
 }
 
 impl<'a> Incremental<'a> {
@@ -23,6 +26,7 @@ impl<'a> Incremental<'a> {
             buffer: String::new(),
             in_call: false,
             after_call: false,
+            tried: 0,
         }
     }
 
@@ -40,7 +44,7 @@ impl<'a> Incremental<'a> {
                 if self.buffer.len() > 16 * 1024 * 1024 {
                     return Err("tool call exceeds the 16 MiB streaming buffer".into());
                 }
-                let mut search = 0;
+                let mut search = self.tried;
                 let mut completed = None;
                 while let Some(relative) = self.buffer[search..].find("</tool_call>") {
                     let end = search + relative + "</tool_call>".len();
@@ -55,10 +59,12 @@ impl<'a> Incremental<'a> {
                     search = end;
                 }
                 let Some((end, call)) = completed else {
+                    self.tried = search;
                     break;
                 };
                 out.push(call);
                 self.buffer.drain(..end);
+                self.tried = 0;
                 self.in_call = false;
                 self.after_call = true;
             } else if let Some(start) = self.buffer.find("<tool_call>") {
@@ -67,6 +73,7 @@ impl<'a> Incremental<'a> {
                     out.push(Segment::Text(prefix.to_owned()));
                 }
                 self.buffer.drain(..start + "<tool_call>".len());
+                self.tried = 0;
                 self.in_call = true;
             } else {
                 let mut safe = self.buffer.len() - held_tag_prefix(&self.buffer, "<tool_call>");
@@ -260,17 +267,94 @@ fn parameter_value(raw: &str, declared: Option<&Value>) -> Value {
     parsed
 }
 
+/// Where a parameter value in `text` (which starts at the value) ends: the first `</parameter>` that is followed, after
+/// whitespace, by the next `<parameter=` or by `</function>`. The same text inside a value (a file that documents the call
+/// format) is part of the value, and so is a close that belongs to a call the value itself quotes (upstream #4078): a
+/// `</parameter>` counts only when the quoted openers (`<function=NAME>` followed by `<parameter=` or `</function>`) before it
+/// are no more than the `</function>` closers before it. A value that reopens its own parameter (`</parameter><parameter=NAME>`
+/// of the same name) still ends at the first close: that text is indistinguishable from a parameter written twice, which is
+/// refused (`duplicate tool parameter`) rather than merged into one argument.
 fn find_parameter_end(text: &str) -> Option<usize> {
+    let mut balance = QuoteBalance::new(text);
     let mut search = 0;
     while let Some(relative) = text[search..].find("</parameter>") {
         let at = search + relative;
-        let after = text[at + "</parameter>".len()..].trim_start();
-        if after.starts_with("<parameter=") || after.starts_with("</function>") {
-            return Some(at);
+        if balance.opened_before(at) <= balance.closed_before(at) {
+            let after = text[at + "</parameter>".len()..].trim_start();
+            if after.starts_with("<parameter=") || after.starts_with("</function>") {
+                return Some(at);
+            }
         }
         search = at + 1;
     }
     None
+}
+
+/// Counts, for increasing positions, the calls a value quotes: openers `<function=NAME>` that are followed by `<parameter=` or
+/// `</function>` (a bare `<function=` in prose or code is not one), and the `</function>` closers. Both cursors only move
+/// forward, so walking every `</parameter>` candidate of a value costs one pass over it.
+struct QuoteBalance<'a> {
+    text: &'a str,
+    opener_at: usize,
+    openers: usize,
+    closer_at: usize,
+    closers: usize,
+}
+
+impl<'a> QuoteBalance<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, opener_at: 0, openers: 0, closer_at: 0, closers: 0 }
+    }
+
+    /// The end of a quoted opener that starts at `start` (`<function=`), or `None` when it is not one.
+    fn opener_end(&self, start: usize) -> Option<usize> {
+        let rest = &self.text[start + "<function=".len()..];
+        let name = rest.find(|c: char| c == '<' || c == '>' || c.is_whitespace())?;
+        if name == 0 || !rest[name..].starts_with('>') {
+            return None;
+        }
+        let after = &rest[name + 1..];
+        let follower = after.trim_start();
+        let skipped = after.len() - follower.len();
+        let token = if follower.starts_with("<parameter=") {
+            "<parameter=".len()
+        } else if follower.starts_with("</function>") {
+            "</function>".len()
+        } else {
+            return None;
+        };
+        Some(start + "<function=".len() + name + 1 + skipped + token)
+    }
+
+    /// Quoted openers that end at or before `at`.
+    fn opened_before(&mut self, at: usize) -> usize {
+        while let Some(relative) = self.text[self.opener_at..].find("<function=") {
+            let start = self.opener_at + relative;
+            match self.opener_end(start) {
+                Some(end) if end <= at => {
+                    self.openers += 1;
+                    self.opener_at = end;
+                }
+                Some(_) => break,
+                None if start + "<function=".len() > at => break,
+                None => self.opener_at = start + 1,
+            }
+        }
+        self.openers
+    }
+
+    /// `</function>` closers that end at or before `at`.
+    fn closed_before(&mut self, at: usize) -> usize {
+        while let Some(relative) = self.text[self.closer_at..].find("</function>") {
+            let end = self.closer_at + relative + "</function>".len();
+            if end > at {
+                break;
+            }
+            self.closers += 1;
+            self.closer_at = end;
+        }
+        self.closers
+    }
 }
 
 #[cfg(test)]
@@ -446,5 +530,31 @@ mod tests {
         cut.feed("<tool_call><function=write><parameter=content>half")
             .unwrap();
         assert!(cut.finish().is_err());
+    }
+
+    #[test]
+    fn a_quoted_call_in_a_value_does_not_end_the_value_and_a_cut_outer_call_is_not_published() {
+        let tools = [json!({"name":"write","parameters":{"properties":{"path":{"type":"string"},"content":{"type":"string"}}}})];
+        let quoted =
+            "<tool_call>\n<function=write>\n<parameter=path>\nx.txt\n</parameter>\n</function>\n</tool_call>";
+        let content = format!("transcript:\n{quoted}\nafter");
+        let call = |tail: &str| {
+            format!("<tool_call>\n<function=write>\n<parameter=path>\np.txt\n</parameter>\n<parameter=content>\n{content}{tail}")
+        };
+        let whole = call("\n</parameter>\n</function>\n</tool_call>");
+        assert_eq!(
+            parse_complete(&whole, &tools).unwrap(),
+            vec![Segment::Call { name: "write".into(), arguments: json!({"path":"p.txt","content":content}) }]
+        );
+        // the outer call was cut (token limit) right after the quoted one: the quoted call's closers must not end the value,
+        // or a truncated write would be published as a whole call
+        let cut = format!("<tool_call>\n<function=write>\n<parameter=path>\np.txt\n</parameter>\n<parameter=content>\ntranscript:\n{quoted}");
+        assert!(parse_complete(&cut, &tools).is_err());
+        let mut parser = Incremental::new(&tools);
+        assert_eq!(parser.feed(&cut).unwrap(), vec![]);
+        assert!(parser.finish().is_err());
+        // a parameter written twice stays refused, not merged into one argument
+        let twice = "<tool_call><function=write><parameter=content>a\n</parameter>\n<parameter=content>\nb</parameter></function></tool_call>";
+        assert!(parse_complete(twice, &tools).unwrap_err().contains("duplicate tool parameter: content"));
     }
 }

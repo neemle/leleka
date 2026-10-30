@@ -187,11 +187,9 @@ const KNOWN_FAILURES: &[&str] = &[
     "4427-todos-stray-items",
     "4427-todos-single-quotes",
     "4427-todos-trailing-comma-and-open-bracket",
+    "4078-reopened-parameter",
     "4427-todos-json-string-of-an-array",
     "4427-one-line-in-thinking",
-    "4078-nested-call",
-    "4078-reopened-parameter",
-    "4078-heredoc",
     "4077-stray-think-line",
     "4077-stray-think-in-a-fence",
     "4077-stray-think-after-a-backtick",
@@ -365,12 +363,7 @@ fn quoted_value_failures() -> Vec<(&'static str, String)> {
 }
 
 /// Value shapes that are not yet read exactly (strict both ways, like `KNOWN_FAILURES`).
-const KNOWN_QUOTED_FAILURES: &[&str] = &[
-    "quoted call",
-    "quoted call at the end",
-    "heredoc",
-    "repeated parameter",
-];
+const KNOWN_QUOTED_FAILURES: &[&str] = &["repeated parameter"];
 
 #[test]
 fn quoted_call_values_stay_exact() {

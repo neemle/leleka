@@ -29,64 +29,80 @@ Origin of the question: upstream issue #4078 (a string argument that quotes a to
 | stage | specimens read as upstream expects (of 41) |
 | --- | --- |
 | main (before) | 11 |
+| after 2 | 13 |
 
 ## Specimens
 
 `ok`: the calls, the answer text and the reasoning text are what upstream expects, whole and in every streamed cut. A reason is the first difference found at the final stage shown. `recover` marks specimens upstream reads only with `tool_call_recovery` on.
 
-| specimen | what it is | recover | main (before) | first difference at the last stage |
-| --- | --- | --- | --- | --- |
-| `4427-todos-valid` | #4427 first example (the Harness todo_write call) |  | ok |  |
-| `4427-todos-stray-items` | #4427 second example: `"status": "pending", "in_progress", "pending": false` |  | FAIL | whole: calls: got todo_write want todo_write |
-| `4427-todos-single-quotes` | #4427 shape: Python quotes |  | FAIL | whole: calls: got todo_write want todo_write |
-| `4427-todos-trailing-comma-and-open-bracket` | #4427 shape: a cut array |  | FAIL | whole: calls: got todo_write want todo_write |
-| `4427-todos-json-string-of-an-array` | #4427 shape: the array written as a JSON string |  | FAIL | whole: calls: got todo_write want todo_write |
-| `4427-todos-not-json-stays-text` | #4427: text that is no array stays the text it is |  | ok |  |
-| `4427-one-line` | #4427: the tags on one line |  | ok |  |
-| `4427-one-line-in-thinking` | #4427: written inside the thinking, the turn ends on it |  | FAIL | whole: error: reasoning ended without </think> |
-| `4078-nested-call` | #4078: a value holding a whole call |  | FAIL | whole: calls: got write_file want write_file |
-| `4078-reopened-parameter` | #4078: a value that reopens its own parameter |  | FAIL | whole: error: duplicate tool parameter: content |
-| `4078-heredoc` | #4078: a heredoc that prints a quoted call |  | FAIL | whole: calls: got bash want bash |
-| `4078-call-format-in-a-file` | #210: a file that documents the format |  | ok |  |
-| `4077-stray-think-line` | #4077: the model quoted the closing tag at a line start |  | FAIL | whole: content differs |
-| `4077-stray-think-in-a-fence` | #4077: the quote sat in a code fence, so the fence closes in the 'answer' |  | FAIL | whole: content differs |
-| `4077-stray-think-after-a-backtick` | #4077: an open backtick |  | FAIL | whole: content differs |
-| `4077-quoted-think-stays-reasoning` | #537: a closing tag after a backtick is still reasoning (control) |  | FAIL | whole: content differs |
-| `4077-closer-in-the-answer-text-is-kept-mid-line` | a closing tag inside a sentence of the answer is text (control) |  | ok |  |
-| `4077-no-second-closer-is-the-normal-case` | control |  | ok |  |
-| `qwen-one-call` | the template's own form |  | ok |  |
-| `qwen-int-argument` | a declared integer |  | ok |  |
-| `qwen-after-thinking` | the normal agent turn |  | ok |  |
-| `qwen-call-in-the-thinking` | #804: the turn ends inside the thinking, on the call |  | FAIL | whole: error: reasoning ended without </think> |
-| `qwen-three-calls` | parallel calls, one wrapper each |  | ok |  |
-| `qwen-calls-with-prose-between` | prose between calls |  | ok |  |
-| `qwen-three-calls-in-the-thinking` | #804: two calls at the end of the thinking |  | FAIL | whole: error: reasoning ended without </think> |
-| `qwen-function-close-left-out` | #4427 shape: no </function> (PR #3960's Coder-L slip) |  | FAIL | whole: error: tool parameter is incomplete |
-| `qwen-function-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
-| `qwen-wrapper-close-left-out` | the output ends on </function> (the server always streams) |  | FAIL | whole: error: tool call is missing </tool_call> |
-| `qwen-wrapper-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
-| `qwen-wrapper-close-left-out-two-calls` | a following opener confirms the missing closer |  | FAIL | whole: error: tool call is missing </tool_call> |
-| `qwen-wrapper-close-left-out-two-calls-in-thinking` | the same inside the thinking |  | FAIL | whole: error: reasoning ended without </think> |
-| `qwen-undeclared-name-is-text` | by design: a call for a tool the request did not declare comes back as text (and is counted) |  | FAIL | whole: error: undeclared function in tool call: format_disk |
-| `qwen-cut-inside-a-value` | an unterminated tag: the output stopped at the token limit; no call |  | FAIL | whole: error: tool parameter is incomplete |
-| `qwen-cut-inside-the-opener` | cut inside the name |  | FAIL | whole: error: tool call function name is incomplete |
-| `qwen-cut-after-function-close-on-length` | a turn cut by the token limit is not a natural stop: no call |  | FAIL | whole: error: tool call is missing </tool_call> |
-| `qwen-quoted-in-a-fence` | #1058: a call in a code fence is a quote |  | FAIL | whole: calls: got read want |
-| `qwen-prose-names-the-format` | prose that names the tag |  | FAIL | whole: error: tool call needs <function=NAME> |
-| `drift-parameter-as-opener` | corpus 300dfba2 (x11) | yes | FAIL | whole: error: tool call needs <function=NAME> |
-| `drift-json-in-the-wrapper` | corpus 5e847539 (x6) | yes | FAIL | whole: error: tool call needs <function=NAME> |
-| `drift-bare-function` | corpus 395efd4c / 6e71eed4 (x5 each) | yes | FAIL | whole: calls: got  want write |
-| `drift-batch-in-one-wrapper` | corpus 0912870b / 51b155c9 | yes | FAIL | whole: error: tool call is missing </tool_call> |
+| specimen | what it is | recover | main (before) | after 2 | first difference at the last stage |
+| --- | --- | --- | --- | --- | --- |
+| `4427-todos-valid` | #4427 first example (the Harness todo_write call) |  | ok | ok |  |
+| `4427-todos-stray-items` | #4427 second example: `"status": "pending", "in_progress", "pending": false` |  | FAIL | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-single-quotes` | #4427 shape: Python quotes |  | FAIL | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-trailing-comma-and-open-bracket` | #4427 shape: a cut array |  | FAIL | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-json-string-of-an-array` | #4427 shape: the array written as a JSON string |  | FAIL | FAIL | whole: calls: got todo_write want todo_write |
+| `4427-todos-not-json-stays-text` | #4427: text that is no array stays the text it is |  | ok | ok |  |
+| `4427-one-line` | #4427: the tags on one line |  | ok | ok |  |
+| `4427-one-line-in-thinking` | #4427: written inside the thinking, the turn ends on it |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `4078-nested-call` | #4078: a value holding a whole call |  | FAIL | ok |  |
+| `4078-reopened-parameter` | #4078: a value that reopens its own parameter |  | FAIL | FAIL | whole: error: duplicate tool parameter: content |
+| `4078-heredoc` | #4078: a heredoc that prints a quoted call |  | FAIL | ok |  |
+| `4078-call-format-in-a-file` | #210: a file that documents the format |  | ok | ok |  |
+| `4077-stray-think-line` | #4077: the model quoted the closing tag at a line start |  | FAIL | FAIL | whole: content differs |
+| `4077-stray-think-in-a-fence` | #4077: the quote sat in a code fence, so the fence closes in the 'answer' |  | FAIL | FAIL | whole: content differs |
+| `4077-stray-think-after-a-backtick` | #4077: an open backtick |  | FAIL | FAIL | whole: content differs |
+| `4077-quoted-think-stays-reasoning` | #537: a closing tag after a backtick is still reasoning (control) |  | FAIL | FAIL | whole: content differs |
+| `4077-closer-in-the-answer-text-is-kept-mid-line` | a closing tag inside a sentence of the answer is text (control) |  | ok | ok |  |
+| `4077-no-second-closer-is-the-normal-case` | control |  | ok | ok |  |
+| `qwen-one-call` | the template's own form |  | ok | ok |  |
+| `qwen-int-argument` | a declared integer |  | ok | ok |  |
+| `qwen-after-thinking` | the normal agent turn |  | ok | ok |  |
+| `qwen-call-in-the-thinking` | #804: the turn ends inside the thinking, on the call |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-three-calls` | parallel calls, one wrapper each |  | ok | ok |  |
+| `qwen-calls-with-prose-between` | prose between calls |  | ok | ok |  |
+| `qwen-three-calls-in-the-thinking` | #804: two calls at the end of the thinking |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-function-close-left-out` | #4427 shape: no </function> (PR #3960's Coder-L slip) |  | FAIL | FAIL | whole: error: tool parameter is incomplete |
+| `qwen-function-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-wrapper-close-left-out` | the output ends on </function> (the server always streams) |  | FAIL | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-wrapper-close-left-out-in-thinking` | the same inside the thinking |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-wrapper-close-left-out-two-calls` | a following opener confirms the missing closer |  | FAIL | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-wrapper-close-left-out-two-calls-in-thinking` | the same inside the thinking |  | FAIL | FAIL | whole: error: reasoning ended without </think> |
+| `qwen-undeclared-name-is-text` | by design: a call for a tool the request did not declare comes back as text (and is counted) |  | FAIL | FAIL | whole: error: undeclared function in tool call: format_disk |
+| `qwen-cut-inside-a-value` | an unterminated tag: the output stopped at the token limit; no call |  | FAIL | FAIL | whole: error: tool parameter is incomplete |
+| `qwen-cut-inside-the-opener` | cut inside the name |  | FAIL | FAIL | whole: error: tool call function name is incomplete |
+| `qwen-cut-after-function-close-on-length` | a turn cut by the token limit is not a natural stop: no call |  | FAIL | FAIL | whole: error: tool call is missing </tool_call> |
+| `qwen-quoted-in-a-fence` | #1058: a call in a code fence is a quote |  | FAIL | FAIL | whole: calls: got read want |
+| `qwen-prose-names-the-format` | prose that names the tag |  | FAIL | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-parameter-as-opener` | corpus 300dfba2 (x11) | yes | FAIL | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-json-in-the-wrapper` | corpus 5e847539 (x6) | yes | FAIL | FAIL | whole: error: tool call needs <function=NAME> |
+| `drift-bare-function` | corpus 395efd4c / 6e71eed4 (x5 each) | yes | FAIL | FAIL | whole: calls: got  want write |
+| `drift-batch-in-one-wrapper` | corpus 0912870b / 51b155c9 | yes | FAIL | FAIL | whole: error: tool call is missing </tool_call> |
 
 ## Quoted-call value shapes (`serve/test_quoted_call_values.py`)
 
 Six string-argument shapes, each read whole and streamed in pieces of 1, 7 and everything; the argument must come back exact and no text may leak.
 
-| shape | main (before) |
-| --- | --- |
-| quoted call | FAIL |
-| quoted call at the end | FAIL |
-| heredoc | FAIL |
-| repeated parameter | FAIL |
-| unclosed opener in prose | ok |
-| unclosed opener in code | ok |
+| shape | main (before) | after 2 |
+| --- | --- | --- |
+| quoted call | FAIL | ok |
+| quoted call at the end | FAIL | ok |
+| heredoc | FAIL | ok |
+| repeated parameter | FAIL | FAIL |
+| unclosed opener in prose | ok | ok |
+| unclosed opener in code | ok | ok |
+
+## What each stage changed
+
+* **after 2 (truncation fix).** A string argument that quotes a whole tool call is no longer cut at the quoted text.
+  `find_parameter_end` ends a value at the first `</parameter>` that is followed by the next `<parameter=` or `</function>` and
+  that is not inside a call the value quotes: the quoted openers (`<function=NAME>` then `<parameter=` or `</function>`) before it
+  must not outnumber the `</function>` closers before it. A bare `<function=` in prose or code does not count. Whole and streamed
+  reading agree. A call whose value quotes an opener and never closes it is now treated as unterminated (an error) instead of
+  being cut at the first plausible close; the previous behaviour would have published a truncated call whenever a long write
+  that quotes a call was itself cut by the token limit.
+  Not changed, on purpose: a value that reopens its own parameter (`4078-reopened-parameter`, the `repeated parameter` shape).
+  Upstream reads `</parameter><parameter=content>` inside a `content` value as text. Here it is the same bytes as a parameter
+  written twice, which `native_tools_sdet::unknown_incomplete_duplicate_or_late_invalid_call_refuses_entire_output` requires to
+  be refused; reading it as one value would merge two arguments of a malformed call into a corrupt one without an error. It
+  stays an error (`duplicate tool parameter`).
