@@ -5,7 +5,7 @@ set -uo pipefail
 # The replay runs the real Original serve stack in one process (no HTTP): greedy, recorded output length as the budget,
 # prints one `REPLAY #n ...` line per request and `REPLAY SUMMARY ... weighted_decode_tok_s=...`.
 source ~/work/gpu-runs/holder2/dec-common.sh 2>/dev/null || true   # LD_LIBRARY_PATH, asset paths, expert-tier environment
-A=$HOME/leleka-gates/assets; G=$HOME/work/gpu-runs
+A=/home/para/work/leleka/models/leleka-gates/assets; G=$HOME/work/gpu-runs
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json
 export LELEKA_STRA169_IQ3S_SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf

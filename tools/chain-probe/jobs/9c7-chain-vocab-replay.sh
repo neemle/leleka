@@ -5,7 +5,7 @@
 # Trimmed on the coordinator's decision: ONLY the CRM session (3 arms) plus one 6-prompt corpus arm with V3 (the Ukrainian prompt 3 tokens per round with the Cyrillic
 # union; the none / shipped numbers of the same corpus are in ledger job 9004, port-corpus-b / port-corpus-rt). Model job, 4 arms of ~7 min.
 set -uo pipefail
-A=$HOME/leleka-gates/assets; G=$HOME/work/gpu-runs
+A=/home/para/work/leleka/models/leleka-gates/assets; G=$HOME/work/gpu-runs
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json
 export LELEKA_STRA169_IQ3S_SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf

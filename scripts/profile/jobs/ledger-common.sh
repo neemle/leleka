@@ -3,7 +3,7 @@
 set -uo pipefail
 export PATH=$HOME/cuda-toolkits/13.2.2/bin:$PATH RUST_BACKTRACE=1
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 G=$HOME/work/gpu-runs
 LD=$HOME/work/ledger
 OUT=$LD/traces; mkdir -p $OUT

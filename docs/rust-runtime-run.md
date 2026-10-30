@@ -74,7 +74,7 @@ Templates: [`deploy/rust-runtime/`](../deploy/rust-runtime/) (`runtime.env.examp
 ## Commands (bring-up server paths)
 
 ```sh
-A=/home/para/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 S=$HOME/leleka-run                       # private state; staging must be mode 0700
 install -d -m 0700 "$S" "$S/mtp-staging"
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}

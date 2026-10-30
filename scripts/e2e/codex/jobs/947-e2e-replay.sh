@@ -1,7 +1,7 @@
 set -uo pipefail
 # claude/e2e: offline replay of the captured real Codex sessions (943b tic-tac-toe: conversation cache; 945 CRM: prefix cache auto)
 # through the Original serve stack in one process each: greedy, recorded output length as the budget. Reports weighted decode tok/s.
-A=$HOME/leleka-gates/assets; G=$HOME/work/gpu-runs
+A=/home/para/work/leleka/models/leleka-gates/assets; G=$HOME/work/gpu-runs
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 export LELEKA_STRA169_KAR_PROVENANCE=$A/qwen-iq3-s-l2-v4.kar.provenance.json
 export LELEKA_STRA169_IQ3S_SHARD0=$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf

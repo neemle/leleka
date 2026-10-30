@@ -2,11 +2,11 @@
 # teacher-forced reads + free requests) and port_run (the port's Original-serve smoke, forced pass + free pass).
 # Layout: $Q = ~/work/gpu-runs/quality (cases/, force/, runs/<label>/); scripts are copied there by the operator.
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 G=$HOME/work/gpu-runs
 Q=$G/quality
 PH=$G/baseline/profile.bin
-ORIG_BIN=${ORIG_BIN:-$HOME/leleka-gates/stra169-ladder/build-sm120/strata}
+ORIG_BIN=${ORIG_BIN:-/home/para/work/leleka/models/leleka-gates/stra169-ladder/build-sm120/strata}
 ALL17=O0,O1,O2,O3,O4,O5,Ob0,Ob3,Ob4,S0,S2,S3,A0,A2,A3,A4,A5
 mkdir -p $G/mtp-staging-own; chmod 700 $G/mtp-staging-own $Q/runs 2>/dev/null; mkdir -p $Q/runs
 mem_ok() { local avail; avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); echo "MemAvailable GiB: $avail"; [ "$avail" -ge ${1:-60} ]; }

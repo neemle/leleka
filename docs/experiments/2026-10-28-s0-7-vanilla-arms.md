@@ -128,7 +128,7 @@ export STRATA_DECODE_TIMING=1 STRATA_VERIFY_PROFILE=1
 # arm (b) adds:      export STRATA_ROUTE_TAIL_SKIP=0
 # control adds:      export STRATA_FORCE_AVX2=1
 cd ~/work/vanilla-strata/control
-bin/strata launch --model iq3_s --family qwen --model-path /home/para/leleka-gates/assets/model \
+bin/strata launch --model iq3_s --family qwen --model-path /home/para/work/leleka/models/leleka-gates/assets/model \
   --context 256k --kv int8 --vision off --parallel 1 --tune skip --access local --port 8090 --no-tui --yes
 # ... one request (section 6) ...
 bin/strata launch --stop

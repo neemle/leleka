@@ -2,7 +2,7 @@
 # Environment of the long-context smoke of jobs 968/973 (tier 2048 slots per layer + profile, INT8 KV streamed, 30 GiB budget) + helpers.
 set -uo pipefail
 export PATH=$HOME/cuda-toolkits/13.2.2/bin:$PATH RUST_BACKTRACE=1 LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
-A=$HOME/leleka-gates/assets
+A=/home/para/work/leleka/models/leleka-gates/assets
 G=$HOME/work/gpu-runs
 P3=$HOME/work/leleka-perf3
 mkdir -p $G/mtp-staging-own; chmod 700 $G/mtp-staging-own

@@ -9,7 +9,7 @@ gen() {  # number name suite
 # claude/schedule: model-free roofline microbenchmark "$3" (tools/microbench), not a model process. See docs/roofline.md.
 set -uo pipefail
 cd \$HOME/work/roofline-bin
-G=\$HOME/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
+G=/home/para/work/leleka/models/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf
 nvidia-smi --query-gpu=timestamp,pstate,pcie.link.gen.current,pcie.link.width.current,clocks.sm,clocks.mem,power.draw,temperature.gpu --format=csv,noheader -lms 1000 > /tmp/roofline-$2.smi &
 S=\$!
 bash ./run_all.sh \$HOME/work/roofline-bin "\$G" $3
