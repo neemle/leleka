@@ -20,7 +20,7 @@
 set -euo pipefail
 
 R=${RESCUE_ROOT:-/run/rescue}
-PORT=2222
+PORT=${RESCUE_PORT:-2222}
 KEY_USER=${RESCUE_KEY_USER:-para}   # whose authorized_keys are copied; the login inside the rescue chroot is root
 mode=""; laptop_ip=""
 while [ $# -gt 0 ]; do
@@ -53,6 +53,7 @@ teardown() {
   sleep 1
   pkill -9 -f "sshd_config -E /rescue.log" 2>/dev/null || true
   local t
+  while read -r t; do mount --make-rprivate "$t" 2>/dev/null || true; done < <(awk -v r="$R" 'index($2, r)==1 {print $2}' /proc/mounts)
   while read -r t; do umount -l "$t" 2>/dev/null || true; done < <(awk -v r="$R" 'index($2, r)==1 {print $2}' /proc/mounts | sort -r)
   if awk -v r="$R" 'index($2, r)==1' /proc/mounts | grep -q .; then
     echo "refusing to delete $R: something is still mounted under it" >&2; awk -v r="$R" 'index($2, r)==1' /proc/mounts >&2; exit 1
@@ -110,7 +111,12 @@ echo s > /proc/sysrq-trigger; sleep 1; echo u > /proc/sysrq-trigger; sleep 1; ec
 EOF
   chmod 755 "$R/bin/rboot"
   mount -t proc proc "$R/proc"
-  mount --rbind /dev "$R/dev"
+  # own device nodes and a NEW devpts instance (never bind /dev: shared propagation would let our umount hit the host)
+  mknod -m 666 "$R/dev/null" c 1 3; mknod -m 666 "$R/dev/zero" c 1 5; mknod -m 666 "$R/dev/full" c 1 7
+  mknod -m 666 "$R/dev/random" c 1 8; mknod -m 666 "$R/dev/urandom" c 1 9; mknod -m 666 "$R/dev/tty" c 5 0
+  install -d "$R/dev/pts"
+  mount -t devpts devpts "$R/dev/pts" -o newinstance,gid=5,mode=620,ptmxmode=666
+  ln -sf pts/ptmx "$R/dev/ptmx"
   : > "$R/rescue.log"
   chroot "$R" /usr/sbin/sshd -t -f /etc/ssh/sshd_config
   nohup chroot "$R" /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config -E /rescue.log >/dev/null 2>&1 &
