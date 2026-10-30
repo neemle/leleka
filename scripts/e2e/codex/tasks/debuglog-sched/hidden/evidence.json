@@ -1,0 +1,55 @@
+{
+ "ack_attempts0": [
+  1000
+ ],
+ "ack_unknown": [
+  3055
+ ],
+ "claim_dropped": [
+  1009
+ ],
+ "dedupe_swallow": [
+  1496
+ ],
+ "red_herrings": {
+  "dead": [
+   1974,
+   3364
+  ],
+  "lease_expired": [
+   2857
+  ]
+ },
+ "reused": {
+  "j-014": {
+   "accepted": 986,
+   "symptom": [
+    1009
+   ]
+  },
+  "j-0a3": {
+   "accepted": 1456,
+   "symptom": [
+    1655
+   ]
+  },
+  "j-280": {
+   "accepted": 2870,
+   "symptom": [
+    3055
+   ]
+  },
+  "j-3c7": {
+   "accepted": 3991,
+   "symptom": [
+    4058
+   ]
+  }
+ },
+ "vanished": [
+  1655,
+  4058
+ ],
+ "wrap_first": 928,
+ "wrap_last": 927
+}
