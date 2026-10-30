@@ -44,6 +44,9 @@ pub struct Config {
     pub trusted_origins: Vec<String>,
     /// `api_monitor`: keep the last requests' prompts and answers in memory for `GET /api/requests` (off by default).
     pub api_monitor: bool,
+    /// EXPERIMENTAL `tool_call_recovery` (off by default): read a declared tool's call written in a drifted form as the call.
+    /// See `docs/api-contract.md`, "Tool-call recovery (experimental)".
+    pub tool_call_recovery: bool,
     /// The `sampling` block: defaults for what a request leaves out.
     pub sampling: leleka_serving_policy::shared::ConfigSampling,
     /// `reasoning_budget_tokens`: the default thinking budget (0: none).
@@ -86,6 +89,7 @@ struct FileConfig {
     cors_origins: Option<serde_json::Value>,
     trusted_origins: Option<serde_json::Value>,
     api_monitor: Option<bool>,
+    tool_call_recovery: Option<bool>,
     sampling: Option<serde_json::Value>,
     reasoning_budget_tokens: Option<serde_json::Value>,
     shared_settings_file: Option<PathBuf>,
@@ -649,6 +653,12 @@ impl Config {
             cors_origins,
             trusted_origins,
             api_monitor: file.api_monitor == Some(true),
+            tool_call_recovery: match optional_env("STRATA_TOOL_CALL_RECOVERY")?.as_deref() {
+                Some("1" | "true") => true,
+                Some("0" | "false") => false,
+                Some(other) => return Err(format!("STRATA_TOOL_CALL_RECOVERY must be 1, true, 0 or false, not {other:?}").into()),
+                None => file.tool_call_recovery == Some(true),
+            },
             sampling,
             reasoning_budget_tokens: file.reasoning_budget_tokens,
             shared_settings_file,
@@ -857,6 +867,16 @@ mod tests {
             worker.before_load,
             Some(crate::worker::BeforeLoad::Shell("echo hook".into()))
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tool_call_recovery_is_off_unless_the_config_or_the_environment_turns_it_on() {
+        let dir = temp("tool-call-recovery");
+        assert!(!load(&dir, json!({"model": "m"})).unwrap().tool_call_recovery, "experimental: opt-in");
+        assert!(load(&dir, json!({"model": "m", "tool_call_recovery": true})).unwrap().tool_call_recovery);
+        assert!(!load(&dir, json!({"model": "m", "tool_call_recovery": false})).unwrap().tool_call_recovery);
+        assert!(load(&dir, json!({"model": "m", "tool_call_recovery": "yes"})).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 

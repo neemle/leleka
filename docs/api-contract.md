@@ -594,9 +594,10 @@ and tool streaming retain their incremental behavior. Disconnect during
 reasoning cancels the worker generation.
 
 The first Qwen `</think>` marker separates reasoning from answer text, even
-when split over tokens. A normal stop without that marker fails; a token-budget
-stop while thinking returns an incomplete reasoning item and no invented final
-answer. `usage.output_tokens_details.reasoning_tokens` counts original emitted
+when split over tokens. A normal stop without that marker fails, unless the
+text ends on whole tool calls of declared tools (see "Tool-call parsing"); a
+token-budget stop while thinking returns an incomplete reasoning item and no
+invented final answer. `usage.output_tokens_details.reasoning_tokens` counts original emitted
 tokens up to and including the closing-marker token; if one token straddles the
 boundary it is assigned to reasoning. Truncated thinking counts all its tokens.
 EOS tokens remain in total output usage, not reasoning usage.
@@ -828,9 +829,88 @@ and the stream ends with `response.failed`. Forced choice rejects a wrong first
 call before publishing it; required choice with zero calls fails at completion.
 Under none, no callable item is
 published. Earlier valid text/calls cannot be retracted. Reasoning/structured
-paths keep their existing buffering behavior. The runtime does not truncate,
-repair or retry tool calls; these policies do not implement constrained sampling
+paths keep their existing buffering behavior. The runtime does not truncate
+or retry tool calls and repairs them only as listed under "Tool-call parsing"; these policies do not implement constrained sampling
 or parallel GPU requests.
+
+## Tool-call parsing
+
+The Qwen model writes a call as `<tool_call>`, `<function=NAME>`, one `<parameter=P>` ... `</parameter>` per argument,
+`</function>`, `</tool_call>`. `control-plane/src/tool_output.rs` reads it; a call is published only after it is whole, and an
+argument value is the exact text between its tags. The specimens that pin this are listed in
+[tool-call-corpus.md](tool-call-corpus.md). This section is what a client can observe.
+
+**Quoted calls inside a string argument stay inside it.** A `write` whose `content` documents or tests the call format
+(a quoted whole call, a heredoc that prints one) is delivered with its `content` exact, in a streamed and a buffered response
+alike. Before this change the argument was cut at the first quoted close and the rest
+was published as plain text without an error. A value ends at the first `</parameter>` that is followed by the next
+`<parameter=` or by `</function>` and that does not belong to a call the value itself quotes (the quoted `<function=NAME>`
+openers before it, each followed by `<parameter=` or `</function>`, must not outnumber the `</function>` closers before it).
+A call whose value opens a quoted call and never closes it is treated as unterminated, and is an error, not cut at the first
+plausible close. Known limits: a value that quotes only the tail of a call (`</parameter></function>` with no opener) still ends there; and a
+value that reopens its own parameter (`</parameter><parameter=content>` inside `content`) is still a parameter written twice,
+which is refused as `duplicate tool parameter` and not merged into one argument.
+
+**Accepted although a delimiter is missing.** Each of these used to fail the response (`response.failed` or 502
+`tool_call_parse_failed`) and is now a call. Each is logged on the server's stderr as
+`tool call accepted beyond the template form (closers supplied: N, arguments repaired: M)`; nothing else changes in the response.
+
+* `</function>` left out: `</parameter>` followed by `</tool_call>` ends the value and the call, but only when no `</parameter>`
+  followed by `<parameter=` or `</function>` ends the value (so a value that quotes `</parameter></tool_call>` and has a real
+  close later is read whole). A streamed response delivers such a call when the generation ends, not when its `</tool_call>`
+  arrives, because only the end of the generation can tell the two readings apart.
+* `</tool_call>` left out: the call is whole when the next `<tool_call><function=NAME>` follows its `</function>`, or when its
+  `</function>` is the end of a generation that stopped by itself (finish `stop`). A generation cut by the token limit (finish
+  `length`) never gets this; it stays an error.
+* A call inside the reasoning: a generation that stops by itself without `</think>` and whose text ends on whole calls of declared
+  tools is read as reasoning followed by those calls, when the first call stands at the start of a line outside a code fence and
+  outside inline code and nothing but whitespace or further calls follows. The reasoning item is the text before the calls
+  and is `completed`. The calls' text has already been streamed as `response.reasoning_text.delta` (a stream cannot take it
+  back), so the deltas of that response contain the call markup that the final reasoning item and its `done` events do not. Without
+  such calls the old failure (`reasoning ended without </think>`) stands; so does a `</think>` that follows the calls.
+* A slightly damaged array or object argument: for a parameter declared `array` or `object` (and not a union with `string`),
+  a trailing or doubled comma, single quotes, Python's `True`/`False`/`None`, extra closing brackets at the end, and an
+  array or object written as a JSON string of itself are read as written. Nothing is invented or dropped: brackets left open,
+  a bare string where a member belongs, a missing colon, an unknown word and a string cut short are not repaired and are
+  delivered as before (a string, which the argument schema then rejects). String parameters are never touched.
+
+**Not accepted (unchanged): a call for an undeclared tool** is an error, `undeclared function in tool call: NAME`, as a failed
+response; it is never run and never published as text. Upstream Strata returns it as plain text and counts it. The choice here
+is deliberate: text without a call ends an agent's turn as if it were the answer, while a failed response is retried by the client
+(a recorded session survived one such failure that way, `docs/e2e-run.md`). The exception stays that an undeclared `apply_patch` is
+run through the declared shell tool. Also unchanged: a call cut by the token limit, a duplicate parameter, prose that names the
+`<tool_call>` tag, and a call that quotes a code fence are not recovered (they stay failures or are read as before); see the table in
+[tool-call-corpus.md](tool-call-corpus.md).
+
+### Tool-call recovery (experimental)
+
+`tool_call_recovery` is **off by default and experimental**. It is not part of the default contract above and has not passed a quality
+gate. Turn it on with `"tool_call_recovery": true` in the control-plane config file, or with `STRATA_TOOL_CALL_RECOVERY=1` in the
+environment (`0`/`false` turns it off and wins over the file; any other value stops the start). It is read once at start, so a
+change needs a restart; the start logs `tool_call_recovery is ON (experimental)` when it is on.
+
+With it on, a call for a **declared** tool that the model wrote next to the template form is read as that call instead of failing the
+response or being shown as text:
+
+* `<parameter=NAME>` where `<function=NAME>` belongs (after `<tool_call>`);
+* `<tool_call>` followed by `<=NAME>`, `<function:NAME>`, `<function =NAME>` or `<NAME>`;
+* a JSON object `{"name": NAME, "arguments": {...}}` inside `<tool_call>` (also in a Markdown fence; `arguments` may be a JSON string);
+* a bare `<function=NAME>` ... `</function>` with no `<tool_call>`, only at the start of a line outside a code fence and outside
+  inline code (a stray `</tool_call>` after it is dropped);
+* a second call in the same `<tool_call>` (opened by `<function=` or `<parameter=NAME>` after the first `</function>`);
+* for array/object arguments, also brackets left open at the end (closed) and a bare string where an object member belongs (dropped).
+
+An undeclared name is still an error in every form; nothing is run that the request did not declare. Every call read this way is
+logged as `tool call accepted beyond the template form (... drifted forms recovered: N)`. A streamed response delivers a batch when its
+`</tool_call>` arrives and a bare call when the text after it shows it is over (or at the end).
+
+Risks, which is why it stays off: a bare `<function=NAME>` that starts a line is run even when the model only meant to show it (outside
+a code fence); closing open brackets can drop elements the model never finished; and these readings were checked only against the
+41 Qwen specimens of the upstream corpus ([tool-call-corpus.md](tool-call-corpus.md): 24 read as upstream expects with it off, 30 with it
+on), not on this model's own sessions. Upstream turned its equivalent on by default in 0.2.8 on a reporter's 1,462-turn corpus
+(98.3 % of turns read as intended with it, 92.9 % without; Qwen3.8 under Claude Code). Before this is made the default here it needs the
+charter's treatment: replay of captured failed outputs (`STRATA_DEBUG_FAILED_OUTPUT=1`) with and without it, and a paired run of a real
+agent workload with a quality result.
 
 ## Active generation deadline
 
