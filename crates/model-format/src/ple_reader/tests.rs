@@ -644,3 +644,107 @@ fn prefetched_keys_are_matched_by_row_never_by_position() {
         }
     }
 }
+
+// ---- a failed read never leaves a later ticket waiting (upstream ebe3383a: after a failed read the worker parked, `issue` kept
+// queueing and the next `collect` blocked for ever). Every blocking call below runs on its own thread with a deadline.
+
+/// Run `f` on a thread and return its result, or panic when it does not finish in five seconds (the hang this guards against).
+fn within<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what}: blocked for ever"))
+}
+
+/// A source that fails (or panics) on the reads of one page, like a bad sector, and serves every other page.
+struct Flaky {
+    bytes: Vec<u8>,
+    bad_page: u64,
+    panic: bool,
+}
+
+impl PageSource for Flaky {
+    fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+        let end = offset + buf.len() as u64;
+        if offset / PAGE as u64 <= self.bad_page && self.bad_page < end.div_ceil(PAGE as u64) {
+            assert!(!self.panic, "injected panic in read_at");
+            return Err(io::Error::other("injected"));
+        }
+        let start = (offset as usize).min(self.bytes.len());
+        let stop = (start + buf.len()).min(self.bytes.len());
+        buf[..stop - start].copy_from_slice(&self.bytes[start..stop]);
+        Ok(stop - start)
+    }
+    fn len(&self) -> io::Result<u64> {
+        Ok(self.bytes.len() as u64)
+    }
+}
+
+/// Rows whose first page is page `page` of a table at offset 0 with 90-byte rows (row 45 = byte 4050 straddles pages 0 and 1).
+fn row_on_page(page: u64) -> u32 {
+    (page * PAGE as u64 / 90 + 1) as u32
+}
+
+fn flaky_reader(threads: Option<usize>, panic: bool) -> Arc<PleReader> {
+    let mut c = cfg(0, 4000);
+    c.io_threads = threads;
+    c.max_inflight = 8;
+    let source = Arc::new(Flaky { bytes: table(0, 4000, 90), bad_page: 10, panic });
+    Arc::new(PleReader::open(source, c).unwrap())
+}
+
+#[test]
+fn after_a_failed_read_every_ticket_and_every_later_issue_returns_the_error_and_never_blocks() {
+    for threads in [Some(0), Some(1), Some(2), None] {
+        let reader = flaky_reader(threads, false);
+        // tickets issued before the failure surfaces: one on the bad page, others behind it in the queue
+        let bad = row_on_page(10);
+        let tickets: Vec<_> = [vec![row_on_page(1)], vec![bad], vec![row_on_page(2), row_on_page(3)], vec![row_on_page(4)]]
+            .iter()
+            .map(|rows| reader.issue(rows))
+            .collect();
+        let r = Arc::clone(&reader);
+        let results = within("collect after a failed read", move || {
+            let results: Vec<_> = tickets.into_iter().map(|t| r.collect(t)).collect();
+            // the reader failed: a ticket issued now (even for a good page) reports the error instead of waiting
+            let later = r.collect(r.issue(&[row_on_page(5)]));
+            (results, later)
+        });
+        let (results, later) = results;
+        assert!(results[1].as_ref().unwrap_err().0.contains("read failed"), "{threads:?}");
+        assert!(later.unwrap_err().0.contains("read failed"), "{threads:?}");
+        // the tickets that only had good pages either completed before the failure or report it; none is left waiting
+        for (i, r) in results.iter().enumerate() {
+            if let Err(e) = r {
+                assert!(e.0.contains("read failed"), "{threads:?} ticket {i}: {e}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dropped_ticket_and_a_failed_read_together_do_not_wedge_the_reader() {
+    let reader = flaky_reader(Some(1), false);
+    let abandoned = reader.issue(&[row_on_page(1), row_on_page(2)]);
+    let bad = reader.issue(&[row_on_page(10)]);
+    drop(abandoned);
+    let r = Arc::clone(&reader);
+    let result = within("collect", move || r.collect(bad));
+    assert!(result.is_err());
+    let r = Arc::clone(&reader);
+    assert!(within("read_rows", move || r.read_rows(&[row_on_page(3)])).is_err());
+}
+
+#[test]
+fn a_source_that_panics_is_a_failed_read_not_a_hang() {
+    for threads in [Some(0), Some(2), None] {
+        let reader = flaky_reader(threads, true);
+        let r = Arc::clone(&reader);
+        let first = within("collect after a panicking read", move || r.read_rows(&[row_on_page(10)]));
+        assert!(first.is_err(), "{threads:?}");
+        // the worker that met the panic is still there (or the reads run inline): later tickets fail promptly, they do not wait
+        let r = Arc::clone(&reader);
+        assert!(within("later ticket", move || r.read_rows(&[row_on_page(2)])).is_err(), "{threads:?}");
+    }
+}
