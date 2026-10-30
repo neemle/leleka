@@ -131,6 +131,7 @@ pub use original_mtp_actor::{OriginalMtpActor, OriginalMtpLoadEvidence, Original
     target_pointer_width = "64"
 ))]
 mod original_mtp_draft_head;
+mod original_mtp_draft_vocab;
 #[cfg(all(
     feature = "cuda-driver",
     any(target_os = "linux", target_os = "windows"),
