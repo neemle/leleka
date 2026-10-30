@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
     --install) mode=install ;;
     --check) mode=check ;;
     --remove) mode=remove ;;
+    --stop) mode=stop ;;
     --copytest) mode=copytest ;;
     --netconsole) mode=netconsole; laptop_ip=${2:?laptop ip}; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -145,7 +146,7 @@ After=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/rescue-sshd.sh --build
-ExecStop=/usr/local/sbin/rescue-sshd.sh --remove
+ExecStop=/usr/local/sbin/rescue-sshd.sh --stop
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -165,6 +166,8 @@ EOF
     modprobe netconsole "netconsole=6665@$src/$ifc,6666@$laptop_ip/"
     echo "kernel messages now go by UDP to $laptop_ip:6666 (on the laptop: any UDP listener, e.g. python -c ... or ncat -ul 6666)"
     echo "to keep it after reboot: echo 'netconsole netconsole=6665@$src/$ifc,6666@$laptop_ip/' > /etc/modules-load.d/netconsole.conf" ;;
+  stop)  # used by the unit's ExecStop: only tear the chroot down; the unit must stay enabled for the next boot
+    teardown ;;
   remove)
     systemctl disable --now leleka-rescue-sshd.service 2>/dev/null || true
     rm -f /etc/systemd/system/leleka-rescue-sshd.service; systemctl daemon-reload 2>/dev/null || true
