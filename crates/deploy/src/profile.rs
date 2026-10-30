@@ -177,6 +177,13 @@ impl MemoryBudget {
         args
     }
 
+    /// The explicit MiB cap of the prefix cache: `Some(n)` for a number above zero, `None` for `auto`, off or unset. An `auto` cache
+    /// is sized from the memory that is free when the stack opens (75 % of it, ceiling 96 GiB), so it grows whenever RAM is freed
+    /// elsewhere; a number never does (`leleka_memory::plan::explicit_prefix_budget`).
+    pub fn prefix_cache_cap_mib(&self) -> Option<u64> {
+        self.prefix_cache_mib.as_deref()?.parse::<u64>().ok().filter(|mib| *mib > 0)
+    }
+
     /// The prefix cache is configured and not switched off (`0`).
     pub fn prefix_cache_on(&self) -> bool {
         self.prefix_cache_mib.as_deref().is_some_and(|mib| mib != "0")
@@ -521,7 +528,7 @@ mod tests {
         let server = Profile::builtin("rtx5090-32g").unwrap();
         assert_eq!(
             server.memory.args(),
-            ["--prefix-cache-mib", "auto", "--prefix-cache-tail", "reply", "--prefix-cache-block", "8192"].map(str::to_owned).to_vec()
+            ["--prefix-cache-mib", "6144", "--prefix-cache-tail", "reply", "--prefix-cache-block", "8192"].map(str::to_owned).to_vec()
         );
         let mut bad = server.memory.clone();
         bad.prefix_cache_tail = Some("always".into());
@@ -538,6 +545,28 @@ mod tests {
         );
         for profile in Profile::builtins() {
             profile.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_5090_profile_carries_an_explicit_prefix_cap_so_freed_ram_cannot_grow_the_store() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        // 6144 MiB = what `auto` resolves to on this host today (5.7-6.1 GiB, docs/memory-safety.md section 8): behaviour at 245k is unchanged
+        assert_eq!(server.memory.prefix_cache_cap_mib(), Some(6144));
+        assert!(server.memory.prefix_cache_on());
+        assert!(server.memory.args().windows(2).any(|w| w == ["--prefix-cache-mib", "6144"]));
+        // a cache that fits the cap with room to spare: 245k tokens x 14,208 B + ~4 nodes of ~127 MiB is about 4 GiB
+        let session_245k = 245_000u64 * 14_208 + 4 * (127 << 20);
+        assert!(session_245k < 6144 << 20, "{session_245k}");
+        // `auto`, `0`, off and unset are not caps
+        for (value, cap) in [(Some("auto"), None), (Some("0"), None), (None, None), (Some("8192"), Some(8192))] {
+            let mut memory = server.memory.clone();
+            memory.prefix_cache_mib = value.map(str::to_owned);
+            assert_eq!(memory.prefix_cache_cap_mib(), cap, "{value:?}");
+        }
+        // the dedicated memfd profile must keep an explicit cap; the laptop (file archive, mapped experts) is a different machine
+        for profile in Profile::builtins().iter().filter(|p| p.kar_source == KarSource::Memfd) {
+            assert!(profile.memory.prefix_cache_cap_mib().is_some(), "{} uses `auto`", profile.name);
         }
     }
 

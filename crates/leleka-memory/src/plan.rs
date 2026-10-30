@@ -395,6 +395,15 @@ pub fn auto_prefix_budget(available: Option<u64>, policy: &Policy, complement_pi
     if bytes < policy.min_useful_cache { 0 } else { bytes }
 }
 
+/// An explicit `--prefix-cache-mib N` at stack open: the wish, clamped to what the host has now, **never above the wish**.
+/// Unlike [`auto_prefix_budget`] the result does not depend on how much memory is free beyond the wish: freeing RAM
+/// elsewhere (a smaller archive copy, a smaller expert bank) cannot make the store bigger than the operator's number.
+/// Returns the granted bytes and the elastic memory it was clamped against.
+pub fn explicit_prefix_budget(wish: u64, available: Option<u64>, policy: &Policy, complement_pending: u64) -> (u64, u64) {
+    let elastic = available.map_or(0, |a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending));
+    (wish.min(elastic) / MIB * MIB, elastic)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,5 +591,45 @@ mod tests {
         let big = Policy::for_host(g(1024), false);
         assert_eq!(big.soft_floor, g(32));
         assert_eq!(big.hard_floor, g(16));
+    }
+
+    #[test]
+    fn an_explicit_cap_never_grows_when_ram_is_freed_but_auto_does() {
+        let p = Policy::for_host(g(121), false);
+        let cap = 6144 * MIB;
+        // the 5090 at turn 5 today (MemAvailable 8.6 GiB after the stack opened is the PLAN's view of the open-time figure ~14 GiB)
+        let before = 14_064 * MIB;
+        // the sparse memfd frees ~36.6 GiB of shmem: MemAvailable at open rises by that much
+        let after = before + 36_600 * MIB;
+        let (granted_before, _) = explicit_prefix_budget(cap, Some(before), &p, 0);
+        let (granted_after, elastic_after) = explicit_prefix_budget(cap, Some(after), &p, 0);
+        assert_eq!(granted_before, cap - cap % MIB, "inside the cap today: the cap is the budget (auto would give {} MiB)", auto_prefix_budget(Some(before), &p, 0) >> 20);
+        assert_eq!(granted_after, cap, "freed RAM does not grow an explicit cap");
+        assert!(elastic_after > 40 * GIB);
+        // the hazard the cap exists for: auto would hand the freed memory to the cache
+        assert!(auto_prefix_budget(Some(after), &p, 0) > 30 * GIB);
+        // the same for the startup plan: 37 GiB more available, the same explicit cap, a bigger auto cache
+        let mut small_input = server_input(75);
+        small_input.prefix = CacheWish::Bytes(cap);
+        let mut big_input = server_input(75 + 37);
+        big_input.prefix = CacheWish::Bytes(cap);
+        assert_eq!((plan(&small_input).unwrap().prefix_bytes, plan(&big_input).unwrap().prefix_bytes), (cap, cap));
+        small_input.prefix = CacheWish::Auto;
+        big_input.prefix = CacheWish::Auto;
+        assert!(plan(&big_input).unwrap().prefix_bytes > plan(&small_input).unwrap().prefix_bytes + 20 * GIB);
+    }
+
+    #[test]
+    fn an_explicit_cap_is_clamped_to_the_host_and_fails_closed_without_telemetry() {
+        let p = Policy::for_host(g(121), false);
+        // 5 GiB available: below soft floor + reserve (6 GiB), nothing elastic
+        assert_eq!(explicit_prefix_budget(6144 * MIB, Some(g(5)), &p, 0).0, 0);
+        // 9 GiB available: 3 GiB elastic
+        assert_eq!(explicit_prefix_budget(6144 * MIB, Some(g(9)), &p, 0), (g(3), g(3)));
+        // pinned complement pending comes off first
+        assert_eq!(explicit_prefix_budget(6144 * MIB, Some(g(9)), &p, g(2)).0, g(1));
+        assert_eq!(explicit_prefix_budget(6144 * MIB, None, &p, 0), (0, 0));
+        // the grant is whole MiB
+        assert_eq!(explicit_prefix_budget(MIB + 1, Some(g(100)), &p, 0).0, MIB);
     }
 }

@@ -175,7 +175,7 @@ the 3,168 MiB image that was allocated at open: the pinned K/V does not grow wit
 
 | Knob | Default | Meaning |
 | --- | --- | --- |
-| `--prefix-cache-mib auto\|N\|0` (profile `memory.prefix_cache_mib`) | off (profiles: `auto`) | prefix cache budget; `auto` and an explicit value are sized/clamped by the governor |
+| `--prefix-cache-mib auto\|N\|0` (profile `memory.prefix_cache_mib`) | off (profiles: `rtx5090-32g` 6144, `rtx3080-16g` `auto`) | prefix cache budget; `auto` is 75 % of what is elastic when the stack opens and **grows when RAM is freed elsewhere**; an explicit value is clamped to what the host has and never grows (`plan::explicit_prefix_budget`), which is why the dedicated 5090 profile carries one |
 | `LELEKA_MEMORY_SOFT_FLOOR_MIB` / `_HARD_FLOOR_MIB` | 4096 / 2048 (3% / 1.5% of RAM above 128 GiB) | shed / refuse thresholds; hard must be below soft |
 | `LELEKA_MEMORY_RESERVE_MIB` | 1024 | slack above the soft floor kept after the fixed footprint |
 | `LELEKA_MEMORY_HYSTERESIS_MIB` | 1024 | margin to leave a level |

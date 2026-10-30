@@ -233,10 +233,7 @@ pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_
         View::Off => 0,
         View::Auto => leleka_memory::plan::auto_prefix_budget(available, &policy, complement_pending),
         View::Bytes(wish) => {
-            let elastic = available
-                .map(|a| a.saturating_sub(policy.soft_floor + policy.reserve).saturating_sub(complement_pending))
-                .unwrap_or(0);
-            let granted = wish.min(elastic) / leleka_memory::MIB * leleka_memory::MIB;
+            let (granted, elastic) = leleka_memory::plan::explicit_prefix_budget(wish, available, &policy, complement_pending);
             if granted < wish {
                 g.log(&format!(
                     "note: prefix cache clamped from {} MiB to {} MiB: only {} MiB are elastic above the {} MiB soft floor",
@@ -249,6 +246,18 @@ pub(crate) fn resolve_prefix_budget(budget: crate::qwen_forward::original_serve_
             granted
         }
     };
+    g.log(&format!(
+        "prefix cache budget: {} MiB ({}; {} MiB available at open, {} MiB soft floor, {} MiB reserve)",
+        bytes >> 20,
+        match budget {
+            View::Off => "off".to_owned(),
+            View::Auto => "auto: 75 % of what is elastic".to_owned(),
+            View::Bytes(wish) => format!("explicit cap {} MiB, never grown by free memory", wish >> 20),
+        },
+        available.map_or(0, |a| a >> 20),
+        policy.soft_floor >> 20,
+        policy.reserve >> 20
+    ));
     g.set_prefix_budget(bytes);
     Some(bytes)
 }
