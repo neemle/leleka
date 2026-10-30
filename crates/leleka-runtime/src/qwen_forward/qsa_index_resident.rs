@@ -93,19 +93,36 @@ pub(in crate::qwen_forward) struct QsaIndexKeyCache<'ctx> {
     uploads: usize,
 }
 impl<'ctx> QsaIndexKeyCache<'ctx> {
+    /// Bytes of one layer's mirror (`max_rows` pooled key rows).
+    fn layer_bytes() -> Result<usize> {
+        max_rows().checked_mul(ROW_BYTES).ok_or(Error::Overflow)
+    }
+    /// The mirror serves the legacy host-canonical QSA path (`qsa_index.rs`, `QsaPrior`); the serve path keeps its keys in the resident index
+    /// (`OriginalQsaResidentIndex`) and never calls `select`, so the twelve 32 MiB buffers (384 MiB, 408 MiB for the driver) are allocated
+    /// by the first `select` of a layer instead of at construction. `LELEKA_FOOTPRINT_LEGACY=1` allocates all twelve here, as before.
     pub(in crate::qwen_forward) fn new(
         binding: BindingIdentity,
         context: &'ctx Context<'ctx>,
         failed: Rc<Cell<bool>>,
     ) -> Result<Self> {
+        Self::with_eager(binding, context, failed, crate::qwen_forward::original_serve_config::legacy_footprint())
+    }
+    fn with_eager(
+        binding: BindingIdentity,
+        context: &'ctx Context<'ctx>,
+        failed: Rc<Cell<bool>>,
+        eager: bool,
+    ) -> Result<Self> {
         if failed.get() {
             return Err(Error::CudaExecution);
         }
-        let bytes = max_rows().checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
+        let bytes = Self::layer_bytes()?;
         let total = bytes.checked_mul(12).ok_or(Error::Overflow)?;
+        // lazy: only the transient peak of one selection must fit; eager: the whole mirror too
+        let charge = if eager { total } else { 0 };
         if context
             .allocated_bytes()
-            .checked_add(total)
+            .checked_add(charge)
             .and_then(|n| n.checked_add(device_peak()))
             .is_none_or(|n| n > context.budget_bytes())
         {
@@ -119,21 +136,28 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
             #[cfg(test)]
             uploads: 0,
         };
-        for slot in 0..12 {
-            match context.allocate(bytes).map_err(driver_error) {
-                Ok(buffer) => {
-                    cache.entries[slot] = Some(Entry {
-                        prior: None,
-                        buffer,
-                    })
-                }
-                Err(primary) => {
+        if eager {
+            for slot in 0..12 {
+                if let Err(primary) = cache.ensure(slot) {
                     let _ = cache.close();
                     return Err(primary);
                 }
             }
         }
         Ok(cache)
+    }
+    /// The layer's mirror, allocated when it is first needed.
+    fn ensure(&mut self, slot: usize) -> Result<&mut Entry<'ctx>> {
+        if self.entries[slot].is_none() {
+            let buffer = self.context.allocate(Self::layer_bytes()?).map_err(driver_error)?;
+            self.entries[slot] = Some(Entry { prior: None, buffer });
+        }
+        self.entries[slot].as_mut().ok_or(Error::IdentityMismatch)
+    }
+    /// Layers whose mirror exists (0 on the serve path).
+    #[cfg(test)]
+    fn allocated_layers(&self) -> usize {
+        self.entries.iter().flatten().count()
     }
     pub(in crate::qwen_forward) fn select(
         &mut self,
@@ -165,7 +189,7 @@ impl<'ctx> QsaIndexKeyCache<'ctx> {
         let rows = next.0.pooled.len().checked_add(1).ok_or(Error::Overflow)?;
         #[cfg(test)]
         let needed = rows.checked_mul(ROW_BYTES).ok_or(Error::Overflow)?;
-        let entry = self.entries[slot].as_ref().ok_or(Error::IdentityMismatch)?;
+        let entry = self.ensure(slot)?;
         if entry.buffer.len()
             != capacity(rows)?
                 .checked_mul(ROW_BYTES)
@@ -408,8 +432,16 @@ mod gpu {
             .unwrap();
         let binding = BindingIdentity::test_identity();
         let failed = Rc::new(Cell::new(false));
-        let mut cache = QsaIndexKeyCache::new(binding.clone(), &context, failed.clone()).unwrap();
+        // the legacy footprint (LELEKA_FOOTPRINT_LEGACY=1) allocates all twelve mirrors at construction
+        let eager = QsaIndexKeyCache::with_eager(binding.clone(), &context, failed.clone(), true).unwrap();
         assert_eq!(context.allocated_bytes(), 402659328);
+        assert_eq!(eager.allocated_layers(), 12);
+        eager.close().unwrap();
+        assert_eq!(context.allocated_bytes(), 0);
+        // the default holds nothing until a layer is selected
+        let mut cache = QsaIndexKeyCache::with_eager(binding.clone(), &context, failed.clone(), false).unwrap();
+        assert_eq!(context.allocated_bytes(), 0);
+        assert_eq!(cache.allocated_layers(), 0);
         let iq = [0.1; 512];
         let mut prior = synthetic_late_prior_for(binding.clone(), 190000);
         let mut total = 0;
@@ -441,6 +473,9 @@ mod gpu {
             prior = next;
         }
         assert_eq!(cache.uploads, (47500 + 1) * ROW_BYTES + 1024);
+        // layer 3 is mirror slot 0: only that one exists
+        assert_eq!(cache.allocated_layers(), 1);
+        assert_eq!(context.allocated_bytes(), 402659328 / 12);
         let replacement = synthetic_late_prior_for(binding.clone(), 190004);
         let expected = select(
             &context,

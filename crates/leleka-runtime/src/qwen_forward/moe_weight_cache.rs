@@ -55,6 +55,8 @@ pub(crate) fn validate_ranked_profile(bytes: &[u8]) -> Result<()> {
 pub(crate) const WORKING_RESERVE: usize = 128 * 1024 * 1024;
 const MAIN_LIMIT: usize = 24 * 1024 * 1024 * 1024;
 const MTP_DENSE_LIMIT: usize = 116_099_072;
+/// The pinned MTP pack's expert bank (`pack.expert_bank`): the draft layer's 256 routed experts, uploaded once at construction.
+const MTP_PACK_EXPERT_BANK_BYTES: usize = 707_788_800;
 
 /// Exact production admission predicate; overflow always refuses.
 pub(super) fn room_fits(allocated: usize, budget: usize, main_bytes: usize, extra: usize) -> bool {
@@ -622,6 +624,17 @@ impl<'ctx> MoeWeightCache<'ctx> {
         self.failed.set(true);
     }
     pub(crate) fn new(binding: &ModelBinding, context: &'ctx Context<'ctx>) -> Result<Self> {
+        Self::new_with_mtp_experts(binding, context, true)
+    }
+    /// Bytes `new` charges against the budget for the pinned MTP pack: the dense roles always, the 675 MiB expert bank only when it is uploaded.
+    pub(in crate::qwen_forward) const fn mtp_pack_charge(mtp_experts: bool) -> usize {
+        (if mtp_experts { MTP_PACK_EXPERT_BANK_BYTES } else { 0 }) + MTP_DENSE_LIMIT
+    }
+    /// `mtp_experts == false` leaves the pinned pack's EXPERT BANK (707,788,800 bytes, the draft layer's routed experts) out of VRAM. The serve stack
+    /// passes false when it loads the draft layer from an RT directory (`--mtp-rt-dir`, the product path): that path streams its own copy of the
+    /// experts (`original_mtp_rt_bank`) and never reads this one, so keeping both held 675 MiB of VRAM (and the host copy during the upload) for nothing.
+    /// The pack's dense roles are still uploaded: the draft-KV recording of the prompt path reads them through `mtp_matrix`.
+    pub(crate) fn new_with_mtp_experts(binding: &ModelBinding, context: &'ctx Context<'ctx>, mtp_experts: bool) -> Result<Self> {
         let mut cache = Self {
             context,
             binding: binding.identity(),
@@ -691,12 +704,14 @@ impl<'ctx> MoeWeightCache<'ctx> {
         cache.room(0)?;
         if binding.has_mtp() {
             let pack = binding.mtp_weights().map_err(binding_error)?;
-            cache.room(707_788_800 + MTP_DENSE_LIMIT)?;
-            let data = pack.expert_bank(binding).map_err(binding_error)?;
-            let bank = cache.upload(&data)?;
-            cache.bank = Some(Rc::new(bank));
-            drop(data);
-            cache.counters.misses = cache.counters.misses.saturating_add(1);
+            cache.room(Self::mtp_pack_charge(mtp_experts))?;
+            if mtp_experts {
+                let data = pack.expert_bank(binding).map_err(binding_error)?;
+                let bank = cache.upload(&data)?;
+                cache.bank = Some(Rc::new(bank));
+                drop(data);
+                cache.counters.misses = cache.counters.misses.saturating_add(1);
+            }
             let mut total = 0usize;
             for role in pack.dense_roles(binding).map_err(binding_error)? {
                 let rows = pack.dense_complete(binding, role).map_err(binding_error)?;
@@ -1513,11 +1528,19 @@ impl<'ctx> MoeWeightCache<'ctx> {
         context: &'ctx Context<'ctx>,
         workspace: MmqWorkspace<'ctx>,
     ) -> Result<Self> {
+        Self::assemble_mmq_with_mtp_experts(binding, context, workspace, true)
+    }
+    fn assemble_mmq_with_mtp_experts(
+        binding: &ModelBinding,
+        context: &'ctx Context<'ctx>,
+        workspace: MmqWorkspace<'ctx>,
+        mtp_experts: bool,
+    ) -> Result<Self> {
         if !room_fits(context.allocated_bytes(), context.budget_bytes(), 0, 0) {
             let _ = workspace.close();
             return Err(Error::InputAllocation);
         }
-        match Self::new(binding, context) {
+        match Self::new_with_mtp_experts(binding, context, mtp_experts) {
             Ok(mut cache) => {
                 cache.mmq_workspace = Some(workspace);
                 Ok(cache)
@@ -2631,8 +2654,16 @@ impl<'ctx> MoeWeightCache<'ctx> {
 
 #[cfg(test)]
 mod cache_policy_sdet {
-    use super::{MoeWeightDescriptor, oldest_weight, room_fits};
+    use super::{MoeWeightCache, MoeWeightDescriptor, oldest_weight, room_fits};
     use std::collections::HashMap;
+
+    #[test]
+    fn leaving_the_pinned_mtp_expert_bank_out_saves_exactly_the_bank() {
+        // the RT-directory serve path never reads the pack's expert bank: its 675 MiB are not charged, the dense roles still are
+        assert_eq!(MoeWeightCache::mtp_pack_charge(true) - MoeWeightCache::mtp_pack_charge(false), 707_788_800);
+        assert_eq!(MoeWeightCache::mtp_pack_charge(false), 116_099_072);
+        assert_eq!(707_788_800 % (1 << 20), 0, "675 MiB");
+    }
 
     #[test]
     fn warmed_slotpack_peak_cannot_spend_independent_working_reserve() {

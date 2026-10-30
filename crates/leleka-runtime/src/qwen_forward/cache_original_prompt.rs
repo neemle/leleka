@@ -61,8 +61,10 @@ impl<'ctx> MoeWeightCache<'ctx> {
     /// Explicit selected factory: real arena-backed MMQ, with no second
     /// X/weight/GU/H/Q8/Down payload bank or old host-window prefill owner.
     /// The caller loads/adopts the authentic model bank before this boundary.
+    /// `mtp_pack_experts`: also upload the pinned MTP pack's expert bank (675 MiB). Only the pack-driven draft (no RT directory) reads it;
+    /// see `new_with_mtp_experts`.
     pub(crate) fn new_original_prompt_arena(
-        binding: &ModelBinding, context: &'ctx Context<'ctx>, options: leleka_cuda_driver::PrefillLayoutOptions,
+        binding: &ModelBinding, context: &'ctx Context<'ctx>, options: leleka_cuda_driver::PrefillLayoutOptions, mtp_pack_experts: bool,
     ) -> Result<Self> {
         let capacity = u32::try_from(options.capacity).map_err(|_|Error::InvalidDimension)?;
         if !(1..=8192).contains(&capacity) || binding.layer_count() != 48 {
@@ -78,7 +80,7 @@ impl<'ctx> MoeWeightCache<'ctx> {
             return Err(driver_error(primary));
         }
         crate::bringup_trace!("DBG arena: workspace+group arena ok");
-        let mut cache = match Self::assemble_mmq(binding, context, workspace) { Ok(c)=>c, Err(e)=>{crate::bringup_trace!("DBG arena assemble_mmq err: {e:?}");return Err(e)} };
+        let mut cache = match Self::assemble_mmq_with_mtp_experts(binding, context, workspace, mtp_pack_experts) { Ok(c)=>c, Err(e)=>{crate::bringup_trace!("DBG arena assemble_mmq err: {e:?}");return Err(e)} };
         crate::bringup_trace!("DBG arena: assemble_mmq ok");
         cache.original_prompt_mmq = true;
         cache.mmq_policy = MmqRoutingPolicy::NativeIntegerIq3;
