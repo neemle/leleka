@@ -23,6 +23,7 @@
 //! and expert scale halves must be finite; draft-vocab ids must lie inside the
 //! vocabulary (the device gather would otherwise read out of bounds).
 
+use crate::original_mtp_draft_vocab as dv;
 use std::{
     fs::{self, File},
     io::Read,
@@ -59,6 +60,8 @@ pub(crate) enum RtError {
     MissingRequired(&'static str),
     DraftVocabTooLarge,
     DraftVocabOutOfRange,
+    /// `LELEKA_DRAFT_VOCAB` named a file that is not an accepted subset (text already says which and why).
+    DraftVocabSelection(String),
     Host,
 }
 
@@ -90,6 +93,7 @@ impl RtError {
             Self::DraftVocabOutOfRange => {
                 "mtp: draft_vocab.bin holds an id outside the vocabulary".into()
             }
+            Self::DraftVocabSelection(text) => format!("mtp: {text}"),
             Self::Host => "mtp: host allocation failed".into(),
         }
     }
@@ -431,8 +435,20 @@ pub(crate) fn draft_vocab_path(directory: &Path) -> PathBuf {
     directory.join("draft_vocab.bin")
 }
 
-/// `bind_bytes` probe (mtp.cpp:259-266): `fopen` succeeded -> `ftell` size.
+/// `bind_bytes` probe (mtp.cpp:259-266): `fopen` succeeded -> `ftell` size. Follows `LELEKA_DRAFT_VOCAB` (opt-in, see
+/// `original_mtp_draft_vocab`); a refused selection reports no size here and fails in [`read_draft_vocab`].
 pub(crate) fn observed_draft_vocab_bytes(directory: &Path) -> Option<u64> {
+    observed_draft_vocab_bytes_with(directory, &dv::Setting::from_environment())
+}
+
+pub(crate) fn observed_draft_vocab_bytes_with(directory: &Path, setting: &dv::Setting) -> Option<u64> {
+    match setting {
+        dv::Setting::Default => observed_default_bytes(directory),
+        _ => dv::probe_bytes(directory, &dv::select(directory, setting).ok()?),
+    }
+}
+
+fn observed_default_bytes(directory: &Path) -> Option<u64> {
     Some(
         open_regular(&draft_vocab_path(directory))?
             .metadata()
@@ -450,7 +466,28 @@ pub(crate) enum DraftVocab {
 
 /// `bind` reads `draft_vocab.bin` (mtp.cpp:393-396). Original ignores a file
 /// that is unreadable or malformed in size; a valid-size file is a subset.
+/// `LELEKA_DRAFT_VOCAB` (opt-in) replaces that file by a checked upstream subset; one log line says which.
 pub(crate) fn read_draft_vocab(directory: &Path) -> RtResult<DraftVocab> {
+    let selection = dv::select(directory, &dv::Setting::from_environment())?;
+    if let Some(line) = dv::describe(&selection) {
+        eprintln!("{line}");
+    }
+    read_selected_draft_vocab(directory, &selection)
+}
+
+#[cfg(test)]
+pub(crate) fn read_draft_vocab_with(directory: &Path, setting: &dv::Setting) -> RtResult<DraftVocab> {
+    read_selected_draft_vocab(directory, &dv::select(directory, setting)?)
+}
+
+pub(crate) fn read_selected_draft_vocab(directory: &Path, selection: &dv::Selection) -> RtResult<DraftVocab> {
+    if let Some(subset) = dv::subset(selection) {
+        return Ok(subset);
+    }
+    read_default_draft_vocab(directory)
+}
+
+fn read_default_draft_vocab(directory: &Path) -> RtResult<DraftVocab> {
     let Some(mut file) = open_regular(&draft_vocab_path(directory)) else {
         return Ok(DraftVocab::Absent);
     };
@@ -467,11 +504,7 @@ pub(crate) fn read_draft_vocab(directory: &Path) -> RtResult<DraftVocab> {
     if file.read_exact(&mut raw).is_err() {
         return Ok(DraftVocab::Absent);
     }
-    Ok(DraftVocab::Subset(
-        raw.chunks_exact(4)
-            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect(),
-    ))
+    Ok(DraftVocab::Subset(dv::ids_of(&raw)))
 }
 
 /// Every id must name a vocabulary row before the device gather reads it.
@@ -992,19 +1025,19 @@ mod tests {
     #[test]
     fn draft_vocab_follows_the_original_size_filter() {
         let dir = TempDir::new("vocab");
-        assert_eq!(read_draft_vocab(&dir.0).unwrap(), DraftVocab::Absent);
-        assert_eq!(observed_draft_vocab_bytes(&dir.0), None);
+        assert_eq!(read_draft_vocab_with(&dir.0, &dv::Setting::Default).unwrap(), DraftVocab::Absent);
+        assert_eq!(observed_draft_vocab_bytes_with(&dir.0, &dv::Setting::Default), None);
         for bad in [&b""[..], &b"abc"[..], &b"abcdef"[..]] {
             write(&dir, "draft_vocab.bin", bad);
-            assert_eq!(read_draft_vocab(&dir.0).unwrap(), DraftVocab::Absent);
+            assert_eq!(read_draft_vocab_with(&dir.0, &dv::Setting::Default).unwrap(), DraftVocab::Absent);
             // the bind_bytes probe still sees the file size (the caller filters)
-            assert_eq!(observed_draft_vocab_bytes(&dir.0), Some(bad.len() as u64));
+            assert_eq!(observed_draft_vocab_bytes_with(&dir.0, &dv::Setting::Default), Some(bad.len() as u64));
         }
         let ids = [5i32, 0, 9, 5];
         let raw: Vec<u8> = ids.iter().flat_map(|i| i.to_le_bytes()).collect();
         write(&dir, "draft_vocab.bin", &raw);
         assert_eq!(
-            read_draft_vocab(&dir.0).unwrap(),
+            read_draft_vocab_with(&dir.0, &dv::Setting::Default).unwrap(),
             DraftVocab::Subset(ids.to_vec())
         );
         validate_subset(&ids, 10).unwrap();
@@ -1019,6 +1052,6 @@ mod tests {
             "draft_vocab.bin",
             &vec![0u8; (DRAFT_VOCAB_MAX_IDS as usize + 1) * 4],
         );
-        assert_eq!(read_draft_vocab(&dir.0), Err(RtError::DraftVocabTooLarge));
+        assert_eq!(read_draft_vocab_with(&dir.0, &dv::Setting::Default), Err(RtError::DraftVocabTooLarge));
     }
 }
