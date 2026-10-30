@@ -1,0 +1,5 @@
+# Rust sources under crates/ and the GPU bring-up scripts are LF in the repository.
+# text=auto leaves files that already carry CRLF in the index untouched (no mass renormalization)
+# and skips binary-looking files; it only stops CRLF from entering LF files at commit time.
+crates/**/*.rs text=auto eol=lf
+scripts/gpu-bringup/**/*.py text=auto eol=lf
