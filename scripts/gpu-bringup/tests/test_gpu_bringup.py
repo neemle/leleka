@@ -187,6 +187,27 @@ class PtxValidation(unittest.TestCase):
         self.assertTrue(any("fake" in m for m in L.validate_ptx(self.ptx(extra="// FAKE-NVCC\n"), a)))
         self.assertEqual(L.validate_ptx(self.ptx(extra="// FAKE-NVCC\n"), a, allow_fake=True), [])
 
+    def test_refuses_ptx_built_by_nvcc_13_2_0_or_13_2_1(self):
+        a = self.asset()
+        header = "// Cuda compilation tools, release 13.2, V{}" + chr(10)
+        for build in ("13.2.0", "13.2.1", "13.2.51"):
+            problems = L.validate_ptx(self.ptx(extra=header.format(build)), a)
+            self.assertTrue(any(build in m and "miscompiles" in m for m in problems), (build, problems))
+        # the pinned and the older toolchains, and a header-less body (fake-nvcc output), stay acceptable
+        for build in ("13.2.86", "13.2.2", "13.0.88", "12.8.93", "13.2.10", "13.2.100"):
+            self.assertEqual(L.validate_ptx(self.ptx(extra=header.format(build)), a), [], build)
+        self.assertEqual(L.validate_ptx(self.ptx(), a), [])
+
+    def test_every_sealed_ptx_in_the_tree_names_a_good_nvcc(self):
+        seen = 0
+        for path in sorted((REPO / "crates").rglob("*.ptx")):
+            if "target" in path.parts:
+                continue
+            build = L.nvcc_build_of(path.read_bytes()[:4096].decode("latin-1"))
+            seen += build is not None
+            self.assertNotIn(build, L.BAD_NVCC_BUILDS, str(path))
+        self.assertGreater(seen, 100)
+
     def test_entry_regex_like_the_reference_seal_script(self):
         text = ".visible .entry a(\n)\n.weak .entry b(\n)\n  .entry c(\n)\n// .entry d(\n"
         self.assertEqual(L.ptx_entries(text), ["a", "b", "c"])

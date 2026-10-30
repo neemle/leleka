@@ -435,6 +435,18 @@ def entry_param_count(text: str, entry: str) -> Optional[int]:
     return text[start:end].count(".param")
 
 
+# CUDA 13.2.0 and 13.2.1 (nvcc 13.2.51) miscompile some sm_120 kernels (IQ2_S / IQ3_S products wrong, relative error 0.5-1.0;
+# upstream docs/TROUBLESHOOTING.md, #892, #968); 13.2.2 (nvcc 13.2.86) is right. Their PTX names the build in its header.
+BAD_NVCC_BUILDS = ("13.2.0", "13.2.1", "13.2.51")
+_NVCC_HEADER = re.compile(r"Cuda compilation tools, release [0-9.]+, V([0-9]+\.[0-9]+\.[0-9]+)")
+
+
+def nvcc_build_of(ptx_head: str) -> Optional[str]:
+    """The `V<major>.<minor>.<patch>` that the header of a PTX names, or None when it names none."""
+    m = _NVCC_HEADER.search(ptx_head[:4096])
+    return m.group(1) if m else None
+
+
 def validate_ptx(raw: bytes, asset: Asset, allow_fake: bool = False) -> List[str]:
     """Problems with a freshly produced raw (NUL-free) PTX body; [] if acceptable."""
     bad: List[str] = []
@@ -456,6 +468,9 @@ def validate_ptx(raw: bytes, asset: Asset, allow_fake: bool = False) -> List[str
             bad.append(f"contains the {marker} marker")
     if not allow_fake and "FAKE-NVCC" in text:
         bad.append("fake-nvcc output")
+    build = nvcc_build_of(text)
+    if build in BAD_NVCC_BUILDS:
+        bad.append(f"built by nvcc V{build}, which miscompiles some sm_120 kernels (CUDA 13.2.0/13.2.1); use 13.2.2 (V13.2.86)")
     found = ptx_entries(text)
     foundset = set(found)
     missing = [e for e in asset.entries if e not in foundset]
