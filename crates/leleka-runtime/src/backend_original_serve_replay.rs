@@ -60,7 +60,16 @@ fn original_serve_replay_smoke() {
     let shard1 = VerifiedGgufFile::open(&required_path("LELEKA_STRA169_IQ3S_SHARD1"), SHARD1).expect("pinned shard1 verification failed");
     let artifact = Qwen4ExpArtifact::bind(shard0, shard1).expect("pinned artifact binding failed");
     let eos = *artifact.tokenizer().special_ids.get("tokenizer.ggml.eos_token_id").expect("verified EOS absent");
-    let inherited = InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed");
+    // LELEKA_KAR_SPARSE_EXTENTS_SHA256=<64 hex>: the descriptor is a sparse memfd (`leleka seal-exec --sparse-ple`, docs/kar-sparse-memfd.md); it is verified against the
+    // pinned digest of its extents instead of the archive's SHA-256. Unset: the full archive, as always.
+    let inherited = match env::var("LELEKA_KAR_SPARSE_EXTENTS_SHA256") {
+        Ok(text) => {
+            assert_eq!(text.len(), 64, "LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be 64 hex digits");
+            let digest: [u8; 32] = std::array::from_fn(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).expect("LELEKA_KAR_SPARSE_EXTENTS_SHA256 must be hex"));
+            InheritedKarArchive::open_sparse(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE"), digest).expect("sparse inherited KAR admission failed")
+        }
+        Err(_) => InheritedKarArchive::open(fd, required_path("LELEKA_STRA169_KAR_PROVENANCE")).expect("inherited KAR admission failed"),
+    };
     let mut binding = ModelBinding::from_artifact_with_inherited_kar_mtp(
         artifact,
         &inherited,

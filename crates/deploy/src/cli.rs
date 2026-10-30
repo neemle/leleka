@@ -17,6 +17,9 @@ USAGE
                                  the user unit in the distribution (+ a task that keeps the VM alive) on the WSL route
   leleka verify [OPTIONS]        hash both shards and the archive in full (in parallel), check the pinned digests, renew the
                                  verification stamps that let a restart skip the hashing (needs a prepared state)
+  leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...
+                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, EXPERIMENTAL)
+                                 and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for A/B runs outside `leleka run`)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
   leleka version
 
@@ -164,6 +167,8 @@ pub enum Command {
         kar_fd: Option<u32>,
     },
     ExecInherit(Vec<String>),
+    /// `leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...` (Linux).
+    SealExec(Vec<String>),
     Status(UpOptions),
     Down(UpOptions),
     /// The options locate the running service; the arguments are what to change.
@@ -556,6 +561,7 @@ pub fn parse(args: &[String], env: &Environment) -> Result<Command, String> {
             up_options(rest, env).map(|options| Command::Service(action, options))
         }
         "exec-inherit" => Ok(Command::ExecInherit(rest.to_vec())),
+        "seal-exec" => Ok(Command::SealExec(rest.to_vec())),
         other => Err(format!("unknown command {other:?}; see `leleka --help`")),
     }
 }
@@ -770,6 +776,10 @@ mod tests {
         assert!(matches!(
             parse_as(false, &["exec-inherit", "--", "x"]).unwrap(),
             Command::ExecInherit(_)
+        ));
+        assert!(matches!(
+            parse_as(false, &["seal-exec", "--file", "f", "--", "x"]).unwrap(),
+            Command::SealExec(_)
         ));
     }
 }

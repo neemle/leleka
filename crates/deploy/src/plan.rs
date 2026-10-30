@@ -260,7 +260,7 @@ pub fn gather(opts: &UpOptions, var: &dyn Fn(&str) -> Option<String>) -> Context
             let mut engine_env = BTreeMap::new();
             let base_profile = p.clone();
             // An inherited sealed archive is already resident: it is not part of what the engine still needs from the host.
-            let planned_host = if opts.kar_fd.is_some() { crate::resources::with_resident_archive(&facts) } else { facts.clone() };
+            let planned_host = if opts.kar_fd.is_some() { crate::resources::with_resident_bytes(&facts, p.memfd_bytes()) } else { facts.clone() };
             let resources = crate::resources::compute(&planned_host, gpu, p, opts.preset);
             crate::resources::apply(&resources, p, &mut engine_env, opts.gpu_budget_gib.is_some());
             needs.resources = Some(resources);

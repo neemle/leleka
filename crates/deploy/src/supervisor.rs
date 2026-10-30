@@ -10,7 +10,7 @@ use crate::{
     facts::parse_env_file,
     http,
     layout::{MTP_PROFILE, Paths},
-    profile::{ARCHIVE_BYTES, KarSource, archive_sha256},
+    profile::{ARCHIVE_BYTES, KarSource, MemfdExtents, PinSource, archive_sha256, extents_sha256},
     reconfigure, sealed,
 };
 use leleka_model_format::verify_stamp::{FileIdentity, VerifyStamps};
@@ -105,6 +105,7 @@ struct StatusDoc<'a> {
     model_digest: &'a str,
     profile: &'a str,
     kar_source: &'a str,
+    memfd_extents: &'a str,
 }
 
 /// Seconds since the epoch.
@@ -273,6 +274,10 @@ struct Supervisor {
     /// The sealed archive is known to match its pinned digest (stamp of its source file, or a previous engine of
     /// this supervisor verified this very memfd): the engine is told not to hash it again.
     archive_attested: bool,
+    /// `memfd_extents: ple_only`: the pinned SHA-256 of the archive's extents. The memfd holds only those bytes (or all of them, when it
+    /// came from a holder) and the engine verifies it against this digest instead of the archive's SHA-256; no stamp or attestation
+    /// of the whole archive applies to it.
+    archive_sparse_pin: Option<[u8; 32]>,
     stamps: VerifyStamps,
     api_addr: SocketAddr,
     engine_addr: SocketAddr,
@@ -391,6 +396,7 @@ async fn run_inner(options: Options) -> Result<(), Failure> {
         archive: None,
         source_identity: None,
         archive_attested: false,
+        archive_sparse_pin: None,
         stamps: VerifyStamps::new(stamps_dir, false),
         api_addr,
         engine_addr,
@@ -489,6 +495,7 @@ impl Supervisor {
             model_digest: &self.config.model_digest,
             profile: &self.config.profile.name,
             kar_source: self.config.profile.kar_source.as_str(),
+            memfd_extents: self.config.profile.memfd_extents.as_str(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&doc) {
             let _ = write_private(&self.status_path, &(text + "\n"));
@@ -612,6 +619,35 @@ impl Supervisor {
         }
     }
 
+    /// The pin of the extents when the profile asks for a sparse memfd (`None` for the full copy); refuses to start without one.
+    fn sparse_pin(&self) -> Result<Option<[u8; 32]>, Flow> {
+        if self.config.profile.memfd_extents != MemfdExtents::PleOnly {
+            return Ok(None);
+        }
+        match extents_sha256(&|key| std::env::var(key).ok()) {
+            Ok((pin, source)) => {
+                self.log.line(&format!(
+                    "memfd_extents=ple_only (EXPERIMENTAL until its paired A/B passes): the engine verifies the sparse memfd against the extents digest {}{}",
+                    pin.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+                    match source {
+                        PinSource::Compiled => " (pinned in the binary)",
+                        PinSource::Operator => " (supplied by LELEKA_KAR_EXTENTS_SHA256, not pinned in the binary)",
+                    }
+                ));
+                Ok(Some(pin))
+            }
+            Err(message) => fail(1, message),
+        }
+    }
+
+    /// The page-aligned ranges of the archive file the serve path reads, from its header and directory (about a megabyte of reads).
+    fn serve_extents(kar: &Path) -> Result<Vec<leleka_model_format::kar::Extent>, Flow> {
+        match sealed::archive_serve_extents(kar, ARCHIVE_BYTES) {
+            Ok(extents) => Ok(extents),
+            Err(message) => fail(1, message),
+        }
+    }
+
     async fn drive(&mut self, kar_fd: Option<u32>) -> Result<(), Flow> {
         // 1. the archive
         self.archive = match (kar_fd, self.config.profile.kar_source) {
@@ -619,18 +655,39 @@ impl Supervisor {
                 self.log.line(&format!(
                     "using the sealed archive descriptor {fd} inherited from the parent"
                 ));
+                self.archive_sparse_pin = self.sparse_pin()?;
                 Some(
                     sealed::open_inherited(fd)
                         .map_err(|message| Flow::Fatal(Failure { code: 2, message }))?,
                 )
             }
             (None, KarSource::Memfd) => {
-                self.set_phase(Phase::Sealing, "copying the archive into a sealed memfd");
                 let kar = self.paths.kar();
-                self.log.line(&format!(
-                    "sealing {} into RAM (once per service life)",
-                    kar.display()
-                ));
+                // `memfd_extents: ple_only`: only the byte ranges the serve path reads (about 16 GB of 55) go into the memfd.
+                let sparse = self.sparse_pin()?;
+                let extents = match sparse {
+                    Some(_) => Some(Self::serve_extents(&kar)?),
+                    None => None,
+                };
+                match &extents {
+                    Some(list) => {
+                        self.set_phase(Phase::Sealing, "copying the archive extents the serve path reads into a sealed memfd");
+                        self.log.line(&format!(
+                            "sealing {} extents ({:.2} GiB of {:.2} GiB) of {} into RAM; the rest of the memfd is a hole (once per service life)",
+                            list.len(),
+                            leleka_model_format::kar::extents_bytes(list) as f64 / 1073741824.0,
+                            ARCHIVE_BYTES as f64 / 1073741824.0,
+                            kar.display()
+                        ));
+                    }
+                    None => {
+                        self.set_phase(Phase::Sealing, "copying the archive into a sealed memfd");
+                        self.log.line(&format!(
+                            "sealing {} into RAM (once per service life)",
+                            kar.display()
+                        ));
+                    }
+                }
                 let started = Instant::now();
                 let mut preverify = self.spawn_shard_preverify();
                 // A stamp of the archive file (written after a start whose engine hashed the copy) lets the engine
@@ -644,17 +701,17 @@ impl Supervisor {
                     && before
                         .is_some_and(|id| self.stamps.trusts("kar-source", &archive_sha256(), &id));
                 let log = &self.log;
-                let sealed = sealed::seal_file_with_identity(
-                    &kar,
-                    Some(ARCHIVE_BYTES),
-                    &mut |done, total| {
-                        log.line(&format!(
-                            "sealing archive: {:.1} of {:.1} GiB",
-                            done as f64 / 1073741824.0,
-                            total as f64 / 1073741824.0
-                        ));
-                    },
-                );
+                let mut progress = |done: u64, total: u64| {
+                    log.line(&format!(
+                        "sealing archive: {:.1} of {:.1} GiB",
+                        done as f64 / 1073741824.0,
+                        total as f64 / 1073741824.0
+                    ));
+                };
+                let sealed = match &extents {
+                    Some(list) => sealed::seal_extents(&kar, Some(ARCHIVE_BYTES), list, &mut progress),
+                    None => sealed::seal_file_with_identity(&kar, Some(ARCHIVE_BYTES), &mut progress),
+                };
                 if let Some(child) = preverify.as_mut() {
                     let waited = Instant::now();
                     match child.wait().await {
@@ -682,8 +739,15 @@ impl Supervisor {
                             "sealed memfd ready in {:.1}s",
                             started.elapsed().as_secs_f32()
                         ));
-                        self.source_identity = identity;
-                        self.archive_attested = stamped && identity == before;
+                        if sparse.is_some() {
+                            // A sparse copy says nothing about the archive file as a whole: no identity, no stamp, no attestation.
+                            self.archive_sparse_pin = sparse;
+                            self.source_identity = None;
+                            self.archive_attested = false;
+                        } else {
+                            self.source_identity = identity;
+                            self.archive_attested = stamped && identity == before;
+                        }
                         if self.archive_attested {
                             self.log.line("the archive file matches its verification stamp: the engine will not hash the copy again");
                         }
@@ -860,7 +924,12 @@ impl Supervisor {
             None => (KarArg::File, None),
         };
         let mut engine_args = self.config.engine_args(kar_arg);
-        if self.archive_attested && stdin.is_some() {
+        if let Some(pin) = self.archive_sparse_pin
+            && stdin.is_some()
+        {
+            engine_args.push("--kar-sparse-extents-sha256".into());
+            engine_args.push(pin.iter().map(|b| format!("{b:02x}")).collect());
+        } else if self.archive_attested && stdin.is_some() {
             engine_args.push("--kar-attested-by-stamp".into());
         }
         let mut engine = if stdin.is_some() {
@@ -889,7 +958,7 @@ impl Supervisor {
         // The engine hashed the sealed copy (or was told it matched). Either way this memfd is known good for the
         // life of this supervisor, so a restarted engine need not hash it again; and when the copy came from a file
         // in a stable state, record that state so the next start of the service can skip the hash too.
-        if self.config.verify_stamps && self.archive.is_some() {
+        if self.config.verify_stamps && self.archive.is_some() && self.archive_sparse_pin.is_none() {
             if !self.archive_attested
                 && let Some(identity) = self.source_identity
             {

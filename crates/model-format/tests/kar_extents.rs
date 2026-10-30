@@ -285,7 +285,7 @@ fn the_builder_makes_archives_the_inspector_admits() {
     let i = inspect(&t);
     assert_eq!(i.summary().tensor_count, 5);
     assert_eq!(i.summary().archive_bytes, bytes.len() as u64);
-    assert!(i.payload_offset() % 256 == 0 && i.payload_offset() < bytes.len() as u64);
+    assert!(i.payload_offset().is_multiple_of(256) && i.payload_offset() < bytes.len() as u64);
 }
 
 #[test]

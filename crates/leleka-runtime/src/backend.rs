@@ -1208,6 +1208,7 @@ fn serve_load(
                 kv_resident: options.kv_resident.unwrap_or(leleka_cuda_driver::KV_RESIDENT_DEFAULT_CELLS),
                 gpu_budget_bytes: config.gpu_budget_bytes,
                 kar_file_backed: config.kar_ple_inherited.as_ref().map(InheritedKarArchive::file_backed),
+                kar_sparse_bytes: config.kar_ple_inherited.as_ref().and_then(InheritedKarArchive::sparse_extents).map(|spans| leleka_memory::lock::spans_bytes(&spans)),
                 expert_source_mapped: options.expert_source == original_serve::ExpertSource::Mapped,
                 prefix: options.prefix_cache.as_ref().map(|p| p.budget_bytes),
                 prompt_cache: options.prompt_cache,

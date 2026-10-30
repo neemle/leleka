@@ -19,6 +19,16 @@ pub struct InheritedKarArchive {
     provenance: File,
     /// `open_read_only_file`: an ordinary read-only file instead of a sealed memfd (see there).
     file_backed: bool,
+    /// `open_sparse`: the sealed memfd holds only the extents the serve path reads.
+    sparse: Option<SparseArchive>,
+}
+
+/// A sealed memfd that holds only the byte ranges the serve path reads (`leleka_model_format::kar::Extent`); the rest is a hole.
+struct SparseArchive {
+    /// Pinned SHA-256 of the extents (`digest_extents_with`): what the verifier checks instead of the archive's SHA-256.
+    extents_sha256: [u8; 32],
+    /// The page-aligned extents, derived from the header and directory of the memfd (metadata reads only).
+    extents: Vec<leleka_model_format::kar::Extent>,
 }
 impl InheritedKarArchive {
     #[cfg(target_os = "linux")]
@@ -33,7 +43,39 @@ impl InheritedKarArchive {
             archive,
             provenance,
             file_backed: false,
+            sparse: None,
         })
+    }
+
+    /// `open` for a memfd that holds only the extents the serve path reads (`memfd_extents: ple_only`; **experimental**, off by
+    /// default). Admission is the same (a sealed, unlinked memfd of the pinned length); what changes is the verification
+    /// (`load_pinned_inherited_archive`): the digest of the extents stands in for the archive's SHA-256, and the memory governor
+    /// locks and heals the extents only. `extents_sha256` comes from the supervisor (`--kar-sparse-extents-sha256`); when the
+    /// binary carries a pinned digest the two must agree.
+    #[cfg(target_os = "linux")]
+    pub fn open_sparse(fd: u32, provenance: PathBuf, extents_sha256: [u8; 32]) -> Result<Self, &'static str> {
+        let compiled = leleka_model_format::kar::PLE_EXTENTS_SHA256;
+        if extents_sha256 == [0u8; 32] || (compiled != [0u8; 32] && compiled != extents_sha256) {
+            return Err("sparse KAR extents digest is zero or differs from the pinned one");
+        }
+        let mut opened = Self::open(fd, provenance)?;
+        let reader = open_sealed_archive_fd(fd, PINNED_ARCHIVE_BYTES)
+            .map_err(|_| "inherited KAR descriptor is not a pinned sealed archive")?;
+        let reads = leleka_model_format::kar::KarInspection::inspect(reader)
+            .and_then(|inspection| inspection.serve_reads(&leleka_model_format::kar::PLE_PART_NAMES))
+            .map_err(|_| "the header and directory of the sparse KAR memfd are not readable")?;
+        opened.sparse = Some(SparseArchive { extents_sha256, extents: reads.extents });
+        Ok(opened)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn open_sparse(_fd: u32, _provenance: PathBuf, _extents_sha256: [u8; 32]) -> Result<Self, &'static str> {
+        Err("a sparse sealed KAR archive requires Linux")
+    }
+
+    /// The `(offset, len)` ranges a sparse memfd holds, for the residency guard; `None` for a full archive.
+    pub fn sparse_extents(&self) -> Option<Vec<(u64, u64)>> {
+        self.sparse.as_ref().map(|s| s.extents.iter().map(|e| (e.offset, e.len)).collect())
     }
 
     /// The low-RAM form of the same pinned archive: the archive stays an ordinary file on the SSD and only the
@@ -57,6 +99,7 @@ impl InheritedKarArchive {
             archive,
             provenance,
             file_backed: true,
+            sparse: None,
         })
     }
 
@@ -72,6 +115,7 @@ impl InheritedKarArchive {
             archive,
             provenance,
             file_backed: true,
+            sparse: None,
         })
     }
 
@@ -228,8 +272,18 @@ pub(crate) fn load_pinned_inherited_archive(
     let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
         .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // Only an independently owned, detached, fully sealed inode reaches this boundary.
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))
+    let Some(sparse) = source.sparse.as_ref() else {
+        return VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+            .map_err(|e| kar_failure(LoadPhase::Verify, e));
+    };
+    // A sparse memfd: the digest of its extents, not the archive's SHA-256. The extents the governor locks must be exactly the
+    // ones the verifier hashed and the row reader reads.
+    let artifact = VerifiedKarPleArtifact::verify_sparse(inspection.into_owner_controlled(), profile, &sparse.extents_sha256)
+        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
+    if artifact.serve_extents() != sparse.extents.as_slice() {
+        return Err(input_failure(LoadPhase::Verify, InputBindingError::Metadata));
+    }
+    Ok(artifact)
 }
 
 /// Windows: only the file-backed form exists (`open_read_only_file`); the archive is shared read-only while open.
@@ -560,6 +614,7 @@ fn kar_diagnostic<W: std::io::Write>(sink: &mut W, phase: LoadPhase, failure: &K
         KarError::Integrity("KAR full archive SHA-256 mismatch") => "ArchiveSha",
         KarError::Integrity("KAR payload CRC-32 mismatch") => "PayloadCrc",
         KarError::Integrity("KAR archive length changed") => "ArchiveLength",
+        KarError::Integrity("KAR sparse extents SHA-256 mismatch") => "ExtentsSha",
         KarError::Integrity(_) => "Integrity",
         KarError::Profile("KAR PLE partition missing") => "PartitionMissing",
         KarError::Profile("KAR PLE partition/source mapping mismatch") => "PartitionMapping",

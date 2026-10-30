@@ -342,7 +342,7 @@ pub fn plan(
     base.validate()?;
     let mut profile = base.clone();
 
-    let seen = if archive_resident { resources::with_resident_archive(facts) } else { facts.clone() };
+    let seen = if archive_resident { resources::with_resident_bytes(facts, profile.memfd_bytes()) } else { facts.clone() };
     let gpu = gpu_of(&seen, config.gpu).cloned();
     let resources = resources::compute(&seen, gpu.as_ref(), &profile, preset);
     if !resources.problems.is_empty() {

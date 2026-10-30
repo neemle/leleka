@@ -354,11 +354,11 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     // An inherited sealed archive is already counted in the parent's memory: only the engine's own need remains.
     let min_available = if needs.kar_fd_inherited {
         profile
-            .min_ram_available_bytes
-            .saturating_sub(ARCHIVE_BYTES)
+            .min_ram_available()
+            .saturating_sub(profile.memfd_bytes())
             .max(4 * GIB)
     } else {
-        profile.min_ram_available_bytes
+        profile.min_ram_available()
     };
     if ram.available == 0 && ram.total == 0 {
         checks.push(check(

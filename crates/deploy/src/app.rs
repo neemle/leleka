@@ -110,6 +110,13 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
                 2
             }
         },
+        Command::SealExec(rest) => match crate::sealed::seal_exec(&rest) {
+            Ok(never) => match never {},
+            Err(message) => {
+                eprintln!("leleka seal-exec: {message}");
+                2
+            }
+        },
     }
 }
 
@@ -330,8 +337,13 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
         config.profile.context_tokens,
         match config.profile.kar_source {
             crate::profile::KarSource::Memfd => format!(
-                "a sealed memfd ({} of RAM held for the life of the service)",
-                gib(crate::profile::ARCHIVE_BYTES)
+                "a sealed memfd ({} of RAM held for the life of the service{})",
+                gib(config.profile.memfd_bytes()),
+                if config.profile.memfd_extents == crate::profile::MemfdExtents::PleOnly {
+                    "; EXPERIMENTAL sparse copy: only the byte ranges the serve path reads"
+                } else {
+                    ""
+                }
             ),
             crate::profile::KarSource::File => "a read-only file (page cache only)".to_owned(),
         }
