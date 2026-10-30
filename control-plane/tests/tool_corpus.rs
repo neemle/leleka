@@ -7,12 +7,13 @@
 //! reason, streamed (`Incremental`, fed in pieces of 1, 3 and 7 characters and cut in two at every character boundary).
 //! The outcome must be the same for every cut, and it is compared with what upstream expects a client to get.
 //!
-//! `KNOWN_FAILURES` lists the specimens this parser does not read as upstream does. The test is strict both ways: a
+//! Every specimen is read twice: with the default options and with the experimental `tool_call_recovery` on (`Options::recovery`).
+//! `KNOWN_FAILURES` lists the specimens this parser does not read as upstream does by default,
+//! `KNOWN_FAILURES_WITH_RECOVERY` the ones it still does not read with recovery on. The test is strict both ways: a
 //! specimen that fails and is not listed fails the test, and so does a listed specimen that now passes (remove it from the
 //! list and update `docs/tool-call-corpus.md`). Set `TOOL_CORPUS_TABLE=1` and run with `--nocapture` to print the table.
 
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use strata_control::tool_output::{Incremental, Options, Segment, calls_at_end, parse_complete, parse_with};
 
 struct Specimen {
@@ -70,7 +71,7 @@ struct Seen {
 }
 
 /// What `responses.rs::decode_generation_with` does with the bytes of a reasoning request (kept in step with it by hand).
-fn split_reasoning(spec: &Specimen) -> Result<(String, String), String> {
+fn split_reasoning(spec: &Specimen, recovery: bool) -> Result<(String, String), String> {
     if !spec.thinking {
         return Ok((String::new(), spec.text.clone()));
     }
@@ -82,7 +83,7 @@ fn split_reasoning(spec: &Specimen) -> Result<(String, String), String> {
                 .to_owned(),
         )),
         None if spec.length => Ok((spec.text.clone(), String::new())),
-        None => match calls_at_end(&spec.text, &spec.tools) {
+        None => match calls_at_end(&spec.text, &spec.tools, Options { natural_stop: false, recovery }) {
             Some(at) => Ok((spec.text[..at].to_owned(), spec.text[at..].to_owned())),
             None => Err("reasoning ended without </think>".into()),
         },
@@ -105,14 +106,14 @@ fn seen(reasoning: String, segments: Vec<Segment>) -> Seen {
     }
 }
 
-fn whole(spec: &Specimen) -> Result<Seen, String> {
-    let (reasoning, answer) = split_reasoning(spec)?;
-    let options = Options { natural_stop: !spec.length };
+fn whole(spec: &Specimen, recovery: bool) -> Result<Seen, String> {
+    let (reasoning, answer) = split_reasoning(spec, recovery)?;
+    let options = Options { natural_stop: !spec.length, recovery };
     Ok(seen(reasoning, parse_with(&answer, &spec.tools, options)?.segments))
 }
 
-fn streamed(spec: &Specimen, cuts: &[usize]) -> Result<Seen, String> {
-    let mut parser = Incremental::new(&spec.tools);
+fn streamed(spec: &Specimen, cuts: &[usize], recovery: bool) -> Result<Seen, String> {
+    let mut parser = Incremental::with_options(&spec.tools, Options { natural_stop: false, recovery });
     let mut segments = Vec::new();
     let mut from = 0;
     for &to in cuts.iter().chain(std::iter::once(&spec.text.len())) {
@@ -160,8 +161,8 @@ fn compare(spec: &Specimen, got: &Result<Seen, String>) -> Option<String> {
 }
 
 /// The first difference over every way of reading the specimen, or `None` when all of them match.
-fn verdict(spec: &Specimen) -> Option<String> {
-    if let Some(why) = compare(spec, &whole(spec)) {
+fn verdict(spec: &Specimen, recovery: bool) -> Option<String> {
+    if let Some(why) = compare(spec, &whole(spec, recovery)) {
         return Some(format!("whole: {why}"));
     }
     if spec.thinking {
@@ -174,12 +175,12 @@ fn verdict(spec: &Specimen) -> Option<String> {
             .filter(|(index, _)| (index + 1) % size == 0)
             .map(|(_, at)| at)
             .collect();
-        if let Some(why) = compare(spec, &streamed(spec, &cuts)) {
+        if let Some(why) = compare(spec, &streamed(spec, &cuts, recovery)) {
             return Some(format!("pieces of {size}: {why}"));
         }
     }
     for at in boundaries(&spec.text) {
-        if let Some(why) = compare(spec, &streamed(spec, &[at])) {
+        if let Some(why) = compare(spec, &streamed(spec, &[at], recovery)) {
             return Some(format!("cut at {at}: {why}"));
         }
     }
@@ -207,38 +208,64 @@ const KNOWN_FAILURES: &[&str] = &[
     "drift-batch-in-one-wrapper",
 ];
 
+/// Specimens this parser still does not read as upstream does with `tool_call_recovery` on.
+const KNOWN_FAILURES_WITH_RECOVERY: &[&str] = &[
+    "4078-reopened-parameter",
+    "4077-stray-think-line",
+    "4077-stray-think-in-a-fence",
+    "4077-stray-think-after-a-backtick",
+    "4077-quoted-think-stays-reasoning",
+    "qwen-undeclared-name-is-text",
+    "qwen-cut-inside-a-value",
+    "qwen-cut-inside-the-opener",
+    "qwen-cut-after-function-close-on-length",
+    "qwen-quoted-in-a-fence",
+    "qwen-prose-names-the-format",
+];
+
+fn check_listed(
+    spec: &Specimen,
+    result: &Option<String>,
+    list: &[&str],
+    which: &str,
+    unexpected: &mut Vec<String>,
+) {
+    let known = list.contains(&spec.name.as_str());
+    match (result, known) {
+        (Some(why), false) => unexpected.push(format!("{} fails ({which}): {why}", spec.name)),
+        (None, true) => unexpected.push(format!("{} passes ({which}) but is listed as a known failure", spec.name)),
+        _ => {}
+    }
+}
+
 #[test]
 fn every_qwen_specimen_is_read_as_listed() {
     let table = std::env::var_os("TOOL_CORPUS_TABLE").is_some();
     let mut unexpected = Vec::new();
-    let mut counts = BTreeMap::new();
+    let (mut passed_off, mut passed_on) = (0, 0);
     for spec in specimens() {
         if spec.parser != "qwen" {
             continue; // DSML: no parser in this repository
         }
-        let result = verdict(&spec);
-        let known = KNOWN_FAILURES.contains(&spec.name.as_str());
+        let off = verdict(&spec, false);
+        let on = verdict(&spec, true);
         if table {
             println!(
-                "TABLE | {} | {} | recover={} | {}",
+                "TABLE | {} | {} | recover={} | {} | {}",
                 spec.name,
                 spec.source,
                 spec.recover,
-                result.as_deref().unwrap_or("ok")
+                off.as_deref().unwrap_or("ok"),
+                on.as_deref().unwrap_or("ok")
             );
         }
-        *counts.entry(result.is_none()).or_insert(0) += 1;
-        match (&result, known) {
-            (Some(why), false) => unexpected.push(format!("{} fails: {why}", spec.name)),
-            (None, true) => unexpected.push(format!(
-                "{} passes but is listed as a known failure",
-                spec.name
-            )),
-            _ => {}
-        }
+        passed_off += off.is_none() as usize;
+        passed_on += on.is_none() as usize;
+        check_listed(&spec, &off, KNOWN_FAILURES, "recovery off", &mut unexpected);
+        check_listed(&spec, &on, KNOWN_FAILURES_WITH_RECOVERY, "recovery on", &mut unexpected);
     }
     if table {
-        println!("TABLE passed={:?}", counts);
+        println!("TABLE passed: recovery off {passed_off}, recovery on {passed_on}");
     }
     assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
 }
@@ -310,14 +337,15 @@ fn only_call(segments: Vec<Segment>) -> Result<Value, String> {
 }
 
 /// Every value shape, whole and streamed in pieces of 1, 7 and everything: the argument is exact and no text leaks out.
-fn quoted_value_failures() -> Vec<(&'static str, String)> {
+fn quoted_value_failures(recovery: bool) -> Vec<(&'static str, String)> {
     let tools = write_tool();
     let mut failures = Vec::new();
     for (label, value) in quoted_values() {
         let text = call_text(&value);
         let want = json!({"path":"probe.txt","content":value});
-        match parse_complete(&text, &tools)
-            .map_err(|e| e.to_string())
+        let options = Options { natural_stop: true, recovery };
+        match parse_with(&text, &tools, options)
+            .map(|parsed| parsed.segments)
             .and_then(only_call)
         {
             Ok(got) if got == want => {}
@@ -326,7 +354,7 @@ fn quoted_value_failures() -> Vec<(&'static str, String)> {
         }
         let chars: Vec<(usize, char)> = text.char_indices().collect();
         for size in [1usize, 7, chars.len()] {
-            let mut parser = Incremental::new(&tools);
+            let mut parser = Incremental::with_options(&tools, options);
             let mut segments = Vec::new();
             let mut failed = None;
             for chunk in chars.chunks(size) {
@@ -337,7 +365,7 @@ fn quoted_value_failures() -> Vec<(&'static str, String)> {
                     Err(error) => failed = Some(error),
                 }
             }
-            match parser.finish() {
+            match parser.finish_after(true) {
                 Ok(out) => segments.extend(out),
                 Err(error) => failed = Some(error),
             }
@@ -360,30 +388,25 @@ const KNOWN_QUOTED_FAILURES: &[&str] = &["repeated parameter"];
 
 #[test]
 fn quoted_call_values_stay_exact() {
-    let failures = quoted_value_failures();
-    if std::env::var_os("TOOL_CORPUS_TABLE").is_some() {
-        for (label, why) in &failures {
-            println!("QUOTED | {label} | {why}");
+    for recovery in [false, true] {
+        let failures = quoted_value_failures(recovery);
+        if std::env::var_os("TOOL_CORPUS_TABLE").is_some() {
+            for (label, why) in &failures {
+                println!("QUOTED | {label} | {why} | recovery={recovery}");
+            }
         }
-    }
-    let mut unexpected: Vec<String> = failures
-        .iter()
-        .filter(|(label, _)| !KNOWN_QUOTED_FAILURES.contains(label))
-        .map(|(label, why)| format!("{label}: {why}"))
-        .collect();
-    for label in KNOWN_QUOTED_FAILURES {
-        if !failures.iter().any(|(failed, _)| failed == label) {
-            unexpected.push(format!("{label} passes but is listed as a known failure"));
+        let mut unexpected: Vec<String> = failures
+            .iter()
+            .filter(|(label, _)| !KNOWN_QUOTED_FAILURES.contains(label))
+            .map(|(label, why)| format!("{label} (recovery {recovery}): {why}"))
+            .collect();
+        for label in KNOWN_QUOTED_FAILURES {
+            if !failures.iter().any(|(failed, _)| failed == label) {
+                unexpected.push(format!("{label} passes (recovery {recovery}) but is listed as a known failure"));
+            }
         }
+        assert!(unexpected.is_empty(), "{}", unexpected.join("\n"));
     }
-    assert!(
-        unexpected.is_empty(),
-        "{}",
-        unexpected.join(
-            "
-"
-        )
-    );
 }
 
 #[test]

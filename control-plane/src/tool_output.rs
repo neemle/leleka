@@ -4,6 +4,9 @@
 //! followed by the next call's opener, and the `</function>` before a `</tool_call>` that follows the last `</parameter>`
 //! (see `docs/api-contract.md`, "Tool-call parsing"). A call for a tool the request did not declare is an error: it is
 //! neither run nor shown as text.
+//!
+//! `Options::recovery` (the experimental `tool_call_recovery` setting, off by default) also reads the forms a model drifts
+//! into: see [`Options`].
 
 use serde_json::{Map, Value, json};
 
@@ -18,6 +21,13 @@ pub enum Segment {
 pub struct Options {
     /// The generation ended on its own and not at the token limit: a call whose text ends on `</function>` is whole.
     pub natural_stop: bool,
+    /// EXPERIMENTAL, off by default (`tool_call_recovery`): a declared tool's call written next to the template form is the
+    /// call. These forms: `<parameter=NAME>` where `<function=NAME>` belongs; `<=NAME>`, `<function:NAME>`, `<function =NAME>` or
+    /// `<NAME>` after `<tool_call>`; a JSON object `{"name": ..., "arguments": {...}}` inside `<tool_call>` (also in a Markdown
+    /// fence); a bare `<function=NAME>...</function>` at the start of a line outside code, with no `<tool_call>`; a second call
+    /// in the same `<tool_call>`. Also damaged JSON arguments that need a guess: brackets left open at the end and a bare string
+    /// where an object member belongs (dropped). Only for declared tools; anything else is read as without the option.
+    pub recovery: bool,
 }
 
 /// What was accepted although the template form was not followed. The caller logs it; nothing is silent.
@@ -27,6 +37,8 @@ pub struct Notes {
     pub closers_supplied: usize,
     /// Array or object arguments that were damaged JSON (or JSON written inside a JSON string) and were read as written.
     pub repaired_arguments: usize,
+    /// Calls read in a drifted form (`Options::recovery` only).
+    pub recovered_forms: usize,
 }
 
 impl Notes {
@@ -37,6 +49,7 @@ impl Notes {
     fn absorb(&mut self, other: &Notes) {
         self.closers_supplied += other.closers_supplied;
         self.repaired_arguments += other.repaired_arguments;
+        self.recovered_forms += other.recovered_forms;
     }
 }
 
@@ -44,8 +57,8 @@ impl std::fmt::Display for Notes {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             out,
-            "closers supplied: {}, arguments repaired: {}",
-            self.closers_supplied, self.repaired_arguments
+            "closers supplied: {}, arguments repaired: {}, drifted forms recovered: {}",
+            self.closers_supplied, self.repaired_arguments, self.recovered_forms
         )
     }
 }
@@ -55,16 +68,70 @@ pub struct Parsed {
     pub notes: Notes,
 }
 
+/// The reading of Markdown code in the text so far: the open fence, the backticks of the current paragraph and the current line.
+/// A bare `<function=` counts as a call only at the start of a line outside a fence and outside inline code.
+#[derive(Clone, Default)]
+struct CodeState {
+    fence: Option<char>,
+    ticks: usize,
+    line: String,
+}
+
+impl CodeState {
+    fn feed(&mut self, text: &str) {
+        let mut parts = text.split('\n');
+        if let Some(first) = parts.next() {
+            self.line.push_str(first);
+        }
+        for part in parts {
+            let line = std::mem::take(&mut self.line);
+            self.close_line(&line);
+            self.line.push_str(part);
+        }
+    }
+
+    fn close_line(&mut self, line: &str) {
+        let start = line.trim_start();
+        if let Some(mark) = self.fence {
+            if start.starts_with(&mark.to_string().repeat(3)) {
+                self.fence = None;
+            }
+        } else if (start.starts_with("```") || start.starts_with("~~~")) && !start[3..].contains(&start[..3]) {
+            self.fence = start.chars().next();
+        } else if start.is_empty() {
+            self.ticks = 0;
+        } else {
+            self.ticks += line.matches('`').count();
+        }
+    }
+
+    /// Whether the next character starts a line outside a code fence and outside inline code.
+    fn at_opener(&self) -> bool {
+        self.fence.is_none() && self.line.trim().is_empty() && self.ticks % 2 == 0
+    }
+}
+
+/// Whether the next character, after `before`, starts a line outside a code fence and outside inline code.
+fn stands_outside_code(before: &str) -> bool {
+    let mut state = CodeState::default();
+    state.feed(before);
+    state.at_opener()
+}
+
 pub struct Incremental<'a> {
     tools: &'a [Value],
     options: Options,
     notes: Notes,
     buffer: String,
     in_call: bool,
+    /// The call being read has no `<tool_call>` around it (`Options::recovery`); it ends at its `</function>`.
+    bare: bool,
     after_call: bool,
-    /// Candidate call ends (`</tool_call>`) before this offset of the buffer were tried and are not the end of the call; the
-    /// text before a candidate does not change when more arrives, so they are not tried again.
+    /// Candidate call ends before this offset of the buffer were tried and are not the end of the call; the text before a
+    /// candidate does not change when more arrives, so they are not tried again.
     tried: usize,
+    /// The Markdown code state of the text that has left the buffer (`Options::recovery` only).
+    code: CodeState,
 }
 
 impl<'a> Incremental<'a> {
@@ -79,8 +146,10 @@ impl<'a> Incremental<'a> {
             notes: Notes::default(),
             buffer: String::new(),
             in_call: false,
+            bare: false,
             after_call: false,
             tried: 0,
+            code: CodeState::default(),
         }
     }
 
@@ -89,12 +158,79 @@ impl<'a> Incremental<'a> {
         &self.notes
     }
 
+    fn track(&mut self, text: &str) {
+        if self.options.recovery {
+            self.code.feed(text);
+        }
+    }
+
+    /// Start the call whose opener (`marker` bytes long) is at `at`: the text before it is emitted.
+    fn begin(&mut self, out: &mut Vec<Segment>, at: usize, marker: usize, bare: bool) {
+        let raw = self.buffer[..at].to_owned();
+        let prefix = raw.trim_end_matches('\n');
+        if !prefix.is_empty() {
+            out.push(Segment::Text(prefix.to_owned()));
+        }
+        self.track(&raw);
+        self.buffer.drain(..at + marker);
+        self.tried = 0;
+        self.in_call = true;
+        self.bare = bare;
+    }
+
+    /// A wrapped call that is whole in the buffer: its calls, how much of the buffer they used, what was accepted beyond the form.
+    fn complete_wrapped(&mut self) -> Option<(Vec<Segment>, usize, Notes)> {
+        let mut search = self.tried;
+        while let Some(relative) = self.buffer[search..].find("</tool_call>") {
+            let end = search + relative + "</tool_call>".len();
+            let mut found = Notes::default();
+            // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside a value, and
+            // only the end of the generation can tell (see `finish_after`).
+            if let Ok((calls, used)) = read_wrapped(&self.buffer[..end], self.tools, self.options, false, &mut found) {
+                return Some((calls, used, found));
+            }
+            search = end;
+        }
+        self.tried = search;
+        None
+    }
+
+    /// The same for a call with no `<tool_call>`: it ends at its `</function>`, and a `</tool_call>` after it is dropped.
+    fn complete_bare(&mut self) -> Option<(Vec<Segment>, usize, Notes)> {
+        let mut search = self.tried;
+        while let Some(relative) = self.buffer[search..].find("</function>") {
+            let end = search + relative + "</function>".len();
+            let mut found = Notes::default();
+            if let Ok((call, _, _)) = parse_call(&self.buffer[..end], self.tools, self.options, false, true, &mut found) {
+                let after = &self.buffer[end..];
+                let rest = after.trim_start();
+                let used = if rest.starts_with("</tool_call>") {
+                    end + (after.len() - rest.len()) + "</tool_call>".len()
+                } else if rest.is_empty() || "</tool_call>".starts_with(rest) {
+                    return None; // the stray closer may still be arriving
+                } else {
+                    end
+                };
+                return Some((vec![call], used, found));
+            }
+            search = end;
+        }
+        self.tried = search;
+        None
+    }
+
     pub fn feed(&mut self, delta: &str) -> Result<Vec<Segment>, String> {
         self.buffer.push_str(delta);
         let mut out = Vec::new();
         loop {
             if self.after_call && !self.in_call {
-                self.buffer = self.buffer.trim_start_matches('\n').to_owned();
+                let kept = self.buffer.trim_start_matches('\n').len();
+                let dropped = self.buffer.len() - kept;
+                if dropped > 0 {
+                    let text = self.buffer[..dropped].to_owned();
+                    self.track(&text);
+                    self.buffer.drain(..dropped);
+                }
                 if !self.buffer.is_empty() {
                     self.after_call = false;
                 }
@@ -103,49 +239,44 @@ impl<'a> Incremental<'a> {
                 if self.buffer.len() > 16 * 1024 * 1024 {
                     return Err("tool call exceeds the 16 MiB streaming buffer".into());
                 }
-                let mut search = self.tried;
-                let mut completed = None;
-                while let Some(relative) = self.buffer[search..].find("</tool_call>") {
-                    let end = search + relative + "</tool_call>".len();
-                    let mut found = Notes::default();
-                    // A `</function>` left out is not accepted while streaming: the `</tool_call>` found may be text inside
-                    // a value, and only the end of the generation can tell (see `finish_after`).
-                    if let Ok((call, consumed)) =
-                        parse_call(&self.buffer[..end], self.tools, self.options, false, &mut found)
-                    {
-                        completed = Some((consumed, call, found));
-                        break;
-                    }
-                    search = end;
-                }
-                let Some((consumed, call, found)) = completed else {
-                    self.tried = search;
+                let found = if self.bare { self.complete_bare() } else { self.complete_wrapped() };
+                let Some((calls, used, found)) = found else {
                     break;
                 };
-                out.push(call);
+                out.extend(calls);
                 self.notes.absorb(&found);
-                self.buffer.drain(..consumed);
+                self.buffer.drain(..used);
                 self.tried = 0;
                 self.in_call = false;
+                self.bare = false;
                 self.after_call = true;
-            } else if let Some(start) = self.buffer.find("<tool_call>") {
-                let prefix = self.buffer[..start].trim_end_matches('\n');
-                if !prefix.is_empty() {
-                    out.push(Segment::Text(prefix.to_owned()));
-                }
-                self.buffer.drain(..start + "<tool_call>".len());
-                self.tried = 0;
-                self.in_call = true;
+                continue;
+            }
+            let wrapped = self.buffer.find("<tool_call>");
+            let bare = if self.options.recovery {
+                find_bare(&self.buffer, &self.code, self.tools)
             } else {
-                let mut safe = self.buffer.len() - held_tag_prefix(&self.buffer, "<tool_call>");
-                while safe > 0 && self.buffer.as_bytes()[safe - 1] == b'\n' {
-                    safe -= 1;
+                Bare::None
+            };
+            match (wrapped, bare) {
+                (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => self.begin(&mut out, at, 0, true),
+                (Some(at), _) => self.begin(&mut out, at, "<tool_call>".len(), false),
+                (None, bare) => {
+                    let mut safe = match bare {
+                        Bare::Pending(at) => at,
+                        _ => self.buffer.len() - held_tag_prefix(&self.buffer, "<tool_call>"),
+                    };
+                    while safe > 0 && self.buffer.as_bytes()[safe - 1] == b'\n' {
+                        safe -= 1;
+                    }
+                    if safe > 0 {
+                        let text = self.buffer[..safe].to_owned();
+                        self.track(&text);
+                        out.push(Segment::Text(text));
+                        self.buffer.drain(..safe);
+                    }
+                    break;
                 }
-                if safe > 0 {
-                    out.push(Segment::Text(self.buffer[..safe].to_owned()));
-                    self.buffer.drain(..safe);
-                }
-                break;
             }
         }
         Ok(out)
@@ -159,11 +290,12 @@ impl<'a> Incremental<'a> {
     /// End of the generation. With `natural_stop` a call whose text ends on `</function>` is whole.
     pub fn finish_after(&mut self, natural_stop: bool) -> Result<Vec<Segment>, String> {
         if self.in_call {
-            let text = format!("<tool_call>{}", self.buffer);
+            let text = if self.bare { self.buffer.clone() } else { format!("<tool_call>{}", self.buffer) };
             let options = Options { natural_stop, ..self.options };
-            return match parse_with(&text, self.tools, options) {
+            return match parse_text(&text, self.tools, options, self.code.clone()) {
                 Ok(parsed) => {
                     self.in_call = false;
+                    self.bare = false;
                     self.buffer.clear();
                     self.notes.absorb(&parsed.notes);
                     Ok(parsed.segments)
@@ -191,18 +323,43 @@ pub fn parse_complete(text: &str, tools: &[Value]) -> Result<Vec<Segment>, Strin
 }
 
 /// The whole text of a generation as text and calls, with what was accepted beyond the strict template form.
-pub fn parse_with(mut text: &str, tools: &[Value], options: Options) -> Result<Parsed, String> {
+pub fn parse_with(text: &str, tools: &[Value], options: Options) -> Result<Parsed, String> {
+    parse_text(text, tools, options, CodeState::default())
+}
+
+fn parse_text(mut text: &str, tools: &[Value], options: Options, mut code: CodeState) -> Result<Parsed, String> {
     let mut segments = Vec::new();
     let mut notes = Notes::default();
-    while let Some(start) = text.find("<tool_call>") {
-        let prefix = text[..start].trim_end_matches('\n');
+    loop {
+        let wrapped = text.find("<tool_call>");
+        let bare = if options.recovery { find_bare(text, &code, tools) } else { Bare::None };
+        let (start, is_bare) = match (wrapped, bare) {
+            (wrapped, Bare::Found(at)) if wrapped.is_none_or(|w| at < w) => (at, true),
+            (Some(at), _) => (at, false),
+            _ => break,
+        };
+        let raw = &text[..start];
+        let prefix = raw.trim_end_matches('\n');
         if !prefix.is_empty() {
             segments.push(Segment::Text(prefix.to_owned()));
         }
-        let (call, consumed) = parse_call(&text[start + "<tool_call>".len()..], tools, options, true, &mut notes)?;
-        segments.push(call);
-        text = &text[start + "<tool_call>".len() + consumed..];
-        text = text.trim_start_matches('\n');
+        if options.recovery {
+            code.feed(raw);
+        }
+        let body = &text[start + if is_bare { 0 } else { "<tool_call>".len() }..];
+        let (calls, used) = if is_bare {
+            let (call, used, _) = parse_call(body, tools, options, true, true, &mut notes)?;
+            notes.recovered_forms += 1;
+            (vec![call], used)
+        } else {
+            read_wrapped(body, tools, options, true, &mut notes)?
+        };
+        segments.extend(calls);
+        let rest = &body[used..];
+        text = rest.trim_start_matches('\n');
+        if options.recovery {
+            code.feed(&rest[..rest.len() - text.len()]);
+        }
     }
     if !text.is_empty() {
         segments.push(Segment::Text(text.to_owned()));
@@ -214,8 +371,8 @@ pub fn parse_with(mut text: &str, tools: &[Value], options: Options) -> Result<P
 /// where the calls start. The calls count only when every one of them is a whole call of a declared tool, they are the last
 /// thing in the text (whitespace aside), and the first one stands at the start of a line outside a code fence and outside
 /// inline code, so a call the reasoning only quotes is not one.
-pub fn calls_at_end(text: &str, tools: &[Value]) -> Option<usize> {
-    let options = Options { natural_stop: true };
+pub fn calls_at_end(text: &str, tools: &[Value], options: Options) -> Option<usize> {
+    let options = Options { natural_stop: true, ..options };
     let mut from = 0;
     while let Some(relative) = text[from..].find("<tool_call>") {
         let at = from + relative;
@@ -231,31 +388,167 @@ pub fn calls_at_end(text: &str, tools: &[Value]) -> Option<usize> {
     None
 }
 
-/// Whether the next character, after `before`, starts a line outside a code fence and outside inline code (backticks are
-/// counted per paragraph).
-fn stands_outside_code(before: &str) -> bool {
-    let mut fence: Option<char> = None;
-    let mut ticks = 0usize;
-    let mut lines = before.split('\n').collect::<Vec<_>>();
-    let current = lines.pop().unwrap_or("");
-    for line in lines {
-        let start = line.trim_start();
-        if let Some(mark) = fence {
-            if start.starts_with(&mark.to_string().repeat(3)) {
-                fence = None;
-            }
-        } else if (start.starts_with("```") || start.starts_with("~~~")) && !start[3..].contains(&start[..3]) {
-            fence = start.chars().next();
-        } else if start.is_empty() {
-            ticks = 0;
-        } else {
-            ticks += line.matches('`').count();
-        }
-    }
-    fence.is_none() && current.trim().is_empty() && ticks % 2 == 0
+/// A call without `<tool_call>` (`Options::recovery`): where `<function=NAME>` of a declared tool starts a line outside code.
+enum Bare {
+    None,
+    /// A call starts here.
+    Found(usize),
+    /// A call may start here: its name is still arriving.
+    Pending(usize),
 }
 
-/// The next call, and how much of `text` (which starts after `<tool_call>`) it used. `closes_call`: a `</parameter>` followed by
+fn find_bare(text: &str, code: &CodeState, tools: &[Value]) -> Bare {
+    let starts_line = |at: usize| {
+        let mut state = code.clone();
+        state.feed(&text[..at]);
+        state.at_opener()
+    };
+    let mut from = 0;
+    while let Some(relative) = text[from..].find("<function=") {
+        let at = from + relative;
+        if starts_line(at) {
+            let rest = &text[at + "<function=".len()..];
+            match rest.find('>') {
+                Some(end) => {
+                    let name = rest[..end].trim();
+                    if is_tool_name(name) && is_declared(name, tools) {
+                        return Bare::Found(at);
+                    }
+                }
+                None if !rest.contains('<') => return Bare::Pending(at),
+                None => {}
+            }
+        }
+        from = at + 1;
+    }
+    let held = held_tag_prefix(text, "<function=");
+    if held > 0 && starts_line(text.len() - held) {
+        return Bare::Pending(text.len() - held);
+    }
+    Bare::None
+}
+
+fn is_declared(name: &str, tools: &[Value]) -> bool {
+    tools.iter().any(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
+}
+
+fn is_tool_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(|c: char| c == '<' || c == '>' || c.is_whitespace())
+}
+
+/// The calls of a wrapped body (the text after `<tool_call>`) up to and including its `</tool_call>`, and how much it used. With
+/// `Options::recovery` the body may be a JSON call, and may hold several calls.
+fn read_wrapped(
+    text: &str,
+    tools: &[Value],
+    options: Options,
+    closes_call: bool,
+    notes: &mut Notes,
+) -> Result<(Vec<Segment>, usize), String> {
+    if options.recovery
+        && let Some((call, used)) = json_call(text, tools)
+    {
+        notes.recovered_forms += 1;
+        return Ok((vec![call], used));
+    }
+    let mut calls = Vec::new();
+    let mut at = 0;
+    loop {
+        let (call, used, more) = parse_call(&text[at..], tools, options, closes_call, false, notes)?;
+        calls.push(call);
+        at += used;
+        if !more {
+            return Ok((calls, at));
+        }
+        notes.recovered_forms += 1; // a second call in the same wrapper
+    }
+}
+
+/// `{"name": NAME, "arguments": {...}}` (or `"parameters"`, or the arguments as a JSON string) of a declared tool inside the
+/// wrapper, up to its `</tool_call>`; also inside a Markdown fence.
+fn json_call(text: &str, tools: &[Value]) -> Option<(Segment, usize)> {
+    let body = text.trim_start();
+    if !(body.starts_with('{') || body.starts_with("```")) {
+        return None;
+    }
+    let end = text.find("</tool_call>")?;
+    let mut object = text[text.len() - body.len()..end].trim();
+    if let Some(fenced) = object.strip_prefix("```") {
+        let after = fenced.trim_start_matches([' ', '\t']);
+        let after = if after.get(..4).is_some_and(|tag| tag.eq_ignore_ascii_case("json")) { &after[4..] } else { after };
+        let after = after.trim_start_matches([' ', '\t']);
+        let after = after.strip_prefix('\r').unwrap_or(after);
+        object = after.strip_prefix('\n')?.trim();
+        object = object.strip_suffix("```").unwrap_or(object).trim();
+    }
+    let value: Value = serde_json::from_str(object).ok()?;
+    let name = value.get("name")?.as_str()?;
+    if !is_declared(name, tools) {
+        return None;
+    }
+    let arguments = match value.get("arguments").or_else(|| value.get("parameters")) {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::String(text)) => serde_json::from_str::<Value>(text).ok()?,
+        Some(other) => other.clone(),
+    };
+    arguments.is_object().then(|| {
+        (
+            Segment::Call { name: name.to_owned(), arguments },
+            end + "</tool_call>".len(),
+        )
+    })
+}
+
+/// The opener of a call at the start of `text`: its tool name and how much of `text` it used.
+fn read_opener<'t>(text: &'t str, tools: &[Value], options: Options) -> Result<(&'t str, usize), String> {
+    let start = text.len() - text.trim_start().len();
+    let rest = &text[start..];
+    if let Some(after) = rest.strip_prefix("<function=") {
+        let end = after.find('>').ok_or("tool call function name is incomplete")?;
+        return Ok((&after[..end], start + "<function=".len() + end + 1));
+    }
+    if options.recovery
+        && let Some((name, used)) = drifted_opener(rest, tools)
+    {
+        return Ok((name, start + used));
+    }
+    Err("tool call needs <function=NAME>".to_owned())
+}
+
+/// A drifted opener of a declared tool (`Options::recovery`): `<parameter=NAME>` where `<function=NAME>` belongs, or the
+/// envelope with a token off: `<=NAME>`, `<function:NAME>`, `<function =NAME>`, `<NAME>`.
+fn drifted_opener<'t>(rest: &'t str, tools: &[Value]) -> Option<(&'t str, usize)> {
+    if let Some(after) = rest.strip_prefix("<parameter=") {
+        let end = after.find('>')?;
+        let name = &after[..end];
+        return is_declared(name, tools).then_some((name, "<parameter=".len() + end + 1));
+    }
+    let inner = rest.strip_prefix('<')?;
+    let end = inner.find('>')?;
+    let mut head = inner[..end].trim_start();
+    if let Some(after) = head.strip_prefix("function")
+        && let Some(after) = after.trim_start().strip_prefix(['=', ':'])
+    {
+        head = after.trim_start();
+    } else if let Some(after) = head.strip_prefix('=') {
+        head = after.trim_start();
+    }
+    let name = head.trim_end();
+    let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    (valid && is_declared(name, tools)).then_some((name, 1 + end + 1))
+}
+
+/// Whether `tail` (after a call's `</function>`) opens another call in the same wrapper (`Options::recovery`).
+fn starts_batched_call(tail: &str, tools: &[Value]) -> bool {
+    tail.starts_with("<function=")
+        || tail
+            .strip_prefix("<parameter=")
+            .and_then(|after| after.find('>').map(|end| is_declared(&after[..end], tools)))
+            .unwrap_or(false)
+}
+
+/// The next call, and how much of `text` (which starts after `<tool_call>`, or at `<function=` when `bare`) it used, and
+/// whether another call of the same wrapper follows (`Options::recovery`). `closes_call`: a `</parameter>` followed by
 /// `</tool_call>` may end a call whose `</function>` was left out (only when no `</parameter>` that is followed by
 /// `<parameter=` or `</function>` ends the value; see `find_parameter_end`).
 fn parse_call(
@@ -263,17 +556,10 @@ fn parse_call(
     tools: &[Value],
     options: Options,
     closes_call: bool,
+    bare: bool,
     notes: &mut Notes,
-) -> Result<(Segment, usize), String> {
-    let mut offset = text.len() - text.trim_start().len();
-    let rest = &text[offset..];
-    let rest = rest
-        .strip_prefix("<function=")
-        .ok_or("tool call needs <function=NAME>")?;
-    let name_end = rest
-        .find('>')
-        .ok_or("tool call function name is incomplete")?;
-    let name = &rest[..name_end];
+) -> Result<(Segment, usize, bool), String> {
+    let (name, mut offset) = read_opener(text, tools, options)?;
     if name.is_empty() {
         return Err("tool call function name is empty".to_owned());
     }
@@ -289,9 +575,9 @@ fn parse_call(
         // take that for the end of its turn). The client sees a failed response and retries.
         return Err(format!("undeclared function in tool call: {name}"));
     }
-    offset += "<function=".len() + name_end + 1;
     let mut arguments = Map::new();
     let mut found = Notes::default();
+    let mut more = false;
     loop {
         offset += text[offset..].len() - text[offset..].trim_start().len();
         let rest = &text[offset..];
@@ -301,6 +587,10 @@ fn parse_call(
             let tail = &text[offset..];
             if tail.starts_with("</tool_call>") {
                 offset += "</tool_call>".len();
+            } else if bare {
+                // no wrapper: the call ends here
+            } else if options.recovery && starts_batched_call(tail, tools) {
+                more = true;
             } else if starts_next_call(tail) || (options.natural_stop && tail.is_empty()) {
                 // The wrapper's closer was left out and the next call's opener, or the end of a generation that stopped by
                 // itself, shows that the call is whole.
@@ -320,7 +610,7 @@ fn parse_call(
         }
         offset += "<parameter=".len() + end + 1;
         let (value_end, call_closed) =
-            find_parameter_end(&text[offset..], closes_call).ok_or("tool parameter is incomplete")?;
+            find_parameter_end(&text[offset..], closes_call && !bare).ok_or("tool parameter is incomplete")?;
         let mut value = &text[offset..offset + value_end];
         value = value.strip_prefix('\n').unwrap_or(value);
         value = value.strip_suffix('\n').unwrap_or(value);
@@ -329,7 +619,7 @@ fn parse_call(
             .and_then(|value| value.get("properties"))
             .and_then(|value| value.get(parameter))
             .and_then(|value| value.get("type"));
-        let parsed = parameter_value(value, declared, &mut found);
+        let parsed = parameter_value(value, declared, options.recovery, &mut found);
         if arguments.insert(parameter.to_owned(), parsed).is_some() {
             return Err(format!("duplicate tool parameter: {parameter}"));
         }
@@ -345,7 +635,7 @@ fn parse_call(
     notes.absorb(&found);
     if let Some(shell) = &patch_shell {
         let (name, arguments) = shell.rewrite(&arguments);
-        return Ok((Segment::Call { name, arguments }, offset));
+        return Ok((Segment::Call { name, arguments }, offset, more));
     }
     Ok((
         Segment::Call {
@@ -353,6 +643,7 @@ fn parse_call(
             arguments: Value::Object(arguments),
         },
         offset,
+        more,
     ))
 }
 
@@ -367,8 +658,7 @@ fn starts_next_call(tail: &str) -> bool {
     let Some(end) = rest.find('>') else {
         return false;
     };
-    let name = rest[..end].trim();
-    !name.is_empty() && !name.contains(|c: char| c == '<' || c.is_whitespace())
+    is_tool_name(rest[..end].trim())
 }
 
 /// How to run a shell command through the shell tool the agent declared.
@@ -437,7 +727,8 @@ impl Kinds {
     }
 }
 
-fn parameter_value(raw: &str, declared: Option<&Value>, found: &mut Notes) -> Value {
+/// `lossy`: also repair what needs a guess (`Options::recovery`).
+fn parameter_value(raw: &str, declared: Option<&Value>, lossy: bool, found: &mut Notes) -> Value {
     let text = || Value::String(raw.to_owned());
     if declared.is_some_and(|kind| kind == "string") {
         return text();
@@ -448,7 +739,7 @@ fn parameter_value(raw: &str, declared: Option<&Value>, found: &mut Notes) -> Va
         Err(_) => {
             // A slightly damaged array or object (a trailing comma, single quotes, Python's True/None) is read as written.
             if kinds.structured()
-                && let Some(value) = repair_json(raw).filter(|value| kinds.fits(value))
+                && let Some(value) = repair_json(raw, lossy).filter(|value| kinds.fits(value))
             {
                 found.repaired_arguments += 1;
                 return value;
@@ -461,7 +752,7 @@ fn parameter_value(raw: &str, declared: Option<&Value>, found: &mut Notes) -> Va
         && matches!(inner.trim_start().chars().next(), Some('[' | '{'))
     {
         // An array or object written as a JSON string of itself.
-        let value = serde_json::from_str::<Value>(inner).ok().or_else(|| repair_json(inner));
+        let value = serde_json::from_str::<Value>(inner).ok().or_else(|| repair_json(inner, lossy));
         if let Some(value) = value.filter(|value| kinds.fits(value)) {
             found.repaired_arguments += 1;
             return value;
@@ -491,22 +782,24 @@ fn parameter_value(raw: &str, declared: Option<&Value>, found: &mut Notes) -> Va
 
 /// A reader for the mechanical slips a model makes inside an array or object argument: a trailing or doubled comma, single
 /// quotes, Python's `True`/`False`/`None`, and extra closing brackets at the end. It is only asked about text that is not valid
-/// JSON. It never guesses a value and never drops or invents one: a string cut short, an unknown word, brackets left open,
-/// a bare string where a member belongs, a missing colon: anything else is not repaired.
-fn repair_json(raw: &str) -> Option<Value> {
+/// JSON. It never guesses a value and never drops or invents one: a string cut short, an unknown word, a bare string where a
+/// member belongs, a missing colon: anything else is not repaired. With `lossy` (`Options::recovery`) it also closes brackets
+/// left open at the end of the text and drops a bare string where an object member belongs.
+fn repair_json(raw: &str, lossy: bool) -> Option<Value> {
     let text = raw.trim();
     if !text.starts_with(['[', '{']) || text.len() > 1 << 20 {
         return None;
     }
-    let mut reader = Lenient { chars: text.chars().collect(), at: 0 };
+    let mut reader = Lenient { chars: text.chars().collect(), at: 0, lossy };
     let value = reader.value(0).ok()?;
-    let rest: String = reader.chars[reader.at..].iter().collect();
+    let rest: String = reader.chars[reader.at.min(reader.chars.len())..].iter().collect();
     rest.trim_matches(|c: char| "]}) \t\r\n".contains(c)).is_empty().then_some(value)
 }
 
 struct Lenient {
     chars: Vec<char>,
     at: usize,
+    lossy: bool,
 }
 
 impl Lenient {
@@ -604,6 +897,7 @@ impl Lenient {
                     self.at += 1;
                     return Ok(Value::Object(members));
                 }
+                None if self.lossy => return Ok(Value::Object(members)),
                 Some(',') => {
                     self.at += 1;
                     continue;
@@ -612,12 +906,16 @@ impl Lenient {
                 _ => return Err(()),
             }
             let key = self.string()?;
-            if self.peek() != Some(':') {
-                return Err(());
+            match self.peek() {
+                Some(':') => {
+                    self.at += 1;
+                    let value = self.value(depth)?;
+                    members.insert(key, value);
+                }
+                // a bare string where a member belongs is dropped
+                Some(',' | '}') | None if self.lossy => {}
+                _ => return Err(()),
             }
-            self.at += 1;
-            let value = self.value(depth)?;
-            members.insert(key, value);
         }
     }
 
@@ -630,16 +928,19 @@ impl Lenient {
                     self.at += 1;
                     return Ok(Value::Array(items));
                 }
+                None if self.lossy => return Ok(Value::Array(items)),
+                None => return Err(()),
                 Some(',') => {
                     self.at += 1;
                     continue;
                 }
-                None => return Err(()),
                 Some(_) => {}
             }
             items.push(self.value(depth)?);
-            if !matches!(self.peek(), Some(',' | ']')) {
-                return Err(());
+            match self.peek() {
+                Some(',' | ']') => {}
+                None if self.lossy => {}
+                _ => return Err(()),
             }
         }
     }
@@ -866,13 +1167,13 @@ mod tests {
         assert_eq!(calls_of(parse_complete(&whole, &tools).unwrap()), want);
         // ends on `</function>`: whole only when the generation stopped by itself
         assert!(parse_complete(open, &tools).is_err());
-        assert!(parse_with(open, &tools, Options { natural_stop: false }).is_err());
-        assert_eq!(calls_of(parse_with(open, &tools, Options { natural_stop: true }).unwrap().segments), want);
+        assert!(parse_with(open, &tools, Options { natural_stop: false, ..Options::default() }).is_err());
+        assert_eq!(calls_of(parse_with(open, &tools, Options { natural_stop: true, ..Options::default() }).unwrap().segments), want);
         assert!(stream(&tools, open, 3, false).is_err());
         assert_eq!(calls_of(stream(&tools, open, 3, true).unwrap().0), want);
         // prose after `</function>` does not confirm it
         let prose = format!("{open}\nand then I will");
-        assert!(parse_with(&prose, &tools, Options { natural_stop: true }).is_err());
+        assert!(parse_with(&prose, &tools, Options { natural_stop: true, ..Options::default() }).is_err());
         // the next call's opener does
         let next = format!("{open}\n<tool_call>\n<function=read>\n<parameter=path>\nb.txt\n</parameter>\n</function>\n</tool_call>");
         let both = vec![want[0].clone(), ("read".to_owned(), json!({"path":"b.txt"}))];
@@ -915,7 +1216,7 @@ mod tests {
     fn calls_the_reasoning_ends_on_are_calls_and_calls_it_quotes_are_not() {
         let tools = [json!({"name":"read","parameters":{"properties":{"path":{"type":"string"}}}})];
         let call = "<tool_call>\n<function=read>\n<parameter=path>\na.txt\n</parameter>\n</function>\n</tool_call>";
-        let at = |text: &str| calls_at_end(text, &tools);
+        let at = |text: &str| calls_at_end(text, &tools, Options::default());
         assert_eq!(at(&format!("Plan.\n\n{call}")), Some(7));
         assert_eq!(at(&format!("{call}\n{call}")), Some(0));
         // the call is not the last thing, is in a fence or in inline code, is mid-line, or names an undeclared tool
@@ -1074,5 +1375,169 @@ mod tests {
         // a parameter written twice stays refused, not merged into one argument
         let twice = "<tool_call><function=write><parameter=content>a\n</parameter>\n<parameter=content>\nb</parameter></function></tool_call>";
         assert!(parse_complete(twice, &tools).unwrap_err().contains("duplicate tool parameter: content"));
+    }
+
+    const ON: Options = Options { natural_stop: true, recovery: true };
+
+    fn write_tools() -> [Value; 2] {
+        [
+            json!({"name":"write","parameters":{"properties":{"path":{"type":"string"},"content":{"type":"string"}}}}),
+            json!({"name":"todo","parameters":{"properties":{"todos":{"type":"array"}}}}),
+        ]
+    }
+
+    /// Whole and streamed (several piece sizes, recovery on): the segments, which must agree.
+    fn read_on(tools: &[Value], text: &str) -> Vec<Segment> {
+        let whole = parse_with(text, tools, ON).unwrap().segments;
+        for size in [1, 2, 3, 7, text.len()] {
+            let mut parser = Incremental::with_options(tools, ON);
+            let mut out = Vec::new();
+            let chars: Vec<(usize, char)> = text.char_indices().collect();
+            for chunk in chars.chunks(size) {
+                let from = chunk[0].0;
+                let to = chunk.last().map_or(from, |(at, c)| at + c.len_utf8());
+                out.extend(parser.feed(&text[from..to]).unwrap());
+            }
+            out.extend(parser.finish_after(true).unwrap());
+            assert_eq!(join_text(out), join_text(whole_clone(&whole)), "pieces of {size}: {text:?}");
+        }
+        whole
+    }
+
+    fn whole_clone(segments: &[Segment]) -> Vec<Segment> {
+        segments
+            .iter()
+            .map(|segment| match segment {
+                Segment::Text(text) => Segment::Text(text.clone()),
+                Segment::Call { name, arguments } => Segment::Call { name: name.clone(), arguments: arguments.clone() },
+            })
+            .collect()
+    }
+
+    /// Adjacent text segments are one text (a stream may cut it anywhere).
+    fn join_text(segments: Vec<Segment>) -> Vec<Segment> {
+        let mut out: Vec<Segment> = Vec::new();
+        for segment in segments {
+            match (out.last_mut(), segment) {
+                (Some(Segment::Text(last)), Segment::Text(next)) => last.push_str(&next),
+                (_, segment) => out.push(segment),
+            }
+        }
+        out
+    }
+
+    fn call(name: &str, arguments: Value) -> Segment {
+        Segment::Call { name: name.into(), arguments }
+    }
+
+    const BODY: &str = "<parameter=path>\na.md\n</parameter>\n<parameter=content>\nhi\n</parameter>\n</function>";
+
+    #[test]
+    fn drifted_forms_are_calls_only_with_recovery_and_only_for_declared_tools() {
+        let tools = write_tools();
+        let want = || call("write", json!({"path":"a.md","content":"hi"}));
+        for (label, text) in [
+            ("parameter as opener", format!("<tool_call>\n<parameter=write>\n{BODY}\n</tool_call>")),
+            ("json in the wrapper", "<tool_call>\n{\"name\": \"write\", \"arguments\": {\"path\": \"a.md\", \"content\": \"hi\"}}\n</tool_call>".to_owned()),
+            ("json in a fence", "<tool_call>\n```json\n{\"name\": \"write\", \"arguments\": \"{\\\"path\\\": \\\"a.md\\\", \\\"content\\\": \\\"hi\\\"}\"}\n```\n</tool_call>".to_owned()),
+            ("= opener", format!("<tool_call>\n<=write>\n{BODY}\n</tool_call>")),
+            ("function colon", format!("<tool_call>\n<function:write>\n{BODY}\n</tool_call>")),
+            ("function space equals", format!("<tool_call>\n<function =write>\n{BODY}\n</tool_call>")),
+            ("bare name", format!("<tool_call>\n<write>\n{BODY}\n</tool_call>")),
+            ("bare function", format!("<function=write>\n{BODY}")),
+            ("bare function then a stray closer", format!("<function=write>\n{BODY}\n</tool_call>")),
+        ] {
+            assert!(parse_complete(&text, &tools).is_err() || label.starts_with("bare function"), "{label} is no call without recovery");
+            assert_eq!(read_on(&tools, &text), vec![want()], "{label}");
+        }
+        // text around a bare call, and the same text without recovery is just text
+        let around = format!("Writing it now.\n\n<function=write>\n{BODY}\nDone.");
+        assert_eq!(
+            read_on(&tools, &around),
+            vec![Segment::Text("Writing it now.".into()), want(), Segment::Text("Done.".into())]
+        );
+        assert_eq!(parse_complete(&around, &tools).unwrap(), vec![Segment::Text(around.clone())]);
+        // a batch in one wrapper, the second opened as <function= or as <parameter=NAME>
+        let second = BODY.replace("a.md", "b.md");
+        for opener in ["<function=write>", "<parameter=write>"] {
+            let batch = format!("<tool_call>\n<function=write>\n{BODY}\n{opener}\n{second}\n</tool_call>");
+            assert!(parse_complete(&batch, &tools).is_err());
+            assert_eq!(
+                read_on(&tools, &batch),
+                vec![want(), call("write", json!({"path":"b.md","content":"hi"}))],
+                "{opener}"
+            );
+        }
+        // never an undeclared tool, in any form
+        for text in [
+            format!("<tool_call>\n<parameter=format_disk>\n{BODY}\n</tool_call>"),
+            format!("<tool_call>\n<format_disk>\n{BODY}\n</tool_call>"),
+            format!("<function=format_disk>\n{BODY}"),
+            "<tool_call>\n{\"name\": \"format_disk\", \"arguments\": {}}\n</tool_call>".to_owned(),
+        ] {
+            let read = parse_with(&text, &tools, ON);
+            assert!(
+                read.is_err() || read.unwrap().segments.iter().all(|segment| matches!(segment, Segment::Text(_))),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_function_is_a_call_only_at_a_line_start_outside_code() {
+        let tools = write_tools();
+        let bare = format!("<function=write>\n{BODY}");
+        for text in [
+            format!("```\n{bare}\n```"),
+            format!("~~~\n{bare}\n~~~"),
+            format!("the opener `{bare}"),
+            format!("so I call it with {bare}"),
+            "A call starts with <function=write> in the template.".to_owned(),
+            "<function=write".to_owned(),
+        ] {
+            assert_eq!(read_on(&tools, &text), vec![Segment::Text(text.clone())], "{text:?}");
+        }
+        // after a closed fence and after a blank line it is a call again
+        let text = format!("```\nx\n```\nnow:\n{bare}");
+        assert_eq!(
+            read_on(&tools, &text),
+            vec![Segment::Text("```\nx\n```\nnow:".into()), call("write", json!({"path":"a.md","content":"hi"}))]
+        );
+        // two bare calls in a row
+        let two = format!("{bare}\n\n{}", bare.replace("a.md", "b.md"));
+        assert_eq!(
+            read_on(&tools, &two),
+            vec![call("write", json!({"path":"a.md","content":"hi"})), call("write", json!({"path":"b.md","content":"hi"}))]
+        );
+    }
+
+    #[test]
+    fn recovery_repairs_open_brackets_and_bare_strings_that_the_default_leaves_alone() {
+        let tools = write_tools();
+        let stray = "[{\"content\": \"a\", \"status\": \"pending\", \"in_progress\", \"done\": false}]";
+        let cut = "[{\"content\": \"a\", \"status\": \"pending\"},";
+        let text = |value: &str| format!("<tool_call><function=todo><parameter=todos>\n{value}\n</parameter></function></tool_call>");
+        let todos = |segments: Vec<Segment>| calls_of(segments).remove(0).1["todos"].clone();
+        assert_eq!(todos(parse_complete(&text(stray), &tools).unwrap()), json!(stray));
+        assert_eq!(todos(parse_complete(&text(cut), &tools).unwrap()), json!(cut));
+        assert_eq!(todos(read_on(&tools, &text(stray))), json!([{"content": "a", "status": "pending", "done": false}]));
+        assert_eq!(todos(read_on(&tools, &text(cut))), json!([{"content": "a", "status": "pending"}]));
+        let notes = parse_with(&text(cut), &tools, ON).unwrap().notes;
+        assert_eq!(notes.repaired_arguments, 1);
+    }
+
+    #[test]
+    fn the_default_reading_is_the_same_with_the_option_off() {
+        // every shape of the step-3 tests, read with recovery off, is unchanged by the existence of the option
+        let tools = write_tools();
+        let off = Options { natural_stop: true, recovery: false };
+        for text in [
+            "<tool_call>\n{\"name\": \"write\", \"arguments\": {}}\n</tool_call>".to_owned(),
+            format!("<tool_call>\n<parameter=write>\n{BODY}\n</tool_call>"),
+        ] {
+            assert!(parse_with(&text, &tools, off).is_err());
+        }
+        let around = format!("text\n<function=write>\n{BODY}");
+        assert_eq!(parse_with(&around, &tools, off).unwrap().segments, vec![Segment::Text(around)]);
     }
 }

@@ -35,6 +35,18 @@ use crate::{
 };
 
 static NEXT_RESPONSE_ID: AtomicU64 = AtomicU64::new(0);
+/// EXPERIMENTAL `tool_call_recovery` (config key or `STRATA_TOOL_CALL_RECOVERY`): off unless `main` turns it on at start.
+static TOOL_CALL_RECOVERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turn the experimental recovery of drifted tool-call forms on or off for the rest of the process.
+pub fn set_tool_call_recovery(on: bool) {
+    TOOL_CALL_RECOVERY.store(on, Ordering::Relaxed);
+}
+
+/// How tool calls are read: `natural_stop` as the generation ended, recovery as configured.
+fn tool_options(natural_stop: bool) -> tool_output::Options {
+    tool_output::Options { natural_stop, recovery: TOOL_CALL_RECOVERY.load(Ordering::Relaxed) }
+}
 
 mod harmony_prompt;
 pub use harmony_prompt::{PromptDate, set_prompt_date};
@@ -1569,7 +1581,7 @@ fn parse_output_items_after(
         }]);
     }
     let catalog = Catalog::new(&request.tools)?;
-    let parsed = tool_output::parse_with(&output, &catalog.flat, tool_output::Options { natural_stop })?;
+    let parsed = tool_output::parse_with(&output, &catalog.flat, tool_options(natural_stop))?;
     log_tool_notes(&parsed.notes);
     let mut items = parsed
         .segments
@@ -1689,7 +1701,7 @@ fn decode_generation_with(
             // tools, the reasoning is what comes before them and they are the answer; otherwise the turn is malformed.
             // (The calls were already streamed as reasoning text; the reasoning item here ends before them.)
             let text = String::from_utf8_lossy(&bytes);
-            if let Some(at) = tool_output::calls_at_end(&text, tools) {
+            if let Some(at) = tool_output::calls_at_end(&text, tools, tool_options(true)) {
                 crate::elog!("tool call accepted beyond the template form (written inside the reasoning, no </think>)");
                 let mut consumed = 0;
                 let mut reasoning_tokens = 0;
@@ -2810,7 +2822,7 @@ fn stream_live_tools(
         let terminal = tokenizer.terminal_ids();
         let mut decoder = tokenizer.decoder();
         let catalog = Catalog::new(&request.tools).expect("validated tools");
-        let mut parser = Incremental::new(&catalog.flat);
+        let mut parser = Incremental::with_options(&catalog.flat, tool_options(false));
         let mut debug_text = debug_failed_output().then(String::new);
         let mut pending_bytes = Vec::new();
         let mut text_ended = false;

@@ -970,6 +970,12 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
         );
     }
     strata_control::responses::set_prompt_date(config.prompt_date.clone());
+    if config.tool_call_recovery {
+        strata_control::elog!(
+            "tool_call_recovery is ON (experimental): a declared tool's call written in a drifted form is run as that call; see docs/api-contract.md"
+        );
+    }
+    strata_control::responses::set_tool_call_recovery(config.tool_call_recovery);
     let runtime_task = match config.runtime.take() {
         Some(runtime) => {
             // The runtime backend is the Qwen path: the gpt-oss family has no runtime block (config rejects the mix).

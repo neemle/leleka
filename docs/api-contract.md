@@ -882,6 +882,36 @@ run through the declared shell tool. Also unchanged: a call cut by the token lim
 `<tool_call>` tag, and a call that quotes a code fence are not recovered (they stay failures or are read as before); see the table in
 [tool-call-corpus.md](tool-call-corpus.md).
 
+### Tool-call recovery (experimental)
+
+`tool_call_recovery` is **off by default and experimental**. It is not part of the default contract above and has not passed a quality
+gate. Turn it on with `"tool_call_recovery": true` in the control-plane config file, or with `STRATA_TOOL_CALL_RECOVERY=1` in the
+environment (`0`/`false` turns it off and wins over the file; any other value stops the start). It is read once at start, so a
+change needs a restart; the start logs `tool_call_recovery is ON (experimental)` when it is on.
+
+With it on, a call for a **declared** tool that the model wrote next to the template form is read as that call instead of failing the
+response or being shown as text:
+
+* `<parameter=NAME>` where `<function=NAME>` belongs (after `<tool_call>`);
+* `<tool_call>` followed by `<=NAME>`, `<function:NAME>`, `<function =NAME>` or `<NAME>`;
+* a JSON object `{"name": NAME, "arguments": {...}}` inside `<tool_call>` (also in a Markdown fence; `arguments` may be a JSON string);
+* a bare `<function=NAME>` ... `</function>` with no `<tool_call>`, only at the start of a line outside a code fence and outside
+  inline code (a stray `</tool_call>` after it is dropped);
+* a second call in the same `<tool_call>` (opened by `<function=` or `<parameter=NAME>` after the first `</function>`);
+* for array/object arguments, also brackets left open at the end (closed) and a bare string where an object member belongs (dropped).
+
+An undeclared name is still an error in every form; nothing is run that the request did not declare. Every call read this way is
+logged as `tool call accepted beyond the template form (... drifted forms recovered: N)`. A streamed response delivers a batch when its
+`</tool_call>` arrives and a bare call when the text after it shows it is over (or at the end).
+
+Risks, which is why it stays off: a bare `<function=NAME>` that starts a line is run even when the model only meant to show it (outside
+a code fence); closing open brackets can drop elements the model never finished; and these readings were checked only against the
+41 Qwen specimens of the upstream corpus ([tool-call-corpus.md](tool-call-corpus.md): 24 read as upstream expects with it off, 30 with it
+on), not on this model's own sessions. Upstream turned its equivalent on by default in 0.2.8 on a reporter's 1,462-turn corpus
+(98.3 % of turns read as intended with it, 92.9 % without; Qwen3.8 under Claude Code). Before this is made the default here it needs the
+charter's treatment: replay of captured failed outputs (`STRATA_DEBUG_FAILED_OUTPUT=1`) with and without it, and a paired run of a real
+agent workload with a quality result.
+
 ## Active generation deadline
 
 An operator can opt into `engine.generation_timeout_s` /
