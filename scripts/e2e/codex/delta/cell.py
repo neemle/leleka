@@ -33,6 +33,17 @@ def utc():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def copy_tree(src, dst):
+    """Copy a tree byte for byte with default (writable) permissions: the task files on the server are read-only."""
+    os.makedirs(dst, exist_ok=True)
+    for root, dirs, files in os.walk(src):
+        rel = os.path.relpath(root, src)
+        for d in dirs:
+            os.makedirs(os.path.join(dst, rel, d) if rel != "." else os.path.join(dst, d), exist_ok=True)
+        for n in files:
+            shutil.copyfile(os.path.join(root, n), os.path.join(dst, rel, n) if rel != "." else os.path.join(dst, n))
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -81,7 +92,7 @@ def main():
     os.makedirs(active, exist_ok=True)
     seed = os.path.join(tdir, "seed")
     if os.path.isdir(seed):
-        shutil.copytree(seed, ws)
+        copy_tree(seed, ws)
     else:
         os.makedirs(ws)
     for rel, sha, _n in meta["externals"]:
@@ -90,7 +101,7 @@ def main():
             print("refusing: external seed file %s missing or differs (%s)" % (rel, src), file=sys.stderr)
             shutil.rmtree(ws, ignore_errors=True)
             return 3
-        shutil.copy(src, os.path.join(ws, rel))
+        shutil.copyfile(src, os.path.join(ws, rel))
     want = [l for l in open(os.path.join(a.tasks_root, "MANIFEST.sha256")).read().splitlines() if l.startswith("SEEDTREE %s " % a.task)]
     have = taskfile.tree_digest(taskfile.workspace_lines(ws))
     if not want or want[0].split()[2] != have:
