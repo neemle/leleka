@@ -218,6 +218,7 @@ pub struct KarInspection {
     sections: Vec<Section>,
     sources: Vec<KarTensorSource>,
     directory: Vec<u8>,
+    metadata_bytes: u64,
 }
 pub struct KarImmutableSource {
     inspection: KarInspection,
@@ -230,6 +231,7 @@ impl KarInspection {
             sections,
             sources,
             directory,
+            metadata_bytes,
         } = inspect_file(file).map_err(typed)?;
         Ok(Self {
             summary,
@@ -237,6 +239,7 @@ impl KarInspection {
             sections,
             sources,
             directory,
+            metadata_bytes,
         })
     }
     pub fn summary(&self) -> &KarSummary {
@@ -448,6 +451,8 @@ struct Parsed {
     sections: Vec<Section>,
     sources: Vec<KarTensorSource>,
     directory: Vec<u8>,
+    /// Header + name table + directory: everything `inspect` reads of the file.
+    metadata_bytes: u64,
 }
 fn inspect_file(mut file: File) -> Result<Parsed, String> {
     let file_bytes = file.metadata().map_err(|error| error.to_string())?.len();
@@ -726,6 +731,7 @@ fn inspect_file(mut file: File) -> Result<Parsed, String> {
         sections,
         sources,
         directory,
+        metadata_bytes: HEADER_BYTES as u64 + string_bytes + directory_bytes,
     })
 }
 
@@ -1064,6 +1070,43 @@ fn is_unlinked(_file: &File) -> bool {
     false
 }
 
+/// How the content of the archive was vouched for when it was opened.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KarTrust {
+    /// The whole archive was read once and matched its pinned SHA-256 and every section CRC-32.
+    FullPass,
+    /// A verification stamp for exactly this file in exactly this state (device, inode, size, mtime, ctime) stood in for the pass.
+    Stamp,
+    /// The parent process copied this unlinked memfd from a stamped file and said so (`--kar-attested-by-stamp`).
+    AttestedMemfd,
+}
+impl KarTrust {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KarTrust::FullPass => "full-pass",
+            KarTrust::Stamp => "stamp",
+            KarTrust::AttestedMemfd => "attested-memfd",
+        }
+    }
+}
+
+/// What opening the archive read from it (not what a request reads later): the figures behind the startup log line.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KarStartupRead {
+    pub trust: KarTrust,
+    /// Header, name table and directory (`inspect`).
+    pub metadata_bytes: u64,
+    /// The partition books (8 bytes each).
+    pub book_bytes: u64,
+    /// Bytes hashed and CRC-checked by the full pass: the whole archive for `FullPass`, otherwise 0.
+    pub hashed_bytes: u64,
+}
+impl KarStartupRead {
+    pub fn total_bytes(&self) -> u64 {
+        self.metadata_bytes + self.book_bytes + self.hashed_bytes
+    }
+}
+
 pub struct VerifiedKarPleArtifact {
     reader: KarInspection,
     profile: KarPleProfile,
@@ -1071,6 +1114,11 @@ pub struct VerifiedKarPleArtifact {
     books: Vec<[u16; 4]>,
     /// Handles with their own file objects for the parallel row reads (`independent_handles`), opened on first use.
     handles: std::sync::OnceLock<Vec<File>>,
+    startup: KarStartupRead,
+    /// The state of an ordinary archive file when it was verified (`None` for a sealed memfd, which cannot change, and where the
+    /// platform has no such fields). Every row read compares the open file with it: a write, `touch`, `chmod` or rename of the
+    /// file after verification refuses the read instead of serving bytes nobody checked. See `identity_recheck_enabled`.
+    identity: Option<crate::verify_stamp::FileIdentity>,
 }
 impl VerifiedKarPleArtifact {
     pub fn verify(source: KarImmutableSource, profile: KarPleProfile) -> Result<Self, KarError> {
@@ -1094,8 +1142,15 @@ impl VerifiedKarPleArtifact {
         let stamps = crate::verify_stamp::global();
         // An unlinked sealed memfd: only if the parent attested the copy (see `set_attested_archive`).
         let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
-        let trusted = attested_memfd
-            || matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
+        let stamped = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
+        let trusted = attested_memfd || stamped;
+        let trust = if attested_memfd {
+            KarTrust::AttestedMemfd
+        } else if stamped {
+            KarTrust::Stamp
+        } else {
+            KarTrust::FullPass
+        };
         if !trusted {
             reader.verify_integrity(profile.spec.archive_bytes, &profile.spec.archive_sha256)?;
             if let (Some(stamps), Some(before)) = (stamps, identity)
@@ -1159,16 +1214,37 @@ impl VerifiedKarPleArtifact {
             });
             books.push(book);
         }
-        if reader.file.metadata().map_err(KarError::Io)?.len() != profile.spec.archive_bytes {
+        let after = reader.file.metadata().map_err(KarError::Io)?;
+        if after.len() != profile.spec.archive_bytes {
             return Err(KarError::Integrity("KAR archive length changed"));
         }
+        // An ordinary file must be in the very state that was verified (or stamped) at the start of this call.
+        if identity.is_some() && crate::verify_stamp::FileIdentity::of(&after) != identity {
+            return Err(KarError::Integrity("KAR archive file changed while it was verified"));
+        }
+        let startup = KarStartupRead {
+            trust,
+            metadata_bytes: reader.metadata_bytes,
+            book_bytes: 8 * parts.len() as u64,
+            hashed_bytes: if trusted { 0 } else { profile.spec.archive_bytes },
+        };
         Ok(Self {
             reader,
             profile,
             parts,
             books,
             handles: std::sync::OnceLock::new(),
+            startup,
+            identity: if identity_recheck_enabled() { identity } else { None },
         })
+    }
+    /// What opening this archive read from it, for the startup log (`KarStartupRead`).
+    pub fn startup_read(&self) -> KarStartupRead {
+        self.startup
+    }
+    /// True when row reads compare the open file with its verified state (an ordinary file, not a memfd).
+    pub fn rechecks_file_identity(&self) -> bool {
+        self.identity.is_some()
     }
     pub fn archive_sha256(&self) -> &[u8; 32] {
         &self.profile.spec.archive_sha256
@@ -1193,14 +1269,11 @@ impl VerifiedKarPleArtifact {
         if rows.iter().any(|r| *r >= PLE_ROWS) {
             return Err(KarError::Range("KAR PLE row outside table"));
         }
-        if self.reader.file.metadata().map_err(KarError::Io)?.len() != self.archive_bytes() {
-            return Err(KarError::Integrity("KAR archive length changed"));
-        }
         // 16 rows are 48 random reads of a cold file: eight threads on handles of their own, two rows each. A file the page cache
         // holds answers each read in about a microsecond, and eight thread starts and joins then cost more than the reads
         // (about 0.1 ms per token of a decode window); `warm_probe` reads the first row on this thread, times it, and reads the
         // other fifteen here too when it was served from memory.
-        let packets = read_rows_parallel(self.row_handles(), &self.parts, self.archive_bytes(), rows, 8, 2, true)?;
+        let packets = read_rows_parallel(self.row_handles(), &self.parts, self.archive_bytes(), self.identity.as_ref(), rows, 8, 2, true)?;
         let mut out = [KarPleRowPacket {
             payload: [0; 50],
             partition: 0,
@@ -1217,7 +1290,7 @@ impl VerifiedKarPleArtifact {
     /// scale refusals, but positional (`pread`, no seek) and split over a few threads, because the batched prefill
     /// reads every row of a chunk the cache does not hold at once (tens of thousands on a cold chunk).
     pub fn read_rows_batch(&self, rows: &[u64]) -> Result<Vec<KarPleRowPacket>, KarError> {
-        read_rows_parallel(self.row_handles(), &self.parts, self.archive_bytes(), rows, 32, 512, false)
+        read_rows_parallel(self.row_handles(), &self.parts, self.archive_bytes(), self.identity.as_ref(), rows, 32, 512, false)
     }
     /// An owned reader of the same rows (handles of its own and a copy of the partition table) that another thread
     /// can use while this artifact is busy: the prefill reads the rows of the next chunk ahead.
@@ -1226,6 +1299,7 @@ impl VerifiedKarPleArtifact {
             files: independent_handles(&self.reader.file, ROW_HANDLES),
             parts: self.parts.clone(),
             archive_bytes: self.archive_bytes(),
+            identity: self.identity,
         })
     }
 }
@@ -1263,11 +1337,12 @@ pub struct KarPleRowReader {
     files: Vec<File>,
     parts: Vec<VerifiedPart>,
     archive_bytes: u64,
+    identity: Option<crate::verify_stamp::FileIdentity>,
 }
 impl KarPleRowReader {
     /// `max_threads` positional-read threads at most (one per 512 rows).
     pub fn read_rows(&self, rows: &[u64], max_threads: usize) -> Result<Vec<KarPleRowPacket>, KarError> {
-        read_rows_parallel(&self.files, &self.parts, self.archive_bytes, rows, max_threads, 512, false)
+        read_rows_parallel(&self.files, &self.parts, self.archive_bytes, self.identity.as_ref(), rows, max_threads, 512, false)
     }
 }
 /// A row read (three positional reads) that a warm file serves in this many nanoseconds or less takes the single-thread path.
@@ -1276,10 +1351,12 @@ const WARM_ROW_NS: u128 = 20_000;
 /// After a cold verdict the next calls read in parallel without probing (a cold file would pay the probe's latency each time).
 const COLD_SKIP_CALLS: u32 = 256;
 static COLD_SKIP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[allow(clippy::too_many_arguments)]
 fn read_rows_parallel(
     files: &[File],
     parts: &[VerifiedPart],
     archive_bytes: u64,
+    identity: Option<&crate::verify_stamp::FileIdentity>,
     rows: &[u64],
     max_threads: usize,
     min_rows_per_thread: usize,
@@ -1291,9 +1368,7 @@ fn read_rows_parallel(
     if rows.iter().any(|r| *r >= PLE_ROWS) {
         return Err(KarError::Range("KAR PLE row outside table"));
     }
-    if first.metadata().map_err(KarError::Io)?.len() != archive_bytes {
-        return Err(KarError::Integrity("KAR archive length changed"));
-    }
+    check_archive_state(first, archive_bytes, identity)?;
     let mut packets = Vec::new();
     packets
         .try_reserve_exact(rows.len())
@@ -1349,6 +1424,38 @@ fn read_rows_parallel(
     }
     Ok(packets)
 }
+/// The per-read guard of the archive: the pinned length, and for an ordinary file the state it had when it was verified. One `fstat` (the
+/// length check always did one); a different size, modification time or change time (any write, `touch`, `chmod`, rename or hard link made
+/// after verification) is refused rather than served.
+fn check_archive_state(
+    file: &File,
+    archive_bytes: u64,
+    identity: Option<&crate::verify_stamp::FileIdentity>,
+) -> Result<(), KarError> {
+    let meta = file.metadata().map_err(KarError::Io)?;
+    if meta.len() != archive_bytes {
+        return Err(KarError::Integrity("KAR archive length changed"));
+    }
+    if let Some(expected) = identity
+        && crate::verify_stamp::FileIdentity::of(&meta).as_ref() != Some(expected)
+    {
+        return Err(KarError::Integrity("KAR archive file changed since it was verified"));
+    }
+    Ok(())
+}
+
+/// `LELEKA_KAR_IDENTITY_RECHECK=off` (or `0`) turns the per-read comparison with the verified file state off (a file system that does not
+/// keep `ctime` stable, for example). Read once; the default is on.
+fn identity_recheck_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        !matches!(
+            std::env::var("LELEKA_KAR_IDENTITY_RECHECK").as_deref().map(str::trim),
+            Ok("off" | "0" | "no" | "false")
+        )
+    })
+}
+
 fn read_rows_chunk(
     file: &File,
     parts: &[VerifiedPart],
@@ -1488,25 +1595,73 @@ mod row_read_tests {
             // the file is in the page cache: the probe takes the single-thread path (or, on a loaded machine, falls back to threads;
             // the packets are the same either way)
             COLD_SKIP.store(0, Ordering::Relaxed);
-            let probed = read_rows_parallel(&files, &parts, total, &rows, 8, 2, true).unwrap();
+            let probed = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, true).unwrap();
             assert!(same(&probed, &reference), "case {case}: probing read");
             // after a cold verdict the next calls skip the probe and read in parallel
             COLD_SKIP.store(3, Ordering::Relaxed);
-            let parallel = read_rows_parallel(&files, &parts, total, &rows, 8, 2, true).unwrap();
+            let parallel = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, true).unwrap();
             assert!(same(&parallel, &reference), "case {case}: parallel read after a cold verdict");
             assert_eq!(COLD_SKIP.load(Ordering::Relaxed), 2, "a skipped probe uses up one of the skip calls");
-            let unprobed = read_rows_parallel(&files, &parts, total, &rows, 8, 2, false).unwrap();
+            let unprobed = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, false).unwrap();
             assert!(same(&unprobed, &reference), "case {case}: no probe");
         }
         COLD_SKIP.store(0, Ordering::Relaxed);
         // the refusals are the same as before: a row outside the table, a changed archive length
         let bad = vec![PLE_ROWS; 16];
-        assert!(matches!(read_rows_parallel(&files, &parts, total, &bad, 8, 2, true), Err(KarError::Range(_))));
-        assert!(matches!(read_rows_parallel(&files, &parts, total + 1, &[1, 2], 8, 2, true), Err(KarError::Integrity(_))));
+        assert!(matches!(read_rows_parallel(&files, &parts, total, None, &bad, 8, 2, true), Err(KarError::Range(_))));
+        assert!(matches!(read_rows_parallel(&files, &parts, total + 1, None, &[1, 2], 8, 2, true), Err(KarError::Integrity(_))));
         // a row beyond the partitions' last row is a range error on the probe path as well
         let beyond: Vec<u64> = (0..16).map(|i| 1500 + i).collect();
-        assert!(read_rows_parallel(&files, &parts, total, &beyond, 8, 2, true).is_err());
+        assert!(read_rows_parallel(&files, &parts, total, None, &beyond, 8, 2, true).is_err());
         drop(files);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_ordinary_archive_file_must_still_be_in_the_state_that_was_verified() {
+        use std::os::unix::fs::PermissionsExt;
+        let (file, parts, total, path) = synthetic();
+        let id = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
+        let files = vec![file.try_clone().unwrap()];
+        let rows: Vec<u64> = vec![3, 999, 1000, 1400];
+        let ok = read_rows_parallel(&files, &parts, total, Some(&id), &rows, 8, 2, false).unwrap();
+        let reference = read_rows_parallel(&files, &parts, total, None, &rows, 8, 2, false).unwrap();
+        assert!(same(&ok, &reference), "the check changes no byte that is returned");
+        // a sealed memfd has no identity to compare: the length check alone
+        assert!(check_archive_state(&file, total, None).is_ok());
+        assert!(matches!(check_archive_state(&file, total + 1, Some(&id)), Err(KarError::Integrity(m)) if m.contains("length")));
+        // the file is touched (mtime and ctime move, size and bytes do not): refused, on every entry point
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let handle = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        handle.set_modified(std::time::SystemTime::now()).unwrap();
+        drop(handle);
+        let refused = read_rows_parallel(&files, &parts, total, Some(&id), &rows, 8, 2, false);
+        assert!(matches!(refused, Err(KarError::Integrity(m)) if m.contains("changed since it was verified")));
+        assert!(matches!(check_archive_state(&file, total, Some(&id)), Err(KarError::Integrity(_))));
+        // the new state is a new identity: verifying again (and stamping) is how the service goes on
+        let id2 = crate::verify_stamp::FileIdentity::of(&file.metadata().unwrap()).unwrap();
+        assert_ne!(id, id2);
+        assert!(read_rows_parallel(&files, &parts, total, Some(&id2), &rows, 8, 2, false).is_ok());
+        // chmod alone moves ctime and is refused too
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(matches!(check_archive_state(&file, total, Some(&id2)), Err(KarError::Integrity(_))));
+        // the reader a prefill thread owns carries the same state
+        let reader = KarPleRowReader { files: vec![file.try_clone().unwrap()], parts: parts.clone(), archive_bytes: total, identity: Some(id2) };
+        assert!(matches!(reader.read_rows(&rows, 4), Err(KarError::Integrity(_))));
+        let reader = KarPleRowReader { files, parts, archive_bytes: total, identity: None };
+        assert!(same(&reader.read_rows(&rows, 4).unwrap(), &reference));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn the_startup_figures_add_up() {
+        let read = KarStartupRead { trust: KarTrust::Stamp, metadata_bytes: 1_000, book_bytes: 16, hashed_bytes: 0 };
+        assert_eq!(read.total_bytes(), 1_016);
+        assert_eq!(read.trust.as_str(), "stamp");
+        let full = KarStartupRead { trust: KarTrust::FullPass, hashed_bytes: 55_295_529_472, ..read };
+        assert_eq!(full.total_bytes(), 55_295_529_472 + 1_016);
+        assert_eq!((KarTrust::AttestedMemfd.as_str(), KarTrust::FullPass.as_str()), ("attested-memfd", "full-pass"));
     }
 }

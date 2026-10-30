@@ -228,8 +228,27 @@ pub(crate) fn load_pinned_inherited_archive(
     let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
         .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
     // Only an independently owned, detached, fully sealed inode reaches this boundary.
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))
+    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
+    log_startup_read(source, &artifact);
+    Ok(artifact)
+}
+
+/// One line in the engine log of what opening the archive read from it: the header, directory and books, and whether the whole archive
+/// was hashed (a stamp or the parent's attestation makes that 0). The rows a request reads later are not in it; they pass through the
+/// page cache of an ordinary file one 4 KiB page at a time.
+fn log_startup_read(source: &InheritedKarArchive, artifact: &VerifiedKarPleArtifact) {
+    let read = artifact.startup_read();
+    eprintln!(
+        "leleka-kar-startup source={} verify={} metadata_bytes={} book_bytes={} hashed_bytes={} total_read_bytes={} identity_recheck={}",
+        if source.file_backed { "file" } else { "memfd" },
+        read.trust.as_str(),
+        read.metadata_bytes,
+        read.book_bytes,
+        read.hashed_bytes,
+        read.total_bytes(),
+        artifact.rechecks_file_identity()
+    );
 }
 
 /// Windows: only the file-backed form exists (`open_read_only_file`); the archive is shared read-only while open.
@@ -247,8 +266,10 @@ pub(crate) fn load_pinned_inherited_archive(
         .map_err(|e| input_failure(LoadPhase::Provenance, e))?;
     let inspection = leleka_model_format::kar::KarInspection::inspect(reader)
         .map_err(|e| kar_failure(LoadPhase::Inspect, e))?;
-    VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
-        .map_err(|e| kar_failure(LoadPhase::Verify, e))
+    let artifact = VerifiedKarPleArtifact::verify(inspection.into_owner_controlled(), profile)
+        .map_err(|e| kar_failure(LoadPhase::Verify, e))?;
+    log_startup_read(source, &artifact);
+    Ok(artifact)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

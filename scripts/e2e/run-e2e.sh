@@ -16,11 +16,16 @@
 #   E2E_SCENARIOS  client scenarios, comma separated or all                                   (default all)
 #   E2E_CLIENT_ARGS extra client arguments (e.g. "--soak-n 40 --burst 20")
 #   E2E_ENGINE_ARGS extra leleka-inference arguments (e.g. "--original-prefill-capacity 4096")
+#   E2E_ASSETS    assets directory (default ~/leleka-gates/assets), e.g. ~/work/leleka/models/leleka-gates/assets
+#   E2E_KAR_FILE   path of the KAR archive as an ORDINARY READ-ONLY FILE (regular, one link, no write bits, owned by this user): the engine gets
+#                  --kar-archive-file instead of the holder's descriptor (the `file` KAR source, profile rtx5090-32g-file; nothing is copied to RAM).
+#                  No holder descriptor is needed or used, but MODEL.lock must still be held by the calling job. Add `--verify-stamps DIR` to
+#                  E2E_ENGINE_ARGS (DIR private, mode 0700) to skip the hash of the archive and the shards while their stamps are current.
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 W=$HOME/work/leleka-e2e
 G=$HOME/work/gpu-runs
-A=$HOME/leleka-gates/assets
+A=${E2E_ASSETS:-$HOME/leleka-gates/assets}   # shards, archive provenance, MTP pack, expert profile; E2E_ASSETS selects another copy of the same assets
 BIN=${E2E_BIN:-$W/bin-sm120}
 OUT=${E2E_OUT:-$W/runs/$(date -u +%Y%m%dT%H%M%SZ)}
 CLIENT=${E2E_CLIENT:-$HERE/e2e_client.py}
@@ -30,11 +35,22 @@ mkdir -p "$OUT"
 log() { echo "[run-e2e $(date -u +%T)] $*"; }
 
 # ---- guards -------------------------------------------------------------------------------------------------------
+KARFILE=${E2E_KAR_FILE:-}
 FD=${LELEKA_STRA169_KAR_FD:-}
-if [ -z "$FD" ] || ! readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:'; then
-  echo "refusing to start: LELEKA_STRA169_KAR_FD is not a sealed memfd inherited from the holder; run this as a holder job" >&2
+if [ -n "$KARFILE" ]; then
+  # file source: no descriptor; the file must be the form the engine admits (it checks again: regular, one link, owner, no write bits, pinned length)
+  FD=
+  if [ ! -f "$KARFILE" ] || [ "$(stat -c %h "$KARFILE")" != 1 ] || [ "$(( 0$(stat -c %a "$KARFILE") & 0222 ))" != 0 ]; then
+    echo "refusing to start: E2E_KAR_FILE $KARFILE is not a single-link regular file without write bits (chmod 400)" >&2
+    exit 3
+  fi
+elif [ -z "$FD" ] || ! readlink "/proc/self/fd/$FD" 2>/dev/null | grep -q '^/memfd:'; then
+  echo "refusing to start: LELEKA_STRA169_KAR_FD is not a sealed memfd inherited from the holder; run this as a holder job (or set E2E_KAR_FILE)" >&2
   exit 3
 fi
+CLOSE_FD=; [ -n "$FD" ] && CLOSE_FD="$FD>&-"
+KAR_ARG="--kar-archive-fd $FD"; [ -n "$KARFILE" ] && KAR_ARG="--kar-archive-file \"$KARFILE\""
+
 [ -d "$G/MODEL.lock" ] || { echo "refusing to start: $G/MODEL.lock is not held" >&2; exit 3; }
 for b in leleka-inference leleka-daemon leleka-cli strata-next; do [ -x "$BIN/$b" ] || { echo "missing $BIN/$b" >&2; exit 3; }; done
 if pgrep -u "$USER" -x 'leleka-inference|strata-next|leleka-daemon' >/dev/null; then
@@ -147,14 +163,14 @@ eval "\"$BIN/leleka-inference\" --listen 127.0.0.1:18766 --token-env LELEKA_RUNT
   --shard0 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf\" \
   --shard1 \"$A/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf\" \
   --gpu 0 --gpu-budget ${E2E_GPU_BUDGET:-25769803776} --context-tokens 262144 \
-  --kar-archive-fd $FD --kar-provenance \"$A/qwen-iq3-s-l2-v4.kar.provenance.json\" \
+  $KAR_ARG --kar-provenance \"$A/qwen-iq3-s-l2-v4.kar.provenance.json\" \
   --mtp-pack \"$A/data/mtp-rt\" --mtp-staging \"$G/mtp-staging-own\" \
   --backend-mode original $RT_ARG ${E2E_ENGINE_ARGS:-} >\"$OUT/inference.log\" 2>&1 &"
 PID_INF=$!
 unset CUDA_INJECTION64_PATH
 sleep 3
 alive "$PID_INF" || { log "leleka-inference died at startup"; tail -20 "$OUT/inference.log"; exit 5; }
-eval "\"$BIN/leleka-daemon\" --config \"$STATE/daemon.json\" $FD>&- >\"$OUT/daemon.log\" 2>&1 &"
+eval "\"$BIN/leleka-daemon\" --config \"$STATE/daemon.json\" $CLOSE_FD >\"$OUT/daemon.log\" 2>&1 &"
 PID_DAE=$!
 sleep 2
 alive "$PID_DAE" || { log "leleka-daemon died at startup"; tail -20 "$OUT/daemon.log"; exit 5; }
@@ -177,7 +193,7 @@ log "model ready after ${LOAD_S}s"
 echo "load_seconds=$LOAD_S" >"$OUT/load.txt"
 
 # ---- API ---------------------------------------------------------------------------------------------------------
-eval "\"$BIN/strata-next\" serve --config \"$STATE/strata.json\" $FD>&- >\"$OUT/strata-next.log\" 2>&1 &"
+eval "\"$BIN/strata-next\" serve --config \"$STATE/strata.json\" $CLOSE_FD >\"$OUT/strata-next.log\" 2>&1 &"
 PID_STR=$!
 if ! "$BIN/strata-next" wait-ready --url http://127.0.0.1:8081 --model qwen-iq3 --key-file "$KEYFILE" --timeout-s 180 >"$OUT/wait-ready.log" 2>&1; then
   log "strata-next never became ready"; tail -20 "$OUT/wait-ready.log"; tail -30 "$OUT/strata-next.log"; exit 6
