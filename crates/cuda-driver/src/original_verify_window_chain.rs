@@ -171,4 +171,88 @@ mod tests {
         let g = ChainFlags::parse(env(&[("LELEKA_CHAIN_AB", "1")]));
         assert_eq!(g, ChainFlags { glue: false, ab: true, gr: false, qsa: false, tiny: false, head: false, mtp: false });
     }
+    // ---- q8_1 division flavour of the SwiGLU + quantize fusion (upstream 7d1016f3). `chain_swiglu_quant_kernel` replaces the pair
+    // `swiglu_entries_kernel` + `quantize_q8_1_kernel` of mtp_original_full_head_iq (the window's routed-expert path, moe.rs). A fused
+    // producer and the kernels it replaces must divide the same way: `div.rn.f32` (IEEE) against `div.approx.ftz.f32` / `div.full.f32`
+    // (`--use_fast_math`) gives a different q8_1 code at about one element in 10^6. These tests read the sealed PTX text on the CPU.
+
+    /// The body of the one `.entry` whose mangled or plain name contains `name`.
+    fn entry_body<'t>(ptx: &'t str, name: &str) -> &'t str {
+        let mut found = None;
+        let mut from = 0;
+        while let Some(at) = ptx[from..].find(".entry ") {
+            let start = from + at;
+            let header_end = ptx[start..].find('(').map_or(ptx.len(), |e| start + e);
+            let end = ptx[start..].find("
+}
+").map_or(ptx.len(), |e| start + e);
+            if ptx[start..header_end].contains(name) {
+                assert!(found.is_none(), "two entries match {name}");
+                found = Some(&ptx[start..end]);
+            }
+            from = end;
+        }
+        found.unwrap_or_else(|| panic!("no entry {name}"))
+    }
+
+    /// Opcode (with its modifiers) -> count, over the instructions that decide a q8_1 code: float arithmetic, rounding, conversions,
+    /// comparisons and warp shuffles. Loads, stores, address arithmetic and branches differ between a fused and a split producer.
+    fn numeric_ops(body: &str) -> std::collections::BTreeMap<String, usize> {
+        let mut ops = std::collections::BTreeMap::new();
+        for line in body.lines() {
+            let line = line.trim();
+            let line = if line.starts_with('@') { line.split_once(' ').map_or("", |(_, rest)| rest.trim()) } else { line };
+            let Some(op) = line.split_whitespace().next() else { continue };
+            let op = op.trim_end_matches(';');
+            let memory = op.starts_with("ld.") || op.starts_with("st.") || op.starts_with("mov.");
+            let numeric = (!memory && op.contains(".f32")) || op.starts_with("cvt.rz") || op.starts_with("cvt.rn") || op.starts_with("shfl.");
+            if numeric {
+                *ops.entry(op.to_owned()).or_insert(0) += 1;
+            }
+        }
+        ops
+    }
+
+    fn sum(a: std::collections::BTreeMap<String, usize>, b: std::collections::BTreeMap<String, usize>) -> std::collections::BTreeMap<String, usize> {
+        let mut out = a;
+        for (k, v) in b {
+            *out.entry(k).or_insert(0) += v;
+        }
+        out
+    }
+
+    fn parity_of(chain: &str, reference: &str) {
+        let fused = numeric_ops(entry_body(chain, "chain_swiglu_quant_kernel"));
+        let swiglu = numeric_ops(entry_body(reference, "swiglu_entries_kernel"));
+        let quantize = numeric_ops(entry_body(reference, "quantize_q8_1_kernel"));
+        // IEEE division everywhere: swiglu (g / (1 + e^-g)), the block scale (amax / 127), the code (x / d)
+        assert_eq!(fused.get("div.rn.f32"), Some(&3), "{fused:?}");
+        assert!(fused.keys().all(|k| !k.starts_with("div.") || k == "div.rn.f32"), "{fused:?}");
+        assert!(fused.keys().all(|k| !k.contains(".ftz") && !k.contains("approx") || k == "ex2.approx.f32"), "{fused:?}");
+        // the fused kernel executes exactly the numeric instructions of the pair it replaces, flavour for flavour
+        assert_eq!(fused, sum(swiglu, quantize));
+    }
+
+    #[test]
+    fn the_swiglu_quant_fusion_divides_like_the_pair_it_replaces() {
+        parity_of(include_str!("chain_window.ptx"), &String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")));
+    }
+
+    #[test]
+    fn the_swiglu_quant_fusion_divides_like_the_pair_it_replaces_on_the_sm86_seal() {
+        parity_of(
+            include_str!("../ptx-sm86/chain_window.ptx"),
+            &String::from_utf8_lossy(include_bytes!("../ptx-sm86/mtp_original_full_head_iq.ptx")),
+        );
+    }
+
+    #[test]
+    fn the_parity_check_flags_a_fast_math_quantizer() {
+        // the fast-math quantizer copy (native_head_iq, `--use_fast_math`) is a different flavour: this check must tell them apart
+        let fast = numeric_ops(entry_body(&String::from_utf8_lossy(include_bytes!("native_head_iq.ptx")), "quantize_q8_1_kernel"));
+        assert!(fast.contains_key("div.approx.ftz.f32"), "{fast:?}");
+        let precise = numeric_ops(entry_body(&String::from_utf8_lossy(include_bytes!("mtp_original_full_head_iq.ptx")), "quantize_q8_1_kernel"));
+        assert!(precise.contains_key("div.rn.f32") && !precise.contains_key("div.approx.ftz.f32"));
+        assert_ne!(fast, precise);
+    }
 }

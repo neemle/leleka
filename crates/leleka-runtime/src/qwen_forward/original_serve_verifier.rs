@@ -50,6 +50,7 @@ impl From<leleka_cuda_driver::Error> for ServeFailure {
             leleka_cuda_driver::Error::UnsupportedQwenOperation => {
                 Some("a compiled asset is unsealed or the operation is not supported by this build".to_owned())
             }
+            leleka_cuda_driver::Error::GraphOutOfMemory { .. } => Some(driver.to_string()),
             _ => None,
         };
         Self { error, detail }
@@ -93,10 +94,48 @@ pub(in crate::qwen_forward) struct AssembleFailure<'ctx> {
     pub(in crate::qwen_forward) failure: ServeFailure,
     /// The owners, when they could be recovered; `None` means the stack must be rebuilt.
     pub(in crate::qwen_forward) owners: Option<QsaOwners<'ctx>>,
+    /// Set when a window or commit graph did not fit in device memory (the context is intact): the widest window T that is still
+    /// worth recording (`window_cap_after`), so the assembly can be repeated with `max_t` = this. `None` for every other failure.
+    pub(in crate::qwen_forward) window_cap: Option<usize>,
 }
 impl<'ctx> AssembleFailure<'ctx> {
     fn lost(failure: impl Into<ServeFailure>) -> Self {
-        Self { failure: failure.into(), owners: None }
+        Self { failure: failure.into(), owners: None, window_cap: None }
+    }
+}
+
+/// The narrowest verify window worth running: a width of one is plain decoding, so a fallback below it is no fallback.
+pub(in crate::qwen_forward) const MIN_FALLBACK_WINDOW: usize = 2;
+
+/// After a graph instantiate that ran out of device memory while `max_t` windows were being recorded: the widest window width to
+/// record instead, or `None` when the error is anything else or nothing wide enough is left. The graph that did not fit and every
+/// wider one are given up; windows below it were recorded, so they fit (the commit graph, `window` = 0, costs the widest window).
+pub(in crate::qwen_forward) fn window_cap_after(error: &leleka_cuda_driver::Error, max_t: usize) -> Option<usize> {
+    let leleka_cuda_driver::Error::GraphOutOfMemory { window } = error else { return None };
+    let failed = if *window == 0 { max_t } else { (*window).min(max_t) };
+    let cap = failed - 1;
+    (cap >= MIN_FALLBACK_WINDOW).then_some(cap)
+}
+
+/// Repeat an assembly with narrower windows while it fails only because a window graph did not fit in device memory.
+/// `attempt(max_t)` returns the assembly or the failure with the cap `window_cap_after` named (`None` = not retryable); every
+/// retry is strictly narrower, so this ends. `note(failed, next)` reports each step. Returns the `max_t` of the last attempt with
+/// its outcome.
+pub(in crate::qwen_forward) fn assemble_with_window_fallback<T, E>(
+    max_t: usize,
+    mut attempt: impl FnMut(usize) -> std::result::Result<T, (E, Option<usize>)>,
+    mut note: impl FnMut(usize, usize),
+) -> (usize, std::result::Result<T, E>) {
+    let mut current = max_t;
+    loop {
+        match attempt(current) {
+            Ok(done) => return (current, Ok(done)),
+            Err((_, Some(next))) if next < current && next >= MIN_FALLBACK_WINDOW => {
+                note(current, next);
+                current = next;
+            }
+            Err((error, _)) => return (current, Err(error)),
+        }
     }
 }
 
@@ -180,7 +219,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     // first append, so a ONE-token prompt on a fresh stack reaches the capture with none: initialise it here
     // (never through `reset`, which would change the epoch and orphan every prefix the session holds).
     if let Err(failure) = ensure_resolvers(binding, dense, context, &mut owners) {
-        return Err(AssembleFailure { failure, owners: Some(owners) });
+        return Err(AssembleFailure { failure, owners: Some(owners), window_cap: None });
     }
     // Everything that can be refused WITHOUT consuming the owners is checked first.
     let p = super::original_serve_profile::span("assemble.prepare");
@@ -201,12 +240,12 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     drop(p);
     let (geometry, mut canonical, gamma) = match prepare {
         Ok(parts) => parts,
-        Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners) }),
+        Err(failure) => return Err(AssembleFailure { failure, owners: Some(owners), window_cap: None }),
     };
     // The caller's work that wants the intake uploads done and the graph capture still ahead (the lent-slot refill copies).
     if let Err(error) = after_prepare() {
         drop(canonical);
-        return Err(AssembleFailure { failure: error.into(), owners: Some(owners) });
+        return Err(AssembleFailure { failure: error.into(), owners: Some(owners), window_cap: None });
     }
     // ---- from here the owners move into the journal
     let mut slots = Vec::new();
@@ -228,6 +267,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
     let qsa = OriginalVerifyQsaJournal::new(context, indices, mapped, gamma, rope.verify_rope())
         .map_err(AssembleFailure::lost)?;
     drop(p);
+    let mut window_cap = None;
     let recorded = (|| -> std::result::Result<_, ServeFailure> {
         let p = super::original_serve_profile::span("assemble.verifier_new");
         let mut verifier = OriginalVerifier::<'ctx, OriginalVerifyWindowResources<'a, 'ctx>>::new(context, geometry)?;
@@ -284,6 +324,7 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
             // dropping the unused aggregates and closing the verifier releases every journal reference
             drop(windows);
             let _ = verifier.close();
+            window_cap = window_cap_after(&error, max_t);
             return Err(error.into());
         }
         Ok(verifier)
@@ -294,7 +335,9 @@ pub(in crate::qwen_forward) fn assemble<'a, 'ctx>(
         Err(failure) => {
             // every aggregate is gone: the journal can give the owners back
             let owners = recover(qsa, slots);
-            Err(AssembleFailure { failure, owners })
+            // a retry needs the owners back
+            let window_cap = window_cap.filter(|_| owners.is_some());
+            Err(AssembleFailure { failure, owners, window_cap })
         }
     }
 }
@@ -344,6 +387,71 @@ fn recover<'a, 'ctx>(qsa: Rc<OriginalVerifyQsaJournal<'a, 'ctx>>, slots: [usize;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leleka_cuda_driver::Error as D;
+
+    #[test]
+    fn a_graph_out_of_memory_names_the_widest_window_worth_recording() {
+        // window T=6 of 8 did not fit: 1..=5 were recorded and fit
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 6 }, 8), Some(5));
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 3 }, 8), Some(2));
+        // the commit graph (window 0) is recorded after every window: the widest window goes
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 0 }, 8), Some(7));
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 0 }, 4), Some(3));
+        // nothing wide enough is left (a width of one is no speculation), and a window past max_t is clamped
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 2 }, 8), None);
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 1 }, 8), None);
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 0 }, 2), None);
+        assert_eq!(window_cap_after(&D::GraphOutOfMemory { window: 9 }, 4), Some(3));
+        // every other failure, including a plain out-of-memory the driver did not classify, is not retried
+        for other in [D::HostAllocation, D::ContextPoisoned, D::InvalidQwenShape, D::Driver { operation: "cuGraphInstantiateWithFlags", code: 2 }] {
+            assert_eq!(window_cap_after(&other, 8), None, "{other:?}");
+        }
+        assert!(ServeFailure::from(D::GraphOutOfMemory { window: 6 }).describe().contains("T=6"));
+    }
+
+    #[test]
+    fn the_assembly_is_repeated_with_narrower_windows_until_one_fits() {
+        // 8 and 6 do not fit, 5 does
+        let mut tried = Vec::new();
+        let mut notes = Vec::new();
+        let (used, outcome) = assemble_with_window_fallback(
+            8,
+            |t| {
+                tried.push(t);
+                match t {
+                    8 => Err(("oom at 8", window_cap_after(&D::GraphOutOfMemory { window: 7 }, t))),
+                    6 => Err(("oom at 6", window_cap_after(&D::GraphOutOfMemory { window: 0 }, t))),
+                    t => Ok(t * 10),
+                }
+            },
+            |failed, next| notes.push((failed, next)),
+        );
+        assert_eq!((used, outcome), (5, Ok(50)));
+        assert_eq!(tried, [8, 6, 5]);
+        assert_eq!(notes, [(8, 6), (6, 5)]);
+        // it fits at once: one attempt, nothing noted
+        let mut calls = 0;
+        let (used, outcome) = assemble_with_window_fallback::<_, &str>(8, |t| { calls += 1; Ok(t) }, |_, _| panic!("no retry"));
+        assert_eq!((used, outcome, calls), (8, Ok(8), 1));
+    }
+
+    #[test]
+    fn the_fallback_stops_at_the_floor_on_any_other_failure_and_never_loops() {
+        // nothing fits down to the floor: the last failure comes back, with the width it was tried at
+        let (used, outcome) = assemble_with_window_fallback::<(), _>(
+            8,
+            |t| Err((format!("oom at {t}"), window_cap_after(&D::GraphOutOfMemory { window: t }, t))),
+            |_, _| {},
+        );
+        assert_eq!((used, outcome), (2, Err("oom at 2".to_string())));
+        // a failure that is not an out-of-memory is returned at once, with no retry
+        let mut calls = 0;
+        let (used, outcome) = assemble_with_window_fallback::<(), _>(8, |_| { calls += 1; Err(("broken", None)) }, |_, _| panic!("no retry"));
+        assert_eq!((used, outcome, calls), (8, Err("broken"), 1));
+        // a cap that does not narrow the window (a bug somewhere) is not followed
+        let (used, outcome) = assemble_with_window_fallback::<(), _>(4, |_| Err(("same", Some(4))), |_, _| panic!("no retry"));
+        assert_eq!((used, outcome), (4, Err("same")));
+    }
 
     #[test]
     fn driver_refusals_keep_their_words_and_a_stable_class() {

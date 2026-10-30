@@ -432,6 +432,14 @@ impl OriginalServeSettings {
         }
         arms
     }
+    /// The same policy for a verifier that records windows only up to `cap` rows (a window graph did not fit in device memory): the
+    /// widest window, the MTP chain and the adaptive policy's bounds are cut to it, everything else is unchanged.
+    pub(crate) fn with_window_cap(mut self,cap:usize)->Self {
+        let cap=cap.clamp(1,MAX_T);
+        self.max_t=self.max_t.min(cap);self.mtp_max_t=self.mtp_max_t.min(self.max_t);
+        if let Some(a)=self.adaptive.as_mut() {a.max_t=a.max_t.min(self.max_t);a.max_drafts=a.max_drafts.min(a.max_t.saturating_sub(1));}
+        self
+    }
     /// Draft cap the engine shares with the controller's `DraftPreparation`.
     pub(crate) fn max_drafts(&self)->usize {self.mtp_max_t.min(self.max_t).saturating_sub(1)}
     /// The width the MTP drafter is LOADED with: generate.cpp rewrites `o.spec` to the verify width (`min(spec+2, 8)`, line 1537)
@@ -1074,6 +1082,35 @@ mod tests {
         assert!(!w(Some("off"),false)&&!w(Some("0"),false)&&!w(Some("no"),false));
         assert_eq!(w(None,false),ADAPTIVE_DEFAULT);
         assert!(!w(None,true),"a fixed LELEKA_SPEC keeps the fixed window");
+    }
+
+    #[test]
+    fn a_window_cap_narrows_every_bound_and_leaves_the_rest() {
+        let mut wide=OriginalServeSettings::mode17(4096,VOCAB,true);
+        wide.max_t=8;wide.mtp_max_t=8;
+        wide.adaptive=Some(AdaptiveConfig::new(8,7));
+        for cap in 2..=8 {
+            let s=wide.with_window_cap(cap);
+            assert_eq!((s.max_t,s.mtp_max_t),(cap,cap),"cap {cap}");
+            assert_eq!(s.max_drafts(),cap-1);
+            let a=s.adaptive.unwrap();
+            assert_eq!((a.max_t,a.max_drafts),(cap,cap-1));
+            // unchanged: everything that is not a width
+            assert_eq!((s.max_context,s.vocabulary,s.suffix_min_match,s.coupled),(wide.max_context,wide.vocabulary,wide.suffix_min_match,wide.coupled));
+            assert_eq!(s.nan_guard,wide.nan_guard);
+            // the controller and the engine accept it
+            let c=s.controller().unwrap();
+            assert!(c.finished()&&!c.is_failed());
+            let (f,_)=Fake::new(&prompt_long());
+            assert!(OriginalServeEngine::new(f,VOCAB,s.max_t,s.max_drafts()).is_ok(),"cap {cap}");
+        }
+        // a cap above the settings changes nothing; a fixed window narrower than the cap keeps its own width
+        assert_eq!(wide.with_window_cap(8),wide);
+        let fixed=OriginalServeSettings::mode17(4096,VOCAB,false);
+        assert_eq!(fixed.with_window_cap(8),fixed);
+        let narrow=fixed.with_window_cap(3);
+        assert_eq!((narrow.max_t,narrow.mtp_max_t,narrow.max_drafts()),(3,3,2));
+        assert!(narrow.adaptive.is_none());
     }
 
     #[test]
