@@ -79,7 +79,8 @@ def main():
     log = read_log(a.engine_log)
     on_lines = [l for l in log.splitlines() if SKIP_ON.search(l)]
     off_lines = [l for l in log.splitlines() if SKIP_OFF_OURS.search(l)]
-    skip_state = {"expect": a.expect_skip, "on_lines": on_lines[:3], "off_lines": off_lines[:3]}
+    skip_state = {"expect": a.expect_skip, "on_lines": on_lines[:3], "off_lines": off_lines[:3],
+                  "prefill_cpu_share_lines": [l.strip()[:300] for l in log.splitlines() if "CPU share" in l][:3]}
     ok = bool(on_lines) if a.expect_skip == "on" else not on_lines
     say("route tail skip check expect=%s: %s" % (a.expect_skip, "OK" if ok else "MISMATCH"))
     for l in (on_lines + off_lines)[:3]:
