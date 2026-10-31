@@ -44,6 +44,32 @@ def copy_tree(src, dst):
             shutil.copyfile(os.path.join(root, n), os.path.join(dst, rel, n) if rel != "." else os.path.join(dst, n))
 
 
+def run_acceptance(tdir, ws, cell, scratch):
+    """Run the task's accept.py from a WRITABLE copy of the task directory (the installed task files are read-only, and the acceptance scripts copy
+    hidden files over each other). The copy has the same bytes as the frozen files (checked against the manifest before the run). -> exit code"""
+    acc_dir = os.path.join(scratch, "accept-task")
+    if os.path.exists(acc_dir):
+        shutil.rmtree(acc_dir, ignore_errors=True)
+    os.makedirs(acc_dir)
+    for n in os.listdir(tdir):
+        if n == "seed":
+            continue
+        src = os.path.join(tdir, n)
+        if os.path.isdir(src):
+            copy_tree(src, os.path.join(acc_dir, n))
+        else:
+            shutil.copyfile(src, os.path.join(acc_dir, n))
+    acc_rc = -1
+    try:
+        r = subprocess.run([sys.executable, os.path.join(acc_dir, "accept.py"), ws], capture_output=True, text=True, timeout=900)
+        acc_rc = r.returncode
+        open(os.path.join(cell, "acceptance.log"), "w", encoding="utf-8").write(r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr.strip() else ""))
+    except subprocess.TimeoutExpired:
+        open(os.path.join(cell, "acceptance.log"), "w").write("acceptance timed out\n")
+    shutil.rmtree(acc_dir, ignore_errors=True)
+    return acc_rc
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -228,13 +254,7 @@ def main():
     if chome != final_chome:
         shutil.move(chome, final_chome)
     # --- objective acceptance (on the final workspace; the script copies it first)
-    acc_rc = -1
-    try:
-        r = subprocess.run([sys.executable, os.path.join(tdir, "accept.py"), ws], capture_output=True, text=True, timeout=900)
-        acc_rc = r.returncode
-        open(os.path.join(cell, "acceptance.log"), "w", encoding="utf-8").write(r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr.strip() else ""))
-    except subprocess.TimeoutExpired:
-        open(os.path.join(cell, "acceptance.log"), "w").write("acceptance timed out\n")
+    acc_rc = run_acceptance(tdir, ws, cell, a.active_dir or cell)
     open(os.path.join(cell, "acceptance.rc"), "w").write("%d\n" % acc_rc)
     open(os.path.join(cell, "workspace.sha256"), "w").write("\n".join(taskfile.workspace_lines(ws)) + "\n")
 
