@@ -155,12 +155,22 @@ def counters(d, info):
         last_x, last_e = [(int(a), int(b)) for a, b in re.findall(r"route tail skip: (\d+) missed experts skipped \((\d+) entries\)", text)][-1]
         out.update({"skip_entries": last_e - base_e, "skip_experts": last_x - base_x, "skip_source": "vanilla cumulative delta"})
         return out
-    ours = re.findall(r"expert tier:.*?route tail skip (\d+) entries / (\d+) experts", text)
+    pat = r"expert tier:.*?route tail skip (\d+) entries / (\d+) experts"
+    ours = re.findall(pat, text)
     tiers = re.findall(r"leleka-serve expert tier:", text)
     if ours:
-        ents = [int(a) for a, _ in ours]
-        exps = [int(b) for _, b in ours]
-        out.update({"skip_entries": sum(ents), "skip_experts": sum(exps), "skip_source": "ours: sum of %d per-request lines (of %d tier lines; last %d/%d)" % (len(ours), len(tiers), ents[-1], exps[-1])})
+        # the counters are cumulative since the engine start: last value of the cell minus the last value logged before it
+        base_e = base_x = 0
+        stack_log = (info.get("stack") or {}).get("engine_log")
+        off = info.get("engine_log_start_offset") or 0
+        if stack_log and os.path.exists(stack_log) and off:
+            with open(stack_log, "rb") as f:
+                head = f.read(off).decode("utf-8", errors="replace")
+            prev = re.findall(pat, head)
+            if prev:
+                base_e, base_x = int(prev[-1][0]), int(prev[-1][1])
+        le, lx = int(ours[-1][0]), int(ours[-1][1])
+        out.update({"skip_entries": le - base_e, "skip_experts": lx - base_x, "skip_source": "ours cumulative delta (entries, distinct-expert count as logged)"})
     elif tiers:
         out.update({"skip_entries": 0, "skip_experts": 0, "skip_source": "ours: %d tier lines, none with a tail skip" % len(tiers)})
     return out
