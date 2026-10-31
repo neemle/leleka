@@ -3,3 +3,7 @@
 # and skips binary-looking files; it only stops CRLF from entering LF files at commit time.
 crates/**/*.rs text=auto eol=lf
 scripts/gpu-bringup/**/*.py text=auto eol=lf
+
+# Codex lossy-delta study: task files are hashed byte for byte (no EOL conversion); the runner scripts are LF.
+scripts/e2e/codex/tasks/** -text
+scripts/e2e/codex/delta/** text eol=lf
