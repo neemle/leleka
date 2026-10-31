@@ -94,6 +94,8 @@ impl<'ctx> OriginalPromptExecutor<'ctx>{
         if let Err(primary)=result{let _=owner.close_inner();return Err(primary);}
         Ok(owner)
     }
+    /// The immutable MTP roles this executor retains (the RT bank's on the product path).
+    pub(in crate::qwen_forward) fn retained_mtp_weights(&self)->Option<&RetainedOriginalMtpWeights<'ctx>>{self.mtp_weights.as_ref()}
     /// Joins the source-created full MTP graph owner to this exact prompt
     /// executor.  The draft session is validated against the same target
     /// session before it leaves the assembly, so callers cannot pair a full

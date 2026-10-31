@@ -24,7 +24,45 @@ pub(in crate::qwen_forward) struct RetainedOriginalMtpWeights<'ctx>{
     /// owned here for the life of the bank rather than being released early.
     extras:Vec<Rc<DeviceBuffer<'ctx>>>,
 }
+/// What `MoeWeightCache::share_rt_mtp_dense` did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(in crate::qwen_forward) struct MtpDenseShare{
+    /// Roles whose pinned-pack copy was proven byte-equal to the RT bank's and replaced by it.
+    pub(in crate::qwen_forward) shared:usize,
+    /// Roles left as they were (not in the RT bank, or a different shape or different bytes).
+    pub(in crate::qwen_forward) kept:usize,
+    /// Roles found different from the RT bank's copy although the shape matches (a subset of `kept`; 0 expected).
+    pub(in crate::qwen_forward) differing:usize,
+    /// Device bytes the replaced buffers gave back.
+    pub(in crate::qwen_forward) released_bytes:usize,
+}
+/// Two copies of a dense role may be merged only when kind, shape, length and every byte agree.
+fn dense_copies_equal(a:(MtpKind,usize,usize,&[u8]),b:(MtpKind,usize,usize,&[u8]))->bool{
+    (a.0,a.1,a.2)==(b.0,b.1,b.2)&&a.3==b.3
+}
 impl<'ctx> MoeWeightCache<'ctx>{
+    /// The RT-directory serve path holds the MTP layer's dense roles twice: the pinned pack's copy that this cache uploaded (read by the prompt path's draft-KV recording through
+    /// `mtp_matrix`) and the RT bank's own. When a role's two device copies are proven byte-equal here (both read back and compared), this cache adopts the RT bank's allocation
+    /// and releases its own, so the model holds one copy. Values read by any kernel do not change. Roles the RT bank lacks (the indexer roles) and roles that differ are left alone.
+    pub(in crate::qwen_forward) fn share_rt_mtp_dense(&mut self,retained:&RetainedOriginalMtpWeights<'ctx>)->Result<MtpDenseShare>{
+        if retained.source!=WeightSource::RtDirectory||!std::ptr::eq(retained.context,self.context){return Err(Error::IdentityMismatch);}
+        let mut report=MtpDenseShare::default();
+        for entry in self.dense.iter_mut(){
+            let Some(rt)=retained.dense.iter().find(|r|r.role==entry.role)else{report.kept+=1;continue};
+            if Rc::ptr_eq(&rt.buffer,&entry.buffer){continue;}
+            if (rt.kind,rt.rows,rt.columns)!=(entry.kind,entry.rows,entry.columns)||rt.buffer.len()!=entry.buffer.len(){report.kept+=1;continue;}
+            let mine=entry.buffer.copy_to_owned(entry.buffer.len()).map_err(driver_error)?;
+            let theirs=rt.buffer.copy_to_owned(rt.buffer.len()).map_err(driver_error)?;
+            if !dense_copies_equal((entry.kind,entry.rows,entry.columns,&mine),(rt.kind,rt.rows,rt.columns,&theirs)){report.kept+=1;report.differing+=1;continue;}
+            let old=std::mem::replace(&mut entry.buffer,Rc::clone(&rt.buffer));
+            if let Ok(buffer)=Rc::try_unwrap(old){
+                report.released_bytes+=buffer.len();
+                if buffer.release().is_err(){self.failed.set(true);return Err(Error::CudaExecution);}
+            }
+            report.shared+=1;
+        }
+        Ok(report)
+    }
     pub(in crate::qwen_forward) fn retain_original_mtp_weights(&self,binding:&ModelBinding,
         context:&Context<'ctx>)->Result<RetainedOriginalMtpWeights<'ctx>>{
         self.validate(binding,context)?;
@@ -249,5 +287,19 @@ mod rt_contract_tests{
         names.sort_unstable();names.dedup();
         assert_eq!(names.len(),26);
         assert_eq!(pinned_dense_bytes(),116_099_072);
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+    #[test]
+    fn dense_copies_merge_only_when_kind_shape_and_every_byte_agree() {
+        let a=[1u8,2,3,4];
+        assert!(dense_copies_equal((MtpKind::Q8_0,2,2,&a),(MtpKind::Q8_0,2,2,&[1,2,3,4])));
+        assert!(!dense_copies_equal((MtpKind::Q8_0,2,2,&a),(MtpKind::Q8_0,2,2,&[1,2,3,5])), "one byte");
+        assert!(!dense_copies_equal((MtpKind::Q8_0,2,2,&a),(MtpKind::Bf16,2,2,&a)), "kind");
+        assert!(!dense_copies_equal((MtpKind::Q8_0,2,2,&a),(MtpKind::Q8_0,1,4,&a)), "shape");
+        assert!(!dense_copies_equal((MtpKind::Q8_0,2,2,&a),(MtpKind::Q8_0,2,2,&a[..3])), "length");
     }
 }
