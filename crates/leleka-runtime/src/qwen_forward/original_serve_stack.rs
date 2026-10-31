@@ -420,7 +420,7 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
             None => None,
         });
         let dense = staged!("dense weights", context, DenseWeightCache::new_original_prompt_capacity(binding, context, config.capacity).map_err(at("DenseWeightCache::new_original_prompt_capacity"))?);
-        let moe = staged!("MoE arena cache", context, MoeWeightCache::new_original_prompt_arena(binding, context, layout, super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some())).map_err(at("MoeWeightCache::new_original_prompt_arena"))?);
+        let mut moe = staged!("MoE arena cache", context, MoeWeightCache::new_original_prompt_arena(binding, context, layout, super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some())).map_err(at("MoeWeightCache::new_original_prompt_arena"))?);
         if !super::original_serve_config::mtp_pack_experts_needed(config.rt_directory.is_some()) {
             operator_note("footprint: the pinned MTP pack's expert bank (675 MiB) is not uploaded: the draft layer is loaded from the RT directory and never reads it (LELEKA_FOOTPRINT_LEGACY=1 keeps it)");
         }
@@ -443,6 +443,16 @@ impl<'a, 'ctx> OriginalServeStack<'a, 'ctx> {
                 (executor, draft)
             }
         };
+        // RT-directory draft: the MTP dense roles sit twice in VRAM (this cache's pinned-pack upload and the RT bank's); merge them when proven byte-equal
+        if config.rt_directory.is_some() && !super::original_serve_config::legacy_footprint() {
+            if let Some(retained) = executor.retained_mtp_weights() {
+                let share = moe.share_rt_mtp_dense(retained).map_err(at("share_rt_mtp_dense"))?;
+                operator_note(&format!(
+                    "footprint: MTP dense roles shared with the RT bank (byte-equal): {} shared, {} kept ({} differing), {:.1} MiB released",
+                    share.shared, share.kept, share.differing, share.released_bytes as f64 / f64::from(1u32 << 20)
+                ));
+            }
+        }
         vram_note(context, "after prompt executor and draft");
         let mut executor = executor;
         crate::memory_governor::end(executor_stage, Some(context));
