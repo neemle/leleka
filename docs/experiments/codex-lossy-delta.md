@@ -85,3 +85,9 @@ python3 -I ~/work/leleka/codex-lossy-delta/delta/index.py ~/work/leleka/runs/cod
 ```
 
 Layout: `~/work/leleka/runs/codex-lossy-delta/<V1..V4>/<task>-r<k>/` (matrix cells), `_smoke/V?/...` (smoke), `V?/_stack-<tag>/` (stack logs), `_index/`. Incomplete cells are renamed `*.incomplete-<time>`, never deleted.
+
+## 8. Execution record (2026-10-31)
+
+Measured cell times were far below the pre-pilot estimate (fixbug-ledger 1.5-3 min, crm 5-20 min), so nothing was cut: 6 tasks x 3 repeats x 4 variants = 72 matrix cells, about 5.1 GPU-h for the three matrix jobs plus about 1 GPU-h of pilots (`_pilot0` superseded, `_smoke`, pilot2 = repeats 1-2 of fixbug-ledger).
+Changes made after the first pilot, all recorded in git: fixed CODEX_HOME path while Codex runs and a fixed prompt `<current_date>` (the per-cell path made prompts differ, so the first pilot is not comparable), acceptance run from a writable copy of the task files (the read-only install broke refactor-shop and feature-query
+verdicts; every stored cell was re-accepted with `delta/reaccept.py`, previous logs kept as `acceptance.log.prev`). Index: `runs/codex-lossy-delta/_index/{index.md,index.csv,rounds.csv}`, transcripts in each cell directory.
