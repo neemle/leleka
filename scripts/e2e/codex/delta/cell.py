@@ -67,6 +67,7 @@ def main():
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--engine-log", default="")
     ap.add_argument("--stack-meta", default="")
+    ap.add_argument("--fix-date", default="2026-10-30", help="the <current_date> Codex puts into the prompt is rewritten to this date by the proxy for every variant")
     ap.add_argument("--active-dir", default="", help="directory in which the workspace lives while Codex runs (moved into the cell afterwards)")
     a = ap.parse_args()
 
@@ -114,7 +115,9 @@ def main():
 
     # --- Codex home with the config (same template for all variants; the model name Codex sees is fixed)
     port = free_port()
-    chome = os.path.join(cell, "codex-home")
+    # CODEX_HOME lives at a fixed path while Codex runs (its skills text in the prompt contains the path, so a per-cell path would make the prompts differ); moved into the cell afterwards
+    final_chome = os.path.join(cell, "codex-home")
+    chome = os.path.join(active, "codex-home") if a.active_dir else final_chome
     os.makedirs(chome, mode=0o700)
     tmpl = open(os.path.join(HERE, "..", "config.toml.tmpl"), encoding="utf-8").read()
     cfg = tmpl.replace("@MODEL@", "qwen-local").replace("@BASE_URL@", "http://127.0.0.1:%d" % port).replace("@EFFORT@", a.effort)
@@ -126,7 +129,7 @@ def main():
     perr = open(os.path.join(cell, "proxy.err"), "w")
     proxy = subprocess.Popen([sys.executable, os.path.join(HERE, "logproxy.py"), "--listen", "127.0.0.1:%d" % port, "--upstream", a.upstream,
                               "--out", pdir, "--temperature", str(a.temperature), "--model-map", "qwen-local=" + a.upstream_model,
-                              "--max-rounds", str(a.max_rounds)], stdout=perr, stderr=perr)
+                              "--max-rounds", str(a.max_rounds), "--fix-date", a.fix_date], stdout=perr, stderr=perr)
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
@@ -222,6 +225,8 @@ def main():
     if ws != final_ws:
         shutil.move(ws, final_ws)
         ws = final_ws
+    if chome != final_chome:
+        shutil.move(chome, final_chome)
     # --- objective acceptance (on the final workspace; the script copies it first)
     acc_rc = -1
     try:
@@ -238,7 +243,7 @@ def main():
         stack = json.load(open(a.stack_meta))
     info = {"variant": a.variant, "task": a.task, "rep": a.rep, "start_utc": start_utc, "end_utc": end_utc, "wall_s": round(wall, 1),
             "codex_rc": rc, "termination": termination, "accepted": acc_rc == 0, "acceptance_rc": acc_rc,
-            "wall_limit_s": a.wall_limit, "max_rounds_cap": a.max_rounds, "effort": a.effort, "temperature_injected": a.temperature,
+            "wall_limit_s": a.wall_limit, "max_rounds_cap": a.max_rounds, "effort": a.effort, "temperature_injected": a.temperature, "fixed_date": a.fix_date,
             "prompt_sha256": taskfile.sha256_text(prompt), "seed_digest": seed_digest, "codex_bin": a.codex_bin, "codex_sha256": a.codex_sha256,
             "upstream": a.upstream, "upstream_model": a.upstream_model, "engine_log_start_offset": elog_start, "active_workspace": os.path.join(active, "ws") if a.active_dir else final_ws,
             "tasks_manifest_sha256": taskfile.sha256_file(os.path.join(a.tasks_root, "MANIFEST.sha256")),

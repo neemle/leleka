@@ -117,11 +117,12 @@ def main():
             os.rename(cell_dir, garbage)
             say("renamed an incomplete cell to %s" % garbage)
         os.makedirs(os.path.dirname(cell_dir), exist_ok=True)
-        left = os.path.join(a.active_dir, "ws")
-        if os.path.exists(left):
-            moved = os.path.join(a.runs_root, "_incomplete-ws-" + time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
-            os.rename(left, moved)
-            say("moved a leftover active workspace to %s" % moved)
+        for leftover in ("ws", "codex-home"):
+            left = os.path.join(a.active_dir, leftover)
+            if os.path.exists(left):
+                moved = os.path.join(a.runs_root, "_incomplete-%s-%s" % (leftover, time.strftime("%Y%m%dT%H%M%S", time.gmtime())))
+                os.rename(left, moved)
+                say("moved a leftover active %s to %s" % (leftover, moved))
         say("cell %s" % cell_dir)
         cmd = [sys.executable, "-I", os.path.join(HERE, "cell.py"), "--cell-dir", cell_dir, "--variant", a.variant, "--task", task, "--rep", str(rep),
                "--tasks-root", a.tasks_root, "--upstream", a.upstream, "--upstream-model", model, "--codex-bin", a.codex_bin, "--codex-sha256", codex_sha,

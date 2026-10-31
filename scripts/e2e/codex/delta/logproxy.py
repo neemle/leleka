@@ -2,7 +2,7 @@
 """Logging reverse proxy between the Codex CLI and a Responses endpoint (test tooling, stdlib only, Python 3.9+).
 
     logproxy.py --listen 127.0.0.1:PORT --upstream http://127.0.0.1:8081 --out DIR
-                [--temperature 0] [--model-map LOCAL=UPSTREAM] [--max-rounds N]
+                [--temperature 0] [--model-map LOCAL=UPSTREAM] [--max-rounds N] [--fix-date YYYY-MM-DD]
 
 The same proxy sits in front of vanilla Strata and of our stack, so every request and response is captured identically:
 
@@ -23,6 +23,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -196,12 +197,18 @@ def make_handler(st):
                 return
             fwd = body
             if is_round and not self.headers.get("Content-Encoding"):
+                text_body = body.decode("utf-8", errors="replace")
+                dated = text_body
+                if st.args.fix_date:
+                    dated = re.sub(r"<current_date>[^<]*</current_date>", "<current_date>%s</current_date>" % st.args.fix_date, text_body)
                 try:
-                    d = json.loads(body)
+                    d = json.loads(dated)
                 except ValueError:
                     d = None
                 if isinstance(d, dict):
-                    changed = False
+                    changed = dated != text_body
+                    if changed:
+                        rec["date_fixed"] = st.args.fix_date
                     if st.args.temperature is not None and "temperature" not in d:
                         d["temperature"] = st.args.temperature
                         changed = True
@@ -290,6 +297,7 @@ def main():
     ap.add_argument("--temperature", type=float, default=None)
     ap.add_argument("--model-map", action="append", default=[])
     ap.add_argument("--max-rounds", type=int, default=0)
+    ap.add_argument("--fix-date", default="", help="rewrite <current_date>..</current_date> in the prompt (Codex puts the wall-clock date there)")
     args = ap.parse_args()
     st = State(args)
     host, port = args.listen.rsplit(":", 1)
