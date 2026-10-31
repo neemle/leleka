@@ -69,6 +69,9 @@ fn original_serve_replay_smoke() {
     )
     .expect("actual pinned KAR+MTP binding failed");
     binding.load_resident_expert_source().expect("resident expert source load failed");
+    if let Some(report) = leleka_model_format::huge_pages::settle() {
+        eprintln!("{report}");
+    }
     let driver = Driver::load().expect("CUDA driver load failed");
     let device = driver.device(0).expect("CUDA device 0 unavailable");
     let context = Rc::new(device.create_context(number("LELEKA_ORIGINAL_SERVE_BUDGET_GIB", 24) << 30).expect("bounded Context unavailable"));

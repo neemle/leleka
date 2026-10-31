@@ -1466,6 +1466,12 @@ fn serve_load(
             crate::memory_governor::drop_file_cache(&[config.shard0.as_path(), config.shard1.as_path()]);
         }
         crate::load_clock::lap("expert_bank_admission");
+        // LELEKA_HUGEPAGES (opt-in): coverage of the bank copies and a collapse of the ranges that fell back, now that the
+        // shard page cache is gone and before the banks are page-locked.
+        if let Some(report) = leleka_model_format::huge_pages::settle() {
+            eprintln!("{report}");
+            crate::load_clock::lap("expert_bank_huge_pages");
+        }
         if shared.shutdown.load(Ordering::Acquire) {
             return Err(load_failure(
                 LoadPhase::Cancellation,

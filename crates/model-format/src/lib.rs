@@ -7,6 +7,7 @@
 //! Its only direct dependency is the Rust SHA-256 implementation in `sha2`.
 
 pub mod gguf;
+pub mod huge_pages;
 pub(crate) mod readahead;
 pub mod verify_stamp;
 pub mod qwen4exp;
