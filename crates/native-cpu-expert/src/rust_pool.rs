@@ -38,6 +38,8 @@ struct Shared {
 // panicking worker never reaches `done`, so the host aborts after 60 s instead of returning to the caller.
 unsafe impl Sync for Shared {}
 unsafe impl Send for Shared {}
+/// `!any(|v| !v.is_finite())` as a branch-free exponent fold that vectorizes (`LELEKA_Q8K=legacy` keeps the element-wise scan).
+fn all_finite(v:&[f32])->bool{if !super::rust_quant::q8k_fast(){return !v.iter().any(|x|!x.is_finite());}let mut bad=0u32;for c in v.chunks(256){let mut m=0u32;for x in c{m|=u32::from(x.to_bits()&0x7f80_0000==0x7f80_0000);}bad|=m;}bad==0}
 fn allocated<T:Default>(n:usize)->Result<Vec<T>>{let mut v=Vec::new();v.try_reserve_exact(n).map_err(|_|Error::Allocation)?;v.resize_with(n,T::default);Ok(v)}
 impl Shared {
  fn publish(&self){self.epoch.0.fetch_add(1,Ordering::SeqCst);if self.sleepers.0.load(Ordering::SeqCst)!=0{let _lock=self.sleep_mu.lock().unwrap_or_else(|p|p.into_inner());self.sleep_cv.notify_all();}}
@@ -84,15 +86,30 @@ impl Shared {
  fn wait_parked(&self){let mut spins=0u32;let mut t=Instant::now();while self.parked.0.load(Ordering::Acquire)!=self.n as u32 {std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue;}if spins==1024{t=Instant::now();}else if t.elapsed()>Duration::from_secs(60){eprintln!("strata: the CPU expert pool stalled waiting for workers to park");std::process::abort();}}}
  fn wait_done(&self,n:usize){let mut spins=0u32;let mut seen=0u32;let mut t=Instant::now();loop{let d=self.done.0.load(Ordering::Acquire);if d>=n as u32{return;}std::hint::spin_loop();spins=spins.wrapping_add(1);if spins&1023!=0{continue;}if spins==1024||d!=seen{t=Instant::now();seen=d;}else if t.elapsed()>Duration::from_secs(60){eprintln!("strata: the CPU expert pool stalled waiting for jobs");std::process::abort();}}}
 }
-pub(super) struct NativePool{shared:Arc<Shared>,workers:Vec<thread::JoinHandle<()>>}
+/// `LELEKA_POOL_TIMING=1`: wall time of the host's stages of `compute_borrowed`, summed over calls until taken (ms):
+/// 0 pre (validation, token quantization, job table), 1-5 gate/up phase (park wait before, publish, host drain, wait done, park wait after),
+/// 6 host requantization, 7-11 down phase (same five), 12 post (output check). Off: no clock is read.
+pub const TIMING_STAGES:usize=13;
+/// Tasks per participating thread in a phase (pool.cpp `phase_tasks`: 3). `LELEKA_POOL_TASKS_PER_THREAD` (1..=16) is an A/B knob: every row is
+/// computed by the same code whatever task holds it, so the output does not depend on it.
+fn tasks_per_thread()->usize{static V:std::sync::OnceLock<usize>=std::sync::OnceLock::new();*V.get_or_init(||std::env::var("LELEKA_POOL_TASKS_PER_THREAD").ok().and_then(|v|v.parse().ok()).filter(|v|(1..=16).contains(v)).unwrap_or(3))}
+pub(super) struct NativePool{shared:Arc<Shared>,workers:Vec<thread::JoinHandle<()>>,timing:Option<[f64;TIMING_STAGES]>}
 impl NativePool {
  pub fn new(workers:i32)->Result<Self>{if !(0..=15).contains(&workers){return Err(Error::Shape);}let stack=super::rust_platform::stack_size()?;if !super::rust_simd::avx2_ok()||super::rust_simd::avx512_ok()&&!super::rust_simd::dq_ok(){return Err(Error::Unsupported);}let cores=super::rust_platform::cores(true);if workers==0&&cores.len()>15{return Err(Error::Unsupported);}let n=if workers>0{workers as usize}else{cores.len().max(1)};
   let spin=std::env::var("STRATA_POOL_SPIN_US").map(|s|Duration::from_micros(super::rust_simd::atoi(&s).max(0)as u64)).unwrap_or(Duration::from_millis(20));
   let shared=Arc::new(Shared{head:Line(AtomicU64::new(0)),done:Line(AtomicU32::new(0)),parked:Line(AtomicU32::new(0)),epoch:Line(AtomicU32::new(0)),stop:Line(AtomicBool::new(false)),sleepers:Line(AtomicU32::new(0)),sleep_mu:Mutex::new(()),sleep_cv:Condvar::new(),spin,n,batch:UnsafeCell::new(Batch{jobs:[Job::default();MAX_JOBS],format:NativeFmt::new(18,42)?,count:0,mode:0,rows:0,tasks:1}),act:allocated(MAX_JOBS)?,nact:allocated(MAX_JOBS)?,split:allocated(MAX_JOBS)?,tok_act:allocated(1)?,tok_nact:allocated(1)?,_scratch:allocated(n+1)?,_single_split:allocated(16)?});
-  let mut out=Self{shared,workers:Vec::new()};out.workers.try_reserve_exact(n).map_err(|_|Error::Allocation)?;for i in 0..n{let shared=Arc::clone(&out.shared);let core=cores.get(i).copied().unwrap_or(-1);out.workers.push(thread::Builder::new().name(format!("strata-expert-{i}")).stack_size(stack).spawn(move||shared.worker(core)).map_err(|_|Error::Allocation)?);}Ok(out)
+  let timing=std::env::var("LELEKA_POOL_TIMING").is_ok_and(|v|v=="1").then_some([0.0;TIMING_STAGES]);let mut out=Self{shared,workers:Vec::new(),timing};out.workers.try_reserve_exact(n).map_err(|_|Error::Allocation)?;for i in 0..n{let shared=Arc::clone(&out.shared);let core=cores.get(i).copied().unwrap_or(-1);out.workers.push(thread::Builder::new().name(format!("strata-expert-{i}")).stack_size(stack).spawn(move||shared.worker(core)).map_err(|_|Error::Allocation)?);}Ok(out)
  }
  pub fn workers(&self)->Result<usize>{Ok(self.workers.len())}
- fn phase(&mut self,mode:u32,rows:usize){self.shared.wait_parked();let tasks=3*(self.shared.n+1);/* SAFETY: wait_parked() above proves every worker finished its previous drain and holds no claim, so the host is the only accessor of `batch` until the Release store of `head` below publishes it. */unsafe {let b=&mut*self.shared.batch.get();b.mode=mode;b.rows=rows;b.tasks=tasks;}self.shared.done.0.store(0,Ordering::Relaxed);let e=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((e as u64)<<32)|((tasks as u64)<<16),Ordering::Release);self.shared.publish();self.shared.drain(e);self.shared.wait_done(tasks);self.shared.wait_parked();}
+ fn phase(&mut self,mode:u32,rows:usize){self.phase_timed(mode,rows,0)}
+ /// `at`: first of the five timing stages of this phase (ignored when timing is off).
+ fn phase_timed(&mut self,mode:u32,rows:usize,at:usize){
+  let on=self.timing.is_some();let mut t=[None;6];let mut lap=|i:usize|{if on{t[i]=Some(Instant::now());}};
+  lap(0);self.shared.wait_parked();lap(1);let tasks=tasks_per_thread()*(self.shared.n+1);/* SAFETY: wait_parked() above proves every worker finished its previous drain and holds no claim, so the host is the only accessor of `batch` until the Release store of `head` below publishes it. */unsafe {let b=&mut*self.shared.batch.get();b.mode=mode;b.rows=rows;b.tasks=tasks;}self.shared.done.0.store(0,Ordering::Relaxed);let e=self.shared.epoch.0.load(Ordering::Relaxed).wrapping_add(1);self.shared.head.0.store(((e as u64)<<32)|((tasks as u64)<<16),Ordering::Release);self.shared.publish();lap(2);self.shared.drain(e);lap(3);self.shared.wait_done(tasks);lap(4);self.shared.wait_parked();lap(5);
+  if let Some(acc)=self.timing.as_mut(){for i in 0..5{if let (Some(a),Some(b))=(t[i],t[i+1]){acc[at+i]+=b.duration_since(a).as_secs_f64()*1e3;}}}
+ }
+ /// The summed stage times since the last call (see `TIMING_STAGES`), zeroed; `None` when timing is off.
+ pub fn take_timing(&mut self)->Option<[f64;TIMING_STAGES]>{self.timing.as_mut().map(|t|std::mem::replace(t,[0.0;TIMING_STAGES]))}
  pub fn compute_batch(&mut self,jobs:&mut [PreparedJob])->Result<()> {
   if !(1..=MAX_JOBS).contains(&jobs.len()){return Err(Error::Shape);}let gu=jobs[0].gu;let down=jobs[0].down;if jobs.iter().any(|j|j.gu!=gu||j.down!=down){return Err(Error::Shape);}let f=NativeFmt::new(gu.kind(),down.kind())?;
   // Validate the ENTIRE batch before touching quantized operands or publication.
@@ -107,10 +124,11 @@ impl NativePool {
  /// Gate/up phase, the host requantization of every job's hidden rows, then the down phase, over the
  /// `count` jobs already described in the batch (workers parked).
  fn run_published(&mut self,f:NativeFmt,count:usize){
-  self.phase(5,count*FF);
+  self.phase_timed(5,count*FF,1);let t=self.timing.is_some().then(Instant::now);
   // SAFETY: all workers parked after phase 5; job rows were admitted before publication.
   unsafe {let b=&*self.shared.batch.get();for e in 0..count{let rows=b.jobs[e].rows as usize;let s=&mut*self.shared.split[e].get();for t in 0..rows{if f.down==42{if dispatch().avx512{super::rust_quant::q8_one_avx512(&s.ff[t],&mut s.a2[t]);}else{super::rust_quant::q8_one_avx2(&s.ff[t],&mut s.a2[t]);}}else{super::rust_quant::q8_zero(&s.ff[t],&mut s.hq[t].q);}}}}
-  self.phase(6,count*H);
+  if let (Some(t),Some(acc))=(t,self.timing.as_mut()){acc[6]+=t.elapsed().as_secs_f64()*1e3;}
+  self.phase_timed(6,count*H,7);
  }
  /// Fault the borrowed matrices in on every worker (and the caller) after `MADV_WILLNEED` on all of
  /// them: a file-mapped source's misses become many outstanding reads instead of one serial stream
@@ -132,7 +150,7 @@ impl NativePool {
  /// the caller holds `group` and `out` exclusively for the call. `out` row `token * stride + slot` of
  /// each pair receives that expert's row; the pairs of all experts must name distinct rows.
  pub fn compute_borrowed(&mut self,gu:i32,down:i32,group:&super::BorrowedGroup<'_>,out:&mut [f32])->Result<()> {
-  let f=NativeFmt::new(gu,down)?;let experts=group.experts;let tokens=group.tokens;let stride=group.stride;
+  let t_pre=self.timing.is_some().then(Instant::now);let f=NativeFmt::new(gu,down)?;let experts=group.experts;let tokens=group.tokens;let stride=group.stride;
   if !(1..=MAX_JOBS).contains(&experts.len())||tokens.len()%H!=0||!(1..=MAX_ROWS).contains(&(tokens.len()/H))||stride==0||out.len()%H!=0{return Err(Error::Shape);}
   let ntok=tokens.len()/H;let out_rows=out.len()/H;if out_rows>super::MAX_OUT_ROWS{return Err(Error::Shape);}
   // Validate the ENTIRE group (extents, pair bounds, disjoint destinations, finite inputs) first.
@@ -146,21 +164,24 @@ impl NativePool {
     written[row/64]|=1<<(row%64);used[token]=true;
    }
   }
-  if tokens.iter().any(|x|!x.is_finite()){return Err(Error::NonFinite);}
+  if !all_finite(tokens){return Err(Error::NonFinite);}
   self.shared.wait_parked();
   // SAFETY: all workers parked; the borrowed matrices, tokens and `out` outlive this call, which returns
   // only after both phases finished and the workers parked again. Destinations are pairwise disjoint rows.
   unsafe {
    let ta=&mut*self.shared.tok_act[0].get();let tn=&mut*self.shared.tok_nact[0].get();
-   for t in (0..ntok).filter(|&t|used[t]){let x=&tokens[t*H..(t+1)*H];if f.gu==42{if dispatch().avx512{super::rust_quant::q8_one_avx512(x,&mut ta[t]);}else{super::rust_quant::q8_one_avx2(x,&mut ta[t]);}}else{super::rust_quant::q8_k(x,&mut tn[t].q);}}
+   for t in (0..ntok).filter(|&t|used[t]){let x=&tokens[t*H..(t+1)*H];if f.gu==42{if dispatch().avx512{super::rust_quant::q8_one_avx512(x,&mut ta[t]);}else{super::rust_quant::q8_one_avx2(x,&mut ta[t]);}}else if super::rust_quant::q8k_fast(){super::rust_quant::q8_k_avx2(x,&mut tn[t].q);}else{super::rust_quant::q8_k(x,&mut tn[t].q);}}
    let b=&mut*self.shared.batch.get();b.format=f;b.count=experts.len();let base=out.as_mut_ptr();
    for (e,x) in experts.iter().enumerate(){
     b.jobs[e]=Job{gate:x.gate.as_ptr(),up:x.up.as_ptr(),down:x.down.as_ptr(),rows:x.pairs.len() as i32,..Job::default()};
     for (t,&(token,slot)) in x.pairs.iter().enumerate(){b.jobs[e].act[t]=ta.as_ptr().add(token);b.jobs[e].nact[t]=tn.as_ptr().add(token).cast();b.jobs[e].output[t]=base.add((token*stride+slot)*H);}
    }
   }
+  if let (Some(t),Some(acc))=(t_pre,self.timing.as_mut()){acc[0]+=t.elapsed().as_secs_f64()*1e3;}
   self.run_published(f,experts.len());
+  let t_post=self.timing.is_some().then(Instant::now);
   for x in experts{for &(token,slot) in x.pairs{let at=(token*stride+slot)*H;if out[at..at+H].iter().any(|v|!v.is_finite()){return Err(Error::NonFinite);}}}
+  if let (Some(t),Some(acc))=(t_post,self.timing.as_mut()){acc[12]+=t.elapsed().as_secs_f64()*1e3;}
   Ok(())
  }
 }

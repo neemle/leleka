@@ -372,6 +372,7 @@ impl DirectTier {
                 between(pool, &opened)?;
                 for (i, &expert) in experts.iter().enumerate() {
                     if !opened[i].2 {
+                        let _admit = super::original_serve_profile::span("cpu.admit");
                         source.retarget(&members[i][..]).map_err(binding_error)?;
                         admit_job(source, &mut held[Self::index(layer, expert)?], &opened[i].0)?;
                     }
@@ -391,6 +392,7 @@ impl DirectTier {
             between(pool, &opened)?;
             for (i, &expert) in experts.iter().enumerate() {
                 if !opened[i].2 {
+                    let _admit = super::original_serve_profile::span("cpu.admit");
                     let at = Self::index(layer, expert)?;
                     binding.with_moe_routed_source(&members[i], binding_error, |source| {
                         let admitted = admit_job(source, &mut held[at], &opened[i].0);
@@ -640,6 +642,11 @@ impl CpuExpertPool<'_> {
         });
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
+        if let Some(stages) = tier.pool.take_timing() {
+            for (name, ms) in leleka_native_cpu_expert::POOL_TIMING_NAMES.iter().copied().zip(stages) {
+                super::original_serve_profile::add(name, ms);
+            }
+        }
         if any_mapped && failure.is_none() && !plan.is_empty() {
             tier.prefetch.record(use_pass, group_started.elapsed().as_secs_f64() * 1e3 / plan.len() as f64);
             if let Some(line) = tier.prefetch.status_line() {

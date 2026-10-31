@@ -19,6 +19,33 @@ pub(super) fn q8_k(x:&[f32],y:&mut [Q8K]) {
   y.d=1.0/iscale;
  }
 }
+/// `LELEKA_Q8K=legacy` keeps the scalar `q8_k` on the borrowed-group path (A/B arm); the default there is `q8_k_avx2`.
+pub(super) fn q8k_fast()->bool{static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();*ON.get_or_init(||std::env::var("LELEKA_Q8K").as_deref()!=Ok("legacy"))}
+/// `q8_k` with the 256 products, roundings and the clamp in 256-bit lanes: the same IEEE multiply `iscale*x`, the same magic-number
+/// `nearest_int` (add 12582912, mantissa bits), `min(127)`; the signed maximum is the FIRST element of largest magnitude (the scalar loop's
+/// strict `>`), `d = 1/iscale`, `bsums` summed as before, and an all-zero block leaves `bsums` as the scalar one does. Inputs must be finite
+/// (the caller's check), so no NaN reaches the maximum. Bitwise `q8_k` (`q8_k_avx2_is_bitwise_q8_k`).
+#[target_feature(enable="avx2,fma,f16c")]
+pub(super) unsafe fn q8_k_avx2(x:&[f32],y:&mut [Q8K]) {unsafe {
+ assert_eq!(x.len(),256*y.len());
+ for (xb,y) in x.chunks_exact(256).zip(y) {
+  let sign=_mm256_set1_ps(-0.0);let mut m=_mm256_setzero_ps();
+  for c in 0..32 {m=_mm256_max_ps(m,_mm256_andnot_ps(sign,_mm256_loadu_ps(xb.as_ptr().add(8*c))));}
+  let mut h=_mm_max_ps(_mm256_extractf128_ps::<1>(m),_mm256_castps256_ps128(m));h=_mm_max_ps(h,_mm_movehl_ps(h,h));h=_mm_max_ss(h,_mm_movehdup_ps(h));
+  let amax=_mm_cvtss_f32(h);
+  if amax==0.0 {y.d=0.0;y.qs.fill(0);continue;}
+  let max=*xb.iter().find(|v|v.abs()==amax).unwrap_or(&amax);
+  let iscale=-127.0/max;let vs=_mm256_set1_ps(iscale);let magic=_mm256_set1_ps(12_582_912.0);let mant=_mm256_set1_epi32(0x007f_ffff);let bias=_mm256_set1_epi32(0x0040_0000);let top=_mm256_set1_epi32(127);
+  let q=|c:usize|{let v=_mm256_add_ps(_mm256_mul_ps(vs,_mm256_loadu_ps(xb.as_ptr().add(8*c))),magic);_mm256_min_epi32(_mm256_sub_epi32(_mm256_and_si256(_mm256_castps_si256(v),mant),bias),top)};
+  for g in 0..8 {
+   let a=_mm256_packs_epi32(q(4*g),q(4*g+1));let b=_mm256_packs_epi32(q(4*g+2),q(4*g+3));
+   let p=_mm256_permutevar8x32_epi32(_mm256_packs_epi16(a,b),_mm256_setr_epi32(0,4,1,5,2,6,3,7));
+   _mm256_storeu_si256(y.qs.as_mut_ptr().add(32*g).cast(),p);
+  }
+  for (sum,q) in y.bsums.iter_mut().zip(y.qs.chunks_exact(16)){*sum=q.iter().map(|&v|v as i32).sum::<i32>() as i16;}
+  y.d=1.0/iscale;
+ }
+}}
 #[target_feature(enable="avx2,fma,f16c")]
 pub(super) unsafe fn q8_zero(x:&[f32],y:&mut [Q8Zero]) {unsafe {
  assert_eq!(x.len(),32*y.len());
@@ -97,5 +124,28 @@ mod tests {
    if super::super::rust_simd::avx512_ok()&&super::super::rust_simd::dq_ok(){unsafe {q8_one_avx512(&x,&mut actual);}exact(&actual,&expected,n);}
    x.fill(-0.0);let expected=original_scalar(&x);unsafe {q8_one_avx2(&x,&mut actual);}exact(&actual,&expected,n);
   }}
+ }
+}
+
+#[cfg(test)]
+mod q8k_tests {
+ use super::*;
+ fn xorshift(s:&mut u64)->u64 {*s^=*s<<13;*s^=*s>>7;*s^=*s<<17;*s}
+ #[test]
+ fn q8_k_avx2_is_bitwise_q8_k() {
+  if !super::super::rust_simd::avx2_ok(){eprintln!("SKIP");return;}
+  let mut seed=0x7a11_5eed_0102_0304u64;
+  for round in 0..400 {
+   let nb=10;let scale=[1e-6f32,1e-3,0.5,3.0,1e3,3e4][round%6];
+   let mut x:Vec<f32>=(0..nb*256).map(|_|((xorshift(&mut seed)%200001)as f32-100000.0)*scale/1e5).collect();
+   // ties of magnitude with both signs, zero blocks, rounding-half cases
+   if round%5==1 {x[3]=7.0*scale;x[200]=-7.0*scale;for v in x[256..512].iter_mut(){*v=0.0;}}
+   if round%5==2 {let m=x[..256].iter().fold(0.0f32,|a,v|a.max(v.abs()));x[10]=-m;x[11]=m;}
+   if round%5==3 {for (i,v) in x.iter_mut().enumerate().take(256){*v=(i as f32-128.0)*0.5;}}
+   let mut a=vec![Q8K::default();nb];let mut b=vec![Q8K::default();nb];
+   for (i,(p,q)) in a.iter_mut().zip(b.iter_mut()).enumerate(){p.bsums=[i as i16;16];q.bsums=[i as i16;16];}
+   q8_k(&x,&mut a);unsafe {q8_k_avx2(&x,&mut b);}
+   for (i,(p,q)) in a.iter().zip(&b).enumerate(){assert_eq!(p.d.to_bits(),q.d.to_bits(),"d round {round} block {i}");assert_eq!(p.qs,q.qs,"qs round {round} block {i}");assert_eq!(p.bsums,q.bsums,"bsums round {round} block {i}");}
+  }
  }
 }
