@@ -41,6 +41,30 @@ mod enabled {
             unsafe { std::mem::transmute::<*mut c_void, $t>(p) }
         }};
     }
+    /// Every value finite (no infinity, no NaN): the same predicate as `!any(|v| !v.is_finite())`, written as a branch-free
+    /// fold over the exponent bits so it vectorizes (the per-element early exit of `any` does not); it runs over a whole
+    /// verify group's CPU output (rows x top-10 x hidden floats) once per layer on the decode critical path.
+    /// `LELEKA_SINK_SCAN=legacy` (A/B arm) keeps the element-wise `any` scan.
+    pub(crate) fn all_finite(rows:&[f32])->bool{
+        static LEGACY:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        if *LEGACY.get_or_init(||std::env::var("LELEKA_SINK_SCAN").as_deref()==Ok("legacy")){return !rows.iter().any(|v|!v.is_finite())}
+        let mut bad=0u32;
+        for chunk in rows.chunks(256){let mut m=0u32;for v in chunk{m|=u32::from(v.to_bits()&0x7f80_0000==0x7f80_0000);}bad|=m;}
+        bad==0
+    }
+    #[cfg(test)]
+    #[test]
+    fn all_finite_is_the_is_finite_predicate(){
+        let specials=[0.0f32,-0.0,1.0,-3.0e38,f32::MAX,f32::MIN_POSITIVE,1e-45,f32::INFINITY,f32::NEG_INFINITY,f32::NAN,-f32::NAN,f32::from_bits(0x7f80_0001),f32::from_bits(0xffc0_0000)];
+        for len in [0usize,1,7,255,256,257,1000]{
+            for at in [0usize,len/2,len.saturating_sub(1)]{
+                for &s in &specials{
+                    let mut v=vec![0.5f32;len];if len>0{v[at]=s;}
+                    assert_eq!(all_finite(&v),!v.iter().any(|x|!x.is_finite()),"len {len} at {at} value {:#x}",s.to_bits());
+                }
+            }
+        }
+    }
     pub(crate) struct MappedAllocation {
         library: Option<Library>,
         host: Option<usize>,
@@ -134,7 +158,7 @@ mod enabled {
             // Only the controller's just-observed group doorbell can construct
             // this borrow. GPU miss consumers still wait for its unpublished M.
             let rows=unsafe{std::slice::from_raw_parts_mut(p as *mut f32,count)};
-            let result=produce(rows)?;if rows.iter().any(|v|!v.is_finite()){return Err(Error::NonFiniteMmqOutput("Original Verifier CPU misses"))}std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);Ok(result)
+            let result=produce(rows)?;if !all_finite(rows){return Err(Error::NonFiniteMmqOutput("Original Verifier CPU misses"))}std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);Ok(result)
         }
         pub(crate) fn close(&mut self) -> Result<()> {
             if let Some(p) = self.host {
