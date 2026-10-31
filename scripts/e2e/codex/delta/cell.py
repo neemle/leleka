@@ -52,8 +52,6 @@ def run_acceptance(tdir, ws, cell, scratch):
         shutil.rmtree(acc_dir, ignore_errors=True)
     os.makedirs(acc_dir)
     for n in os.listdir(tdir):
-        if n == "seed":
-            continue
         src = os.path.join(tdir, n)
         if os.path.isdir(src):
             copy_tree(src, os.path.join(acc_dir, n))
