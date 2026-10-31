@@ -169,6 +169,7 @@ mod linux {
             LIVE.lock().unwrap_or_else(|p| p.into_inner()).push((base, map_len, hugetlb));
             Self { base, map_len, len, hugetlb }
         }
+        #[cfg(test)]
         pub(crate) fn mapped_len(&self) -> usize {
             self.map_len
         }
