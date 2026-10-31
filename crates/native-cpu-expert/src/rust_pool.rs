@@ -180,7 +180,7 @@ impl NativePool {
   if let (Some(t),Some(acc))=(t_pre,self.timing.as_mut()){acc[0]+=t.elapsed().as_secs_f64()*1e3;}
   self.run_published(f,experts.len());
   let t_post=self.timing.is_some().then(Instant::now);
-  for x in experts{for &(token,slot) in x.pairs{let at=(token*stride+slot)*H;if out[at..at+H].iter().any(|v|!v.is_finite()){return Err(Error::NonFinite);}}}
+  for x in experts{for &(token,slot) in x.pairs{let at=(token*stride+slot)*H;if !all_finite(&out[at..at+H]){return Err(Error::NonFinite);}}}
   if let (Some(t),Some(acc))=(t_post,self.timing.as_mut()){acc[12]+=t.elapsed().as_secs_f64()*1e3;}
   Ok(())
  }
