@@ -16,11 +16,12 @@ ENG=$(ls -d /home/para/.local/share/strata/components/engine/*/strata | head -1)
 {
   sha256sum "$BP"/tools/* \
     "$D/bin-footprint3b/leleka-inference" "$D/bin-footprint3b/leleka-daemon" "$D/bin-footprint3b/leleka-cli" "$D/bin-footprint3b/strata-next" \
+    "$D/bin-cpuservice/leleka-inference" "$D/bin-cpuservice/leleka-daemon" "$D/bin-cpuservice/leleka-cli" "$D/bin-cpuservice/strata-next"  \
     "$D/tools/long-session.py" "$D/scripts/e2e/run-e2e.sh" "$D/scripts/e2e/sample_env.sh" \
     /data/leleka-e2e/decode/assets/expert-profile-upstream.bin /data/leleka-e2e/decode/corpus/MANIFEST.txt \
     "$HOME/work/vanilla-strata/control/bin/strata" "$ENG" "$HOME/.config/strata/settings.json"
 } >"$BP/MANIFEST.sha256.new"
 mv "$BP/MANIFEST.sha256.new" "$BP/MANIFEST.sha256"
-cat "$D/bin-footprint3b/COMMIT.txt" >"$BP/PROVENANCE.txt"
+cat "$D/bin-footprint3b/COMMIT.txt" "$D/bin-cpuservice/COMMIT.txt" >"$BP/PROVENANCE.txt"
 { echo "vanilla engine component: $ENG"; echo "vanilla launcher: $HOME/work/vanilla-strata/control/bin/strata (Strata 0.2.6 per docs/upstream.md)"; date -u +%FT%TZ; } >>"$BP/PROVENANCE.txt"
 echo "installed; $(wc -l <"$BP/MANIFEST.sha256") inputs in $BP/MANIFEST.sha256"

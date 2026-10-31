@@ -65,8 +65,8 @@ stop_sampler() {
   python3 -I "$BP/tools/baseline-sampler.py" "$1/post.jsonl" --once
 }
 
-ours() {  # $1 tag, $2 run dir
-  local tag=$1 R=$2
+ours() {  # $1 tag, $2 run dir, $3 arm (ours | ours45)
+  local tag=$1 R=$2 oarm=${3:-ours}
   ( export E2E_BIN=$D/$BINDIR E2E_OUT=$R
     export LELEKA_BRINGUP_TRACE=1 LELEKA_PREFIX_TRACE=1
     export LELEKA_ORIGINAL_SERVE_EXPERT_SLOTS=auto E2E_GPU_BUDGET=${GPU_BUDGET:-32819404800}
@@ -75,7 +75,11 @@ ours() {  # $1 tag, $2 run dir
     export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
     unset LELEKA_FOOTPRINT_LEGACY LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_PERF LELEKA_SERVE_DRAFT_AFTER_COMMIT LELEKA_PROMPT_EMBED_ALIAS LELEKA_VRAM_LEDGER LELEKA_DENSE_SLAB LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ROUTE_TAIL_SKIP
     export LELEKA_ORIGINAL_SERVE_SEED=off
-    { echo "arm=ours tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next
+    unset LELEKA_ORIGINAL_SERVE_PCIE_FRAC
+    # ours45 = the product default PCIe share 0.45; ours = whatever run-e2e.sh exports (its own default 0.55, the value every earlier harness A/B used)
+    if [ "$oarm" = ours45 ]; then export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.45; fi
+    echo "pcie_frac_requested=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.55 (run-e2e.sh default)}" >"$R/pcie-frac.txt"
+    { echo "arm=$oarm tag=$tag"; date -u +%FT%TZ; free -g | sed -n 2p; uptime; sha256sum "$UP" "$E2E_BIN"/leleka-inference "$E2E_BIN"/leleka-daemon "$E2E_BIN"/leleka-cli "$E2E_BIN"/strata-next
       cat "$E2E_BIN/COMMIT.txt" 2>/dev/null; head -1 /data/leleka-e2e/decode/corpus/MANIFEST.txt
       env | grep -E '^(LELEKA_|STRATA_|E2E_)' | sort; } >"$R/env-arm.txt"
     export E2E_RUN_CMD="bash $BP/tools/ts-wrap.sh $R/client.ts.log python3 -I $D/tools/long-session.py --src $CORPUS $SESSION_ARGS"
@@ -124,7 +128,7 @@ if os.path.exists(f):
         verdict = "INVALID: %d turns, final-turn input tokens %d < 200000 (short corpus?)" % (len(t), final)
     else:
         verdict = "VALID: 5 turns, final-turn input tokens %d" % final
-        if arm == "ours":
+        if arm.startswith("ours"):
             wins, last = [], []
             for ln in open(os.path.join(d, "inference.log"), errors="replace"):
                 if ln.startswith("DBG window "):
@@ -159,7 +163,7 @@ LIST=""
 if [ -n "${SEQ:-}" ]; then
   i=0; for arm in $SEQ; do LIST="$LIST $((BLOCK_BASE + i / ${SEQ_GROUP:-3} + 1)):$((i % ${SEQ_GROUP:-3} + 1)):$arm"; i=$((i + 1)); done
 else
-  for b in $BLOCKS; do pos=0; for arm in $(perm "$b"); do pos=$((pos + 1)); LIST="$LIST $((BLOCK_BASE + b)):$pos:$arm"; done; done
+  for b in $BLOCKS; do pos=0; for arm in $(perm "$b" | sed "s/v1/${SUBST_V1:-v1}/"); do pos=$((pos + 1)); LIST="$LIST $((BLOCK_BASE + b)):$pos:$arm"; done; done
 fi
 for ent in $LIST; do
   bn=${ent%%:*}; rest=${ent#*:}; pos=${rest%%:*}; arm=${rest#*:}
@@ -181,7 +185,7 @@ for ent in $LIST; do
   settle "$R"
   start_sampler "$R"
   case $arm in
-    ours) ours "$tag" "$R" ;;
+    ours|ours45) ours "$tag" "$R" "$arm" ;;
     v1|v2) vanilla "$tag" "$R" "$arm" ;;
   esac
   stop_sampler "$R"
