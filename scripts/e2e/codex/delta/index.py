@@ -309,7 +309,7 @@ def fmt(x, nd=1):
 def rounds_by(rows):
     g = {}
     for r in rows:
-        if r["set"] == "_smoke":
+        if r["set"] != "":
             continue
         g.setdefault((r["task"], r["variant"]), []).append(r)
     return g
@@ -405,7 +405,7 @@ def main():
             w.writeheader()
             w.writerows(round_rows)
 
-    tasks = sorted(set(r["task"] for r in rows if r["set"] != "_smoke"))
+    tasks = sorted(set(r["task"] for r in rows if r["set"] == ""))
     md = ["# Codex lossy-delta: index of %d cells" % len(rows), "", "Variants: " + "; ".join("%s = %s" % (k, v) for k, v in LABEL.items()), ""]
     md += ["## Cells", "", "| set | variant | task | rep | rounds (ok/failed) | accepted | termination | wall s | ctx peak | in/round p50 | out/round p50 (max) | decode tok/s | skip entries | final message tail | transcript |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
@@ -426,7 +426,7 @@ def main():
         for (lossy, lossless, name) in PAIRS:
             for key, (d, acts, idx, row) in sorted(per_cell.items()):
                 sset, v, tt, rep = key
-                if v != lossy or tt != t or sset == "_smoke":
+                if v != lossy or tt != t or sset != "":
                     continue
                 other = per_cell.get((sset, lossless, t, rep))
                 if not other:
@@ -443,7 +443,7 @@ def main():
     by_vt = {}
     for key in per_cell:
         sset, v, t, rep = key
-        if sset != "_smoke":
+        if sset == "":
             by_vt.setdefault((v, t), []).append(rep)
     for (v, t), reps in sorted(by_vt.items()):
         reps = sorted(reps)
