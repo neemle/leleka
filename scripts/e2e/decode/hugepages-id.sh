@@ -13,7 +13,8 @@ LOCK=/data/leleka-e2e/gpu.lock
 HP=/data/leleka-e2e/hugepages
 D=/data/leleka-e2e/decode/dt
 O=/data/leleka-e2e/runs/hugepages-id
-mkdir -p $O $HP/mtp-staging
+mkdir -p $O
+install -d -m 0700 $HP/mtp-staging; chmod 0700 $HP/mtp-staging   # the MTP staging directory must be private (0700) or the binding refuses (Metadata)
 ( cd / && sha256sum --quiet -c "$HP/MANIFEST.sha256" ) || { echo "hugepages: MANIFEST.sha256 check failed" >&2; exit 3; }
 export LD_LIBRARY_PATH=$HOME/cuda-toolkits/cublas-12.9.1.4/lib:$HOME/cuda-toolkits/13.2.2/lib64:${LD_LIBRARY_PATH:-}
 A=/home/para/work/leleka/models/leleka-gates/assets

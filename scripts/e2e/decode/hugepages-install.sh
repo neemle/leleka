@@ -7,14 +7,16 @@ set -euo pipefail
 HP=/data/leleka-e2e/hugepages
 D=/data/leleka-e2e/decode/dt
 SRC=$(cd "$(dirname "$0")" && pwd)
-BIN=${1:?directory with the uploaded binaries}
+BIN=${1:?directory with the uploaded binaries, or --tools-only}
 mkdir -p "$HP/tools" "$HP/bin-hugepages"
 chmod -R u+w "$HP/tools" "$HP/bin-hugepages" 2>/dev/null || true
 chmod u+w "$HP/rt-hugepages" 2>/dev/null || true
 for f in hugepages-ab.sh hugepages-id.sh hugepages-analyze.py baseline-sampler.py ts-wrap.sh; do install -m 0444 "$SRC/$f" "$HP/tools/$f"; done
-for b in leleka-inference leleka-daemon leleka-cli strata-next; do install -m 0555 "$BIN/$b" "$HP/bin-hugepages/$b"; done
-install -m 0444 "$BIN/COMMIT.txt" "$HP/bin-hugepages/COMMIT.txt"
-install -m 0555 "$BIN/rt-hugepages" "$HP/rt-hugepages"
+if [ "$BIN" != --tools-only ]; then  # --tools-only: refresh the tools and the manifest, keep the installed binaries
+  for b in leleka-inference leleka-daemon leleka-cli strata-next; do install -m 0555 "$BIN/$b" "$HP/bin-hugepages/$b"; done
+  install -m 0444 "$BIN/COMMIT.txt" "$HP/bin-hugepages/COMMIT.txt"
+  install -m 0555 "$BIN/rt-hugepages" "$HP/rt-hugepages"
+fi
 chmod a-w "$HP/tools" "$HP/bin-hugepages"
 {
   sha256sum "$HP"/tools/* "$HP"/bin-hugepages/* "$HP/rt-hugepages" \
