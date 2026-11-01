@@ -88,9 +88,9 @@ tested for significance.
   its predecessor. A compacted ("fresh") machine was not tested: that needs `owner-compact-memory.sh` as `PRE_ARM_HOOK` (root, owner).
 * **Exit fragmentation.** After an hpoff run 46.8 GiB (45.6-48.3) are free in >= 2 MiB blocks, after an hpon run 52.1 GiB (50.4-53.1): the huge-page banks go back to the buddy
   allocator as 2 MiB blocks. baseline-pair found vanilla gets its full 46.8 GiB arena on huge pages only with >= 48 GiB of such blocks: every hpon exit leaves more than that,
-  every hpoff exit but one less. So `LELEKA_HUGEPAGES=on` should also remove the "vanilla after ours" penalty of the interleaved baseline (E, not measured).
+  6 of 8 hpoff exits less (43.0-47.9; two at 48.2-48.3). So `LELEKA_HUGEPAGES=on` should also remove the "vanilla after ours" penalty of the interleaved baseline (E, not measured).
 * **Load time.** Bank admission 50.1 s (hpoff) vs 53.4 s (hpon), stack ready 134.3 vs 135.3 s (means of 8; both IO-dominated and noisy, 98-217 s). hpon causes ~20,000 direct
-  compaction stalls per start (`compact_stall`, against ~100-500 for hpoff) while it faults the banks in under a full page cache; this is not visible in the ready time.
+  compaction stalls per start (`compact_stall`, against 79-527 for hpoff) while it faults the banks in under a full page cache; this is not visible in the ready time.
 
 ## 6. What this does not change, and owner items
 
