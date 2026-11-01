@@ -164,7 +164,9 @@ PY
 # the run list: "block:pos:arm" entries. Default = permutations of BLOCKS. SEQ="v2 v2 ours ..." runs exactly that sequence instead (SEQ_GROUP arms per block, default 3), used by
 # the predecessor test of job bp-b (VV O repeated: a vanilla run directly after ours against a vanilla run directly after vanilla, interleaved in time).
 LIST=""
-if [ -n "${SEQ:-}" ]; then
+if [ -n "${ENTRIES:-}" ]; then
+  LIST="$ENTRIES"   # explicit "block:pos:arm" entries (one reboot cycle = one entry)
+elif [ -n "${SEQ:-}" ]; then
   i=0; for arm in $SEQ; do LIST="$LIST $((BLOCK_BASE + i / ${SEQ_GROUP:-3} + 1)):$((i % ${SEQ_GROUP:-3} + 1)):$arm"; i=$((i + 1)); done
 else
   for b in $BLOCKS; do pos=0; for arm in $(perm "$b" | sed "s/v1/${SUBST_V1:-v1}/"); do pos=$((pos + 1)); LIST="$LIST $((BLOCK_BASE + b)):$pos:$arm"; done; done
