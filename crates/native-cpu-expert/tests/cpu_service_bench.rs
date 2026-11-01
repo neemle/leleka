@@ -102,5 +102,43 @@ fn cpu_service_bench() {
             }
             eprintln!("{line}");
         }
+        // First use of an expert in the serve path: the single-threaded admission scan (every block's FP16 scale, as
+        // `encoded_finite::validate_row`) then the compute; the scan written with an early-exit branch per block (main) and branch-free.
+        for branch_free in [false, true] {
+            let mut next = 0usize;
+            let pairs = [(0usize, 0usize)];
+            let start = std::time::Instant::now();
+            let mut t_scan = 0.0f64;
+            for _ in 0..calls {
+                let x = &experts[next % n_experts];
+                next += 1;
+                let t1 = std::time::Instant::now();
+                let mut bad = false;
+                for (m, block) in [(&x.gate, 110usize), (&x.up, 110), (&x.down, 18)] {
+                    if branch_free {
+                        let mut acc = 0u32;
+                        for b in m.chunks_exact(block) {
+                            acc |= u32::from(u16::from_le_bytes([b[0], b[1]]) & 0x7c00 == 0x7c00);
+                        }
+                        bad |= acc != 0;
+                    } else {
+                        for b in m.chunks_exact(block) {
+                            if u16::from_le_bytes([b[0], b[1]]) & 0x7c00 == 0x7c00 {
+                                bad = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                assert!(!std::hint::black_box(bad));
+                t_scan += t1.elapsed().as_secs_f64();
+                let e = [BorrowedExpert { gate: &x.gate, up: &x.up, down: &x.down, pairs: &pairs }];
+                let group = BorrowedGroup { tokens: &tokens[..H], experts: &e, stride: TOP_K };
+                pool.compute_group(GateUpFormat::Iq3S, DownFormat::Iq4Nl, &group, &mut out[..TOP_K * H]).expect("compute_group");
+            }
+            let _ = pool.take_timing();
+            eprintln!("pass {pass} first use, branch_free={branch_free}: {:.1} us per expert (scan {:.1}, compute the rest)",
+                start.elapsed().as_secs_f64() * 1e6 / calls as f64, t_scan * 1e6 / calls as f64);
+        }
     }
 }
