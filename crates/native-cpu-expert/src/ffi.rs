@@ -5,6 +5,7 @@ pub(super) struct NativePool {pool:Option<super::rust_pool::NativePool>}
 impl NativePool {
  pub(super) fn new(workers:i32)->Result<Self>{Ok(Self{pool:Some(super::rust_pool::NativePool::new(workers)?)})}
  pub(super) fn workers(&self)->Result<usize>{self.pool.as_ref().ok_or(Error::Closed)?.workers()}
+ pub(super) fn take_timing(&mut self)->Option<[f64;super::rust_pool::TIMING_STAGES]>{self.pool.as_mut().and_then(super::rust_pool::NativePool::take_timing)}
  /// A caught panic drops (stops and joins) the native pool before returning, so no worker can still
  /// touch the borrowed group afterwards; the pool is then closed.
  pub(super) fn compute_borrowed(&mut self,gu:i32,down:i32,group:&super::BorrowedGroup<'_>,out:&mut [f32])->Result<()> {

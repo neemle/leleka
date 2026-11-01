@@ -127,6 +127,9 @@ pub const MAX_OUT_ROWS: usize = 128;
 /// beside the workers (pool.cpp `host_works_`), so nothing crosses a thread boundary by value and every
 /// borrow ends when `compute_group` returns. The encoded bytes are the caller's admitted matrices: this
 /// crate checks extents, pair bounds, disjoint destinations and finite inputs/outputs, never the source.
+/// Names of the stages `DirectCpuPool::take_timing` reports, in order.
+pub const POOL_TIMING_STAGES: usize = rust_pool::TIMING_STAGES;
+pub const POOL_TIMING_NAMES: [&str; POOL_TIMING_STAGES] = ["cpu.t.pre", "cpu.t.gu_park0", "cpu.t.gu_publish", "cpu.t.gu_drain", "cpu.t.gu_wait_done", "cpu.t.gu_park1", "cpu.t.requant", "cpu.t.dn_park0", "cpu.t.dn_publish", "cpu.t.dn_drain", "cpu.t.dn_wait_done", "cpu.t.dn_park1", "cpu.t.post"];
 pub struct DirectCpuPool {
     native: ffi::NativePool, workers: usize, failed: bool,
     /// session.cpp `SessionLoopScratch`: the caller (the host loop, which drains beside the workers) is pinned
@@ -150,6 +153,8 @@ impl DirectCpuPool {
         }
     }
     pub fn workers(&self) -> usize { self.workers }
+    /// `LELEKA_POOL_TIMING=1`: the host's stage times of `compute_group` summed since the last call, in ms (see `POOL_TIMING_STAGES`).
+    pub fn take_timing(&mut self) -> Option<[f64; POOL_TIMING_STAGES]> { self.native.take_timing() }
     /// Compute every expert of `group` into `out` in one two-phase dispatch (at most `MAX_JOBS` experts,
     /// all of the same gate/up and down formats). Only the pairs' rows of `out` are written.
     pub fn compute_group(&mut self, gu: GateUpFormat, down: DownFormat, group: &BorrowedGroup<'_>, out: &mut [f32]) -> Result<()> {

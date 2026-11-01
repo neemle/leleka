@@ -277,6 +277,21 @@ fn same_spans(a: &[ResidentExpertBankSpan; 3], b: &[ResidentExpertBankSpan; 3]) 
 }
 
 impl DirectTier {
+    /// Admit every routed expert of every layer now (stack open), through the same `open_group` admission the decode runs at an
+    /// expert's first CPU or PCIe use (source scope, descriptor checks, the full FP16-scale scan of `mapped_span`): the checks are
+    /// unchanged, they only stop costing the decode its first use of each expert (~50 us each on the 5090 host, 1.3 ms per round
+    /// in the first request of a fresh process). Returns how many were admitted. `LELEKA_CPU_ADMIT_EAGER=off`: first use, as before.
+    fn admit_all(&mut self, binding: &ModelBinding) -> Result<usize> {
+        let all: Vec<u32> = (0..EXPERTS as u32).collect();
+        let mut admitted = 0usize;
+        for layer in 0..48u32 {
+            for chunk in all.chunks(64) {
+                admitted += self.open_group(binding, layer, chunk, |_, _| Ok(()))?.iter().filter(|(_, _, ready)| !*ready).count();
+            }
+        }
+        Ok(admitted)
+    }
+
     fn start_lookahead(&mut self, binding: &ModelBinding) -> Result<RouterLookahead> {
         let mut routers: Vec<Box<[u16]>> = Vec::new();
         let mut layouts: Vec<LayerLayout> = Vec::new();
@@ -372,6 +387,7 @@ impl DirectTier {
                 between(pool, &opened)?;
                 for (i, &expert) in experts.iter().enumerate() {
                     if !opened[i].2 {
+                        let _admit = super::original_serve_profile::span("cpu.admit");
                         source.retarget(&members[i][..]).map_err(binding_error)?;
                         admit_job(source, &mut held[Self::index(layer, expert)?], &opened[i].0)?;
                     }
@@ -391,6 +407,7 @@ impl DirectTier {
             between(pool, &opened)?;
             for (i, &expert) in experts.iter().enumerate() {
                 if !opened[i].2 {
+                    let _admit = super::original_serve_profile::span("cpu.admit");
                     let at = Self::index(layer, expert)?;
                     binding.with_moe_routed_source(&members[i], binding_error, |source| {
                         let admitted = admit_job(source, &mut held[at], &opened[i].0);
@@ -455,8 +472,14 @@ impl<'a> CpuExpertPool<'a> {
                 opened_cache.try_reserve_exact(table).map_err(|_| Error::InputAllocation)?;
                 opened_cache.resize_with(table, || None);
                 let open_cache_on = std::env::var("LELEKA_OPEN_CACHE").as_deref() == Ok("on");
-                Some(DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
-                    prefetch: super::prefetch_policy::PrefetchPolicy::new(super::prefetch_policy::Mode::from_value(std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref(), cfg!(windows))) })
+                let mut tier = DirectTier { pool, held, routes, group_fence, lookahead_enabled, lookahead: None, next_resident: vec![false; EXPERTS as usize], opened_cache, open_cache_on,
+                    prefetch: super::prefetch_policy::PrefetchPolicy::new(super::prefetch_policy::Mode::from_value(std::env::var("LELEKA_CPU_PREFETCH").ok().as_deref(), cfg!(windows))) };
+                if admit_eager() {
+                    let started = std::time::Instant::now();
+                    let n = tier.admit_all(binding)?;
+                    eprintln!("leleka-serve cpu expert pool: {n} routed experts admitted at open in {:.2} s (LELEKA_CPU_ADMIT_EAGER=off admits at first use)", started.elapsed().as_secs_f64());
+                }
+                Some(tier)
             }
         };
         let legacy = match path {
@@ -640,6 +663,11 @@ impl CpuExpertPool<'_> {
         });
         window_trace::lap(window_trace::JOIN, clock);
         drop(sink_span);
+        if let Some(stages) = tier.pool.take_timing() {
+            for (name, ms) in leleka_native_cpu_expert::POOL_TIMING_NAMES.iter().copied().zip(stages) {
+                super::original_serve_profile::add(name, ms);
+            }
+        }
         if any_mapped && failure.is_none() && !plan.is_empty() {
             tier.prefetch.record(use_pass, group_started.elapsed().as_secs_f64() * 1e3 / plan.len() as f64);
             if let Some(line) = tier.prefetch.status_line() {
@@ -784,6 +812,12 @@ impl Drop for DirectTier {
             );
         }
     }
+}
+
+/// `LELEKA_CPU_ADMIT_EAGER=off` keeps admission at an expert's first use (A/B control); default: every expert at open.
+fn admit_eager() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !matches!(std::env::var("LELEKA_CPU_ADMIT_EAGER").as_deref(), Ok("off" | "0")))
 }
 
 fn sink_result(written: leleka_cuda_driver::Result<()>, failure: Option<Error>) -> Result<()> {
