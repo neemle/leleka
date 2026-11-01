@@ -14,6 +14,7 @@ set -uo pipefail
 BLOCKS=${1:-"1 2 3 4 5 6"}
 SSH="ssh -o ConnectTimeout=6 -o BatchMode=yes rnr5090"
 OUTR=/data/leleka-e2e/runs/baseline-pair-e
+PF=/data/leleka-e2e/baseline-pair/tools/baseline-prefetch.py
 JOBS='$HOME/work/gpu-runs/holder2/jobs'
 SERIES_LOG=${SERIES_LOG:-./baseline-reboot-series.log}
 STOPFILE=${STOPFILE:-./baseline-reboot-series.STOP}
@@ -66,6 +67,7 @@ for b in $BLOCKS; do
   pos=0
   for arm in $(perm "$b"); do
     pos=$((pos + 1)); cyc=$((cyc + 1)); tag=$(printf "b%02dp%d-%s" "$b" "$pos" "$arm")
+    [ $cyc -lt ${START_CYCLE:-1} ] && continue   # resume after a stopped series
     [ -e "$STOPFILE" ] && die "stop file present before $tag"
     tries=0
     while :; do
@@ -87,14 +89,18 @@ for b in $BLOCKS; do
       done
       log "safety net: $net"
       [ $ok = 1 ] || die "safety net check failed after boot ($net)"
+      # cold page cache + this NVMe = ~30 MB/s for buffered reads (measured); pre-read the KAR file with large WILLNEED requests (~600 MB/s) before the holder reads it
+      $SSH "python3 -I $PF /home/para/work/leleka/models/leleka-gates/assets/qwen-iq3-s-l2-v4.kar" 2>&1 | while read -r l; do log "prefetch: $l"; done
       # KAR holder, as after the boot of 2026-10-29 (notes.md): stale empty MODEL.lock removed, ONE holder started, READY rewritten
-      $SSH 'pgrep -f kar_holder2 >/dev/null && echo HOLDER_ALREADY_RUNNING; rm -f '"$JOBS"'/READY; [ -d $HOME/work/gpu-runs/MODEL.lock ] && { rmdir $HOME/work/gpu-runs/MODEL.lock || echo MODEL_LOCK_NOT_EMPTY; }
-        cd $HOME/work/gpu-runs/holder2 && { setsid nohup bash run_holder2.sh >> holder2.out 2>&1 < /dev/null & } ; sleep 1; pgrep -f kar_holder2 | head -1 >/dev/null; echo started' | while read -r l; do log "holder: $l"; done
-      for _ in $(seq 1 90); do $SSH 'test -s '"$JOBS"'/READY' 2>/dev/null && break; sleep 10; done
+      $SSH 'pgrep -f "[k]ar_holder2" >/dev/null && echo HOLDER_ALREADY_RUNNING; rm -f '"$JOBS"'/READY; [ -d $HOME/work/gpu-runs/MODEL.lock ] && { rmdir $HOME/work/gpu-runs/MODEL.lock || echo MODEL_LOCK_NOT_EMPTY; }
+        cd $HOME/work/gpu-runs/holder2 && { setsid nohup bash run_holder2.sh >> holder2.out 2>&1 < /dev/null & } ; sleep 1; echo started' | while read -r l; do log "holder: $l"; done
+      for _ in $(seq 1 150); do $SSH 'test -s '"$JOBS"'/READY' 2>/dev/null && break; sleep 10; done
       $SSH 'test -s '"$JOBS"'/READY' || die "KAR holder not READY within 15 min"
       log "holder READY: $($SSH 'cat '"$JOBS"'/READY; echo " uptime_s=$(cut -d" " -f1 /proc/uptime)"')"
       f=$(foreign | grep -v '^proc:' | tr '\n' ' ')
       if [ -n "${f// /}" ]; then log "foreign work appeared after boot ($f): waiting for it, then redoing the reboot for a fresh state"; wait_quiet; continue; fi
+      # same page-cache state for every arm: the model shard that holds the experts, the MTP files, the vanilla pack
+      $SSH "python3 -I $PF /home/para/work/leleka/models/leleka-gates/assets/model/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf \$HOME/.local/share/strata/Strata-data/mtp \$HOME/.local/share/strata/Strata-data/packs/iq3_s" 2>&1 | while read -r l; do log "prefetch: $l"; done
       stub="bpe-$(printf '%02d' $cyc)"
       $SSH "mkdir -p $OUTR; cat > $JOBS/$stub.sh <<EOF
 #!/usr/bin/env bash
