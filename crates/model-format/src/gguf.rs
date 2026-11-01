@@ -340,8 +340,19 @@ impl VerifiedGgufFile {
         &mut self,
         tensor_number: usize,
         offset: u64,
-        bytes: Box<[u8]>,
+        mut bytes: Box<[u8]>,
     ) -> Result<Box<[u8]>> {
+        self.read_tensor_into(tensor_number, offset, &mut bytes)?;
+        Ok(bytes)
+    }
+    /// `read_tensor_owned` into caller-owned storage (the huge-page bank buffers of `huge_pages`): the same
+    /// FD, indexed bounds and pre/post size observations; every byte of `bytes` is written on success.
+    pub(crate) fn read_tensor_into(
+        &mut self,
+        tensor_number: usize,
+        offset: u64,
+        bytes: &mut [u8],
+    ) -> Result<()> {
         let length = u64::try_from(bytes.len())?;
         let tensor = self
             .index
@@ -370,13 +381,11 @@ impl VerifiedGgufFile {
         }
         self.check_size()?;
         // Original empty stream does not seek or invoke a consumer.
-        let bytes = if length == 0 {
-            bytes
-        } else {
-            read_file_span_owned(&mut self.file, absolute, bytes)?
-        };
+        if length != 0 {
+            read_file_span_into(&mut self.file, absolute, bytes)?;
+        }
         self.check_size()?;
-        Ok(bytes)
+        Ok(())
     }
 
     /// Hash the complete indexed tensor without allocating its full payload.
@@ -458,12 +467,17 @@ fn stream_file_span(
 
 // The owner is already initialized and exclusively held. Reads preserve the
 // original seek followed by <=16MiB read_exact request order, including tails.
+#[cfg_attr(not(test), allow(dead_code))]
 fn read_file_span_owned(file: &mut File, absolute: u64, mut bytes: Box<[u8]>) -> Result<Box<[u8]>> {
+    read_file_span_into(file, absolute, &mut bytes)?;
+    Ok(bytes)
+}
+fn read_file_span_into(file: &mut File, absolute: u64, bytes: &mut [u8]) -> Result<()> {
     file.seek(SeekFrom::Start(absolute))?;
     for chunk in bytes.chunks_mut(STREAM_BUFFER_BYTES) {
         file.read_exact(chunk)?;
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// Metadata admission for the specialised engine, before expensive preparation.

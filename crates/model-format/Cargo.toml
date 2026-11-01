@@ -12,6 +12,8 @@ sha2 = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.5", features = ["mm", "param", "fs"] }
+# huge_pages.rs: MADV_COLLAPSE, MAP_HUGETLB/MAP_HUGE_2MB, MADV_POPULATE_WRITE (not in rustix's Advice/MapFlags).
+libc = "=0.2.190"
 
 # Windows: read-only file views (CreateFileMapping/MapViewOfFile) and the available-memory figure.
 [target.'cfg(windows)'.dependencies]
@@ -19,7 +21,8 @@ leleka-libc-shim = { path = "../libc-shim" }
 
 # The workspace forbids unsafe code; this crate denies it instead so that exactly one owner, the read-only
 # shared mapping of a verified GGUF tensor (gguf_resident.rs `FileSpan`, the low-RAM expert source), can
-# `#[allow]` its mmap/munmap/slice. Everything else stays unsafe-free.
+# `#[allow]` its mmap/munmap/slice. The opt-in huge-page bank buffer (huge_pages.rs `HugeBuffer`) is the second
+# such owner. Everything else stays unsafe-free.
 [lints.rust]
 unsafe_code = "deny"
 
