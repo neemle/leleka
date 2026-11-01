@@ -17,7 +17,7 @@ def f(r, k):
     try: return float(r[k])
     except Exception: return None
 for i, r in enumerate(rows):
-    r["pred"] = "start" if i == 0 else (rows[i - 1]["arm"] if r["t0"] - rows[i - 1]["t0"] < 480 else "?")
+    r["pred"] = "start" if i == 0 else (("ours" if rows[i - 1]["arm"].startswith("ours") else rows[i - 1]["arm"]) if r["t0"] - rows[i - 1]["t0"] < 480 else "?")
 def welch(a, b):
     if len(a) < 2 or len(b) < 2: return None
     va, vb = st.variance(a) / len(a), st.variance(b) / len(b)
@@ -31,7 +31,7 @@ def grp(label, rs):
         label, len(rs), st.mean(ts), st.stdev(ts) if len(ts) > 1 else 0, st.mean(ms), st.stdev(ms) if len(ms) > 1 else 0, st.mean(tr),
         "%.1f" % st.mean(ah) if ah else "-", "%.1f" % st.mean(bd) if bd else "-", min(f(r, "uptime_h") for r in rs), max(f(r, "uptime_h") for r in rs)))
 van = [r for r in rows if r["arm"] in ("v1", "v2")]
-ours = [r for r in rows if r["arm"] == "ours"]
+ours = [r for r in rows if r["arm"].startswith("ours")]
 print("runs: %d vanilla, %d ours\n" % (len(van), len(ours)))
 print("vanilla (v1+v2) by predecessor:")
 for pr in ("ours", "v1", "v2", "?", "start"):

@@ -233,8 +233,8 @@ for r in runs:
         fmt(r["memavail_gib"]), fmt(r["buddy9_gib"]), fmt(r["gpu_sm_mhz"], 0), fmt(r["gpu_temp"], 0), fmt(r["gpu_power"], 0), r.get("d_thp_fault_fallback", "-"), r.get("d_compact_stall", "-"),
         fmt(r["pcie_gbs"])))
 
-arms = [a for a in ["ours", "ours45", "v1", "v2"] if any(r["arm"] == a for r in runs)]
-by = {a: [r for r in runs if r["arm"] == a] for a in ["ours", "ours45", "v1", "v2"]}
+arms = [a for a in ["ours", "ours45", "ourshp", "v1", "v2"] if any(r["arm"] == a for r in runs)]
+by = {a: [r for r in runs if r["arm"] == a] for a in ["ours", "ours45", "ourshp", "v1", "v2"]}
 print("\n== arm summary (n runs; all-turn mean tok/s: mean, sd, min, max; per-turn means; tokens/round; ms/round) ==")
 for a in arms:
     rs = by[a]
@@ -258,7 +258,7 @@ def block_pairs(a, b):
     return out
 
 print("\n== block-paired deltas (a - b inside the same block; % = a / b - 1 on the all-turn mean) ==")
-for a, b in (("ours", "v1"), ("ours", "v2"), ("v1", "v2"), ("ours45", "v1"), ("ours45", "v2"), ("ours", "ours45")):
+for a, b in (("ours", "v1"), ("ours", "v2"), ("v1", "v2"), ("ours45", "v1"), ("ours45", "v2"), ("ours", "ours45"), ("ourshp", "v2"), ("ourshp", "ours")):
     ps = block_pairs(a, b)
     if not ps:
         continue
@@ -303,7 +303,7 @@ VARS = [("uptime_h", "uptime at start (h)"), ("t0", "wall time of the run"), ("p
         ("busy_mhz", "busy-core MHz (decode windows)"), ("busy_mhz_all", "busy-core MHz (whole run)"), ("memavail_gib", "MemAvailable"), ("buddy9_gib", "free GiB in order>=9 blocks"),
         ("pre_buddy9_gib", "free GiB order>=9 before the run"), ("pre_memavail_gib", "MemAvailable before the run"), ("gpu_sm_mhz", "GPU SM MHz"), ("gpu_temp", "GPU temp"), ("pcie_gbs", "PCIe probe GB/s (vanilla)"), ("pcie_frac_final", "vanilla final pcie_frac"), ("cpu_us_per_expert", "vanilla CPU pool us/expert"), ("hit_pct", "vanilla decode VRAM hit %"), ("pcie_read_pct", "vanilla PCIe-read %"),
         ("d_thp_fault_fallback", "thp_fault_fallback delta"), ("d_compact_stall", "compact_stall delta"), ("other_cpu_max_ticks", "foreign (non-arm) process CPU ticks, max per sample interval")]
-for a, rs in (("ours", by["ours"]), ("ours45", by["ours45"]), ("v1", by["v1"]), ("v2", by["v2"]), ("vanilla (v1+v2)", by["v1"] + by["v2"])):
+for a, rs in (("ours", by["ours"]), ("ours45", by["ours45"]), ("ourshp", by["ourshp"]), ("v1", by["v1"]), ("v2", by["v2"]), ("vanilla (v1+v2)", by["v1"] + by["v2"])):
     print("%s (n=%d)" % (a, len(rs)))
     for k, label in VARS:
         pts = [(r[k], r["mean"], st.mean(r["ms_round"])) for r in rs if r.get(k) is not None and r["ms_round"]]

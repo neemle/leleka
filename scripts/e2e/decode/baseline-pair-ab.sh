@@ -75,7 +75,11 @@ ours() {  # $1 tag, $2 run dir, $3 arm (ours | ours45)
     export LELEKA_ORIGINAL_SERVE_EXPERT_PROFILE=$UP
     unset LELEKA_FOOTPRINT_LEGACY LELEKA_ORIGINAL_SERVE_SEED_MAX_ROWS LELEKA_SM120_ATTN_DAILY LELEKA_SM120_GU_SWIGLU LELEKA_SM120_SIDE_MIXER LELEKA_SM120_PERF LELEKA_SERVE_DRAFT_AFTER_COMMIT LELEKA_PROMPT_EMBED_ALIAS LELEKA_VRAM_LEDGER LELEKA_DENSE_SLAB LELEKA_ORIGINAL_SERVE_DECODE_RESERVE_MIB LELEKA_ROUTE_TAIL_SKIP
     export LELEKA_ORIGINAL_SERVE_SEED=off
-    unset LELEKA_ORIGINAL_SERVE_PCIE_FRAC
+    unset LELEKA_ORIGINAL_SERVE_PCIE_FRAC LELEKA_HUGEPAGES LELEKA_BANK_THP
+    # PCIE_FRAC (job env) pins the share for every ours arm; unset = whatever run-e2e.sh of the server copy exports
+    if [ -n "${PCIE_FRAC:-}" ]; then export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=$PCIE_FRAC; fi
+    # ourshp = LELEKA_HUGEPAGES=on (opt-in 2 MiB-aligned THP expert banks), everything else as ours
+    if [ "$oarm" = ourshp ]; then export LELEKA_HUGEPAGES=on; fi
     # ours45 = the product default PCIe share 0.45; ours = whatever run-e2e.sh exports (its own default 0.55, the value every earlier harness A/B used)
     if [ "$oarm" = ours45 ]; then export LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.45; fi
     echo "pcie_frac_requested=${LELEKA_ORIGINAL_SERVE_PCIE_FRAC:-0.55 (run-e2e.sh default)}" >"$R/pcie-frac.txt"
@@ -185,7 +189,7 @@ for ent in $LIST; do
   settle "$R"
   start_sampler "$R"
   case $arm in
-    ours|ours45) ours "$tag" "$R" "$arm" ;;
+    ours|ours45|ourshp) ours "$tag" "$R" "$arm" ;;
     v1|v2) vanilla "$tag" "$R" "$arm" ;;
   esac
   stop_sampler "$R"

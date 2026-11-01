@@ -1,16 +1,29 @@
 # Ours against vanilla Strata 0.2.6 on the RTX 5090: balanced paired runs with a machine-state record (claude/baseline-pair)
 
-Date 2026-10-31. RTX 5090 server `rnr5090`, Ryzen 9 9950X3D, uptime 29.8-34.7 h during the runs, frozen corpus, ~245k context, 5 turns, `--max-output 300`, final-turn input 246,862-246,961 tokens.
-Labels: M measured in the run named. All 33 runs of parts a and b are VALID (validity rules of `speedtrain3-ab.sh`; vanilla arms also checked against their engine log for the tail-skip / CPU-share lines).
-Part c (new main binary, two PCIe shares) is **queued, not measured** at the time of writing; section 7.
+Date 2026-10-31 to 2026-11-01. RTX 5090 server `rnr5090`, Ryzen 9 9950X3D, uptime 29.8-34.7 h during the runs, frozen corpus, ~245k context, 5 turns, `--max-output 300`, final-turn input 246,862-246,961 tokens.
+Labels: M measured in the run named. All 69 runs of parts a-d are VALID (validity rules of `speedtrain3-ab.sh`; vanilla arms also checked against their engine log for the tail-skip / CPU-share lines).
+Parts c and d (newer main binaries, PCIe 0.55/0.45 and 0.45) are in section 7; section 1 leads with the final pairing (part d).
 
 ## 1. Result
 
-* **Ours is level with vanilla in the interleaved design, and it is the only arm that repeats.** Ours 143.4 tok/s (sd 2.0, n=11). Vanilla v2 142.1 (sd 14.7, n=16), v1 145.4 (sd 11.6, n=6), vanilla pooled 143.0 (sd 13.8, n=22). Block-paired (part a, 6 blocks): ours - v1 -2.0 tok/s (-0.9 %), ours - v2 -0.3 tok/s (+0.8 %), both 95 % intervals about +-13..16 tok/s (+-10 %). No sign of a difference either way.
-* **Against vanilla in its good state, ours is behind.** Vanilla runs that got the whole expert arena as transparent huge pages (n=12) average 147.8 tok/s (sd 13.3; best runs 160-174); ours is 3 % behind that mean (143.4), 10-18 % behind the best runs. Vanilla runs that started right after an ours run (partial huge pages, n=10) average 137.2; ours is 4.5 % ahead of those. Which of the two numbers is "the" comparison is a matter of what vanilla's real operating state is; the first is vanilla in isolation, the second is what an interleaved design inflicts on it.
-* **Why the earlier 161.3 vs 138.9 looked like a 14 % gap:** the vanilla runs of that series were in the good class (the 160-174 runs here have the same signature), ours is 139-146 in every series (the 2026-10-30 n-series, older binary, 138.8-143.7; here 143.4).
-* **Round view (M):** ours 14.14 ms/round at 2.03 tokens/round; vanilla 13.14 ms/round at 1.86 tokens/round. Ours has longer rounds and accepts more drafts per round; the two nearly cancel.
-* **Vanilla drift:** partly explained (section 5): a vanilla launch that follows an ours run gets 44.0-45.1 GiB of its 46.8 GiB arena as huge pages instead of 46.4-46.7 GiB, because free memory in 2 MiB or larger blocks is 40-46 GiB instead of 49 GiB; those runs are 10-12 tok/s (7-8 %) slower on average (Welch t -2.2 on 9 against 12 runs, one of about 20 variables looked at: suggestive, not proven). CPU clocks, GPU clocks, temperature, PCIe probe, PCIe share, hit rates and uptime (30-35 h) do not explain it. 62-78 % of vanilla's remaining run-to-run spread (sd 13 tok/s inside the good class) is round time, not acceptance, and nothing I recorded correlates with it.
+**Final pairing (part d, current main ffd9322c7, PCIe share 0.45 = product default, 6 balanced blocks, all valid): ours is ahead of vanilla v2 in 6 of 6 blocks.**
+
+| arm | n | all-turn tok/s mean (sd) | min..max | tokens/round | ms/round (sd) |
+| --- | ---: | ---: | --- | ---: | ---: |
+| ours (defaults) | 6 | 155.6 (1.6) | 153.1..157.2 | 2.11 | 13.57 (0.14) |
+| ours, `LELEKA_HUGEPAGES=on` | 6 | 156.4 (2.0) | 152.4..158.0 | 2.11 | 13.49 (0.07) |
+| vanilla v2 (tail skip off, CPU share 0) | 6 | 132.9 (5.5) | 126.4..142.3 | 1.88 | 14.23 (0.59) |
+
+Block-paired (same block): ours - v2 **+22.7 tok/s (+17.2 %)**, per block +24.0 +14.6 +24.0 +25.2 +21.6 +26.7, 95 % interval about +18..+27 tok/s; ours+hugepages - v2 +23.5 (+17.8 %); hugepages - defaults **+0.8 tok/s (+0.5 %)**, per block -0.5 +1.0 +0.7 +3.9 +0.7 -0.7, interval -0.9..+2.6: not distinguishable from zero here (the hugepages page measured +1.3 %).
+Ours rounds are 0.66 ms shorter than this series' vanilla and carry 0.23 more tokens per round.
+
+**The vanilla state matters and I cannot call the +17 % "the" gap.** In part d five of the six vanilla runs were in the poor state (started after an ours run, 44.5-45.2 GiB of the arena as huge pages): 131.0 tok/s; the one full-coverage run was 142.3. Pooling all 34 vanilla runs of parts a-d (uptime 29.9-43.6 h): full-coverage n=14 **146.9 tok/s (sd 12.5, best runs 160-174)**, poor n=20 **136.8 (sd 11.6)**. Against those, current-main ours at 155.6-156.4 is **ahead by about 6 % of vanilla's good-state mean and 14 % of its poor-state mean**, and still **behind vanilla's best single runs** (160.3, 161.2, 162.4, 162.5, 174.2: 5 of 34 runs above 160 tok/s). The good-state comparison is across parts and uptimes (vanilla's good-state mean was 149.3 in part a, and one run at 142.3 in part d), so it carries the time confound of section 5; the within-block comparison above is the clean one.
+
+**How ours moved over the work (same harness, ours only):** main e381c3082 (parts a, b) 143.4 (sd 2.0, n=11) at PCIe 0.55; main 11e021161 (part c) 151.5 at 0.55 and 148.4 at 0.45; main ffd9322c7 (part d) 155.6 at 0.45. Against vanilla in the same part: parts a-b e381c3082 level with v2/v1 (-0.9 % / +0.8 % paired, n=6); part c 11e021161 vs v2 +7.6 % (0.55) and +5.4 % (0.45), ahead in 5 of 6 and 4 of 6 blocks; part d +17.2 %. Part c's vanilla was also mostly poor-state (5 of 6), so its +5..8 % understates the good-state gap.
+
+**Vanilla is the unstable arm; ours is not.** Vanilla sd 11-17 tok/s per part (5.5 in part d), ours 1.6-2.5 in every part and arm. ms/round of ours has sd 0.07-0.17 ms, vanilla 1.0-1.2 ms.
+
+**Vanilla drift: partly explained, the rest not.** (a) Predecessor and huge-page coverage (section 5): a vanilla launch after an ours run gets 44.0-45.2 GiB of its 46.8 GiB arena as huge pages instead of 46.4-46.7; across 34 runs vanilla after ours is 10.8 tok/s (8 %) slower and 0.91 ms/round longer (Welch t -2.6 and +2.6, one of about 20 variables inspected). (b) A slow decline with uptime remains inside both classes (about -0.7 to -0.8 tok/s per hour over 30-43 h, pooled r -0.35, n=34); I cannot separate uptime from the number of vanilla launches since boot. CPU clocks, GPU clocks and temperature, PCIe probe, vanilla's PCIe share (0.35 in all runs), hit rates and page cache do not explain it. About two thirds of the remaining spread inside a class is round time, not acceptance, and nothing recorded correlates with it.
 
 ## 2. Method
 
@@ -104,10 +117,37 @@ Limitations: the sampler runs on CPU 31, the SMT sibling of pool worker 15, for 
 
 `scripts/e2e/decode/owner-compact-memory.sh` (root) asks the kernel to compact free memory once and prints free 2 MiB+ blocks before and after. Used through the job's `PRE_ARM_HOOK` with `SEQ="v2 ours v2 ours ..."` it tests whether "vanilla after ours" loses its penalty once memory is compacted before the launch. It changes no setting. Nothing else (THP knobs, governor) needs changing for the hypotheses above; I did not test any.
 
-## 7. Part c (queued): main 11e021161, both PCIe shares
+## 7. Parts c and d (M)
 
-Per the orchestrator: `dt/bin-cpuservice` = claude/cpu-service bba658f20; `git diff bba658f20 11e021161` outside docs/scripts is empty, so it is the code of main 11e021161 (vectorised single-token IQ3 CPU kernel, bit-identical). Job `bp-c` (6 balanced blocks x {ours at 0.55 = harness default, ours45 at the product default 0.45, vanilla v2}, 18 runs, ~90 GPU-min, `runs/baseline-pair-c`) is queued FIFO behind the cpu-service2 jobs. Results are not in this page. Analyse with `python3 -I /data/leleka-e2e/baseline-pair/analysis/baseline-analyze.py /data/leleka-e2e/runs/baseline-pair-c --csv bp-c.csv` and `baseline-pred.py`. v1 is not re-run (v1 = v2 within noise in part a).
+**Part c** (`runs/baseline-pair-c`, 2026-10-31 22:30Z to 2026-11-01 00:05Z, uptime about 36 h; ours = `dt/bin-cpuservice` = claude/cpu-service bba658f20, the same code as main 11e021161 outside docs/scripts; arms `ours` at PCIe 0.55 (the then harness default, `pcie-frac.txt`), `ours45` at the product default 0.45, vanilla v2; 6 balanced blocks, all valid): ours 151.5 (sd 1.9, 2.09 tok/round, 13.82 ms/round), ours45 148.4 (sd 0.5, 2.06, 13.90), v2 141.7 (sd 12.5, 1.88, 13.42). Paired: ours - v2 +9.8 tok/s (+7.6 %, per block -13.2 +12.7 +4.4 +22.4 +14.1 +18.5), ours45 - v2 +6.7 (+5.4 %, -14.3 +7.7 -0.5 +21.9 +11.2 +14.2), ours - ours45 +3.1 (+2.1 %, 6 of 6 blocks, se 0.8). The gain of 0.55 over 0.45 on this binary is the opposite of cpu-service2's end-to-end result (equal across 0.45-0.65, later binary); I did not investigate. In block 1 vanilla had its full-coverage run and was 13-14 tok/s ahead of ours.
+
+**Part d** (`runs/baseline-pair-d`, 2026-11-01 05:09Z to 06:48Z, uptime 42.0-43.6 h; ours = `dt/bin-main-ffd9322` = main ffd9322c7; PCIe share pinned to 0.45 in the job (`pcie-frac.txt`, `LELEKA_ORIGINAL_SERVE_PCIE_FRAC=0.45` in `env-arm.txt`); arms `ours` and `ourshp` (`LELEKA_HUGEPAGES=on`: engine log "after collapse ... 46.78 GiB huge (99.9 %)", AnonHugePages 46.8 GiB in the process) against vanilla v2):
+
+| run | tok/s T1..T5 | all-turn | tok/round | ms/round | AnonHugePages GiB | thp fallback |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| b01 ours | 159.5 151.4 173.8 152.0 149.4 | 157.2 | 2.15 | 13.69 | 0 | 0 |
+| b01 ourshp | 159.9 161.3 158.5 156.0 147.9 | 156.7 | 2.11 | 13.47 | 46.8 | 2186 |
+| b01 v2 (after ourshp) | 139.5 134.1 130.8 137.1 124.9 | 133.3 | 1.89 | 14.19 | 44.7 | 1090 |
+| b02 v2 (after v2) | 141.9 149.3 147.7 141.7 130.9 | 142.3 | 1.89 | 13.28 | 46.7 | 77 |
+| b02 ourshp | 160.1 161.8 161.9 146.3 159.2 | 157.9 | 2.14 | 13.51 | 46.8 | 2381 |
+| b02 ours | 159.3 151.0 173.7 151.4 149.1 | 156.9 | 2.15 | 13.72 | 0 | 0 |
+| b03 ourshp | 161.0 155.4 154.6 142.1 171.5 | 156.9 | 2.10 | 13.37 | 46.8 | 2164 |
+| b03 v2 (after ourshp) | 127.8 164.8 121.5 123.2 124.0 | 132.3 | 1.84 | 14.02 | 44.8 | 1066 |
+| b03 ours | 159.8 151.4 174.9 149.2 145.9 | 156.2 | 2.10 | 13.42 | 0 | 0 |
+| b04 ours | 159.7 157.4 165.8 144.6 142.9 | 154.1 | 2.11 | 13.65 | 0 | 0 |
+| b04 v2 (after ours) | 127.0 134.1 136.3 119.6 127.3 | 128.9 | 1.88 | 14.61 | 44.7 | 1089 |
+| b04 ourshp | 160.1 159.7 163.4 148.8 158.0 | 158.0 | 2.14 | 13.52 | 46.8 | 2945 |
+| b05 v2 (after ourshp) | 119.4 140.6 161.7 120.3 129.9 | 134.4 | 1.91 | 14.24 | 44.5 | 1200 |
+| b05 ours | 159.7 153.3 171.7 144.5 150.7 | 156.0 | 2.10 | 13.46 | 0 | 0 |
+| b05 ourshp | 160.0 161.6 158.6 155.3 147.8 | 156.7 | 2.11 | 13.47 | 46.8 | 2854 |
+| b06 ourshp | 150.1 156.6 153.5 152.4 149.5 | 152.4 | 2.07 | 13.59 | 46.8 | 2225 |
+| b06 ours | 159.6 154.0 158.1 144.0 149.9 | 153.1 | 2.06 | 13.46 | 0 | 0 |
+| b06 v2 (after ours) | 127.1 128.5 125.5 127.7 123.2 | 126.4 | 1.90 | 15.02 | 45.2 | 859 |
+
+(Rows in the order they ran.) Observations: turn 1 of ours is 159-161 in all but one run, higher than in any earlier ours series (newer code; not investigated). A `LELEKA_HUGEPAGES=on` process does not leave memory in a better state for the next vanilla launch: all three vanilla runs that followed an ourshp arm (b01, b03, b05) got partial coverage.
+
+Caveats of part d: the first build of this binary came from a CRLF checkout and was 9 MB smaller than every earlier binary; it was discarded and rebuilt from a worktree re-checked out with LF endings (74.56 MB like the others), and only that one was run. The server copy of `run-e2e.sh` still defaults to PCIe 0.55; the job pins 0.45 explicitly. Vanilla ran at 42-43.6 h uptime with the partial-coverage penalty in 5 of 6 runs because the balanced design puts it after an ours arm in most blocks. Pooled predecessor analysis of parts a-d: `analysis/bp-abcd-pred.txt`.
 
 ## 8. Reproduce
 
-`scripts/e2e/decode/baseline-install.sh` (on the server) installs the tools; stubs `bp-a.sh`, `bp-b2.sh`, `bp-c.sh` in `~/work/gpu-runs/holder2/jobs/` hold the environment of each part (`BLOCKS`, `SEQ`, `OUTR`, `BINDIR`, `SUBST_V1`). Analysis: `baseline-analyze.py`, `baseline-turns.py`, `baseline-compact.py`, `baseline-pred.py` (outputs in `/data/leleka-e2e/baseline-pair/analysis/`). Data: `/data/leleka-e2e/runs/baseline-pair{,-b,-c}/<run>/` (`long-session.json`, `client.ts.log`, `engine.log` or `inference.log`, `pre/state/post.jsonl`, `startup.txt`, `VALIDITY.txt`).
+`scripts/e2e/decode/baseline-install.sh` (on the server) installs the tools; stubs `bp-a.sh`, `bp-b2.sh`, `bp-c.sh`, `bp-d2.sh` in `~/work/gpu-runs/holder2/jobs/` hold the environment of each part (`BLOCKS`, `SEQ`, `OUTR`, `BINDIR`, `SUBST_V1`). Analysis: `baseline-analyze.py`, `baseline-turns.py`, `baseline-compact.py`, `baseline-pred.py` (outputs in `/data/leleka-e2e/baseline-pair/analysis/`). Data: `/data/leleka-e2e/runs/baseline-pair{,-b,-c,-d}/<run>/` (`long-session.json`, `client.ts.log`, `engine.log` or `inference.log`, `pre/state/post.jsonl`, `startup.txt`, `VALIDITY.txt`).
