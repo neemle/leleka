@@ -1089,6 +1089,8 @@ pub enum KarTrust {
     Stamp,
     /// The parent process copied this unlinked memfd from a stamped file and said so (`--kar-attested-by-stamp`).
     AttestedMemfd,
+    /// A sparse memfd (`verify_sparse`): the bytes of its extents matched the pinned digest of the extents; the rest is a hole.
+    SparseExtents,
 }
 impl KarTrust {
     pub fn as_str(self) -> &'static str {
@@ -1096,6 +1098,7 @@ impl KarTrust {
             KarTrust::FullPass => "full-pass",
             KarTrust::Stamp => "stamp",
             KarTrust::AttestedMemfd => "attested-memfd",
+            KarTrust::SparseExtents => "sparse-extents",
         }
     }
 }
@@ -1108,7 +1111,7 @@ pub struct KarStartupRead {
     pub metadata_bytes: u64,
     /// The partition books (8 bytes each).
     pub book_bytes: u64,
-    /// Bytes hashed and CRC-checked by the full pass: the whole archive for `FullPass`, otherwise 0.
+    /// Bytes hashed by the verification: the whole archive for `FullPass`, the extents for `SparseExtents`, otherwise 0.
     pub hashed_bytes: u64,
 }
 impl KarStartupRead {
@@ -1169,7 +1172,9 @@ impl VerifiedKarPleArtifact {
         let attested_memfd = identity.is_none() && crate::verify_stamp::attested_archive() && is_unlinked(&reader.file);
         let stamped = matches!((stamps, identity.as_ref()), (Some(s), Some(id)) if s.trusts("kar", &profile.spec.archive_sha256, id));
         let trusted = attested_memfd || stamped;
-        let trust = if attested_memfd {
+        let trust = if sparse_pin.is_some() {
+            KarTrust::SparseExtents
+        } else if attested_memfd {
             KarTrust::AttestedMemfd
         } else if stamped {
             KarTrust::Stamp
@@ -1273,7 +1278,13 @@ impl VerifiedKarPleArtifact {
             trust,
             metadata_bytes: reader.metadata_bytes,
             book_bytes: 8 * parts.len() as u64,
-            hashed_bytes: if trusted { 0 } else { profile.spec.archive_bytes },
+            hashed_bytes: if sparse_pin.is_some() {
+                extents_bytes(&serve_extents)
+            } else if trusted {
+                0
+            } else {
+                profile.spec.archive_bytes
+            },
         };
         Ok(Self {
             reader,
