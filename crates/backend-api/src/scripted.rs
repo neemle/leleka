@@ -284,7 +284,11 @@ impl Backend for ScriptedEngine {
 
     /// Accepts any document that looks like a JSON object unless it names a member `"bad"` (refused as an invalid request) and echoes it.
     fn reconfigure(&mut self, settings_json: &str) -> Result<String, BackendError> {
-        let invalid = |message: &str| BackendError { code: ErrorCode::InvalidRequest, message: message.into(), retryable: false };
+        let invalid = |message: &str| BackendError {
+            code: ErrorCode::InvalidRequest,
+            message: message.into(),
+            retryable: false,
+        };
         let trimmed = settings_json.trim();
         if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
             return Err(invalid("not an object"));
@@ -292,7 +296,11 @@ impl Backend for ScriptedEngine {
         if trimmed.contains("\"bad\"") {
             return Err(invalid("bad setting"));
         }
-        self.shared.settings.lock().unwrap().push(trimmed.to_owned());
+        self.shared
+            .settings
+            .lock()
+            .unwrap()
+            .push(trimmed.to_owned());
         Ok(trimmed.to_owned())
     }
 

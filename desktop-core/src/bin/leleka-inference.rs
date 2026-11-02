@@ -1,8 +1,8 @@
 //! Linux CUDA inference process. Operator-owned artifact paths never enter RPCs.
 use leleka_runtime::backend::{
     InheritedKarArchive, NativeBackendConfig, OriginalServeChoice, OriginalServeMode,
-    OriginalServeOptions, RankedExpertProfileSource, original_serve_choice, spawn_backend,
-    set_archive_attested, set_verify_stamps, verify_sources_only,
+    OriginalServeOptions, RankedExpertProfileSource, original_serve_choice, set_archive_attested,
+    set_verify_stamps, spawn_backend,
     spawn_backend_experimental_native_integer_iq3_windowed256_retained_gr,
     spawn_backend_experimental_optimized_windowed256,
     spawn_backend_experimental_optimized_windowed256_adaptive_slots,
@@ -11,7 +11,7 @@ use leleka_runtime::backend::{
     spawn_backend_experimental_optimized_windowed256_retained_scratch,
     spawn_backend_experimental_optimized_windowed256_streamed_spill,
     spawn_backend_observed_experimental_optimized_windowed256_adaptive_slots,
-    spawn_backend_original_serve,
+    spawn_backend_original_serve, verify_sources_only,
 };
 use std::{net::SocketAddr, path::PathBuf};
 use strata_desktop_core::runtime_rpc::RuntimeServer;
@@ -156,7 +156,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         kar_ple_inherited: match (sources.inherited, sources.kar_file) {
             (Some((fd, provenance)), None) => Some(InheritedKarArchive::open(fd, provenance)?),
             // Low-RAM form (docs/laptop-profile.md): an ordinary read-only file instead of a 55 GB sealed memfd.
-            (None, Some((file, provenance))) => Some(InheritedKarArchive::open_read_only_file(&file, provenance)?),
+            (None, Some((file, provenance))) => {
+                Some(InheritedKarArchive::open_read_only_file(&file, provenance)?)
+            }
             _ => None,
         },
         mtp_source: sources.mtp,
@@ -195,10 +197,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("leleka-inference: {}", error.message);
         "original_serve_unavailable"
     })?;
-    if let OriginalServeChoice::Preview { reason } = &choice {
-        if mode == OriginalServeMode::Auto {
-            eprintln!("leleka-inference: backend=preview ({reason})");
-        }
+    if let OriginalServeChoice::Preview { reason } = &choice
+        && mode == OriginalServeMode::Auto
+    {
+        eprintln!("leleka-inference: backend=preview ({reason})");
     }
     let backend = if matches!(choice, OriginalServeChoice::Original) {
         spawn_backend_original_serve(config, original_options)
@@ -248,9 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Transport starts closed for model admission. Loading is an explicit typed
     // lifecycle command; successful configuration parsing is never model ready.
-    server
-        .serve(listener, stop_signal())
-        .await?;
+    server.serve(listener, stop_signal()).await?;
     Ok(())
 }
 
@@ -273,7 +273,10 @@ fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>, &'s
     let Some(position) = args.iter().position(|arg| arg == name) else {
         return Ok(None);
     };
-    let value = args.get(position + 1).cloned().ok_or("option_value_required")?;
+    let value = args
+        .get(position + 1)
+        .cloned()
+        .ok_or("option_value_required")?;
     args.drain(position..position + 2);
     if args.iter().any(|arg| arg == name) {
         return Err("duplicate_option");
@@ -573,11 +576,20 @@ mod inherited_source_tests {
 
     #[test]
     fn take_option_removes_one_value_and_refuses_repeats_and_missing_values() {
-        let mut args: Vec<String> = ["--a", "1", "--verify-stamps", "/s", "--b"].map(String::from).to_vec();
-        assert_eq!(take_option(&mut args, "--verify-stamps").unwrap().as_deref(), Some("/s"));
+        let mut args: Vec<String> = ["--a", "1", "--verify-stamps", "/s", "--b"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            take_option(&mut args, "--verify-stamps")
+                .unwrap()
+                .as_deref(),
+            Some("/s")
+        );
         assert_eq!(args, ["--a", "1", "--b"].map(String::from));
         assert_eq!(take_option(&mut args, "--verify-stamps").unwrap(), None);
-        let mut repeated: Vec<String> = ["--verify-stamps", "/a", "--verify-stamps", "/b"].map(String::from).to_vec();
+        let mut repeated: Vec<String> = ["--verify-stamps", "/a", "--verify-stamps", "/b"]
+            .map(String::from)
+            .to_vec();
         assert!(take_option(&mut repeated, "--verify-stamps").is_err());
         let mut missing: Vec<String> = ["--verify-stamps"].map(String::from).to_vec();
         assert!(take_option(&mut missing, "--verify-stamps").is_err());
@@ -585,15 +597,31 @@ mod inherited_source_tests {
 
     #[test]
     fn read_only_file_form_is_exclusive_with_the_fd_and_the_staged_forms() {
-        let file = ["--kar-archive-file", "/assets/a.kar", "--kar-provenance", "/assets/a.json"].map(String::from);
+        let file = [
+            "--kar-archive-file",
+            "/assets/a.kar",
+            "--kar-provenance",
+            "/assets/a.json",
+        ]
+        .map(String::from);
         let mtp = ["--mtp-pack", "pack", "--mtp-staging", "private"].map(String::from);
-        let parsed = operator_sources_with_inherited(&file.iter().chain(&mtp).cloned().collect::<Vec<_>>()).unwrap();
-        assert_eq!(parsed.kar_file, Some(("/assets/a.kar".into(), "/assets/a.json".into())));
+        let parsed =
+            operator_sources_with_inherited(&file.iter().chain(&mtp).cloned().collect::<Vec<_>>())
+                .unwrap();
+        assert_eq!(
+            parsed.kar_file,
+            Some(("/assets/a.kar".into(), "/assets/a.json".into()))
+        );
         assert_eq!((parsed.inherited, parsed.kar), (None, None));
         let fd = ["--kar-archive-fd", "9", "--kar-provenance", "proof.json"].map(String::from);
         let staged = ["--kar-archive", "archive", "--kar-staging", "private"].map(String::from);
         for other in [&fd, &staged, &file] {
-            assert!(operator_sources_with_inherited(&file.iter().chain(other).cloned().collect::<Vec<_>>()).is_err());
+            assert!(
+                operator_sources_with_inherited(
+                    &file.iter().chain(other).cloned().collect::<Vec<_>>()
+                )
+                .is_err()
+            );
         }
         let mut invalid = file.clone();
         invalid[2] = "--kar-staging".into();
@@ -1121,17 +1149,15 @@ fn operator_original_serve(
             if std::mem::replace(&mut every, true) {
                 return Err("duplicate_prompt_cache_every");
             }
-            options.prompt_cache_every = value()?
-                .parse()
-                .map_err(|_| "invalid_prompt_cache_every")?;
+            options.prompt_cache_every =
+                value()?.parse().map_err(|_| "invalid_prompt_cache_every")?;
             offset += 2;
         } else if flag == PROMPT_CACHE_ROOT_FLAG {
             if std::mem::replace(&mut root, true) {
                 return Err("duplicate_prompt_cache_root");
             }
-            options.prompt_cache_root = value()?
-                .parse()
-                .map_err(|_| "invalid_prompt_cache_root")?;
+            options.prompt_cache_root =
+                value()?.parse().map_err(|_| "invalid_prompt_cache_root")?;
             offset += 2;
         } else if flag == TURN_TOKEN_FLAG {
             if std::mem::replace(&mut turn, true) {
@@ -1149,28 +1175,36 @@ fn operator_original_serve(
                 return Err("duplicate_prefix_cache_mib");
             }
             let budget = leleka_runtime::prefix_cache::budget::parse_mib(value()?)?;
-            options.prefix_cache.get_or_insert_with(Default::default).budget_bytes = budget;
+            options
+                .prefix_cache
+                .get_or_insert_with(Default::default)
+                .budget_bytes = budget;
             offset += 2;
         } else if flag == PREFIX_CACHE_TAIL_FLAG {
             if std::mem::replace(&mut prefix_tail, true) {
                 return Err("duplicate_prefix_cache_tail");
             }
-            options.prefix_cache.get_or_insert_with(Default::default).tail =
-                leleka_runtime::backend::PrefixTail::parse(value()?).ok_or("invalid_prefix_cache_tail")?;
+            options
+                .prefix_cache
+                .get_or_insert_with(Default::default)
+                .tail = leleka_runtime::backend::PrefixTail::parse(value()?)
+                .ok_or("invalid_prefix_cache_tail")?;
             offset += 2;
         } else if flag == PREFIX_CACHE_BLOCK_FLAG {
             if std::mem::replace(&mut prefix_block, true) {
                 return Err("duplicate_prefix_cache_block");
             }
-            options.prefix_cache.get_or_insert_with(Default::default).block_tokens =
-                value()?.parse().map_err(|_| "invalid_prefix_cache_block")?;
+            options
+                .prefix_cache
+                .get_or_insert_with(Default::default)
+                .block_tokens = value()?.parse().map_err(|_| "invalid_prefix_cache_block")?;
             offset += 2;
         } else if flag == EXPERT_SOURCE_FLAG {
             if std::mem::replace(&mut expert_source, true) {
                 return Err("duplicate_expert_source");
             }
-            options.expert_source =
-                leleka_runtime::backend::ExpertSource::parse(value()?).ok_or("invalid_expert_source")?;
+            options.expert_source = leleka_runtime::backend::ExpertSource::parse(value()?)
+                .ok_or("invalid_expert_source")?;
             offset += 2;
         } else if flag == PUBLIC_EVALUATION_OUTPUT_FLAG {
             let end = offset
@@ -1229,8 +1263,19 @@ mod original_serve_operator_tests {
             "/a.json",
         ]))
         .unwrap();
-        assert_eq!(options.expert_source, leleka_runtime::backend::ExpertSource::Mapped);
-        assert_eq!(rest, args(&["--kar-archive-file", "/a.kar", "--kar-provenance", "/a.json"]));
+        assert_eq!(
+            options.expert_source,
+            leleka_runtime::backend::ExpertSource::Mapped
+        );
+        assert_eq!(
+            rest,
+            args(&[
+                "--kar-archive-file",
+                "/a.kar",
+                "--kar-provenance",
+                "/a.json"
+            ])
+        );
         for bad in [
             args(&["--expert-source"]),
             args(&["--expert-source", "copy"]),
@@ -1303,12 +1348,18 @@ mod original_serve_operator_tests {
     fn kv_format_and_resident_window_are_consumed() {
         let (_, options, rest) =
             operator_original_serve(&args(&["--kv", "int8", "--kv-resident", "20480"])).unwrap();
-        assert_eq!(options.kv_format, Some(leleka_runtime::memory_plan::KvFormat::Int8));
+        assert_eq!(
+            options.kv_format,
+            Some(leleka_runtime::memory_plan::KvFormat::Int8)
+        );
         assert_eq!(options.kv_resident, Some(20_480));
         assert!(rest.is_empty());
         // parsed here, refused by the stack (no sealed owner): the Original spellings
         let (_, options, _) = operator_original_serve(&args(&["--kv", "q4"])).unwrap();
-        assert_eq!(options.kv_format, Some(leleka_runtime::memory_plan::KvFormat::Q4_0));
+        assert_eq!(
+            options.kv_format,
+            Some(leleka_runtime::memory_plan::KvFormat::Q4_0)
+        );
     }
 
     #[test]

@@ -68,7 +68,10 @@ pub fn record(name: &'static str, elapsed: Duration) {
             .map_or(0, |d| d.as_millis());
         leleka_obs::trace_msg(
             "api",
-            &format!("stage {name} {:.3} t_unix_ms={unix_ms}", elapsed.as_secs_f64() * 1000.0),
+            &format!(
+                "stage {name} {:.3} t_unix_ms={unix_ms}",
+                elapsed.as_secs_f64() * 1000.0
+            ),
         );
     }
 }

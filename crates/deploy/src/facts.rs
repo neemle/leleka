@@ -547,6 +547,26 @@ mod linux {
     }
 }
 
+/// Is a process whose command line names `kar_holder` alive? (`/proc/*/cmdline`; the lab holder is `python3 .../kar_holder2.py`.)
+#[cfg(target_os = "linux")]
+fn lab_holder_running() -> bool {
+    let me = std::process::id().to_string();
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n != me))
+        .any(|entry| {
+            std::fs::read(entry.path().join("cmdline"))
+                .is_ok_and(|bytes| bytes.split(|&b| b == 0).any(|arg| arg.windows(10).any(|w| w == b"kar_holder")))
+        })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lab_holder_running() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -643,24 +663,4 @@ mod tests {
         assert!(!env.contains_key("bad key"));
         assert!(!env.contains_key("export X"));
     }
-}
-
-/// Is a process whose command line names `kar_holder` alive? (`/proc/*/cmdline`; the lab holder is `python3 .../kar_holder2.py`.)
-#[cfg(target_os = "linux")]
-fn lab_holder_running() -> bool {
-    let me = std::process::id().to_string();
-    std::fs::read_dir("/proc")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n != me))
-        .any(|entry| {
-            std::fs::read(entry.path().join("cmdline"))
-                .is_ok_and(|bytes| bytes.split(|&b| b == 0).any(|arg| arg.windows(10).any(|w| w == b"kar_holder")))
-        })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn lab_holder_running() -> bool {
-    false
 }

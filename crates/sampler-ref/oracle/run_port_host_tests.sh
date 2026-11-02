@@ -9,6 +9,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
+# Git Bash on Windows: the paths written into the generated Cargo.toml must be C:/... (cargo.exe does not read /c/...)
+if command -v cygpath >/dev/null 2>&1; then root=$(cygpath -m "$root"); fi
 work=${TMPDIR:-/tmp}/leleka_port_host_tests.$$
 mkdir -p "$work/src"
 cat > "$work/Cargo.toml" <<TOML

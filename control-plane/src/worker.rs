@@ -170,7 +170,10 @@ pub enum Control {
     Load { reply: LoadReply },
     /// Change the inference settings of the running engine (a JSON document); the answer is the effective settings, or
     /// the HTTP status and message of the refusal.
-    Reconfigure { settings: String, reply: oneshot::Sender<Result<String, (u16, String)>> },
+    Reconfigure {
+        settings: String,
+        reply: oneshot::Sender<Result<String, (u16, String)>>,
+    },
 }
 
 /// Answer a reconfigure that reached a worker which cannot do it.

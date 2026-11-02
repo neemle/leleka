@@ -98,7 +98,10 @@ struct StatusResponse {
 }
 
 pub fn router(state: AppState) -> Router {
-    let observe = crate::request_log::Observe { model: state.model.clone(), memory: state.memory.clone() };
+    let observe = crate::request_log::Observe {
+        model: state.model.clone(),
+        memory: state.memory.clone(),
+    };
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -130,10 +133,13 @@ pub fn router(state: AppState) -> Router {
                     crate::lifecycle::admit,
                 ))
                 .layer(middleware::from_fn_with_state(
-                state.monitor.clone(),
-                crate::request_monitor::capture,
-            ))
-                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
+                    state.monitor.clone(),
+                    crate::request_monitor::capture,
+                ))
+                .layer(middleware::from_fn_with_state(
+                    observe.clone(),
+                    crate::request_log::observe,
+                )),
         )
         .route(
             "/v1/responses/input_tokens",
@@ -150,10 +156,13 @@ pub fn router(state: AppState) -> Router {
                     crate::lifecycle::admit,
                 ))
                 .layer(middleware::from_fn_with_state(
-                state.monitor.clone(),
-                crate::request_monitor::capture,
-            ))
-                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
+                    state.monitor.clone(),
+                    crate::request_monitor::capture,
+                ))
+                .layer(middleware::from_fn_with_state(
+                    observe.clone(),
+                    crate::request_log::observe,
+                )),
         )
         .route(
             "/v1/messages/count_tokens",
@@ -173,10 +182,13 @@ pub fn router(state: AppState) -> Router {
                 ))
                 .layer(middleware::from_fn(crate::messages::protocol))
                 .layer(middleware::from_fn_with_state(
-                state.monitor.clone(),
-                crate::request_monitor::capture,
-            ))
-                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
+                    state.monitor.clone(),
+                    crate::request_monitor::capture,
+                ))
+                .layer(middleware::from_fn_with_state(
+                    observe.clone(),
+                    crate::request_log::observe,
+                )),
         )
         .route("/api/requests", get(crate::server_api::api_requests))
         .route("/admin/lifecycle", get(lifecycle_status))
@@ -266,9 +278,17 @@ async fn resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
 
 /// `GET /metrics`: the native JSON document, or its Prometheus text exposition (`?format=prometheus`, or an `Accept` that asks
 /// for `text/plain` / OpenMetrics, as a Prometheus scraper sends). `?requests=all` lists every kept generation, not the last 12.
-async fn metrics(State(state): State<AppState>, RawQuery(query): RawQuery, headers: HeaderMap) -> Response {
-    let accept = headers.get(axum::http::header::ACCEPT).and_then(|v| v.to_str().ok());
-    let all = query.as_deref().is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
+async fn metrics(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let accept = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok());
+    let all = query
+        .as_deref()
+        .is_some_and(|q| q.split('&').any(|pair| pair == "requests=all"));
     let document = metrics_document(&state, all).await;
     if crate::prometheus::wanted(query.as_deref(), accept) {
         let mut response = crate::prometheus::render(&document).into_response();
@@ -303,11 +323,17 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
     let engine_state = if worker.state != WorkerState::Ready {
         serde_json::to_value(worker.state).unwrap_or(serde_json::Value::Null)
     } else if busy {
-        serde_json::json!(if phase == Some("prefill") { "reading" } else { "generating" })
+        serde_json::json!(if phase == Some("prefill") {
+            "reading"
+        } else {
+            "generating"
+        })
     } else {
         serde_json::json!("idle")
     };
-    let elapsed_ms = generation.active_since.map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
+    let elapsed_ms = generation
+        .active_since
+        .map(|start| start.elapsed().as_millis().min(u64::MAX as u128) as u64);
     let live = serde_json::json!({
         "state": engine_state,
         "active": busy,
@@ -370,10 +396,18 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
 /// The supervisor's own account (`LELEKA_STATUS_FILE`, set by `leleka run`): restarts and uptime of the service. `null` when this
 /// process was not started by a supervisor, or the file cannot be read.
 fn supervisor_block() -> serde_json::Value {
-    let Some(path) = std::env::var_os("LELEKA_STATUS_FILE") else { return serde_json::Value::Null };
-    let Ok(text) = std::fs::read_to_string(path) else { return serde_json::Value::Null };
-    let Ok(status) = serde_json::from_str::<serde_json::Value>(&text) else { return serde_json::Value::Null };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let Some(path) = std::env::var_os("LELEKA_STATUS_FILE") else {
+        return serde_json::Value::Null;
+    };
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return serde_json::Value::Null;
+    };
+    let Ok(status) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return serde_json::Value::Null;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     serde_json::json!({
         "phase": status["phase"],
         "restarts_total": status["restarts_total"],

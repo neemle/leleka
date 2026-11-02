@@ -1282,7 +1282,7 @@ fn profiles_and_usage_commands() {
         .output()
         .unwrap();
     let profile: Profile = serde_json::from_slice(&show.stdout).unwrap();
-    assert_eq!(profile.context_tokens, 8192);
+    assert_eq!(profile.context_tokens, 262144, "the shipped laptop profile is the owner's 256k workload (crates/deploy/src/profile.rs)");
     let bad = Process::new(LELEKA)
         .args(["up", "--bogus"])
         .output()

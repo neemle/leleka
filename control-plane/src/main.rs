@@ -926,7 +926,9 @@ async fn serve(config_path: Option<&Path>) -> Result<(), Box<dyn std::error::Err
             config.cors_origins.clone(),
         )),
         trusted_origins: Arc::new(config.trusted_origins.clone()),
-        monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(config.api_monitor)),
+        monitor: Arc::new(strata_control::request_monitor::RequestMonitor::new(
+            config.api_monitor,
+        )),
         ..Default::default()
     };
     if !config.mcp_servers.is_empty() {
@@ -1140,7 +1142,8 @@ async fn shutdown_signal() {
     #[cfg(windows)]
     {
         // Ctrl-Break is how `leleka run` stops its children on Windows (they run in their own process groups).
-        let mut break_signal = tokio::signal::windows::ctrl_break().expect("install Ctrl-Break handler");
+        let mut break_signal =
+            tokio::signal::windows::ctrl_break().expect("install Ctrl-Break handler");
         tokio::select! {
             result = tokio::signal::ctrl_c() => { result.expect("install Ctrl-C handler"); },
             _ = break_signal.recv() => {},

@@ -1714,7 +1714,6 @@ mod tests {
     }
 
     #[cfg(unix)] // archive preparation is an offline Unix tool
-
     #[tokio::test]
     async fn prepares_and_verifies_manifest_pinned_sharded_preview() {
         let directory =
@@ -1861,7 +1860,6 @@ mod tests {
     }
 
     #[cfg(unix)] // archive preparation is an offline Unix tool
-
     #[test]
     fn streamed_preparation_keeps_unsplittable_tensors_exact() {
         let directory =
@@ -1916,7 +1914,6 @@ mod tests {
     }
 
     #[cfg(unix)] // archive preparation is an offline Unix tool
-
     #[test]
     fn selected_overlay_reconstructs_source_and_cleans_staging() {
         let directory = std::env::temp_dir().join(format!("strata-overlay-{}", std::process::id()));
@@ -2017,7 +2014,6 @@ mod tests {
     }
 
     #[cfg(unix)] // archive preparation is an offline Unix tool
-
     #[test]
     fn streamed_sharded_archive_roundtrips_partitioned_tensor_records() {
         let directory =
@@ -2097,7 +2093,6 @@ mod tests {
     }
 
     #[cfg(unix)] // archive preparation is an offline Unix tool
-
     #[test]
     fn ple_partition_policy_is_versioned_and_verified() {
         let directory = std::env::temp_dir().join(format!(

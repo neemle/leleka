@@ -190,7 +190,11 @@ async fn prepare(
     let prompt = match &request.prompt_text {
         // The HTTP layer produced the ids from this very text; the engine is given the text if the ids still decode to it
         // (a table walk over the ids, well under a millisecond for a whole conversation).
-        Some(text) if config.tokenizer.decodes_to(&request.token_ids, text.as_bytes()) => {
+        Some(text)
+            if config
+                .tokenizer
+                .decodes_to(&request.token_ids, text.as_bytes()) =>
+        {
             text.to_string()
         }
         // Control-token text inside a message travels marked (`LiteralMarks`), and the engine reads the marks
@@ -260,7 +264,10 @@ pub async fn run_backend_worker(
         .await;
         // Fail what queued up while the engine was away; nothing is replayed.
         while let Ok(command) = requests.try_recv() {
-            command.request.obs.error("worker is restarting; request was not replayed");
+            command
+                .request
+                .obs
+                .error("worker is restarting; request was not replayed");
             command.request.obs.finalize();
             send_failure(
                 command.result,
@@ -282,8 +289,16 @@ pub async fn run_backend_worker(
                 Ok(Ok(_)) => crate::elog!(
                     "the engine returned a load result that does not match the request"
                 ),
-                Ok(Err(error)) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
-                Err(error) => leleka_obs::info("api", "engine_wait", &[("reason", error.to_string().as_str().into())]),
+                Ok(Err(error)) => leleka_obs::info(
+                    "api",
+                    "engine_wait",
+                    &[("reason", error.to_string().as_str().into())],
+                ),
+                Err(error) => leleka_obs::info(
+                    "api",
+                    "engine_wait",
+                    &[("reason", error.to_string().as_str().into())],
+                ),
             }
             let retry = tokio::time::sleep(config.attach_retry);
             tokio::pin!(retry);
@@ -414,13 +429,22 @@ pub async fn run_backend_worker(
 /// Copy the engine's prefix-cache summary into the view the status endpoint reads.
 async fn refresh_prefix_view(engine: &Engine, config: &BackendWorkerConfig) {
     if let Some(view) = &config.prefix_view {
-        let summary = on_engine(engine, |backend| backend.prefix_cache_summary()).await.ok().flatten();
+        let summary = on_engine(engine, |backend| backend.prefix_cache_summary())
+            .await
+            .ok()
+            .flatten();
         view.set(summary);
     }
     if let Some(view) = &config.memory_view {
-        let report = on_engine(engine, |backend| backend.memory_report()).await.ok().flatten();
+        let report = on_engine(engine, |backend| backend.memory_report())
+            .await
+            .ok()
+            .flatten();
         view.set(report);
-        let telemetry = on_engine(engine, |backend| backend.telemetry_report()).await.ok().flatten();
+        let telemetry = on_engine(engine, |backend| backend.telemetry_report())
+            .await
+            .ok()
+            .flatten();
         view.set_telemetry(telemetry);
     }
 }
@@ -794,7 +818,9 @@ async fn conclude(
                 }
                 None => {
                     status.write().await.metrics.fail();
-                    fail_command(command, "the engine cancelled the generation without a request".to_owned(),
+                    fail_command(
+                        command,
+                        "the engine cancelled the generation without a request".to_owned(),
                     )
                     .await;
                 }

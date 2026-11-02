@@ -72,7 +72,9 @@ struct Record {
 }
 
 fn now_unix() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 fn seconds(since: Instant) -> f64 {
@@ -128,7 +130,12 @@ impl Record {
         if let Some(choices) = event.get("choices").and_then(Value::as_array) {
             if let Some(delta) = choices.first().and_then(|choice| choice.get("delta")) {
                 self.add_output(delta.get("content").and_then(Value::as_str));
-                self.add_reasoning(delta.get("reasoning_content").or_else(|| delta.get("reasoning")).and_then(Value::as_str));
+                self.add_reasoning(
+                    delta
+                        .get("reasoning_content")
+                        .or_else(|| delta.get("reasoning"))
+                        .and_then(Value::as_str),
+                );
             }
             if let Some(usage) = event.get("usage").filter(|u| u.is_object()) {
                 self.usage = Some(usage.clone());
@@ -148,12 +155,19 @@ impl Record {
             }
             Some("message_delta") => {
                 if let Some(update) = event.get("usage").and_then(Value::as_object) {
-                    let mut merged = self.usage.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
+                    let mut merged = self
+                        .usage
+                        .as_ref()
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
                     merged.extend(update.clone());
                     self.usage = Some(Value::Object(merged));
                 }
             }
-            Some("response.output_text.delta") => self.add_output(event.get("delta").and_then(Value::as_str)),
+            Some("response.output_text.delta") => {
+                self.add_output(event.get("delta").and_then(Value::as_str))
+            }
             Some("response.reasoning_text.delta" | "response.reasoning_summary_text.delta") => {
                 self.add_reasoning(event.get("delta").and_then(Value::as_str));
             }
@@ -163,9 +177,16 @@ impl Record {
                 }
             }
             Some("response.failed") => {
-                self.error = Some(event.pointer("/response/error").cloned().unwrap_or_else(|| event.clone()));
+                self.error = Some(
+                    event
+                        .pointer("/response/error")
+                        .cloned()
+                        .unwrap_or_else(|| event.clone()),
+                );
             }
-            Some("error") => self.error = Some(event.get("error").cloned().unwrap_or_else(|| event.clone())),
+            Some("error") => {
+                self.error = Some(event.get("error").cloned().unwrap_or_else(|| event.clone()))
+            }
             _ => {}
         }
     }
@@ -181,14 +202,21 @@ impl Record {
         // Chat Completions
         if let Some(message) = body.pointer("/choices/0/message") {
             self.add_output(message.get("content").and_then(Value::as_str));
-            self.add_reasoning(message.get("reasoning_content").or_else(|| message.get("reasoning")).and_then(Value::as_str));
+            self.add_reasoning(
+                message
+                    .get("reasoning_content")
+                    .or_else(|| message.get("reasoning"))
+                    .and_then(Value::as_str),
+            );
         }
         // Messages
         if let Some(blocks) = body.get("content").and_then(Value::as_array) {
             for block in blocks {
                 match block.get("type").and_then(Value::as_str) {
                     Some("text") => self.add_output(block.get("text").and_then(Value::as_str)),
-                    Some("thinking") => self.add_reasoning(block.get("thinking").and_then(Value::as_str)),
+                    Some("thinking") => {
+                        self.add_reasoning(block.get("thinking").and_then(Value::as_str))
+                    }
                     _ => {}
                 }
             }
@@ -196,7 +224,11 @@ impl Record {
         // Responses
         if let Some(items) = body.get("output").and_then(Value::as_array) {
             for item in items {
-                let parts = item.get("content").and_then(Value::as_array).into_iter().flatten();
+                let parts = item
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten();
                 match item.get("type").and_then(Value::as_str) {
                     Some("message") => {
                         for part in parts {
@@ -206,7 +238,12 @@ impl Record {
                         }
                     }
                     Some("reasoning") => {
-                        for part in parts.chain(item.get("summary").and_then(Value::as_array).into_iter().flatten()) {
+                        for part in parts.chain(
+                            item.get("summary")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten(),
+                        ) {
                             self.add_reasoning(part.get("text").and_then(Value::as_str));
                         }
                     }
@@ -259,7 +296,10 @@ impl Record {
         put("queue_s", Value::Null);
         put("load_s", Value::Null);
         put("first_token_s", json!(self.first_token_s));
-        put("wallclock_s", json!(self.wallclock_s.unwrap_or_else(|| seconds(self.clock))));
+        put(
+            "wallclock_s",
+            json!(self.wallclock_s.unwrap_or_else(|| seconds(self.clock))),
+        );
         if let Some(status) = self.http_status {
             put("http_status", json!(status));
         }
@@ -301,7 +341,10 @@ pub struct RequestMonitor {
 
 impl RequestMonitor {
     pub fn new(enabled: bool) -> Self {
-        Self { enabled, records: Mutex::new(VecDeque::new()) }
+        Self {
+            enabled,
+            records: Mutex::new(VecDeque::new()),
+        }
     }
 
     pub fn enabled(&self) -> bool {
@@ -319,7 +362,11 @@ impl RequestMonitor {
         let record = Arc::new(Mutex::new(Record {
             id: uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
             path: path.to_owned(),
-            model: request.get("model").filter(|m| m.is_string()).cloned().unwrap_or(Value::Null),
+            model: request
+                .get("model")
+                .filter(|m| m.is_string())
+                .cloned()
+                .unwrap_or(Value::Null),
             started_at: now_unix(),
             state: "queued",
             outcome: None,
@@ -357,13 +404,26 @@ impl RequestMonitor {
 
     /// Newest first, without prompts and answers.
     pub fn summaries(&self) -> Vec<Value> {
-        let records: Vec<Shared> = self.records.lock().map(|r| r.iter().rev().cloned().collect()).unwrap_or_default();
-        records.iter().filter_map(|record| record.lock().ok().map(|r| r.render(false))).collect()
+        let records: Vec<Shared> = self
+            .records
+            .lock()
+            .map(|r| r.iter().rev().cloned().collect())
+            .unwrap_or_default();
+        records
+            .iter()
+            .filter_map(|record| record.lock().ok().map(|r| r.render(false)))
+            .collect()
     }
 
     /// One whole record, `None` once it was evicted (or never existed).
     pub fn detail(&self, id: &str) -> Option<Value> {
-        let record = self.records.lock().ok()?.iter().find(|r| r.lock().is_ok_and(|r| r.id == id))?.clone();
+        let record = self
+            .records
+            .lock()
+            .ok()?
+            .iter()
+            .find(|r| r.lock().is_ok_and(|r| r.id == id))?
+            .clone();
         let rendered = record.lock().ok()?.render(true);
         Some(rendered)
     }
@@ -380,11 +440,15 @@ struct Tap {
 impl Tap {
     fn absorb(&mut self, chunk: &[u8]) {
         self.pending.extend_from_slice(chunk);
-        let Ok(mut record) = self.record.lock() else { return };
+        let Ok(mut record) = self.record.lock() else {
+            return;
+        };
         while let Some(newline) = self.pending.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = self.pending.drain(..=newline).collect();
             let line = String::from_utf8_lossy(&line);
-            let Some(data) = line.trim_end_matches(['\r', '\n']).strip_prefix("data:") else { continue };
+            let Some(data) = line.trim_end_matches(['\r', '\n']).strip_prefix("data:") else {
+                continue;
+            };
             let data = data.trim();
             if data.is_empty() || data == "[DONE]" || data.len() > LINE_LIMIT {
                 continue;
@@ -438,12 +502,17 @@ impl Drop for Tap {
 }
 
 fn too_large() -> Response {
-    let body = json!({"error": {"message": "request body too large", "type": "invalid_request_error"}});
+    let body =
+        json!({"error": {"message": "request body too large", "type": "invalid_request_error"}});
     (StatusCode::PAYLOAD_TOO_LARGE, axum::Json(body)).into_response()
 }
 
 /// Middleware for the generation routes: record the request and its answer when the monitor is on; a no-op otherwise.
-pub async fn capture(State(monitor): State<Arc<RequestMonitor>>, request: Request, next: Next) -> Response {
+pub async fn capture(
+    State(monitor): State<Arc<RequestMonitor>>,
+    request: Request,
+    next: Next,
+) -> Response {
     if !monitor.enabled {
         return next.run(request).await;
     }
@@ -453,7 +522,9 @@ pub async fn capture(State(monitor): State<Arc<RequestMonitor>>, request: Reques
         return too_large();
     };
     let record = monitor.begin(&path, &bytes);
-    let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+    let response = next
+        .run(Request::from_parts(parts, Body::from(bytes)))
+        .await;
     let (mut parts, body) = response.into_parts();
     if let Ok(mut r) = record.lock() {
         r.http_status = Some(parts.status.as_u16());
@@ -464,7 +535,12 @@ pub async fn capture(State(monitor): State<Arc<RequestMonitor>>, request: Reques
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("text/event-stream"));
     if streaming {
-        let tap = Tap { inner: body.into_data_stream(), record, pending: Vec::new(), done: false };
+        let tap = Tap {
+            inner: body.into_data_stream(),
+            record,
+            pending: Vec::new(),
+            done: false,
+        };
         return Response::from_parts(parts, Body::from_stream(tap));
     }
     match axum::body::to_bytes(body, RESPONSE_LIMIT).await {
@@ -485,7 +561,11 @@ pub async fn capture(State(monitor): State<Arc<RequestMonitor>>, request: Reques
                 r.settle(Some("disconnected"));
             }
             crate::elog!("request monitor: could not read a response body: {error}");
-            (StatusCode::INTERNAL_SERVER_ERROR, "response body unavailable").into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "response body unavailable",
+            )
+                .into_response()
         }
     }
 }
@@ -495,7 +575,10 @@ mod tests {
     use super::*;
 
     fn record() -> Shared {
-        RequestMonitor::new(true).begin("/v1/chat/completions", br#"{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}"#)
+        RequestMonitor::new(true).begin(
+            "/v1/chat/completions",
+            br#"{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}"#,
+        )
     }
 
     #[test]
@@ -503,7 +586,10 @@ mod tests {
         let monitor = RequestMonitor::new(true);
         let shared = monitor.begin("/v1/responses", br#"{"model":"qwen","stream":false,"text":{"format":{"type":"json_object"}},"input":"hi"}"#);
         let r = shared.lock().unwrap();
-        assert_eq!((r.model.clone(), r.stream, r.state), (json!("qwen"), false, "queued"));
+        assert_eq!(
+            (r.model.clone(), r.stream, r.state),
+            (json!("qwen"), false, "queued")
+        );
         assert_eq!(r.response_format, json!("json_object"));
         assert!(r.input.contains("\"input\": \"hi\""), "{}", r.input);
         assert_eq!(r.id.len(), 12);
@@ -520,18 +606,28 @@ mod tests {
         assert_eq!(r.state, "generating");
         assert!(r.first_token_s.is_some());
         r.absorb_event(&json!({"choices": [{"delta": {"content": "lo", "reasoning_content": "think"}}], "usage": {"completion_tokens": 2}}));
-        r.absorb_event(&json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "!"}}));
+        r.absorb_event(
+            &json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "!"}}),
+        );
         r.absorb_event(&json!({"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "+"}}));
         r.absorb_event(&json!({"type": "response.output_text.delta", "delta": "?"}));
         r.absorb_event(&json!({"type": "response.reasoning_text.delta", "delta": "-"}));
-        assert_eq!((r.output.as_str(), r.reasoning.as_str()), ("Hello!?", "think+-"));
+        assert_eq!(
+            (r.output.as_str(), r.reasoning.as_str()),
+            ("Hello!?", "think+-")
+        );
         assert_eq!(r.usage, Some(json!({"completion_tokens": 2})));
         r.absorb_event(&json!({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}));
         r.absorb_event(&json!({"type": "message_delta", "usage": {"output_tokens": 7}}));
-        assert_eq!(r.usage, Some(json!({"input_tokens": 9, "output_tokens": 7})));
+        assert_eq!(
+            r.usage,
+            Some(json!({"input_tokens": 9, "output_tokens": 7}))
+        );
         r.absorb_event(&json!({"type": "response.completed", "response": {"usage": {"input_tokens": 3, "output_tokens": 4, "total_tokens": 7}}}));
         assert_eq!(r.usage.as_ref().unwrap()["total_tokens"], 7);
-        r.absorb_event(&json!({"type": "response.failed", "response": {"error": {"message": "boom"}}}));
+        r.absorb_event(
+            &json!({"type": "response.failed", "response": {"error": {"message": "boom"}}}),
+        );
         assert_eq!(r.error, Some(json!({"message": "boom"})));
         r.settle(None);
         assert_eq!(r.state, "error");
@@ -544,13 +640,23 @@ mod tests {
         let responses = json!({"object": "response", "output": [
             {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "x"}], "summary": [{"text": "y"}]},
             {"type": "message", "content": [{"type": "output_text", "text": "C"}]}], "usage": {"output_tokens": 3}});
-        for (body, output, reasoning) in [(chat, "A", "r"), (messages, "B", "t"), (responses, "C", "xy")] {
+        for (body, output, reasoning) in [
+            (chat, "A", "r"),
+            (messages, "B", "t"),
+            (responses, "C", "xy"),
+        ] {
             let shared = record();
             let mut r = shared.lock().unwrap();
             r.absorb_response(&body);
             r.settle(None);
-            assert_eq!((r.output.as_str(), r.reasoning.as_str(), r.state), (output, reasoning, "completed"));
-            assert_eq!(serde_json::from_str::<Value>(r.response.as_ref().unwrap()).unwrap(), body);
+            assert_eq!(
+                (r.output.as_str(), r.reasoning.as_str(), r.state),
+                (output, reasoning, "completed")
+            );
+            assert_eq!(
+                serde_json::from_str::<Value>(r.response.as_ref().unwrap()).unwrap(),
+                body
+            );
             assert!(r.usage.is_some());
         }
     }

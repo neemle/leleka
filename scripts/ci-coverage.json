@@ -1,0 +1,43 @@
+{
+ "_comment": "Read by scripts/check-ci-coverage.py (CI job 'Product' and check-local.sh --product). Every workspace member appears exactly once. 'tested' = built and cargo-tested by a CI step that names it; 'typechecked' = cargo check only; 'exempt' = deliberately not covered, with the reason. Adding a crate to the workspace without a line here fails CI. What a green CI cannot prove: docs/ci-audit.md.",
+ "tested": [
+  "leleka-backend-api",
+  "leleka-tokenizer",
+  "leleka-quant-core",
+  "leleka-context",
+  "leleka-sampler-ref",
+  "leleka-serving-policy",
+  "leleka-offline-tools",
+  "leleka-experimental-ref",
+  "leleka-model-format",
+  "leleka-deploy",
+  "leleka-memory",
+  "leleka-runtime-client",
+  "strata-control",
+  "strata-desktop-core",
+  "leleka-cuda-driver",
+  "leleka-runtime",
+  "leleka-native-cpu-expert",
+  "leleka-cpu-kernels",
+  "leleka-cpu-sys",
+  "leleka-cpu-worker",
+  "leleka-gguf",
+  "leleka-gptoss",
+  "leleka-gptoss-igpu",
+  "leleka-harmony",
+  "leleka-igpu",
+  "leleka-kar-codec",
+  "leleka-igpu-worker",
+  "leleka-shm",
+  "leleka-openvino",
+  "leleka-npu-service",
+  "leleka-gptoss-npu",
+  "leleka-npu-worker",
+  "leleka-gpu-npu-worker",
+  "leleka-obs"
+ ],
+ "typechecked": [],
+ "exempt": {
+  "leleka-libc-shim": "Windows-only (dlopen family -> LoadLibrary for leleka-cuda-driver on Windows); it compiles to nothing on Linux, so no Linux CI step can build it. Covered by the Windows laptop runs recorded in docs/ci-audit.md."
+ }
+}

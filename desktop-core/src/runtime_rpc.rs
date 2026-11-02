@@ -137,9 +137,21 @@ fn snapshot(state: &State) -> proto::Snapshot {
             capabilities_to_proto(&state.capabilities)
         }),
         active_request_id: state.active.clone().unwrap_or_default(),
-        prefix_cache_json: if state.stopping { String::new() } else { state.prefix_cache_json.clone() },
-        memory_json: if state.stopping { String::new() } else { state.memory_json.clone() },
-        telemetry_json: if state.stopping { String::new() } else { state.telemetry_json.clone() },
+        prefix_cache_json: if state.stopping {
+            String::new()
+        } else {
+            state.prefix_cache_json.clone()
+        },
+        memory_json: if state.stopping {
+            String::new()
+        } else {
+            state.memory_json.clone()
+        },
+        telemetry_json: if state.stopping {
+            String::new()
+        } else {
+            state.telemetry_json.clone()
+        },
     }
 }
 fn publish(inner: &Inner, state: &mut State) {
@@ -805,9 +817,16 @@ fn close_admission(inner: &Inner) {
 fn refresh_capabilities(inner: &Inner) {
     // Observations must not wait behind a load/acceptance acknowledgement.
     let (capabilities, summary, memory, telemetry) = match inner.backend.try_lock() {
-        Ok(backend) => (backend.capabilities(), backend.prefix_cache_summary(), backend.memory_report(), backend.telemetry_report()),
+        Ok(backend) => (
+            backend.capabilities(),
+            backend.prefix_cache_summary(),
+            backend.memory_report(),
+            backend.telemetry_report(),
+        ),
         Err(std::sync::TryLockError::WouldBlock) => return,
-        Err(std::sync::TryLockError::Poisoned(_)) => (api::BackendCapabilities::default(), None, None, None),
+        Err(std::sync::TryLockError::Poisoned(_)) => {
+            (api::BackendCapabilities::default(), None, None, None)
+        }
     };
     if let Ok(mut state) = inner.state.lock() {
         // the summary changes with every request; watchers are told about it only through a snapshot they ask for
