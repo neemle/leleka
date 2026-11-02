@@ -112,6 +112,17 @@ fn trace_logprobs()->Option<usize> {
     static TOPK:std::sync::OnceLock<Option<usize>>=std::sync::OnceLock::new();
     *TOPK.get_or_init(||std::env::var("LELEKA_TRACE_LOGPROBS").ok().and_then(|v|v.parse::<usize>().ok()).filter(|k|*k>0))
 }
+/// `LELEKA_TRACE_DRAFT=1`: one line per completed draft (position, accepted row, the draft ids and the IEEE bits of their probabilities). The draft's numerics
+/// are bit-compared across builds and settings by diffing these lines (draft-round identity gate); nothing reads them in production.
+fn trace_draft()->bool {
+    static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+    *ON.get_or_init(||std::env::var("LELEKA_TRACE_DRAFT").is_ok_and(|v|v=="1"))
+}
+fn trace_draft_line(position:i64,accepted_row:usize,c:&DraftCompletion) {
+    if !trace_draft() {return;}
+    let bits:Vec<String>=c.probabilities.iter().map(|p|format!("{:08x}",p.to_bits())).collect();
+    eprintln!("DRAFT position={position} accepted_row={accepted_row} cell={} ids={:?} pbits=[{}]",c.first_cell,c.ids,bits.join(","));
+}
 fn trace_residual()->Option<&'static std::ffi::OsString> {
     static DIR:std::sync::OnceLock<Option<std::ffi::OsString>>=std::sync::OnceLock::new();
     DIR.get_or_init(||std::env::var_os("LELEKA_TRACE_RESIDUAL")).as_ref()
@@ -277,6 +288,7 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
             self.settle_commit()?;
             let finished={let _p=profile::span("draft.finish");self.host.finish_draft()};
             if finished.is_err() {self.failed=true;}
+            if let Ok(c)=&finished {trace_draft_line(position,accepted_row,c);}
             return finished;
         }
         // Serialized: the MTP receipt names the PUBLISHED branch, the commit event completes and the session is
@@ -286,14 +298,19 @@ where R:OriginalVerifyGraphResources<'ctx>+OriginalNativeHeadGraphResources<'ctx
         let selection=window.selection.borrow_mut().take().ok_or(Error::IdentityMismatch);
         let (completed,selection)=match (completed,selection) {(Ok(c),Ok(s))=>(c,s),(Err(e),_)|(_,Err(e))=>return Err(e)};
         let draft={let _p=profile::span("draft.mtp");self.host.draft_committed(completed,selection,position,accepted_row,max_drafts,min_p,coupled)};
-        if draft.is_err() {self.failed=true;}draft
+        if draft.is_err() {self.failed=true;}
+        if let Ok(c)=&draft {trace_draft_line(position,accepted_row,c);}
+        draft
     }
     fn drain_draft(&mut self)->Result<()> {
         let drained=self.host.drain_draft();
         if drained.is_err() {self.failed=true;}drained
     }
     fn draft_first(&mut self,seed:&H::Seed,t:usize,cell:i64,token:i32,max_drafts:usize,min_p:f32,coupled:bool)->Result<DraftCompletion> {
-        self.live()?;self.host.draft_first(seed,t,cell,token,max_drafts,min_p,coupled)
+        self.live()?;
+        let c=self.host.draft_first(seed,t,cell,token,max_drafts,min_p,coupled)?;
+        trace_draft_line(cell,0,&c);
+        Ok(c)
     }
     fn drain_first(&mut self)->Result<()> {self.host.drain_first()}
 }
