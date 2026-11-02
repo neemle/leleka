@@ -116,6 +116,8 @@ pub async fn main_native(mut args: Vec<String>) -> i32 {
         Command::Down(opts) => down(opts).await,
         Command::Reconfigure(opts, args) => reconfigure(opts, args).await,
         Command::Verify(opts) => verify(opts).await,
+        Command::Logs(opts, args) => crate::logview::run_logs(&opts, &args),
+        Command::Report(opts, args) => crate::logview::run_report(&opts, &args),
         Command::Service(action, opts) => crate::winservice::run_native(action, opts).await,
         Command::Run { config, kar_fd } => {
             supervisor::run(supervisor::Options { config, kar_fd }).await
@@ -492,6 +494,7 @@ async fn status(opts: UpOptions) -> i32 {
         }
         None => None,
     };
+    let requests = crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms());
     print_status(
         opts.json,
         ready,
@@ -500,10 +503,12 @@ async fn status(opts: UpOptions) -> i32 {
         gateway.as_ref(),
         expert_tier.as_ref(),
         &paths.run_dir().display().to_string(),
+        requests.as_deref(),
     )
 }
 
 /// The `leleka status` output from the pieces gathered on this host or through the WSL bridge. Exit code 1 when not ready.
+#[allow(clippy::too_many_arguments)]
 pub fn print_status(
     json: bool,
     ready: bool,
@@ -512,6 +517,7 @@ pub fn print_status(
     gateway: Option<&Value>,
     expert_tier: Option<&crate::expert_profile::TierReport>,
     run_dir: &str,
+    requests: Option<&str>,
 ) -> i32 {
     let machine = gateway.map(|g| g["machine"].clone()).filter(Value::is_object);
     if json {
@@ -519,7 +525,7 @@ pub fn print_status(
             "{}",
             serde_json::to_string_pretty(
                 &json!({"ready": ready, "unit": unit.as_ref().map(|(_, state)| state), "supervisor": supervisor, "machine": machine,
-                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()), "expert_tier": expert_tier})
+                        "prefix_cache": gateway.map(|g| g["prefix_cache"].clone()), "expert_tier": expert_tier, "requests": requests})
             )
             .expect("serializable")
         );
@@ -535,6 +541,9 @@ pub fn print_status(
         if let Some(tier) = expert_tier {
             println!("{}", tier.line());
         }
+        if let Some(line) = requests {
+            println!("{line}");
+        }
         if let Some(machine) = &machine {
             print!("{}", render_machine(machine));
         } else if ready {
@@ -548,6 +557,11 @@ fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// `3 min`, `2 h 05 min`, `4 days 3 h`: how long ago, for people.
+pub fn age_text(seconds: u64) -> String {
+    duration_text(seconds)
 }
 
 fn duration_text(seconds: u64) -> String {
@@ -944,6 +958,15 @@ async fn verify_quick(opts: &UpOptions) -> i32 {
     }
     let log_bytes = crate::logs::total_bytes(&paths.logs());
     println!("  logs: {} MiB in {} (rotated at {} MiB per file, {} generations)", log_bytes >> 20, paths.logs().display(), config.logs.limit_mib, config.logs.keep);
+    match crate::logview::recent_requests_line(&paths.logs(), leleka_obs::now_ms()) {
+        Some(line) => println!("  {line}"),
+        None => println!("  requests: no request record yet in {} (`leleka logs --source requests`)", paths.logs().join("requests.log").display()),
+    }
+    let recent = crate::logview::recent_requests(&paths.logs(), 200);
+    let failed = recent.iter().filter(|r| matches!(r["fin"].as_str(), Some("error" | "rejected"))).count();
+    if recent.len() >= 10 && failed * 5 > recent.len() {
+        notes.push(format!("{failed} of the last {} requests failed or were rejected: see `leleka logs --level warn --since 1h`", recent.len()));
+    }
     for note in &notes {
         println!("note: {note}");
     }

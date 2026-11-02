@@ -26,6 +26,12 @@ use crate::{
     convert, proto,
 };
 
+/// A failed call to the runtime, as one structured warning (rate limited per event by the log layer): the gRPC code and
+/// the runtime's own short reason, never request content.
+fn log_status(event: &str, status: &tonic::Status) {
+    leleka_obs::warn("runtime-client", event, &[("code", format!("{:?}", status.code()).as_str().into()), ("reason", status.message().into())]);
+}
+
 pub struct GrpcBackend {
     runtime: Handle,
     address: SocketAddr,
@@ -107,10 +113,14 @@ impl GrpcBackend {
     fn snapshot(&mut self) -> Result<proto::Snapshot, api::BackendError> {
         if self.client.is_none() {
             let (address, token) = (self.address, self.token.clone());
-            let client = self
-                .runtime
-                .block_on(RuntimeClient::connect(address, token))
-                .map_err(|status| from_status(&status))?;
+            let client = match self.runtime.block_on(RuntimeClient::connect(address, token)) {
+                Ok(client) => client,
+                Err(status) => {
+                    log_status("connect_failed", &status);
+                    return Err(from_status(&status));
+                }
+            };
+            leleka_obs::info("runtime-client", "connected", &[("engine", address.to_string().as_str().into())]);
             self.client = Some(client);
         }
         let client = self.client.as_mut().expect("client was just set");
@@ -118,6 +128,7 @@ impl GrpcBackend {
             Ok(snapshot) => Ok(snapshot),
             Err(status) => {
                 self.client = None;
+                log_status("snapshot_failed", &status);
                 Err(from_status(&status))
             }
         }
@@ -143,9 +154,21 @@ impl api::Backend for GrpcBackend {
         let probe = self.runtime.block_on(async move {
             let mut client = match existing {
                 Some(client) => client,
-                None => RuntimeClient::connect(address, token).await.ok()?,
+                None => match RuntimeClient::connect(address, token).await {
+                    Ok(client) => client,
+                    Err(status) => {
+                        log_status("probe_failed", &status);
+                        return None;
+                    }
+                },
             };
-            client.snapshot().await.ok()
+            match client.snapshot().await {
+                Ok(snapshot) => Some(snapshot),
+                Err(status) => {
+                    log_status("probe_failed", &status);
+                    None
+                }
+            }
         });
         // the probe is one snapshot read per health tick: keep its prefix-cache summary for `prefix_cache_summary`
         if let Ok(mut cell) = self.memory_report.lock() {
@@ -278,10 +301,10 @@ impl api::Backend for GrpcBackend {
         };
         convert::apply_generation_request(&mut wire, &request);
         let client = self.client.as_mut().expect("snapshot connected the client");
-        let generation = self
-            .runtime
-            .block_on(client.generate(wire))
-            .map_err(|status| from_status(&status))?;
+        let generation = self.runtime.block_on(client.generate(wire)).map_err(|status| {
+            log_status("generate_failed", &status);
+            from_status(&status)
+        })?;
         *self.active.lock().expect("active lock") = Some(ActiveRequest {
             id: request.request_id,
             epoch: attached.epoch,

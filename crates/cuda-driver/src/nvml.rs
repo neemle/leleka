@@ -11,6 +11,12 @@ pub struct NvmlSample {
     pub sm_clock_mhz: Option<u32>,
     pub temp_c: Option<u32>,
     pub name: Option<String>,
+    pub mem_clock_mhz: Option<u32>,
+    /// PCIe throughput over NVML's sampling window (20 ms), KiB/s.
+    pub pcie_tx_kb_s: Option<u32>,
+    pub pcie_rx_kb_s: Option<u32>,
+    /// `nvmlClocksThrottleReason*` bit mask.
+    pub throttle_reasons: Option<u64>,
 }
 
 /// A reusable handle to NVML's device `index`; `None` when the library, the symbols or the device are missing.
@@ -52,7 +58,12 @@ mod imp {
     type GetClock = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
     type GetTemperature = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
     type GetName = unsafe extern "C" fn(*mut c_void, *mut std::ffi::c_char, c_uint) -> c_int;
+    type GetPcie = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c_int;
+    type GetThrottle = unsafe extern "C" fn(*mut c_void, *mut u64) -> c_int;
     const NVML_CLOCK_SM: c_uint = 1;
+    const NVML_CLOCK_MEM: c_uint = 2;
+    const NVML_PCIE_UTIL_TX_BYTES: c_uint = 0;
+    const NVML_PCIE_UTIL_RX_BYTES: c_uint = 1;
     const NVML_TEMPERATURE_GPU: c_uint = 0;
 
     pub(super) struct Handle {
@@ -64,6 +75,8 @@ mod imp {
         power: Option<GetPower>,
         clock: Option<GetClock>,
         temperature: Option<GetTemperature>,
+        pcie: Option<GetPcie>,
+        throttle: Option<GetThrottle>,
         name: Option<String>,
     }
 
@@ -101,6 +114,11 @@ mod imp {
                     let power = symbol(library, c"nvmlDeviceGetPowerUsage").map(|p| std::mem::transmute::<*mut c_void, GetPower>(p));
                     let clock = symbol(library, c"nvmlDeviceGetClockInfo").map(|p| std::mem::transmute::<*mut c_void, GetClock>(p));
                     let temperature = symbol(library, c"nvmlDeviceGetTemperature").map(|p| std::mem::transmute::<*mut c_void, GetTemperature>(p));
+                    let pcie = symbol(library, c"nvmlDeviceGetPcieThroughput").map(|p| std::mem::transmute::<*mut c_void, GetPcie>(p));
+                    // Renamed from ...ClocksThrottleReasons to ...ClocksEventReasons in R535; either answers.
+                    let throttle = symbol(library, c"nvmlDeviceGetCurrentClocksEventReasons")
+                        .or_else(|| symbol(library, c"nvmlDeviceGetCurrentClocksThrottleReasons"))
+                        .map(|p| std::mem::transmute::<*mut c_void, GetThrottle>(p));
                     let get_name = symbol(library, c"nvmlDeviceGetName").map(|p| std::mem::transmute::<*mut c_void, GetName>(p));
                     if init() != 0 {
                         return None;
@@ -117,7 +135,7 @@ mod imp {
                             .then(|| std::ffi::CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned())
                             .filter(|name| !name.is_empty())
                     });
-                    Some(Handle { library, device, index, utilization, memory, power, clock, temperature, name })
+                    Some(Handle { library, device, index, utilization, memory, power, clock, temperature, pcie, throttle, name })
                 }
             })();
             if built.is_none() {
@@ -152,6 +170,23 @@ mod imp {
                 // SAFETY: as above.
                 (unsafe { f(self.device, NVML_TEMPERATURE_GPU, &mut degrees) } == 0).then_some(degrees)
             });
+            let mem_clock_mhz = self.clock.and_then(|f| {
+                let mut mhz: c_uint = 0;
+                // SAFETY: as above.
+                (unsafe { f(self.device, NVML_CLOCK_MEM, &mut mhz) } == 0).then_some(mhz)
+            });
+            let pcie = |counter: c_uint| {
+                self.pcie.and_then(|f| {
+                    let mut kb_s: c_uint = 0;
+                    // SAFETY: as above.
+                    (unsafe { f(self.device, counter, &mut kb_s) } == 0).then_some(kb_s)
+                })
+            };
+            let throttle_reasons = self.throttle.and_then(|f| {
+                let mut mask: u64 = 0;
+                // SAFETY: as above.
+                (unsafe { f(self.device, &mut mask) } == 0).then_some(mask)
+            });
             Some(NvmlSample {
                 index: self.index,
                 util_pct: utilization.gpu,
@@ -162,6 +197,10 @@ mod imp {
                 sm_clock_mhz,
                 temp_c,
                 name: self.name.clone(),
+                mem_clock_mhz,
+                pcie_tx_kb_s: pcie(NVML_PCIE_UTIL_TX_BYTES),
+                pcie_rx_kb_s: pcie(NVML_PCIE_UTIL_RX_BYTES),
+                throttle_reasons,
             })
         }
     }

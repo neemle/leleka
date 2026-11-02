@@ -72,7 +72,7 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
     let command = args.first()?.clone();
     match command.as_str() {
         "doctor" => return Some(doctor(&args[1..]).await),
-        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" => {}
+        "up" | "preflight" | "verify" | "status" | "reconfigure" | "down" | "service" | "logs" | "report" => {}
         _ => return None,
     }
     let have_wsl = wsl_exe().is_some();
@@ -87,7 +87,7 @@ pub async fn dispatch(args: &[String]) -> Option<i32> {
                 Route::Native
             }
         }
-        None if matches!(command.as_str(), "status" | "reconfigure" | "down") && native_service_alive() => Route::Native,
+        None if matches!(command.as_str(), "status" | "reconfigure" | "down" | "logs" | "report") && native_service_alive() => Route::Native,
         None => Route::Wsl,
     };
     if route == Route::Native {
@@ -228,7 +228,7 @@ impl Session {
 
 async fn wsl_route(command: &str, args: &[String]) -> i32 {
     match command {
-        "up" | "preflight" | "verify" => forward(command, args).await,
+        "up" | "preflight" | "verify" | "logs" | "report" => forward(command, args).await,
         "status" => status(args).await,
         "reconfigure" => reconfigure(args).await,
         "down" => down(args).await,
@@ -427,7 +427,7 @@ async fn status(args: &[String]) -> i32 {
                 crate::expert_profile::FileState::from_digest(observed.as_deref(), &expected)
             })
         });
-    print_status(json, ready, None, supervisor, gateway.as_ref(), expert_tier.as_ref(), &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")))
+    print_status(json, ready, None, supervisor, gateway.as_ref(), expert_tier.as_ref(), &linux_to_unc(&session.bridge.distro, &format!("{state_dir}/run")), None)
 }
 
 async fn reconfigure(args: &[String]) -> i32 {

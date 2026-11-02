@@ -334,7 +334,12 @@ impl Governor {
     }
     pub fn log(&self, text: &str) {
         if self.inner.cfg.log {
-            eprintln!("leleka-memory: {text}");
+            // Structured and rate limited like every other line; the lab scripts' bare form under LELEKA_LOG_LEGACY=1.
+            if leleka_obs::settings().legacy {
+                leleka_obs::legacy_line(&format!("leleka-memory: {text}"));
+            } else {
+                leleka_obs::emit_msg(leleka_obs::Level::Info, "memory", "leleka-memory:governor", text);
+            }
         }
     }
 

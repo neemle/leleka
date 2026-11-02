@@ -29,6 +29,18 @@ pub struct Closed {
     pub reason: String,
 }
 
+/// The few figures of the engine's last telemetry and memory reports that explain a slow request: the GPU clock and
+/// temperature, why the driver is holding the clock down, the memory gate's level and the free host RAM.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Brief {
+    pub sm_clock_mhz: Option<u64>,
+    pub temp_c: Option<u64>,
+    /// NVML clocks-throttle-reasons bit mask (0: none).
+    pub throttle: Option<u64>,
+    pub gate: Option<String>,
+    pub ram_available_mib: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct MemoryView {
     latest: RwLock<Option<(Value, Instant)>>,
@@ -72,6 +84,25 @@ impl MemoryView {
             document,
             self.series.snapshot(),
         )
+    }
+
+    /// The headline hardware figures as of the last report (`None` when the engine has reported nothing fresh).
+    pub fn brief(&self) -> Option<Brief> {
+        let telemetry = self.telemetry.read().ok()?;
+        let (document, at) = telemetry.as_ref()?;
+        if at.elapsed() > FRESH_FOR {
+            return None;
+        }
+        let gate = self.latest.read().ok().and_then(|latest| {
+            latest.as_ref().filter(|(_, at)| at.elapsed() <= FRESH_FOR).and_then(|(report, _)| report["gate"]["level"].as_str().map(str::to_owned))
+        });
+        Some(Brief {
+            sm_clock_mhz: document["gpu"]["sm_clock_mhz"].as_u64(),
+            temp_c: document["gpu"]["temp_c"].as_u64(),
+            throttle: document["gpu"]["throttle_reasons"].as_u64(),
+            gate,
+            ram_available_mib: document["ram"]["available_mib"].as_u64(),
+        })
     }
 
     /// For `GET /v1/status` `machine`: the engine's telemetry with its age; a document older than [`FRESH_FOR`] is `null`.

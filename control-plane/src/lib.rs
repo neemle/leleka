@@ -1,4 +1,6 @@
-/// Write one diagnostic line to stderr and ignore any failure.
+/// Write one diagnostic line to stderr and ignore any failure. The line goes through `leleka-obs`: a structured event
+/// (JSON when stderr is a file, key=value on a terminal) with the secret scrub applied and a per-call-site rate limit,
+/// so a loop that fails every few milliseconds cannot fill the disk. `LELEKA_LOG_LEGACY=1` restores the bare lines.
 ///
 /// `eprintln!` panics when stderr cannot be written (a log consumer that went away gives `EPIPE`, a full disk
 /// `ENOSPC`). On the serving path that would kill the worker supervisor or a response task in the middle of a
@@ -8,9 +10,15 @@
 #[macro_export]
 macro_rules! elog {
     ($($arg:tt)*) => {{
-        use ::std::io::Write as _;
-        let mut stderr = ::std::io::stderr().lock();
-        let _ = ::std::writeln!(stderr, $($arg)*);
+        ::leleka_obs::obs_msg!(::leleka_obs::Level::Info, "api", $($arg)*);
+    }};
+}
+
+/// [`elog!`] at warning level: something failed or degraded.
+#[macro_export]
+macro_rules! wlog {
+    ($($arg:tt)*) => {{
+        ::leleka_obs::obs_msg!(::leleka_obs::Level::Warn, "api", $($arg)*);
     }};
 }
 
@@ -88,6 +96,7 @@ pub mod cuda_memory;
 pub mod service_switch;
 
 pub mod queue;
+pub mod request_log;
 
 pub mod sampling;
 

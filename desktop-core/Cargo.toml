@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 leleka-backend-api = { path = "../crates/backend-api" }
+leleka-obs = { path = "../crates/obs" }
 leleka-runtime = { path = "../crates/leleka-runtime" }
 leleka-runtime-client = { path = "../crates/runtime-client" }
 leleka-sampler-ref = { path = "../crates/sampler-ref" }

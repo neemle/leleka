@@ -98,6 +98,7 @@ struct StatusResponse {
 }
 
 pub fn router(state: AppState) -> Router {
+    let observe = crate::request_log::Observe { model: state.model.clone(), memory: state.memory.clone() };
     Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -131,7 +132,8 @@ pub fn router(state: AppState) -> Router {
                 .layer(middleware::from_fn_with_state(
                 state.monitor.clone(),
                 crate::request_monitor::capture,
-            )),
+            ))
+                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
         )
         .route(
             "/v1/responses/input_tokens",
@@ -150,7 +152,8 @@ pub fn router(state: AppState) -> Router {
                 .layer(middleware::from_fn_with_state(
                 state.monitor.clone(),
                 crate::request_monitor::capture,
-            )),
+            ))
+                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
         )
         .route(
             "/v1/messages/count_tokens",
@@ -172,7 +175,8 @@ pub fn router(state: AppState) -> Router {
                 .layer(middleware::from_fn_with_state(
                 state.monitor.clone(),
                 crate::request_monitor::capture,
-            )),
+            ))
+                .layer(middleware::from_fn_with_state(observe.clone(), crate::request_log::observe)),
         )
         .route("/api/requests", get(crate::server_api::api_requests))
         .route("/admin/lifecycle", get(lifecycle_status))
@@ -353,11 +357,28 @@ pub async fn metrics_document(state: &AppState, all_requests: bool) -> serde_jso
         "requests": requests,
         "requests_kept": requests_kept,
         "totals": totals,
+        "api_uptime_s": state.started_at.elapsed().map_or(0, |d| d.as_secs()),
+        "supervisor": supervisor_block(),
         "hardware": hardware,
         "hardware_static": hardware_static,
         "history": history,
         "telemetry": telemetry,
         "time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()),
+    })
+}
+
+/// The supervisor's own account (`LELEKA_STATUS_FILE`, set by `leleka run`): restarts and uptime of the service. `null` when this
+/// process was not started by a supervisor, or the file cannot be read.
+fn supervisor_block() -> serde_json::Value {
+    let Some(path) = std::env::var_os("LELEKA_STATUS_FILE") else { return serde_json::Value::Null };
+    let Ok(text) = std::fs::read_to_string(path) else { return serde_json::Value::Null };
+    let Ok(status) = serde_json::from_str::<serde_json::Value>(&text) else { return serde_json::Value::Null };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    serde_json::json!({
+        "phase": status["phase"],
+        "restarts_total": status["restarts_total"],
+        "uptime_s": status["started_unix"].as_u64().map(|started| now.saturating_sub(started)),
+        "last_restart_reason": status["last_restart_reason"],
     })
 }
 

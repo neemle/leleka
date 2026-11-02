@@ -1,0 +1,12 @@
+[package]
+name = "leleka-obs"
+version = "0.1.0"
+description = "Structured, bounded, redacting event log and small metrics primitives shared by the Leleka processes (std only)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -66,9 +66,9 @@ pub fn record(name: &'static str, elapsed: Duration) {
         let unix_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        crate::elog!(
-            "stage {name} {:.3} t_unix_ms={unix_ms}",
-            elapsed.as_secs_f64() * 1000.0
+        leleka_obs::trace_msg(
+            "api",
+            &format!("stage {name} {:.3} t_unix_ms={unix_ms}", elapsed.as_secs_f64() * 1000.0),
         );
     }
 }
