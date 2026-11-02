@@ -41,3 +41,7 @@ logs/
 
 # Release tarballs made by scripts/package-release.py and build output
 dist/
+
+# The one binary kept in Git: upstream Strata's ranked expert profile (196,632 B, MIT, sha256 8f59b4aa...388975baf), embedded in `leleka`
+# (crates/deploy/src/expert_profile.rs; attribution in crates/deploy/data/expert-profile.NOTICE). Every other *.bin stays ignored.
+!crates/deploy/data/expert-profile.bin

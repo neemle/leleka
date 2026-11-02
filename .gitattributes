@@ -15,3 +15,6 @@ scripts/e2e/codex/delta/** text eol=lf
 # The release packager and the files it copies into the tarball are POSIX shell and systemd text: LF everywhere.
 scripts/release/** text eol=lf
 deploy/rust-runtime/** text eol=lf
+
+# The embedded expert profile is pinned by SHA-256 in the sources: the bytes in the working tree must be the bytes in the index on every platform.
+crates/deploy/data/expert-profile.bin -text binary

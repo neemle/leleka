@@ -744,7 +744,7 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
     if let Some(relative) = profile.expert_profile.as_deref() {
         let pinned = crate::expert_profile::short_digest(crate::expert_profile::expected_digest(profile));
         let path = needs.assets_dir.join(relative).display().to_string();
-        let way_out = "run `leleka up` (it downloads the pinned table and checks the digest), or pass --expert-profile-file PATH offline; --no-expert-tier accepts the slower decode";
+        let way_out = "run `leleka up` (it installs the pinned table that is embedded in the binary, or downloads it, and checks the digest), or pass --expert-profile-file PATH offline; --no-expert-tier accepts the slower decode";
         match &needs.expert_profile {
             Some(ExpertProfileState::Valid) => checks.push(pass(
                 "expert-profile",
@@ -755,7 +755,7 @@ pub fn evaluate(facts: &Facts, profile: &Profile, needs: &Needs) -> Report {
                 "expert-profile",
                 Level::Warn,
                 "VRAM expert tier",
-                format!("OFF until fetched: {path} is not in the assets directory; without the ranked table the engine runs without the VRAM expert tier (much slower)"),
+                format!("OFF until installed: {path} is not in the assets directory; without the ranked table the engine runs without the VRAM expert tier (much slower)"),
                 Some(way_out.into()),
             )),
             Some(ExpertProfileState::WrongDigest) => checks.push(check(
@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(level_of(&report, "expert-profile"), Level::Pass);
         assert!(report.render().contains("ON:") && report.render().contains("8f59b4aa...388975baf"));
         for (state, needle) in [
-            (ExpertProfileState::Absent, "OFF until fetched"),
+            (ExpertProfileState::Absent, "OFF until installed"),
             (ExpertProfileState::WrongDigest, "does not have the pinned sha256"),
             (ExpertProfileState::OptedOut, "--no-expert-tier was given"),
         ] {

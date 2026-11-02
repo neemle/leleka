@@ -46,9 +46,10 @@ UP / PREFLIGHT OPTIONS
                             strict re-derivation (hours-scale); the engine still checks its SHA-256 and every
                             CRC against the pinned digest at each load
   --mtp-pack PATH           import the MTP pack (directory or .tar/.tar.gz of data/mtp-rt) into the assets
-  --expert-profile-file PATH  offline: install this copy of the upstream data/expert-profile.bin (the ranked VRAM
-                            expert tier; sha256 8f59b4aa...388975baf is checked). Without it `up` downloads the
-                            file from its pinned upstream commit and fails closed on any other digest
+  --expert-profile-file PATH  install this copy of the upstream data/expert-profile.bin (the ranked VRAM expert tier;
+                            sha256 8f59b4aa...388975baf is checked) instead of the table embedded in this binary.
+                            Without it `up` installs the embedded table (works offline), downloads it from its
+                            pinned upstream commit only if that fails, and fails closed on any other digest
   --no-expert-tier          run without the ranked VRAM expert tier (much slower decode); status and verify say OFF
   --cublas-dir DIR          use this CUDA 12 cuBLAS directory instead of searching / downloading
   --no-install-cublas       fail instead of downloading cuBLAS 12.9.1.4
