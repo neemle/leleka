@@ -25,6 +25,9 @@ for _ in $(seq 1 240); do
   sleep 5
 done
 if pgrep -u "$USER" -f 'kar_holder2?\.py|single-copy-holder\.py' >/dev/null; then note "window $LABEL: the holder did not end in 20 min, giving up (holder left as it is)"; trap - EXIT; exit 3; fi
+# the file arm needs the archive as a read-only file (what `leleka up` does for kar_source=file: mode 0400; changes its ctime once)
+KAR=$HOME/work/leleka/models/leleka-gates/assets/qwen-iq3-s-l2-v4.kar
+if [ -w "$KAR" ]; then chmod 0400 "$KAR" && note "window $LABEL: chmod 0400 on the KAR archive (file arm; the product's own step; ctime moved once)"; fi
 # the holder's 51.5 GiB must really be gone
 sleep 5
 note "window $LABEL: holder gone, MemAvailable $(awk '/^MemAvailable:/{printf "%d GiB", $2/1048576}' /proc/meminfo); starting"
