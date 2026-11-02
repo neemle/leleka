@@ -526,6 +526,38 @@ fn verify_quick_reports_the_health_of_the_installation_without_reading_the_model
 }
 
 #[test]
+fn a_killed_api_or_gateway_is_restarted_in_place_and_the_engine_is_left_alone() {
+    let fixture = Fixture::new("sidecars");
+    fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));
+    fs::create_dir_all(fixture.fake_dir()).unwrap();
+    let config = fixture.write_state(file_profile());
+    fs::create_dir_all(&fixture.dirs.assets).unwrap();
+    fs::write(fixture.dirs.paths().kar(), b"archive").unwrap();
+    tune(&config, |c| c["health"]["enabled"] = serde_json::json!(false));
+    let mut supervisor = start_supervisor(&fixture, &config, None);
+    let ready = fixture.wait_for("ready", Duration::from_secs(60), |s| s["phase"] == "ready");
+    let (engine, gateway, api) = (
+        ready["engine_pid"].as_u64().unwrap(),
+        ready["gateway_pid"].as_u64().unwrap(),
+        ready["api_pid"].as_u64().unwrap(),
+    );
+    signal(api, "KILL");
+    let after_api = fixture.wait_for("a new API", Duration::from_secs(30), |s| s["api_pid"].as_u64().is_some_and(|p| p != api) && s["phase"] == "ready");
+    assert_eq!(after_api["engine_pid"].as_u64(), Some(engine));
+    assert_eq!(after_api["restarts_total"], 0, "an API restart is not an engine restart");
+    signal(gateway, "KILL");
+    let after_gateway = fixture.wait_for("a new gateway", Duration::from_secs(30), |s| s["gateway_pid"].as_u64().is_some_and(|p| p != gateway));
+    assert_eq!(after_gateway["engine_pid"].as_u64(), Some(engine));
+    let started = Instant::now();
+    while fixture.http_status("/ready") != 200 && started.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(fixture.http_status("/ready"), 200);
+    signal(u64::from(supervisor.id()), "TERM");
+    assert!(wait_exit(&mut supervisor, Duration::from_secs(60)).unwrap().success());
+}
+
+#[test]
 fn an_engine_that_cannot_start_fails_the_service_and_names_the_log() {
     let fixture = Fixture::new("fail");
     fixture.install_fake_binaries(&fixture.dirs.prefix.join("bin"));

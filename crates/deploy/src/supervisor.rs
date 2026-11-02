@@ -805,7 +805,11 @@ impl Supervisor {
             self.paths.logs().display()
         ));
         let mut ready_since = Instant::now();
+        // Gateway and API restarts in a row; like the engine's they are forgotten after a stable period, so that a service that
+        // runs for weeks is not ended by the sixth API crash of the month.
         let (mut gateway_restarts, mut api_restarts) = (0u32, 0u32);
+        let (mut gateway_since, mut api_since) = (Instant::now(), Instant::now());
+        let stable = Duration::from_secs(self.config.restart.stable_after_s);
         // `leleka reconfigure` leaves a request file; look for it once a second.
         let mut requests = tokio::time::interval(Duration::from_secs(1));
         requests.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -870,6 +874,7 @@ impl Supervisor {
                             self.log.line(&format!("health: {why}; restarting the API"));
                             self.restarts_total += 1;
                             self.last_restart = Some((unix_now(), why));
+                            api_since = Instant::now();
                             match self.restart_api(&mut api).await {
                                 Ok(()) => watchdog.reset(),
                                 Err(Flow::Stopped) => break Ok(()),
@@ -891,6 +896,9 @@ impl Supervisor {
                 }
                 status = gateway.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+                    if gateway_since.elapsed() >= stable {
+                        gateway_restarts = 0;
+                    }
                     gateway_restarts += 1;
                     self.log.line(&format!("gateway exited ({text}); restart {gateway_restarts}/3"));
                     if gateway_restarts > 3 {
@@ -901,9 +909,13 @@ impl Supervisor {
                     }
                     gateway = self.spawn("gateway", &self.paths.bin("leleka-daemon"), &daemon_args, &BTreeMap::new(), None)?;
                     self.pids[1] = gateway.id();
+                    gateway_since = Instant::now();
                 }
                 status = api.wait() => {
                     let text = status.map_or_else(|e| e.to_string(), |s| s.to_string());
+                    if api_since.elapsed() >= stable {
+                        api_restarts = 0;
+                    }
                     api_restarts += 1;
                     self.log.line(&format!("API exited ({text}); restart {api_restarts}/5"));
                     if api_restarts > 5 {
@@ -914,6 +926,7 @@ impl Supervisor {
                     }
                     api = self.spawn("api", &self.paths.bin("strata-next"), &api_args, &BTreeMap::new(), None)?;
                     self.pids[2] = api.id();
+                    api_since = Instant::now();
                 }
             }
         };
