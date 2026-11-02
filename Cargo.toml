@@ -5,7 +5,7 @@ default-members = ["crates/backend-api", "crates/cpu-kernels", "crates/cpu-sys",
 
 [workspace.package]
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 rust-version = "1.99"
 
 [workspace.lints.rust]
