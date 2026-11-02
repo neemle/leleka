@@ -1085,7 +1085,8 @@ mod tests {
 
     #[test]
     fn an_inherited_sealed_archive_is_not_counted_twice() {
-        let profile = Profile::builtin("rtx5090-32g").unwrap();
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memfd_extents = crate::profile::MemfdExtents::Full; // the full 55 GB copy; the shipped `ple_only` form needs about 39 GB less
         let mut facts = server_facts();
         // 70 GiB available: not enough to copy the archive and hold the 50 GB expert bank, enough when the
         // parent already holds the sealed archive.

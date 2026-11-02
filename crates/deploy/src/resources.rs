@@ -404,8 +404,11 @@ mod tests {
         }
     }
 
+    /// The full-copy form of the server profile (the shipped profile is `ple_only`; the tests below build that explicitly).
     fn server() -> Profile {
-        Profile::builtin("rtx5090-32g").unwrap()
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memfd_extents = crate::profile::MemfdExtents::Full;
+        profile
     }
     fn laptop() -> Profile {
         Profile::builtin("rtx3080-16g").unwrap()

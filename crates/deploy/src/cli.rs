@@ -19,7 +19,7 @@ USAGE
                                  verification stamps that let a restart skip the hashing (needs a prepared state);
                                  --quick hashes nothing: it reports the health of the installation (stamps, service, disk, logs)
   leleka seal-exec --file PATH [--expect-bytes N] [--sparse-ple] -- COMMAND ARG...
-                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, EXPERIMENTAL)
+                                 copy the archive into a sealed memfd (--sparse-ple: only the byte ranges the serve path reads, as rtx5090-32g does)
                                  and run COMMAND with the descriptor; {FD} in an argument is its number (Linux; for A/B runs outside `leleka run`)
   leleka profiles [show NAME]    list the memory profiles, or print one as JSON
   leleka version

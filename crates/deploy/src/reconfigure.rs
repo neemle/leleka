@@ -546,7 +546,8 @@ mod tests {
             engine: "127.0.0.1:18766".into(),
             daemon: "127.0.0.1:18080".into(),
         };
-        let profile = Profile::builtin("rtx5090-32g").unwrap();
+        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        profile.memfd_extents = crate::profile::MemfdExtents::Full; // the tests describe the full copy; the shipped profile is `ple_only`
         // `up` resolved the dedicated preset's worker count into the environment
         let env = BTreeMap::from([(CPU_WORKERS_ENV.to_owned(), "15".to_owned())]);
         let mut config = RunConfig::new(&dirs, ports, 0, profile.clone(), env);
@@ -686,6 +687,8 @@ mod tests {
     #[test]
     fn the_prefix_cache_can_be_switched_off_and_a_member_alone_turns_it_on() {
         let mut profile = Profile::builtin("rtx5090-32g").unwrap();
+        // a `ple_only` profile refuses an `auto` cache (the freed RAM would be refilled); the full form accepts it
+        profile.memfd_extents = crate::profile::MemfdExtents::Full;
         profile.memory.prefix_cache_mib = None;
         apply_settings(
             &mut profile,

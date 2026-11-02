@@ -67,8 +67,8 @@ impl KarSource {
     }
 }
 
-/// What the sealed memfd of a `kar_source: memfd` profile holds. **Experimental**: `ple_only` is off until its paired A/B passes
-/// (`docs/kar-sparse-memfd.md`, `scripts/e2e/decode/sparse-memfd-ab.sh`).
+/// What the sealed memfd of a `kar_source: memfd` profile holds. `ple_only` is the form of `rtx5090-32g` (one resident copy of every model byte:
+/// the memfd holds only what the serve path reads); `full` keeps the whole archive (docs/kar-sparse-memfd.md, scripts/e2e/decode/single-copy-ab.sh).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemfdExtents {
@@ -708,17 +708,19 @@ mod tests {
     }
 
     fn sparse_server() -> Profile {
-        let mut profile = Profile::builtin("rtx5090-32g").unwrap();
-        profile.memfd_extents = MemfdExtents::PleOnly;
-        profile
+        Profile::builtin("rtx5090-32g").unwrap()
     }
 
     #[test]
-    fn the_sparse_memfd_is_off_by_default_everywhere_and_never_serialized_unless_asked_for() {
+    fn only_the_5090_profile_uses_a_sparse_memfd_and_full_is_never_serialized() {
         for profile in Profile::builtins() {
-            assert_eq!(profile.memfd_extents, MemfdExtents::Full, "{}", profile.name);
-            assert!(!serde_json::to_string(&profile).unwrap().contains("memfd_extents"), "{}", profile.name);
+            let want = if profile.name == "rtx5090-32g" { MemfdExtents::PleOnly } else { MemfdExtents::Full };
+            assert_eq!(profile.memfd_extents, want, "{}", profile.name);
+            assert_eq!(serde_json::to_string(&profile).unwrap().contains("\"memfd_extents\":"), want == MemfdExtents::PleOnly, "{}", profile.name);
         }
+        let mut full = sparse_server();
+        full.memfd_extents = MemfdExtents::Full;
+        assert!(!serde_json::to_string(&full).unwrap().contains("\"memfd_extents\":"));
         let text = serde_json::to_string(&sparse_server()).unwrap();
         assert!(text.contains("\"memfd_extents\":\"ple_only\""), "{text}");
         let back: Profile = serde_json::from_str(&text).unwrap();
@@ -746,13 +748,15 @@ mod tests {
         assert!(error.contains("ple_only") && error.contains("memfd"), "{error}");
         // the same profile in the full form validates with `auto`
         let mut full = Profile::builtin("rtx5090-32g").unwrap();
+        full.memfd_extents = MemfdExtents::Full;
         full.memory.prefix_cache_mib = Some("auto".into());
         full.validate().unwrap();
     }
 
     #[test]
     fn a_sparse_memfd_holds_a_third_of_the_archive_and_lowers_the_ram_the_profile_asks_for() {
-        let full = Profile::builtin("rtx5090-32g").unwrap();
+        let mut full = Profile::builtin("rtx5090-32g").unwrap();
+        full.memfd_extents = MemfdExtents::Full;
         let sparse = sparse_server();
         assert_eq!(full.memfd_bytes(), ARCHIVE_BYTES);
         assert_eq!(sparse.memfd_bytes(), SPARSE_MEMFD_BYTES_ESTIMATE);

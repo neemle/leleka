@@ -418,7 +418,7 @@ pub fn summary(ctx: &Context, config: &crate::config::RunConfig) {
                 "a sealed memfd ({} of RAM held for the life of the service{})",
                 gib(config.profile.memfd_bytes()),
                 if config.profile.memfd_extents == crate::profile::MemfdExtents::PleOnly {
-                    "; EXPERIMENTAL sparse copy: only the byte ranges the serve path reads"
+                    "; sparse copy: only the byte ranges the serve path reads, holes elsewhere"
                 } else {
                     ""
                 }
