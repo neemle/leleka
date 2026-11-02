@@ -64,6 +64,13 @@ pub(crate) struct AdaptiveConfig {
     pub(crate) decay: f64,
     /// Rate of the fast content bias.
     pub(crate) bias_rate: f64,
+    /// Share of a verified row's cost that a DRAFTED row is expected to cost: a draft is produced for `draft_step_ms` and is verified (pays the row slope) only when
+    /// the next round chooses it (1.0 = the earlier rule, every produced draft is verified).
+    pub(crate) row_q: f64,
+    /// The draft floor follows the calibrated acceptance curve continuously (linear between the bucket centres) instead of jumping between the bucket edges.
+    pub(crate) smooth_floor: bool,
+    /// The draft floor's bar uses the measured token rate of the recent rounds instead of the rate the chosen candidate was predicted to have.
+    pub(crate) measured_rate: bool,
 }
 impl AdaptiveConfig {
     pub(crate) fn new(max_t: usize, max_drafts: usize) -> Self {
@@ -79,6 +86,9 @@ impl AdaptiveConfig {
             cost_alpha: 0.12,
             decay: 0.995,
             bias_rate: 0.06,
+            row_q: 1.0,
+            smooth_floor: false,
+            measured_rate: false,
         }
     }
     /// `LELEKA_SPEC_EXPLORE` (period), `_MARGIN`, `_MIN_P_LO`, `_DRAFT_STEP_MS`, `_COST_ALPHA`, `_DECAY`, `_BIAS_RATE`.
@@ -94,6 +104,26 @@ impl AdaptiveConfig {
         if let Some(v) = num("LELEKA_SPEC_DECAY") { self.decay = v; }
         if let Some(v) = num("LELEKA_SPEC_BIAS_RATE") { self.bias_rate = v; }
         self
+    }
+    /// One named constant of a replay arm (`adaptive@0~step=0.3~explore=0`, `OriginalServeSettings::arms_from_environment`): the same
+    /// constants as the `LELEKA_SPEC_*` variables, so that policy variants can be compared inside one process on the same forced text.
+    /// False when the key or the value is not understood.
+    pub(crate) fn set_option(&mut self, key: &str, value: &str) -> bool {
+        let Ok(v) = value.trim().parse::<f64>() else { return false };
+        match key {
+            "explore" => self.explore_period = v as u64,
+            "margin" => self.margin = v,
+            "min_p_lo" => self.min_p_lo = v as f32,
+            "step" => self.draft_step_ms = v,
+            "alpha" => self.cost_alpha = v,
+            "decay" => self.decay = v,
+            "bias" => self.bias_rate = v,
+            "rowq" => self.row_q = v,
+            "smooth" => self.smooth_floor = v != 0.0,
+            "measured" => self.measured_rate = v != 0.0,
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -190,6 +220,9 @@ pub(crate) struct AdaptivePolicy {
     drafts_ewma: f64,
     survive_ewma: f64,
     rate_ewma: f64,
+    /// Decayed tokens and ms of the recent rounds (their ratio is the measured token rate).
+    meas_tok: f64,
+    meas_ms: f64,
 }
 
 impl AdaptivePolicy {
@@ -215,6 +248,8 @@ impl AdaptivePolicy {
             drafts_ewma: 3.0,
             survive_ewma: 0.5,
             rate_ewma: 0.0,
+            meas_tok: 0.0,
+            meas_ms: 0.0,
         }
     }
     pub(crate) fn config(&self) -> &AdaptiveConfig {
@@ -451,6 +486,10 @@ impl AdaptivePolicy {
             self.survive_ewma += 0.1 * (surv - self.survive_ewma);
         }
         self.rate_ewma = if self.rate_ewma > 0.0 { self.rate_ewma + 0.1 * (c.rate - self.rate_ewma) } else { c.rate };
+        if round_ms.is_finite() && round_ms > 0.0 {
+            self.meas_tok = 0.95 * self.meas_tok + (accepted + 1) as f64;
+            self.meas_ms = 0.95 * self.meas_ms + round_ms;
+        }
         self.last = Some((c.origin, c.t));
     }
     /// E of the chosen window without its last row (`expected` is a prefix sum of the cumulative acceptances).
@@ -473,14 +512,40 @@ impl AdaptivePolicy {
     /// tokens-per-ms, so the floor is the smallest draft probability whose calibrated acceptance clears that bar.
     pub(crate) fn draft_plan(&self) -> DraftPlan {
         let max_drafts = ((self.hold_t.ceil() as usize).max(2)).min(self.cfg.max_drafts.max(1));
-        let rate = if self.rate_ewma > 0.0 { self.rate_ewma } else { 0.04 };
-        let a_req = (rate * (self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2)).clamp(0.0, 0.99);
+        let rate = if self.cfg.measured_rate && self.meas_ms > 0.0 {
+            self.meas_tok / self.meas_ms
+        } else if self.rate_ewma > 0.0 {
+            self.rate_ewma
+        } else {
+            0.04
+        };
+        let a_req = (rate * (self.cfg.row_q * self.row_slope_ms() + self.cfg.draft_step_ms) / self.survive_ewma.max(0.2)).clamp(0.0, 0.99);
+        let rates: [f64; P_BUCKETS] = std::array::from_fn(|b| sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp));
         let mut min_p = self.cfg.min_p_hi;
-        for b in 0..P_BUCKETS {
-            let r = sigmoid(logit(self.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + self.bias_mtp);
-            if r >= a_req {
-                min_p = P_EDGES[b];
-                break;
+        if self.cfg.smooth_floor {
+            // the smallest p at which the calibrated acceptance (linear between the bucket centres) reaches the bar
+            let centre = |b: usize| -> f64 { if b + 1 < P_BUCKETS { 0.5 * (P_EDGES[b] + P_EDGES[b + 1]) as f64 } else { 0.975 } };
+            let mut found = None;
+            for b in 0..P_BUCKETS {
+                if rates[b] >= a_req {
+                    found = Some(if b == 0 {
+                        0.0
+                    } else {
+                        let (c0, c1, r0, r1) = (centre(b - 1), centre(b), rates[b - 1], rates[b]);
+                        c0 + (c1 - c0) * ((a_req - r0) / (r1 - r0).max(1e-9)).clamp(0.0, 1.0)
+                    });
+                    break;
+                }
+            }
+            if let Some(p) = found {
+                min_p = p as f32;
+            }
+        } else {
+            for b in 0..P_BUCKETS {
+                if rates[b] >= a_req {
+                    min_p = P_EDGES[b];
+                    break;
+                }
             }
         }
         DraftPlan { max_drafts, min_p: min_p.clamp(self.cfg.min_p_lo, self.cfg.min_p_hi) }
@@ -792,6 +857,87 @@ mod tests {
         }
         assert!(a.max_drafts > b.max_drafts, "{a:?} {b:?}");
         assert!(a.min_p <= b.min_p, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn replay_arm_options_set_the_named_constants_and_refuse_the_unknown() {
+        let mut c = cfg();
+        assert!(c.set_option("step", "0.3") && c.set_option("explore", "0") && c.set_option("margin", "0.05") && c.set_option("min_p_lo", "0.2"));
+        assert!(c.set_option("alpha", "0.2") && c.set_option("decay", "0.99") && c.set_option("bias", "0.1"));
+        assert_eq!((c.draft_step_ms, c.explore_period, c.margin, c.min_p_lo), (0.3, 0, 0.05, 0.2));
+        assert_eq!((c.cost_alpha, c.decay, c.bias_rate), (0.2, 0.99, 0.1));
+        let before = c;
+        assert!(!c.set_option("nope", "1") && !c.set_option("step", "fast"));
+        assert_eq!(c, before);
+    }
+
+    /// The earlier rule, kept as the reference: the floor is the lower edge of the first bucket whose calibrated acceptance clears the bar.
+    fn legacy_plan(pol: &AdaptivePolicy) -> DraftPlan {
+        let max_drafts = ((pol.hold_t.ceil() as usize).max(2)).min(pol.cfg.max_drafts.max(1));
+        let rate = if pol.rate_ewma > 0.0 { pol.rate_ewma } else { 0.04 };
+        let a_req = (rate * (pol.row_slope_ms() + pol.cfg.draft_step_ms) / pol.survive_ewma.max(0.2)).clamp(0.0, 0.99);
+        let mut min_p = pol.cfg.min_p_hi;
+        for b in 0..P_BUCKETS {
+            let r = sigmoid(logit(pol.mtp_bucket[b].rate(P_PRIOR[b], N0_BUCKET)) + pol.bias_mtp);
+            if r >= a_req {
+                min_p = P_EDGES[b];
+                break;
+            }
+        }
+        DraftPlan { max_drafts, min_p: min_p.clamp(pol.cfg.min_p_lo, pol.cfg.min_p_hi) }
+    }
+
+    #[test]
+    fn the_default_draft_plan_is_the_earlier_rule_and_the_new_options_only_lower_or_smooth_the_floor() {
+        let mut rng = Rng(8);
+        for world in [CODE_CHEAP, CODE_COSTLY, PROSE_CHEAP, PROSE_COSTLY] {
+            let mut pol = AdaptivePolicy::new(cfg());
+            let (mut cheaper, mut smooth, mut measured) = (cfg(), cfg(), cfg());
+            cheaper.row_q = 0.5;
+            smooth.smooth_floor = true;
+            measured.measured_rate = true;
+            let (mut pc, mut ps, mut pm) = (AdaptivePolicy::new(cheaper), AdaptivePolicy::new(smooth), AdaptivePolicy::new(measured));
+            for i in 0..600 {
+                let mut r2 = Rng(i + 3);
+                play(&world, &mut rng, Some(&mut pol), None);
+                play(&world, &mut r2, Some(&mut pc), None);
+                let mut r3 = Rng(i + 3);
+                play(&world, &mut r3, Some(&mut ps), None);
+                let mut r4 = Rng(i + 3);
+                play(&world, &mut r4, Some(&mut pm), None);
+                assert_eq!(pol.draft_plan(), legacy_plan(&pol), "round {i}");
+                let l = legacy_plan(&pc);
+                assert!(pc.draft_plan().min_p <= l.min_p + 1e-6 && pc.draft_plan().max_drafts == l.max_drafts, "row_q 0.5 raised the floor at round {i}");
+                let sp = ps.draft_plan().min_p;
+                assert!((0.10..=0.90).contains(&sp), "smooth floor {sp} out of bounds at round {i}");
+                let pl = pm.draft_plan();
+                assert!((0.10..=0.90).contains(&pl.min_p) && (1..=7).contains(&pl.max_drafts), "{pl:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_smooth_floor_moves_continuously_with_the_bar() {
+        // synthetic, calibrated tables: the floor must not jump by a bucket for a small change of the bar
+        let mut pol = AdaptivePolicy::new({ let mut c = cfg(); c.smooth_floor = true; c });
+        for b in 0..P_BUCKETS {
+            let centre = if b + 1 < P_BUCKETS { 0.5 * (P_EDGES[b] + P_EDGES[b + 1]) as f64 } else { 0.975 };
+            for _ in 0..400 {
+                pol.mtp_bucket[b].add(false, 1.0);
+            }
+            pol.mtp_bucket[b].ok = 400.0 * centre;
+        }
+        let mut last: Option<f32> = None;
+        for step in 0..30 {
+            pol.rate_ewma = 0.10 + 0.002 * step as f64;
+            pol.survive_ewma = 0.5;
+            let p = pol.draft_plan().min_p;
+            if let Some(l) = last {
+                assert!((p - l).abs() < 0.08, "floor jumped from {l} to {p} at step {step}");
+                assert!(p >= l - 1e-6, "floor fell while the bar rose");
+            }
+            last = Some(p);
+        }
     }
 
     #[test]

@@ -417,6 +417,10 @@ impl OriginalServeSettings {
         for entry in list.split(',').map(str::trim).filter(|l|!l.is_empty()) {
             // `name@MIN_P` pins the arm's request floor; `+flag` suffixes (`adaptive@0+tail7`) are the replay harness's, the label keeps them
             let main=entry.split_once('+').map_or(entry,|(m,_)|m);
+            // `~key=value` suffixes set constants of the adaptive policy for this arm alone (`adaptive@0~step=0.3~explore=0`,
+            // `AdaptiveConfig::set_option`); an unknown key drops the arm
+            let mut options=main.split('~');
+            let main=options.next().unwrap_or(main);
             let (label,min_p)=match main.split_once('@') {
                 Some((l,p))=>(l,p.parse::<f32>().ok()),
                 None=>(main,None),
@@ -426,7 +430,9 @@ impl OriginalServeSettings {
                 let n=n.clamp(2,MAX_T);s.max_t=(n+2).min(MAX_T);s.mtp_max_t=n;s.suffix_min_match=3;
             } else if label=="adaptive" {
                 s.max_t=MAX_T;s.mtp_max_t=MAX_T;s.suffix_min_match=3;
-                s.adaptive=Some(AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment());
+                let mut cfg=AdaptiveConfig::new(MAX_T,MAX_T-1).from_environment();
+                if !options.all(|o|o.split_once('=').is_some_and(|(k,v)|cfg.set_option(k,v))) {continue;}
+                s.adaptive=Some(cfg);
             } else {continue;}
             arms.push((entry.to_owned(),s));
         }
