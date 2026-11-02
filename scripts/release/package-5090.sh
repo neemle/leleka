@@ -21,6 +21,8 @@
 #           --bin-dir DIR      package binaries that already exist in DIR (no cargo; their digests go into MANIFEST.json as they are)
 #           --no-build         package from --target-dir/release without building
 #           --allow-dirty      rehearsal in repo mode only: the package is named -dirty and cannot be tagged
+#           --rehearse         package even though gates FAIL (to test the assembly): the archive is named -rehearsal, MANIFEST.json says
+#                              "rehearsal": true and the tag procedure refuses it. Never a release
 #           --epoch N          SOURCE_DATE_EPOCH of the archive (default: commit time of HEAD)
 #           --expert-profile F ship the ranked-expert table (data/expert-profile.bin of upstream Strata, 196,632 bytes; not in Git) as
 #                              share/leleka/data/expert-profile.bin after checking its SHA-256 against the pin of the deploy crate
@@ -63,6 +65,7 @@ target_dir=${CARGO_TARGET_DIR:-}
 bin_dir=
 no_build=0
 allow_dirty=0
+rehearse=0
 epoch=
 extra_unattended=
 expert_profile=
@@ -74,6 +77,7 @@ while [ $# -gt 0 ]; do
     --bin-dir) bin_dir=${2:?}; shift 2 ;;
     --no-build) no_build=1; shift ;;
     --allow-dirty) allow_dirty=1; shift ;;
+    --rehearse) rehearse=1; shift ;;
     --epoch) epoch=${2:?}; shift 2 ;;
     --expert-profile) expert_profile=${2:?}; shift 2 ;;
     --unattended) extra_unattended="$extra_unattended ${2:?}"; shift 2 ;;
@@ -318,7 +322,10 @@ run_build() {
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 run_package() {
-  run_check || die "the gates failed; fix them (or rehearse with --allow-dirty in repo mode and read the FAIL lines)"
+  if ! run_check; then
+    [ "$rehearse" = 1 ] || die "the gates failed; fix them (--rehearse packages anyway, as a non-release, to test the assembly)"
+    note "--rehearse: continuing past $failures failed gate(s); this archive is not a release"
+  fi
   if [ -z "$bin_dir" ]; then
     [ "$no_build" = 1 ] || run_build
     bin_dir=$target_dir/release
@@ -328,6 +335,7 @@ run_package() {
   version=$(release_version)
   dirty=false; suffix=
   if [ "$P_DIRTY" = true ]; then dirty=true; suffix=-dirty; fi
+  if [ "$rehearse" = 1 ]; then suffix=$suffix-rehearsal; fi
   [ -n "$epoch" ] || epoch=$P_EPOCH
   name=leleka-$version-$P_SHORT$suffix-5090-linux-x86_64
   [ ! -e "$out/stage/$name" ] || die "$out/stage/$name exists; move it to garbage/ (and add a line to garbage/LOG.txt) before packaging again"
@@ -371,7 +379,7 @@ run_package() {
   rustc_v=$(rustc --version 2>/dev/null || echo unknown); cargo_v=$(cargo --version 2>/dev/null || echo unknown)
   glibc_v=$(ldd --version 2>/dev/null | head -1 || echo unknown)
   {
-    printf '{\n  "schema_version": 1,\n  "name": "leleka",\n  "release": "%s",\n  "version": "%s",\n  "git_commit": "%s",\n  "dirty": %s,\n  "features": [],\n' "$RELEASE_TAG" "$version" "$P_COMMIT" "$dirty"
+    printf '{\n  "schema_version": 1,\n  "name": "leleka",\n  "release": "%s",\n  "version": "%s",\n  "git_commit": "%s",\n  "dirty": %s,\n  "rehearsal": %s,\n  "features": [],\n' "$RELEASE_TAG" "$version" "$P_COMMIT" "$dirty" "$([ "$rehearse" = 1 ] && echo true || echo false)"
     printf '  "binaries": {\n'
     first=1
     for b in $BINARIES; do
@@ -411,6 +419,7 @@ run_package() {
   say "sha256:   $(awk '{print $1}' "$out/$name.tar.xz.sha256")"
   say "bytes:    $(wc -c <"$archive" | tr -d ' ')   files: $(wc -l <"$stage/SHA256SUMS" | tr -d ' ') (+ SHA256SUMS)   dirty=$dirty"
   if [ "$dirty" = true ]; then say "NOT TAGGABLE: built from a dirty tree"; fi
+  if [ "$rehearse" = 1 ]; then say "NOT A RELEASE: --rehearse (gates were not enforced)"; fi
 }
 
 # --- verify ------------------------------------------------------------------------------------------------------------------------
