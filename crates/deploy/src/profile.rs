@@ -30,10 +30,15 @@ pub fn archive_sha256() -> [u8; 32] {
 /// Bytes of the two pinned IQ3_S GGUF shards.
 pub const SHARD_BYTES: [u64; 2] = [54_817_524_224, 28_800_138_432];
 
-pub const BUILTIN: [(&str, &str); 2] = [
+pub const BUILTIN: [(&str, &str); 3] = [
     (
         "rtx5090-32g",
         include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g.json"),
+    ),
+    // Experimental variant of the server profile (the archive as a read-only file, no 55 GB memfd): never auto-selected (empty window).
+    (
+        "rtx5090-32g-file",
+        include_str!("../../../deploy/rust-runtime/profiles/rtx5090-32g-file.json"),
     ),
     (
         "rtx3080-16g",
@@ -539,7 +544,36 @@ mod tests {
         for profile in Profile::builtins() {
             profile.validate().unwrap();
         }
-        assert_eq!(Profile::builtins().len(), 2);
+        assert_eq!(Profile::builtins().len(), 3);
+    }
+
+    #[test]
+    fn the_file_variant_of_the_server_profile_differs_only_where_the_archive_form_matters() {
+        let server = Profile::builtin("rtx5090-32g").unwrap();
+        let file = Profile::builtin("rtx5090-32g-file").unwrap();
+        file.validate().unwrap();
+        assert_eq!((file.kar_source, file.expert_source), (KarSource::File, ExpertSource::Resident));
+        // same engine configuration: only the archive form, the RAM it needs and the cache budget (explicit, so that the RAM the memfd no longer
+        // holds is not handed to the prefix cache) and the memfd-only lock/heal switches differ
+        for (name, same) in [
+            ("gpu_budget_bytes", server.gpu_budget_bytes == file.gpu_budget_bytes),
+            ("context_tokens", server.context_tokens == file.context_tokens),
+            ("prefill_capacity", server.prefill_capacity == file.prefill_capacity),
+            ("spec_min_p", server.spec_min_p == file.spec_min_p),
+            ("expert_profile", server.expert_profile == file.expert_profile),
+            ("engine_env", server.engine_env == file.engine_env),
+            ("prefix_cache_tail", server.memory.prefix_cache_tail == file.memory.prefix_cache_tail),
+            ("prefix_cache_block", server.memory.prefix_cache_block == file.memory.prefix_cache_block),
+            ("floors", (server.memory.soft_floor_mib, server.memory.hard_floor_mib, server.memory.reserve_mib) == (file.memory.soft_floor_mib, file.memory.hard_floor_mib, file.memory.reserve_mib)),
+        ] {
+            assert!(same, "{name} must match rtx5090-32g");
+        }
+        assert_eq!(file.memory.prefix_cache_mib.as_deref(), Some("6144"));
+        assert!(file.min_ram_available_bytes + ARCHIVE_BYTES - 5_000_000_000 <= server.min_ram_available_bytes, "the file form does not need the archive's RAM");
+        // an experimental profile: no GPU is ever matched to it, so `auto` keeps choosing exactly one profile
+        assert!(!file.matches(&gpu("NVIDIA GeForce RTX 5090", 120, 32607)));
+        assert_eq!(resolve(None, Some(&gpu("NVIDIA GeForce RTX 5090", 120, 32607))).unwrap().name, "rtx5090-32g");
+        assert_eq!(resolve(Some("rtx5090-32g-file"), None).unwrap().kar_source, KarSource::File);
     }
 
     #[test]

@@ -232,9 +232,12 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
             let soft = target / MIB;
             plan.ram_floors_mib = Some((soft, soft / 2));
         }
-        if profile.kar_source == KarSource::Memfd {
+        // The sealed memfd holds the whole archive; a file-backed archive with a resident expert bank (rtx5090-32g-file) holds only the bank and
+        // the engine's pins, its archive pages are page cache that the kernel gives back. The mapped file form (laptop) is already the low tier.
+        let resident_file = profile.kar_source == KarSource::File && profile.expert_source == ExpertSource::Resident;
+        if profile.kar_source == KarSource::Memfd || resident_file {
             let engine = if profile.expert_source == ExpertSource::Resident { ENGINE_FIXED_RESIDENT_BYTES } else { ENGINE_EXTRA_BYTES };
-            let footprint = profile.memfd_bytes() + engine;
+            let footprint = if resident_file { engine } else { profile.memfd_bytes() + engine };
             let after = ram.available.saturating_sub(footprint);
             let reserve = profile.memory.reserve_mib.map_or(DEFAULT_RESERVE_BYTES, |mib| mib * MIB);
             if after >= target + reserve {
@@ -246,10 +249,11 @@ pub fn compute(facts: &Facts, gpu: Option<&Gpu>, profile: &Profile, preset: Pres
                 plan.mapped_resident_gib = Some(resident);
                 plan.ram_expected_free_after_bytes = Some(ram.available.saturating_sub(u64::from(resident) * GIB + MAPPED_OVERHEAD_BYTES));
                 plan.warnings.push(format!(
-                    "{} of host RAM available, the pinned form needs about {} plus {} free: the archive and the experts are served from disk (memory-mapped), {} GiB of experts stay page-locked; decode is slower than with everything in RAM",
+                    "{} of host RAM available, the pinned form needs about {} plus {} free: {} served from disk (memory-mapped), {} GiB of experts stay page-locked; decode is slower than with everything in RAM",
                     gib_text(ram.available),
                     gib_text(footprint),
                     gib_text(target),
+                    if resident_file { "the experts are" } else { "the archive and the experts are" },
                     resident
                 ));
             }
@@ -553,6 +557,27 @@ mod tests {
         assert!(compute(&with_resident_archive(&tiny), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).mapped_resident_gib.is_some());
         // saturating, not wrapping
         assert!(with_resident_archive(&host(1, 1, u64::MAX / GIB)).memory.available >= u64::MAX / 2);
+    }
+
+    #[test]
+    fn the_file_form_of_the_server_profile_is_charged_the_engine_only_not_the_archive() {
+        let file = Profile::builtin("rtx5090-32g-file").unwrap();
+        assert_eq!((file.kar_source, file.expert_source), (KarSource::File, ExpertSource::Resident));
+        // 121 GiB host with 100 GiB available and no holder: the 54 GiB of the engine fit; the 55 GB archive is page cache, not a charge
+        let plan = compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &file, Preset::Dedicated);
+        assert_eq!(plan.mapped_resident_gib, None);
+        assert_eq!(plan.ram_expected_free_after_bytes, Some(46 * GIB));
+        // the same host is already too small for the memfd profile once it has to create the archive copy
+        assert!(compute(&host(32, 121, 100), Some(&gpu(32607, 32100)), &server(), Preset::Dedicated).mapped_resident_gib.is_some());
+        // a host that cannot hold the bank is sent to the mapped form, and the warning does not claim the archive moves
+        let small = host(32, 64, 50);
+        let plan = compute(&small, Some(&gpu(32607, 32100)), &file, Preset::Dedicated);
+        assert!(plan.mapped_resident_gib.is_some());
+        assert!(plan.warnings[0].contains("the experts are served from disk") && !plan.warnings[0].contains("the archive and"), "{:?}", plan.warnings);
+        let mut applied = file.clone();
+        apply(&plan, &mut applied, &mut BTreeMap::new(), false);
+        assert_eq!((applied.kar_source, applied.expert_source), (KarSource::File, ExpertSource::Mapped));
+        applied.validate().unwrap();
     }
 
     #[test]
