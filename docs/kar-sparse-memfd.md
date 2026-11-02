@@ -1,7 +1,13 @@
-# Sparse KAR memfd: only the bytes the serve path reads (experimental, off by default)
+# Sparse KAR memfd: only the bytes the serve path reads (the form of `rtx5090-32g`)
 
-Status: implemented on branch `claude/sparse-memfd`, **default OFF**. Nothing here is a speed or RAM result: the numbers marked E are derived, the A/B that would turn them into
-results is `scripts/e2e/decode/sparse-memfd-ab.sh` and has not been run. Design and evidence: `docs/design/memory-single-copy-and-elastic-state.md` (section A.4, B0, T1-T4).
+Status (claude/single-copy, 2026-11-02): the census was run on the real archive (below), the extents digest is pinned in the binary (`PLE_EXTENTS_SHA256`), the copy reads the extents with
+the O_DIRECT bulk reader (no page-cache duplicate) and `rtx5090-32g` has `memfd_extents: ple_only`. The identity and A/B jobs are `scripts/e2e/decode/single-copy-ab.sh` (arms: main with the full
+memfd / sparse memfd / `rtx5090-32g-file`); their results are recorded in the task report, not here. Design and evidence: `docs/design/memory-single-copy-and-elastic-state.md` (section A.4, B0, T1-T4).
+
+Census of `qwen-iq3-s-l2-v4.kar` (2026-11-02, `kar_census`, reads about 1 MB): 1225 records, 2 PLE parts (16,000,077,312 B of sections, 16,000,076,816 B actually read per full sweep), 1223 nested records
+never read (39,295,185,152 B); a sparse copy is **16,000,348,672 B (14.901 GiB, 28.94 %) in 2 extents**, `never_read_bytes` 39,295,180,800 (36.596 GiB, 71.06 %), PLE rows 320,001,536. Pinned digest of the
+extents: `7568b1211419a7c10a9b39a86230f75b7fa9c02839e36c9b5f2494ec7af72143` (161.9 s at <= 300 MiB/s). The 144 routed-expert records of the archive are 262,144,256 B each (37.75 GB = 35.16 GiB in
+all, 0.7506 of the 46.84 GiB the GGUF bank holds): see the report for why they are not a serve source.
 
 ## What and why
 
@@ -43,7 +49,7 @@ cargo build --release --locked -p leleka-model-format --example kar_census     #
 * `VerifiedKarPleArtifact::verify_sparse(source, profile, extents_sha256)`: same identity and partition checks as `verify`, no stamp or attestation (they speak for the whole archive), refuses a read
   range outside the extents, hashes the extents and compares with the pin (`KAR sparse extents SHA-256 mismatch`). The directory digest in the header (checked by `inspect`, inside the extents) covers the rest.
   The full-archive verifier does **not** accept a sparse copy (tested).
-* Pin: `PLE_EXTENTS_SHA256` in `kar_extents.rs` is all zero until measured. While it is zero the operator supplies `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits from the census) and the supervisor logs
+* Pin: `PLE_EXTENTS_SHA256` in `kar_extents.rs` is set (the value above). Had it been zero the operator supplies `LELEKA_KAR_EXTENTS_SHA256` (64 hex digits from the census) and the supervisor logs
   that it is experimental; once it is committed the binary's value wins and an environment value is ignored.
 * `leleka_deploy::sealed::seal_extents`: the parallel copy of the full fill restricted to the extents (final length first, holes elsewhere, same seals). `leleka seal-exec --file ARCHIVE --expect-bytes N [--sparse-ple] -- COMMAND {FD}`
   is the Rust form of `leleka-seal-exec` with the sparse copy, for runs outside `leleka run`.
